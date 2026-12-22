@@ -614,7 +614,7 @@ public:
 #endif
     // The worker owns only this request. A retired view drops its reference without waiting for HTTP.
     [[nodiscard]] bool readProfiles(std::shared_ptr<NativeProfiles> argWork, SynthClient::ContextReceipt argReceipt) {
-        if (!profileEditNegotiated && !argWork->models && !argWork->expected.empty()) return false;
+        if (!profileEditNegotiated && !argWork->models && argWork->editor.empty() && !argWork->expected.empty()) return false;
         const auto token = cancellation_.token();
         if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
         // Retirement drops the view, but only the final task copy releases a pending save.
@@ -624,14 +624,15 @@ public:
                 std::string result;
                 try {
                     const json::Value::Object expected{
-                        {"type", argWork->models ? (argWork->expected.empty() ? "settings.models.v1" : "settings.models.save.v1")
-                            : (argWork->expected.empty() ? "settings.profiles.v1" : "settings.profiles.save.v1")},
+                        {"type", std::string{argWork->wireType()}},
                         {"opening", argWork->opening}, {"request_id", argWork->request},
                         {"generation", argWork->generation}, {"context_sequence", argReceipt->sequence},
                         {"session_id", argReceipt->session_id}, {"playthrough_id", argReceipt->playthrough_id},
                         {"context_request_id", argReceipt->context_request_id}};
                     auto payload = expected;
-                    if (!argWork->expected.empty()) {
+                    if (!argWork->editor.empty()) {
+                        payload.insert(payload.end(), argWork->editorFields.begin(), argWork->editorFields.end());
+                    } else if (!argWork->expected.empty()) {
                         payload.emplace_back("expected", argWork->expected);
                         if (argWork->models) {
                             payload.emplace_back("profile", argWork->profile);

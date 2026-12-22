@@ -1825,7 +1825,8 @@ private:
             require_ready();
             if ((reader || profile || suggestions || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
-                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U : reader ? 1024U : profile ? 20480U : 4096U) ||
+                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U :
+                    inspection && profileEditorBody(body) ? 8192U : reader ? 1024U : profile ? 20480U : 4096U) ||
                 (!reader && !profile && !suggestions && route != "dialogue/scene-note"))) return {409, {}};
         }
         if (!reader && !suggestions && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")

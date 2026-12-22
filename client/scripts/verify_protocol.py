@@ -177,6 +177,8 @@ KNOWN_PANEL_TYPES = {"settings.known.page.v1", "settings.known.detail.v1",
                      "settings.known.page.v2", "settings.known.detail.v2"}
 MODEL_PANEL_TYPES = {"settings.models.v1", "settings.models.save.v1"}
 PROFILE_PANEL_TYPES = {"settings.profiles.v1", "settings.profiles.save.v1"}
+PROFILE_EDITOR_TYPES = {"settings.profile.v1", "settings.profile.save.v1", "settings.profile.create.v1",
+                        "settings.profile.delete.v1"}
 CHAT_PANEL_TYPES = {"history.read", "history.result", "history.delete", "history.deleted", "scene.note.read", "scene.note.save",
                     "scene.note.clear", "scene.note"}
 
@@ -188,6 +190,8 @@ def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
         return PROTOCOL / "v2/schemas/settings-models.schema.json"
     if "schema" not in value and value.get("type") in PROFILE_PANEL_TYPES:
         return PROTOCOL / "v2/schemas/settings-profiles.schema.json"
+    if "schema" not in value and value.get("type") in PROFILE_EDITOR_TYPES:
+        return PROTOCOL / "v2/schemas/settings-profile-editor.schema.json"
     if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES:
         return PROTOCOL / "v2/schemas/chat-panel.schema.json"
     if value.get("schema") == "synth.notify.hint.v1":
@@ -234,7 +238,7 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             validate_payloads(message["payload"], path)
         return
     # Direct panel bodies have no payload envelope.
-    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES | PROFILE_PANEL_TYPES | KNOWN_PANEL_TYPES | MODEL_PANEL_TYPES:
+    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES | PROFILE_PANEL_TYPES | PROFILE_EDITOR_TYPES | KNOWN_PANEL_TYPES | MODEL_PANEL_TYPES:
         return
     if value.get("schema") in {
         "synth.media.v1",

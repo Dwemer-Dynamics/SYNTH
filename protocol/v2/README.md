@@ -1923,6 +1923,25 @@ The server compares the publication, load, opening, nonce and row versions, then
 the nonce on each read or successful save. Limit replies to 512 KiB. A refusal or lost reply
 never confirms a save. Older peers keep ordinary inspection and reject unknown messages.
 
+### Flat profile editor
+
+POST `settings/profiles` with `X-Synth-Profile-Editor: editor-v1` and `X-Synth-Request: edit-api`.
+The [schema](schemas/settings-profile-editor.schema.json) reuses the eight flat publication fields.
+`settings.profile.v1` reads `profile` (zero for the NPC default). `settings.profile.save.v1` sends
+`profile`, `expected` (that profile's last read revision) and at least one change: `label`
+(1–128 characters), `slot` (0–4, zero for none), `prompt` (up to 2000 characters), `set` (override
+key to a boolean, number or option) and `clear` (override keys). `settings.profile.create.v1` sends
+`label`. `settings.profile.delete.v1` sends `profile` and `expected`. Saves are limited to 8 KiB.
+
+The server writes through the web Profiles page's entity and revision. Success echoes the owner
+and includes `ok`, `outcome` (read, saved, created, deleted, conflict or refused), `message` for a
+conflict or refusal, and `values`: up to 256 profile rows (id, label, slot, NPC and Narrator default)
+and one profile. That profile has its revision, a label and prompt (null when too long to edit in
+game), slot, defaults and the overridable settings. Each setting has key, label, type (boolean,
+integer, number or select), `present`, the stored `value`, the `global` value, options for a select
+and an optional range. The host keeps the revision and fills `expected`; the view never sends it.
+A lost reply never confirms a write. Limit replies to 512 KiB.
+
 ### Flat profile inspection and assigned memory flag
 
 Direct POST /api/v1/settings/profiles uses the Globals owner, direct transport, 1024-byte request,

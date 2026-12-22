@@ -269,6 +269,7 @@
         if (!confirmed || pending || (expired && op !== 'close')) return;
         if (op === 'close' && profileDirty) {
             if (profileSaving || profileUncertain) return;
+            if (editorSnapshot && editorDraft.size && !editorConflict && review?.showModal) return reviewProfile();
             message('Save or discard your profile changes before closing.', true);
             return;
         }
@@ -1900,6 +1901,14 @@
         const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: last }[event.key];
         if (next === undefined) return;
         event.preventDefault();
+        // Editor cards read on Enter or click. Arrows only move focus.
+        if (editorSnapshot) {
+            if (next < 0 || next > last || next === index) return;
+            event.target.tabIndex = -1;
+            list.children[next].tabIndex = 0;
+            list.children[next].focus();
+            return;
+        }
         if (next >= 0 && next <= last && next !== index) showProfile(next, true);
     };
 
@@ -1914,6 +1923,12 @@
             modelButton.textContent = modelView ? 'Back To Profiles' : 'Models & Quick Slots';
         }
         inspection = null;
+        editorSnapshot = null;
+        editorPending = editorMode = '';
+        editorConflict = false;
+        editorDraft.clear();
+        editorActions.hidden = actionBox.hidden = true;
+        actionBox.replaceChildren();
         if (profileDirty) lockProfile(false);
         profileSaving = profileUncertain = profileEditable = false;
         list.replaceChildren();
@@ -1925,6 +1940,7 @@
     function receiveProfiles(data) {
         if (!awaitingProfile || profilesPanel.hidden || expired || data.request !== awaitingProfile ||
             data.opening !== confirmed.opening || data.generation !== confirmed.generation) return;
+        if (editorPending) return receiveEditor(data);
         const wasSaving = profileSaving;
         if (modelView) {
             clearTimeout(profileTimer);
@@ -1966,9 +1982,17 @@
         const matches = previous == null ? [] : rows.filter(row => row.id === previous);
         clearProfiles();
         restoreReadFocus();
-        profileEditable = data.editable === true;
+        profileEditable = inspectionEditable = data.editable === true;
+        // The editor read follows at once. Its controls replace the inspection's.
+        if (!wasSaving) profileEditable = false;
         inspection = data.values;
         showProfile(matches.length === 1 ? rows.indexOf(matches[0]) : rows.findIndex(row => row.current === true));
+        // Then ask for the editor: all profiles and the chosen one. Without it the page stays read-only.
+        if (!wasSaving) {
+            if (sendEditor('read', { profile: editorSelection || current.id })) return;
+            profileEditable = inspectionEditable;
+            showProfile(rows.indexOf(rows.find(row => row.id === inspectedProfileId)));
+        }
         if (previous != null && matches.length !== 1) {
             message('Previous profile unavailable. Showing the ' +
                 (inspection.assigned ? 'target assignment.' : 'display default.'));
@@ -2013,6 +2037,637 @@
         catch { receiveProfiles(command); }
     }
 
+    // ---- Profile editor ----------------------------------------------------------------------
+    // The host reads, saves, creates and deletes profiles through the web Profiles editor's entity
+    // and revision, so the same rules apply. Edits stay on the page until Save. Only the host's reply
+    // confirms a write; a lost reply leaves the draft locked until Discard reads again.
+    const editorActions = byId('profile-actions'), actionBox = byId('profile-action-box');
+    const newButton = byId('profile-new'), deleteButton = byId('profile-delete');
+    // editorSnapshot is the last confirmed read; editorBase its request number. Draft fields are
+    // label, slot, prompt and s:KEY ({present, value}) for an override.
+    let editorSnapshot = null, editorBase = 0, editorPending = '', editorSelection = 0;
+    let editorMode = '', editorConflict = false, editorFilter = '', editorNewName = '', inspectionEditable = false;
+    const editorDraft = new Map();
+
+    // The game window takes commands up to 4096 bytes of UTF-8.
+    function utf8Length(text) {
+        let bytes = 0;
+        for (const character of text) {
+            const code = character.codePointAt(0);
+            bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+        }
+        return bytes;
+    }
+
+    const overrideText = value => value === null || value === undefined ? 'Not set' : value === true ? 'On' :
+        value === false ? 'Off' : String(value);
+    const profileTitle = row => row.label.trim() ? row.label : 'Profile ' + row.id;
+
+    function storedField(field) {
+        const profile = editorSnapshot.profile;
+        if (!field.startsWith('s:')) return profile[field];
+        const setting = profile.settings.find(item => item.key === field.slice(2));
+        return setting ? { present: setting.present, value: setting.present ? setting.value : null } : undefined;
+    }
+
+    function sameField(field, value, stored) {
+        if (field === 'label' && typeof value === 'string' && typeof stored === 'string') return value.trim() === stored;
+        return JSON.stringify(value) === JSON.stringify(stored);
+    }
+
+    // Keep only real differences. Navigation stays locked while any remain.
+    function editField(field, value, node) {
+        if (sameField(field, value, storedField(field))) editorDraft.delete(field);
+        else editorDraft.set(field, value);
+        node?.classList.toggle('edited', editorDraft.has(field));
+        // An open New or Delete box would replace the shown profile. Editing closes it.
+        if (editorMode && editorDraft.size) {
+            editorMode = '';
+            showActionBox();
+        }
+        if ((editorDraft.size > 0) !== profileDirty) lockProfile(editorDraft.size > 0);
+        updateEditorActions();
+        message(editorDraft.size ? 'Unsaved changes · Save or discard before leaving.' : 'No profile changes.');
+    }
+
+    // One editor request at a time. Writes follow the read they change, which the host checks again.
+    function sendEditor(op, fields) {
+        if (awaitingProfile || !confirmed || pending || expired || modelView) return false;
+        const write = op !== 'read';
+        if (write && (!editorSnapshot || profileRequest !== editorBase)) {
+            message('Press Refresh before changing profiles.', true);
+            return false;
+        }
+        const command = { type: 'settings.profiles.v1', opening: confirmed.opening, generation: confirmed.generation,
+            request: profileRequest + 1, editor: op };
+        if (write) command.base = profileRequest;
+        Object.assign(command, fields);
+        const text = JSON.stringify(command);
+        if (utf8Length(text) > 4000) {
+            message('This save is too large for the game window. Save fewer changes, or edit the prompt on the web.', true);
+            return false;
+        }
+        profileRequest = command.request;
+        editorPending = op;
+        awaitingProfile = command.request;
+        if (document.activeElement === refresh) restoreRefresh = true;
+        refresh.disabled = true;
+        if (modelButton) modelButton.disabled = true;
+        if (write) {
+            profileSaving = true;
+            lockProfile(true);
+        }
+        updateEditorActions();
+        message({ read: 'Reading profile...', save: 'Saving profile...', create: 'Creating profile...',
+            delete: 'Deleting profile...' }[op]);
+        profileTimer = setTimeout(() => receiveProfiles(command), 10000);
+        try { window.synthMcmCommand(text); }
+        catch { receiveProfiles(command); }
+        return true;
+    }
+
+    function validEditorReply(data, op) {
+        const values = data.values, profile = values?.profile;
+        return data.ok === true && data.editor === op && Array.isArray(values?.profiles) && values.profiles.length > 0 &&
+            values.profiles.every(row => row && Number.isInteger(row.id) && typeof row.label === 'string' &&
+                Number.isInteger(row.slot)) &&
+            profile && values.profiles.some(row => row.id === profile.id) && Array.isArray(profile.settings) &&
+            (profile.label === null || typeof profile.label === 'string') &&
+            (profile.prompt === null || typeof profile.prompt === 'string') &&
+            ['read', 'saved', 'created', 'deleted', 'conflict', 'refused'].includes(data.outcome);
+    }
+
+    function receiveEditor(data) {
+        clearTimeout(profileTimer);
+        awaitingProfile = 0;
+        const listFocus = list.contains(document.activeElement);
+        const op = editorPending;
+        editorPending = '';
+        restoreReadFocus();
+        profileSaving = false;
+        if (!validEditorReply(data, op)) {
+            if (op === 'read') {
+                // Older servers and peers without management access keep the read-only inspection.
+                editorSnapshot = null;
+                editorMode = '';
+                editorActions.hidden = actionBox.hidden = true;
+                lockProfile(false);
+                list.replaceChildren();
+                profileEditable = inspectionEditable;
+                const current = inspection?.profiles.findIndex(row => row.current) ?? -1;
+                if (current >= 0) showProfile(current);
+                message('Read-only. Edit profiles on the web.');
+                return;
+            }
+            // A write without a confirmed reply may still have committed.
+            profileUncertain = true;
+            lockProfile(true);
+            showEditor();
+            byId('profile-discard')?.focus();
+            message('Change unconfirmed. Discard and press Refresh before editing.', true);
+            return;
+        }
+        const previous = editorSnapshot?.profile;
+        const outcome = data.outcome;
+        editorBase = data.request;
+        editorSnapshot = data.values;
+        editorSelection = data.values.profile.id;
+        let note = '';
+        if (outcome === 'conflict' && previous && previous.id === editorSelection && editorDraft.size) {
+            // Keep the edits over the fresh values until the player reviews them.
+            editorConflict = true;
+            note = 'This profile changed since it was read. Review your edits.';
+        } else if (outcome === 'refused' && op === 'save') {
+            note = data.message || 'The server refused this change.';
+        } else {
+            if (outcome === 'conflict' && previous && previous.id !== editorSelection)
+                note = 'That profile no longer exists. Showing ' + profileTitle(data.values.profiles.find(row => row.id === editorSelection)) + '.';
+            else if (outcome !== 'read') note = data.message || '';
+            editorDraft.clear();
+            editorConflict = false;
+        }
+        // Drop edits that now match, and overrides the server no longer offers.
+        for (const [field, value] of [...editorDraft]) {
+            const stored = storedField(field);
+            if (stored === undefined || sameField(field, value, stored)) editorDraft.delete(field);
+        }
+        if (!editorDraft.size) editorConflict = false;
+        if (op === 'create' && outcome === 'created') editorNewName = '';
+        if (outcome !== 'refused') editorMode = '';
+        lockProfile(editorDraft.size > 0);
+        showEditor(op === 'read' ? (listFocus ? 'profile-list-selected' : null) : op === 'create' ?
+            (outcome === 'created' ? 'profile-label' : 'profile-new-name') : op === 'delete' ? 'profile-new' : 'profile-save');
+        const error = outcome === 'conflict' || outcome === 'refused';
+        message(error ? note : note || { read: editorDraft.size ? 'Unsaved changes · Save or discard before leaving.' :
+            'Edit a profile, then Save.', saved: 'Profile saved. NPCs using it pick up the change from their next request.',
+            created: 'Profile created.', deleted: 'Profile deleted.' }[outcome], error);
+    }
+
+    function updateEditorActions() {
+        if (!editorSnapshot) return;
+        const busy = !!awaitingProfile || profileSaving;
+        const profile = editorSnapshot.profile;
+        const fixed = profile.npc || profile.narrator;
+        newButton.disabled = busy || profileDirty || profileUncertain;
+        deleteButton.disabled = busy || profileDirty || profileUncertain || fixed;
+        deleteButton.title = fixed ? 'The default NPC and Narrator profiles cannot be deleted.' : '';
+        const save = byId('profile-save'), discard = byId('profile-discard');
+        if (save) save.disabled = !editorDraft.size || busy || profileUncertain || editorConflict;
+        if (discard) discard.disabled = (!editorDraft.size && !profileUncertain) || busy;
+        detail.querySelectorAll('[data-profile-control]').forEach(control => control.disabled = busy || profileUncertain ||
+            editorConflict || (control.dataset.profileControl === 'value' && !control.closest('.override-field')
+                ?.querySelector('.override-enable input')?.checked));
+        actionBox.querySelectorAll('button, input').forEach(control => control.disabled = busy);
+    }
+
+    // CHIM's inline New and Delete boxes, under the sidebar buttons.
+    function showActionBox() {
+        actionBox.replaceChildren();
+        actionBox.hidden = !editorMode;
+        if (!editorMode) return;
+        const buttons = element('div', 'profile-action-buttons');
+        const cancel = element('button', 'button secondary', 'Cancel');
+        cancel.type = 'button';
+        const opener = editorMode === 'new' ? newButton : deleteButton;
+        cancel.onclick = () => {
+            editorMode = editorNewName = '';
+            showActionBox();
+            opener.focus();
+        };
+        if (editorMode === 'new') {
+            const field = element('label', 'field');
+            const input = element('input');
+            input.maxLength = 128;
+            input.id = 'profile-new-name';
+            input.value = editorNewName;
+            input.oninput = () => { editorNewName = input.value; };
+            field.append(element('span', '', 'New Profile Name'), input);
+            const create = element('button', 'button', 'Create');
+            create.type = 'button';
+            create.onclick = () => {
+                const label = input.value.trim();
+                if (/[\u0000-\u001f\u007f]/.test(label)) {
+                    message('Remove tabs and other control characters from the name.', true);
+                    return input.focus();
+                }
+                if (!label) {
+                    message('A profile needs a name.', true);
+                    return input.focus();
+                }
+                sendEditor('create', { label });
+            };
+            input.onkeydown = event => {
+                if (event.key === 'Enter') create.click();
+            };
+            buttons.append(cancel, create);
+            actionBox.append(field, buttons);
+            input.focus();
+        } else {
+            const profile = editorSnapshot.profile;
+            const remove = element('button', 'button danger', 'Delete');
+            remove.type = 'button';
+            remove.onclick = () => sendEditor('delete', { profile: profile.id });
+            buttons.append(cancel, remove);
+            actionBox.append(element('p', '', 'Delete the profile "' + profileTitle(profile.label === null ?
+                editorSnapshot.profiles.find(row => row.id === profile.id) : profile) +
+                '"? Move its NPCs to another profile first. This cannot be undone.'), buttons);
+            cancel.focus();
+        }
+        updateEditorActions();
+    }
+    newButton.onclick = () => {
+        if (newButton.disabled) return;
+        editorMode = editorMode === 'new' ? '' : 'new';
+        showActionBox();
+    };
+    deleteButton.onclick = () => {
+        if (deleteButton.disabled) return;
+        editorMode = editorMode === 'delete' ? '' : 'delete';
+        showActionBox();
+    };
+
+    // An override: a switch that says whether this profile overrides, the value, and the global value.
+    function overrideRow(setting) {
+        const field = 's:' + setting.key;
+        const current = editorDraft.get(field) ?? { present: setting.present, value: setting.present ? setting.value : null };
+        const row = element('div', 'override-field' + (current.present ? '' : ' disabled') + (editorDraft.has(field) ? ' edited' : ''));
+        row.dataset.key = setting.key;
+        const name = setting.type === 'boolean' ? setting.label.replace(/ Enabled$/, '') : setting.label;
+        row.dataset.search = (name + ' ' + setting.key).toLowerCase();
+        const enable = element('label', 'override-enable');
+        const toggle = element('input');
+        toggle.type = 'checkbox';
+        toggle.checked = current.present;
+        toggle.dataset.profileControl = 'override';
+        const caption = element('span', '', name);
+        caption.title = setting.key;
+        enable.append(toggle, caption, element('em', 'edited-mark', ' (edited)'));
+        const box = element('div', 'override-value');
+        const start = current.present ? current.value : setting.global;
+        let control, read;
+        if (setting.type === 'boolean') {
+            control = element('input');
+            control.type = 'checkbox';
+            control.checked = start === true;
+            const text = element('span', '', control.checked ? 'On' : 'Off');
+            const label = element('label', 'toggle-field');
+            label.append(control, text);
+            control.addEventListener('change', () => { text.textContent = control.checked ? 'On' : 'Off'; });
+            box.append(label);
+            read = () => control.checked;
+        } else if (setting.type === 'select') {
+            control = element('select');
+            for (const option of setting.options) {
+                const item = element('option', '', option);
+                item.value = option;
+                control.append(item);
+            }
+            control.value = setting.options.includes(start) ? start : setting.options[0];
+            box.append(control);
+            read = () => control.value;
+        } else {
+            control = element('input');
+            control.type = 'number';
+            control.step = setting.type === 'integer' ? '1' : 'any';
+            if (typeof setting.min === 'number') control.min = String(setting.min);
+            if (typeof setting.max === 'number') control.max = String(setting.max);
+            control.value = typeof start === 'number' ? String(start) : typeof current.value === 'string' ? current.value : '';
+            box.append(control);
+            // An invalid number stays in the draft as text, so Save can point at it.
+            read = () => {
+                const text = control.value.trim();
+                const number = Number(text);
+                const valid = text !== '' && Number.isFinite(number) && (setting.type !== 'integer' || Number.isInteger(number)) &&
+                    (typeof setting.min !== 'number' || number >= setting.min) && (typeof setting.max !== 'number' || number <= setting.max);
+                return valid ? number : { invalid: text };
+            };
+        }
+        control.dataset.profileControl = 'value';
+        control.setAttribute('aria-label', name + ' Value');
+        const inherited = element('small', 'override-inherited', 'Global: ' + overrideText(setting.global));
+        inherited.hidden = current.present;
+        box.append(inherited);
+        const value = () => {
+            const result = read();
+            return typeof result === 'object' ? { present: true, value: result.invalid, invalid: true } : { present: true, value: result };
+        };
+        toggle.onchange = () => {
+            row.classList.toggle('disabled', !toggle.checked);
+            inherited.hidden = toggle.checked;
+            editField(field, toggle.checked ? value() : { present: false, value: null }, row);
+        };
+        // Numbers count as edited while typed, so Close can review them before change fires.
+        for (const kind of setting.type === 'integer' || setting.type === 'number' ? ['input', 'change'] : ['change'])
+            control.addEventListener(kind, () => {
+                if (toggle.checked) editField(field, value(), row);
+            });
+        row.append(enable, box);
+        return row;
+    }
+
+    function filterOverrides() {
+        const term = editorFilter.trim().toLowerCase();
+        let shown = 0;
+        detail.querySelectorAll('.override-field').forEach(row => {
+            row.hidden = !!term && !row.dataset.search.includes(term);
+            shown += !row.hidden;
+        });
+        const empty = byId('profile-override-empty');
+        if (empty) empty.hidden = shown > 0;
+    }
+
+    // The sidebar list and the editor for the shown profile, from the last confirmed read.
+    function showEditor(focusId = null) {
+        const { profiles, profile } = editorSnapshot;
+        const row = profiles.find(item => item.id === profile.id);
+        inspectedProfileId = profile.id;
+        editorActions.hidden = false;
+        showActionBox();
+        back.parentElement.hidden = true;
+        list.classList.add('continuous');
+        const assigned = inspection?.profiles.find(item => item.current);
+        const summary = byId('profile-summary');
+        summary.textContent = assigned ? (inspection.assigned ? 'Target assignment: ' : 'Display default · No valid assignment: ') +
+            profileTitle(profiles.find(item => item.id === assigned.id) || assigned) : '';
+        for (let position = 1; position <= 4; position++) {
+            const owner = profiles.find(item => item.slot === position);
+            const placement = element('span', 'profile-placement');
+            const text = element('span', '', owner ? profileTitle(owner) : 'Empty');
+            text.title = text.textContent;
+            placement.append(element('strong', '', 'Profile Slot ' + position + ' '), text);
+            summary.append(document.createElement('br'), placement);
+        }
+        addEditor(summary, 'profile:' + editorBase + ':' + profile.id);
+        list.replaceChildren();
+        profiles.forEach(item => {
+            const card = element('button', 'button secondary');
+            card.type = 'button';
+            const title = element('span', 'profile-card-title');
+            const name = element('strong', '', profileTitle(item));
+            name.title = name.textContent;
+            title.append(name, element('span', 'profile-badge', item.slot ? 'Slot ' + item.slot : 'Unslotted'));
+            const notes = ['Profile ' + item.id];
+            if (assigned?.id === item.id) notes.push(inspection.assigned ? 'Assigned' : 'Display default');
+            if (item.npc) notes.push('NPC Default');
+            if (item.narrator) notes.push('Narrator Default');
+            if (item.id === profile.id && editorDraft.size) notes.push('Unsaved');
+            card.append(title, element('small', '', notes.join(' · ')));
+            card.setAttribute('aria-pressed', String(item.id === profile.id));
+            card.tabIndex = item.id === profile.id ? 0 : -1;
+            card.disabled = profileDirty;
+            card.onclick = () => {
+                if (profileDirty || awaitingProfile || item.id === profile.id) return;
+                editorMode = '';
+                sendEditor('read', { profile: item.id });
+            };
+            list.append(card);
+        });
+
+        const locked = !!awaitingProfile || profileSaving || profileUncertain || editorConflict;
+        detail.replaceChildren();
+        const toolbar = element('div', 'profile-editor-toolbar');
+        toolbar.append(element('h2', '', profileTitle(row)));
+        const flags = [profile.npc && 'NPC Default', profile.narrator && 'Narrator Default'].filter(Boolean);
+        if (flags.length) toolbar.append(element('span', '', flags.join(' · ')));
+        detail.append(toolbar);
+
+        if (editorConflict) {
+            const review = element('div', 'profile-action-box profile-conflict');
+            review.setAttribute('role', 'alert');
+            review.append(element('strong', '', 'Changed Since You Opened It'));
+            const items = element('ul');
+            for (const [field, value] of editorDraft) {
+                const setting = field.startsWith('s:') && profile.settings.find(item => item.key === field.slice(2));
+                const label = setting ? setting.label : { label: 'Name', slot: 'Slot', prompt: 'Prompt' }[field];
+                const now = storedField(field);
+                const text = field === 'prompt' ? 'edited' : setting ? (value.present ? overrideText(value.value) : 'Use global') :
+                    field === 'slot' ? (value ? 'Slot ' + value : 'No Slot') : value;
+                const saved = field === 'prompt' ? 'changed' : setting ? (now.present ? overrideText(now.value) : 'Use global') :
+                    field === 'slot' ? (now ? 'Slot ' + now : 'No Slot') : now;
+                items.append(element('li', '', label + ' · Yours: ' + text + ' · Saved now: ' + saved));
+            }
+            const buttons = element('div', 'profile-action-buttons');
+            const discard = element('button', 'button secondary', 'Discard My Edits');
+            const keep = element('button', 'button', 'Keep My Edits');
+            discard.type = keep.type = 'button';
+            discard.onclick = () => {
+                editorDraft.clear();
+                editorConflict = false;
+                lockProfile(false);
+                showEditor('profile-list-selected');
+                message('Your edits were discarded. Showing the saved profile.');
+            };
+            keep.onclick = () => {
+                editorConflict = false;
+                showEditor('profile-save');
+                message('Your edits are kept over the saved profile. Save to replace it.');
+            };
+            buttons.append(discard, keep);
+            review.append(items, buttons);
+            detail.append(review);
+        }
+
+        const core = element('section', 'profile-card-section');
+        core.append(element('h3', '', 'Profile'));
+        const grid = element('div', 'profile-core-grid');
+        const nameField = element('label', 'field' + (editorDraft.has('label') ? ' edited' : ''));
+        nameField.append(element('span', '', 'Name'));
+        if (profile.label === null) {
+            nameField.append(element('small', 'override-inherited', 'Too long to edit here. Edit it on the web.'));
+        } else {
+            const input = element('input');
+            input.id = 'profile-label';
+            input.maxLength = 128;
+            input.value = editorDraft.get('label') ?? profile.label;
+            input.dataset.profileControl = 'core';
+            input.addEventListener('input', () => editField('label', input.value, nameField));
+            nameField.append(input);
+        }
+        const slotField = element('label', 'field' + (editorDraft.has('slot') ? ' edited' : ''));
+        const slot = element('select');
+        slot.id = 'profile-slot';
+        slot.dataset.profileControl = 'core';
+        const none = element('option', '', 'No Slot');
+        none.value = '0';
+        slot.append(none);
+        for (let number = 1; number <= 4; number++) {
+            const owner = profiles.find(item => item.slot === number && item.id !== profile.id);
+            const option = element('option', '', owner ? number + ' (' + profileTitle(owner) + ')' : String(number));
+            option.value = String(number);
+            option.disabled = !!owner;
+            slot.append(option);
+        }
+        slot.value = String(editorDraft.get('slot') ?? profile.slot);
+        slot.onchange = () => editField('slot', Number(slot.value), slotField);
+        slotField.append(element('span', '', 'Slot'), slot);
+        grid.append(nameField, slotField);
+        const promptField = element('label', 'field profile-prompt' + (editorDraft.has('prompt') ? ' edited' : ''));
+        promptField.append(element('span', '', 'Prompt'));
+        if (profile.prompt === null) {
+            promptField.append(element('small', 'override-inherited', 'Too long to edit here. Edit it on the web.'));
+        } else {
+            const prompt = element('textarea');
+            prompt.id = 'profile-prompt';
+            prompt.rows = 7;
+            prompt.maxLength = 2000;
+            prompt.value = editorDraft.get('prompt') ?? profile.prompt;
+            prompt.dataset.profileControl = 'core';
+            prompt.addEventListener('input', () => editField('prompt', prompt.value, promptField));
+            promptField.append(prompt, element('small', 'override-inherited',
+                'Optional instructions added to every request of the NPCs using this profile.'));
+        }
+        core.append(grid, promptField);
+        detail.append(core);
+
+        const connectors = element('section', 'profile-card-section');
+        connectors.append(element('h3', '', 'Connectors'),
+            element('p', 'profile-note', 'Chat models, NPC Voice and PipVision for this profile are set in Models & Quick Slots.'));
+        const models = element('button', 'button secondary', 'Open Models & Quick Slots');
+        models.type = 'button';
+        models.dataset.profileControl = 'core';
+        models.onclick = () => {
+            if (profileDirty) return message('Save or discard your profile changes first.', true);
+            if (awaitingProfile || !modelButton) return;
+            modelGroup = profile.id;
+            modelView = true;
+            detail.scrollTop = 0;
+            readProfiles();
+        };
+        connectors.append(models);
+        detail.append(connectors);
+
+        const overrides = element('details', 'profile-overrides');
+        overrides.open = true;
+        overrides.append(element('summary', '', 'Overrides'),
+            element('p', 'profile-note', 'Select a setting to change it for this profile.'));
+        const find = element('input');
+        find.type = 'search';
+        find.placeholder = 'Find a setting';
+        find.setAttribute('aria-label', 'Find a setting');
+        find.value = editorFilter;
+        find.oninput = () => {
+            editorFilter = find.value;
+            filterOverrides();
+        };
+        const rows = element('div', 'settings-grid profile-override-grid');
+        profile.settings.forEach(setting => rows.append(overrideRow(setting)));
+        const empty = element('p', 'profile-note', profile.settings.length ? 'No settings match.' : 'No settings can be overridden here.');
+        empty.id = 'profile-override-empty';
+        overrides.append(find, rows, empty);
+        detail.append(overrides);
+
+        const footer = element('div', 'global-actions profile-editor-actions');
+        const discard = element('button', 'button secondary', 'Discard');
+        const save = element('button', 'button', 'Save');
+        discard.id = 'profile-discard';
+        save.id = 'profile-save';
+        discard.type = save.type = 'button';
+        discard.onclick = discardEditor;
+        save.onclick = saveEditor;
+        footer.append(discard, save);
+        detail.append(footer);
+        filterOverrides();
+        if (locked) detail.querySelectorAll('[data-profile-control]').forEach(control => control.disabled = true);
+        updateEditorActions();
+        if (editorConflict) {
+            // The review sits at the top. Show it and offer Keep first.
+            detail.scrollTop = 0;
+            detail.querySelector('.profile-conflict .button:not(.secondary)')?.focus({ preventScroll: true });
+        } else if (focusId && byId(focusId) && !byId(focusId).disabled) byId(focusId).focus();
+        else if (focusId && (focusId !== 'profile-list-selected' || document.activeElement === document.body))
+            list.querySelector('[aria-pressed=true]')?.focus();
+    }
+
+    function discardEditor() {
+        if (profileSaving || (!editorDraft.size && !profileUncertain)) return;
+        const uncertain = profileUncertain;
+        editorDraft.clear();
+        editorConflict = false;
+        profileUncertain = false;
+        lockProfile(false);
+        if (uncertain) return readProfiles();
+        showEditor();
+        list.querySelector('[aria-pressed=true]')?.focus();
+        message('Profile changes discarded.');
+    }
+
+    function saveEditor() {
+        if (!editorDraft.size || profileSaving || profileUncertain || editorConflict || awaitingProfile) return;
+        const profile = editorSnapshot.profile;
+        const fields = { profile: profile.id };
+        const set = {}, clear = [];
+        for (const field of ['label', 'slot', 'prompt']) {
+            if (!editorDraft.has(field)) continue;
+            const value = editorDraft.get(field);
+            if (field === 'label' && !value.trim()) {
+                message('A profile needs a name.', true);
+                return byId('profile-label')?.focus();
+            }
+            if (field === 'label' && /[\u0000-\u001f\u007f]/.test(value)) {
+                message('Remove tabs and other control characters from the name.', true);
+                return byId('profile-label')?.focus();
+            }
+            fields[field] = field === 'label' ? value.trim() : value;
+        }
+        for (const [field, value] of editorDraft) {
+            if (!field.startsWith('s:')) continue;
+            const key = field.slice(2);
+            if (value.invalid) {
+                const setting = profile.settings.find(item => item.key === key);
+                message('Enter a valid value for ' + setting.label + (typeof setting.min === 'number' ?
+                    ' (' + setting.min + ' to ' + setting.max + ')' : '') + '.', true);
+                editorFilter = '';
+                const find = detail.querySelector('.profile-overrides input[type=search]');
+                if (find) find.value = '';
+                filterOverrides();
+                return detail.querySelector('[data-key="' + key + '"] [data-profile-control=value]')?.focus();
+            }
+            if (value.present) set[key] = value.value;
+            else clear.push(key);
+        }
+        if (Object.keys(set).length) fields.set = set;
+        if (clear.length) fields.clear = clear;
+        sendEditor('save', fields);
+    }
+
+    // The unsaved-changes review on close, as for Global Settings.
+    function reviewProfile() {
+        if (review.open) return;
+        const profile = editorSnapshot.profile;
+        const name = profileTitle(editorSnapshot.profiles.find(item => item.id === profile.id));
+        const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
+        byId('review-summary').textContent = (editorDraft.size === 1 ? '1 unsaved change' : editorDraft.size + ' unsaved changes') +
+            ' will be lost.';
+        first.replaceChildren();
+        rest.replaceChildren();
+        [...editorDraft.keys()].forEach((field, index) => {
+            const setting = field.startsWith('s:') && profile.settings.find(item => item.key === field.slice(2));
+            const item = element('li', '', setting ? setting.label : { label: 'Name', slot: 'Slot', prompt: 'Prompt' }[field]);
+            item.append(element('span', '', ' · ' + name));
+            (index < 3 ? first : rest).append(item);
+        });
+        more.hidden = !rest.childElementCount;
+        const expand = expanded => {
+            rest.hidden = !expanded;
+            more.setAttribute('aria-expanded', String(expanded));
+            more.textContent = expanded ? 'Show Fewer' : 'Show ' + rest.childElementCount + ' More';
+        };
+        expand(false);
+        more.onclick = () => expand(rest.hidden);
+        byId('review-keep').onclick = () => review.close();
+        byId('review-discard').onclick = () => {
+            if (!review.open) return;
+            review.close();
+            editorDraft.clear();
+            editorConflict = false;
+            lockProfile(false);
+            send('close');
+        };
+        hideHelp();
+        review.showModal();
+        first.parentElement.scrollTop = 0;
+    }
+
     function selectPanel(target) {
         if (profileDirty || starWork || recovery || uncertain || (port && waiting) || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
         window.synthDropdown?.close(false);
@@ -2034,6 +2689,8 @@
         clearNpcs();
         modelView = false;
         clearProfiles();
+        editorSelection = 0;
+        editorFilter = '';
         refresh.disabled = false;
         for (const tab of panelTabs) {
             const active = tab === target;
