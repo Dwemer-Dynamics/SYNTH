@@ -986,12 +986,12 @@
         "Version20270116100000": {
             "class": "Synth\\Migrations\\Version20270116100000",
             "files": {
-                "Version20270116100000.php": "ac8dd7d896407d9e352f5cb59a3e84400cd0c7886d7326ff7c043eb025016c3f",
-                "Version20270116100000.structure.txt": "9c34884d72a8aff833e6ad28997783bb977627a03ed72254ffc47d331bb410d5"
+                "Version20270116100000.php": "edcdc1377416de1605a98786c0b229f4d06399fa9e3663c720a6900b94ced866",
+                "Version20270116100000.structure.txt": "be374002f42365bad28c4c28e5856ee6f438b6d5f6e53630511ae50f7875c07c"
             },
             "structure": {
                 "file": "Version20270116100000.structure.txt",
-                "entries": 15
+                "entries": 16
             }
         }
     }

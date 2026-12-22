@@ -13,8 +13,9 @@ function createCharacterCreator(byId, send, back) {
             reject(new Error('Open this menu in a loaded game.'));
             return;
         }
-        // The native menu accepts commands of up to 32 KiB, payload included.
-        if (JSON.stringify(payload).length > 30000) {
+        // The native menu refuses (and retires) a command over 32 KiB: count the payload as it travels, JSON text inside
+        // JSON, in UTF-8 bytes, with room for the envelope.
+        if (new TextEncoder().encode(JSON.stringify(JSON.stringify(payload))).length > 32000) {
             reject(new Error('The character is too large.'));
             return;
         }
@@ -119,11 +120,11 @@ function createCharacterCreator(byId, send, back) {
         if (tip) option.title = tip;
         return option;
     }));
-    // Fallout 4 biped slots 30-45 in BOD2 bit order; outfits overlap when they share a bit.
+    // Fallout 4 biped slots 30-52 in BOD2 bit order; outfits overlap when they share a bit.
     const slotNames = ['Hair Top', 'Hair Long', 'Head', 'Body', 'Left Hand', 'Right Hand', 'Torso Under', 'Left Arm Under',
         'Right Arm Under', 'Left Leg Under', 'Right Leg Under', 'Torso', 'Left Arm', 'Right Arm', 'Left Leg', 'Right Leg',
         'Headband', 'Eyes', 'Beard', 'Mouth', 'Neck', 'Ring', 'Scalp'];
-    const slots = mask => slotNames.filter((_, i) => mask & (1 << i)).join(', ');
+    const slots = mask => slotNames.filter((_, i) => mask & (1 << i)).join(', ') || 'Other Slot';
     const state = id => request('state', {id});
 
     function mount(panelHost, id, imported, advanced) {
@@ -236,7 +237,7 @@ function createCharacterCreator(byId, send, back) {
                 status.textContent = 'Draft ready. Review before saving.';
             });
         }
-        let saved, catalog, recipe, pending = false, changed = false, serial = 0, offset = 0;
+        let saved, catalog, recipe, pending = false, changed = false, serial = 0, offset = 0, unknownVoice = '';
         const report = error => { status.textContent = error.message || 'Could not load the creator.'; };
         const missingItems = () => recipe?.items.filter(row => !catalog?.items[row.id]) || [];
         const warning = document.createElement('div');
@@ -249,20 +250,24 @@ function createCharacterCreator(byId, send, back) {
             const missingFace = recipe && catalog && !catalog.faces[recipe.face];
             const blocked = missing.length > 0 || missingFace;
             warning.hidden = !blocked;
+            let alert = '';
             if (missing.length) {
-                warning.textContent = 'Some items are no longer in the catalog.' +
+                alert = 'Some items are no longer in the catalog.' +
                     (saved?.locked ? ' This placement is locked.' : ' Remove them in Advanced before saving.');
             }
             if (missingFace) {
-                warning.textContent = saved?.locked ? 'This face is unavailable. This placement is locked.' : 'This face is unavailable. Pick another face in Advanced.';
+                alert = saved?.locked ? 'This face is unavailable. This placement is locked.' : 'This face is unavailable. Pick another face in Advanced.';
             }
+            if (warning.textContent !== alert) warning.textContent = alert;
             fields.disabled = pending || !!saved?.locked;
             const basic = root.classList.contains('cc-basic');
             actions.hidden = (basic && review.hidden) || !!(saved?.linked && !saved.locked);
             reload.hidden = basic;
             edit.hidden = !!id;
             edit.disabled = pending || !applyDraft;
-            for (const control of tools.querySelectorAll('input,textarea,button')) control.disabled = pending || blocked || !applyDraft;
+            for (const control of tools.querySelectorAll('input,textarea,button')) {
+                control.disabled = pending || (!control.closest('.cc-mode') && (blocked || !applyDraft));
+            }
             saveSpawn.disabled = blocked || pending || !recipe || !!saved?.locked;
             saveSpawn.hidden = !!id;
             for (const input of identity.querySelectorAll('input,textarea,select,button')) input.disabled = pending;
@@ -315,12 +320,21 @@ function createCharacterCreator(byId, send, back) {
                 return line;
             });
             replaceContents(get('inventory'), ...rows);
+            const worn = recipe.items.filter(row => row.equip).map(row => row.id).sort().join();
+            get('outfit').value = sortedOutfits().find(([, [, pieces]]) => [...pieces].sort().join() === worn)?.[0] || '';
+            get('default').hidden = get('outfit').value === suggestion;
+            if (get('results').childElementCount) search(offset).catch(report);
             get('total').textContent = recipe.items.length + (recipe.items.length === 1 ? ' item' : ' items') + ' (max 64)';
             update();
         }
         const conflict = mask => recipe.items.some(row => row.equip && (catalog.items[row.id]?.[2] || 0) & mask);
         // An outfit replaces only the worn pieces; carried items stay.
         function outfit(key) {
+            if (!key) {
+                get('outfit').value = '';
+                inventory();
+                return;
+            }
             recipe.items = recipe.items.filter(row => !row.equip);
             for (const piece of catalog.outfits[key]?.[1] || []) {
                 if (!catalog.items[piece] || recipe.items.length >= 64) continue;
@@ -358,16 +372,26 @@ function createCharacterCreator(byId, send, back) {
                         return;
                     }
                     const existing = recipe.items.find(row => row.id === key);
+                    if (existing?.equip && !equip) {
+                        status.textContent = 'Already worn. One worn piece is kept per item.';
+                        return;
+                    }
                     if (existing && !equip) existing.count = Math.min(existing.count + 1, key === '00000F' ? 1000000 : 1000);
-                    else if (!existing) recipe.items.push({id: key, count: 1, equip});
-                    get('outfit').value = equip ? '' : get('outfit').value;
+                    else if (existing) {
+                        if (existing.count > 1) status.textContent = 'One ' + item[0] + ' is now worn; the rest are no longer carried.';
+                        existing.count = 1;
+                        existing.equip = true;
+                    } else recipe.items.push({id: key, count: 1, equip});
                     dirty();
                     inventory();
                 };
                 line.append(info, button('Add', () => add(false)));
                 if (item[2]) {
                     line.append(button(conflict(item[2]) ? 'Use Instead' : 'Wear', () => {
-                        recipe.items = recipe.items.filter(row => !(row.equip && (catalog.items[row.id]?.[2] || 0) & item[2]) && row.id !== key);
+                        // A replaced worn piece stays with the character, carried.
+                        for (const row of recipe.items) {
+                            if (row.equip && row.id !== key && (catalog.items[row.id]?.[2] || 0) & item[2]) row.equip = false;
+                        }
                         add(true);
                     }));
                 }
@@ -400,8 +424,8 @@ function createCharacterCreator(byId, send, back) {
                         // Voice types the server has samples for; an imported unknown voice stays selectable as itself.
                         input = document.createElement('select');
                         options(input, [['', 'Automatic'], ...catalog.voices.map(voice => [voice, voice])]);
-                        if (imported.voiceid && !catalog.voices.includes(imported.voiceid)) input.add(new Option(imported.voiceid, imported.voiceid));
-                        input.value = typeof imported.voiceid === 'string' ? imported.voiceid : '';
+                        input.value = catalog.voices.includes(imported.voiceid) ? imported.voiceid : '';
+                        if (imported.voiceid && !input.value) unknownVoice = imported.voiceid;
                         input.onchange = dirty;
                     } else {
                         input = document.createElement(['npc_static_bio', 'personality', 'speechstyle', 'goal'].includes(key) ? 'textarea' : 'input');
@@ -558,7 +582,8 @@ function createCharacterCreator(byId, send, back) {
                 saved.recipe ? 'Creation settings saved.' : 'Review the suggested outfit and save creation settings.';
             if (!id) {
                 changed = !!imported.export_version;
-                status.textContent = changed ? 'Imported into this draft. Review before saving.' : '';
+                status.textContent = !changed ? '' : unknownVoice ? 'Imported. Voice ' + unknownVoice + ' is not installed, so Automatic is used.' :
+                    'Imported into this draft. Review before saving.';
             }
             if (!saved.locked && !root.classList.contains('cc-basic')) await search();
         }
@@ -567,7 +592,8 @@ function createCharacterCreator(byId, send, back) {
             if (recipe.items.some(row => !Number.isInteger(row.count) || row.count < 1 || row.count > (row.id === '00000F' ? 1000000 : 1000))) throw new Error('Check item quantities.');
             recipe.outfit = get('outfit').value || null;
             if (!id) {
-                const doc = {...imported, export_version: '1.0', creation: recipe};
+                const doc = {export_version: '1.0', creation: recipe};
+                if (Array.isArray(imported.goals)) doc.goals = imported.goals.slice(0, 8);
                 for (const [key, input] of Object.entries(inputs)) {
                     if (key === 'goal') {
                         if (goalEdited) {

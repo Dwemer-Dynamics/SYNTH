@@ -180,26 +180,31 @@ final class GameRpcMethods
     }
 
     /**
-     * character.spawn (Create Character): the load, the menu's request id, the placement's creation key, the name, the
-     * Fallout4.esm face donor, race, sex, protection and disposition, and up to 64 distinct Fallout4.esm items. Exactly
-     * these keys; whether a key is acceptable to place is the game's check.
+     * character.spawn (Create Character): the load, the menu's request id, the placement's creation key, the name,
+     * `character` (the Fallout4.esm face donor, race, sex, protection and disposition) and up to 64 distinct Fallout4.esm
+     * items: eight keys, the client's limit. Whether a key is acceptable to place is the game's check.
      *
      * @param array<string, mixed> $params
      * @return array<string, mixed>|null
      */
     private static function cleanCharacterSpawn(array $params): ?array
     {
-        $keys = ['allow_new', 'creation_key', 'disposition', 'face', 'items', 'name', 'playthrough_id', 'protection', 'race',
-            'request_id', 'session_id', 'sex'];
+        $keys = ['allow_new', 'character', 'creation_key', 'items', 'name', 'playthrough_id', 'request_id', 'session_id'];
         $given = array_keys($params);
         sort($given);
+        $character = $params['character'] ?? null;
+        $traits = is_array($character) ? array_keys($character) : [];
+        sort($traits);
+        if ($given !== $keys || $traits !== ['disposition', 'face', 'protection', 'race', 'sex']) {
+            return null;
+        }
         $uuid = '/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D';
-        if ($given !== $keys || !is_bool($params['allow_new']) || !is_string($params['request_id']) || !preg_match($uuid, $params['request_id'])
+        if (!is_bool($params['allow_new']) || !is_string($params['request_id']) || !preg_match($uuid, $params['request_id'])
             || !is_string($params['creation_key']) || !preg_match($uuid, $params['creation_key'])
-            || !is_string($params['face']) || !preg_match('/^[0-9A-F]{6}$/D', $params['face'])
-            || !in_array($params['race'], ['human', 'ghoul'], true) || !in_array($params['sex'], ['male', 'female'], true)
-            || !in_array($params['protection'], ['normal', 'protected', 'essential'], true)
-            || !in_array($params['disposition'], ['neutral', 'friendly', 'hostile'], true)
+            || !is_string($character['face']) || !preg_match('/^[0-9A-F]{6}$/D', $character['face'])
+            || !in_array($character['race'], ['human', 'ghoul'], true) || !in_array($character['sex'], ['male', 'female'], true)
+            || !in_array($character['protection'], ['normal', 'protected', 'essential'], true)
+            || !in_array($character['disposition'], ['neutral', 'friendly', 'hostile'], true)
             || !is_array($params['items']) || !array_is_list($params['items']) || count($params['items']) > 64) {
             return null;
         }
@@ -209,7 +214,7 @@ final class GameRpcMethods
             }
         }
         $name = $params['name'];
-        if (!is_string($name) || trim($name) === '' || strlen($name) > 240 || !preg_match('/^[^\x00-\x1f\x7f]+$/uD', $name)) {
+        if (!is_string($name) || trim($name) === '' || mb_strlen($name, 'UTF-8') > 240 || !preg_match('/^[^\x00-\x1f\x7f]+$/uD', $name)) {
             return null;
         }
         $seen = [];

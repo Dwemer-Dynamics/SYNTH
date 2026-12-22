@@ -5,6 +5,7 @@ column|public|core_character_creation|created_at|timestamp with time zone|timest
 column|public|core_character_creation|creation_key|uuid|uuid|YES||
 column|public|core_character_creation|playthrough_id|text|text|NO||
 column|public|core_character_creation|recipe|jsonb|jsonb|NO||
+column|public|core_character_creation|requested_session|text|text|YES||
 column|public|core_character_creation|revision|integer|int4|NO|1|
 column|public|core_character_creation|spawn_name|text|text|YES||
 constraint|public|core_character_creation|core_character_creation_character_id_fkey|f|t|FOREIGN KEY (character_id) REFERENCES core_npc(id) ON DELETE CASCADE

@@ -44,10 +44,10 @@ final class CharacterCreation extends AbstractCharacterCreation
         return CharacterCreationDao::current()->saveRecipe($characterId, $revision, $recipeJson);
     }
 
-    /** @return array{creation_key: string, spawn_name: string, bound_rid: ?string}|null */
-    public static function reserve(int $characterId, int $revision, string $playthroughId, string $name, string $key): ?array
+    /** @return array{creation_key: string, spawn_name: string, bound_rid: ?string, requested_session: string}|null */
+    public static function reserve(int $characterId, int $revision, string $playthroughId, string $name, string $key, string $sessionId): ?array
     {
-        return CharacterCreationDao::current()->reserve($characterId, $revision, $playthroughId, $name, $key);
+        return CharacterCreationDao::current()->reserve($characterId, $revision, $playthroughId, $name, $key, $sessionId);
     }
 
     public static function release(string $key, int $revision): void

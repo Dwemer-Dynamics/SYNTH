@@ -23,6 +23,7 @@ final class Version20270116100000 extends AbstractMigration
                 revision integer NOT NULL DEFAULT 1,
                 creation_key uuid,
                 spawn_name text,
+                requested_session text,
                 bound_rid text,
                 bound_session text,
                 created_at timestamptz NOT NULL DEFAULT now()

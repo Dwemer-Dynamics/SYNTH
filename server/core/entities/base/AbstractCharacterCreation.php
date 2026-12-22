@@ -37,6 +37,9 @@ class AbstractCharacterCreation
     #[ORM\Column(name: 'recipe', type: 'json', options: ['jsonb' => true])]
     protected mixed $recipe = null;
 
+    #[ORM\Column(name: 'requested_session', type: 'text', nullable: true)]
+    protected ?string $requestedSession = null;
+
     #[ORM\Column(name: 'revision', type: 'integer')]
     protected int $revision;
 
@@ -54,6 +57,7 @@ class AbstractCharacterCreation
             'creation_key' => $this->creationKey,
             'playthrough_id' => $this->playthroughId,
             'recipe' => $this->recipe,
+            'requested_session' => $this->requestedSession,
             'revision' => $this->revision,
             'spawn_name' => $this->spawnName,
         ];

@@ -4,7 +4,7 @@ Reads only Fallout4.esm and its English string table; never writes to the game f
 - faces: appearance donors keyed by Fallout4.esm local ID, [race, sex, preset number]. Human faces are the
   character-creation presets; Ghoul faces are the only non-templated adult ghoul faces in the master (male only).
 - outfits: vanilla OTFT presets whose every piece resolves to one playable, named, non-power-armor ARMO with
-  non-overlapping slots, [label, [piece ids]]. Leveled entries take their first armor, as the engine's default.
+  non-overlapping slots, [label, [piece ids]]. A leveled entry is represented by its first listed armor.
 - items: playable, named, script-free ARMO/WEAP/ALCH/AMMO/MISC records, [name, category, slot mask, weight, value].
 """
 from pathlib import Path
@@ -17,11 +17,15 @@ MASTER = 'Fallout4.esm'
 HUMAN_RACE = 0x013746
 GHOUL_RACE = 0x0EAFB6
 CATEGORIES = {b'ARMO': 'Apparel', b'WEAP': 'Weapons', b'AMMO': 'Ammunition', b'ALCH': 'Aid', b'MISC': 'Misc'}
-WANTED = {b'NPC_', b'OTFT', b'LVLI', b'KYWD'} | set(CATEGORIES)
+WANTED = {b'NPC_', b'OTFT', b'LVLI', b'KYWD', b'RACE'} | set(CATEGORIES)
 NON_PLAYABLE = 0x4  # ARMO/WEAP/AMMO record flag
 CAPS = 0x00000F
 # Mod parts, workshop shipments and companion-only ammo are not carried items.
-SKIPPED_PREFIXES = ('miscmod_', 'shipment_', 'companionammo', 'vrworkshop', 'cc_')
+SKIPPED_PREFIXES = ('miscmod_', 'shipment_', 'companionammo', 'vrworkshop', 'cc_', 'skin', 'old')
+# Obsolete, stand-in and quest-only records.
+SKIPPED_TERMS = ('obsolete', '_fake', 'mq102pipboy')
+# Apparel a human cannot wear: creature-only pieces and Dogmeat's gear.
+UNWEARABLE_KEYWORDS = ('playerCannotEquip', 'ClothingDogmeat')
 TECHNICAL_WEAPONS = ('dummy', 'unarmed', 'mortar', 'beacon', 'signal', 'relay', 'artillery', 'nuke', 'test', 'debug')
 
 
@@ -106,6 +110,11 @@ def build(data_dir):
         return ' '.join(text.get(struct.unpack('<I', value)[0], '').split()) if value and len(value) == 4 else ''
 
     keywords = {form: editor(body) for form, (tag, _, body) in master.items() if tag == b'KYWD'}
+    races = {form: editor(body) for form, (tag, _, body) in master.items() if tag == b'RACE'}
+
+    def worn_by_creature(form_fields):
+        race = get(form_fields, b'RNAM')
+        return bool(race) and 'SuperMutant' in races.get(struct.unpack('<I', race)[0], '')
 
     def has_keyword(form_fields, word):
         value = get(form_fields, b'KWDA')
@@ -121,9 +130,10 @@ def build(data_dir):
         if tag not in CATEGORIES or form > 0xFFFFFF:
             continue
         label, edid = name(body), editor(body).lower()
-        if (not label or get(body, b'VMAD') or edid.startswith(SKIPPED_PREFIXES)
+        if (not label or get(body, b'VMAD') or edid.startswith(SKIPPED_PREFIXES) or any(term in edid for term in SKIPPED_TERMS)
                 or (tag in (b'ARMO', b'WEAP', b'AMMO') and flags & NON_PLAYABLE)
-                or (tag == b'ARMO' and (not slot_mask(body) or has_keyword(body, 'ArmorTypePower')))
+                or (tag == b'ARMO' and (not slot_mask(body) or has_keyword(body, 'ArmorTypePower') or worn_by_creature(body)
+                                        or any(has_keyword(body, word) for word in UNWEARABLE_KEYWORDS)))
                 or (tag == b'MISC' and form != CAPS and get(body, b'CVPA') is None and 'junk' not in edid)):
             continue
         if tag == b'MISC' and form == CAPS:

@@ -60,6 +60,16 @@
     }, () => {
         byId('open-creator')?.focus();
     });
+    // Close, Settings, Player and Narrators leave Create Character too: ask before discarding a draft, then retire it.
+    master.querySelector('.menu-header-actions').addEventListener('click', event => {
+        if (!creator.active() || !event.target.closest('button')) return;
+        if (!creator.mayLeave()) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
+        creator.clear();
+    }, true);
     let session = null;
     let disconnected = false;
     let pendingClose = null;
@@ -2447,7 +2457,7 @@
         } else if (event.key === 'Tab') {
             const root = [dialog, chat, wheel, utilities, master].find(node => !node.hidden);
             if (!root) return;
-            const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary,#lines'))
+            const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary,#creator-panel summary,#lines'))
                 .filter(node => node.offsetWidth && !node.matches(':disabled'));
             const first = controls[0];
             const last = controls[controls.length - 1];

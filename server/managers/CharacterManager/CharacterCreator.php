@@ -24,6 +24,7 @@ use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\CharacterCreation;
 use Synth\Managers\GameRpc\AdvertisedMethods;
 use Synth\Managers\GameRpc\GameCallFailedException;
+use Synth\Managers\GameRpc\GameNotConnectedException;
 use Synth\Managers\GameRpc\GameRpc;
 use Synth\Managers\GameRpc\GameRpcClient;
 use Synth\Managers\GameRpc\GameRpcException;
@@ -43,7 +44,8 @@ final class CharacterCreator
     // Profile text the creator writes, with the longest text kept, in characters.
     private const TEXT = ['occupation' => 255, 'npc_static_bio' => 4000, 'personality' => 4000, 'speechstyle' => 4000, 'goal' => 4000];
     private const SPAWN_TIMEOUT_MS = 6000;
-    private const GENERATE_TOKENS = 2500;
+    // Game answers that certainly came before anyone was placed; only these free a first reservation.
+    private const NOT_PLACED = ['method_unavailable', 'invalid_params'];
 
     /** @var array{faces: array<string, array>, outfits: array<string, array>, items: array<string, array>}|null */
     private static ?array $resource = null;
@@ -219,6 +221,9 @@ final class CharacterCreator
         if ($name === null || $name !== self::text($body['name'] ?? null, 120)) {
             throw new DomainException('Enter a character name.');
         }
+        if (preg_match('/[\x00-\x1f\x7f]/', $name) === 1) {
+            throw new DomainException('Use a name on one line, without tabs.');
+        }
         $recipe = self::recipe($doc['creation'] ?? null, $catalog);
         $voice = $doc['voiceid'] ?? null;
         if ($voice !== null && !in_array($voice, $catalog['voices'], true)) {
@@ -233,7 +238,7 @@ final class CharacterCreator
         }
         $id = CharacterCreation::create($profile, $load['playthrough_id'], json_encode($recipe, JSON_THROW_ON_ERROR));
         if ($id === null) {
-            throw new DomainException('A character with that name already exists. Choose another name.');
+            throw new DomainException('That name is taken by another character, possibly in another playthrough. Choose another name.');
         }
 
         return $this->state($id, $load);
@@ -263,7 +268,7 @@ final class CharacterCreator
     {
         $id = self::id($body);
         $state = $this->state($id, $load);
-        if ($state['recipe'] === null || ($body['revision'] ?? null) !== $state['revision'] || ($body['name'] ?? null) !== $state['name']
+        if (($body['revision'] ?? null) !== $state['revision'] || ($body['name'] ?? null) !== $state['name']
             || ($state['linked'] && !$state['locked'])) {
             throw new DomainException('Check the name and press Reload Saved before spawning.');
         }
@@ -272,27 +277,35 @@ final class CharacterCreator
         if (!(new AdvertisedMethods($client))->supports(GameRpcMethods::CHARACTER_SPAWN)) {
             throw new DomainException('This game cannot place created characters yet.');
         }
-        $first = !$state['locked'];
-        $placement = CharacterCreation::reserve($id, $state['revision'], $load['playthrough_id'], $state['name'], self::uuid());
-        if ($placement === null) {
-            throw new DomainException('This character changed. Press Reload Saved.');
-        }
         [$race, $sex] = $catalog['faces'][$recipe['face']];
-        $params = $load + ['request_id' => $requestId, 'creation_key' => $placement['creation_key'], 'name' => $placement['spawn_name'],
-            'allow_new' => $placement['bound_rid'] === null, 'face' => $recipe['face'], 'race' => strtolower($race),
-            'sex' => strtolower($sex), 'protection' => $recipe['protection'], 'disposition' => $recipe['disposition'],
-            'items' => $recipe['items']];
+        $params = $load + ['request_id' => $requestId, 'creation_key' => self::uuid(), 'name' => $state['name'], 'allow_new' => true,
+            'character' => ['face' => $recipe['face'], 'race' => strtolower($race), 'sex' => strtolower($sex),
+                'protection' => $recipe['protection'], 'disposition' => $recipe['disposition']], 'items' => $recipe['items']];
+        // Checked before anything is reserved, so a request the game would refuse never locks the character.
         if (GameRpcMethods::cleanParams(GameRpcMethods::CHARACTER_SPAWN, $params) === null) {
             throw new DomainException('This character cannot be placed. Check its name and items.');
         }
+        $first = !$state['locked'];
+        $placement = CharacterCreation::reserve($id, $state['revision'], $load['playthrough_id'], $state['name'],
+            $params['creation_key'], $load['session_id']);
+        if ($placement === null) {
+            throw new DomainException('This character changed. Press Reload Saved.');
+        }
+        // A new actor only in the load that first asked: after a reload an unconfirmed placement may already exist.
+        $params = ['creation_key' => $placement['creation_key'], 'name' => $placement['spawn_name'],
+            'allow_new' => $placement['bound_rid'] === null && $placement['requested_session'] === $load['session_id']] + $params;
         try {
             $answer = $client->call(GameRpcMethods::CHARACTER_SPAWN, $params, self::SPAWN_TIMEOUT_MS);
         } catch (GameCallFailedException $failed) {
-            // A first request the game refused before placing anyone gets a fresh placement next time.
+            if ($first && in_array($failed->errorCode, self::NOT_PLACED, true)) {
+                CharacterCreation::release($placement['creation_key'], $state['revision'] + 1);
+            }
+            throw new DomainException('The game refused the placement (' . $failed->errorCode . ').');
+        } catch (GameNotConnectedException) {
             if ($first) {
                 CharacterCreation::release($placement['creation_key'], $state['revision'] + 1);
             }
-            throw new DomainException('The game refused the placement (' . $failed->getMessage() . ').');
+            throw new DomainException('The game was unavailable. Reconnect and try again.');
         } catch (GameRpcException) {
             throw new DomainException('Placement was not confirmed. Reconnect and retry this same character.');
         }
@@ -301,11 +314,12 @@ final class CharacterCreator
                 throw new DomainException('The game reply did not match the placement.');
             }
         }
-        if (!is_string($answer['rid'] ?? null) || !CharacterCreation::bind($placement['creation_key'], $answer['rid'], $load['session_id'])) {
+        if (!is_string($answer['rid'] ?? null) || preg_match('/^0x[0-9A-F]{8}$/D', $answer['rid']) !== 1 || !CharacterCreation::bind($placement['creation_key'], $answer['rid'], $load['session_id'])) {
             throw new DomainException('Placement was not confirmed. Retry this same character.');
         }
 
-        return ['complete' => ($answer['complete'] ?? false) === true] + $this->state($id, $load);
+        return ['complete' => ($answer['complete'] ?? false) === true, 'repeated' => ($answer['repeated'] ?? false) === true]
+            + $this->state($id, $load);
     }
 
     /**
