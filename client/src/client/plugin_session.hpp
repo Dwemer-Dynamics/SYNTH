@@ -2616,7 +2616,7 @@ public:
     [[nodiscard]] std::string dashboard_url(DashboardPage page = DashboardPage::home, std::uint64_t profile = 0) const {
         auto target = configuration_.server.base_url +
             (page == DashboardPage::life ? "ui/?section=roleplay&tab=bgl" :
-             page == DashboardPage::life_history ? "ui/?section=roleplay&tab=bglhistory" :
+             page == DashboardPage::life_history ? "ui/?section=roleplay&tab=bgl&bgl_tab=history" :
              page == DashboardPage::player ? "ui/configuration?tab=player#player-character" :
              page == DashboardPage::narrators ? "ui/configuration?tab=narrator" :
              page == DashboardPage::models ? "ui/configuration?tab=settings&settings_tab=global-connectors" :

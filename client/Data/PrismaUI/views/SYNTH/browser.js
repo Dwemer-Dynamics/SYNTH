@@ -19,7 +19,7 @@
     const PAGES = {
         '': 'Server Home',
         '?section=roleplay&tab=bgl': 'Background Life',
-        '?section=roleplay&tab=bglhistory': 'Background Life History',
+        '?section=roleplay&tab=bgl&bgl_tab=history': 'Background Life History',
         'configuration?tab=player#player-character': 'Player',
         'configuration?tab=narrator': 'Narrators',
         'configuration?tab=settings&settings_tab=global-connectors': 'Models',

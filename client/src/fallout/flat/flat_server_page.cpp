@@ -56,7 +56,7 @@ bool frameable(const std::string& url) {
     static const std::regex address(
         R"(^https?://([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[A-Fa-f0-9:]+\])(:([0-9]{1,5}))?((/[A-Za-z0-9_.-]+)*)/ui/(.*)$)");
     static const std::regex page(
-        R"(^(|\?section=roleplay&tab=bgl(history)?|configuration\?tab=(narrator|prompts|settings|npc|serverplugins)|)"
+        R"(^(|\?section=roleplay&tab=bgl(&bgl_tab=history)?|configuration\?tab=(narrator|prompts|settings|npc|serverplugins)|)"
         R"(configuration\?tab=settings&settings_tab=global-connectors|configuration\?tab=player#player-character|)"
         R"(configuration\?tab=profiles(&profile=[1-9][0-9]{0,19})?|)"
         R"(configuration\?tab=npc&actor=(0x[0-9A-F]{8}|local-[0-9a-f]{6})&playthrough=[A-Za-z0-9][A-Za-z0-9._:-]{0,127}&)"
