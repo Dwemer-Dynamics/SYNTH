@@ -36,7 +36,7 @@ document.addEventListener('synth:menu-help', function () {
         ['Server Logs', 'Find server errors and warnings.'],
         ['System Health', 'Check server health, version and build.'],
         ['Cost Breakdown', 'Review usage costs.'],
-        ['Playthrough Manager', 'Find saved playthroughs.']
+        ['Manage Saves', 'Copy, restore and delete saves.']
     ]);
 
     // Closed details still contain available pages. Use the menu whose summary is on screen.

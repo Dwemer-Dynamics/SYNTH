@@ -86,6 +86,7 @@ $navigation['control'] = [
         ['key' => 'requests', 'icon' => '🔍', 'label' => 'Request Logs', 'href' => '/?section=control&tab=requests', 'route' => true],
         ['key' => 'health', 'icon' => '❤️', 'label' => 'System Health', 'href' => '/?section=control&tab=health', 'route' => true],
         ['key' => 'worldknowledgeaudit', 'icon' => '📖', 'label' => 'World Knowledge Audit', 'href' => '/?section=control&tab=worldknowledgeaudit', 'route' => true],
+        ['key' => 'worldknowledgedynamic', 'icon' => '🌍', 'label' => 'Playthrough World Knowledge', 'href' => '/?section=control&tab=worldknowledgedynamic', 'route' => true],
         ['key' => 'rellogs', 'icon' => '🔗', 'label' => 'Relationship Logs', 'href' => '/?section=control&tab=rellogs', 'route' => true],
         ['key' => 'relationships', 'icon' => '🤝', 'label' => 'Relationships', 'href' => '/?section=control&tab=relationships', 'route' => true],
     ]],
@@ -94,9 +95,9 @@ $navigation['control'] = [
         ['key' => 'responses', 'icon' => '💬', 'label' => 'Response Queue', 'href' => '/?section=control&tab=responses', 'route' => true],
     ]],
     ['key' => 'data-tools', 'label' => 'Data & Tools', 'aria' => 'Data and tools pages', 'items' => [
-        ['key' => 'cache', 'icon' => '🎼', 'label' => 'Audio & Image Cache', 'href' => '/?section=control&tab=cache', 'route' => true],
+        ['key' => 'storage', 'icon' => '🗄️', 'label' => 'Manage Saves', 'href' => '/?section=control&tab=storage', 'route' => true],
+        ['key' => 'cache', 'icon' => '🎼', 'label' => 'Audio Cache', 'href' => '/?section=control&tab=cache', 'route' => true],
         ['key' => 'gallery', 'icon' => '🖼️', 'label' => 'Image Gallery', 'href' => '/?section=control&tab=gallery', 'route' => true],
-        ['key' => 'playthrough', 'icon' => '🎮', 'label' => 'Playthrough Manager', 'href' => '/?section=control&tab=playthrough', 'route' => true],
         ['key' => 'database', 'icon' => '💾', 'label' => 'Database', 'href' => '/?section=control&tab=database', 'route' => true],
     ]],
 ];

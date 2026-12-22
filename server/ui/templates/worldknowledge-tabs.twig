@@ -1,7 +1,7 @@
 {#
-  World Knowledge navigation tabs across all six views:
+  World Knowledge navigation tabs across its five views:
   Articles (4-mode additive library), Stock Catalog (catalog-admin), Your Articles / Import & Export (authored-admin),
-  World State & Rules (dynamic), Gameplay & Rumors (gameplay), and Retrieval Audit (Control Panel).
+  World State & Rules (dynamic) and Gameplay & Rumors (gameplay). The retrieval audit is Control Panel > World Knowledge Audit.
 #}
 <nav class="wk-views" aria-label="World Knowledge views">
     {% set tabs = [
@@ -10,7 +10,6 @@
         {key: 'authored-admin', label: 'Your Articles / Import & Export', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=authored-admin'},
         {key: 'dynamic', label: 'World State & Rules', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=dynamic'},
         {key: 'gameplay', label: 'Gameplay & Rumors', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=gameplay'},
-        {key: 'audit', label: 'Retrieval Audit', href: ui_base_path ~ '/?section=control&tab=worldknowledgeaudit'}
     ] %}
     {% for item in tabs %}
         <a class="wk-tab"{% if knowledge_view == item.key %} aria-current="page"{% endif %} href="{{ item.href }}">{{ item.label }}</a>

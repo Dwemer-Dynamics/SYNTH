@@ -2,8 +2,7 @@
  * Relationship Logs (templates/control-relationship-logs.twig): relationship revisions from
  * GET /api/v1/control/relationship-logs, newest first, 50 a page. Each row shows the affinity and relationship type
  * before and after, and the evaluator's note with its best and worst moments. The type filter and page live in the
- * address (?kind=&offset=). Clean up requests (R13d) posts to /api/v1/control/request-audit/clear-relationship with the
- * session token: it deletes the evaluator's request audit rows, all or older than the chosen age; the history stays.
+ * address (?kind=&change=&offset=); Change (CHIM 4's filter) narrows the loaded page by how the change moved.
  */
 SynthUi.page('relationship-logs', ctx => {
     'use strict';
@@ -14,10 +13,18 @@ SynthUi.page('relationship-logs', ctx => {
     const params = new URLSearchParams(window.location.search);
     const kind = ['dialogue', 'npc'].includes(params.get('kind')) ? params.get('kind') : '';
     const offset = /^(0|[1-9][0-9]{0,8})$/.test(params.get('offset') ?? '') ? Number(params.get('offset')) : 0;
-    const pageUrl = changes => url.ui('/', {section: 'control', tab: 'rellogs', kind, ...changes});
+    const changeFilter = ['up', 'down', 'type'].includes(params.get('change')) ? params.get('change') : '';
+    const pageUrl = changes => url.ui('/', {section: 'control', tab: 'rellogs', kind, change: changeFilter, ...changes});
     const form = root.querySelector('[data-filters]');
     form.elements.kind.value = kind;
-    form.addEventListener('submit', event => { event.preventDefault(); window.location.assign(pageUrl({kind: form.elements.kind.value, offset: ''})); });
+    form.elements.change.value = changeFilter;
+    const apply = () => window.location.assign(pageUrl({kind: form.elements.kind.value, change: form.elements.change.value, offset: ''}));
+    form.addEventListener('submit', event => { event.preventDefault(); apply(); });
+    form.addEventListener('change', apply);
+    root.querySelector('[data-refresh]').href = pageUrl({offset: offset || ''});
+    const delta = item => Number(item.after_affinity ?? 0) - Number(item.before_affinity ?? item.after_affinity ?? 0);
+    const matches = item => changeFilter === 'up' ? delta(item) > 0 : changeFilter === 'down' ? delta(item) < 0
+        : changeFilter === 'type' ? item.before_type != null && item.before_type !== item.after_type : true;
 
     const formatLocalTimeFallback = value => {
         if (value === null || value === undefined || value === '') return '';
@@ -53,7 +60,6 @@ SynthUi.page('relationship-logs', ctx => {
     const why = item => [item.note && h('div', {text: item.note}),
         item.best && h('div', {class: 'synth-good', text: '+ ' + item.best}),
         item.worst && h('div', {class: 'synth-bad', text: '− ' + item.worst})].filter(Boolean);
-    const stat = (label, value) => h('div', {class: 'synth-card'}, h('p', {class: 'synth-stat-label', text: label}), h('div', {class: 'synth-stat-value', text: value}));
 
     let opener = null;
     const closeDialog = () => {
@@ -84,10 +90,7 @@ SynthUi.page('relationship-logs', ctx => {
     const load = async () => {
         try {
             const data = await api.json(url.root('/control/relationship-logs?' + new URLSearchParams({...(kind ? {kind} : {}), limit: String(LIMIT), offset: String(offset)})), {signal});
-            const items = Array.isArray(data.items) ? data.items : [];
-            const stats = root.querySelector('[data-stats]');
-            stats.replaceChildren(stat(kind ? 'Changes of this type' : 'Changes', Number(data.total ?? 0).toLocaleString('en-US')), stat('In the last hour', Number(data.last_hour ?? 0).toLocaleString('en-US')));
-            stats.hidden = false;
+            const items = (Array.isArray(data.items) ? data.items : []).filter(matches);
             const scope = root.querySelector('[data-scope]');
             const playthrough = items[0]?.playthrough_id;
             if (playthrough != null && items.every(item => item.playthrough_id === playthrough)) {
@@ -110,7 +113,8 @@ SynthUi.page('relationship-logs', ctx => {
                         h('div', {class: 'synth-toolbar'}, detailBtn)));
             }));
             root.querySelector('[data-region]').hidden = items.length === 0;
-            status(line, items.length ? `Showing ${offset + 1}–${offset + items.length} of ${Number(data.total ?? items.length).toLocaleString('en-US')} changes.` : offset > 0 ? 'No changes on this page.' : 'No relationship changes have been recorded yet.');
+            status(line, items.length ? `Relationship history loaded: ${items.length} ${items.length === 1 ? 'change' : 'changes'}.` : offset > 0 ? 'No changes on this page.'
+                : changeFilter ? 'No changes of this kind on this page.' : 'No relationship history yet. It starts once the game has loaded this save and a relationship changes.');
             const pager = root.querySelector('[data-pager]');
             pager.hidden = offset === 0 && (data.total ?? 0) <= LIMIT;
             const previous = pager.querySelector('[data-previous]');
@@ -124,17 +128,5 @@ SynthUi.page('relationship-logs', ctx => {
             if (error?.name !== 'AbortError') status(line, error.message || 'Relationship history could not be read.', 'error');
         }
     };
-    root.querySelector('[data-cleanup]').addEventListener('click', async () => {
-        const age = root.querySelector('[data-cleanup-age]').value;
-        if (!window.confirm((age ? 'Delete relationship evaluation requests older than ' + age + '?' : 'Delete ALL relationship evaluation requests?')
-            + ' This cannot be undone. The relationship changes listed here stay.')) return;
-        try {
-            await api.json(url.root('/control/request-audit/clear-relationship'), {method: 'POST', purpose: api.EDIT, signal,
-                body: {csrf_token: root.dataset.csrf || '', older_than: age}});
-            status(line, age ? 'Requests older than ' + age + ' were deleted.' : 'Every relationship evaluation request was deleted.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'The clean-up failed.', 'error');
-        }
-    });
     load();
 });

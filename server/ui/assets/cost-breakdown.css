@@ -108,3 +108,6 @@
     .cost-breakdown-page .cost-detail { padding-inline:6px; }
     .cost-breakdown-page .cost-purpose .cost-swatch { margin-right:4px; }
 }
+/* CHIM 4: the period heading in the body face, and the empty state as plain text under the divider. */
+.cost-breakdown-page h2.cost-range { font-family:var(--synth-font-body) !important; font-size:1.5em; font-weight:400; color:var(--synth-text); letter-spacing:normal; text-transform:none; }
+.cost-breakdown-page .empty-state { margin:12px 0 0; padding:12px 3px; border:0 !important; background:none !important; color:var(--synth-text); text-align:left; font-size:.95em; }
