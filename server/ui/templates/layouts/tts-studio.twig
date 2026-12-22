@@ -11,10 +11,9 @@
 {{ ui.page_head(page.title, page.note, {actions_html: sections}) }}
 {% endblock %}
 {% block page_tabs %}
-{% block studio_note %}{% endblock %}
 {% set active_tab = page.key in ['pronunciations', 'fillers'] ? page.key : studio_tab %}
 <nav class="tts-studio-tabs" aria-label="TTS Studio">
-    {% set badges = {samples: 'Local', fallbacks: 'Per connector', fillers: 'Cached', pronunciations: 'Global', higgs: 'Unavailable', cartesia: 'Guidance only'} %}
+    {% set badges = {samples: 'Local', fallbacks: 'Per connector', fillers: 'Global', pronunciations: 'Global', higgs: 'No Connector'} %}
     {% for label, keys in {
         'Connectors': ['pockettts', 'chatterbox', 'xtts', 'higgs', 'omnivoice', 'cartesia', 'inworld'],
         'Configuration': ['samples', 'fallbacks', 'fillers', 'pronunciations']
@@ -24,9 +23,9 @@
         <div class="tts-tab-list">
             {% for key in keys %}
             {% for item in nav.studio[0].items|filter(item => item.key == key) %}
-            <a href="{{ ui_base_path ~ item.href }}" data-tab="{{ key }}"{% if key == active_tab %} aria-current="page"{% endif %}>
+            <a href="{{ ui_base_path ~ item.href }}" data-tab="{{ key }}"{% if item.driver is defined %} data-driver="{{ item.driver }}"{% endif %}{% if key == active_tab %} aria-current="page"{% endif %}>
                 <span>{{ item.label }}</span>
-                <span class="tts-badge"{% if item.driver is defined %} data-provider-status{% endif %}>{{ badges[key]|default('Not checked') }}</span>
+                <span class="tts-badge{{ label == 'Configuration' ? ' is-set' : '' }}"{% if item.driver is defined %} data-provider-status{% endif %}>{{ badges[key]|default('Not checked') }}</span>
             </a>
             {% endfor %}
             {% endfor %}

@@ -40,9 +40,8 @@ $navigation['hub'] = [
         ['key' => 'llm', 'icon' => '🧠', 'label' => 'LLM', 'href' => '/configuration?tab=llm', 'route' => true],
         ['key' => 'chatmodes', 'icon' => '🎛️', 'label' => 'Chat Modes', 'href' => '/configuration?tab=chatmodes', 'route' => true],
         ['key' => 'ttscfg', 'icon' => '🔊', 'label' => 'TTS', 'href' => '/configuration?tab=ttscfg', 'route' => true],
-        ['key' => 'xtts', 'icon' => '📢', 'label' => 'TTS Studio', 'href' => '/tts-studio', 'route' => true],
         ['key' => 'sttcfg', 'icon' => '🎤', 'label' => 'STT', 'href' => '/configuration?tab=sttcfg', 'route' => true],
-        ['key' => 'pipvision', 'icon' => '🖼️', 'label' => 'ITT/PipVision', 'href' => '/configuration?tab=pipvision', 'route' => true],
+        ['key' => 'ittcfg', 'icon' => '🖼️', 'label' => 'ITT', 'href' => '/configuration?tab=ittcfg', 'route' => true],
         ['key' => 'keys', 'icon' => '🔑', 'label' => 'API Keys', 'href' => '/configuration?tab=keys', 'route' => true],
     ]],
     ['key' => 'world-behavior', 'label' => 'World & Behavior', 'items' => [
@@ -182,7 +181,7 @@ $navigation['synth'] = [
         ...$pick('settings', ['profiles']),
     ]],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick('hub',
-        ['llm', 'chatmodes', 'ttscfg', 'xtts', 'sttcfg', 'pipvision', 'keys'])],
+        ['llm', 'chatmodes', 'ttscfg', 'sttcfg', 'ittcfg', 'keys'])],
     ['key' => 'tools', 'menu' => 'settings', 'label' => 'Tools', 'items' => $pick('hub',
         ['prompts', 'automations', 'serverplugins', 'extensions'])],
 ];

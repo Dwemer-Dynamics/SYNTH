@@ -1,43 +1,45 @@
 {#
   Settings > AI & Voice > API Keys (/ui/configuration?tab=keys), chevo's keys.twig in SYNTH form. Global keys live in the
   shared dwemer api_keys store (one key for every Dwemer mod) and SYNTH-only keys in core_api_badge; both are read and
-  written through the edit API entity api-badge (ApiBadgeEditor). A saved key is never sent to this page: rows show only
-  whether one is saved, a blank field keeps it, and only an explicit Clear empties a SYNTH-only key.
+  written through the edit API entity api-badge (ApiBadgeEditor). A saved key is never sent to this page: a global key
+  shows only its masked preview, a SYNTH-only key whether one is saved; a blank field keeps it, and only an explicit Clear
+  empties a SYNTH-only key.
   ui/assets/keys.js (SynthUi.page('keys')) fills the rows. Test (OpenRouter, OpenAI) posts to ui/core/tests/apikey_test.php
   in the dialog below with the apiKeyTestToken loader's session token, only when pressed.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'keys', class: 'keys-page', title: 'API Keys', note: 'Changing or deleting provider keys affects all Dwemer mods.'} %}
+{% set page = {key: 'keys', class: 'keys-page', title: 'API Keys', note: 'Keys for paid AI and voice services'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/keys.css">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
 {% block page_attrs %} data-key-test-token="{{ key_test_token }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
-{# Provider presets in the legacy page's order: [provider id of the shared store, label, where to get a key, used by]. #}
+{# Provider presets in chevo's order: [provider id of the shared store, label, where to get a key, used by, icon]. Ploofy has
+   no provider of its own in the shared store: its global key is a custom key named Ploofy for its origin. #}
 {% set presets = [
-    ['openrouter', 'OpenRouter', 'https://openrouter.ai/keys', 'LLM, ITT'],
-    ['openai', 'OpenAI', 'https://platform.openai.com/api-keys', 'LLM, STT, TTS, ITT'],
-    ['deepgram', 'Deepgram', 'https://console.deepgram.com/', 'STT, TTS'],
-    ['google', 'Google', 'https://console.cloud.google.com/apis/credentials', 'LLM, STT, ITT'],
-    ['azure', 'Azure', 'https://ai.azure.com/', 'STT, TTS'],
-    ['elevenlabs', 'ElevenLabs', 'https://elevenlabs.io/app/settings/api-keys', 'TTS'],
-    ['cartesia', 'Cartesia', 'https://play.cartesia.ai/console', 'TTS'],
-    ['inworld', 'Inworld', 'https://studio.inworld.ai/', 'TTS, STT'],
-    ['replicate', 'Replicate', 'https://replicate.com/account/api-tokens', 'Gallery'],
-    ['groq', 'Groq', 'https://console.groq.com/keys', 'LLM'],
-    ['nano_gpt', 'Nano-GPT', 'https://nano-gpt.com/', 'LLM'],
+    ['openrouter', 'OpenRouter', 'https://openrouter.ai/keys', 'LLM, ITT', 'openrouter'],
+    ['openai', 'OpenAI', 'https://platform.openai.com/api-keys', 'LLM, STT, TTS, ITT', 'openai'],
+    ['deepgram', 'Deepgram', 'https://console.deepgram.com/', 'STT, TTS', 'deepgram'],
+    ['google', 'Google', 'https://console.cloud.google.com/apis/credentials', 'LLM, STT, ITT', 'google'],
+    ['elevenlabs', 'ElevenLabs', 'https://elevenlabs.io/app/settings/api-keys', 'TTS', 'elevenlabs'],
+    ['cartesia', 'Cartesia', 'https://play.cartesia.ai/console', 'TTS', 'cartesia'],
+    ['inworld', 'Inworld', 'https://studio.inworld.ai/', 'TTS, STT', 'inworld'],
+    ['replicate', 'Replicate', 'https://replicate.com/account/api-tokens', 'Gallery', 'replicate'],
+    ['groq', 'Groq', 'https://console.groq.com/keys', 'LLM', 'groq'],
+    ['nano_gpt', 'Nano-GPT', 'https://nano-gpt.com/', 'LLM', 'nano-gpt'],
+    ['ploofy', 'Ploofy', 'https://ploofy.ai/portal#api-key-card', 'LLM', 'ploofy'],
 ] %}
 <p class="synth-status" data-keys-status role="status" tabindex="-1">Loading keys…</p>
 <section class="synth-card keys-section" aria-labelledby="keys-global-title">
-    <h2 class="keys-section-title" id="keys-global-title">Provider keys</h2>
-    <p class="synth-callout is-warning" data-keys-store role="status" hidden></p>
+    <h2 class="keys-section-title" id="keys-global-title">Provider Keys</h2>
+    <p class="keys-intro keys-global-state" data-keys-store role="status">Changing or deleting provider keys affects all Dwemer mods.</p>
     <div class="keys-list" data-keys-global>
 {% for preset in presets %}
         <div class="keys-row" data-provider="{{ preset[0] }}" data-provider-label="{{ preset[1] }}" role="group" aria-labelledby="keys-{{ preset[0] }}-name">
             <div class="keys-row-name">
-                <span class="keys-icon" aria-hidden="true">{{ preset[1]|first }}</span>
+                <img class="keys-icon" src="{{ ui_base_path }}/assets/key-icons/{{ preset[4] }}.png" width="20" height="20" alt="">
                 <h3 title="{{ preset[3] }}" id="keys-{{ preset[0] }}-name">{{ preset[1] }}</h3>
-                <a class="keys-link" href="{{ preset[2] }}" target="_blank" rel="noopener noreferrer" aria-label="Get a {{ preset[1] }} key (opens the provider site)">Get key ↗</a>
+                <a class="keys-link" href="{{ preset[2] }}" target="_blank" rel="noopener noreferrer" aria-label="Get a {{ preset[1] }} key (opens the provider site)">Get Key<span aria-hidden="true"> ↗</span></a>
             </div>
             <div class="keys-row-body" data-keys-slot><span class="synth-muted">Loading…</span></div>
         </div>
@@ -47,10 +49,10 @@
 </section>
 
 <section class="synth-card keys-section" aria-labelledby="keys-local-title">
-    <h2 class="keys-section-title" id="keys-local-title">Custom keys</h2>
-    <p class="synth-muted keys-intro">Keys saved in SYNTH only. Saved keys are never shown. Paste a new key to replace one.</p>
+    <h2 class="keys-section-title" id="keys-local-title">Custom Keys</h2>
+    <p class="synth-muted keys-intro">Keys saved in SYNTH. The saved key is never shown; paste a new one to replace it.</p>
     <div class="keys-list" data-keys-local></div>
-    <button type="button" data-keys-new aria-expanded="false" aria-controls="keys-add">Add custom key</button>
+    <button type="button" data-keys-new aria-expanded="false" aria-controls="keys-add">Add Custom Key</button>
     <form class="keys-add" id="keys-add" data-keys-add hidden method="post">
         <span aria-hidden="true">🧩</span>
         <input aria-label="Name" placeholder="Name" type="text" name="label" maxlength="200" autocomplete="off" required>

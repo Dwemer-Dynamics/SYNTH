@@ -2,8 +2,8 @@
  * API Keys (templates/keys.twig): the edit API entity api-badge (/api/v1/edit/api-badge, ApiBadgeEditor) as one row per
  * provider of the shared dwemer store, any other global key, and the SYNTH-only keys.
  *
- * Write-only keys: the API never returns a key, only `configured`, and this page never puts one in an input value, an
- * attribute or a script. A key field is always empty; a blank field keeps the saved key; only Clear (SYNTH-only keys,
+ * Write-only keys: the API never returns a key, only `configured` and a global key's masked `preview` (eight stars and its
+ * last four characters), and this page never puts one in an input value, an attribute or a script. A key field is always empty; a blank field keeps the saved key; only Clear (SYNTH-only keys,
  * confirmed) empties one. Global changes carry the revision the row was read at, so a key changed by another mod is
  * refused (409) instead of overwritten. Every write is followed by a fresh read of the list.
  */
@@ -31,6 +31,11 @@ SynthUi.page('keys', ctx => {
     // Test (OpenRouter and OpenAI only, the providers ui/core/tests/apikey_test.php knows): posts the typed key, or the
     // saved key's id, with the page's session token into the test dialog. Only a press reaches the provider.
     const TESTABLE = ['openrouter', 'openai'];
+    // The Ploofy row holds the global custom key named Ploofy (the shared store has no Ploofy provider).
+    const PLOOFY_ORIGIN = 'https://ploofy.ai:443';
+    const rowOf = (item, provider) => provider === 'ploofy'
+        ? item.provider === 'custom_openai' && item.label.trim().toLowerCase() === 'ploofy'
+        : item.provider === provider;
     const testForm = root.querySelector('[data-key-test-form]');
     const testDialog = root.querySelector('#key-test');
     testDialog.querySelector('.synth-modal-head, .modal-header')?.classList.add('synth-dialog-head');
@@ -65,7 +70,10 @@ SynthUi.page('keys', ctx => {
     const unguard = guard(typed);
 
     const keyPath = item => endpoint + '/' + encodeURIComponent(item.store) + '/' + encodeURIComponent(item.key_id);
-    const pill = item => h('span', {class: 'synth-pill ' + (item.configured ? 'is-ok' : 'is-warning'), text: item.configured ? 'Saved' : 'Empty'});
+    // A global key shows its masked preview; a SYNTH-only key whether one is saved.
+    const keyState = item => item.store === 'shared'
+        ? h('code', {class: 'keys-preview', text: item.preview || '—'})
+        : h('span', {class: 'keys-status' + (item.configured ? '' : ' keys-none'), text: item.configured ? 'Key saved' : 'No key saved'});
     const secretInput = (label, placeholder) => h('input', {type: 'password', 'aria-label': label, placeholder, maxlength: 4096,
         autocomplete: 'new-password', spellcheck: 'false', class: 'keys-secret'});
 
@@ -123,7 +131,8 @@ SynthUi.page('keys', ctx => {
                 cancel.click();
             }
         });
-        return h('div', {class: summary ? 'keys-panel' : 'keys-panel keys-empty'}, h('div', {class: 'keys-summary'}, summary, edit), controls);
+        return h('div', {class: summary ? 'keys-panel' : 'keys-panel keys-empty'},
+            h('div', {class: 'keys-summary'}, summary || h('span', {class: 'keys-status keys-none', text: 'No key saved'}), edit), controls);
     };
 
     // Match the local store's exact label comparison. The server still checks concurrent changes.
@@ -204,8 +213,8 @@ SynthUi.page('keys', ctx => {
         });
         buttons.push(remove);
         if (shared && TESTABLE.includes(item.provider)) buttons.splice(1, 0, testButton(item.provider, secret, item));
-        if (shared) return providerPanel(name, pill(item), secret, ...buttons);
-        return h('div', {class: 'keys-controls'}, secret, pill(item), h('div', {class: 'keys-actions'}, ...buttons));
+        if (shared) return providerPanel(name, keyState(item), secret, ...buttons);
+        return h('div', {class: 'keys-controls'}, secret, keyState(item), h('div', {class: 'keys-actions'}, ...buttons));
     };
 
     // A provider with no global key yet: a field and Save, which creates it in the shared store.
@@ -219,7 +228,9 @@ SynthUi.page('keys', ctx => {
             const key = secret.value.trim();
             if (key === '') { showStatus('Paste a key for ' + name + ' first.', 'error'); return; }
             secret.value = '';
-            write(endpoint, {method: 'POST', body: {store: 'shared', label: name, provider, api_key: key}}, name + ' saved.');
+            const body = provider === 'ploofy' ? {store: 'shared', label: name, provider: 'custom_openai', origin: PLOOFY_ORIGIN, api_key: key}
+                : {store: 'shared', label: name, provider, api_key: key};
+            write(endpoint, {method: 'POST', body}, name + ' saved.');
         });
         return providerPanel(name, null, secret, save,
             TESTABLE.includes(provider) ? testButton(provider, secret, null) : null);
@@ -244,8 +255,9 @@ SynthUi.page('keys', ctx => {
 
     const render = (items, store) => {
         storeUp = Boolean(store?.available);
-        storeNote.hidden = storeUp;
-        storeNote.textContent = storeUp ? '' : String(store?.message || 'The global key store cannot be reached, so only SYNTH-only keys work.');
+        storeNote.classList.toggle('is-warning', !storeUp);
+        storeNote.textContent = storeUp ? 'Changing or deleting provider keys affects all Dwemer mods.'
+            : String(store?.message || 'DwemerDistro keys are unavailable here.');
         const shared = items.filter(item => item.store === 'shared');
         const used = new Set();
         const previous = new Map(drafts);
@@ -261,7 +273,7 @@ SynthUi.page('keys', ctx => {
         };
         const listed = item => retain(item, null, () => savedRow(item));
         for (const row of presetRows) {
-            const item = shared.find(candidate => candidate.provider === row.dataset.provider && !used.has(candidate.id));
+            const item = shared.find(candidate => rowOf(candidate, row.dataset.provider) && !used.has(candidate.id));
             const slot = row.querySelector('[data-keys-slot]');
             if (item) used.add(item.id);
             slot.replaceChildren(retain(item, row.dataset.provider, () => item
