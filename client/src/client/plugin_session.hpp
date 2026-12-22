@@ -51,6 +51,7 @@
 #include "features/narrator/NarratorTriggers.h"
 #include "features/saves/RollbackPrompt.h"
 #include "features/utilities/InitializeSynth.h"
+#include "features/utilities/CustomLocation.h"
 #include "net/winhttp_notify_transport.hpp"
 #include "net/winhttp_transport.hpp"
 #include "core/config.hpp"
@@ -1498,6 +1499,10 @@ public:
     // Any thread: the Utilities Stop AI Quests card (control.ai_quests). The answer arrives on a network worker.
     bool stop_ai_quests() { return server_control_.request_ai_quest_stop(); }
     [[nodiscard]] utilities::QuestStopReadback quest_stop_readback() const { return server_control_.ai_quest_stop(); }
+
+    // Game thread: the Utilities Custom Location card (place_editor). The answer arrives on a network worker.
+    bool place_action(utilities::CustomLocation::Request request) { return custom_location_.start(std::move(request)); }
+    [[nodiscard]] utilities::PlaceReadback place_readback() const { return custom_location_.readback(); }
 
     [[nodiscard]] bool request_control(std::string setting = "status", std::string value = "") {
         return server_control_.request(std::move(setting), std::move(value));
@@ -3235,6 +3240,8 @@ private:
     // first.
     NamedPlaceCommand named_places_{{client_, network_, terminal_, cancellation_.token(),
         [this](std::string message) { push_notification(std::move(message)); }}};
+    // The Utilities Custom Location card. Same borrowing and lifetime as named_places_.
+    utilities::CustomLocation custom_location_{{client_, network_, terminal_, cancellation_.token()}};
     // Borrows configuration, client, network lane, response accounting, context publication and the
     // terminal flag. Its network tasks and progress bindings capture it and its callbacks capture this
     // session; ~PluginSession joins the network lane first. Native visits run only in its game-thread

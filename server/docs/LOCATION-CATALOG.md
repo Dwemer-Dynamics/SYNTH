@@ -339,6 +339,14 @@ prompts then say the player is at, or near, that place. chevo's player-kind cust
   is one status, `place_named` (detail: the stored name; the game shows "Named this place: <name>") or `place_refused`
   (detail: `unavailable`, `bad_body`, `no_game`, `no_position`, `interior`, `name_taken` or `limit`), shown as a chat notice.
   The game client reads nothing from the engine for it, so VR sends it too; VR has no game RPC yet and is refused.
+- **Custom Location card (V219).** The flat Utilities window's Custom Location card (CHIM 4 screen 106; also opened alone from
+  the menu's Custom Location launcher) sends `place_name` with an `action`: `look` when it opens, `create` (name, size 512 /
+  1024 / 2048 / 4096, types, description), `update` (the place shown, with no revision; an empty description clears it) and
+  `remove` (pressed twice). It is offered only after an init status that carried `place_editor` (granted with `place_names`).
+  The answer is `place_result` with `place_state` (the place at the spot afterwards, and this playthrough's count of 64) or
+  `place_refused` (also `not_found`). Types are home, camp, settlement, city, bar, shop, farm and landmark
+  (`LocationPlaces::CUSTOM_TAGS`, the `tags` column); the named-place line lists them ("Red Rocket Camp is a place the player
+  named (home, camp).").
 - **Changes.** `GET .../places/{pt}` lists them; `PATCH .../places/{pt}/{id}` changes the name, radius or description with the
   `expected_updated_at` it read (409 `stale` otherwise); `DELETE .../places/{pt}/{id}` removes one. All behind the edit API
   gates (management guard, `LocalAccess`, `X-Synth-Request: edit-api`, JSON bodies of at most 4 KiB, `no-store`).

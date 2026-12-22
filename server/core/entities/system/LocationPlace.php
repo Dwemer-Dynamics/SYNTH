@@ -19,19 +19,20 @@ final class LocationPlace
         return LocationPlaceDao::current($db)->all($playthroughId);
     }
 
-    /** The stored place, or 'limit' or 'name_taken'. @return array<string, mixed>|string */
-    public static function create(?object $db, string $playthroughId, string $name, ?string $description, float $radius, int $mapWorldspaceId, float $x, float $y): array|string
+    /** The stored place, or 'limit' or 'name_taken'. @param list<string> $tags @return array<string, mixed>|string */
+    public static function create(?object $db, string $playthroughId, string $name, ?string $description, float $radius, int $mapWorldspaceId, float $x, float $y,
+        array $tags = []): array|string
     {
-        return LocationPlaceDao::current($db)->create($playthroughId, $name, $description, $radius, $mapWorldspaceId, $x, $y);
+        return LocationPlaceDao::current($db)->create($playthroughId, $name, $description, $radius, $mapWorldspaceId, $x, $y, $tags);
     }
 
     /**
-     * The changed place, or 'not_found', 'stale' or 'name_taken'.
+     * The changed place, or 'not_found', 'stale' or 'name_taken'. A null $expectedUpdatedAt changes any version (the game).
      *
-     * @param array{name?: string, radius?: float, description?: ?string} $changes
+     * @param array{name?: string, radius?: float, description?: ?string, tags?: list<string>} $changes
      * @return array<string, mixed>|string
      */
-    public static function update(?object $db, string $playthroughId, int $placeId, array $changes, string $expectedUpdatedAt): array|string
+    public static function update(?object $db, string $playthroughId, int $placeId, array $changes, ?string $expectedUpdatedAt): array|string
     {
         return LocationPlaceDao::current($db)->update($playthroughId, $placeId, $changes, $expectedUpdatedAt);
     }
@@ -41,7 +42,7 @@ final class LocationPlace
         return LocationPlaceDao::current($db)->delete($playthroughId, $placeId);
     }
 
-    /** @return list<array{place_id: int, name: string, description: ?string, radius: float, distance: float}> */
+    /** @return list<array{place_id: int, name: string, description: ?string, tags: list<string>, radius: float, distance: float}> */
     public static function near(?object $db, string $playthroughId, int $mapWorldspaceId, float $x, float $y, float $maxDistance, int $limit): array
     {
         return LocationPlaceDao::current($db)->near($playthroughId, $mapWorldspaceId, $x, $y, $maxDistance, $limit);

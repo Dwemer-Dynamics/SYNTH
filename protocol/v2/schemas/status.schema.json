@@ -11,6 +11,7 @@
     "player_mood": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}},
     "chat_modes": {"properties": {"code": {"const": "control_state"}}},
     "ai_quests": {"properties": {"code": {"const": "control_state"}}},
+    "place_state": {"properties": {"code": {"const": "place_result"}}},
     "authored_quest_notices": {"properties": {"code": {"const": "context_accepted"}}},
     "deactivated_actors": {"properties": {"code": {"const": "context_accepted"}}},
     "retarget": {"properties": {"code": {"const": "speech_retarget"}}},
@@ -22,6 +23,10 @@
   "if": {"properties": {"code": {"const": "speech_retarget"}}, "required": ["code"]},
   "then": {"required": ["retarget"]},
   "allOf": [
+    {
+      "if": {"required": ["place_state"]},
+      "then": {"properties": {"code": {"const": "place_result"}}}
+    },
     {
       "if": {"required": ["deactivated_actors"]},
       "then": {"properties": {"code": {"const": "context_accepted"}}}
@@ -329,6 +334,13 @@
     },
     "place_names": {
       "type": "boolean"
+    },
+    "place_editor": {
+      "$comment": "The Utilities Custom Location card's place_name actions (look, create, update, remove); granted with place_names.",
+      "type": "boolean"
+    },
+    "place_state": {
+      "$ref": "place-name.schema.json#/$defs/state"
     },
     "speech_gesture": {
       "type": "boolean"

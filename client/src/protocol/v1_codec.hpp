@@ -270,6 +270,10 @@ struct ChatModes { std::string selected; std::vector<ChatModeOption> items; };
 // Stop AI Quests (control.ai_quests): every control_state says the server can stop them; the answer to an
 // ai_quests/stop_all control also carries how many it stopped.
 struct AiQuestsControl { std::optional<std::uint64_t> stopped; };
+// The Custom Location card's answer (place_name with an action, status place_result; place-name.schema.json#/$defs/state):
+// the place whose radius holds the player's spot afterwards, and how many places the playthrough holds of how many.
+struct PlaceHere { std::uint64_t place_id{}; std::string name; std::vector<std::string> tags; std::string description; double radius{}; };
+struct PlaceState { std::string outcome; std::optional<PlaceHere> here; std::uint64_t count{}, limit{}; };
 // The server's verdict on the stored location catalog (location_sync, beside a granted location_catalog): whether the
 // game should export again and why. A reason is present exactly when an export is needed.
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
@@ -288,9 +292,10 @@ struct AuthoredQuestNotice { std::string id, text; };
 // speech.name_targeting.v1: the spoken line opened with another offered candidate's name; nothing else ran.
 struct SpeechRetarget { Identity target; std::string transcript; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; std::optional<AiQuestsControl> ai_quests; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool detail_events{}; bool detail_events_v2{}; bool detail_events_v3{}; bool activation_events{}; bool vr_quest_stage{}, vr_journal{}, vr_journal_v2{}, vr_wait{}; bool perk_events{}; bool action_before_reply{}; bool illness_events{}; bool magazine_events{}; bool speech_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; std::optional<AiQuestsControl> ai_quests; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool detail_events{}; bool detail_events_v2{}; bool detail_events_v3{}; bool activation_events{}; bool vr_quest_stage{}, vr_journal{}, vr_journal_v2{}, vr_wait{}; bool perk_events{}; bool action_before_reply{}; bool illness_events{}; bool magazine_events{}; bool speech_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool place_editor{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     std::optional<std::vector<AuthoredQuestNotice>> authored_quest_notices;
+    std::optional<PlaceState> place_state;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{};
     // speech.name_targeting.v1 (flat): the init grant, and the terminal `speech_retarget` answer to a voice turn.
     bool name_targeting{}, text_origin{}, chat_suggestions{}; std::optional<SpeechRetarget> speech_retarget;
@@ -998,7 +1003,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1050,6 +1055,36 @@ inline Line decode_line(std::string_view wire) {
             if (std::get<Status>(line.payload).code != "control_state" || !boolean(*quests, "stop_all"))
                 throw std::invalid_argument{"invalid ai_quests"};
             std::get<Status>(line.payload).ai_quests = parsed;
+        }
+        if (const auto* place = payload.find("place_state")) {
+            static constexpr std::string_view outcomes[]{"found", "none", "created", "updated", "removed"};
+            static constexpr std::string_view types[]{"home", "camp", "settlement", "city", "bar", "shop", "farm", "landmark"};
+            closed_object(*place, {"outcome", "here", "count", "limit"});
+            PlaceState parsed{text(*place, "outcome"), std::nullopt, integer(*place, "count"), integer(*place, "limit")};
+            if (std::get<Status>(line.payload).code != "place_result" || std::ranges::find(outcomes, parsed.outcome) == std::end(outcomes) ||
+                parsed.count > 64 || parsed.limit < 1 || parsed.limit > 64)
+                throw std::invalid_argument{"invalid place state"};
+            if (const auto& here = required(*place, "here"); !here.is_null()) {
+                closed_object(here, {"place_id", "name", "tags", "description", "radius"});
+                PlaceHere found{integer(here, "place_id"), text(here, "name"), {}, {}, 0.0};
+                const auto& tags = required(here, "tags");
+                const auto& description = required(here, "description");
+                const auto& radius = required(here, "radius");
+                if (!found.place_id || found.place_id > 9'007'199'254'740'991ULL || found.name.empty() || found.name.size() > 320 ||
+                    !tags.is_array() || tags.as_array().size() > 8 || (!description.is_null() && !description.is_string()) ||
+                    !radius.is_number() || radius.as_double() < 256.0 || radius.as_double() > 20000.0)
+                    throw std::invalid_argument{"invalid place state"};
+                for (const auto& tag : tags.as_array()) {
+                    if (!tag.is_string() || std::ranges::find(types, tag.as_string()) == std::end(types) ||
+                        std::ranges::contains(found.tags, tag.as_string())) throw std::invalid_argument{"invalid place state"};
+                    found.tags.push_back(tag.as_string());
+                }
+                if (description.is_string()) found.description = description.as_string();
+                if (found.description.size() > 4000) throw std::invalid_argument{"invalid place state"};
+                found.radius = radius.as_double();
+                parsed.here = std::move(found);
+            }
+            std::get<Status>(line.payload).place_state = std::move(parsed);
         }
         if (const auto* modes = payload.find("chat_modes")) {
             closed_object(*modes, {"selected", "items"});
@@ -1136,6 +1171,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).object_npcs = boolean(payload, "object_npcs");
         if (payload.find("place_names"))
             std::get<Status>(line.payload).place_names = boolean(payload, "place_names");
+        if (payload.find("place_editor"))
+            std::get<Status>(line.payload).place_editor = boolean(payload, "place_editor");
         if (payload.find("speech_gesture"))
             std::get<Status>(line.payload).speech_gesture = boolean(payload, "speech_gesture");
         if (payload.find("chat_suggestions"))
@@ -2380,6 +2417,16 @@ inline std::string encode_place_name(const EventContext& context, std::string_vi
     if (name.empty() || name.size() > 320 || description.size() > 4000) throw std::invalid_argument{"invalid place name"};
     auto payload = object({{"name", std::string{name}}});
     if (!description.empty()) payload.emplace_back("description", std::string{description});
+    return encode_event(context, "place_name", json::Value{std::move(payload)});
+}
+// The Utilities Custom Location card (place-name.schema.json with an action, rides rpc.game, granted by place_editor):
+// look up, name, change or remove the place at the player's spot. The answer is status place_result with place_state,
+// or place_refused with the reason. The caller passes the action's fields already checked (features/utilities/CustomLocation.h).
+inline std::string encode_place_action(const EventContext& context, json::Value::Object payload) {
+    if (context.protocol_version != 2 || context.context_sequence != 0 ||
+        std::ranges::find(context.capabilities, "rpc.game") == context.capabilities.end())
+        throw std::invalid_argument{"place actions require a negotiated, unbound v2 context"};
+    if (payload.empty() || payload.front().first != "action") throw std::invalid_argument{"invalid place action"};
     return encode_event(context, "place_name", json::Value{std::move(payload)});
 }
 // The JSON detail of status object_npc_registered or one object_npc_listed line: the item's binding, the NPC's locked
