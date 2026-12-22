@@ -28,7 +28,10 @@ public:
         bool allowed{}; // Bound, focused, direct flat paired reader.
     };
 
-    struct Row { std::string handle, label; };
+    struct Row {
+        std::string handle, label;
+        const Codec::Item* card{}; // v3 only: the decoded card, owned by the same Answer.
+    };
     struct View {
         enum class State { unavailable, pending, page, detail } state{};
         std::vector<Row> rows;
@@ -36,6 +39,8 @@ public:
         std::optional<std::uint32_t> profile{}; // Absent for v1, zero for v2 All.
         std::vector<Codec::Choice> choices{};
         bool overflow{};
+        bool cards{};
+        std::shared_ptr<const void> owner{}; // Keeps Row::card alive.
     };
 
     struct Work {
@@ -68,7 +73,7 @@ public:
                         }
                         for (const auto& row : result->rows)
                             if (row.handle == handle) throw std::runtime_error{"duplicate handle"};
-                        result->rows.push_back({std::move(handle), item.name});
+                        result->rows.push_back({std::move(handle), item.name, request.cards ? &item : nullptr});
                     }
                 }
             } catch (const std::exception&) { result->decoded.reset(); }
@@ -103,16 +108,25 @@ public:
         return false;
     }
 
+    // Cards extend the filtered directory and need both grants.
+    static bool supportsCards(const Sample& argSample) {
+        if constexpr (requires { argSample.grant->knownCards; })
+            return supportsProfiles(argSample) && argSample.grant->knownCards;
+        return false;
+    }
+
     // A new search cancels detail even if the codec rejects the new query.
     Job page(const Sample& argSample, std::uint64_t argId, std::string argQuery, std::uint64_t argOffset,
-             Time argNow = Clock::now(), std::optional<std::uint32_t> argProfile = {}) {
-        if (argProfile && !supportsProfiles(argSample)) return {};
+             Time argNow = Clock::now(), std::optional<std::uint32_t> argProfile = {}, bool argCards = false) {
+        if ((argProfile && !supportsProfiles(argSample)) || (argCards && (!argProfile || !supportsCards(argSample))))
+            return {};
         if (!admit(argSample, argId, argNow)) return {};
         clear();
         return start({receipt_->session_id, receipt_->playthrough_id, session_.generation().value(),
                       receipt_->context_request_id, receipt_->sequence, opening_, argId,
                       std::move(argQuery), argOffset, argId, {}, argProfile.has_value(),
-                      argProfile.value_or(0)}, argNow + std::chrono::seconds{8});
+                      argProfile.value_or(0), argCards},
+                     argNow + std::chrono::seconds{8});
     }
 
     Job select(const Sample& argSample, std::uint64_t argId, std::string_view argHandle, Time argNow = Clock::now()) {
@@ -151,6 +165,8 @@ public:
                     view_.choices = page->choices;
                     view_.overflow = page->overflow;
                 }
+                view_.cards = page_.cards;
+                view_.owner = answer;
             } else {
                 const auto& item = std::get<Codec::Item>(*answer->decoded);
                 if (item.pick != selected_.pick || item.name != selected_.name ||

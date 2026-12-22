@@ -34,7 +34,7 @@
     min-height: 30px !important;
     padding: 2px 8px !important;
 }
-.biographies-page [data-library-letters] button { min-height: 33px !important; min-width: 33px; }
+.biographies-page [data-library-letters] button { min-height: 26px !important; min-width: 22px; padding: 2px 5px !important; }
 .biographies-page .library-filter-buttons button.is-active {
     background: var(--synth-accent-selected) !important;
     border-color: var(--synth-accent) !important;

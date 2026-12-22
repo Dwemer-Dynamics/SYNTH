@@ -1,54 +1,73 @@
 /**
- * Event Log (templates/roleplay-events.twig): one page of core_context_event from the read-only edit API
+ * The Events, Adventure and AI Responses pages' shared Save picker (CHIM 4's activity scope), then the Events page itself.
+ *
+ * SynthRoleplaySaves fills a Save select from the read-only edit API (GET /api/v1/edit/playthrough-profile), choosing the
+ * save named by ?playthrough= or else the one playing now. The recorded tables (events, replies, journal) hold the save
+ * playing now, so a page asked for another save says so instead of showing rows that are not that save's.
+ */
+window.SynthRoleplaySaves = async (ctx, select) => {
+    'use strict';
+    const {api, url, h, signal} = ctx;
+    const list = await api.json(url.edit('/playthrough-profile?limit=500&order=-last_gamets'), {signal});
+    const items = Array.isArray(list?.items) ? list.items.filter(item => item && (typeof item.id === 'string' || Number.isSafeInteger(item.id))) : [];
+    const active = items.find(item => item.is_active === true) ?? null;
+    const asked = new URLSearchParams(window.location.search).get('playthrough') ?? '';
+    const chosen = asked ? items.find(item => String(item.id) === asked) ?? null : active;
+    select.append(...items.map(item => h('option', {value: String(item.id),
+        text: [item.name || 'Unnamed save', item.player_name].filter(Boolean).join(' · ') + (item.is_active === true ? ' (playing)' : '')})));
+    select.value = chosen ? String(chosen.id) : '';
+    let blocked = '';
+    if (asked && !chosen) blocked = 'The selected save no longer exists. Choose another save.';
+    else if (asked && chosen !== active) blocked = active ? 'Only the save playing now is kept on this page. Choose it to see its records.' : 'No save is playing now. Load this save in Fallout 4 to see its records.';
+    return {total: items.length, active, chosen, blocked};
+};
+
+/**
+ * Events (templates/roleplay-events.twig): one page of core_context_event from the read-only edit API
  * (GET /api/v1/edit/context-event), newest first, filtered by type and text. Filters and page live in the address.
  * Deletes go to POST /api/v1/edit/event-edits ({action: 'delete', ids} or {action: 'delete', latest}); the bar after a
- * delete and the Recently deleted dialog undo them ({action: 'undo', removal_id}) for 30 days. Delete all events sends
- * {action: 'delete_all', confirm} with the typed words; Hidden types saves {action: 'hidden_types', types}, and the list
- * leaves those types out (exclude[type][]) unless the type filter names one.
+ * delete and Recently Deleted undo them ({action: 'undo', removal_id}) for 30 days. Hide Type and the "Show <type>" chips
+ * save {action: 'hidden_types', types}; the list leaves those types out (exclude[type][]) unless the type filter names one.
  */
 SynthUi.page('roleplay-events', ctx => {
     'use strict';
     const {root, h, api, status, signal, url, toast} = ctx;
     const form = root.querySelector('[data-filters]');
+    const saveSelect = root.querySelector('[data-save]');
     const typeSelect = root.querySelector('[data-type]');
+    const hideLabel = root.querySelector('[data-hide-label]');
+    const hideSelect = root.querySelector('[data-hide-type]');
+    const chips = root.querySelector('[data-hidden-chips]');
+    const hiddenNote = root.querySelector('[data-hidden-note]');
     const line = root.querySelector('[data-status]');
     const region = root.querySelector('[data-region]');
     const rows = root.querySelector('[data-rows]');
     const pager = root.querySelector('[data-pager]');
+    const pages = root.querySelector('[data-pages]');
+    const edits = root.querySelector('[data-edit-bar]');
     const selectAll = root.querySelector('[data-select-all]');
     const deleteSelected = root.querySelector('[data-delete-selected]');
     const undoBar = root.querySelector('[data-undo-bar]');
     const recentDialog = root.querySelector('[data-recent-dialog]');
-    const hiddenDialog = root.querySelector('[data-hidden-dialog]');
-    const hiddenButton = root.querySelector('[data-hidden-open]');
+    const LIMIT = 50;
     let hiddenTypes = null;
     let typeNames = [];
-    const LIMITS = [50, 100, 200];
+    let saves = null;
 
     const params = new URLSearchParams(window.location.search);
     const text = name => (params.get(name) ?? '').trim().slice(0, 200);
     const whole = (name, fallback) => /^(0|[1-9][0-9]{0,8})$/.test(params.get(name) ?? '') ? Number(params.get(name)) : fallback;
-    const state = {
-        type: text('type').slice(0, 128),
-        q: text('q'),
-        limit: LIMITS.includes(whole('limit', 0)) ? whole('limit', 0) : 50,
-        offset: whole('offset', 0),
-    };
+    const state = {playthrough: text('playthrough'), type: text('type').slice(0, 128), q: text('q'), offset: whole('offset', 0)};
+    state.offset -= state.offset % LIMIT;
     const filtered = Boolean(state.type || state.q);
-    const pageUrl = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'eventlog', ...state, limit: state.limit === 50 ? '' : state.limit, offset: '', ...changes});
+    const pageUrl = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'eventlog', ...state, offset: '', ...changes});
 
     form.elements.q.value = state.q;
-    const clear = root.querySelector('[data-clear]');
-    clear.href = url.ui('/', {section: 'roleplay', tab: 'eventlog'});
-    clear.hidden = !filtered;
     form.addEventListener('submit', event => {
         event.preventDefault();
         const data = new FormData(form);
-        window.location.assign(pageUrl({type: String(data.get('type') ?? ''), q: String(data.get('q') ?? '').trim()}));
+        window.location.assign(pageUrl({playthrough: String(data.get('playthrough') ?? ''), type: String(data.get('type') ?? ''), q: String(data.get('q') ?? '').trim()}));
     });
-    const limitSelect = root.querySelector('[data-limit]');
-    limitSelect.value = String(state.limit);
-    limitSelect.addEventListener('change', () => window.location.assign(pageUrl({limit: limitSelect.value === '50' ? '' : limitSelect.value})));
 
     // The type list with counts; a type named in the address stays selectable even when no line has it now.
     const loadTypes = async () => {
@@ -64,83 +83,56 @@ SynthUi.page('roleplay-events', ctx => {
         if (state.type && !names.some(([name]) => name === state.type)) names.unshift([state.type, state.type]);
         typeSelect.append(...names.map(([value, label]) => h('option', {value, text: label})));
         typeSelect.value = state.type;
+        showHidden();
     };
 
-    const formatLocalTimeFallback = value => {
-        if (value === null || value === undefined || value === '') return '';
-        let date = null;
-        if (value instanceof Date) date = value;
-        else if (typeof value === 'number' && Number.isFinite(value)) date = new Date(value > 1e12 ? value : value * 1000);
-        else {
-            const text = String(value).trim();
-            if (!text) return '';
-            const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
-            date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
-        }
-        if (!date || Number.isNaN(date.getTime())) return String(value ?? '');
-        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
-        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
-        return `${d} ${t}`;
-    };
-    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
-    const isoOfSeconds = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString() : '';
-    const time = seconds => Number(seconds) > 0 ? formatLocalTime(isoOfSeconds(seconds)) : '';
-    // Update static table headers from "Time (UTC)" -> "Time" and "ID" -> "Actions".
-    root.querySelectorAll('.roleplay-events-table thead th').forEach(th => {
-        if (th.textContent.trim() === 'Time (UTC)') th.textContent = 'Time';
-        else if (th.textContent.trim() === 'ID') th.textContent = 'Actions';
-    });
-    // Upgrade read-only Recently Deleted and Hidden Types dialogs to shared .synth-dialog-* framing.
-    const upgradeDialog = (dlg, isReadOnly) => {
-        const head = dlg?.querySelector('.control-dialog-head');
-        if (!head) return;
-        head.classList.add('synth-dialog-head');
-        const actionsBox = head.querySelector('.control-dialog-actions');
-        const saveBtn = actionsBox?.querySelector('button[type="submit"]');
-        const oldClose = actionsBox?.querySelector('[data-close]');
-        actionsBox?.remove();
-        const closeX = h('button', {type: 'button', class: 'synth-dialog-close', 'data-close': true, 'aria-label': 'Close', text: '×'});
-        head.append(closeX);
-        const footBtn = oldClose || h('button', {type: 'button', 'data-close': true, text: 'Close'});
-        footBtn.textContent = isReadOnly ? 'Close' : 'Cancel';
-        const host = dlg.querySelector('form') || dlg;
-        host.append(h('div', {class: 'synth-dialog-foot'}, footBtn, saveBtn || null));
-    };
-    upgradeDialog(recentDialog, true);
-    upgradeDialog(hiddenDialog, false);
-    const openTypedConfirm = ({title, description, word, okLabel}) => new Promise(resolve => {
-        const input = h('input', {type: 'text', name: 'confirm', autocomplete: 'off', spellcheck: 'false'});
-        const okBtn = h('button', {type: 'submit', class: 'danger', disabled: true, text: okLabel});
-        const cancelBtn = h('button', {type: 'button', text: 'Cancel'});
-        const closeBtn = h('button', {type: 'button', class: 'synth-dialog-close', 'aria-label': 'Close', text: '×'});
-        const confirmDialog = h('dialog', {class: 'roleplay-confirm-dialog', 'aria-labelledby': 'events-confirm-title'},
-            h('form', {method: 'dialog'},
-                h('div', {class: 'synth-dialog-head'},
-                    h('h2', {id: 'events-confirm-title', class: 'synth-keep-case', text: title}), closeBtn),
-                h('p', {text: description}),
-                h('label', {class: 'roleplay-confirm-label synth-keep-case'}, h('span', {}, 'Type ', h('code', {text: word}), ' to confirm'), input),
-                h('div', {class: 'synth-dialog-foot'}, cancelBtn, okBtn)));
-        let settled = false;
-        const finish = confirmed => {
-            if (settled) return;
-            settled = true;
-            confirmDialog.close();
-            confirmDialog.remove();
-            resolve(confirmed);
-        };
-        input.addEventListener('input', () => { okBtn.disabled = input.value.trim() !== word; });
-        cancelBtn.addEventListener('click', () => finish(false));
-        closeBtn.addEventListener('click', () => finish(false));
-        confirmDialog.addEventListener('cancel', event => { event.preventDefault(); finish(false); });
-        confirmDialog.querySelector('form').addEventListener('submit', event => {
-            event.preventDefault();
-            if (input.value.trim() !== word) return;
-            finish(true);
+    // Hide Type beside Type, and one "Show <type>" chip per hidden type (CHIM 4's inline hidden types).
+    const showHidden = () => {
+        if (hiddenTypes === null) return;
+        const visible = Array.from(rows.querySelectorAll('.activity-tag'), tag => tag.textContent).filter(Boolean);
+        const names = [...new Set([...typeNames, ...visible])].filter(name => !hiddenTypes.includes(name)).sort();
+        hideSelect.replaceChildren(h('option', {value: '', text: 'None'}), ...names.map(name => h('option', {value: name, text: name})));
+        // As CHIM's, Hide Type appears once there is a save to scope (or a type is already hidden).
+        hideLabel.hidden = !(saves?.total || hiddenTypes.length);
+        const buttons = hiddenTypes.map(name => {
+            const button = h('button', {type: 'button'}, 'Show ', h('span', {class: 'synth-keep-case', text: name}));
+            button.addEventListener('click', () => changeHidden(hiddenTypes.filter(other => other !== name)));
+            return button;
         });
-        root.append(confirmDialog);
-        confirmDialog.showModal();
-        input.focus();
+        if (hiddenTypes.length > 1) {
+            const all = h('button', {type: 'button', text: 'Show all types'});
+            all.addEventListener('click', () => changeHidden([]));
+            buttons.push(all);
+        }
+        chips.replaceChildren(...buttons);
+        hiddenNote.hidden = !hiddenTypes.length;
+    };
+    hideSelect.addEventListener('change', () => {
+        if (hideSelect.value) changeHidden([...hiddenTypes, hideSelect.value]);
+        hideSelect.value = '';
     });
+    // Saves the hidden types, then restarts at the newest page so the totals and selection use the same filter.
+    const changeHidden = async types => {
+        if (writing || live || suspended || signal.aborted) return;
+        try {
+            await edit({action: 'hidden_types', types});
+            const next = new URL(window.location.href);
+            next.searchParams.delete('offset');
+            if (types.includes(next.searchParams.get('type'))) next.searchParams.delete('type');
+            window.location.replace(next);
+        } catch (error) {
+            if (error?.name !== 'AbortError') toast(error.message || 'The hidden types could not be saved.', {kind: 'error'});
+        }
+    };
+
+    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? String(value ?? '');
+    const isoOfSeconds = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString() : '';
+    // The local [date, time] of a Unix time, as CHIM's two-line Time cell.
+    const timeParts = seconds => {
+        const date = new Date(Number(seconds) * 1000);
+        if (!(Number(seconds) > 0) || Number.isNaN(date.getTime())) return ['', ''];
+        return [date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}), date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})];
+    };
     const gameDay = gamets => Number(gamets) > 0 ? 'Day ' + (Math.floor(Number(gamets) / 10000000) + 1) : '—';
     const validId = id => (typeof id === 'number' || (typeof id === 'string' && /^[1-9][0-9]*$/.test(id)))
         && Number.isSafeInteger(Number(id)) && Number(id) > 0;
@@ -154,7 +146,7 @@ SynthUi.page('roleplay-events', ctx => {
     const refreshChoice = () => {
         const count = chosen().length;
         deleteSelected.disabled = count === 0;
-        deleteSelected.textContent = count ? 'Delete selected (' + count + ')' : 'Delete selected';
+        deleteSelected.textContent = count ? 'Delete Selected (' + count + ')' : 'Delete Selected';
         const boxes = rows.querySelectorAll('input[data-pick]');
         selectAll.checked = boxes.length > 0 && count === boxes.length;
         selectAll.indeterminate = count > 0 && count < boxes.length;
@@ -181,62 +173,83 @@ SynthUi.page('roleplay-events', ctx => {
             else image.src = src = fallback;
         });
         image.src = src;
-        return h('span', {class: 'roleplay-person'}, image, h('span', {text: name}));
+        return h('span', {class: 'event-person'}, image, h('span', {text: name}));
     });
 
-    // A row action never reads or changes the checkbox selection.
+    // The Record cell: the ID and, outside live view, Delete. A row action never reads or changes the selection.
     const record = id => {
-        const cell = h('td', {class: 'control-nowrap', title: 'Event #' + id});
+        const cell = h('td', {}, h('div', {class: 'event-record'}, h('span', {text: '#' + id})));
         if (!live) {
-            const button = h('button', {type: 'button', class: 'btn-sm danger', text: 'Delete', 'aria-label': 'Delete event #' + id, title: 'Event #' + id});
+            const button = h('button', {type: 'button', class: 'btn-linklike', text: 'Delete', 'aria-label': 'Delete event #' + id});
             button.addEventListener('click', () => {
                 if (rows.contains(button)) remove({ids: [Number(id)]}, 'event #' + id);
             });
-            cell.append(button);
-        } else {
-            cell.append(h('span', {class: 'synth-muted', text: '—'}));
+            cell.firstChild.append(button);
         }
         return cell;
     };
 
+    // CHIM's numbered pages: up to ten pages all listed, longer logs the first, the last and two neighbours each side.
+    const pagination = total => {
+        const current = state.offset / LIMIT + 1;
+        const last = Math.max(1, Math.ceil(total / LIMIT));
+        const numbers = new Set([1, last]);
+        const start = last <= 10 ? 1 : Math.max(1, current - 2);
+        const end = last <= 10 ? last : Math.min(last, current + 2);
+        for (let page = start; page <= end; page++) numbers.add(page);
+        const sorted = [...numbers].sort((a, b) => a - b);
+        const link = (page, label) => h('a', {href: pageUrl({offset: (page - 1) * LIMIT || ''}), 'aria-label': label ?? 'Page ' + page, text: label ?? String(page)});
+        const parts = [];
+        if (current > 1) parts.push(h('a', {href: pageUrl({offset: (current - 2) * LIMIT || ''}), text: 'Previous'}));
+        if (last > 1) {
+            sorted.forEach((page, index) => {
+                if (index > 0 && page > sorted[index - 1] + 1) parts.push(h('span', {'aria-hidden': 'true', text: '…'}));
+                parts.push(page === current ? h('span', {'aria-current': 'page'}, h('span', {class: 'visually-hidden', text: 'Page '}), String(page)) : link(page));
+            });
+            if (current < last) parts.push(h('a', {href: pageUrl({offset: current * LIMIT}), text: 'Next'}));
+            parts.push(h('span', {class: 'activity-page-count', text: `Page ${current} of ${last}`}));
+        }
+        pages.replaceChildren(...parts, tools, h('a', {href: pageUrl({offset: state.offset || ''}), text: 'Refresh'}));
+    };
+
     const render = list => {
-        rows.replaceChildren(...list.items.map(item => h('tr', {},
-            h('td', {}, !live && validId(item.rowid) ? h('input', {type: 'checkbox', autocomplete: 'off', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select event ' + item.rowid}) : ''),
-            h('td', {}, h('span', {class: 'roleplay-type', text: item.type ?? ''})),
-            h('td', {class: 'roleplay-text', text: item.data ?? ''}),
-            h('td', {class: 'roleplay-people'}, people(item)),
-            h('td', {class: 'control-nowrap', text: gameDay(item.gamets)}),
-            h('td', {class: 'control-nowrap'}, h('time', {class: 'control-time', datetime: isoOfSeconds(item.localts), title: isoOfSeconds(item.localts) || String(item.localts), text: time(item.localts)})),
-            h('td', {text: item.location ?? ''}),
-            record(item.rowid))));
+        rows.replaceChildren(...list.items.map(item => {
+            const [date, clock] = timeParts(item.localts);
+            return h('tr', {'data-row': item.rowid},
+                h('td', {class: 'event-select'}, !live && validId(item.rowid) ? h('input', {type: 'checkbox', autocomplete: 'off', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select event #' + item.rowid}) : ''),
+                h('td', {}, h('span', {class: 'activity-tag', text: item.type ?? ''})),
+                h('td', {}, h('span', {class: 'activity-text', text: item.data ?? ''})),
+                h('td', {}, people(item)),
+                h('td', {class: 'event-clock', title: 'gamets ' + item.gamets, text: gameDay(item.gamets)}),
+                h('td', {class: 'event-utc', title: isoOfSeconds(item.localts) || String(item.localts)}, date, clock ? h('br') : null, clock ? h('small', {class: 'muted', text: clock}) : null),
+                h('td', {text: item.location || 'Not recorded'}),
+                record(item.rowid));
+        }));
         rows.querySelectorAll('input[data-pick]').forEach(box => box.addEventListener('change', refreshChoice));
         refreshChoice();
+        showHidden();
         region.hidden = list.items.length === 0;
+        pager.hidden = false;
+        line.classList.toggle('activity-empty', list.items.length === 0 && saves?.total !== 0);
         if (live) {
-            const summary = list.items.length ? `Showing the newest ${list.items.length} of ${list.total} events.`
-                : 'No events to show.';
+            const summary = list.items.length ? `Live · ${list.total} events · newest ${list.items.length} by recording order` : 'No events to show.';
             if (line.textContent !== summary) status(line, summary);
-            updated.textContent = 'Updated ' + new Date().toLocaleTimeString();
+            updated.textContent = ' · updated ' + new Date().toLocaleTimeString();
             return;
         }
-        const first = list.items.length ? state.offset + 1 : 0;
+        // CHIM's empty states: no save at all first, then the filters, then an empty log.
         status(line, list.items.length === 0
-            ? (state.offset > 0 ? 'No events on this page.' : filtered ? 'No events match these filters.' : 'Nothing has been recorded yet. Events appear once you play with SYNTH running.')
-            : `Showing ${first}–${state.offset + list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}events.`
-                + (!state.type && hiddenTypes.length ? ` ${hiddenTypes.length} hidden type${hiddenTypes.length === 1 ? '' : 's'} left out.` : ''));
-        pager.hidden = list.total <= LIMITS[0] && state.offset === 0;
-        const previous = pager.querySelector('[data-previous]');
-        const next = pager.querySelector('[data-next]');
-        previous.hidden = state.offset === 0;
-        previous.href = pageUrl({offset: Math.max(0, state.offset - state.limit) || ''});
-        next.hidden = state.offset + list.items.length >= list.total;
-        next.href = pageUrl({offset: state.offset + state.limit});
-        pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / state.limit) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / state.limit));
+            ? (state.offset > 0 ? 'No events on this page.'
+                : filtered || (!state.type && hiddenTypes.length) ? 'No events in this playthrough match these filters.'
+                : saves?.total === 0 ? 'No save has been made yet.' : 'No events are recorded in this playthrough.')
+            : `${list.total} events, newest first`);
+        if (list.items.length === 0 && !filtered && saves?.total === 0) pager.hidden = true;
+        pagination(list.total);
     };
 
     const retry = h('button', {type: 'button', text: 'Retry', hidden: true});
     line.after(retry);
-    const actions = root.querySelectorAll('[data-delete-latest], [data-delete-all], [data-hidden-open]');
+    const actions = root.querySelectorAll('[data-delete-latest]');
     let generation = 0;
     let writing = false;
     let acknowledgement = '';
@@ -244,7 +257,7 @@ SynthUi.page('roleplay-events', ctx => {
     let suspended = false;
     const retireRows = () => {
         toggle.disabled = !live;
-        retry.hidden = region.hidden = pager.hidden = true;
+        retry.hidden = region.hidden = true;
         actions.forEach(button => { button.disabled = true; });
         rows.replaceChildren();
         refreshChoice();
@@ -256,7 +269,6 @@ SynthUi.page('roleplay-events', ctx => {
         const request = ++generation;
         const current = () => !signal.aborted && request === generation;
         acknowledgement = message;
-        const limit = live ? 50 : state.limit;
         const offset = live ? 0 : state.offset;
         const readSignal = live ? flight.signal : signal;
         if (!live) retireRows();
@@ -268,21 +280,21 @@ SynthUi.page('roleplay-events', ctx => {
                 if (!current()) return;
                 if (!Array.isArray(saved) || !saved.every(type => typeof type === 'string')) throw new Error();
                 hiddenTypes = saved;
-                showHiddenCount();
+                showHidden();
             }
-            const query = new URLSearchParams({limit: String(limit), offset: String(offset), order: '-rowid', portraits: '1'});
+            const query = new URLSearchParams({limit: String(LIMIT), offset: String(offset), order: '-rowid', portraits: '1'});
             if (state.type) query.set('filter[type]', state.type);
             else hiddenTypes.forEach(type => query.append('exclude[type][]', type));
             if (state.q) query.set('q', state.q);
             const list = await api.json(url.edit('/context-event?' + query), {signal: readSignal});
             if (!current()) return;
-            if (list.ok !== true || list.entity !== 'context-event' || list.limit !== limit || list.offset !== offset
+            if (list.ok !== true || list.entity !== 'context-event' || list.limit !== LIMIT || list.offset !== offset
                 || !Array.isArray(list.items) || !Number.isSafeInteger(list.total) || list.total < 0
-                || list.items.length > limit || list.items.some(item => !validRow(item))
+                || list.items.length > LIMIT || list.items.some(item => !validRow(item))
                 || new Set(list.items.map(item => Number(item.rowid))).size !== list.items.length) throw new Error();
             if (offset && offset >= list.total && !list.items.length) {
                 if (corrected) throw new Error();
-                state.offset = Math.max(0, Math.ceil(list.total / state.limit) - 1) * state.limit;
+                state.offset = Math.max(0, Math.ceil(list.total / LIMIT) - 1) * LIMIT;
                 history.replaceState(history.state, '', pageUrl({offset: state.offset || ''}));
                 return load(message, true);
             }
@@ -297,7 +309,7 @@ SynthUi.page('roleplay-events', ctx => {
             if (live) {
                 retireRows();
                 updated.textContent = '';
-                pauseLive(hiddenTypes === null ? 'Could not read hidden types. Resume to try again.' : 'Refresh failed. Resume to try again.');
+                pauseLive(hiddenTypes === null ? 'Paused: hidden types could not be read.' : 'Paused: the event list could not be refreshed.');
                 return;
             }
             const reason = hiddenTypes === null ? 'Hidden types could not be read. Events have not been loaded.'
@@ -308,15 +320,14 @@ SynthUi.page('roleplay-events', ctx => {
     };
     retry.addEventListener('click', () => { if (!live && !retry.hidden) load(); });
 
+    // Auto Refresh sits with the page links, as CHIM's; while live it reads Stop Live beside the Live marker and Pause.
     // Monitoring is local to this visit. Keep the ordinary page and its Undo offer intact.
-    const edits = root.querySelector('.roleplay-edit-bar');
-    const toggle = h('button', {type: 'button', text: 'Auto refresh', disabled: true});
-    const pause = h('button', {type: 'button', text: 'Pause', hidden: true});
-    const badge = h('span', {class: 'synth-pill', hidden: true});
-    const updated = h('span', {class: 'synth-muted'});
-    const note = h('span', {class: 'synth-muted', hidden: true,
-        text: 'Newest 50 every 5 seconds. You may miss events when more than 50 arrive. Stop to edit.'});
-    edits.before(h('div', {class: 'synth-toolbar'}, toggle, badge, note, updated), pause);
+    const toggle = h('button', {type: 'button', class: 'activity-button', title: 'Toggle live monitoring', text: 'Auto Refresh', disabled: true});
+    const badge = h('span', {class: 'activity-live-indicator', hidden: true, text: 'Live'});
+    const pause = h('button', {type: 'button', hidden: true, 'aria-pressed': 'false', text: 'Pause'});
+    const tools = h('span', {class: 'activity-tools'}, toggle, badge, pause);
+    const updated = h('span', {class: 'muted'});
+    line.after(updated);
     let live = false;
     let paused = false;
     let timer;
@@ -333,7 +344,7 @@ SynthUi.page('roleplay-events', ctx => {
         paused = true;
         cancelRead();
         pause.textContent = 'Resume';
-        badge.textContent = 'Paused';
+        pause.setAttribute('aria-pressed', 'true');
         status(line, message);
     };
     // Stop restores the toolbar before an aborted request necessarily finishes.
@@ -368,19 +379,19 @@ SynthUi.page('roleplay-events', ctx => {
         holdUndo(live || Boolean(flight));
         undoBar.hidden = live || !undoVisible;
         edits.hidden = selectAll.disabled = selectAll.hidden = live;
-        pause.hidden = badge.hidden = note.hidden = !live;
-        toggle.textContent = live ? 'Stop' : 'Auto refresh';
+        pause.hidden = badge.hidden = !live;
+        toggle.textContent = live ? 'Stop Live' : 'Auto Refresh';
         pause.textContent = 'Pause';
-        badge.textContent = 'Live';
+        pause.setAttribute('aria-pressed', 'false');
         updated.textContent = '';
         hiddenTypes = null;
         retireRows();
     };
     const changed = () => form.elements.q.value.trim() !== state.q || typeSelect.value !== state.type;
     toggle.addEventListener('click', () => {
-        if (toggle.disabled || writing || suspended || signal.aborted || document.hidden || recentDialog.open || hiddenDialog.open) return;
+        if (toggle.disabled || writing || suspended || signal.aborted || document.hidden || recentDialog.open) return;
         if (!live && changed()) {
-            status(line, 'Apply your filters before starting auto refresh.');
+            status(line, 'Apply your filters before starting Auto Refresh.');
             return;
         }
         setLive(!live);
@@ -391,28 +402,26 @@ SynthUi.page('roleplay-events', ctx => {
     pause.addEventListener('click', () => {
         if (!live || document.hidden) return;
         if (changed()) return filtersChanged();
-        if (!paused) return pauseLive('Updates paused. Resume to see the newest events.');
+        if (!paused) return pauseLive('Paused. Events are still recorded; Resume shows them.');
         paused = false;
-        badge.textContent = 'Live';
         pause.textContent = 'Pause';
-        status(line, 'Refreshing events…');
+        pause.setAttribute('aria-pressed', 'false');
+        status(line, 'Resuming…');
         poll();
     });
     const filtersChanged = () => {
         if (!live) return;
         pause.disabled = changed();
-        pauseLive(pause.disabled ? 'Apply your filters to return to the event list.' : 'Updates paused. Resume when ready.');
+        pauseLive(pause.disabled ? 'Apply your filters to return to the event list.' : 'Paused. Resume when ready.');
     };
     form.addEventListener('input', filtersChanged);
     form.addEventListener('change', filtersChanged);
     form.addEventListener('submit', filtersChanged);
     document.addEventListener('visibilitychange', () => {
-        if (live && document.hidden && !paused) pauseLive('Updates paused while away. Resume when ready.');
+        if (live && document.hidden && !paused) pauseLive('Paused while away. Resume when ready.');
     }, {signal});
     document.addEventListener('click', event => {
-        if (live && event.target.closest('a[href]') && !event.defaultPrevented) {
-            pauseLive('Updates paused.');
-        }
+        if (live && event.target.closest('a[href]') && !event.defaultPrevented) pauseLive('Paused.');
     }, {signal});
     window.addEventListener('popstate', () => {
         if (live) {
@@ -423,7 +432,7 @@ SynthUi.page('roleplay-events', ctx => {
     }, {signal});
     signal.addEventListener('abort', cancelRead);
 
-    // ---- Writes: delete (chosen rows or the newest N) and undo. ----
+    // ---- Writes: delete (chosen rows or the newest N), undo and the hidden types. ----
     const edit = async body => {
         if (live || suspended || signal.aborted) throw new DOMException('', 'AbortError');
         writing = true;
@@ -459,7 +468,7 @@ SynthUi.page('roleplay-events', ctx => {
 
     const remove = async (body, what) => {
         if (writing || live || suspended || signal.aborted) return;
-        if (!window.confirm(`Delete ${what}? You can undo this for 30 days from Recently deleted. Events linked to accepted diaries are kept. Memories and diaries stay unchanged.`)) return;
+        if (!window.confirm(`Delete ${what}? A delete can be undone for 30 days from Recently Deleted. Events linked to accepted diaries are kept. Memories and diaries stay unchanged.`)) return;
         try {
             const result = await edit({action: 'delete', ...body});
             if (!result.removal_id) {
@@ -483,20 +492,21 @@ SynthUi.page('roleplay-events', ctx => {
         remove({latest}, `the newest ${latest} events (all types, whatever the filters show)`);
     });
 
-    // ---- Recently deleted ----
+    // ---- Recently Deleted ----
     const recentStatus = recentDialog.querySelector('[data-recent-status]');
     const recentList = recentDialog.querySelector('[data-recent-list]');
+    const CHANNEL = {web: 'Events', game: 'In game', mcp: 'MCP'};
     let recentRequest = 0;
     let gameUndoPending = false;
     const showRecent = async () => {
         if (gameUndoPending || live) return;
         const request = ++recentRequest;
         recentList.replaceChildren();
-        status(recentStatus, 'Loading deletes…');
+        status(recentStatus, 'Loading…');
         try {
             const items = (await api.json(url.edit('/event-edits'), {signal})).items ?? [];
             if (signal.aborted || request !== recentRequest) return;
-            status(recentStatus, items.length ? '' : 'No recent deletes to show.');
+            status(recentStatus, items.length ? '' : 'Nothing was deleted in the last 30 days.');
             recentList.replaceChildren(...items.map(item => {
                 const button = item.restored_at ? h('span', {class: 'synth-pill is-ok', text: 'Undone'})
                     : h('button', {type: 'button', class: 'btn-sm', text: 'Undo'});
@@ -517,16 +527,16 @@ SynthUi.page('roleplay-events', ctx => {
                             button.disabled = false;
                             return;
                         }
-                        status(recentStatus, 'Undo could not be confirmed. Reopen Recently deleted to check the current list.', 'error');
+                        status(recentStatus, 'Undo could not be confirmed. Reopen Recently Deleted to check the current list.', 'error');
                     });
                 }
                 return h('li', {},
                     h('div', {class: 'roleplay-recent-head'},
                         h('strong', {text: `${item.event_count} event${item.event_count === 1 ? '' : 's'}`}),
-                        h('span', {class: 'synth-muted'}, h('time', {class: 'control-time', datetime: String(item.created_at ?? ''), title: String(item.created_at ?? ''), text: formatLocalTime(item.created_at)}), item.channel ? ' · ' + item.channel : ''),
+                        h('span', {class: 'synth-muted'}, h('time', {class: 'control-time', datetime: String(item.created_at ?? ''), title: String(item.created_at ?? ''), text: formatLocalTime(item.created_at)}), item.channel ? ' · ' + (CHANNEL[item.channel] ?? item.channel) : ''),
                         button),
                     h('ul', {class: 'roleplay-recent-preview'}, ...(item.preview ?? []).map(event =>
-                        h('li', {}, h('span', {class: 'roleplay-type', text: event.type ?? ''}), ' ', event.text ?? ''))));
+                        h('li', {}, h('span', {class: 'activity-tag', text: event.type ?? ''}), ' ', event.text ?? ''))));
             }));
         } catch (error) {
             if (!signal.aborted && request === recentRequest && error?.name !== 'AbortError') status(recentStatus, error.message || 'Deletes could not be read.', 'error');
@@ -540,67 +550,6 @@ SynthUi.page('roleplay-events', ctx => {
     recentDialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => recentDialog.close()));
     recentDialog.addEventListener('click', event => { if (event.target === recentDialog) recentDialog.close(); });
 
-    // ---- Delete all events: typed words, checked again by the server; not undoable. ----
-    root.querySelector('[data-delete-all]').addEventListener('click', async () => {
-        if (writing || live || suspended || signal.aborted) return;
-        const words = 'DELETE ALL EVENTS';
-        const confirmed = await openTypedConfirm({
-            title: 'Delete all events?',
-            description: 'This deletes every Event Log line and cannot be undone. Memories and diaries already made from them stay.',
-            word: words,
-            okLabel: 'Delete All Events',
-        });
-        if (!confirmed) return;
-        try {
-            const result = await edit({action: 'delete_all', confirm: words});
-            undoBar.hidden = true;
-            toast(`Deleted ${result.deleted} events.`);
-            await load('Delete all confirmed. ');
-        } catch (error) {
-            if (error?.name !== 'AbortError') toast(error.message || 'The events could not be deleted.', {kind: 'error'});
-        }
-    });
-
-    // ---- Hidden types, saved on the server ----
-    const hiddenList = hiddenDialog.querySelector('[data-hidden-list]');
-    const hiddenStatus = hiddenDialog.querySelector('[data-hidden-status]');
-    const showHiddenCount = () => { hiddenButton.textContent = hiddenTypes.length ? `Hidden types (${hiddenTypes.length})` : 'Hidden types'; };
-    hiddenButton.addEventListener('click', () => {
-        if (live) return;
-        const visible = Array.from(rows.querySelectorAll('.roleplay-type'), tag => tag.textContent).filter(Boolean);
-        const names = [...new Set([...typeNames, ...hiddenTypes, ...visible])].sort();
-        hiddenDialog.querySelector('[data-show-all]').hidden = !names.length;
-        status(hiddenStatus, names.length ? '' : 'No event types are recorded yet.');
-        hiddenList.replaceChildren(...names.map(name => h('label', {class: 'control-inline'},
-            h('input', {type: 'checkbox', value: name, checked: hiddenTypes.includes(name)}), ' ', h('span', {class: 'roleplay-type', text: name}))));
-        hiddenDialog.showModal();
-    });
-    hiddenDialog.querySelector('[data-show-all]').addEventListener('click', () => {
-        hiddenList.querySelectorAll('input:checked').forEach(box => { box.checked = false; });
-    });
-    hiddenDialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => hiddenDialog.close()));
-    hiddenDialog.querySelector('[data-hidden-form]').addEventListener('submit', async event => {
-        event.preventDefault();
-        if (writing || live || suspended || signal.aborted) return;
-        const types = [...hiddenList.querySelectorAll('input:checked')].map(box => box.value);
-        try {
-            const saved = (await edit({action: 'hidden_types', types})).hidden_types;
-            if (!Array.isArray(saved) || !saved.every(type => typeof type === 'string')) {
-                hiddenTypes = null;
-                hiddenDialog.close();
-                await load('Hidden types update acknowledged. ');
-                return;
-            }
-            hiddenTypes = saved;
-            showHiddenCount();
-            hiddenDialog.close();
-            toast(hiddenTypes.length ? `${hiddenTypes.length} type${hiddenTypes.length === 1 ? ' is' : 's are'} hidden.` : 'Every type is shown.');
-            await load('Hidden types saved. ');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(hiddenStatus, error.message || 'The hidden types could not be saved.', 'error');
-        }
-    });
-
     // A cached page can return with different events and preferences. Never restore its edit selection.
     window.addEventListener('pagehide', event => {
         if (!event.persisted) return;
@@ -610,7 +559,6 @@ SynthUi.page('roleplay-events', ctx => {
         ++recentRequest;
         retireRows();
         recentDialog.close();
-        hiddenDialog.close();
     }, {signal});
     window.addEventListener('pageshow', event => {
         if (!event.persisted) return;
@@ -620,6 +568,19 @@ SynthUi.page('roleplay-events', ctx => {
         if (!flight) load();
     }, {signal});
 
-    loadTypes();
-    load();
+    // The save comes first: another save than the one playing now has no rows here, so nothing else is read.
+    (async () => {
+        try {
+            saves = await window.SynthRoleplaySaves(ctx, saveSelect);
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+        }
+        if (signal.aborted) return;
+        if (saves?.blocked) {
+            status(line, saves.blocked);
+            return;
+        }
+        loadTypes();
+        load();
+    })();
 });

@@ -1,9 +1,11 @@
 /**
- * Home (templates/home.twig). On load it reads, never writes: GET /api/v1/home/summary (counts, dialogue, quests,
- * world state, LLM request counts and Fallout stats), GET /api/v1/home/dialogue-words, GET /api/v1/health (server and
- * database), and the read-only edit API for the active playthrough and the connector counts. Nothing here calls an AI provider or the game on load.
+ * Home (templates/home.twig), CHIM 4's roleplay Home. On load it reads, never writes: GET /api/v1/home/summary (counts,
+ * quests, world state, LLM request counts and Fallout stats), GET /api/v1/home/dialogue-words, GET /api/v1/health
+ * (server, database, schema, worker, catalog and key store), GET /api/v1/init-status, GET /api/v1/edit/bgl/current
+ * (Background Life switch and roster), the connector test's read-only plan (the default NPC profile's connectors) and
+ * the read-only edit API for the active playthrough and connectors. Nothing here calls an AI provider or the game on load.
  *
- * Test LLM runs only when pressed: it asks the legacy connector test (ui/api/profile_connector_tests.php, the test
+ * Test Reply Models runs only when pressed: it asks the legacy connector test (ui/api/profile_connector_tests.php, the test
  * the Profiles page runs) for its plan, picks the default NPC profile's Standard LLM, and POSTs one test of that
  * connector, which sends one short request to its provider.
  */
@@ -37,7 +39,7 @@ SynthUi.page('home', ctx => {
         return parts.join(' · ');
     };
 
-    // Service tiles and alerts. A tile's state is ok, warn, error, off or pending; the hero shows the worst.
+    // Service tiles. A tile's state is ok, set, warn, error, off or pending.
     const tiles = new Map([...root.querySelectorAll('[data-health]')].map(tile => [tile.dataset.health, tile]));
     const tile = (key, state, value, sub = '') => {
         const node = tiles.get(key);
@@ -47,22 +49,27 @@ SynthUi.page('home', ctx => {
         const subNode = node.querySelector('[data-sub]');
         subNode.textContent = sub;
         subNode.title = sub;
-        paint();
     };
+    // Alerts: problems and setup gaps, most urgent first. Only some carry the page that fixes them, as in CHIM.
     const alerts = new Map();
     const alertList = $('[data-home-alerts]');
-    const alert = (key, kind, text, help, href, link) => { alerts.set(key, {kind, text, help, href, link}); paint(); };
-    const clear = key => { alerts.delete(key); paint(); };
+    const RANK = {error: 0, warn: 1, info: 2};
+    let settled = false;
+    const alert = (key, state, title, detail, href = null, label = '') => { alerts.set(key, {state, title, detail, href, label}); paint(); };
+    const clear = key => { if (alerts.delete(key)) paint(); };
     const paint = () => {
-        alertList.replaceChildren(...[...alerts.values()].map(a => h('li', {class: 'hd-alert is-' + a.kind},
-            h('span', {class: 'hd-alert-text'}, h('strong', {text: a.text}), ' ', a.help),
-            a.href && a.link ? h('a', {class: 'hd-link', href: url.ui(a.href), text: a.link}) : null)));
-        alertList.hidden = alerts.size === 0;
-        const states = [...tiles.values()].map(node => node.dataset.state);
+        const items = [...alerts.values()].sort((a, b) => RANK[a.state] - RANK[b.state]);
+        alertList.replaceChildren(...items.map(a => h('li', {'data-state': a.state},
+            h('div', {}, h('strong', {text: a.title}), h('span', {text: a.detail})),
+            a.href ? h('a', {class: 'hd-btn hd-btn-small', href: url.ui(a.href), text: a.label}) : null)));
+        alertList.hidden = items.length === 0;
+        // One overall verdict for the hero: problems first, then setup suggestions, then all good.
+        const problems = items.filter(a => a.state !== 'info').length;
+        let state = 'pending', text = 'Checking…';
+        if (items.some(a => a.state === 'error')) { state = 'error'; text = problems === 1 ? '1 problem' : problems + ' problems'; }
+        else if (problems) { state = 'warn'; text = problems === 1 ? '1 thing needs attention' : problems + ' things need attention'; }
+        else if (settled) { state = 'ok'; text = items.length ? 'Ready · ' + items.length + (items.length === 1 ? ' tip' : ' tips') : 'All Systems Nominal'; }
         const overall = $('[data-home-overall]');
-        const [state, text] = states.includes('error') ? ['error', 'Needs attention']
-            : states.includes('pending') ? ['pending', 'Checking…']
-            : states.includes('warn') ? ['warn', 'Working, with warnings'] : ['ok', 'All Systems Nominal'];
         overall.dataset.state = state;
         overall.querySelector('[data-overall-text]').textContent = text;
     };
@@ -78,52 +85,122 @@ SynthUi.page('home', ctx => {
         }
     };
 
+    // Server item: /api/v1/health, which also carries what System Health showed (schema, worker, catalog, key store).
     const loadHealth = async () => {
         const answer = await read(url.root('/health'));
         const data = answer?.data ?? {};
-        if (!answer) {
-            tile('server', 'error', 'No answer', 'The health check did not answer');
-            tile('db', 'error', 'Unknown');
-            alert('server', 'error', 'The server health check failed.', 'Open System Health for details.', '/?section=control&tab=health', 'System Health');
+        if (!answer || typeof data.status !== 'string') {
+            tile('server', 'error', 'Not responding');
+            alert('server', 'error', 'The SYNTH server is not answering', 'Check that DwemerDistro services are running.', '/?section=control&tab=srvlogs', 'Server Logs');
+            return;
+        }
+        const build = data.version ? 'v' + data.version : '';
+        if (data.database !== true) {
+            tile('server', 'error', 'Database down', 'PostgreSQL unavailable');
+            alert('database', 'error', 'The database is unavailable', 'SYNTH cannot read or save anything until PostgreSQL is running.', '/?section=control&tab=srvlogs', 'Server Logs');
             return;
         }
         const worker = data.background_processor === true;
-        tile('server', data.status === 'ok' ? (worker ? 'ok' : 'warn') : 'error', data.status === 'ok' ? 'Online' : 'Degraded',
-            [data.version ? 'v' + data.version : '', worker ? 'worker running' : 'worker stopped'].filter(Boolean).join(' · '));
-        if (data.database === true) {
-            tile('db', data.schema === true ? 'ok' : 'warn', 'Connected', data.schema === true ? 'Schema current' : 'Schema ' + (data.schema_migrations || 'not current'));
+        const notes = ['Database connected', data.schema === true ? '' : 'schema not current', worker ? '' : 'worker stopped', build].filter(Boolean);
+        tile('server', data.status === 'ok' && data.schema === true && worker ? 'ok' : 'warn', data.status === 'ok' ? 'Online' : 'Degraded', notes.join(' · '));
+        if (data.schema !== true) {
+            alert('schema', 'error', 'The database schema is not current', 'Schema migrations: ' + (data.schema_migrations || 'not current') + '. SYNTH may fail to read or save until it is updated.', '/?section=control&tab=srvlogs', 'Server Logs');
+        }
+        if (data.status !== 'ok' && data.schema === true) {
+            alert('server', 'warn', 'The server reports a degraded state', String(data.error || 'Open Server Logs for details.'), '/?section=control&tab=srvlogs', 'Server Logs');
+        }
+        if (data.catalog === 'empty') {
+            alert('catalog', 'warn', 'The SYNTH catalog is empty', 'Biographies, World Knowledge and item descriptions are missing, so NPCs know less about the world.');
+        }
+        if (!worker) {
+            alert('worker', 'warn', 'The background worker is not running', 'Background jobs wait until it starts. Check that DwemerDistro services are running.', '/?section=control&tab=srvlogs', 'Server Logs');
+        }
+        if (data.api_key_store && data.api_key_store !== 'ok') {
+            alert('keys', 'warn', 'Shared API keys are unavailable', String(data.api_key_store_message || 'Only SYNTH-only keys work.'));
+        }
+    };
+
+    // Voice and microphone drivers are stored as lowercase ids; the items show the product name instead.
+    const DRIVER_NAMES = {pockettts: 'PocketTTS', 'xtts-fastapi': 'XTTS', omnivoice: 'OmniVoice', chatterbox: 'Chatterbox', higgs: 'Higgs', cartesia: 'Cartesia',
+        inworld: 'Inworld', openai: 'OpenAI', openaijson: 'OpenAI', deepgram: 'Deepgram', localwhisper: 'Local Whisper', local: 'Local', llamacpp: 'llama.cpp', elevenlabs: 'ElevenLabs'};
+    const driverName = driver => {
+        const text = String(driver ?? '');
+        return DRIVER_NAMES[text] ?? (text.charAt(0).toUpperCase() + text.slice(1));
+    };
+    // The AI model item names the default NPC profile's Standard LLM; its note counts today's requests (summary).
+    let llmSelected = null, llmDay = null;
+    const paintLlm = () => {
+        if (!llmSelected || !llmDay) return;
+        if (llmDay.total === 0) { tile('llm', 'set', llmSelected, 'No requests today'); clear('llm-failures'); return; }
+        const sub = llmDay.success + ' of ' + llmDay.total + (llmDay.total === 1 ? ' request' : ' requests') + ' completed today';
+        // A few failures are normal; a high share that did not answer means the model or its key is not working.
+        const unfinished = llmDay.total - llmDay.success;
+        if (unfinished > 0 && unfinished / llmDay.total >= .2) {
+            tile('llm', 'warn', llmSelected, sub);
+            alert('llm-failures', 'warn', unfinished + (unfinished === 1 ? ' AI request' : ' AI requests') + ' did not complete today', 'Open the request log to see what the provider returned.', '/?section=control&tab=requests', 'Request Logs');
         } else {
-            tile('db', 'error', 'Unavailable', 'SYNTH cannot reach PostgreSQL');
-            alert('db', 'error', 'The database is unavailable.', 'Start PostgreSQL, then refresh.', '/?section=control&tab=health', 'System Health');
-        }
-        if (data.status !== 'ok' && data.database === true) {
-            alert('server', 'warn', 'The server reports a degraded state.', String(data.error || ''), '/?section=control&tab=health', 'System Health');
+            tile('llm', 'ok', llmSelected, sub);
+            clear('llm-failures');
         }
     };
 
-    // Connector counts from the edit API: limit=1 reads the total without the rows.
+    // Saved settings decide the connector items: the default NPC profile's Standard LLM and voice (the read-only plan of
+    // the connector test, which calls no provider), and the microphone connectors. A missing optional one is "Not set up".
     const loadConnectors = async () => {
-        const count = async entity => {
-            const answer = await read(url.edit('/' + entity + '?limit=1'));
-            return answer?.ok && Number.isFinite(answer.data?.total) ? answer.data.total : null;
+        const plan = await read(url.ui('/api/profile_connector_tests.php?action=plan'));
+        const profiles = plan?.ok && Array.isArray(plan.data?.plan?.profiles) ? plan.data.plan.profiles : null;
+        const defaults = profiles ? profiles.filter(p => p?.default_npc === true) : [];
+        const slotId = field => {
+            const slot = defaults.length === 1 && Array.isArray(defaults[0].slots) ? defaults[0].slots.find(s => s?.field === field) : null;
+            return Number.isInteger(slot?.connector_id) && slot.connector_id > 0 ? slot.connector_id : null;
         };
-        const [llm, tts, stt] = await Promise.all([count('llm-connector'), count('tts-connector'), count('stt-connector')]);
-        if (llm === null) tile('llm', 'error', 'Unknown', 'Connectors could not be read');
-        else if (llm === 0) {
-            tile('llm', 'error', 'Not set up', 'No LLM connector');
-            alert('llm', 'error', 'No AI model is set up.', 'NPCs cannot answer until an LLM connector is saved.', '/configuration?tab=llm', 'LLM connectors');
-        } else tile('llm', 'ok', 'Configured', llm + ' connector' + (llm === 1 ? '' : 's') + ' · press Test LLM to check');
-        if (tts === null) tile('tts', 'warn', 'Unknown');
-        else if (tts === 0) {
-            tile('tts', 'warn', 'Text only', 'No TTS connector');
-            alert('tts', 'warn', 'NPCs have no voice.', 'Add a TTS connector to hear them speak.', '/configuration?tab=ttscfg', 'TTS connectors');
-        } else tile('tts', 'ok', 'Configured', tts + ' connector' + (tts === 1 ? '' : 's'));
-        if (stt === null) tile('stt', 'warn', 'Unknown');
-        else tile('stt', stt === 0 ? 'off' : 'ok', stt === 0 ? 'Off' : 'Configured', stt === 0 ? 'Optional: speak to NPCs' : stt + ' connector' + (stt === 1 ? '' : 's'));
+        const item = async (entity, id) => {
+            if (!id) return null;
+            const answer = await read(url.edit('/' + entity + '/' + id));
+            return answer?.ok ? (answer.data?.item ?? null) : null;
+        };
+        const total = async entity => {
+            const answer = await read(url.edit('/' + entity + '?limit=1'));
+            return answer?.ok && Number.isFinite(answer.data?.total) ? answer.data : null;
+        };
+        const [llm, tts, stt] = await Promise.all([item('llm-connector', slotId('llm_primary_id')), item('tts-connector', slotId('tts_connector_id')), total('stt-connector')]);
+        if (!profiles) {
+            for (const key of ['llm', 'tts']) tile(key, 'off', 'Unknown', 'Settings could not be read');
+        } else {
+            if (llm) {
+                llmSelected = llm.model || llm.label || 'Connector ' + llm.id;
+                tile('llm', 'set', llmSelected, 'Standard mode');
+                paintLlm();
+            } else {
+                tile('llm', 'warn', 'Not set up', 'NPCs cannot reply');
+                alert('llm', 'warn', 'Choose an AI model', 'NPCs cannot answer until a dialogue model is selected.', '/configuration?tab=llm', 'AI Models');
+            }
+            if (tts) tile('tts', 'set', tts.label || driverName(tts.driver), driverName(tts.driver));
+            else {
+                tile('tts', 'off', 'Not set up', 'Text only');
+                alert('tts', 'info', 'Give your NPCs a voice', 'No voice service is selected, so NPC lines are text only. PocketTTS is recommended.', '/configuration?tab=ttscfg', 'Voices');
+            }
+        }
+        if (!stt) tile('stt', 'off', 'Unknown', 'Settings could not be read');
+        else if (stt.total === 0) tile('stt', 'off', 'Not set up', 'Optional');
+        else {
+            const first = stt.items?.[0];
+            tile('stt', 'set', stt.total === 1 && first ? first.label || driverName(first.driver) : stt.total + ' connectors', first ? driverName(first.driver) : '');
+        }
     };
 
-    // Initialize SYNTH: check whether Locations or Missing Voice Samples still need initialization.
-    // Handles 404 or network errors silently so standalone UI sessions log no console errors.
+    // Background Life: the saved switch and the enrolled roster of the loaded playthrough.
+    const loadBgl = async () => {
+        const answer = await read(url.root('/edit/bgl/current'));
+        const data = answer?.ok ? answer.data : null;
+        if (!data || typeof data.settings !== 'object') { tile('bgl', 'off', 'Unknown', 'Settings could not be read'); return; }
+        if (data.settings.enabled !== true) { tile('bgl', 'off', 'Off', 'Optional'); return; }
+        const npcs = Array.isArray(data.roster?.npcs) ? data.roster.npcs.filter(npc => npc?.state === 'enrolled').length : null;
+        if (npcs === null) tile('bgl', 'ok', 'On', 'NPCs live between visits');
+        else tile('bgl', npcs > 0 ? 'ok' : 'warn', 'On', npcs + ' NPCs enrolled');
+    };
+
+    // Initialize SYNTH: what the game still has to send for this load order. Missing routes stay silent.
     const loadInitStatus = async () => {
         try {
             const response = await fetch(url.root('/init-status'), {cache: 'no-store', credentials: 'same-origin', headers: {Accept: 'application/json'}, signal});
@@ -133,37 +210,55 @@ SynthUi.page('home', ctx => {
                 clear('init');
                 return;
             }
-            const steps = [['locations', 'Locations'], ['voices', 'Missing Voice Samples']]
+            const steps = [['locations', 'locations'], ['factions', 'factions'], ['voices', 'voice samples']]
                 .filter(([key]) => data[key]?.needs_sync === true)
                 .map(([, label]) => label);
-            const pending = steps.length ? steps.join(' and ') : 'Locations or Missing Voice Samples';
-            alert('init', 'warn', 'SYNTH is not initialized for this load order.',
-                `Still to initialize: ${pending}. Load a save in Fallout 4 so SYNTH can finish initializing in the background.`,
-                '/quickstart', 'Quickstart');
+            alert('init', 'warn', 'SYNTH is not initialized for this load order',
+                'Still to send: ' + (steps.length ? steps.join(', ') : 'locations, voice samples')
+                + '. Load a save in Fallout 4 so SYNTH can finish initializing in the background.');
         } catch (error) {
             if (error?.name === 'AbortError') throw error;
         }
     };
 
-    // The active playthrough (edit API, read-only).
+    // The active playthrough (edit API, read-only). With none, the welcome replaces the playthrough's own cards.
     const loadPlaythrough = async () => {
         const answer = await read(url.edit('/playthrough-profile?limit=1&filter[is_active]=true'));
-        const active = answer?.ok ? answer.data?.items?.[0] : null;
-        $('[data-home-status]').textContent = active ? 'Active' : answer?.ok ? 'None' : 'Unknown';
-        $('[data-home-character]').textContent = active ? [active.player_name, active.name].filter(Boolean).join(' · ') || 'Unnamed playthrough' : 'No active playthrough';
+        const active = answer?.ok ? answer.data?.items?.[0] ?? null : undefined;
+        const state = $('[data-home-status]');
+        const name = $('[data-home-character]');
+        if (active === undefined) {
+            state.textContent = 'The active playthrough could not be read. Refresh Home to retry.';
+            state.dataset.state = 'error';
+            tile('game', 'off', 'Unknown', 'Playthrough not read');
+            return null;
+        }
+        for (const node of root.querySelectorAll('[data-home-scoped]')) node.hidden = !active;
         $('[data-home-welcome]').hidden = Boolean(active);
+        name.hidden = !active;
+        if (!active) {
+            state.textContent = 'No save is playing now. Timeline widgets are not read.';
+            tile('game', 'off', 'Not running', 'No playthrough yet');
+            alert('game', 'info', 'Start Fallout 4', 'Load a save with the SYNTH plugin installed; Home fills in as you play.');
+            return null;
+        }
+        state.textContent = active.name || '';
+        name.textContent = active.player_name || 'Player name not recorded';
+        name.dataset.source = active.player_name ? 'configured' : 'none';
+        return active;
     };
+    const playthrough = loadPlaythrough();
 
-    // LLM requests: a button cycles 24h, 72h, 7d and lifetime.
-    const PERIODS = [['24h', '24h'], ['72h', '72h'], ['7d', '7 days'], ['lifetime', 'lifetime']];
+    // Requests completed: a button cycles 24h, 72h, 1w and lifetime.
+    const PERIODS = [['24h', '24h'], ['72h', '72h'], ['7d', '1w'], ['lifetime', 'lifetime']];
     let llmCounts = null;
     let period = 0;
     const showLlm = () => {
         const [key, label] = PERIODS[period];
         const c = llmCounts?.[key];
-        $('[data-llm-label]').textContent = `AI Requests (${label})`;
-        $('[data-llm-value]').textContent = c?.total ? `${Math.round(c.success * 100 / c.total)}%` : '–';
-        $('[data-llm-note]').textContent = !c ? 'Unavailable' : c.total ? `${number(c.success)} of ${number(c.total)} answered` : 'None recorded';
+        $('[data-llm-label]').textContent = `Requests Completed (${label})`;
+        $('[data-llm-value]').textContent = !c ? 'Unavailable' : c.total ? `${Math.round(c.success * 100 / c.total)}%` : 'No requests';
+        $('[data-llm-note]').textContent = !c ? 'Unavailable' : (c.total ? `${number(c.success)} of ${number(c.total)} completed · ` : '') + 'Server-wide';
     };
     $('[data-llm-cycle]').addEventListener('click', () => { period = (period + 1) % PERIODS.length; showLlm(); });
 
@@ -182,9 +277,8 @@ SynthUi.page('home', ctx => {
             if (signal.aborted) return;
             if (!manual) {
                 status(line, error.message || 'The dashboard figures could not be read.', 'error');
-                $('[data-home-dialogue]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
                 $('[data-home-quests]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
-                tile('game', 'warn', 'Unknown');
+                if ((await playthrough)) tile('game', 'off', 'Unknown', 'Events not read');
             }
         } finally {
             if (!signal.aborted) refresh.disabled = false;
@@ -200,6 +294,8 @@ SynthUi.page('home', ctx => {
             return Number.isSafeInteger(c?.total) && Number.isSafeInteger(c?.success) && c.success >= 0 && c.success <= c.total;
         })) {
             llmCounts = counts;
+            llmDay = counts['24h'];
+            paintLlm();
             $('[data-llm-cycle]').disabled = false;
             status(requestStatus, manual ? 'Request counts refreshed.' : '');
         } else {
@@ -217,29 +313,28 @@ SynthUi.page('home', ctx => {
         const world = data.world ?? {};
         $('[data-home-gametime]').textContent = gameTime(world.game_time);
         $('[data-home-location]').textContent = world.location ? world.location + (world.interior === true ? ' (interior)' : '') : '';
-        const last = Number(data.latest_localts) || 0;
-        $('[data-home-activity]').textContent = last ? 'Last event ' + ago(last) : '';
-        if (!last) {
-            tile('game', 'warn', 'No events yet', 'Load a save in Fallout 4');
-            alert('game', 'warn', 'No game events recorded yet.', 'Start Fallout 4 with SYNTH installed and load a save.', '/?section=roleplay&tab=eventlog', 'Event Log');
-        } else {
-            const recent = Date.now() / 1000 - last < 900;
-            tile('game', recent ? 'ok' : 'off', recent ? 'Connected' : 'Idle', 'Last event ' + ago(last));
-        }
-
-        const dialogue = Array.isArray(data.dialogue) ? data.dialogue : [];
-        $('[data-home-dialogue]').replaceChildren(dialogue.length ? h('ul', {class: 'hd-dialogue'}, ...dialogue.map(line => h('li', {},
-            h('p', {class: 'hd-dialogue-text', text: line.text}),
-            h('p', {class: 'hd-dialogue-meta synth-muted', text: [line.location, line.localts ? ago(line.localts) : ''].filter(Boolean).join(' · ')}))))
-            : h('p', {class: 'synth-muted', text: 'No dialogue has been recorded yet.'}));
 
         const quests = Array.isArray(data.quests) ? data.quests : [];
-        // The summary is capped, so indicate truncation without claiming a total.
-        $('#home-quests-heading').textContent = quests.length > 3 ? 'Active quests (first 3)' : 'Active quests';
         $('[data-home-quests]').replaceChildren(quests.length ? h('ul', {class: 'hd-quests'}, ...quests.slice(0, 3).map(q => h('li', {},
             h('p', {class: 'hd-quest-name'}, h('span', {text: q.name || 'Unnamed quest'}), q.status === 'selected' ? h('span', {class: 'synth-pill is-ok', text: 'Tracked'}) : ''),
             h('p', {class: 'synth-muted', text: q.objective || 'No current objective reported.'}))))
             : h('p', {class: 'synth-muted', text: 'No quests reported yet.'}));
+
+        // Game: the latest recorded event, only while a playthrough is active. Recorded activity, not a live connection.
+        if (!(await playthrough) || signal.aborted) return;
+        const last = Number(data.latest_localts) || 0;
+        const activity = $('[data-home-activity]');
+        if (!last) {
+            tile('game', 'off', 'No events yet', 'Load a save');
+        } else if (Date.now() / 1000 - last <= 600) {
+            tile('game', 'ok', 'Playing', 'Last event ' + ago(last));
+            activity.textContent = 'Playing now';
+            activity.dataset.state = 'ok';
+        } else {
+            tile('game', 'set', 'Idle', 'Last event ' + ago(last));
+            activity.textContent = 'Last played ' + ago(last);
+            activity.dataset.state = 'idle';
+        }
     };
 
     // Keep a cached summary-only template separate from the loaded player's public dialogue.
@@ -467,7 +562,8 @@ SynthUi.page('home', ctx => {
         }, {signal});
         window.addEventListener('pageshow', event => { if (event.persisted) load(); }, {signal});
         refresh.addEventListener('click', load);
-        load();
+        // The card shows only while a playthrough is active, as in CHIM; with none, nothing is read.
+        playthrough.then(active => { if (active) load(); }, () => {});
     }
 
     // Only the presence-aware projection distinguishes stored zeroes from missing settings.
@@ -697,7 +793,7 @@ SynthUi.page('home', ctx => {
     });
     savesDialog?.querySelectorAll('.synth-dialog-foot [data-saves-close]').forEach(btn => btn.addEventListener('click', () => savesDialog.close()));
 
-    // Test LLM: only on a press. The legacy test reads its plan with GET and runs one test with POST.
+    // Test Reply Models: only on a press. The legacy test reads its plan with GET and runs one test with POST.
     const testButton = $('[data-test-llm]');
     const testResult = $('[data-test-result]');
     testButton.addEventListener('click', async () => {
@@ -708,7 +804,7 @@ SynthUi.page('home', ctx => {
         const fail = (message, help) => {
             testResult.textContent = 'Test failed';
             tile('llm', 'error', 'Test failed', message);
-            alert('llm-test', 'error', 'The AI model did not answer.', help || message, '/?section=control&tab=requests', 'Request Logs');
+            alert('llm-test', 'error', 'The main dialogue model did not answer', help || message, '/configuration?tab=llm', 'AI Models');
         };
         const skip = (message, help) => {
             testResult.textContent = 'Test skipped. ' + message;
@@ -767,5 +863,8 @@ SynthUi.page('home', ctx => {
 
     refresh.addEventListener('click', () => loadSummary(true));
     const settle = promise => promise.catch(error => { if (error?.name !== 'AbortError') throw error; });
-    [loadHealth(), loadConnectors(), loadInitStatus(), loadPlaythrough(), loadSummary()].forEach(settle);
+    const loads = [loadHealth(), loadConnectors(), loadBgl(), loadInitStatus(), playthrough, loadSummary()];
+    loads.forEach(settle);
+    // The pill says all is well only once every check has answered.
+    Promise.allSettled(loads).then(() => { if (!signal.aborted) { settled = true; paint(); } });
 });
