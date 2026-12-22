@@ -537,3 +537,43 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 }
 .synth-mcm #profile-detail > .button { margin: 4px 8px 8px 0; }
 .synth-mcm #profile-detail > .global-pages { margin: 0 0 10px; }
+/* Profile editor: CHIM 4's New/Delete sidebar, Profile, Connectors and Overrides cards, Save bar. */
+.synth-mcm .profile-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 9px; }
+.synth-mcm .button.danger { border-color: var(--error); color: var(--error); }
+.synth-mcm .button.danger:is(:hover, :focus):enabled { background: var(--error); border-color: var(--error); color: var(--fo-ink); }
+.synth-mcm .button:disabled { opacity: .5; cursor: default; }
+.synth-mcm .profile-action-box { display: grid; gap: 7px; margin-bottom: 9px; padding: 9px; border: 1px solid var(--accent-soft); background: var(--panel-raised); font-size: .8rem; }
+.synth-mcm .profile-action-box p, .synth-mcm #profile-detail .profile-action-box p { border: 0; padding: 0; line-height: 1.4; }
+.synth-mcm .profile-action-buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.synth-mcm #profile-detail .profile-editor-toolbar { position: sticky; top: -13px; z-index: 5; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: -13px -13px 10px; padding: 11px 13px 0; background: var(--panel-soft); }
+.synth-mcm #profile-detail .profile-editor-toolbar h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.synth-mcm #profile-detail .profile-editor-toolbar span { flex: none; color: var(--muted); font-size: .75rem; }
+.synth-mcm .profile-card-section, .synth-mcm .profile-overrides { margin-bottom: 10px; padding: 11px; border: 1px solid var(--line); background: var(--panel-raised); }
+.synth-mcm #settings-shell #profile-detail .profile-card-section h3 { margin: 0 0 8px; }
+.synth-mcm .profile-core-grid { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 10px; align-items: start; }
+.synth-mcm #profile-detail textarea { width: 100%; min-height: 120px; resize: vertical; border: 1px solid var(--input-border); background: var(--input-bg); color: var(--text); padding: 8px 10px; font: inherit; font-size: .85rem; line-height: 1.4; outline: none; }
+.synth-mcm #profile-detail textarea:focus { border-color: var(--fo); box-shadow: inset 0 0 0 1px var(--fo); }
+.synth-mcm #profile-detail :is(input, select, textarea):disabled { opacity: .6; }
+.synth-mcm #profile-detail .profile-note { border: 0; padding: 0 0 8px; color: var(--muted); font-size: .8rem; }
+.synth-mcm #profile-detail .field.edited > span::after { content: " (edited)"; color: var(--muted); font-weight: 400; }
+.synth-mcm .profile-overrides > summary { cursor: pointer; margin-bottom: 6px; color: var(--fo); font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.synth-mcm .profile-overrides > input[type="search"] { margin-bottom: 9px; }
+.synth-mcm .profile-override-grid { gap: 8px; }
+.synth-mcm .override-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: start; padding: 9px; border: 1px solid var(--line); background: var(--panel-soft); }
+.synth-mcm .override-field.edited { border-color: var(--accent-soft); }
+.synth-mcm .override-enable { display: flex; align-items: flex-start; gap: 8px; min-width: 0; font-size: .8rem; font-weight: 600; overflow-wrap: anywhere; }
+.synth-mcm .override-enable input { flex: none; }
+.synth-mcm .override-enable em { display: none; color: var(--muted); font-style: normal; font-weight: 400; }
+.synth-mcm .override-field.edited .override-enable em { display: inline; }
+.synth-mcm .override-value { display: grid; gap: 4px; min-width: 0; }
+.synth-mcm .override-value .toggle-field { margin: 0; }
+.synth-mcm .override-field.disabled .override-value > :not(.override-inherited) { opacity: .5; }
+.synth-mcm .override-inherited { display: block; color: var(--muted); font-size: .72rem; }
+.synth-mcm #profile-detail .profile-conflict { border-color: var(--error); }
+.synth-mcm .profile-conflict strong { color: var(--error); }
+.synth-mcm .profile-conflict ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.synth-mcm #profile-detail .profile-editor-actions { position: sticky; bottom: -13px; z-index: 5; margin: 0 -13px -13px; padding: 9px 13px; border-top: 1px solid var(--line); background: var(--panel-soft); }
+.synth-mcm #profile-save:enabled { background: var(--active-fill); border-color: var(--fo); }
+@media (max-width: 950px) {
+    .synth-mcm .profile-core-grid, .synth-mcm .override-field { grid-template-columns: minmax(0, 1fr); }
+}

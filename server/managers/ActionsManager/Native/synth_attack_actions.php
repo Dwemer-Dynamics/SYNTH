@@ -4,7 +4,8 @@ require_once __DIR__.'/synth_combat_target.php';
 // Only a player-owned input turn can ask its addressed follower to attack.
 function synth_attack_supported(array $event): bool
 {
-    return ($event['protocol_version'] ?? null)===2 && ($event['runtime_variant'] ?? '')==='flat'
+    return ($event['protocol_version'] ?? null)===2
+        && (($event['runtime_variant'] ?? '')==='flat' || \Synth\Managers\ContextManager\VrCombatAwareness::admits($event))
         && in_array($event['type'] ?? '',['input_text','input_audio'],true)
         && in_array($event['payload']['control']['mode'] ?? 'STANDARD',['STANDARD','WHISPER','CLOSE','SHOUT'],true)
         && count(array_diff(['action.attack','context.enemy_awareness','dialogue.turn_ownership'],$event['capabilities'] ?? []))===0;

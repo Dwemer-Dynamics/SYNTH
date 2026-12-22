@@ -130,6 +130,10 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
   menu creation, Escape, focus loss, another menu, save, load, Stop, disconnect, frozen calendar,
   stale authorization and same-count stack replacement. Require no result after interruption.
 - Verify inventory conservation, focus restoration, older peers and unchanged Exchange.
+- Describe What You Do (V205): open Interact with no movable item and send with No Item; send with no item, a
+  transfer row and a Misc row; check the NPC reacts to an action,
+  history keeps `*text* (using item)`, Not sent in Auto Chat or Narrator mode, Escape closes the item list first,
+  and an unsent description returns at the next opening.
 
 ## Compact chat drawer
 
@@ -1021,7 +1025,7 @@ Stability:
 - [ ] Sustained session (60 minutes or more) with repeated conversations, cell changes and
       saves/loads. No freeze, crash, growing queue or log loop.
 
-## VR (Fallout 4 VR 1.2.72, F4SEVR 0.6.21, VR Address Library v1.13.1)
+## VR (Fallout 4 VR 1.2.72, F4SEVR 0.6.21, VR Address Library v1.14.0)
 
 - [ ] The plugin loads and fails closed on other builds. No flat-only path runs.
 - [ ] First dialogue, nearby targeting, STT (push-to-talk and open microphone) and TTS,

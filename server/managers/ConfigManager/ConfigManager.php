@@ -364,6 +364,28 @@ class ConfigManager
     {
         $definition = $this->definition($key);
         $raw = $this->dao->value(self::EDITABLE_SCOPE, $key);
+        return $this->effectiveOf($key, $definition, $raw);
+    }
+
+    /**
+     * effective() for many keys in one read.
+     *
+     * @param list<string> $keys
+     * @return array<string, mixed>
+     */
+    public function effectiveMany(array $keys): array
+    {
+        $raw = $keys === [] ? [] : $this->dao->values(self::EDITABLE_SCOPE, $keys);
+        $values = [];
+        foreach ($keys as $key) {
+            $values[$key] = $this->effectiveOf($key, $this->definition($key), $raw[$key] ?? null);
+        }
+
+        return $values;
+    }
+
+    private function effectiveOf(string $key, ?array $definition, ?string $raw): mixed
+    {
         if ($raw === null) {
             return $definition['default'] ?? null;
         }
@@ -372,6 +394,30 @@ class ConfigManager
             return CommentChance::stored($key, $raw);
         }
         return synthSettingsNormalizeScalar($raw, ['type' => $definition['type'] ?? 'string']);
+    }
+
+    /**
+     * A profile override as setEditable() would normalise it, within the declared range. Global-only keys are refused.
+     *
+     * @throws InvalidArgumentException With a message safe to show the client.
+     */
+    public function normaliseOverride(string $key, mixed $value): mixed
+    {
+        $definition = $this->definition($key);
+        if ($definition === null || $definition['readonly'] || $definition['global_only']) {
+            throw new InvalidArgumentException('Unknown setting.');
+        }
+        $normalised = $this->normaliseValue($definition, $value);
+        if (is_float($normalised) && !is_finite($normalised)) {
+            throw new InvalidArgumentException('Expected a finite number.');
+        }
+        if ((is_int($normalised) || is_float($normalised))
+            && ((isset($definition['min']) && $normalised < $definition['min'])
+                || (isset($definition['max']) && $normalised > $definition['max']))) {
+            throw new InvalidArgumentException('The value is outside the allowed range.');
+        }
+
+        return $normalised;
     }
 
     /**

@@ -242,6 +242,21 @@ needs the active load of the named playthrough (`409 session_not_active` otherwi
 
 Continue Speaking adds nothing to the wire: the client sends the existing `external_reaction` trigger to the addressed NPC.
 
+## In-game Diaries reads (2026-12-22)
+
+`POST /api/v1/diary/page` answers the flat client's Diaries book. Bodies are JSON objects named by `type`;
+`schemas/diary-page.schema.json` covers requests and answers, and `fixtures/diary/` holds examples. Each body names the
+acknowledged flat context (`session_id`, `playthrough_id`, `context_request_id`, `generation`, `context_sequence`) and a
+`request_id`; every answer echoes the request. A context that is not the load's newest completed one returns 409.
+
+- `diary.diarists`: up to 100 NPCs with journals visible on this load, newest writer first, each with `actor` (its native
+  identity), `name` (from its latest journal), `entries` and `latest` (Fallout date). Needs `diary.manual.npc`.
+- `diary.book` (`role` player, narrator or npc; `actor` the diarist for npc, else 0; `offset` 0 to 100000): up to ten
+  entries newest first with `date`, `time`, `reason`, `topic` and `content`, and `more` while older entries remain. A page
+  stops early past 128 KiB of text.
+- `diary.portrait` (`actor`): the diarist's saved NPC portrait as a JPEG thumbnail of at most 128 by 192, or null.
+- `diary.page` (`role` player or narrator, `cursor`): one entry and its neighbours, for the SYNTH Control menu.
+
 ## NPC daily routines and Go To Place (2026-12-11)
 
 `npc.schedules` is a flat v2 capability; the server refuses a VR or v1 event that lists it. To such a game every
@@ -405,6 +420,13 @@ connections. After the same init acknowledgment, the headset sends `runtime_vari
 `chat.suggestions.v1` and checks the echoed variant. Each request or refresh requires a separate
 hold after the cost notice. Only an unchanged choice for the same placed target uses `selected_reply`.
 Clipboard replacements follow ordinary Auto Chat rewriting. This grant gives no desktop profile access.
+
+The flat wheel's Interact dialog sends a described action as one bound `input_text` with `payload.player_action`:
+`{}` with no item, or `{"item": "<display name>", "count": <1-1000000>}`. It needs `menu.profile_scene.v1` and
+`action.inventory_observation` (no capability of its own: the manifest is full), a spoken `control.mode` (STANDARD,
+WHISPER, CLOSE or SHOUT) and no `intent`, `selected_reply` or `audience_intent`. The server keeps the line as
+`*<text>* (using <item>)` (with ` x<count>` above one), skips player speech and asks the NPC to react to an action.
+The field itself moves no item. `item` is at most 255 UTF-8 bytes with no control characters.
 
 Flat v2 clients listing `speech.name_targeting.v1` may also list `speech.text_origin.v1`. Only after an
 init status grants `text_origin: true` do they include `payload.text_origin` on every `input_text`.
@@ -1580,6 +1602,13 @@ with context.world_events.vr.v1 and the event_comments grant. Overheard and ques
 reactions stay flat only. VR also lists session.save_created and, with the observer
 quest, diary.automatic.sleep and diary.automatic.wait.
 
+VR 1.2.72 clients may also offer context.vr_reading_text.v1 ([VRContext] ReadingText).
+An init_accepted status carrying both reading_events and vr_reading_text: true lets a
+VR reading_event be a book or magazine with its text, read from the opened book's form;
+without the token VR readings stay title-only magazines. Notes, holotapes and terminals
+stay flat only. A VR client lists session.save_rollback only for [VRContext]
+SaveRollback; save_rollback then follows the flat rules unchanged.
+
 Native quest batches (optional v2 flat capability context.quest_events): a context may
 carry quest_events with one batch_id and 1-32 ordered scalar transitions. Repeated
 identical records are meaningful and are not collapsed. Stage retains its original
@@ -1926,6 +1955,25 @@ The first group is Global. Up to 256 profile groups follow. Each group's mode fi
 The server compares the publication, load, opening, nonce and row versions, then rotates
 the nonce on each read or successful save. Limit replies to 512 KiB. A refusal or lost reply
 never confirms a save. Older peers keep ordinary inspection and reject unknown messages.
+
+### Flat profile editor
+
+POST `settings/profiles` with `X-Synth-Profile-Editor: editor-v1` and `X-Synth-Request: edit-api`.
+The [schema](schemas/settings-profile-editor.schema.json) reuses the eight flat publication fields.
+`settings.profile.v1` reads `profile` (zero for the NPC default). `settings.profile.save.v1` sends
+`profile`, `expected` (that profile's last read revision) and at least one change: `label`
+(1–128 characters), `slot` (0–4, zero for none), `prompt` (up to 2000 characters), `set` (override
+key to a boolean, number or option) and `clear` (override keys). `settings.profile.create.v1` sends
+`label`. `settings.profile.delete.v1` sends `profile` and `expected`. Saves are limited to 8 KiB.
+
+The server writes through the web Profiles page's entity and revision. Success echoes the owner
+and includes `ok`, `outcome` (read, saved, created, deleted, conflict or refused), `message` for a
+conflict or refusal, and `values`: up to 256 profile rows (id, label, slot, NPC and Narrator default)
+and one profile. That profile has its revision, a label and prompt (null when too long to edit in
+game), slot, defaults and the overridable settings. Each setting has key, label, type (boolean,
+integer, number or select), `present`, the stored `value`, the `global` value, options for a select
+and an optional range. The host keeps the revision and fills `expected`; the view never sends it.
+A lost reply never confirms a write. Limit replies to 512 KiB.
 
 ### Flat profile inspection and assigned memory flag
 

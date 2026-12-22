@@ -340,6 +340,14 @@ public:
     [[nodiscard]] bool everyone_ready() const noexcept {
         return everyone_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // A described Interact action rides on the flat wheel's grants (encode_input_text checks the same list).
+    [[nodiscard]] bool player_action_ready() const noexcept {
+        const auto has = [this](std::string_view value) {
+            return std::ranges::find(options_.capabilities, value) != options_.capabilities.end();
+        };
+        return options_.protocol_version == 2 && options_.runtime_variant == "flat" && has("menu.profile_scene.v1") &&
+            has("action.inventory_observation") && !halted_.load(std::memory_order_acquire);
+    }
     // Readable notes are flat only and need the read and share capabilities, saved anchors and the plugin manifest.
     [[nodiscard]] bool uses_readable_notes_contract() const noexcept {
         const auto has = [this](std::string_view value) {
@@ -374,6 +382,10 @@ public:
     // `/place` (rides rpc.game): granted by an init acknowledgement that carried place_names.
     [[nodiscard]] bool place_names_ready() const noexcept {
         return place_names_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    // The Utilities Custom Location card (place_name actions, rides rpc.game): granted with place_names by place_editor.
+    [[nodiscard]] bool place_editor_ready() const noexcept {
+        return place_names_ready() && place_editor_negotiated_.load(std::memory_order_acquire);
     }
     // Voice name addressing (speech.name_targeting.v1): flat v2 only, granted by an init that carried name_targeting.
     [[nodiscard]] bool name_targeting_ready() const noexcept {
@@ -450,6 +462,10 @@ public:
 
     [[nodiscard]] bool reading_events_ready() const noexcept {
         return reading_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    // VR book and magazine text (context.vr_reading_text.v1): the reading grant plus the server's vr_reading_text.
+    [[nodiscard]] bool vr_reading_text_ready() const noexcept {
+        return vr_reading_text_negotiated_.load(std::memory_order_acquire) && reading_events_ready();
     }
     [[nodiscard]] bool world_events_ready() const noexcept {
         return world_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -717,6 +733,7 @@ public:
             speech_gestures_negotiated_.store(false, std::memory_order_release);
             object_npcs_negotiated_.store(false, std::memory_order_release);
             place_names_negotiated_.store(false, std::memory_order_release);
+            place_editor_negotiated_.store(false, std::memory_order_release);
             text_origin_negotiated_.store(false, std::memory_order_release);
             name_targeting_negotiated_.store(false, std::memory_order_release);
             nearby_equipment_negotiated_.store(false, std::memory_order_release);
@@ -735,6 +752,7 @@ public:
             trade_negotiated_.store(false, std::memory_order_release);
             player_confirm_negotiated_.store(false, std::memory_order_release);
             reading_events_negotiated_.store(false, std::memory_order_release);
+            vr_reading_text_negotiated_.store(false, std::memory_order_release);
             world_events_negotiated_.store(false, std::memory_order_release);
             detail_events_negotiated_.store(false, std::memory_order_release);
             detail_events_v2_negotiated_.store(false, std::memory_order_release);
@@ -866,6 +884,10 @@ public:
                 status->code.ends_with("_accepted") && status->place_names &&
                 std::ranges::find(options_.capabilities, "rpc.game") != options_.capabilities.end(),
                 std::memory_order_release);
+            place_editor_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->place_names && status->place_editor &&
+                std::ranges::find(options_.capabilities, "rpc.game") != options_.capabilities.end(),
+                std::memory_order_release);
             agents_deactivate_negotiated_.store(framed_init && options_.protocol_version == 2 &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
                 status->agents_deactivate &&
@@ -910,12 +932,15 @@ public:
                 status->code.ends_with("_accepted") && status->combat_targets &&
                 std::ranges::find(options_.capabilities, "context.combat_targets") != options_.capabilities.end(),
                 std::memory_order_release);
-            combat_contacts_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            // VR combat contacts and enemy awareness need the session's own VR token ([VRContext] CombatAwareness).
+            const bool vr_combat = vr_runtime &&
+                std::ranges::find(options_.capabilities, "context.vr_combat_awareness.v1") != options_.capabilities.end();
+            combat_contacts_negotiated_.store((supported_init || vr_combat) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->combat_contacts && status->combat_targets &&
                 std::ranges::find(options_.capabilities,"context.combat_contacts")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"context.combat_targets")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"dialogue.turn_ownership")!=options_.capabilities.end(),std::memory_order_release);
-            enemy_awareness_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            enemy_awareness_negotiated_.store((supported_init || vr_combat) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->enemy_awareness && status->combat_targets &&
                 std::ranges::find(options_.capabilities,"context.enemy_awareness")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"context.combat_targets")!=options_.capabilities.end() &&
@@ -932,12 +957,16 @@ public:
                 std::memory_order_release);
             const bool vr_observations = vr_init &&
                 std::ranges::find(options_.capabilities, "context.vr_observations.v1") != options_.capabilities.end();
+            // VR text readings are their own grant, never implied by the observer's title-only magazines.
+            const bool vr_text = vr_init && status->vr_reading_text &&
+                std::ranges::find(options_.capabilities, "context.vr_reading_text.v1") != options_.capabilities.end();
             // Reading context is restricted on VR and needs both the capability and the server's explicit grant.
-            reading_events_negotiated_.store((supported_init || vr_observations) &&
+            reading_events_negotiated_.store((supported_init || vr_observations || vr_text) &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->reading_events &&
-                (vr_observations || (options_.runtime_variant == "flat" &&
+                (vr_observations || vr_text || (options_.runtime_variant == "flat" &&
                     std::ranges::find(options_.capabilities,"context.reading_events")!=options_.capabilities.end())),
                 std::memory_order_release);
+            vr_reading_text_negotiated_.store(vr_text && status->reading_events, std::memory_order_release);
             // World events are restricted on VR and need both the capability and the server's explicit grant.
             const bool vr_world = vr_init && status->activation_events &&
                 std::ranges::find(options_.capabilities, "context.world_events.vr.v1") != options_.capabilities.end() &&
@@ -1442,7 +1471,8 @@ public:
 
     [[nodiscard]] RequestOutcome send_text(std::string text, LineCallback callback = {},
                                             ContextBinding binding = {}, const protocol_native::ControlSelection& selection = {},
-                                            protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked) {
+                                            protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked,
+                                            const protocol_native::PlayerAction* action = nullptr) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -1465,7 +1495,7 @@ public:
             generation = generation_;
             bind_player_route(turn_id, selection);
             body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text), selection, intent,
-                                                      text_origin_negotiated_.load(std::memory_order_acquire));
+                                                      text_origin_negotiated_.load(std::memory_order_acquire), action);
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
     }
@@ -1573,6 +1603,24 @@ public:
             turn_id = next_id("turn");
             generation = generation_;
             body = protocol_native::encode_place_name(context(request_id, turn_id), name, description);
+        }
+        return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
+    }
+
+    // Network worker: one Custom Location card request (place_name with an action), on the `/place` lock. Unbound and never
+    // retried here: the card shows a lost answer as a failure, and a repeated create is refused as name_taken.
+    [[nodiscard]] RequestOutcome send_place_action(json::Value::Object payload) {
+        std::scoped_lock place_lock{place_name_mutex_};
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!place_editor_ready()) throw std::invalid_argument{"place actions are not negotiated"};
+            request_id = next_id("place-action");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = protocol_native::encode_place_action(context(request_id, turn_id), std::move(payload));
         }
         return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
     }
@@ -1744,7 +1792,7 @@ public:
             return std::ranges::find(options_.capabilities, name) != options_.capabilities.end();
         };
         if (!receipt || options_.runtime_variant != "flat" || options_.protocol_version != 2 || !has("control.menu")) return {};
-        return {std::move(receipt), has("diary.manual.player"), has("diary.manual.narrator")};
+        return {std::move(receipt), has("diary.manual.player"), has("diary.manual.narrator"), has("diary.manual.npc")};
     }
 
     // Bind both menu paths to the context and session captured before queueing.
@@ -1828,7 +1876,8 @@ private:
             require_ready();
             if ((reader || profile || suggestions || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
-                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U : reader ? 1024U : profile ? 20480U : 4096U) ||
+                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U :
+                    inspection && profileEditorBody(body) ? 8192U : reader ? 1024U : profile ? 20480U : 4096U) ||
                 (!reader && !profile && !suggestions && route != "dialogue/scene-note"))) return {409, {}};
         }
         if (!reader && !suggestions && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
@@ -3298,6 +3347,7 @@ private:
     std::atomic_bool dialogue_topic_negotiated_{};
     std::atomic_bool trade_negotiated_{};
     std::atomic_bool reading_events_negotiated_{};
+    std::atomic_bool vr_reading_text_negotiated_{};
     std::atomic_bool world_events_negotiated_{};
     std::atomic_bool detail_events_negotiated_{};
     std::atomic_bool detail_events_v2_negotiated_{};
@@ -3474,6 +3524,7 @@ private:
     std::atomic_bool speech_gestures_negotiated_{};
     std::atomic_bool object_npcs_negotiated_{};
     std::atomic_bool place_names_negotiated_{};
+    std::atomic_bool place_editor_negotiated_{};
     std::mutex object_npc_mutex_;
     std::mutex place_name_mutex_;
     std::atomic_bool name_targeting_negotiated_{};

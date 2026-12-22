@@ -27,12 +27,12 @@ public:
         bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
         bool read_profile{}, assign{}, middle_term{}, random{}, roleplay{}, bgl{};
         bool activate{}, deactivate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
-        bool player_diary{}, narrator_diary{};
+        bool player_diary{}, narrator_diary{}, npc_diary{};
         bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
         // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
-        bool locations{}, initialize{}, quest_stop{};
+        bool locations{}, initialize{}, quest_stop{}, custom_location{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -61,11 +61,14 @@ public:
         std::string action;
         Id request{}, previous{}, count{};
     };
+    // A Diaries book read: role diarists (the list), player, narrator or npc (diarist names a listed row).
     struct DiaryAction {
         Id request{};
-        std::string role, direction;
-        Id retryOf{};
+        std::string role;
+        Id diarist{}, offset{};
     };
+    // The Diaries view contract; the page sends and checks the same number.
+    static constexpr Id diary_contract = 2;
     struct BglAction { Id request{}, slot{}; std::string direction, roster; };
     // A roster row action: run or remove a displayed slot of the bound roster, or enrol the menu's NPC.
     struct BglWriteAction { Id request{}, slot{}; std::string act, roster; };
@@ -73,6 +76,9 @@ public:
     struct BglMapAction { Id request{}; };
     struct VoiceRequest { Id ticket; bool cancel; };
     enum class UtilityAction { none, locations_start, locations_stop, initialize_start, initialize_stop, quests_stop };
+    // A Custom Location card press, as the page sent it; the host checks the values (features/utilities/CustomLocation.h).
+    // types is the comma-joined list of the ticked types; radius 0 keeps the size on update.
+    struct PlaceAction { std::string action, name, description, types; Id place{}, radius{}; };
     struct HudAction {
         Id request{};
         std::optional<ui::HudPanel> panel;
@@ -90,6 +96,7 @@ public:
         bool settings{};
         std::optional<VoiceRequest> voice{};
         UtilityAction utility{};
+        std::optional<PlaceAction> place{};
         std::optional<BglAction> life{};
         std::optional<BglWriteAction> life_write{};
         std::optional<BglMapAction> life_map{};
@@ -225,6 +232,7 @@ public:
         location_sent_.reset();
         initialize_sent_.reset();
         quest_stop_sent_.reset();
+        place_sent_.reset();
         token_.clear();
         chat_parent_.clear();
         name_.clear();
@@ -340,6 +348,21 @@ public:
                     return event;
                 }
             }
+            // The Custom Location card keeps the menu open: the host queues the request and its answer comes back as placeState.
+            if (allowed_.voice_ticket && allowed_.custom_location &&
+                (action == "placeLook" || action == "placeCreate" || action == "placeUpdate" || action == "placeRemove")) {
+                const auto text = [&](const char* key) { const auto* value = data->find(key); return value && value->is_string(); };
+                PlaceAction place{action, field(*data, "name"), field(*data, "description"), field(*data, "types"),
+                                  number(*data, "placeId"), number(*data, "radius")};
+                const bool writes = action == "placeCreate" || action == "placeUpdate";
+                const bool keyed = action == "placeUpdate" || action == "placeRemove";
+                if (count != 7 + (writes ? 4U : 0U) + (keyed ? 1U : 0U) || (keyed && !place.place) ||
+                    (writes && (!text("name") || !text("description") || !text("types") || !data->find("radius")))) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.place = std::move(place);
+                return event;
+            }
             if (action == "settings" && count == 7 && allowed_.settings) {
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 auto event = revoke();
@@ -384,20 +407,24 @@ public:
                 return result;
             }
             if (action == "diaryRead" || action == "diaryBack") {
-                if (!allowed_.player_diary && !allowed_.narrator_diary) return {};
+                if (!allowed_.player_diary && !allowed_.narrator_diary && !allowed_.npc_diary) return {};
                 const auto role = field(*data, "role");
-                const auto direction = field(*data, "direction");
-                const auto retryOf = number(*data, "retryOf");
+                const auto diarist = number(*data, "diarist");
+                const auto offset = number(*data, "offset");
+                const auto* given = data->find("diarist");
+                const auto* at = data->find("offset");
                 if (action == "diaryBack") {
                     if (count != 7) return {};
-                } else if (!(role == "player" ? allowed_.player_diary : role == "narrator" && allowed_.narrator_diary)) {
-                    return {};
-                } else if (direction == "retry") {
-                    if (count != 10 || !retryOf || retryOf >= request) return {};
-                } else if (count != 9 || (direction != "latest" && direction != "older" && direction != "newer")) return {};
+                } else if (count != 11 || number(*data, "contract") != diary_contract ||
+                           !given || !std::get_if<Id>(&given->storage()) || !at || !std::get_if<Id>(&at->storage()) ||
+                           offset > 100000 ||
+                           !(role == "player" ? allowed_.player_diary : role == "narrator" ? allowed_.narrator_diary :
+                             (role == "npc" || role == "diarists") && allowed_.npc_diary) ||
+                           (role == "npc" ? !diarist || diarist > 100 : diarist != 0) ||
+                           (role == "diarists" && offset != 0)) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 Event result;
-                result.diary = DiaryAction{request, role, direction, retryOf};
+                result.diary = DiaryAction{request, role, diarist, offset};
                 return result;
             }
             if ((action == "npcDiary" && allowed_.write_diary) ||
@@ -683,12 +710,41 @@ public:
         return last_ = request;
     }
 
+    // One described Interact action while paused: the text, an offered row (zero for none) and its amount.
+    struct Describe final {
+        Id request{}, row{}, amount{};
+        std::string text;
+    };
+    [[nodiscard]] std::optional<Describe> selectDescribe(std::string_view raw) {
+        const auto data = parse(raw);
+        if (!data || chat_ || data->as_object().size() != 10 || field(*data, "action") != "describe" ||
+            field(*data, "page") != page_ || field(*data, "token") != token_ ||
+            field(*data, "generation") != std::to_string(opening_.generation.value()) ||
+            field(*data, "opening") != std::to_string(opening_.serial)) return {};
+        const auto* row = data->find("row");
+        Describe describe{number(*data, "request"), number(*data, "row"), number(*data, "amount"), field(*data, "text")};
+        // Row zero is a valid "No Item"; never coerce a missing or malformed row to it.
+        if (!row || !std::holds_alternative<Id>(row->storage()) || describe.request <= last_ || describe.row > 512 ||
+            !describe.amount || describe.amount > 1000000 || !text(describe.text, 1000)) return {};
+        last_ = describe.request;
+        return describe;
+    }
+
     Bridge& interactBridge() { return bridge_; }
-    std::string interactState(const char* state, const Bridge::InteractRows& rows = {}, Id count = 0) const {
+    // Transfer rows come first and alone can be compared or given; extra rows are offered for a described action only.
+    std::string interactState(const char* state, const Bridge::InteractRows& rows = {}, Id count = 0,
+                              const Bridge::InteractRows& extras = {}) const {
+        const auto kind = [](std::uint16_t type) {
+            return type == 0x2B ? "weapon" : type == 0x1D ? "apparel" : type == 0x30 ? "aid" : type == 0x2C ? "ammo" : "misc";
+        };
         Array items;
-        for (const auto& item : rows) {
-            if (items.size() == 256) break;
-            items.emplace_back(Object{{"name", item.display_name}, {"count", Id{item.count}}});
+        // At most 256 transfer rows, as before, so an extra row's ordinal is always the shown transfer count plus its index.
+        for (const auto* list : {&rows, &extras}) {
+            for (const auto& item : *list) {
+                if (items.size() == (list == &rows ? 256U : 512U)) break;
+                items.emplace_back(Object{{"name", item.display_name}, {"count", Id{item.count}}, {"kind", kind(item.form_type)},
+                    {"value", Id{static_cast<std::uint32_t>(std::max(item.value, 0))}}, {"transfer", list == &rows}});
+            }
         }
         return message("interactState", {{"state", state}, {"items", std::move(items)}, {"count", count}});
     }
@@ -807,6 +863,22 @@ public:
             {"stopped", state.stopped}});
     }
 
+    // The Custom Location card: the place at the player's spot and the last answer, suppressed like the cards above.
+    // The place's name, types and description are the player's own text, shown by the page as plain text.
+    [[nodiscard]] std::string place_state(utilities::PlaceReadback state) {
+        if (!voice_ticket() || !allowed_.custom_location || place_sent_ == state) return {};
+        place_sent_ = state;
+        Array tags;
+        for (const auto& tag : state.tags) tags.emplace_back(tag);
+        return message("placeState", {{"revision", ++voice_revision_}, {"phase", Id(state.phase)}, {"refusal", Id(state.refusal)},
+            {"busy", state.busy}, {"hasPlace", state.has_place}, {"placeId", state.place_id}, {"name", state.name},
+            {"description", state.description}, {"tags", std::move(tags)}, {"radius", state.radius},
+            {"count", state.count}, {"limit", state.limit}});
+    }
+
+    // The next place_state is sent even when unchanged, so a refused press still settles the page.
+    void place_resend() noexcept { place_sent_.reset(); }
+
     [[nodiscard]] std::string menu_scale(std::uint32_t percent) const {
         return message("menuScale", {{"percent", Id(percent)}});
     }
@@ -852,16 +924,37 @@ public:
         return message("hudCorners", std::move(fields));
     }
 
-    // Expose directions only. Receipt, save identifiers and entry IDs stay native.
-    [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryPage* page, bool argRetryable = false) const {
-        Object fields{{"role", action.role}, {"request", action.request},
-                      {"status", !page ? "error" : page->id ? "ready" : "empty"}};
-        if (!page && argRetryable) fields.emplace_back("retryable", true);
-        if (page && page->id) {
-            fields.insert(fields.end(), {{"date", page->date}, {"topic", page->topic}, {"content", page->content},
-                {"reason", page->reason}, {"older", page->older != 0}, {"newer", page->newer != 0}});
+    // Expose list rows and page offsets only. Receipt, save identifiers, actors and entry IDs stay native.
+    // keep is the new row of the NPC read last, or 0.
+    [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryBook* book, Id keep = 0) const {
+        const bool list = action.role == "diarists";
+        Object fields{{"contract", diary_contract}, {"role", action.role}, {"request", action.request},
+                      {"diarist", action.diarist}, {"offset", action.offset},
+                      {"status", !book ? "error" : (list ? book->diarists.empty() : book->entries.empty()) ? "empty" : "ready"}};
+        if (book && list) {
+            Array rows;
+            for (std::size_t i = 0; i < book->diarists.size(); ++i) {
+                const auto& row = book->diarists[i];
+                rows.emplace_back(Object{{"row", Id{i + 1}}, {"name", row.name}, {"entries", Id{row.entries}},
+                                         {"latest", row.latest}});
+            }
+            fields.emplace_back("diarists", std::move(rows));
+            fields.emplace_back("keep", keep);
+        } else if (book) {
+            Array rows;
+            for (const auto& entry : book->entries)
+                rows.emplace_back(Object{{"date", entry.date}, {"time", entry.time}, {"reason", entry.reason},
+                                         {"topic", entry.topic}, {"content", entry.content}});
+            fields.emplace_back("entries", std::move(rows));
+            fields.emplace_back("more", book->more);
         }
-        return message("diaryPage", std::move(fields));
+        return message("diaryPage", std::move(fields), 1024U * 1024U);
+    }
+
+    // A listed diarist's portrait, tied to the list read that numbered its row.
+    [[nodiscard]] std::string diary_portrait(Id list, Id row, std::string jpeg) const {
+        return message("diaryPortrait", {{"contract", diary_contract}, {"request", list}, {"row", row},
+                                         {"jpeg_base64", std::move(jpeg)}});
     }
 
 private:
@@ -894,12 +987,14 @@ private:
         if (!chat_ && allowed_.background_life) result.emplace_back("backgroundLife");
         if (!chat_ && allowed_.player_diary) result.emplace_back("diary.player");
         if (!chat_ && allowed_.narrator_diary) result.emplace_back("diary.narrator");
+        if (!chat_ && allowed_.npc_diary) result.emplace_back("diary.npc");
         if (!chat_ && allowed_.voice_ticket) {
             result.emplace_back("voiceUtilities");
             if (allowed_.initial_utilities) result.emplace_back("initialUtilities");
             if (allowed_.initialize) result.emplace_back("initializeUtilities");
             if (allowed_.locations) result.emplace_back("locationUtilities");
             if (allowed_.quest_stop) result.emplace_back("questStopUtilities");
+            if (allowed_.custom_location) result.emplace_back("placeUtilities");
         }
         if (!chat_ && allowed_.hud_corners) {
             result.emplace_back("contextCorner");
@@ -1034,6 +1129,7 @@ private:
     std::optional<utilities::LocationReadback> location_sent_;
     std::optional<utilities::InitializeReadback> initialize_sent_;
     std::optional<utilities::QuestStopReadback> quest_stop_sent_;
+    std::optional<utilities::PlaceReadback> place_sent_;
     Id voice_revision_{}, hud_request_{};
     std::optional<config::HudCorners> hud_displayed_;
     Array group_;

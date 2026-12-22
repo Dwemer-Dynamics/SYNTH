@@ -31,7 +31,7 @@ or a new request invalidates stale work.
 | F4SE | `ianpatt/f4se@cb39721a8155b0ec31640291f2997fa1c43474af` | Official plugin interfaces and runtime compatibility declarations. |
 | CommonLibF4 | `libxse/commonlibf4@6266ecc9014b473fc6b6efd04abac324477c63cd` | Pinned C++ engine/F4SE build-time layer with runtime `1.11.240` declarations. |
 | CommonLibF4VR | `ArthurHub/CommonLibF4VR@1c7b4fc860261eabad9f044e336965c26abe8ee6` | VR-specific CommonLib/F4SEVR build-time lane. |
-| VR Address Library | `alandtse/fallout_vr_address_library@v1.13.1` | VR relocation database required by the planned VR dependency lane. |
+| VR Address Library | `alandtse/fallout_vr_address_library@v1.14.0` | VR relocation database required by the planned VR dependency lane. |
 | FRIK | `rollingrock/Fallout-4-VR-Body@81239d99663bde447480b8098c1b400ef250d798` | Current optional VR-body/API and build-pattern compatibility reference. |
 
 The repository-role, installation, bootstrap, event, prompt, response, TTS, action-result,

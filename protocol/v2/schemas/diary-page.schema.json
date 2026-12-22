@@ -1,0 +1,581 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/diary-page.schema.json",
+  "title": "SYNTH in-game Diaries reads: POST /api/v1/diary/page bodies and their answers. Every answer echoes its request",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/entry_request"
+    },
+    {
+      "$ref": "#/$defs/entry_result"
+    },
+    {
+      "$ref": "#/$defs/book_request"
+    },
+    {
+      "$ref": "#/$defs/book_result"
+    },
+    {
+      "$ref": "#/$defs/diarists_request"
+    },
+    {
+      "$ref": "#/$defs/diarists_result"
+    },
+    {
+      "$ref": "#/$defs/portrait_request"
+    },
+    {
+      "$ref": "#/$defs/portrait_result"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "topic": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "content": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536
+    },
+    "reason": {
+      "enum": [
+        "manual",
+        "sleep",
+        "wait"
+      ]
+    },
+    "entry_request": {
+      "title": "One Player or Narrator entry by cursor (the SYNTH Control menu). Cursor zero opens the newest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "session_id",
+        "playthrough_id",
+        "context_request_id",
+        "generation",
+        "context_sequence",
+        "request_id",
+        "role",
+        "cursor"
+      ],
+      "properties": {
+        "type": {
+          "const": "diary.page"
+        },
+        "session_id": {
+          "$ref": "#/$defs/id"
+        },
+        "playthrough_id": {
+          "$ref": "#/$defs/id"
+        },
+        "context_request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/count"
+        },
+        "context_sequence": {
+          "$ref": "#/$defs/count"
+        },
+        "request_id": {
+          "$ref": "#/$defs/count"
+        },
+        "role": {
+          "enum": [
+            "player",
+            "narrator"
+          ]
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "entry_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "type",
+        "session_id",
+        "playthrough_id",
+        "context_request_id",
+        "generation",
+        "context_sequence",
+        "request_id",
+        "role",
+        "cursor",
+        "entry"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "type": {
+          "const": "diary.page.result"
+        },
+        "session_id": {
+          "$ref": "#/$defs/id"
+        },
+        "playthrough_id": {
+          "$ref": "#/$defs/id"
+        },
+        "context_request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/count"
+        },
+        "context_sequence": {
+          "$ref": "#/$defs/count"
+        },
+        "request_id": {
+          "$ref": "#/$defs/count"
+        },
+        "role": {
+          "enum": [
+            "player",
+            "narrator"
+          ]
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "entry": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "older",
+                "newer",
+                "date",
+                "reason",
+                "topic",
+                "content"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/count"
+                },
+                "older": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "newer": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "date": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "reason": {
+                  "$ref": "#/$defs/reason"
+                },
+                "topic": {
+                  "$ref": "#/$defs/topic"
+                },
+                "content": {
+                  "$ref": "#/$defs/content"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "book_request": {
+      "title": "One Diaries book page from offset, newest first. actor is the diarist's identity for npc and 0 otherwise",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "session_id",
+        "playthrough_id",
+        "context_request_id",
+        "generation",
+        "context_sequence",
+        "request_id",
+        "role",
+        "actor",
+        "offset"
+      ],
+      "properties": {
+        "type": {
+          "const": "diary.book"
+        },
+        "session_id": {
+          "$ref": "#/$defs/id"
+        },
+        "playthrough_id": {
+          "$ref": "#/$defs/id"
+        },
+        "context_request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/count"
+        },
+        "context_sequence": {
+          "$ref": "#/$defs/count"
+        },
+        "request_id": {
+          "$ref": "#/$defs/count"
+        },
+        "role": {
+          "enum": [
+            "player",
+            "narrator",
+            "npc"
+          ]
+        },
+        "actor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      }
+    },
+    "book_result": {
+      "title": "At most ten entries; a page stops early past 128 KiB of text. more is true while older entries remain",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "type",
+        "session_id",
+        "playthrough_id",
+        "context_request_id",
+        "generation",
+        "context_sequence",
+        "request_id",
+        "role",
+        "actor",
+        "offset",
+        "entries",
+        "more"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "type": {
+          "const": "diary.book.result"
+        },
+        "session_id": {
+          "$ref": "#/$defs/id"
+        },
+        "playthrough_id": {
+          "$ref": "#/$defs/id"
+        },
+        "context_request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/count"
+        },
+        "context_sequence": {
+          "$ref": "#/$defs/count"
+        },
+        "request_id": {
+          "$ref": "#/$defs/count"
+        },
+        "role": {
+          "enum": [
+            "player",
+            "narrator",
+            "npc"
+          ]
+        },
+        "actor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "entries": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "date",
+              "time",
+              "reason",
+              "topic",
+              "content"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/count"
+              },
+              "date": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "time": {
+                "type": "string",
+                "maxLength": 5
+              },
+              "reason": {
+                "$ref": "#/$defs/reason"
+              },
+              "topic": {
+                "$ref": "#/$defs/topic"
+              },
+              "content": {
+                "$ref": "#/$defs/content"
+              }
+            }
+          }
+        },
+        "more": {
+          "type": "boolean"
+        }
+      }
+    },
+    "diarists_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "session_id",
+        "playthrough_id",
+        "context_request_id",
+        "generation",
+        "context_sequence",
+        "request_id"
+      ],
+      "properties": {
+        "type": {
+          "const": "diary.diarists"
+        },
+        "session_id": {
+          "$ref": "#/$defs/id"
+        },
+        "playthrough_id": {
+          "$ref": "#/$defs/id"
+        },
+        "context_request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/count"
+        },
+        "context_sequence": {
+          "$ref": "#/$defs/count"
+        },
+        "request_id": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "diarists_result": {
+      "title": "NPCs with journals visible on this load, newest writer first",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "type",
+        "session_id",
+        "playthrough_id",
+        "context_request_id",
+        "generation",
+        "context_sequence",
+        "request_id",
+        "diarists"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "type": {
+          "const": "diary.diarists.result"
+        },
+        "session_id": {
+          "$ref": "#/$defs/id"
+        },
+        "playthrough_id": {
+          "$ref": "#/$defs/id"
+        },
+        "context_request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/count"
+        },
+        "context_sequence": {
+          "$ref": "#/$defs/count"
+        },
+        "request_id": {
+          "$ref": "#/$defs/count"
+        },
+        "diarists": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "actor",
+              "name",
+              "entries",
+              "latest"
+            ],
+            "properties": {
+              "actor": {
+                "$ref": "#/$defs/count"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "entries": {
+                "$ref": "#/$defs/count"
+              },
+              "latest": {
+                "type": "string",
+                "maxLength": 10
+              }
+            }
+          }
+        }
+      }
+    },
+    "portrait_request": {
+      "title": "One listed diarist's saved NPC portrait",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "session_id",
+        "playthrough_id",
+        "context_request_id",
+        "generation",
+        "context_sequence",
+        "request_id",
+        "actor"
+      ],
+      "properties": {
+        "type": {
+          "const": "diary.portrait"
+        },
+        "session_id": {
+          "$ref": "#/$defs/id"
+        },
+        "playthrough_id": {
+          "$ref": "#/$defs/id"
+        },
+        "context_request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/count"
+        },
+        "context_sequence": {
+          "$ref": "#/$defs/count"
+        },
+        "request_id": {
+          "$ref": "#/$defs/count"
+        },
+        "actor": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "portrait_result": {
+      "title": "A JPEG of at most 128 by 192 pixels, or null without a readable portrait",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "type",
+        "session_id",
+        "playthrough_id",
+        "context_request_id",
+        "generation",
+        "context_sequence",
+        "request_id",
+        "actor",
+        "jpeg_base64"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "type": {
+          "const": "diary.portrait.result"
+        },
+        "session_id": {
+          "$ref": "#/$defs/id"
+        },
+        "playthrough_id": {
+          "$ref": "#/$defs/id"
+        },
+        "context_request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/count"
+        },
+        "context_sequence": {
+          "$ref": "#/$defs/count"
+        },
+        "request_id": {
+          "$ref": "#/$defs/count"
+        },
+        "actor": {
+          "$ref": "#/$defs/count"
+        },
+        "jpeg_base64": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 32768,
+              "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

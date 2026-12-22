@@ -1,11 +1,12 @@
 <?php
 
-// POST /api/v1/settings/profiles handles native inspection and model choices. No browser, proxy or remote dashboard session.
+// POST /api/v1/settings/profiles handles native inspection, model choices and the profile editor. No browser, proxy or remote dashboard session.
 declare(strict_types=1);
 
 use Synth\Lib\LocalAccess;
 use Synth\Lib\RequestBody;
 use Synth\Managers\ConfigManager\NativeModels;
+use Synth\Managers\ConfigManager\NativeProfileEditor;
 use Synth\Managers\ConfigManager\NativeProfiles;
 
 ini_set('display_errors', '0');
@@ -22,7 +23,11 @@ try {
         throw new \InvalidArgumentException();
     }
     $models = ($_SERVER['HTTP_X_SYNTH_MODELS'] ?? '') === 'selection-v1';
-    if ($models) {
+    $editor = ($_SERVER['HTTP_X_SYNTH_PROFILE_EDITOR'] ?? '') === 'editor-v1';
+    if ($models && $editor) {
+        throw new \InvalidArgumentException();
+    }
+    if ($models || $editor) {
         require_once dirname(__DIR__, 3) . '/lib/SameOriginRequest.php';
         if (($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api' || !LocalAccess::allows($_SERVER)
             || \Synth\Lib\SameOriginRequest::refusal($_SERVER, true) !== null) {
@@ -30,12 +35,13 @@ try {
             return;
         }
     }
-    $input = $models ? NativeModels::parse($body) : NativeProfiles::parse($body);
+    $input = $editor ? NativeProfileEditor::parse($body) : ($models ? NativeModels::parse($body) : NativeProfiles::parse($body));
     $root = dirname(__DIR__, 3);
     require_once $root . '/lib/runtime_bootstrap.php';
     synthRuntimeBootstrap($root, ['run_db_updates' => false, 'rotate_logs' => false, 'load_stt_connector' => false,
         'throw_db_connection_errors' => true]);
-    synthApiSend(200, $models ? NativeModels::exchange($input) : NativeProfiles::read($input));
+    synthApiSend(200, $editor ? NativeProfileEditor::exchange($input)
+        : ($models ? NativeModels::exchange($input) : NativeProfiles::read($input)));
 } catch (\InvalidArgumentException | \JsonException) {
     synthApiRefuse(400, 'Invalid settings request');
 } catch (\DomainException) {

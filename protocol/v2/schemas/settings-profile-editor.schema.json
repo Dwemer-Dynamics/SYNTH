@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/settings-profile-editor.schema.json",
+  "title": "Flat profile editor POST bodies and successful replies",
+  "type": "object", "additionalProperties": false,
+  "required": ["type", "session_id", "playthrough_id", "generation", "context_request_id", "context_sequence", "opening", "request_id"],
+  "properties": {
+    "type": {"enum": ["settings.profile.v1", "settings.profile.save.v1", "settings.profile.create.v1", "settings.profile.delete.v1"]},
+    "session_id": {"$ref": "#/$defs/id"}, "playthrough_id": {"$ref": "#/$defs/id"},
+    "context_request_id": {"$ref": "#/$defs/id"}, "context_sequence": {"$ref": "#/$defs/sequence"},
+    "generation": {"$ref": "#/$defs/sequence"}, "opening": {"$ref": "#/$defs/sequence"},
+    "request_id": {"$ref": "#/$defs/sequence"},
+    "profile": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+    "expected": {"$ref": "#/$defs/hash"},
+    "label": {"type": "string", "minLength": 1, "maxLength": 128},
+    "slot": {"type": "integer", "minimum": 0, "maximum": 4},
+    "prompt": {"type": "string", "maxLength": 2000},
+    "set": {"type": "object", "maxProperties": 200},
+    "clear": {"type": "array", "maxItems": 200, "uniqueItems": true, "items": {"$ref": "#/$defs/key"}},
+    "ok": {"type": "boolean", "const": true},
+    "outcome": {"enum": ["read", "saved", "created", "deleted", "conflict", "refused"]},
+    "message": {"type": "string", "minLength": 1, "maxLength": 200},
+    "values": {
+      "type": "object", "additionalProperties": false, "required": ["profiles", "profile"],
+      "properties": {
+        "profiles": {"type": "array", "minItems": 1, "maxItems": 256, "items": {"$ref": "#/$defs/row"}},
+        "profile": {"$ref": "#/$defs/profile"}
+      }
+    }
+  },
+  "oneOf": [
+    {"properties": {"type": {"const": "settings.profile.v1"}}, "required": ["profile"], "maxProperties": 9,
+      "not": {"anyOf": [{"required": ["ok"]}, {"required": ["expected"]}, {"required": ["label"]}]}},
+    {"properties": {"type": {"const": "settings.profile.save.v1"}, "profile": {"minimum": 1}},
+      "required": ["profile", "expected"], "maxProperties": 15, "not": {"required": ["ok"]},
+      "anyOf": [{"required": ["label"]}, {"required": ["slot"]}, {"required": ["prompt"]}, {"required": ["set"]}, {"required": ["clear"]}]},
+    {"properties": {"type": {"const": "settings.profile.create.v1"}}, "required": ["label"], "maxProperties": 9,
+      "not": {"anyOf": [{"required": ["ok"]}, {"required": ["profile"]}]}},
+    {"properties": {"type": {"const": "settings.profile.delete.v1"}, "profile": {"minimum": 1}},
+      "required": ["profile", "expected"], "maxProperties": 10, "not": {"anyOf": [{"required": ["ok"]}, {"required": ["label"]}]}},
+    {
+      "required": ["ok", "outcome", "values"],
+      "not": {"anyOf": [{"required": ["profile"]}, {"required": ["expected"]}, {"required": ["label"]}, {"required": ["slot"]},
+        {"required": ["prompt"]}, {"required": ["set"]}, {"required": ["clear"]}]},
+      "if": {"properties": {"outcome": {"enum": ["conflict", "refused"]}}},
+      "then": {"required": ["message"]}
+    }
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "sequence": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "key": {"type": "string", "pattern": "^[A-Za-z0-9_@.-]{1,96}$"},
+    "record": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+    "scalar": {"anyOf": [{"type": "boolean"}, {"type": "number"}, {"type": "string", "maxLength": 256}, {"type": "null"}]},
+    "row": {
+      "type": "object", "additionalProperties": false, "required": ["id", "label", "slot", "npc", "narrator"],
+      "properties": {
+        "id": {"$ref": "#/$defs/record"}, "label": {"type": "string", "maxLength": 128},
+        "slot": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "npc": {"type": "boolean"}, "narrator": {"type": "boolean"}
+      }
+    },
+    "profile": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "revision", "label", "slot", "prompt", "npc", "narrator", "settings"],
+      "properties": {
+        "id": {"$ref": "#/$defs/record"}, "revision": {"$ref": "#/$defs/hash"},
+        "label": {"anyOf": [{"type": "string", "maxLength": 128}, {"type": "null"}]},
+        "slot": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "prompt": {"anyOf": [{"type": "string", "maxLength": 2000}, {"type": "null"}]},
+        "npc": {"type": "boolean"}, "narrator": {"type": "boolean"},
+        "settings": {"type": "array", "maxItems": 400, "items": {"$ref": "#/$defs/setting"}}
+      }
+    },
+    "setting": {
+      "type": "object", "additionalProperties": false, "required": ["key", "label", "type", "present", "value", "global"],
+      "properties": {
+        "key": {"$ref": "#/$defs/key"}, "label": {"type": "string", "maxLength": 128},
+        "type": {"enum": ["boolean", "integer", "number", "select"]},
+        "present": {"type": "boolean"}, "value": {"$ref": "#/$defs/scalar"}, "global": {"$ref": "#/$defs/scalar"},
+        "options": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"type": "string", "maxLength": 128}},
+        "min": {"type": "number"}, "max": {"type": "number"}
+      },
+      "if": {"properties": {"type": {"const": "select"}}}, "then": {"required": ["options"]},
+      "else": {"not": {"required": ["options"]}}
+    }
+  }
+}

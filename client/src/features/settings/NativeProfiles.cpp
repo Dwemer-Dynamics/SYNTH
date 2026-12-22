@@ -1,4 +1,5 @@
 // Validate a paired settings response and project only the supported profiles.
+#include <algorithm>
 #include <charconv>
 #include <set>
 #include "features/settings/NativeProfiles.h"
@@ -80,13 +81,144 @@ bool selectable(const json::Value& argValues, std::uint64_t argProfile, const st
         if (item.as_array()[0].as_uint64() == argChoice) return true;
     return false;
 }
+
+// Code points of valid UTF-8 text. The parser already rejected malformed sequences.
+std::size_t characters(std::string_view argText) {
+    return static_cast<std::size_t>(std::ranges::count_if(argText, [](char argByte) {
+        return (static_cast<unsigned char>(argByte) & 0xC0U) != 0x80U;
+    }));
+}
+
+// A declared setting key, as the server catalog names it.
+bool settingKey(std::string_view argKey) {
+    return !argKey.empty() && argKey.size() <= 96 && argKey.find_first_not_of(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_@.-") == std::string_view::npos;
+}
+
+bool hexHash(const json::Value& argValue) {
+    return argValue.is_string() && argValue.as_string().size() == 64 &&
+        argValue.as_string().find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
+// Name text the editor may store: 1–128 characters without control characters.
+bool profileLabel(const json::Value& argValue) {
+    if (!argValue.is_string()) return false;
+    const auto& text = argValue.as_string();
+    const auto first = text.find_first_not_of(" \t");
+    return first != std::string::npos && characters(text) <= 128 &&
+        std::ranges::none_of(text, [](char argByte) { return static_cast<unsigned char>(argByte) < 0x20U || argByte == 0x7F; });
+}
+
+// A scalar setting value the reply may carry, or null.
+bool settingScalar(const json::Value& argValue) {
+    return argValue.is_null() || argValue.is_bool() || argValue.is_number() ||
+        (argValue.is_string() && argValue.as_string().size() <= 1024);
+}
 }  // namespace
+
+std::string_view NativeProfiles::wireType() const {
+    if (!editor.empty())
+        return editor == "read" ? "settings.profile.v1" : editor == "save" ? "settings.profile.save.v1" :
+            editor == "create" ? "settings.profile.create.v1" : "settings.profile.delete.v1";
+    if (models) return expected.empty() ? "settings.models.v1" : "settings.models.save.v1";
+    return expected.empty() ? "settings.profiles.v1" : "settings.profiles.save.v1";
+}
+
+// Admit one editor operation. Writes follow the last editor read and name only the profile it showed.
+bool NativeProfiles::acceptEditor(const json::Value& argCommand, const NativeProfiles* argPrevious) {
+    constexpr std::uint64_t maxRequest = 9007199254740991ULL;
+    const auto& members = argCommand.as_object();
+    const auto& op = required(argCommand, "editor").as_string();
+    const auto next = required(argCommand, "request").as_uint64();
+    if (required(argCommand, "type").as_string() != "settings.profiles.v1" ||
+        required(argCommand, "opening").as_string() != std::to_string(opening) ||
+        required(argCommand, "generation").as_string() != std::to_string(generation) ||
+        next < request || next > maxRequest) return false;
+    json::Value::Object fields;
+    if (op == "read") {
+        if (members.size() != 6) return false;
+        const auto id = required(argCommand, "profile").as_uint64();
+        if (id > 2147483647) return false;
+        fields.emplace_back("profile", id);
+    } else {
+        if ((op != "save" && op != "create" && op != "delete") || !argPrevious || argPrevious->editor.empty() ||
+            argPrevious->revision.empty() || opening != argPrevious->opening || generation != argPrevious->generation ||
+            next != request || next != argPrevious->request + 1 ||
+            required(argCommand, "base").as_uint64() != argPrevious->request) return false;
+        std::size_t used = 6;
+        if (op != "create") {
+            if (required(argCommand, "profile").as_uint64() != argPrevious->shown) return false;
+            fields.emplace_back("profile", argPrevious->shown);
+            fields.emplace_back("expected", argPrevious->revision);
+            ++used;
+        }
+        if (op == "create") {
+            if (!profileLabel(required(argCommand, "label"))) return false;
+            fields.emplace_back("label", required(argCommand, "label"));
+            ++used;
+        }
+        if (op == "save") {
+            std::size_t changes{};
+            if (const auto label = argCommand.find("label")) {
+                if (!profileLabel(*label)) return false;
+                fields.emplace_back("label", *label);
+                ++changes;
+            }
+            if (const auto slot = argCommand.find("slot")) {
+                if (slot->as_uint64() > 4) return false;
+                fields.emplace_back("slot", slot->as_uint64());
+                ++changes;
+            }
+            if (const auto prompt = argCommand.find("prompt")) {
+                if (characters(prompt->as_string()) > 2000 || prompt->as_string().find('\0') != std::string::npos) return false;
+                fields.emplace_back("prompt", *prompt);
+                ++changes;
+            }
+            std::set<std::string> keys;
+            if (const auto set = argCommand.find("set")) {
+                const auto& values = set->as_object();
+                if (values.empty() || values.size() > 200) return false;
+                for (const auto& [key, value] : values)
+                    if (!settingKey(key) || !keys.insert(key).second || !(value.is_bool() || value.is_number() ||
+                        (value.is_string() && value.as_string().size() <= 512))) return false;
+                fields.emplace_back("set", *set);
+                ++changes;
+            }
+            if (const auto clear = argCommand.find("clear")) {
+                const auto& names = clear->as_array();
+                if (names.empty() || names.size() > 200) return false;
+                for (const auto& name : names)
+                    if (!settingKey(name.as_string()) || !keys.insert(name.as_string()).second) return false;
+                fields.emplace_back("clear", *clear);
+                ++changes;
+            }
+            if (!changes || keys.size() > 200) return false;
+            used += changes;
+        }
+        if (members.size() != used) return false;
+        expected = argPrevious->revision;
+        shown = argPrevious->shown;
+        editorIds = argPrevious->editorIds;
+    }
+    editor = op;
+    editorFields = std::move(fields);
+    request = next;
+    return true;
+}
 
 // Compare the complete command to the last view and its acknowledged catalog.
 bool NativeProfiles::accept(std::string_view argCommand, const NativeProfiles* argPrevious) {
     constexpr std::uint64_t maxRequest = 9007199254740991ULL;
     if (!request || request > maxRequest) return false;
     auto command = owner();
+    if (argCommand.find(R"(,"editor":")") != std::string_view::npos) {
+        try {
+            // Depth counts every value: the command, its members, then set values and clear names.
+            return acceptEditor(json::parse(argCommand, {4096, 3, 4096, 200, 210}), argPrevious);
+        } catch (const std::exception&) {
+            return false;
+        }
+    }
     if (argCommand.find(R"(,"models":true)") != std::string_view::npos) {
         try {
             const auto parsed = json::parse(argCommand, {512, 2, 64, 1, 9});
@@ -149,6 +281,7 @@ std::string NativeProfiles::unavailable() const {
 
 // Decode a bounded answer and compare every echoed owner field before publishing a profile.
 std::string NativeProfiles::decode(std::string_view argBody, const json::Value::Object& argExpected) {
+    if (!editor.empty()) return decodeEditor(argBody, argExpected);
     const auto reply = json::parse(argBody, {524288, 6, 512, 257, models ? 18U : 12U});
     const auto field = [](const json::Value& argObject, std::string_view argName) -> const json::Value& {
         if (auto value = argObject.find(argName)) return *value;
@@ -232,6 +365,82 @@ std::string NativeProfiles::decode(std::string_view argBody, const json::Value::
     message.emplace_back("editable", stamp != nullptr);
     message.emplace_back("ok", true);
     message.emplace_back("revision", revision);
+    message.emplace_back("values", values);
+    return json::write(message);
+}
+
+// Check the whole editor snapshot. Only an outcome that fits the operation reaches the view.
+std::string NativeProfiles::decodeEditor(std::string_view argBody, const json::Value::Object& argExpected) {
+    // reply > values > profile > settings > setting > options > option is seven levels.
+    const auto reply = json::parse(argBody, {524288, 7, 8192, 400, 16});
+    const auto field = [](const json::Value& argObject, std::string_view argName) -> const json::Value& {
+        if (auto value = argObject.find(argName)) return *value;
+        throw std::invalid_argument{"missing editor field"};
+    };
+    const auto check = [](bool argValid) {
+        if (!argValid) throw std::invalid_argument{"invalid profile editor reply"};
+    };
+    const auto& outcome = field(reply, "outcome").as_string();
+    const auto note = reply.find("message");
+    const bool refusal = outcome == "conflict" || outcome == "refused";
+    check(field(reply, "ok").as_bool() && reply.as_object().size() == argExpected.size() + (note ? 4 : 3) &&
+        (note != nullptr) == refusal && (!note || (!note->as_string().empty() && note->as_string().size() <= 800)));
+    for (const auto& [name, value] : argExpected)
+        check(field(reply, name) == value);
+    check(editor == "read" ? outcome == "read" : editor == "save" ? outcome == "saved" || refusal :
+        editor == "create" ? outcome == "created" || outcome == "refused" : outcome == "deleted" || refusal);
+    const auto& values = field(reply, "values");
+    const auto& rows = field(values, "profiles").as_array();
+    check(values.as_object().size() == 2 && !rows.empty() && rows.size() <= 256);
+    std::set<std::uint64_t> ids;
+    for (const auto& row : rows) {
+        const auto id = field(row, "id").as_uint64();
+        check(row.as_object().size() == 5 && id && id <= 2147483647 && ids.insert(id).second &&
+            field(row, "label").as_string().size() <= 512 && field(row, "slot").as_uint64() <= 2147483647 &&
+            field(row, "npc").is_bool() && field(row, "narrator").is_bool());
+    }
+    const auto& profile = field(values, "profile");
+    const auto id = field(profile, "id").as_uint64();
+    const auto& label = field(profile, "label");
+    const auto& prompt = field(profile, "prompt");
+    check(profile.as_object().size() == 8 && ids.contains(id) && hexHash(field(profile, "revision")) &&
+        (label.is_null() || label.as_string().size() <= 512) && field(profile, "slot").as_uint64() <= 2147483647 &&
+        (prompt.is_null() || characters(prompt.as_string()) <= 2000) &&
+        field(profile, "npc").is_bool() && field(profile, "narrator").is_bool());
+    const auto& settings = field(profile, "settings").as_array();
+    check(settings.size() <= 400);
+    std::set<std::string> keys;
+    for (const auto& setting : settings) {
+        const auto& type = field(setting, "type").as_string();
+        const auto options = setting.find("options");
+        std::size_t size = 6 + (options ? 1 : 0);
+        for (const auto limit : {"min", "max"})
+            if (const auto bound = setting.find(limit)) {
+                check(bound->is_number());
+                ++size;
+            }
+        check(setting.as_object().size() == size && settingKey(field(setting, "key").as_string()) &&
+            keys.insert(field(setting, "key").as_string()).second && field(setting, "label").as_string().size() <= 512 &&
+            (type == "boolean" || type == "integer" || type == "number" || type == "select") &&
+            (options != nullptr) == (type == "select") && field(setting, "present").is_bool() &&
+            settingScalar(field(setting, "value")) && settingScalar(field(setting, "global")));
+        if (options) {
+            check(!options->as_array().empty() && options->as_array().size() <= 64);
+            for (const auto& option : options->as_array()) check(option.as_string().size() <= 512);
+        }
+    }
+    // A saved write must show the written profile at a new revision. A deleted one must be gone.
+    if (outcome == "saved") check(id == shown && field(profile, "revision").as_string() != expected);
+    if (outcome == "deleted") check(!ids.contains(shown));
+    if (outcome == "created") check(!std::ranges::binary_search(editorIds, id));
+    revision = field(profile, "revision").as_string();
+    shown = id;
+    editorIds.assign(ids.begin(), ids.end());
+    auto message = owner();
+    message.emplace_back("editor", editor);
+    message.emplace_back("ok", true);
+    message.emplace_back("outcome", outcome);
+    if (note) message.emplace_back("message", *note);
     message.emplace_back("values", values);
     return json::write(message);
 }

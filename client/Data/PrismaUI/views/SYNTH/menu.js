@@ -8,6 +8,9 @@
     let voiceRevision = 0;
     // The other Utilities cards' last native revisions, and Stop AI Quests' first press waiting for its second.
     let initRevision = 0, locationsRevision = 0, questsRevision = 0, questsArmedAt = 0;
+    // The Custom Location card: its last native revision, the place its fields were filled from, whether the player changed
+    // Size since, Remove's first press waiting for its second, and a press waiting for its answer.
+    let placeRevision = 0, placeFilledFor = 0, placeSizeChanged = false, placeRemoveArmedAt = 0, placePending = false, placeShownId = 0;
     const wheel = byId('npc-wheel');
     const chat = byId('focus-chatbox-modal');
     const drawer = byId('chat-scene-drawer');
@@ -52,15 +55,15 @@
         command('bglMap', {}, ticket);
         return ticket;
     });
-    const diaries = createDiaryReader(byId, (role, direction, retryOf) => {
+    const diaries = createDiaryReader(byId, (role, diarist, offset) => {
         const ticket = ++request;
-        command('diaryRead', {role, direction, retryOf}, ticket);
+        command('diaryRead', {role, diarist, offset, contract: window.synthDiariesVersion}, ticket);
         return ticket;
     }, () => {
         master.hidden = false;
         byId('open-diaries')?.focus();
         command('diaryBack');
-    }, {exactRetry: true});
+    });
     let session = null;
     let disconnected = false;
     let pendingClose = null;
@@ -334,17 +337,114 @@
         img.src = 'data:image/jpeg;base64,' + bytes;
     }
 
-    // The host owns the item list, target and pause. Send only the displayed ordinal and amount.
+    // Interact chooser, as CHIM 4 adapted to Fallout: describe an action with an optional item, or compare and give
+    // an item. The host owns the item list, target and pause; the page sends only the text, displayed ordinal and amount.
     const interact = byId('npc-wheel-interact'), picker = byId('interact-dialog');
-    const items = byId('interact-item'), quantity = byId('interact-amount'), compare = byId('interact-compare');
+    const itemChip = byId('interact-item'), quantity = byId('interact-amount'), compare = byId('interact-compare');
     const fields = byId('interact-fields'), progress = byId('interact-status'), leave = byId('interact-close');
-    const give = byId('interact-give');
-    const canPick = interact && picker && items && quantity && compare && fields && progress && leave &&
-        typeof picker.showModal === 'function';
+    const give = byId('interact-give'), describe = byId('interact-send'), intent = byId('interact-intent');
+    const amountWrap = byId('interact-amount-wrap'), bytes = byId('interact-bytes');
+    const itemBox = byId('interact-picker'), itemSearch = byId('interact-picker-search'), itemList = byId('interact-picker-list');
+    const canPick = interact && picker && itemChip && quantity && compare && fields && progress && leave && describe &&
+        intent && amountWrap && bytes && itemBox && itemSearch && itemList && typeof picker.showModal === 'function';
+    const ITEM_KINDS = [['weapon', 'Weapons'], ['apparel', 'Apparel'], ['aid', 'Aid'], ['ammo', 'Ammo'], ['misc', 'Misc']];
+    const MAX_INTENT_BYTES = 1000;
+    // The rows of this opening, the chosen row (-1 for none), a description not yet carried out and one in flight.
+    let offered = [], chosen = -1, keptDraft = '', sentDraft = '';
+    const utf8Bytes = text => new TextEncoder().encode(text).length;
+    const validItem = item => item && typeof item.name === 'string' && item.name.trim() && item.name.length <= 255 &&
+        Number.isSafeInteger(item.count) && item.count >= 1 && ITEM_KINDS.some(([kind]) => kind === item.kind) &&
+        typeof item.transfer === 'boolean' && Number.isSafeInteger(item.value);
     function retirePicker() {
         if (!canPick) return;
         interact.hidden = true;
+        closeItems();
         if (picker.open) picker.close();
+    }
+    function closeItems() {
+        itemBox.hidden = true;
+        itemChip.setAttribute('aria-expanded', 'false');
+        itemList.replaceChildren();
+        itemSearch.value = '';
+    }
+    // The chip names the choice; Compare and Give appear only for an item the game can move.
+    function updateChoice() {
+        const item = offered[chosen];
+        itemChip.textContent = item ? 'Item: ' + item.name : 'No Item';
+        amountWrap.hidden = !item || item.count <= 1;
+        compare.hidden = !item?.transfer;
+        if (give) give.hidden = !item?.transfer;
+        quantity.max = String(Math.min(1000000, item?.count || 1));
+        quantity.value = '1';
+    }
+    function updateBytes() {
+        const used = utf8Bytes(intent.value);
+        bytes.textContent = used > MAX_INTENT_BYTES * 0.8 ? used + ' of ' + MAX_INTENT_BYTES : '';
+        bytes.dataset.over = String(used > MAX_INTENT_BYTES);
+    }
+    // Draws the rows matching the search under Fallout's inventory headings, with None first. Text nodes only.
+    function renderItems() {
+        const filter = itemSearch.value.trim().toLowerCase();
+        const row = (index, name, detail) => {
+            const li = document.createElement('li');
+            li.className = 'interact-picker-row';
+            li.setAttribute('role', 'option');
+            li.setAttribute('aria-selected', String(index === chosen));
+            li.dataset.row = String(index);
+            li.tabIndex = -1;
+            const label = document.createElement('span');
+            label.className = 'interact-picker-name';
+            label.textContent = name;
+            li.append(label);
+            if (detail) {
+                const note = document.createElement('span');
+                note.className = 'interact-picker-detail';
+                note.textContent = detail;
+                li.append(note);
+            }
+            return li;
+        };
+        const rows = [row(-1, 'None')];
+        for (const [kind, heading] of ITEM_KINDS) {
+            const matches = offered.map((item, index) => [item, index])
+                .filter(([item]) => item.kind === kind && (!filter || item.name.toLowerCase().includes(filter)));
+            if (!matches.length) continue;
+            const title = document.createElement('li');
+            title.className = 'interact-picker-heading';
+            title.setAttribute('role', 'presentation');
+            title.textContent = heading;
+            rows.push(title, ...matches.map(([item, index]) => row(index, item.count > 1 ? item.name + ' (' + item.count + ')' : item.name,
+                [item.value > 0 ? item.value + ' caps' : '', item.transfer ? '' : 'Describe only'].filter(Boolean).join(' · '))));
+        }
+        itemList.replaceChildren(...rows);
+    }
+    function openItems() {
+        if (!picker.open || fields.hidden) return;
+        if (!itemBox.hidden) {
+            closeItems();
+            itemChip.focus();
+            return;
+        }
+        itemBox.hidden = false;
+        itemChip.setAttribute('aria-expanded', 'true');
+        renderItems();
+        itemSearch.focus();
+    }
+    function pickItem(index) {
+        chosen = index >= 0 && index < offered.length ? index : -1;
+        closeItems();
+        updateChoice();
+        intent.focus();
+    }
+    // Ends the choosing state; Cancel moves after the fields so it is the only button left. Compare and Give keep
+    // an unsent description for the next opening.
+    function busy(text) {
+        if (intent.value.trim()) keptDraft = intent.value;
+        closeItems();
+        fields.hidden = true;
+        fields.after(leave);
+        leave.focus();
+        progress.textContent = text;
     }
     function showPicker(data) {
         if (!canPick || destination || session.type !== 'masterMenuSetState' || wheelNpc?.active !== true || wheelNpc.dead) return;
@@ -354,38 +454,50 @@
         }
         if (!picker.open) return;
         const name = byId('npc-wheel-name').textContent;
-        if (data.state === 'choose' && Array.isArray(data.items) && data.items.length) {
-            if (give) give.hidden = false;
-            progress.textContent = give ?
-                'Paused. Compare without moving items, or give the selected amount to ' + name + '.' :
-                'Paused. Compare without moving items.';
-            items.replaceChildren(...data.items.map((item, index) =>
-                new Option(item.name + ' × ' + item.count, String(index + 1))));
-            items.onchange = () => {
-                quantity.max = String(Math.min(1000000, data.items[items.selectedIndex].count));
-                quantity.value = '1';
-            };
-            items.onchange();
+        // An empty list still opens the chooser: the player can describe an action with no item, as in CHIM 4.
+        if (data.state === 'choose' && Array.isArray(data.items) && data.items.length <= 512 && data.items.every(validItem)) {
+            if (!fields.hidden) return;
+            offered = data.items;
+            chosen = -1;
+            updateChoice();
+            progress.textContent = 'Paused.';
+            intent.value = keptDraft;
+            keptDraft = '';
+            updateBytes();
             fields.hidden = false;
-            // Cancel joins the field row first so focus order matches the Cancel, Compare, Give row.
+            // Cancel joins the button row before Compare, Give and Send, as in the CHIM 4 footer.
             compare.before(leave);
-            items.focus();
+            leave.textContent = 'Cancel';
+            intent.focus();
             return;
         }
+        if (data.state === 'refused' && sentDraft) keptDraft = sentDraft;
+        sentDraft = '';
+        closeItems();
         fields.hidden = true;
         fields.after(leave);
-        progress.textContent = data.state === 'compared' ?
-            'Done. ' + items.selectedOptions[0].text.replace(/ × \d+$/, '') + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
+        const item = offered[chosen];
+        progress.textContent = data.state === 'compared' && item ?
+            'Done. ' + item.name + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
             (data.count >= quantity.valueAsNumber ? 'enough for ' : 'short of ') + 'the selected ' + quantity.value + '.' :
             data.state === 'given' ? 'Done. Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
             data.state === 'uncertain' ? 'Transfer unconfirmed. Check both inventories before trying again.' :
+            data.state === 'refused' ? 'Not sent. Use a spoken chat mode, wait for the current reply, then reopen the wheel.' :
             data.state === 'empty' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.';
         leave.textContent = 'Close';
         leave.focus();
     }
+    // Both transfer choices need an item the game can move and a whole amount within its count.
+    function amountReady() {
+        return picker.open && !fields.hidden && offered[chosen]?.transfer === true && quantity.reportValidity() &&
+            Number.isSafeInteger(quantity.valueAsNumber) && quantity.valueAsNumber <= offered[chosen].count;
+    }
     if (canPick) {
         interact.onclick = () => {
             if (interact.hidden || destination || picker.open || disconnected || pendingClose) return;
+            offered = [];
+            chosen = -1;
+            closeItems();
             fields.hidden = true;
             fields.after(leave);
             picker.querySelector('.interact-target').textContent = byId('npc-wheel-name').textContent;
@@ -396,23 +508,86 @@
             command('interact');
         };
         if (give) give.onclick = () => {
-            if (!picker.open || fields.hidden || !quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber)) return;
-            fields.hidden = true;
-            fields.after(leave);
-            leave.focus();
-            progress.textContent = 'Resuming and checking permission to give...';
-            command('give', {row: Number(items.value), amount: quantity.valueAsNumber});
+            if (!amountReady()) return;
+            busy('Resuming and checking permission to give...');
+            command('give', {row: chosen + 1, amount: quantity.valueAsNumber});
         };
         compare.onclick = () => {
-            if (!picker.open || fields.hidden || !quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber)) return;
-            fields.hidden = true;
-            fields.after(leave);
-            leave.focus();
-            progress.textContent = 'Resuming and checking inventories...';
-            command('compare', {row: Number(items.value), amount: quantity.valueAsNumber});
+            if (!amountReady()) return;
+            busy('Resuming and checking inventories...');
+            command('compare', {row: chosen + 1, amount: quantity.valueAsNumber});
         };
-        leave.onclick = () => command('close');
-        picker.oncancel = event => { event.preventDefault(); leave.onclick(); };
+        // The description goes to the NPC as an action, not speech, with the chosen item and amount when there is one.
+        describe.onclick = () => {
+            if (!picker.open || fields.hidden) return;
+            const text = intent.value.replace(/\r/g, '').trim();
+            if (!text) {
+                progress.textContent = 'Describe what you do first.';
+                intent.focus();
+                return;
+            }
+            if (utf8Bytes(text) > MAX_INTENT_BYTES || text.includes('\0')) {
+                progress.textContent = 'Too long. Shorten your description.';
+                intent.focus();
+                return;
+            }
+            const item = offered[chosen];
+            if (item && (!quantity.reportValidity() || !Number.isSafeInteger(quantity.valueAsNumber) ||
+                quantity.valueAsNumber > item.count)) return;
+            sentDraft = intent.value;
+            intent.value = '';
+            busy('Resuming and sending...');
+            command('describe', {text, row: item ? chosen + 1 : 0, amount: item ? quantity.valueAsNumber : 1});
+        };
+        leave.onclick = () => {
+            // A description that was not sent is offered again at the next opening.
+            if (!fields.hidden && intent.value.trim()) keptDraft = intent.value;
+            command('close');
+        };
+        picker.oncancel = event => {
+            event.preventDefault();
+            if (!itemBox.hidden) {
+                closeItems();
+                itemChip.focus();
+                return;
+            }
+            leave.onclick();
+        };
+        itemChip.onclick = openItems;
+        intent.addEventListener('input', updateBytes);
+        itemSearch.addEventListener('input', renderItems);
+        itemList.addEventListener('click', event => {
+            const row = event.target.closest?.('.interact-picker-row');
+            if (row) pickItem(Number(row.dataset.row));
+        });
+        // The pointer moves focus, so only one row is ever highlighted.
+        itemList.addEventListener('mousemove', event => {
+            const row = event.target.closest?.('.interact-picker-row');
+            if (row && document.activeElement !== row) row.focus();
+        });
+        // Enter sends from the description and Shift+Enter adds a line; arrows and Enter work the item list.
+        picker.addEventListener('keydown', event => {
+            if (event.isComposing) return;
+            const active = document.activeElement;
+            if (active === intent && event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                if (!event.repeat) describe.onclick();
+                return;
+            }
+            if (itemBox.hidden || (active !== itemSearch && !itemList.contains(active))) return;
+            const rows = [...itemList.querySelectorAll('.interact-picker-row')];
+            const at = rows.indexOf(active);
+            if (event.key === 'ArrowDown' || event.key === 'Home' || event.key === 'End') {
+                event.preventDefault();
+                rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : Math.min(rows.length - 1, at + 1)]?.focus();
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                (at > 0 ? rows[at - 1] : itemSearch).focus();
+            } else if ((event.key === 'Enter' || (event.key === ' ' && active !== itemSearch)) && at >= 0) {
+                event.preventDefault();
+                if (!event.repeat) pickItem(Number(rows[at].dataset.row));
+            }
+        });
         window.addEventListener('blur', () => { if (picker.open) leave.onclick(); });
         document.addEventListener('visibilitychange', () => { if (picker.open && document.hidden) leave.onclick(); });
     }
@@ -475,6 +650,7 @@
             byId(`${card}-start`).disabled = byId(`${card}-stop`).disabled = false;
         }
         byId('quests-stop').disabled = false;
+        clearPlace();
         life.clear();
         diaries.clear();
         endSaved('', false);
@@ -708,8 +884,8 @@
             if (slot === settingsSlot) settingsShortcut = shortcut;
             else byId('shortcuts').append(shortcut);
         }
-        const books = ['player', 'narrator'].filter(role => can('diary.' + role));
-        if (wheelReady && books.length) {
+        const books = {player: can('diary.player'), narrator: can('diary.narrator'), npc: can('diary.npc')};
+        if (wheelReady && (books.player || books.narrator || books.npc)) {
             const button = document.createElement('button');
             button.id = 'open-diaries';
             button.className = 'setting-btn';
@@ -750,6 +926,8 @@
         for (const [action, id, label, help, icon] of [
             ['voiceUtilities', 'utilities-button', 'Utilities', 'Import game voices or stop an import.',
                 'M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M8 15v6'],
+            ['placeUtilities', 'custom-location-button', 'Custom Location', "Name, rename or clear the place you're standing in.",
+                'M12 22s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z'],
             ['browserHome', 'browser-home-button', 'Server Home', 'View the target and Background Life here, or open the full dashboard in your browser.',
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
             ['serverNarrators', 'narrators-button', 'Narrators', 'Edit narrators in your browser without changing the current speaker.',
@@ -785,11 +963,11 @@
                     life.open(true, {name: npc.name, read: can('backgroundLife'), click: event});
                     return;
                 }
-                if (action === 'voiceUtilities') {
+                if (action === 'voiceUtilities' || action === 'placeUtilities') {
+                    if (!can('voiceUtilities')) return;
                     utilitiesClick = event.detail ? { x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
                     master.hidden = true;
-                    utilities.hidden = false;
-                    byId('utilities-back').focus();
+                    showUtilities(action === 'placeUtilities');
                     return;
                 }
                 destination = action;
@@ -826,13 +1004,13 @@
         byId('init-card').hidden = !can('initializeUtilities');
         byId('locations-card').hidden = !can('locationUtilities');
         byId('quests-card').hidden = !can('questStopUtilities');
+        byId('place-card').hidden = !can('placeUtilities');
         if (wheelReady && can('initialUtilities') && can('voiceUtilities')) {
             // A new DOM cannot compare click coordinates with the Settings launcher.
             utilitiesOpenedAt = performance.now();
             byId('voice-send').disabled = byId('voice-stop').disabled = true;
             byId('init-start').disabled = byId('locations-start').disabled = byId('quests-stop').disabled = true;
-            utilities.hidden = false;
-            byId('utilities-back').focus();
+            showUtilities(false);
         } else if (wheelReady) byId('target').click();
         else {
             master.hidden = false;
@@ -951,9 +1129,157 @@
             'Could not stop AI quests. Load your game and try again.'][phase];
     }
 
+    // Utilities shows every card, or only Custom Location when its menu launcher opened it (CHIM 4's place-only window).
+    // Either way the card asks where the player stands, so it shows the place there.
+    const UTILITIES_FOOTER = byId('utilities-footer').textContent;
+    function showUtilities(placeOnly) {
+        utilities.classList.toggle('place-only', placeOnly);
+        byId('utilities-title').textContent = placeOnly ? 'Custom Location' : 'Utilities';
+        byId('utilities-footer').textContent = placeOnly ? 'Locations belong to this character and are known in every save.'
+            : can('placeUtilities') ? 'The tools close this menu and run while you play; Custom Location keeps it open. Stop keeps what was already sent.'
+            : UTILITIES_FOOTER;
+        utilities.hidden = false;
+        byId('utilities-back').focus();
+        if (!can('placeUtilities')) return;
+        placePending = true;
+        placeButtons();
+        command('placeLook');
+    }
+
+    const PLACE_TYPES = ['home', 'camp', 'settlement', 'city', 'bar', 'shop', 'farm', 'landmark'];
+    const PLACE_REMOVE = 'Remove', PLACE_CONFIRM = 'Confirm Remove';
+    const placeTypeBoxes = () => Array.from(byId('place-types').querySelectorAll('input[name="place-type"]'));
+    // Native PlaceReadback::Refusal order: what the server or the card refused, in the card's words.
+    const placeRefusals = ['The server refused the request.', 'Custom locations can only be saved outdoors.',
+        'SYNTH could not read your position here. Send Locations once, then try again.',
+        'The server cannot reach the game to read your position.', 'Another place already has that name.',
+        'No more places can be saved; remove one first.', 'That place no longer exists.',
+        'The server is not ready for this save yet. Try again in a moment.',
+        'Check the name (up to 80 characters) and the description (up to 1000).',
+        'The place shown here changed, so nothing was changed or removed. Check it and try again.'];
+    function disarmPlaceRemove() {
+        placeRemoveArmedAt = 0;
+        byId('place-remove').textContent = PLACE_REMOVE;
+    }
+    // While a press waits for its answer every place button waits too; Save Changes and Remove need a place shown.
+    function placeButtons(busy = placePending) {
+        byId('place-create').disabled = busy;
+        byId('place-rename').disabled = byId('place-remove').disabled = busy || !placeShownId;
+    }
+    function clearPlace() {
+        placeRevision = placeFilledFor = placeShownId = 0;
+        placeSizeChanged = placePending = false;
+        disarmPlaceRemove();
+        utilities.classList.remove('place-only');
+        byId('utilities-title').textContent = 'Utilities';
+        byId('utilities-footer').textContent = UTILITIES_FOOTER;
+        byId('place-card').hidden = true;
+        byId('place-name').value = byId('place-description').value = '';
+        byId('place-size').value = '1024';
+        for (const box of placeTypeBoxes()) box.checked = false;
+        byId('place-status').textContent = byId('place-usage').textContent = byId('place-detail').textContent = '';
+        byId('place-here').textContent = 'Looking for a custom location here...';
+        byId('place-create').textContent = 'Save Location';
+        placeButtons(false);
+    }
+    // Native Custom Location readback: the place whose radius holds the player's spot, and the last answer.
+    // The place's name, types and description are the player's own text, shown as plain text only.
+    function placeState({revision, phase, refusal, busy, hasPlace, placeId, name, description, tags, radius, count, limit}) {
+        if (!can('placeUtilities') || !fresh(revision, placeRevision) || !Number.isInteger(phase) || phase < 0 || phase > 8 ||
+            !Number.isInteger(refusal) || refusal < 0 || refusal >= placeRefusals.length || typeof busy !== 'boolean' ||
+            typeof hasPlace !== 'boolean' || !counted(placeId, radius, count, limit) || typeof name !== 'string' ||
+            typeof description !== 'string' || !Array.isArray(tags) || !tags.every(tag => PLACE_TYPES.includes(tag)) ||
+            (hasPlace && (!placeId || !name))) return;
+        placeRevision = revision;
+        // Any new state may be another place or another answer: a removal waiting for its second press is dropped.
+        disarmPlaceRemove();
+        placePending = busy;
+        placeShownId = hasPlace ? placeId : 0;
+        if (hasPlace) {
+            byId('place-here').textContent = name;
+            const types = tags.map(tag => tag.charAt(0).toUpperCase() + tag.slice(1)).join(', ');
+            byId('place-detail').textContent = types || 'No type';
+            // Standing in another place fills the fields with its values, so Save Changes edits it.
+            if (placeFilledFor !== placeId) {
+                placeFilledFor = placeId;
+                byId('place-name').value = name;
+                byId('place-description').value = description;
+                for (const box of placeTypeBoxes()) box.checked = tags.includes(box.value);
+                // A size set on the Locations page shows as the nearest card size; Save Changes keeps it unless Size changes.
+                const sizes = Array.from(byId('place-size').options);
+                byId('place-size').value = sizes.reduce((best, option) =>
+                    Math.abs(Number(option.value) - radius) < Math.abs(Number(best.value) - radius) ? option : best).value;
+                placeSizeChanged = false;
+            }
+        } else {
+            // Leaving a place whose values filled the fields clears them, so a new save starts empty, not as a copy of it.
+            if (placeFilledFor) {
+                byId('place-name').value = byId('place-description').value = '';
+                for (const box of placeTypeBoxes()) box.checked = false;
+                placeSizeChanged = false;
+            }
+            placeFilledFor = 0;
+            byId('place-here').textContent = phase === 7 && refusal === 1 ? 'Go outdoors to save a location.'
+                : phase <= 1 && !busy ? 'Looking for a custom location here...' : 'No custom location here.';
+            byId('place-detail').textContent = '';
+        }
+        byId('place-usage').textContent = limit ? `${count} of ${limit} used by this character` : '';
+        byId('place-status').textContent = busy ? 'Asking the server...'
+            : ['', '', '', '', 'Saved this custom location.', 'Saved the changes.', 'Removed.', placeRefusals[refusal],
+                'The server could not be reached.'][phase];
+        // Standing in a saved location, Save Changes leads and a new location is a separate action.
+        byId('place-create').textContent = hasPlace ? 'Add As New Location' : 'Save Location';
+        placeButtons();
+    }
+    // The ticked types as the comma-joined list the plugin reads, and the description with Windows line breaks made one.
+    const placeFields = () => ({name: byId('place-name').value, description: byId('place-description').value.replace(/\r\n?/g, '\n'),
+        types: placeTypeBoxes().filter(box => box.checked).map(box => box.value).join(',')});
+    byId('place-size').addEventListener('change', () => { placeSizeChanged = true; });
+    for (const [id, action] of [['place-create', 'placeCreate'], ['place-rename', 'placeUpdate'], ['place-remove', 'placeRemove']]) {
+        byId(id).onclick = event => {
+            if (!event.isTrusted || !document.hasFocus() || utilities.hidden || !session || destination || disconnected ||
+                pendingClose || !can('voiceUtilities') || !can('placeUtilities') || placePending || byId(id).disabled) return;
+            if (event.detail && utilitiesOpenedAt !== null && performance.now() - utilitiesOpenedAt < 800) return;
+            if (event.detail && utilitiesClick && event.timeStamp - utilitiesClick.time < 800 &&
+                Math.hypot(event.clientX - utilitiesClick.x, event.clientY - utilitiesClick.y) < 12) return;
+            if (action === 'placeCreate' && !byId('place-name').value.trim()) {
+                disarmPlaceRemove();
+                byId('place-status').textContent = 'Type a name of at most 80 characters first.';
+                byId('place-name').focus();
+                return;
+            }
+            // Forgetting a place cannot be undone in game: the first press only asks, and the second click of a double
+            // click is not the answer.
+            if (action === 'placeRemove') {
+                if (!placeRemoveArmedAt) {
+                    placeRemoveArmedAt = performance.now();
+                    byId(id).textContent = PLACE_CONFIRM;
+                    byId('place-status').textContent = `Press ${PLACE_CONFIRM} to forget ${byId('place-here').textContent}.`;
+                    return;
+                }
+                if (performance.now() - placeRemoveArmedAt < 400) return;
+            }
+            disarmPlaceRemove();
+            const fields = action === 'placeRemove' ? {placeId: placeShownId}
+                : {...placeFields(), radius: action === 'placeUpdate' && !placeSizeChanged ? 0 : Number(byId('place-size').value),
+                    ...(action === 'placeUpdate' ? {placeId: placeShownId} : {})};
+            placePending = true;
+            placeButtons();
+            byId('place-status').textContent = 'Asking the server...';
+            command(action, fields);
+        };
+    }
+    byId('place-remove').onblur = () => {
+        if (!placeRemoveArmedAt) return;
+        disarmPlaceRemove();
+        byId('place-status').textContent = '';
+    };
+
     byId('utilities-back').onclick = () => {
         if (utilities.hidden || destination || disconnected || pendingClose) return;
         disarmQuests();
+        disarmPlaceRemove();
+        utilities.classList.remove('place-only');
         utilities.hidden = true;
         master.hidden = false;
         byId('utilities-button').focus();
@@ -1226,7 +1552,7 @@
     });
 
     // Caption help for the wheel's non-slot buttons, as for New Portrait below.
-    for (const [id, help] of [['npc-wheel-interact', 'Pause and compare or give items to {name}.'],
+    for (const [id, help] of [['npc-wheel-interact', 'Pause and describe what you do with {name}, or compare and give items.'],
         ['npc-wheel-exchange', 'Open the trade screen with {name}.'], ['npc-wheel-menu', 'Return to the SYNTH menu.'],
         ['wheel-escape-button', 'Close the wheel.']]) {
         const button = byId(id);
@@ -2233,10 +2559,12 @@
         if (data.type === 'initializeProgress') return initializeProgress(data);
         if (data.type === 'locationProgress') return locationProgress(data);
         if (data.type === 'questStopState') return questStopState(data);
+        if (data.type === 'placeState') return placeState(data);
         if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'bglWrite') return life.receiveWrite(data);
         if (data.type === 'bglMap') return life.receiveMap(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
+        if (data.type === 'diaryPortrait') return diaries.portrait(data);
         if (data.type === 'menuScale') {
             if (Number.isInteger(data.percent) && data.percent >= 100 && data.percent <= 200 &&
                 data.percent % 10 === 0) {
@@ -2442,7 +2770,8 @@
     document.addEventListener('keydown', event => {
         if (!session || event.isComposing || event.defaultPrevented) return;
         if (canPick && picker.open) {
-            if (event.repeat && ['Enter', ' ', 'Escape'].includes(event.key)) event.preventDefault();
+            const typing = event.target === intent || event.target === itemSearch;
+            if (event.repeat && (typing ? event.key === 'Escape' : ['Enter', ' ', 'Escape'].includes(event.key))) event.preventDefault();
             return;
         }
         if (exchangeReady && exchangeDialog.open) {
@@ -2473,7 +2802,7 @@
         }
         if (life.active()) return life.key(event);
         if (diaries.active()) return diaries.key(event);
-        if (!utilities.hidden && event.repeat && ['Enter', ' '].includes(event.key)) {
+        if (!utilities.hidden && event.repeat && ['Enter', ' '].includes(event.key) && !event.target.matches?.('input[type="text"], textarea')) {
             event.preventDefault();
             return;
         }

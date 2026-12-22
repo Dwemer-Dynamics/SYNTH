@@ -149,7 +149,9 @@ public:
                                                              std::size_t capabilities_max = 128,
                                                              bool drunk_stumbles = false,
                                                              bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
-                                                             bool vr_npc_actions = false) {
+                                                             bool vr_npc_actions = false,
+                                                             bool vr_reading_text = false, bool vr_save_rollback = false,
+                                                             bool vr_combat_awareness = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -445,8 +447,12 @@ public:
         if (variant == core::RuntimeVariant::vr && companion_comments && result.size() < capabilities_max &&
             std::ranges::find(result, "context.vr_player_events.v1") != result.end())
             result.push_back("dialogue.companion_combat_comments");
-        // F4SEVR reports each finished save (kPostSaveGame), as on flat. session.save_rollback stays flat until the message
-        // box's VR address is verified in a headset.
+        // VR combat contacts, enemy awareness and Attack ([VRContext] CombatAwareness, off by default, and only while its
+        // native IDs are mapped): one atomic offer under the VR token, so an older server never sees it.
+        if (variant == core::RuntimeVariant::vr && vr_combat_awareness && result.size() + 4 <= capabilities_max)
+            result.insert(result.end(), {"context.combat_contacts", "context.enemy_awareness", "context.vr_combat_awareness.v1",
+                "action.attack"});
+        // F4SEVR reports each finished save (kPostSaveGame), as on flat. session.save_rollback is the opt-in below.
         if (variant == core::RuntimeVariant::vr && result.size() < capabilities_max)
             result.push_back("session.save_created");
         // Automatic sleep and wait diaries from the observer quest's rest edges (SYNTHVRObservations.esp).
@@ -454,6 +460,13 @@ public:
             result.push_back("diary.automatic.sleep");
             result.push_back("diary.automatic.wait");
         }
+        // [VRContext] ReadingText: book and magazine text read from the form of a book opened in the world. The server
+        // grants it as vr_reading_text with the reading grant; an older server ignores the token.
+        if (variant == core::RuntimeVariant::vr && vr_reading_text && result.size() < capabilities_max)
+            result.push_back("context.vr_reading_text.v1");
+        // [VRContext] SaveRollback: the Keep or Delete question, in the game's message box at its verified VR address.
+        if (variant == core::RuntimeVariant::vr && vr_save_rollback && result.size() < capabilities_max)
+            result.push_back("session.save_rollback");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.

@@ -710,7 +710,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             synth_protocol_fail('invalid_control', 422);
     } elseif ($type === 'input_text') {
         synth_protocol_expect_exact_keys($payload, ['text'],
-            $version === 2 ? ['rechat_roster', 'control', 'intent', 'text_origin', 'selected_reply', 'audience_intent', 'audience_reset_epoch', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+            $version === 2 ? ['rechat_roster', 'control', 'intent', 'text_origin', 'selected_reply', 'audience_intent', 'audience_reset_epoch', 'player_action', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
         if (!is_string($payload['text']) || trim($payload['text']) === '' || strlen($payload['text']) > 4096) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.text', 'issue' => 'invalid']]);
         }
@@ -1056,7 +1056,8 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         try {$payload=\Synth\Managers\NpcRegistration\ObjectNpcWire::validatePayload($payload);}
         catch (DomainException $error) {synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>$error->getMessage()]]);}
     } elseif ($type === 'place_name') {
-        // `/place` from the game chat (managers/LocationManager/LocationPlaceWire): v2 only, a name and an optional description.
+        // `/place` from the game chat and the Custom Location card (managers/LocationManager/LocationPlaceWire): v2 only, a name and
+        // an optional description, or a card action with its fields.
         if ($version!==2) synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>'place_name_v2_required']]);
         try {$payload=\Synth\Managers\LocationManager\LocationPlaceWire::validatePayload($payload);}
         catch (DomainException $error) {synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>$error->getMessage()]]);}
@@ -1297,6 +1298,9 @@ function synth_protocol_validate_event(array $event): array
             || array_key_exists('audience_intent', $event['payload']))) {
         synth_protocol_fail('invalid_payload', 422, [['field'=>'payload.selected_reply','issue'=>'invalid']]);
     }
+    // A described Interact action (flat wheel) rides on the wheel's grants; InteractManager owns its rules.
+    $actionIssue = \Synth\Managers\InteractManager\PlayerAction::issue($event);
+    if ($actionIssue !== null) synth_protocol_fail('invalid_payload', 422, [$actionIssue]);
     $originIssue = \Synth\Managers\ListenerManager\TurnAdmission::textOriginIssue($event);
     if ($originIssue !== null) synth_protocol_fail('invalid_payload',422,[$originIssue]);
     // Daily routines are applied by the flat game only; a VR or v1 declaration is refused rather than silently ignored.

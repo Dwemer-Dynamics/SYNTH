@@ -855,8 +855,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         if ($notifyPort !== null && in_array('rpc.game', $event['capabilities'] ?? [], true) && is_string($event['session_id'] ?? null)) {
             $rpcToken = \Synth\Managers\GameRpc\RpcLoopback::mintSessionToken($event['session_id']);
             if ($rpcToken !== null) $statusPayload['rpc_game'] = ['token' => $rpcToken];
-            // `/place` reads the position over game RPC, so it is granted with the token (LocationManager\LocationPlaceWire).
-            if ($rpcToken !== null) $statusPayload['place_names'] = true;
+            // `/place` reads the position over game RPC, so it is granted with the token (LocationManager\LocationPlaceWire),
+            // and so are the Custom Location card's look, create, update and remove (place_editor).
+            if ($rpcToken !== null) $statusPayload['place_names'] = $statusPayload['place_editor'] = true;
         }
     }
     // The 256-entry capability list: advertised only to a v2 init that listed protocol.capabilities_max.v1, because older
@@ -876,6 +877,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         if (in_array('context.dialogue_topic',$event['capabilities'],true)) $statusPayload['dialogue_topic'] = true;
     }
     if ($readingEvents) $statusPayload['reading_events'] = true;
+    // VR book and magazine text (context.vr_reading_text.v1), only with the reading grant.
+    if ($readingEvents && \Synth\Managers\ReadingManager\ReadingEvent::isVrTextOffered($event)) $statusPayload['vr_reading_text'] = true;
     if ($worldEvents) $statusPayload['world_events'] = true;
     if ($detailEvents) $statusPayload['detail_events'] = true;
     if ($detailEventsV2) $statusPayload['detail_events_v2'] = true;
@@ -938,6 +941,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     }
     // The terminal answer to a voice turn whose transcript opened with another offered candidate's name.
     if ($status === 'speech_retarget' && is_array($detail['retarget'] ?? null)) $statusPayload['retarget'] = $detail['retarget'];
+    // The Custom Location card's answer: the place at the player's spot and the playthrough's count (LocationPlaceWire).
+    if ($status === 'place_result' && is_array($detail['place_state'] ?? null)) $statusPayload['place_state'] = $detail['place_state'];
     // dialogue.spectator.v1: SessionEvents passes the grant only for an init that asked for it.
     if (is_array($detail['spectator'] ?? null) && ($event['type'] ?? '') === 'init'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')) $statusPayload['spectator'] = $detail['spectator'];

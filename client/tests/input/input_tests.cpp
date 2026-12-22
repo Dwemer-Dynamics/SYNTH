@@ -583,7 +583,7 @@ int main() try {
             // Global master-menu actions (bglRead, diaryRead) still work while the inactive wheel is open.
             const auto bgl_ev = codec.command(scene, make_cmd("bglRead", serial, req++, token, R"(,"direction":"roster")"));
             CHECK(bgl_ev.life.has_value() && !bgl_ev.closed);
-            const auto diary_ev = codec.command(scene, make_cmd("diaryRead", serial, req++, token, R"(,"role":"player","direction":"latest")"));
+            const auto diary_ev = codec.command(scene, make_cmd("diaryRead", serial, req++, token, R"(,"role":"player","diarist":0,"offset":0,"contract":2)"));
             CHECK(diary_ev.diary.has_value() && !diary_ev.closed);
             // Activate accepted when actor is alive and present.
             const auto act_ev = codec.command(scene, make_cmd("npcActivate", serial, req++));
