@@ -168,6 +168,8 @@ $configurationPages = [
     'npcbio' => ['template' => 'biographies.twig', 'menu' => 'world', 'tab' => 'npcbio', 'no_store' => true],
     'worldknowledge' => ['template' => 'worldknowledge.twig', 'menu' => 'world', 'tab' => 'worldknowledge', 'no_store' => true],
     'items' => ['template' => 'descriptions.twig', 'menu' => 'world', 'tab' => 'items', 'no_store' => true],
+    // WP3: the Fallout 4 gesture idles NPCs can play (managers/DialogueManager/GestureCatalog), read only.
+    'animations' => ['template' => 'animations.twig', 'menu' => 'world', 'tab' => 'animations', 'no_store' => true, 'loader' => 'gestureCatalog'],
     // P40: the Player page (background, diary, quests and reads). Its Settings tab is also the Playthrough menu's first.
     'player' => ['template' => 'player.twig', 'menu' => 'playthrough', 'tab' => 'player', 'no_store' => true],
     // P41: the location catalog, read from /api/v1/locations/catalog. World > Places & Lore, as in chevo.
@@ -196,20 +198,15 @@ $sectionPages = [
         // P37b: AI Responses (ratings, review, Explain on click) and Memories (over P10's memory-edits).
         'responselog' => ['template' => 'roleplay-responses.twig', 'menu' => 'playthrough', 'tab' => 'responselog', 'no_store' => true],
         'memory' => ['template' => 'roleplay-memories.twig', 'menu' => 'playthrough', 'tab' => 'memory', 'no_store' => true],
-        // P37c: the diary books (marks the Diaries menu, as its tab always has) and the PipVision gallery.
-        'diaries' => ['template' => 'roleplay-diaries.twig', 'menu' => 'diaries', 'tab' => 'diaries', 'no_store' => true],
+        // P37c: the diary books, as CHIM's Diaries tab, and the PipVision gallery (CHIM's Soulgaze tab).
+        'diaries' => ['template' => 'roleplay-diaries.twig', 'menu' => 'playthrough', 'tab' => 'diaries', 'no_store' => true],
         'pipvision' => ['template' => 'roleplay-pipvision.twig', 'menu' => 'playthrough', 'tab' => 'pipvision', 'no_store' => true],
-        // R13d: the diary archive (formerly ui/diaries.php), the Diaries menu's second tab.
-        'diaryarchive' => ['template' => 'roleplay-diary-archive.twig', 'menu' => 'diaries', 'tab' => 'diaryarchive', 'no_store' => true],
-        // R13e: the diary calendar (the classic diary log's Fallout calendar view).
-        'diarycalendar' => ['template' => 'roleplay-diary-calendar.twig', 'menu' => 'diaries', 'tab' => 'diarycalendar', 'no_store' => true],
+        // CHIM's Songs tab over the song repertoire (managers/DialogueManager/SongLibrary).
+        'bardsongs' => ['template' => 'roleplay-bard-songs.twig', 'menu' => 'playthrough', 'tab' => 'bardsongs', 'no_store' => true],
         // P23: the AI Quest Manager, over /api/v1/edit/quests (managers/QuestManager/AuthoredQuests).
         'questgen' => ['template' => 'roleplay-quests.twig', 'menu' => 'playthrough', 'tab' => 'questgen', 'no_store' => true],
-        // P28: Background Life's roster, over /api/v1/edit/bgl (managers/BglManager).
+        // P28/P32: Background Life, one page as in CHIM: the map with the roster beside it, and History (bgl_tab=history).
         'bgl' => ['template' => 'roleplay-bgl.twig', 'menu' => 'playthrough', 'tab' => 'bgl', 'no_store' => true],
-        'bglhistory' => ['template' => 'roleplay-bgl-history.twig', 'menu' => 'playthrough', 'tab' => 'bglhistory', 'no_store' => true],
-        // P32: the Background Life map, over /api/v1/edit/bgl/{pt}/map (managers/BglManager/BglMap.php).
-        'bglmap' => ['template' => 'roleplay-bgl-map.twig', 'menu' => 'playthrough', 'tab' => 'bglmap', 'no_store' => true],
     ],
     'control' => [
         'health' => ['template' => 'control-health.twig', 'menu' => 'control', 'tab' => 'health', 'no_store' => true, 'loader' => 'serverBuild'],
@@ -290,6 +287,8 @@ $dataLoaders = [
 
         return ['vars' => ['key_test_token' => $token], 'no_store' => true];
     },
+    // The Animations page's rows: GestureCatalog's reviewed cues (code only, no database).
+    'gestureCatalog' => static fn (): array => ['vars' => ['gestures' => \Synth\Managers\DialogueManager\GestureCatalog::rows()]],
     // The running server's build (.version_number.txt), shown under System Health.
     'serverBuild' => static function (): array {
         $file = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '.version_number.txt';
