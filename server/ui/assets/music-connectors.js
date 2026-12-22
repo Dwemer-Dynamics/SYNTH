@@ -60,7 +60,11 @@ SynthUi.page('music', ctx => {
     (async () => {
         try {
             const [rows, active] = await Promise.all([
-                api.json(base + '?limit=50', {signal}),
+                // Without the music-connector entity (no music connectors on this server) the list is empty, as in CHIM.
+                api.json(base + '?limit=50', {signal}).catch(error => {
+                    if (error?.code === 'unknown_entity') return {items: []};
+                    throw error;
+                }),
                 api.json(url.edit('/config/MUSIC_CONNECTOR_ID'), {signal}).then(answer => Number(answer.item?.value) || 0, () => 0),
             ]);
             // A service's preset: the one in use first, then the lowest ID.
@@ -82,7 +86,7 @@ SynthUi.page('music', ctx => {
                             h('span', {class: 'cw-mono', 'aria-hidden': 'true', text: MONOS[driver] || '?'})),
                         name)));
             }));
-            if (!services.length) list.replaceChildren(h('li', {class: 'connector-list-status', role: 'alert', text: 'No music presets found. Run the server database migrations to add them.'}));
+            if (!services.length) list.replaceWith(h('p', {class: 'cp-note', role: 'alert', text: 'No music presets found. Run the server database migrations to add them.'}));
             if (!current) return;
             const item = (await api.json(base + '/' + current.id, {signal})).item;
             for (const key of ['label', 'driver', 'url', 'style', 'conversion', 'duration']) {

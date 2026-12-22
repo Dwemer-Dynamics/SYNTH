@@ -12,6 +12,20 @@
     const none = root.querySelector('[data-anim-none]');
     const state = {category: '', source: '', q: ''};
 
+    // Every variant follows the global Gesture Idles setting: show it in each row's read-only Enabled switch.
+    const apiBase = document.querySelector('.synth-page-root')?.dataset.apiBase || '';
+    fetch(apiBase + '/config/DIALOGUE_GESTURES', {credentials: 'same-origin', cache: 'no-store'})
+        .then(reply => reply.ok ? reply.json() : null)
+        .then(answer => {
+            const value = answer?.item?.value;
+            if (value === undefined) return;
+            const on = value === true || value === 'true' || value === 1 || value === '1';
+            root.querySelectorAll('[data-anim-toggle]').forEach(toggle => {
+                toggle.dataset.on = String(on);
+                toggle.querySelector('[data-anim-toggle-text]').textContent = on ? 'Enabled' : 'Disabled';
+            });
+        }, () => {});
+
     const press = (group, attribute, value) => group.querySelectorAll('button').forEach(button =>
         button.setAttribute('aria-pressed', button.getAttribute(attribute) === value ? 'true' : 'false'));
     const strong = value => {

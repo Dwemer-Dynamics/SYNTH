@@ -55,3 +55,8 @@
 .playthroughs-page .pt-copy-more p { max-width: 80ch; color: var(--synth-text-muted); font-size: .9em; }
 .playthroughs-page .impact-picker label { display: grid; gap: 2px; margin: 0; color: var(--synth-accent); font-size: 11px; font-weight: 700; }
 .playthroughs-page .impact-picker :is(select, input) { margin-top: 0; min-height: 30px; padding: 4px 8px; font-size: 12px; }
+.playthroughs-page .pt-copy-related { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 8px; font-size: .95em; }
+.playthroughs-page [data-make-form][hidden], .playthroughs-page [data-copies-form][hidden], .playthroughs-page .pt-copy-pager[hidden] { display: none; }
+/* WP9: CHIM's section heading size and weight, and its padded empty lines. */
+.playthroughs-page h2.pt-copy-heading { font-size: 1.15em; font-weight: 700 !important; }
+.playthroughs-page .pt-copy-empty { margin: 0 0 10px; padding: 12px 4px; }
