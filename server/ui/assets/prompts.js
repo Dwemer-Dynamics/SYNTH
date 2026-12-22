@@ -1,10 +1,9 @@
 /**
  * Prompts Manager (templates/prompts.twig): GET /api/v1/prompts lists every prompt with its default and custom wording.
- * The list is searched by key and description; the editor shows the default read-only and the custom wording as a draft.
+ * The list is searched by title, key and description; the editor shows the default read-only and the custom wording as a draft.
  * Save sends PATCH /api/v1/prompts/{prompt_key} {custom_prompt} ({purpose: SynthUi.api.EDIT}); Clear sends null, so the
  * default is used again (an empty draft saves the same). Switching prompts or leaving with an unsaved draft asks first.
- * Export CSV writes the custom prompts as the classic page did (prompt_key,custom_prompt); Import CSV reads that file
- * and sends one PATCH per known prompt (an empty cell clears it), then reports what it skipped.
+ * The list is grouped by feature with readable titles (chevo's prompts-manager layout); the keys stay searchable.
  */
 SynthUi.page('prompts', ctx => {
     'use strict';
@@ -13,13 +12,129 @@ SynthUi.page('prompts', ctx => {
     const listBox = $('[data-pm-list]');
     const editorBox = $('[data-pm-editor]');
     const search = $('[data-pm-search]');
-    const customOnly = $('[data-pm-custom-only]');
     const count = $('[data-pm-count]');
 
     const layout = $('.pm-layout');
     const narrow = window.matchMedia('(max-width: 900px)');
     const clearSearch = $('.pm-search-clear');
     const badge = item => h('span', {class: 'synth-pill' + (isCustom(item) ? ' is-ok' : ''), text: isCustom(item) ? 'Custom' : 'Default'});
+
+    // chevo's Prompts Manager groups prompts by feature (PromptTemplateCatalog FEATURES order) and names each with a
+    // readable title and the part of the request it fills. SYNTH's keys get the same metadata here: key => [feature,
+    // title, part]. Keys ending in __fixed / __tokens take their title from the description's first clause.
+    const FEATURES = {dialogue: 'Dialogue', rechat: 'Rechat', narration: 'Narration', director: 'Director',
+        actions: 'Actions', decisions: 'Decisions', quests: 'Quests', books: 'Books', lore: 'Lore', vision: 'Vision',
+        biography: 'Biography', memory: 'Memory', diaries: 'Diaries', background_life: 'Background Life'};
+    const PARTS = {system: 'System message', turn: 'Turn message', format: 'Answer format', wording: 'Wording',
+        fixed: 'Fixed instructions', tokens: 'Output token limit'};
+    const META = {
+        synth_system_prompt: ['dialogue', 'Roleplay Instructions', 'system'],
+        synth_world_prompt: ['dialogue', 'World Framing', 'system'],
+        synth_scene_prompt: ['dialogue', 'Scene Grounding', 'system'],
+        synth_memory_prompt: ['dialogue', 'Memory And Relationship Rules', 'system'],
+        synth_response_rules: ['dialogue', 'Response Rules', 'format'],
+        dialogue_line_response: ['dialogue', 'Dialogue Turn', 'turn'],
+        npc_ambient_exchange: ['dialogue', 'Ambient NPC Exchange', 'turn'],
+        npc_arrival_comment: ['dialogue', 'Arrival Remark', 'turn'],
+        npc_combat_over_comment: ['dialogue', 'Combat Over Remark', 'turn'],
+        npc_observation_comment: ['dialogue', 'Observation Remark', 'turn'],
+        npc_overheard_comment: ['dialogue', 'Overheard Conversation Remark', 'turn'],
+        npc_party_change_comment: ['dialogue', 'Party Change Remark', 'turn'],
+        npc_world_event_comment: ['dialogue', 'NPC Game Event Comment', 'turn'],
+        player_respeech_rewrite_prompt: ['dialogue', 'Player Respeech', 'wording'],
+        player_respeech_rewrite_strip_prompt: ['dialogue', 'Player Respeech, Narration Stripped', 'wording'],
+        player_respeech_output_prompt: ['dialogue', 'Player Respeech Output', 'format'],
+        player_respeech_output_strip_prompt: ['dialogue', 'Player Respeech Output, Narration Stripped', 'format'],
+        player_speech_style_prompt: ['dialogue', 'Player Speech Style', 'wording'],
+        rechat_listener_prompt_strict: ['rechat', 'Rechat Listener, Strict', 'system'],
+        rechat_listener_prompt_relaxed: ['rechat', 'Rechat Listener, Relaxed', 'system'],
+        rechat_response_prompt_strict_1: ['rechat', 'Rechat Cue, Strict 1', 'turn'],
+        rechat_response_prompt_strict_2: ['rechat', 'Rechat Cue, Strict 2', 'turn'],
+        rechat_response_prompt_strict_3: ['rechat', 'Rechat Cue, Strict 3', 'turn'],
+        rechat_response_prompt_relaxed_1: ['rechat', 'Rechat Cue, Relaxed 1', 'turn'],
+        rechat_response_prompt_relaxed_2: ['rechat', 'Rechat Cue, Relaxed 2', 'turn'],
+        rechat_response_prompt_relaxed_3: ['rechat', 'Rechat Cue, Relaxed 3', 'turn'],
+        dialogue_line_inline_response_npc: ['narration', 'Inline Narration, NPC Voice', 'system'],
+        dialogue_line_inline_response_narrator: ['narration', 'Inline Narration, Narrator Voice', 'system'],
+        inline_narration_prompt_npc: ['narration', 'Inline Narration Format, NPC Voice', 'format'],
+        inline_narration_prompt_narrator: ['narration', 'Inline Narration Format, Narrator Voice', 'format'],
+        narrator_welcome_prompt: ['narration', 'Narrator Welcome', 'turn'],
+        narrator_bored_prompt: ['narration', 'Narrator Bored Line', 'turn'],
+        random_narration_prompt: ['narration', 'Random Narration', 'turn'],
+        narrator_smart_wait: ['narration', 'Smart Wait Narration', 'turn'],
+        private_narrator_welcome: ['narration', 'Private Narrator Welcome', 'turn'],
+        private_narrator_random: ['narration', 'Private Narrator Random Line', 'turn'],
+        private_narrator_bored: ['narration', 'Private Narrator Bored Line', 'turn'],
+        director_system_prompt: ['director', 'Director System Prompt', 'system'],
+        director_instruction_rules: ['director', 'Director Instruction Rules', 'system'],
+        director_examples_prompt: ['director', 'Director Examples', 'wording'],
+        directorSuggestionSystem: ['director', 'Director Suggestions', 'system'],
+        npc_quest_comment: ['quests', 'NPC Quest Comment', 'turn'],
+        quest_comment_prompt: ['quests', 'Quest Comment', 'turn'],
+        private_narrator_quest: ['quests', 'Private Narrator Quest Comment', 'turn'],
+        private_narrator_quest_unnamed: ['quests', 'Private Narrator Quest Comment, Unnamed', 'turn'],
+        companion_reading_remark: ['books', 'Companion Reading Reaction', 'turn'],
+        private_narrator_readable: ['books', 'Private Narrator Note Comment', 'turn'],
+        custom_worldknowledge: ['lore', 'World Knowledge Topic Routing', 'system'],
+        item_auto_description: ['lore', 'Automatic Item Description', 'wording'],
+        ai_vision_appearance: ['vision', 'Character Appearance From Picture', 'wording'],
+        vision_npc_appearance: ['vision', 'NPC Appearance Description', 'wording'],
+        vision_place_background: ['vision', 'Place Background Description', 'wording'],
+        character_profile_generation: ['biography', 'Character Profile Generation', 'wording'],
+        biography_first_draft: ['biography', 'First Biography', 'wording'],
+        dynamic_prompt_personality: ['biography', 'Dynamic Personality', 'wording'],
+        dynamic_prompt_occupation: ['biography', 'Dynamic Occupation', 'wording'],
+        dynamic_prompt_skills: ['biography', 'Dynamic Skills', 'wording'],
+        dynamic_prompt_speechstyle: ['biography', 'Dynamic Speech Style', 'wording'],
+        dynamic_prompt_goals: ['biography', 'Dynamic Goals', 'wording'],
+        height_descriptions: ['biography', 'Height Descriptions', 'wording'],
+        rel_llm_analysis: ['biography', 'Relationship Analysis', 'system'],
+        rel_llm_evaluation: ['biography', 'Relationship Evaluation', 'system'],
+        rel_llm_npc_to_npc: ['biography', 'NPC To NPC Relationships', 'system'],
+        rel_tier_reference: ['biography', 'Relationship Tiers', 'wording'],
+        memory_subsystem_summary: ['memory', 'Memory Summary', 'system'],
+        memory_subsystem_summary_individual: ['memory', 'Individual Memory Bank', 'system'],
+        memory_individual_request: ['memory', 'Individual Memory Request', 'turn'],
+        memory_record: ['memory', 'Memory Record', 'turn'],
+        summary_prompt: ['memory', 'Summary Instructions', 'wording'],
+        middleterm_narrative_summarizer: ['memory', 'Middle-Term Narrative Summarizer', 'system'],
+        middleterm_narrative_request: ['memory', 'Middle-Term Narrative Request', 'turn'],
+        bgl_thought_style: ['background_life', 'Private Thought Style', 'wording'],
+        bgl_diary_style: ['background_life', 'Diary Entry Style', 'wording'],
+        bgl_letter_style: ['background_life', 'Letter Style', 'wording'],
+        bgl_letter_reply_style: ['background_life', 'Letter Reply Style', 'wording'],
+    };
+    // Features of the request controls (key without __fixed / __tokens) that have no wording entry of their own.
+    const CONTROL_FEATURES = {bgl_conversation: 'background_life', bgl_life: 'background_life', character_draft: 'biography',
+        dynamic_personality: 'biography', dynamic_profile: 'biography', combat_decision: 'decisions',
+        continue_dialogue: 'dialogue', continue_speaking: 'dialogue', interrupted_reply: 'dialogue', npc_hypnosis: 'dialogue',
+        player_auto_chat: 'dialogue', player_auto_chat_suggestions: 'dialogue', player_respeech: 'dialogue',
+        individual_memory: 'memory', memory_summary: 'memory', middleterm: 'memory', inventory_reply: 'actions',
+        surroundings_reply: 'actions', narrator_diary: 'diaries', npc_diary: 'diaries', player_diary: 'diaries',
+        private_narrator: 'narration', quest_progression: 'quests', rumor_judge: 'lore', rumor_scan: 'lore', vision: 'vision'};
+    const featureOrder = Object.keys(FEATURES);
+    const metaOrder = Object.keys(META);
+    const titleCase = text => text.replace(/(^|[\s(-])(\p{L})/gu, (match, lead, letter) => lead + letter.toUpperCase());
+    // {feature, title, part, order} for one prompt; unknown keys fall under Other prompts with a readable key.
+    const info = item => {
+        const key = item.prompt_key;
+        if (META[key]) {
+            const [feature, title, part] = META[key];
+            return {feature, title, part, order: featureOrder.indexOf(feature) * 1000 + metaOrder.indexOf(key)};
+        }
+        const control = /^(.+)__(fixed|tokens)$/.exec(key);
+        if (control) {
+            const base = control[1];
+            const feature = META[base]?.[0] || CONTROL_FEATURES[base] || '';
+            const lead = String(item.description || '').split(' · ')[0].trim();
+            const title = META[base]?.[1] || (lead && lead.length <= 60 ? titleCase(lead) : titleCase(base.replace(/_/g, ' ')));
+            const rank = feature ? featureOrder.indexOf(feature) * 1000 : featureOrder.length * 1000;
+            return {feature, title, part: control[2], order: rank + 900};
+        }
+        return {feature: '', title: titleCase(key.replace(/_/g, ' ')), part: '', order: featureOrder.length * 1000 + 500};
+    };
+    // The one-line purpose: the stored description without the source-file pointer.
+    const purpose = item => String(item.description || '').replace(/\s*Used (?:in|by):?\s[^]*$/, '').trim();
 
     let prompts = [];
     let loaded = false;
@@ -28,7 +143,7 @@ SynthUi.page('prompts', ctx => {
     let busy = false;
     const release = guard(() => Boolean(current?.dirty()));
     const isCustom = item => typeof item.custom_prompt === 'string' && item.custom_prompt !== '';
-    const leaveCurrent = () => !current?.dirty() || window.confirm(`Discard the unsaved wording of “${current.item.prompt_key}”?`);
+    const leaveCurrent = () => !current?.dirty() || window.confirm(`Discard the unsaved wording of “${info(current.item).title}”?`);
 
     // Update the deep link only on explicit navigation.
     const bookmark = key => {
@@ -46,26 +161,41 @@ SynthUi.page('prompts', ctx => {
         clearSearch.hidden = !search.value;
         if (!loaded) return;
         const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        const shown = prompts.filter(item => (!customOnly.checked || isCustom(item))
-            && words.every(word => (item.prompt_key + ' ' + (item.description || '')).toLowerCase().includes(word)));
-        count.textContent = prompts.length ? `${shown.length} of ${prompts.length} prompts · ${prompts.filter(isCustom).length} customised` : 'No prompts are stored yet.';
+        const shown = prompts.filter(item => {
+            const meta = info(item);
+            const text = [meta.title, item.prompt_key, item.prompt_key.replace(/_/g, ' '), purpose(item), PARTS[meta.part],
+                FEATURES[meta.feature], isCustom(item) ? 'custom' : 'default'].join(' ').toLowerCase();
+            return words.every(word => text.includes(word));
+        });
+        count.textContent = !prompts.length ? 'No prompts are stored yet.'
+            : shown.length === prompts.length ? `${prompts.length} prompts` : `${shown.length} of ${prompts.length} prompts`;
         $('.pm-empty').hidden = shown.length > 0 || !prompts.length;
         listBox.removeAttribute('aria-busy');
-        listBox.replaceChildren(...shown.map(item => {
-            const on = current?.item.prompt_key === item.prompt_key;
-            const button = h('button', {type: 'button', class: 'synth-btn pm-item', 'aria-current': on ? 'true' : null},
-                h('span', {class: 'pm-item-label', text: item.prompt_key}),
-                h('span', {class: 'pm-item-meta', text: item.description || 'No description'}),
-                h('span', {class: 'pm-item-status'}, badge(item),
-                    h('span', {class: 'synth-pill pm-unsaved', hidden: !on || !current.dirty(), text: 'Unsaved'})));
-            button.addEventListener('click', () => {
-                if (!on && (busy || !leaveCurrent())) return;
-                if (!on) open(item.prompt_key);
-                // Only an explicit choice changes the bookmark, including a click on the default row.
-                bookmark(item.prompt_key);
-            });
-            return h('li', {}, button);
-        }));
+        // Feature groups in chevo's order, then Other prompts.
+        const groups = new Map();
+        for (const item of shown) {
+            const key = info(item).feature || 'other';
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(item);
+        }
+        listBox.replaceChildren(...[...groups].map(([key, items]) => h('li', {class: 'pm-group'},
+            h('h3', {class: 'pm-group-head', id: 'pm-group-' + key, text: FEATURES[key] || 'Other prompts'}),
+            h('ul', {class: 'pm-items', 'aria-labelledby': 'pm-group-' + key}, items.map(item => {
+                const on = current?.item.prompt_key === item.prompt_key;
+                const meta = info(item);
+                const button = h('button', {type: 'button', class: 'synth-btn pm-item', 'aria-current': on ? 'true' : null, 'data-key': item.prompt_key},
+                    h('span', {class: 'pm-item-label', text: meta.title}),
+                    h('span', {class: 'pm-item-meta', text: PARTS[meta.part] || 'Wording'}),
+                    h('span', {class: 'pm-item-status'}, isCustom(item) ? badge(item) : '',
+                        h('span', {class: 'synth-pill pm-unsaved', hidden: !on || !current.dirty(), text: 'Unsaved'})));
+                button.addEventListener('click', () => {
+                    if (!on && (busy || !leaveCurrent())) return;
+                    if (!on) open(item.prompt_key);
+                    // Only an explicit choice changes the bookmark, including a click on the default row.
+                    bookmark(item.prompt_key);
+                });
+                return h('li', {}, button);
+            })))));
         const stop = listBox.querySelector('[aria-current]') || listBox.querySelector('.pm-item');
         for (const button of listBox.querySelectorAll('.pm-item')) button.tabIndex = button === stop ? 0 : -1;
     };
@@ -96,7 +226,6 @@ SynthUi.page('prompts', ctx => {
         for (const button of listBox.querySelectorAll('.pm-item')) button.tabIndex = button === event.target ? 0 : -1;
     });
     search.addEventListener('input', drawList);
-    customOnly.addEventListener('change', drawList);
 
     clearSearch.addEventListener('click', () => {
         search.value = '';
@@ -111,8 +240,8 @@ SynthUi.page('prompts', ctx => {
     const wanted = new URLSearchParams(window.location.search).get('prompt');
     narrow.addEventListener('change', () => {
         if (!narrow.matches && wanted === null && !current && prompts.length) {
-            const first = listBox.querySelector('.pm-item-label');
-            if (first) open(first.textContent);
+            const first = listBox.querySelector('.pm-item');
+            if (first) open(first.dataset.key);
         }
     });
 
@@ -251,15 +380,17 @@ SynthUi.page('prompts', ctx => {
         const budget = item.control?.kind === 'tokens';
         const fixed = item.control?.kind === 'fixed';
         const field = budget ? 'output tokens' : fixed ? 'fixed instructions' : 'prompt';
+        const Field = titleCase(field);
+        const meta = info(item);
         const draft = budget ? h('input', {id: 'pm-draft', type: 'text', inputmode: 'numeric', autocomplete: 'off',
-            placeholder: 'Use default', 'aria-describedby': 'pm-limit-help'}) : h('textarea', {id: 'pm-draft', rows: 10, spellcheck: 'true', placeholder: 'Empty: the default prompt is used.'});
+            placeholder: 'Use default', 'aria-describedby': 'pm-limit-help'}) : h('textarea', {id: 'pm-draft', rows: 10, spellcheck: 'true', 'aria-describedby': 'pm-addition-status'});
         draft.value = saved;
         const line = h('p', {class: 'synth-status', role: 'status'});
         const size = h('span', {class: 'pm-draft-count', role: 'status'});
-        const save = h('button', {type: 'button', class: 'btn-save', text: 'Save custom ' + field, disabled: true});
+        const save = h('button', {type: 'button', class: 'btn-save', text: 'Save Custom ' + Field, disabled: true});
         const discard = h('button', {type: 'button', text: 'Discard changes', hidden: true});
         const clear = h('button', {type: 'button', class: 'danger', text: 'Clear…', disabled: !isCustom(item)});
-        const copy = h('button', {type: 'button', class: 'synth-btn pm-link-button', text: 'Copy the default into the custom ' + field});
+        const copy = h('button', {type: 'button', class: 'synth-btn pm-link-button', text: 'Copy Default ' + Field});
         copy.hidden = budget && !/^[0-9]+$/.test(item.default_prompt);
         const unsaved = h('span', {class: 'synth-pill pm-unsaved', text: 'Unsaved'});
         const tag = h('p', {class: 'pm-help', id: 'pm-effective-tag'});
@@ -280,8 +411,9 @@ SynthUi.page('prompts', ctx => {
             save.disabled = busy || !dirty || Boolean(error);
             discard.disabled = busy || !dirty;
             clear.disabled = busy || !isCustom(item);
+            clear.hidden = !isCustom(item);
             const length = item.control?.maxCharacters ? Array.from(draft.value).length : draft.value.length;
-            size.textContent = length.toLocaleString() + ' characters';
+            size.textContent = length.toLocaleString() + ' / ' + (item.control?.maxCharacters || 65536).toLocaleString() + ' characters';
             if (budget || fixed) {
                 size.textContent = error || (budget ? 'Allowed range ' + item.control.range.join('–') : size.textContent);
             } else {
@@ -316,7 +448,7 @@ SynthUi.page('prompts', ctx => {
         };
         save.addEventListener('click', () => { if (!save.disabled && current.dirty()) write(draft.value.trim() === '' ? null : draft.value, draft.value.trim() === '' ? 'Custom prompt cleared; the default is used.' : 'Custom prompt saved.'); });
         clear.addEventListener('click', () => {
-            if (!busy && isCustom(item) && window.confirm(`Clear the custom wording of “${item.prompt_key}”? The default prompt is used again.`)) write(null, 'Custom prompt cleared; the default is used.');
+            if (!busy && isCustom(item) && window.confirm(`Clear the custom wording of “${meta.title}”? The default prompt is used again.`)) write(null, 'Custom prompt cleared; the default is used.');
         });
         draft.addEventListener('keydown', event => {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); save.click(); }
@@ -324,14 +456,16 @@ SynthUi.page('prompts', ctx => {
 
         editorBox.replaceChildren(
             h('div', {class: 'pm-detail-head'},
-                h('div', {class: 'pm-title-row'}, h('h2', {class: 'pm-title', tabindex: '-1', text: item.prompt_key}),
+                h('div', {class: 'pm-title-row'}, h('h2', {class: 'pm-title', tabindex: '-1', text: meta.title}),
                     h('div', {class: 'pm-badges'}, badge(item), unsaved)),
-                item.description ? h('p', {class: 'pm-use', text: item.description}) : ''),
+                h('p', {class: 'pm-context', text: [FEATURES[meta.feature] || 'Other prompts', PARTS[meta.part] || 'Wording'].join(' · ')}),
+                purpose(item) ? h('p', {class: 'pm-use', text: purpose(item)}) : ''),
             relatedControls(item),
-            h('section', {class: 'pm-field'}, h('h3', {class: 'pm-field-label', id: 'pm-default-label', text: 'Default ' + field}),
+            h('section', {class: 'pm-field'}, h('h3', {class: 'pm-field-label', id: 'pm-default-label', text: 'Default ' + Field}),
                 h('pre', {class: 'pm-text', tabindex: '0', 'aria-labelledby': 'pm-default-label', text: item.default_prompt ?? ''})),
-            h('section', {class: 'pm-field'}, h('label', {class: 'pm-field-label', for: 'pm-draft', text: 'Custom ' + field}),
-                h('p', {class: 'pm-help', text: isCustom(item) ? 'Custom ' + field + ' saved.' : 'Using the default ' + field + '.'}), draft,
+            h('section', {class: 'pm-field'}, h('label', {class: 'pm-field-label', for: 'pm-draft', text: 'Custom ' + Field}),
+                h('p', {class: 'pm-help', id: 'pm-addition-status', text: isCustom(item) ? 'Your custom ' + field + ' is used instead of the default.'
+                    : 'Empty: the default ' + field + ' is used. Write your own wording here to use it instead.'}), draft,
                 h('div', {class: 'pm-draft-foot'}, copy, size),
                 h('p', {class: 'pm-draft-help', id: 'pm-limit-help',
                     text: budget ? 'Maximum generated tokens for this request. Leave blank to restore the original limit.'
@@ -343,91 +477,6 @@ SynthUi.page('prompts', ctx => {
         changed();
         drawList();
     };
-
-    // ---- CSV export and import (the classic file)
-    const cell = value => '"' + String(value ?? '').replaceAll('"', '""') + '"';
-    $('[data-pm-export]').addEventListener('click', () => {
-        const rows = prompts.filter(isCustom);
-        if (!rows.length) { toast('No prompt has custom wording to export.'); return; }
-        const text = 'prompt_key,custom_prompt\r\n' + rows.map(item => cell(item.prompt_key) + ',' + cell(item.custom_prompt)).join('\r\n') + '\r\n';
-        const link = h('a', {href: URL.createObjectURL(new Blob([text], {type: 'text/csv'})), download: 'custom_prompts_' + new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-') + '.csv'});
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    });
-    // Quoted cells may hold commas, doubled quotes and line breaks.
-    const parseCsv = text => {
-        const rows = [];
-        let row = [], value = '', quoted = false;
-        text = text.replace(/^\uFEFF/, '');
-        for (let i = 0; i <= text.length; i++) {
-            const c = i === text.length ? '\n' : text[i];
-            if (quoted) {
-                if (i === text.length) throw new Error('a quoted value is not closed');
-                if (c === '"' && text[i + 1] === '"') { value += '"'; i++; } else if (c === '"') quoted = false; else value += c;
-            } else if (c === ',' || c === '\n' || c === '\r') {
-                row.push(value); value = '';
-                if (c !== ',') { if (row.some(part => part.trim() !== '')) rows.push(row); row = []; if (c === '\r' && text[i + 1] === '\n') i++; }
-            } else if (c === '"' && value === '') quoted = true;
-            else value += c;
-        }
-        return rows;
-    };
-    const importFile = $('[data-pm-import-file]');
-    $('[data-pm-import]').addEventListener('click', () => { if (!busy) importFile.click(); });
-    importFile.addEventListener('change', async () => {
-        const file = importFile.files[0];
-        importFile.value = '';
-        if (!file || busy) return;
-        let rows;
-        try {
-            if (file.size > 2097152) throw new Error('the file is larger than 2 MB');
-            rows = parseCsv(await file.text()).slice(1).filter(row => row.length >= 2 && row[0].trim() !== '');
-        } catch (error) {
-            toast('Not imported: ' + error.message + '.', {kind: 'error'});
-            return;
-        }
-        if (busy || signal?.aborted) return;
-        const known = new Set(prompts.map(item => item.prompt_key));
-        const unknown = rows.filter(row => !known.has(row[0].trim())).map(row => row[0].trim());
-        const wanted = rows.filter(row => known.has(row[0].trim()));
-        if (!wanted.length) { toast('No prompt in the file matches a prompt here.' + (unknown.length ? ' Unknown: ' + unknown.slice(0, 5).join(', ') : ''), {kind: 'error'}); return; }
-        const byKey = new Map(prompts.map(item => [item.prompt_key, item]));
-        for (const [key, value] of wanted) {
-            const error = controlError(byKey.get(key.trim()), value);
-            if (error) { toast(key.trim() + ' · ' + error, {kind: 'error'}); return; }
-        }
-        // File reading can outlast an edit. Only a successful replacement may discard that draft.
-        const key = current?.item.prompt_key;
-        const replacing = wanted.some(row => row[0].trim() === key);
-        if (replacing && !leaveCurrent()) return;
-        if (!window.confirm(`Replace the custom wording of ${wanted.length} prompt${wanted.length === 1 ? '' : 's'} from ${file.name}?`)) return;
-        busy = true;
-        current?.changed();
-        let done = 0;
-        let replacedCurrent = false;
-        const failed = [];
-        for (const [key, text] of wanted) {
-            try {
-                const answer = await api.json(url.root('/prompts/' + encodeURIComponent(key.trim())), {method: 'PATCH', body: {custom_prompt: text.trim() === '' ? null : text}, purpose: api.EDIT, signal});
-                prompts = prompts.map(entry => (entry.prompt_key === key.trim() ? {...entry, custom_prompt: answer.item?.custom_prompt ?? null} : entry));
-                if (key.trim() === current?.item.prompt_key) replacedCurrent = true;
-                done += 1;
-            } catch (error) {
-                if (error?.name === 'AbortError') return;
-                failed.push(key.trim());
-            }
-        }
-        busy = false;
-        if (replacedCurrent) open(key);
-        else {
-            // A linked setting can change without replacing this editor's unsaved text.
-            if (current?.item.control) editorBox.querySelector('.pm-controls')?.replaceWith(relatedControls(current.item));
-            current?.changed();
-            drawList();
-        }
-        toast(`Imported ${done} prompt${done === 1 ? '' : 's'}.` + (failed.length ? ` Refused: ${failed.slice(0, 5).join(', ')}.` : '')
-            + (unknown.length ? ` Unknown keys skipped: ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? '…' : ''}.` : ''), {kind: failed.length ? 'error' : undefined});
-    });
 
     const retry = h('button', {type: 'button', class: 'synth-btn', text: 'Try again'});
     const loadPrompts = async () => {
@@ -442,7 +491,8 @@ SynthUi.page('prompts', ctx => {
             if (!Array.isArray(answer.items) || answer.items.some(item => typeof item?.prompt_key !== 'string' || !item.prompt_key)) {
                 throw new Error('The prompts could not be read.');
             }
-            prompts = answer.items;
+            prompts = answer.items.slice().sort((a, b) => info(a).order - info(b).order || info(a).title.localeCompare(info(b).title)
+                || info(a).part.localeCompare(info(b).part));
             loaded = true;
         } catch (error) {
             if (signal?.aborted || error?.name === 'AbortError') return;

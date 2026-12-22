@@ -1,15 +1,20 @@
+/**
+ * Automations (templates/automations.twig), in chevo's automations.js layout, over SYNTH's playthrough work from
+ * GET /api/v1/edit/automations: social visits under way show in Running now, daily routines are the Triggers, and open
+ * commitments with their errand scripts are the Saved scripts. Edits, withdrawals and errand steps go through
+ * POST /api/v1/edit/automations. New Automation opens an open commitment's errand script builder.
+ */
 SynthUi.page('automations', ctx => {
     'use strict';
     const {root, h, api, url, signal, status} = ctx;
     const $ = selector => root.querySelector(selector);
-    const kind = $('[data-group]');
     const search = $('[data-search]');
     const line = $('[data-status]');
     const result = $('[data-result]');
     const context = $('[data-context]');
-    const work = $('[data-work]');
     const refresh = $('[data-refresh]');
-    const groups = {visits: 'Social visits', routines: 'Daily routines', commitments: 'Open commitments'};
+    const lists = {visits: $('[data-running-list]'), routines: $('[data-trigger-list]'), commitments: $('[data-script-list]')};
+    const groups = {routines: 'Daily routines', commitments: 'Open commitments', visits: 'Social visits'};
     const effect = 'The game stops scheduling this routine when it receives the updated list. '
         + 'Travel or sleep already underway may continue.';
     const phases = {waiting_departure: 'Waiting for departure', waiting_return: 'Waiting for return',
@@ -20,24 +25,21 @@ SynthUi.page('automations', ctx => {
     const stamp = value => new Date(value).toLocaleString();
     let editor, data, request, timer, resultLoad, uncertainWrite;
 
-    // Upgrade the existing select so cached scripts can still use the original toolbar.
-    const filters = h('div', {class: 'work-filters', role: 'group', 'aria-label': 'Show'});
-    let selected = kind.value;
-    for (const option of kind.options) {
-        const button = h('button', {type: 'button', value: option.value}, option.text, ' ', h('span'));
+    // chevo's filter chips: All plus one per kind of work, each with its count.
+    const filters = $('[data-filters]');
+    let selected = '';
+    for (const [value, text] of [['', 'All'], ...Object.entries(groups)]) {
+        const button = h('button', {type: 'button', class: 'btn-base btn-secondary', value}, text, ' ', h('span', {class: 'auto-count'}));
         button.addEventListener('click', () => {
             selected = button.value;
             render();
         }, {signal});
         filters.append(button);
     }
-    kind.closest('label').remove();
-    search.closest('label').after(filters);
 
     // Totals describe active work before search. Never carry them across loads.
     function updateFilters() {
         for (const button of filters.children) {
-            button.classList.toggle('btn-primary', button.value === selected);
             button.setAttribute('aria-pressed', String(button.value === selected));
             button.lastChild.textContent = !data ? '' : button.value ? data[button.value].length
                 : data.routines.length + data.commitments.length + data.visits.length;
@@ -77,22 +79,42 @@ SynthUi.page('automations', ctx => {
         }
         const routine = group === 'routines' && row.cancel_revision;
         const action = routine || (group === 'commitments' && row.revision)
-            ? h('button', {type: 'button', text: routine ? 'Cancel routine' : 'Drop commitment'}) : null;
+            ? h('button', {type: 'button', class: 'btn-base btn-secondary', 'data-withdraw': true, text: routine ? 'Cancel routine' : 'Drop commitment'}) : null;
         if (action) action.addEventListener('click', () => withdraw(group, row, identity, title));
         const eligible = routine && data.runtime === 'flat' && index < data.schedule_limit
             && typeof row.id === 'string' && /^[1-9][0-9]{0,18}$/.test(row.id)
             && typeof data.load === 'string' && /^[a-f0-9]{64}$/.test(data.load);
         const edit = eligible && data.hours_available === true
-            ? h('button', {type: 'button', 'data-hours': true, text: 'Edit hours'}) : null;
+            ? h('button', {type: 'button', class: 'btn-base btn-secondary', 'data-hours': true, text: 'Edit hours'}) : null;
         edit?.addEventListener('click', () => editRoutine(row, title, edit));
         const destination = eligible && data.places_available === true && ['work', 'sleep'].includes(row.activity)
-            ? h('button', {type: 'button', 'data-place': true, text: 'Edit place'}) : null;
+            ? h('button', {type: 'button', class: 'btn-base btn-secondary', 'data-place': true, text: 'Edit place'}) : null;
         destination?.addEventListener('click', () => editRoutine(row, title, destination, true));
-        return h('details', {'data-key': JSON.stringify([group, row.id, row.npc_form_id, row.npc_plugin.toLowerCase()]),
-            'data-claimed': row.claimed || false},
-            h('summary', {}, h('strong', {text: row.npc_name}), h('span', {text: title})),
-            h('p', {text: identity + (group === 'visits' ? ' · Task ID ' : ' · ') + row.id}),
-            h('p', {class: 'synth-muted', text: detail}), action, edit, destination);
+        const key = JSON.stringify([group, row.id, row.npc_form_id, row.npc_plugin.toLowerCase()]);
+        const facts = identity + (group === 'visits' ? ' · Task ID ' : ' · ') + row.id;
+        if (group === 'visits') {
+            // A visit under way is a Running now row: who, the recorded step, then the identity and when.
+            return h('li', {class: 'auto-run', 'data-key': key, 'data-claimed': row.claimed || false},
+                h('div', {class: 'auto-run-main'},
+                    h('p', {class: 'auto-run-title'}, h('b', {text: row.npc_name}), ' ', h('span', {class: 'auto-run-who', text: title})),
+                    h('p', {class: 'auto-run-meta', text: facts + ' · ' + detail})));
+        }
+        if (group === 'routines') {
+            // A routine reads as a trigger sentence: the hour it starts, then what the NPC does.
+            const start = Number(row.start_minute), end = Number(row.end_minute);
+            const sentence = h('p', {class: 'auto-sentence'}, 'Every day at ', h('b', {text: clock(start)}), ' ',
+                h('span', {class: 'auto-arrow', 'aria-hidden': 'true', text: '→'}), h('span', {class: 'visually-hidden', text: ', then'}), ' ',
+                h('b', {text: row.npc_name}), row.activity === 'sleep' ? ' sleeps' : ' works',
+                row.place_name ? [' at ', h('b', {text: row.place_name})] : '', ' until ' + clock(end) + (end < start ? ' next day' : ''));
+            return h('li', {class: 'auto-card auto-trigger', 'data-key': key},
+                h('div', {class: 'auto-card-main'}, sentence, h('p', {class: 'auto-facts', text: detail}), h('p', {class: 'auto-facts', text: facts})),
+                h('div', {class: 'auto-card-side'}, edit, destination, action));
+        }
+        return h('li', {class: 'auto-card auto-script', 'data-key': key},
+            h('div', {class: 'auto-card-main'}, h('h3', {class: 'auto-script-name', text: row.task_text}),
+                h('p', {class: 'auto-desc', text: row.npc_name + title.slice(row.task_text.length)}),
+                h('p', {class: 'auto-facts', text: detail}), h('p', {class: 'auto-facts', text: facts})),
+            h('div', {class: 'auto-card-side'}, action));
     }
 
     const placeLabel = place => place.name + ' · ' + place.location_plugin + ' · ' + place.location_form_id;
@@ -355,48 +377,54 @@ SynthUi.page('automations', ctx => {
             h('summary', {text: 'Recent visits (' + rows.length + ')'}), h('ul', {}, rows)) : null;
     }
 
-    // Restore disclosures and keyboard focus only within the same load.
+    // Restore the history disclosure and keyboard focus only within the same load.
     function render(sameLoad = true) {
         updateFilters();
         if (!data) return;
-        const open = new Set(sameLoad ? [...work.querySelectorAll('details[open]')].map(node => node.dataset.key) : []);
-        const focused = work.contains(document.activeElement) ? document.activeElement.closest('details')?.dataset.key : null;
+        const historyOpen = sameLoad && root.querySelector('[data-key="recent-visits"]')?.open;
+        const active = document.activeElement;
+        const focusedCard = root.contains(active) ? active.closest('[data-key]') : null;
+        const focused = focusedCard && sameLoad ? focusedCard.dataset.key : null;
+        const control = active?.matches?.('[data-place]') ? '[data-place]' : active?.matches?.('[data-hours]') ? '[data-hours]'
+            : active?.matches?.('[data-withdraw]') ? '[data-withdraw]' : 'summary';
         const query = search.value.trim().toLowerCase();
-        const sections = [];
         let count = 0, focus;
-        for (const [key, label] of Object.entries(groups)) {
-            if (selected && selected !== key) continue;
+        for (const [key, list] of Object.entries(lists)) {
             const cards = [];
-            data[key].forEach((row, index) => {
-                const node = card(key, row, index);
-                if (query && !node.textContent.toLowerCase().includes(query)) return;
-                node.open = open.has(node.dataset.key);
-                if (sameLoad && focused === node.dataset.key) {
-                    const target = document.activeElement.matches('[data-place]') ? '[data-place]'
-                        : document.activeElement.matches('[data-hours]') ? '[data-hours]' : 'button:not([data-hours],[data-place])';
-                    focus = document.activeElement.matches('button') ? node.querySelector(target) || node.firstChild : node.firstChild;
-                }
-                cards.push(node);
-            });
-            count += cards.length;
-            const history = key === 'visits' && recentVisits(query);
-            if (history) {
-                history.open = open.has(history.dataset.key);
-                if (sameLoad && focused === history.dataset.key) focus = history.firstChild;
+            if (!selected || selected === key) {
+                data[key].forEach((row, index) => {
+                    const node = card(key, row, index);
+                    if (query && !node.textContent.toLowerCase().includes(query)) return;
+                    if (focused === node.dataset.key) focus = node.querySelector(control) || node.querySelector('button');
+                    cards.push(node);
+                });
             }
-            if (cards.length || history) sections.push(h('section', {},
-                h('h2', {text: label + (cards.length ? ' (' + cards.length + ')' : '')}),
-                cards.length ? h('div', {class: 'work-grid'}, cards) : null,
-                history && h('div', {class: 'work-grid'}, history)));
+            count += cards.length;
+            if (key === 'visits') {
+                const history = (!selected || selected === key) && recentVisits(query);
+                if (history) {
+                    history.open = Boolean(historyOpen);
+                    if (focused === 'recent-visits') focus = history.firstChild;
+                    cards.push(h('li', {class: 'auto-run-history'}, history));
+                }
+                if (!cards.length) cards.push(h('li', {class: 'auto-run-none', text: 'Nothing is running right now.'}));
+                $('[data-running]').classList.toggle('is-idle', !data.visits.length);
+            }
+            list.replaceChildren(...cards);
         }
-        work.replaceChildren(...sections);
+        const total = data.routines.length + data.commitments.length + data.visits.length + (data.errands?.length || 0);
+        const shownErrands = !selected || selected === 'commitments';
+        $('[data-errands]').hidden = !shownErrands;
+        $('[data-running]').hidden = !total || (selected && selected !== 'visits');
+        $('[data-triggers]').hidden = !lists.routines.childElementCount;
+        $('[data-scripts]').hidden = !lists.commitments.childElementCount && !(shownErrands && $('[data-errands]').querySelector('.auto-errand'));
+        $('[data-toolbar]').hidden = !total;
+        $('[data-empty]').hidden = Boolean(total);
+        $('[data-nomatch]').hidden = !total || count > 0;
         if (focused) (focus || refresh).focus({preventScroll: true});
         context.textContent = data.playthrough + ' · ' + data.runtime + ' · Last context ' + stamp(data.context_at)
             + (data.social ? '' : ' · Social visits unavailable for this runtime');
-        const message = count ? count + (count === 1 ? ' entry' : ' entries')
-            : sections.length ? 'No active entries shown.'
-            : query || selected ? 'No entries match these filters.' : 'No routines, commitments or visits to show.';
-        if (line.textContent !== message) status(line, message);
+        if (line.textContent) status(line, '');
     }
 
     // Keep drafts across polling only while the displayed task and options are unchanged.
@@ -420,8 +448,8 @@ SynthUi.page('automations', ctx => {
             }
             return;
         }
-        errands.append(h('h2', {}, 'Errand scripts'), h('p', {},
-            'Use an open commitment and remembered places. Travel takes priority over daily routines for up to three game hours. '
+        errands.append(h('p', {class: 'auto-lead auto-errand-lead'},
+            'Errand scripts use an open commitment and remembered places. Travel takes priority over daily routines for up to three game hours. '
             + 'A delay does not hold the NPC in place. Finishing leaves the commitment open.'));
         for (const row of data.errands) {
             const task = data.commitments.find(item => item.id === row.id);
@@ -446,7 +474,7 @@ SynthUi.page('automations', ctx => {
             const actions = h('div', {class: 'work-actions'});
             const phase = row.phase === 'question' ? 'Continue this errand?' : row.phase === 'stale'
                 ? 'Unavailable on this load. Cancel before restarting.' : row.phase;
-            const panel = h('details', {}, h('summary', {}, who + ' · ' + phase),
+            const panel = h('details', {class: 'auto-card auto-errand', 'data-errand': row.id}, h('summary', {}, who + ' · ' + phase),
                 h('p', {}, task.task_text), list, actions);
             const triggers = {ARM: 'targeting this NPC', ARM_SAFE: 'observing this NPC peaceful and out of combat',
                 ...(row.options['if-safe'] ? {
@@ -466,7 +494,7 @@ SynthUi.page('automations', ctx => {
             if (['sending', 'uncertain'].includes(row.phase)) panel.append(h('p', {},
                 'The action may already have run. Wait for a result or cancel. It will not be sent again.'));
             const button = (text, click) => {
-                const node = h('button', {type: 'button'}, text);
+                const node = h('button', {type: 'button', class: 'btn-base btn-secondary'}, text);
                 node.addEventListener('click', click);
                 actions.append(node);
                 return node;
@@ -624,8 +652,9 @@ SynthUi.page('automations', ctx => {
         panels.clear();
         errands?.replaceChildren();
         updateFilters();
-        if (work.contains(document.activeElement)) refresh.focus();
-        work.replaceChildren();
+        if (Object.values(lists).some(list => list.contains(document.activeElement))) refresh.focus();
+        for (const list of Object.values(lists)) list.replaceChildren();
+        for (const part of ['[data-running]', '[data-triggers]', '[data-scripts]', '[data-toolbar]', '[data-nomatch]', '[data-empty]', '[data-note]']) $(part).hidden = true;
         context.textContent = '';
         status(line, message, type);
     }
@@ -641,7 +670,12 @@ SynthUi.page('automations', ctx => {
             if (current !== request) return;
             if (current.signal.aborted) throw new Error();
             if (!body.ok || !Object.hasOwn(body, 'overview')) throw new Error();
-            if (!body.overview) return clear('Load a playthrough to see its automations.');
+            if (!body.overview) {
+                clear('');
+                $('[data-note]').hidden = false;
+                $('[data-empty]').hidden = false;
+                return;
+            }
             const next = body.overview;
             // Keep the focused form during ordinary context updates, never across a changed routine or load.
             if (editor) {
@@ -683,6 +717,41 @@ SynthUi.page('automations', ctx => {
 
     search.addEventListener('input', () => render(), {signal});
     updateFilters();
+    // New Automation: SYNTH creates errand scripts for open commitments, so this lists the commitments that can take one.
+    $('[data-new]').addEventListener('click', event => {
+        const opener = event.currentTarget;
+        const close = h('button', {type: 'button', class: 'btn-base btn-secondary', text: 'Cancel'});
+        const head = SynthUi.dialogHead('New Automation', () => close.click(), {id: 'auto-new-title'});
+        const rows = (data?.errands || []).map(row => [row, data.commitments.find(item => item.id === row.id)]).filter(([, task]) => task);
+        const body = h('div', {class: 'auto-dialog-body'});
+        if (!data) body.append(h('p', {text: 'Load a save in Fallout 4 first. Automations belong to the loaded playthrough.'}));
+        else if (!rows.length) body.append(h('p', {text: 'Errand scripts need meetings enabled and an NPC with an open commitment and a remembered place. '
+            + 'NPCs add routines, commitments and visits by themselves as you play.'}));
+        else {
+            body.append(h('p', {text: 'Choose an open commitment to give it an errand script: the steps its NPC follows, then a trigger that starts them.'}));
+            body.append(h('ul', {class: 'auto-new-list'}, rows.map(([row, task]) => {
+                const choose = h('button', {type: 'button', class: 'btn-base btn-secondary', text: row.steps.length ? 'Edit steps' : 'Add steps'});
+                choose.addEventListener('click', () => {
+                    dialog.close();
+                    const panel = root.querySelector('[data-errand="' + CSS.escape(row.id) + '"]');
+                    if (!panel) return;
+                    panel.open = true;
+                    panel.scrollIntoView({block: 'start'});
+                    panel.querySelector('summary').focus({preventScroll: true});
+                });
+                return h('li', {}, h('span', {}, h('b', {text: task.npc_name}), ' · ' + task.task_text), choose);
+            })));
+        }
+        const dialog = h('dialog', {class: 'auto-dialog auto-new', 'aria-labelledby': 'auto-new-title'}, head, body,
+            h('div', {class: 'auto-dialog-actions synth-dialog-foot'}, close));
+        close.addEventListener('click', () => dialog.close());
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            if (opener.isConnected && !root.contains(document.activeElement)) opener.focus();
+        });
+        root.append(dialog);
+        dialog.showModal();
+    }, {signal});
     $('[data-clear]').addEventListener('click', () => {
         selected = search.value = '';
         render();
