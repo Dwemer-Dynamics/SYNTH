@@ -1413,6 +1413,48 @@ void check_orphans() {
     }
 }
 
+void check_object_npc_settings_and_wake() {
+    const auto make_status = [](std::string code, std::string detail) {
+        pn::Status s;
+        s.code = std::move(code);
+        s.detail = std::move(detail);
+        return s;
+    };
+    const std::string base_binding = R"({"ref_plugin":"Fallout4.esm","ref_id":"0x0001F2A3","base_plugin":"Fallout4.esm","base_id":"0x00059B02"})";
+
+    // Absent talk_while_carried defaults to true.
+    for (const char* code : {"object_npc_registered", "object_npc_listed"}) {
+        const auto omitted = pn::object_npc_entry(make_status(code, R"({"binding":)" + base_binding + R"(,"name":"Skully"})"));
+        if (!omitted || !omitted->talk_while_carried || omitted->is_private)
+            fail(std::string{code} + ": omitted talk_while_carried did not default to true");
+
+        const auto enabled = pn::object_npc_entry(make_status(code, R"({"binding":)" + base_binding + R"(,"name":"Skully","talk_while_carried":true})"));
+        if (!enabled || !enabled->talk_while_carried)
+            fail(std::string{code} + ": talk_while_carried=true failed");
+
+        const auto disabled = pn::object_npc_entry(make_status(code, R"({"binding":)" + base_binding + R"(,"name":"Skully","private":true,"talk_while_carried":false})"));
+        if (!disabled || disabled->talk_while_carried || !disabled->is_private)
+            fail(std::string{code} + ": talk_while_carried=false failed");
+
+        for (const char* bad : {R"("no")", "0", "1", "null", "[]"}) {
+            const auto rejected = pn::object_npc_entry(make_status(code, R"({"binding":)" + base_binding + R"(,"name":"Skully","talk_while_carried":)" + bad + "}"));
+            if (rejected.has_value())
+                fail(std::string{code} + ": non-bool talk_while_carried=" + bad + " was accepted");
+        }
+    }
+
+    // Wake topic object_npc.settings_changed decodes cleanly; extra fields are rejected.
+    const auto wake = synth::transport::parse_notify_frame(
+        R"({"schema":"synth.notify.hint.v1","type":"wake","topic":"object_npc.settings_changed"})");
+    if (!wake || wake->kind != synth::transport::HintKind::wake ||
+        wake->topic != synth::transport::WakeTopic::object_npc_settings)
+        fail("notify wake object_npc.settings_changed failed to decode");
+    if (synth::transport::parse_notify_frame(
+            R"({"schema":"synth.notify.hint.v1","type":"wake","topic":"object_npc.settings_changed","extra":true})").has_value())
+        fail("notify wake object_npc.settings_changed with extra key was accepted");
+    covered["decode.object_npc_settings_and_wake"]++;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1450,6 +1492,7 @@ int main(int argc, char** argv) {
             check_notify_inbound("invalid/" + name, false);
         }
         check_orphans();
+        check_object_npc_settings_and_wake();
         std::cout << "client fixtures: " << client_fixtures << ", byte-exact: " << byte_exact << ", golden matched: " << golden_matched
                   << ", decoded matched: " << decoded_matched << ", written: " << golden_written << '\n';
         for (const auto& [type, count] : covered) std::cout << "  " << type << ": " << count << '\n';

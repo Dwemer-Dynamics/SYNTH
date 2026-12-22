@@ -58,16 +58,17 @@ accepts a reply from the member the turn's own state names in `routed_id` only o
 
 ## Smart Wait (flat)
 
-Describe what happens while you wait, then wait, and the selected narrator tells only you what happened. Switch
-**Smart Wait** on in the **When it speaks** card first; it is off by default and costs one model call per described
-wait.
+Describe what happens while you wait, then wait, and the selected narrator tells you what happened—and the server gives
+that narrated account to up to twelve NPCs who were nearby so they remember how the time was spent. Switch **Smart Wait**
+on in the **When it speaks** card first; it is off by default and costs one model call per described wait.
 
 1. Type `/narrator wait <what happens>` in SYNTH chat: one line of up to 500 bytes.
 2. Within five minutes, sit down and wait in the game's Wait menu.
 3. When the wait reaches the hours you chose, the narrator tells it in two to four past-tense sentences.
 
 A sleep, a wait that was cut short, a load, or no wait within five minutes drops the description, and the game says so.
-The description is never sent to NPCs or their history; it appears only in the narrator's private transcript.
+The player's typed description stays private and never enters NPC history; only the narrator's generated account is
+recorded for nearby NPCs, and loading a save from before the wait discards it with the wait.
 
 ## Reading aloud (flat)
 
