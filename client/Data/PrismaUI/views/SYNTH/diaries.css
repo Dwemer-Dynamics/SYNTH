@@ -448,3 +448,23 @@
 #synth-diaries-panel .diary-entry { border-radius: 0; }
 #synth-diaries-panel .diary-entry:hover { background: rgba(var(--fo-rgb), .06); }
 #synth-diaries-panel .panel-header::after { left: 12px; right: 12px; }
+
+/* Diarist portraits, as CHIM 4: a rounded frame beside the name and count, the silhouette until the picture loads. */
+#synth-diaries-panel .diaries-author .list-portrait {
+    grid-row: 1 / 3;
+    position: relative;
+    width: 38px;
+    height: 42px;
+    overflow: hidden;
+    border-radius: 5.5px;
+    border: 1px solid var(--frame);
+    background: #04180c;
+}
+#synth-diaries-panel .diaries-author .list-portrait svg,
+#synth-diaries-panel .diaries-author .list-portrait img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#synth-diaries-panel .diaries-author .list-portrait svg { fill: rgba(var(--fo-rgb), .55); }
+#synth-diaries-panel .diaries-author .list-portrait img { object-fit: cover; object-position: center 20%; }
+#synth-diaries-panel .diaries-author-date { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#synth-diaries-panel .diaries-author[aria-disabled="true"] { cursor: progress; }
+#synth-diaries-panel #player-diary[aria-pressed="true"] { background: var(--wash); color: var(--fo); box-shadow: inset 0 -3px var(--fo); }
+#synth-diaries-panel #player-diary[aria-pressed="true"]:is(:hover, :focus) { background: var(--fo); color: var(--fo-ink); }

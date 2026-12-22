@@ -1,6 +1,6 @@
 <?php
 
-// POST /api/v1/diary/page is a native menu read. No browser, proxy or remote dashboard session.
+// POST /api/v1/diary/page is a native menu read: an entry, a book page, the diarists or a diarist portrait. No browser, proxy or remote dashboard session.
 declare(strict_types=1);
 
 use Synth\Lib\LocalAccess;
@@ -21,7 +21,7 @@ try {
         throw new \InvalidArgumentException();
     }
     $input = json_decode($body, true, 4, JSON_THROW_ON_ERROR);
-    if (($input['type'] ?? null) !== 'diary.page') {
+    if (!in_array($input['type'] ?? null, ['diary.page', 'diary.book', 'diary.diarists', 'diary.portrait'], true)) {
         throw new \InvalidArgumentException();
     }
     $root = dirname(__DIR__, 3);

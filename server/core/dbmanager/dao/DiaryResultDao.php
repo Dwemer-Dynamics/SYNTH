@@ -57,6 +57,23 @@ class DiaryResultDao
                 FROM native_diaries WINDOW by_id AS (ORDER BY history_event_id)
             )
             SELECT p.history_event_id, p.older, p.newer, d.result_payload, d.gamets, d.reason
+            SQL . self::RECEIPT_JOIN . <<<'SQL'
+            LEFT JOIN pages p ON p.history_event_id = COALESCE(NULLIF(CAST(? AS bigint), 0), (SELECT max(history_event_id) FROM pages))
+            LEFT JOIN native_diaries d ON d.history_event_id = p.history_event_id
+            SQL . self::RECEIPT_WHERE;
+
+        return $this->inTransaction(function () use ($sql, $contextRequestId, $cursor, $playthroughId, $player, $role): ?array {
+            $this->connection()->executeStatement('SET TRANSACTION READ ONLY');
+            $row = $this->connection()->fetchAssociative($sql, [$contextRequestId, $cursor, $playthroughId, $player, 'diary.manual.' . $role]);
+
+            return $row === false ? null : $row;
+        });
+    }
+
+    // The in-game reader's receipt proof over the player's native_ancestry. Parameters: the context request id, then (after any
+    // between the two fragments) the playthrough, the player identity and the book's diary.manual capability.
+    private const RECEIPT_JOIN = <<<'SQL'
+
             FROM native_ancestry n JOIN public.core_runtime_session s USING (session_id)
             JOIN public.core_protocol_event receipt ON receipt.session_id = n.session_id AND receipt.generation = n.generation
                 AND receipt.request_id = ? AND receipt.event_type = 'context'
@@ -69,21 +86,82 @@ class DiaryResultDao
             JOIN public.core_request_execution e ON e.session_id = receipt.session_id AND e.generation = receipt.generation
                 AND e.request_id = receipt.request_id AND e.turn_id = receipt.turn_id AND e.event_type = 'context'
                 AND e.request_sha256 = receipt.event_sha256 AND e.state = 'complete'
-            LEFT JOIN pages p ON p.history_event_id = COALESCE(NULLIF(CAST(? AS bigint), 0), (SELECT max(history_event_id) FROM pages))
-            LEFT JOIN native_diaries d ON d.history_event_id = p.history_event_id
+
+        SQL;
+    private const RECEIPT_WHERE = <<<'SQL'
+
             WHERE n.depth = 1 AND n.playthrough_id = ? AND n.reader_identity_id = ? AND n.reader_player_id = n.reader_identity_id
                 AND s.game = 'fo4' AND s.playthrough_id <> 'unknown' AND s.playthrough_id NOT LIKE 'unbound:%'
                 AND s.capabilities @> jsonb_build_array('menu.profile_scene.v1', 'control.menu', CAST(? AS text))
                 AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer
                     WHERE newer.session_id = n.session_id AND newer.generation = n.generation AND newer.snapshot_sequence > n.snapshot_sequence)
+        SQL;
+
+    /**
+     * The Diaries book reads: $receipt is the player's synth_diary_history_cte() and proves this load's newest completed context
+     * with the book's capability, then $read runs in the same read-only transaction. Null when the proof fails.
+     */
+    private function readVisible(string $receipt, string $contextRequestId, string $playthroughId, int $player, string $role,
+        \Closure $read): mixed
+    {
+        $sql = JsonbOperatorSql::plain($receipt) . ' SELECT 1' . self::RECEIPT_JOIN . self::RECEIPT_WHERE . ' LIMIT 1';
+
+        return $this->inTransaction(function () use ($sql, $contextRequestId, $playthroughId, $player, $role, $read): mixed {
+            $this->connection()->executeStatement('SET TRANSACTION READ ONLY');
+            if ($this->connection()->fetchOne($sql, [$contextRequestId, $playthroughId, $player, 'diary.manual.' . $role]) === false) {
+                return null;
+            }
+
+            return $read($this->connection());
+        });
+    }
+
+    /**
+     * One page of a visible book, newest first: at most $limit rows from $offset of $history's native_diaries for $actor.
+     * @return list<array<string, mixed>>|null
+     */
+    public function visibleBook(string $receipt, string $history, string $contextRequestId, string $playthroughId, int $player,
+        string $role, int $actor, int $offset, int $limit): ?array
+    {
+        $sql = JsonbOperatorSql::plain($history) . ' SELECT history_event_id, result_payload, gamets, reason FROM native_diaries
+            WHERE actor_identity_id = ? ORDER BY history_event_id DESC LIMIT ? OFFSET ?';
+
+        return $this->readVisible($receipt, $contextRequestId, $playthroughId, $player, $role,
+            static fn ($db): array => $db->fetchAllAssociative($sql, [$actor, $limit, $offset]));
+    }
+
+    /**
+     * The NPCs with visible journals in $history (synth_diary_history_cte over every NPC), newest writer first: each with its count,
+     * latest game time and the name frozen in its latest journal's input. @return list<array<string, mixed>>|null
+     */
+    public function visibleDiarists(string $receipt, string $history, string $contextRequestId, string $playthroughId, int $player,
+        int $limit): ?array
+    {
+        $sql = JsonbOperatorSql::plain($history) . <<<'SQL'
+            , diarists AS (
+                SELECT actor_identity_id, count(*) AS entries, max(history_event_id) AS latest FROM native_diaries GROUP BY actor_identity_id
+            )
+            SELECT a.actor_identity_id, a.entries, d.gamets,
+                COALESCE(NULLIF(btrim(i.input_payload#>>'{binding,name}'), ''), NULLIF(btrim(ai.display_name), ''), 'Unknown') AS name
+            FROM diarists a JOIN native_diaries d ON d.history_event_id = a.latest
+            JOIN public.core_diary_result r ON r.history_event_id = a.latest
+            JOIN public.core_diary_input i ON i.id = r.input_id
+            LEFT JOIN public.core_actor_identity ai ON ai.id = a.actor_identity_id
+            ORDER BY a.latest DESC LIMIT ?
             SQL;
 
-        return $this->inTransaction(function () use ($sql, $contextRequestId, $cursor, $playthroughId, $player, $role): ?array {
-            $this->connection()->executeStatement('SET TRANSACTION READ ONLY');
-            $row = $this->connection()->fetchAssociative($sql, [$contextRequestId, $cursor, $playthroughId, $player, 'diary.manual.' . $role]);
+        return $this->readVisible($receipt, $contextRequestId, $playthroughId, $player, 'npc',
+            static fn ($db): array => $db->fetchAllAssociative($sql, [$limit]));
+    }
 
-            return $row === false ? null : $row;
-        });
+    /** Whether $actor has a visible journal in $history; null when the receipt proof fails. */
+    public function hasVisibleDiary(string $receipt, string $history, string $contextRequestId, string $playthroughId, int $player,
+        int $actor): ?bool
+    {
+        $sql = JsonbOperatorSql::plain($history) . ' SELECT 1 FROM native_diaries WHERE actor_identity_id = ? LIMIT 1';
+
+        return $this->readVisible($receipt, $contextRequestId, $playthroughId, $player, 'npc',
+            static fn ($db): bool => $db->fetchOne($sql, [$actor]) !== false);
     }
 
     /** The accepted result of one input with whether its hash still matches; null when none. @return array<string, mixed>|null */
