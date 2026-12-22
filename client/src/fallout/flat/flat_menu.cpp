@@ -1866,5 +1866,85 @@ std::optional<Fallback> pump(client::PluginSession& argOwner, core::RuntimeGener
         (void)editor->bridge.pump();
     return pump_view(&argOwner, argGeneration, argBlocked, argCapture, argSubmit, nullptr, argIdleCapture);
 }
+
+// Recent Context viewer (CHIM 4 chat.html #chim-chatbox-viewer): a second, never focused view that shows the
+// load's recent lines in the chosen corner while the game has the keyboard. It reads the same ChatPanel buffer
+// as the chat's Recent Context and the native caption, which hides while this view is on screen.
+namespace recent {
+namespace {
+PrismaView overlay{};
+bool shown{};
+std::optional<ChatPanel::Recent> sent;
+std::uint64_t sent_generation{};
+unsigned sent_corner{4};
+
+void hide() noexcept {
+    synth::ui::prisma_recent_shown.store(false, std::memory_order_relaxed);
+    if (shown && overlay && available() && views.IsValid(overlay)) views.Hide(overlay);
+    shown = false;
+}
+
+// Oldest first, as the page appends them. Escaped text over the limit clears the rows rather than keep stale ones.
+std::string lines_message(const ChatPanel::Recent& lines, unsigned corner, bool appear) {
+    using Value = json::Value;
+    Value::Array rows;
+    for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+        if (!*it) continue;
+        rows.emplace_back(Value::Object{{"speaker", (*it)->speaker}, {"text", (*it)->text}, {"vanilla", (*it)->vanilla}});
+    }
+    const auto write = [&](Value::Array list) {
+        try {
+            return json::write(Value::Object{{"version", 1}, {"type", "recentSet"}, {"corner", std::uint64_t{corner}},
+                                             {"appear", appear}, {"lines", std::move(list)}},
+                               {131072, 8, 131072, 64, 16});
+        } catch (const json::Error&) { return std::string{}; }
+    };
+    auto message = write(std::move(rows));
+    return message.empty() ? write({}) : message;
+}
+}  // namespace
+
+void pump(bool show, std::uint64_t generation, unsigned corner) noexcept {
+    try {
+        if (!show || !generation || corner > 3 || !available()) return hide();
+        if (overlay && !views.IsValid(overlay)) {
+            overlay = 0;
+            shown = false;
+        }
+        if (!overlay) {
+            overlay = views.CreateView("SYNTH/recent.html", nullptr);
+            sent.reset();
+            if (!overlay) return hide();
+            views.Hide(overlay);
+        }
+        if (views.GetViewHealth(overlay) < api::ViewHealth::kDomReady) return hide();
+        const auto lines = ChatPanel::get().recent(generation);
+        const bool appear = !shown;
+        if (appear || !sent || *sent != lines || sent_generation != generation || sent_corner != corner) {
+            const auto message = lines_message(lines, corner, appear);
+            if (message.empty()) return hide();
+            interop.InteropCall(overlay, "synthRecentSet", message.c_str());
+            sent = lines;
+            sent_generation = generation;
+            sent_corner = corner;
+        }
+        if (!shown) {
+            // Show only. A focused view would take the mouse and keyboard from the game.
+            views.Show(overlay);
+            shown = true;
+        }
+        synth::ui::prisma_recent_shown.store(true, std::memory_order_relaxed);
+    } catch (...) {
+        hide();
+    }
+}
+
+void close() noexcept {
+    hide();
+    const auto old = std::exchange(overlay, 0);
+    sent.reset();
+    if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) views.Destroy(old);
+}
+}  // namespace recent
 }  // namespace synth::adapters::flat_menu
 #endif

@@ -78,6 +78,7 @@
                 "HUD": [
                     ["Behavior.ShowAISubtitles", "Show AI Subtitles", "toggle", "Show Fallout-style subtitles while AI voices play."],
                     ["Menu.UiScale", "Menu Scale", "integer", "Enlarge the flat menu, wheel, and chat where space allows. Applies on settings reload. 100% is normal size.", 100.0, 200.0, 10.0],
+                    ["Menu.RecentContext", "Recent Context", "toggle", "Flat only. Show the latest conversation lines in a corner while you play."],
                     ["PipVision.AutoPortraits", "Automatic NPC Portraits", "toggle", "Flat only. Capture a missing portrait when aiming at an NPC. Waits 15 s between portraits."],
                     ["Server.ConnectionNotice", "Server Connection Notice", "toggle", "Show a notice when the SYNTH server disconnects or reconnects."]
                 ],

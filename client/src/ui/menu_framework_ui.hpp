@@ -787,7 +787,7 @@ inline void draw_page(const Page& page) {
             if (setting.section == "PipVision" && setting.key == "AutoPortraits") continue;
 #endif
 #if !defined(SYNTH_PRISMA_F4) || defined(SYNTH_WITH_F4SEVR)
-            if (setting.section == "Menu" && setting.key == "UiScale") continue;
+            if (setting.section == "Menu" && (setting.key == "UiScale" || setting.key == "RecentContext")) continue;
 #endif
             ImGuiMCP::PushID(setting.label);
             try {
@@ -1346,7 +1346,9 @@ inline bool status_hud_requested = false;  // render thread only
 
 inline void __stdcall render_status_hud() {
     const bool show_status = status_hud_visible.load(std::memory_order_relaxed);
-    const bool show_recent = recent_on_hud && !chatbox.is_open() && !framework_input_captured.load(std::memory_order_relaxed);
+    // The flat Prisma viewer replaces the native caption while it is on screen; the status card still stacks below it.
+    const bool overlay = prisma_recent_shown.load(std::memory_order_relaxed);
+    const bool show_recent = recent_on_hud && !overlay && !chatbox.is_open() && !framework_input_captured.load(std::memory_order_relaxed);
     if (!show_status && !show_recent) return;
     const auto status = ChatPanel::get().status();
     if (!status.session) return;
@@ -1357,7 +1359,7 @@ inline void __stdcall render_status_hud() {
     const auto lines = show_recent ? ChatPanel::get().recent() : ChatPanel::Recent{};
     const auto layout = hud_layout(viewport->WorkPos.x, viewport->WorkPos.y,
                                    viewport->WorkSize.x, viewport->WorkSize.y,
-                                   corners, show_recent && lines.front(), show_status, ImGuiMCP::GetFontSize());
+                                   corners, show_recent && lines.front(), show_status, ImGuiMCP::GetFontSize(), overlay);
     if (layout.context) {
         const auto& box = *layout.context;
         ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{box.x, box.y}, ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{0.0f, 0.0f});

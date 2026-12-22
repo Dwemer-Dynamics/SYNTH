@@ -78,8 +78,9 @@ void dispatch(bool blocked, bool registry_ready) {
                 const auto saved = store.save_corner(edit.expected, *edit.panel, std::string_view{&edit.digit, 1}, valid);
                 if (saved == ui::HudSave::saved) {
                     result.pair = edit.expected;
-                    auto& corner = *edit.panel == ui::HudPanel::context ? result.pair->context : result.pair->status;
-                    corner = static_cast<unsigned>(edit.digit - '0');
+                    if (*edit.panel == ui::HudPanel::recent) result.pair->recent = edit.digit == '1';
+                    else (*edit.panel == ui::HudPanel::context ? result.pair->context : result.pair->status) =
+                        static_cast<unsigned>(edit.digit - '0');
                     result.status = "saved";
                 } else if (saved == ui::HudSave::write_failed) {
                     result.pair = edit.expected;

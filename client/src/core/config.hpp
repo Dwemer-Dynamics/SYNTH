@@ -248,6 +248,7 @@ struct HudCorners {
     bool operator==(const HudCorners&) const = default;
     unsigned context{1};
     unsigned status{1};
+    bool recent{};  // [Menu] RecentContext: the passive Prisma Recent Context viewer while playing.
 };
 
 struct Config {
@@ -692,6 +693,8 @@ inline void apply(Config& config,
         corner = value.size() == 1 && value.front() >= '0' && value.front() <= '3'
                      ? static_cast<unsigned>(value.front() - '0') : 1u;
     }
+    else if (section == "Menu" && key == "RecentContext")
+        config.hud_corners.recent = lower(trim(value)) == "true";  // a display preference never fails loading
     else if (section == "Menu" && key == "UiScale") {
         // A malformed display preference must not prevent startup or disable native chat.
         std::uint32_t percent{};

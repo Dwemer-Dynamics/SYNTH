@@ -454,6 +454,7 @@ void retire_session(bool discard_speech = false) noexcept {
 #endif
     desktop_input.reset();
     flat_menu::close();
+    flat_menu::recent::close();
     cancel_control_wait();
     drop_pip_vision_capture();
     synth::ui::Chatbox::set_voice_session_available(false);
@@ -836,6 +837,12 @@ void pump_runtime_impl(bool& dub_checked) {
         title_input.reset();
         if (flat_menu::startup_active()) flat_menu::close();
     }
+    // The passive Recent Context viewer shows only during play: no game menu, chat or SYNTH page has the screen.
+    flat_menu::recent::pump(lifecycle.state() == synth::adapters::LifecycleState::ready && session && local_configuration &&
+        local_configuration->hud_corners.recent && !flat_menu::active() && !synth::ui::MenuFramework::input_captured() &&
+        !synth::ui::Chatbox::is_open() && !synth::ui::ControlMenu::is_open() &&
+        !synth::adapters::commonlib::menu_mode_active() && synth::adapters::commonlib::world_ready_for_capture(),
+        runtime->generation().value(), local_configuration ? local_configuration->hud_corners.context : 4);
 #endif
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     if (session && lifecycle.state() != synth::adapters::LifecycleState::ready) session->publish_snapshot_reader(false);

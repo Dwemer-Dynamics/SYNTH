@@ -367,3 +367,8 @@
 @media (max-width: 840px) {
     #master-modal .menu-header-actions { flex-wrap: wrap; justify-content: flex-end; }
 }
+/* Recent Context switch (CHIM 4 context-window-button): an On/Off badge at the end of the row, lit while on. */
+#master-modal .setting-btn .panel-state { margin-left: auto; font-size: .8em; letter-spacing: .1em; color: var(--muted); }
+#master-modal .setting-btn[aria-pressed="true"] { border-color: var(--frame); }
+#master-modal .setting-btn[aria-pressed="true"] .panel-state { color: var(--fo); }
+#master-modal .setting-btn:is(:hover, :focus):not(:disabled) .panel-state { color: var(--fo-ink); }
