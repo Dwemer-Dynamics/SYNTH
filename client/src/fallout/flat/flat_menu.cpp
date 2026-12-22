@@ -528,6 +528,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 diary.opening = books;
                 allowed.player_diary = books.player;
                 allowed.narrator_diary = books.narrator;
+                allowed.npc_diary = books.npc;
             }
         }
         if (owner->connection_ready()) {

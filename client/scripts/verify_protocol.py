@@ -179,6 +179,8 @@ MODEL_PANEL_TYPES = {"settings.models.v1", "settings.models.save.v1"}
 PROFILE_PANEL_TYPES = {"settings.profiles.v1", "settings.profiles.save.v1"}
 CHAT_PANEL_TYPES = {"history.read", "history.result", "history.delete", "history.deleted", "scene.note.read", "scene.note.save",
                     "scene.note.clear", "scene.note"}
+DIARY_PANEL_TYPES = {"diary.page", "diary.page.result", "diary.book", "diary.book.result", "diary.diarists", "diary.diarists.result",
+                     "diary.portrait", "diary.portrait.result"}
 
 
 def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
@@ -190,6 +192,8 @@ def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
         return PROTOCOL / "v2/schemas/settings-profiles.schema.json"
     if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES:
         return PROTOCOL / "v2/schemas/chat-panel.schema.json"
+    if "schema" not in value and value.get("type") in DIARY_PANEL_TYPES:
+        return PROTOCOL / "v2/schemas/diary-page.schema.json"
     if value.get("schema") == "synth.notify.hint.v1":
         return PROTOCOL / "v2/schemas/notify-hint.schema.json"
     if value.get("schema") == "synth.rpc.v1":
@@ -234,7 +238,7 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             validate_payloads(message["payload"], path)
         return
     # Direct panel bodies have no payload envelope.
-    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES | PROFILE_PANEL_TYPES | KNOWN_PANEL_TYPES | MODEL_PANEL_TYPES:
+    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES | DIARY_PANEL_TYPES | PROFILE_PANEL_TYPES | KNOWN_PANEL_TYPES | MODEL_PANEL_TYPES:
         return
     if value.get("schema") in {
         "synth.media.v1",
@@ -672,7 +676,7 @@ def verify_fixtures(version: Path = V1) -> int:
     checked = 0
     # Wake-up hints and direct chat and Settings HTTP bodies are not events. They
     # stay out of the event fixture directories that the server's ingress tests replay.
-    extras = [version / "fixtures" / name for name in ("notify", "chat", "profiles", "known") if (version / "fixtures" / name).is_dir()]
+    extras = [version / "fixtures" / name for name in ("notify", "chat", "diary", "profiles", "known") if (version / "fixtures" / name).is_dir()]
     valid_dirs = [version / "fixtures/valid"] + [extra / "valid" for extra in extras]
     invalid_dirs = [version / "fixtures/invalid"] + [extra / "invalid" for extra in extras]
     for path in sorted(item for directory in valid_dirs for item in directory.iterdir()):
