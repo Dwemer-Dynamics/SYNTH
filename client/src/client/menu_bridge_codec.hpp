@@ -46,6 +46,13 @@ public:
         std::optional<bool> vanilla_dialogue{};
         std::optional<std::string> mood{};
         std::string custom_mood{};
+        // The chat's Hypnosis mode and Undo Hypnosis button; absent where in-game Hypnosis does not exist (VR).
+        struct Hypnosis {
+            bool offered{}, undo{}, busy{};
+            std::string reason, undo_name;
+            bool operator==(const Hypnosis&) const = default;
+        };
+        std::optional<Hypnosis> hypnosis{};
         bool operator==(const Controls&) const = default;
     };
     // Picker choices use offered values. The capture switch maps a strict boolean to on/off.
@@ -60,6 +67,12 @@ public:
     struct SavedAction {
         std::string action;
         Id request{}, previous{}, count{};
+    };
+    // One shown caption's delete (CHIM 4's per-line delete): its speaker and text, and how many newer shown captions
+    // have the same speaker and text, so the host picks this one of several in the saved history.
+    struct LineDelete {
+        Id request{}, occurrence{};
+        std::string speaker, text;
     };
     // A Diaries book read: role diarists (the list), player, narrator or npc (diarist names a listed row).
     struct DiaryAction {
@@ -92,6 +105,7 @@ public:
         HostAction host{};
         std::optional<ControlChange> control;
         std::optional<SavedAction> saved{};
+        std::optional<LineDelete> line_delete{};
         std::optional<DiaryAction> diary{};
         bool settings{};
         std::optional<VoiceRequest> voice{};
@@ -488,6 +502,21 @@ public:
             event.saved = SavedAction{action, request, previous, selection};
             return event;
         }
+        // Under the same edit gate as Delete Events; the host refuses a second delete while one runs.
+        if (action == "lineDelete") {
+            const auto speaker = field(*data, "speaker");
+            const auto text = field(*data, "text");
+            const auto* occurrence = data->find("occurrence");
+            // Every shown caption names its speaker; the host matches it exactly.
+            if (count != 10 || !occurrence || !std::get_if<Id>(&occurrence->storage()) ||
+                number(*data, "occurrence") > 100 || !MenuBridgeCodec::text(speaker, 256) || !MenuBridgeCodec::text(text, 4096))
+                return {};
+            if (!saved_editable()) return {{}, {line_deleted(request, "unavailable")}};
+            if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            Event event{};
+            event.line_delete = LineDelete{request, number(*data, "occurrence"), speaker, text};
+            return event;
+        }
         // Continue needs the recipient still present. Stop is honoured even when the scene has changed.
         if ((action == "chatContinue" && allowed_.continue_speaking) || (action == "chatHalt" && allowed_.halt)) {
             if (count != 7 || (action == "chatContinue" && send_ && decision_.empty())) return {};
@@ -769,6 +798,12 @@ public:
         return message("savedState", {{"request", request}, {"status", status}, {"found", found}});
     }
 
+    // A line delete's one answer: deleted, missing (not in the saved history), kept (earlier_load or referenced),
+    // busy (another delete runs), unconfirmed (posted without an answer) or unavailable.
+    [[nodiscard]] std::string line_deleted(Id request, const char* outcome, std::string_view reason = {}) const {
+        return message("chatLineDeleted", {{"request", request}, {"outcome", outcome}, {"reason", std::string{reason}}});
+    }
+
     // The focused chat mirrors this load's display buffer, including withdrawals and deletion.
     [[nodiscard]] std::string recent_context() {
         if (!chat_) return {};
@@ -1028,6 +1063,8 @@ private:
         if (allowed_.continue_speaking) result.emplace_back("chatContinue");
         if (allowed_.halt) result.emplace_back("chatHalt");
         if (allowed_.controls) result.emplace_back("controlSet");
+        // A shown caption's delete uses the same edit gate as Delete Events (saved_editable).
+        if (allowed_.send && allowed_.controls) result.emplace_back("lineDelete");
         if (allowed_.advanced) result.emplace_back("chatAdvanced");
         if (allowed_.read_note) {
             result.emplace_back("standingNoteRead");
@@ -1066,6 +1103,9 @@ private:
         return message("chatSetControls", {{"mode", controls_.mode}, {"model", controls_.model},
             {"vanillaDialogue", controls_.vanilla_dialogue ? Value{*controls_.vanilla_dialogue} : Value{}},
             {"mood", controls_.mood ? Value{*controls_.mood} : Value{}}, {"customMood", controls_.custom_mood},
+            {"hypnosis", controls_.hypnosis ? Value{Object{{"offered", controls_.hypnosis->offered},
+                {"reason", controls_.hypnosis->reason}, {"undo", controls_.hypnosis->undo},
+                {"undoName", controls_.hypnosis->undo_name}, {"busy", controls_.hypnosis->busy}}} : Value{}},
             {"controlRequest", control_request_}, {"status", controls_.status}, {"pending", controls_.pending},
             {"modes", list(controls_.modes)}, {"models", list(controls_.models)}});
     }

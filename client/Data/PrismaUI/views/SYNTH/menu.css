@@ -296,8 +296,23 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .workspace .chip select.changed, .workspace .chip select:hover { border-color: var(--accent); background: var(--wash); }
 .workspace .chip select.changed + svg { color: var(--accent); }
 .workspace .chip select:disabled + svg { opacity: .6; }
-#mood-editor { flex: 1 1 100%; }
-#mood-draft { flex: 1; min-width: 0; }
+/* Custom Mood opens as a small popover above the chips, over the captions (CHIM 4). */
+#chat-controls { position: relative; }
+#mood-editor {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 6px);
+    z-index: 3;
+    width: min(300px, 100%);
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px 10px;
+    border: 1px solid var(--frame);
+    background: var(--surface-raised);
+}
+.mood-editor-title { flex: 1 1 100%; font-size: 13px; color: var(--muted); }
+#mood-draft { flex: 1 1 100%; min-width: 0; }
+#mood-cancel { margin-left: auto; }
 #mood-status:empty { display: none; }
 #controls-status { color: var(--muted); }
 #chat-ai { flex-wrap: wrap; font-size: 14px; }
@@ -571,6 +586,29 @@ output { color: var(--accent); font-size: 13px; }
 #lines { flex: 1; overflow: auto; padding: 9px 14px 11px; white-space: pre-wrap; }
 #lines p { padding: 3px 0; font-size: 1.05em; line-height: 1.42; }
 #lines strong { margin-right: 7px; }
+/* A saved caption's delete sits at the line's right end; the armed one turns red until the second press. */
+#lines p[data-text] { position: relative; padding-right: 30px; }
+.line-delete {
+    position: absolute;
+    top: 4px;
+    right: 0;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    font-size: 15px;
+    line-height: 1;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid transparent;
+}
+#lines .line-delete.armed { color: var(--danger-bright); background: var(--danger-fill); border-color: var(--danger-border); }
+.line-delete:disabled { opacity: .45; }
+/* The status line, with Undo Hypnosis at its right end; the row takes no room while both are empty. */
+#send-row { gap: 8px; }
+#send-row:has(> #send-status:empty):has(> #chat-hypnosis-undo[hidden]) { display: none; }
+#send-status { flex: 1; min-width: 0; }
+#send-status:not(:empty) { padding: 4px 2px; }
+#chat-hypnosis-undo { flex-shrink: 0; margin-left: auto; padding: 2px 10px; font-size: 13px; }
 .compose {
     flex: 0 0 auto;
     padding: 8px 12px 10px;
