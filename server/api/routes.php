@@ -40,6 +40,7 @@ $synthApiRoutes = [
     'settings/profiles' => [['POST'], 'settings/profiles.php'],
     'settings/known' => [['POST'], 'settings/known.php'],
     'bgl/page' => [['POST'], 'bgl/page.php'],
+    'bgl/action' => [['POST'], 'bgl/action.php'],
     'dialogue/profile' => [['POST'], 'dialogue/profile.php'],
     'user/input' => [['POST'], 'user/input.php'],
     'save/created' => [['POST'], 'save/created.php'],

@@ -1,5 +1,5 @@
-// The host owns actor slots and the revision cursor for each opening.
-function createLifeReader(byId, send, menu, close, dashboard) {
+// The host owns actor slots and the revision cursor for each opening. act posts one row action and returns its ticket.
+function createLifeReader(byId, send, menu, close, dashboard, act) {
     'use strict';
     const panel = byId('life-panel'), body = byId('life-body'), list = byId('life-list');
     const roster = byId('life-roster'), history = byId('life-history'), actor = byId('life-actor');
@@ -9,7 +9,14 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     let pending = 0, slot = 0, page = 0, selectedForm = '', restoreRow = false;
 
     const target = byId('home-target'), tabs = roster.parentElement, content = byId('life-content');
+    const bar = byId('life-bar'), targetLine = byId('life-target'), enrol = byId('life-enrol');
+    const writeStatus = byId('life-write-status');
     let displayed, home, fromWheel, profile;
+    // The roster as shown, the menu's NPC, the one pending row action, an open Remove question and per-NPC Run notes.
+    let shown = [], wheelIndex = -1, targetName = '', targetKnown = false, targetEnrolled = false, writing = null;
+    // proven: the server answered that the menu's NPC is enrolled, for hosts that cannot mark its row.
+    let confirming = '', refocus = null, proven = false;
+    const notes = new Map();
 
     function clear() {
         window.synthDropdown?.close(false);
@@ -25,6 +32,14 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         list.replaceChildren();
         actor.replaceChildren();
         summary.textContent = status.textContent = selectedForm = '';
+        bar.hidden = true;
+        writeStatus.textContent = targetName = confirming = '';
+        shown = [];
+        wheelIndex = -1;
+        targetKnown = targetEnrolled = false;
+        writing = refocus = null;
+        proven = false;
+        notes.clear();
         pending = slot = page = 0;
         restoreRow = false;
         older.textContent = 'Load More';
@@ -49,12 +64,11 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         if (!append) page = 0;
         // Discard observations immediately while the previous roster is inert.
         if (keepRoster) {
-            for (const state of list.querySelectorAll('.life-state')) {
-                state.nextElementSibling.removeAttribute('aria-describedby');
-                state.remove();
-            }
+            for (const state of list.querySelectorAll('.life-state')) state.remove();
         }
         list.inert = keepRoster;
+        confirming = '';
+        bar.hidden = !!home || !!slot;
         byId('life-columns').hidden = !keepRoster;
         history.disabled = !slot;
         actor.hidden = actor.labels[0].hidden = !slot;
@@ -74,6 +88,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         summary.textContent = slot ? 'Recent history · ' + (actor.options[actor.selectedIndex]?.text || 'This NPC') +
             ' · Up to 100 entries' : home ? 'Enrolled NPCs' : '';
         if (!append) status.textContent = 'Loading...';
+        renderTarget();
         if (!home) {
             server.textContent = 'Open On Server';
             server.title = slot ? "Close this page and open the server's History" :
@@ -121,6 +136,9 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         } else dashboard(slot ? 'serverLifeHistory' : 'serverLife');
     };
     byId('life-close').onclick = close;
+    enrol.onclick = () => {
+        if (!enrol.hidden && !enrol.disabled && !slot) startWrite('enrol', 0, null);
+    };
     refresh.onclick = retry.onclick = latest;
     older.onclick = () => {
         if (!pending && !older.hidden) read('older');
@@ -132,9 +150,115 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         ['companion', 'Added As Companion'],
         ['met', 'Added After Chatting']
     ]);
+    const states = {travel: 'Travelling', stay: 'Staying', own: 'Own Routine'};
+
+    // CHIM 4's words for each row action outcome. An unclear answer never claims a refusal.
+    const outcomes = {
+        run: {queued: 'Queued. Runs at the next update.', already_pending: 'Already queued. Runs at the next update.',
+            not_on_roster: 'No longer on the Background Life roster.',
+            life_disabled: 'Background Life inner life is off on the server.',
+            no_game_time: 'The server has no game time for this save yet. Play a little first.',
+            refused: 'The server refused the request.'},
+        remove: {removed: 'Saved. Reading the roster again...', not_on_roster: 'No longer on the Background Life roster.',
+            refused: 'The server refused the change.'},
+        enrol: {enrolled: 'Saved. Reading the roster again...', already_enrolled: 'Already on the roster. Reading the roster again...',
+            full: 'The roster is full. Remove an NPC or raise Background Life: Roster Size.',
+            unknown_npc: "The server doesn't know this NPC yet. Talk to them once, then try again.",
+            refused: 'The server refused the change.'}
+    };
+    const reread = ['queued', 'already_pending', 'not_on_roster', 'removed', 'enrolled', 'already_enrolled'];
+
+    function element(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+
+    // The menu's NPC: on the roster, or Enrol once a roster read has shown it is not.
+    function renderTarget() {
+        targetLine.textContent = '';
+        enrol.hidden = true;
+        if (!targetName) {
+            targetLine.textContent = 'To enrol an NPC, look at them, then open this page.';
+            return;
+        }
+        targetLine.append(fromWheel ? 'Selected NPC: ' : 'Target: ', element('strong', '', targetName));
+        if (!targetKnown) return;
+        if (targetEnrolled) {
+            targetLine.append(' (on the roster)');
+            return;
+        }
+        enrol.hidden = false;
+        enrol.disabled = !!writing || !!pending;
+        enrol.textContent = 'Enrol ' + targetName;
+    }
+
+    function focusRow(form, selector) {
+        const line = [...list.children].find(item => item.dataset.form === form);
+        const button = line?.querySelector(selector);
+        if (button && !button.disabled) button.focus({preventScroll: true});
+        else line?.querySelector('.life-open')?.focus({preventScroll: true});
+    }
+
+    // Remove asks once, inside the row; Cancel or Escape puts the buttons back.
+    function askRemove(cell, row, index) {
+        confirming = row.form;
+        cell.replaceChildren();
+        cell.classList.add('is-confirming');
+        const yes = element('button', 'life-danger', 'Remove'), no = element('button', '', 'Cancel');
+        yes.onclick = () => startWrite('remove', index + 1, row);
+        no.onclick = () => {
+            confirming = '';
+            drawRows();
+            focusRow(row.form, '.life-remove');
+        };
+        cell.append(element('span', 'life-confirm', 'Remove ' + row.name + '?'), yes, no);
+        no.focus();
+    }
+
+    function startWrite(kind, index, row) {
+        if (panel.hidden || writing || pending || (kind !== 'enrol' && !displayed)) return;
+        const ticket = act(kind, index, displayed?.roster);
+        if (panel.hidden || !ticket) return;
+        writing = {ticket, kind, form: row?.form || '', name: row?.name || targetName};
+        confirming = '';
+        if (kind === 'run') notes.delete(row.form);
+        writeStatus.textContent = kind === 'enrol' ? 'Enrolling ' + targetName + '...' :
+            kind === 'remove' ? 'Removing ' + row.name + '...' : '';
+        drawRows();
+        renderTarget();
+        if (row) focusRow(row.form, kind === 'run' ? '.life-run' : '.life-remove');
+    }
+
+    // Accept only the answer to the pending action, then read the roster again when it changed.
+    function receiveWrite(data) {
+        if (panel.hidden || !writing || data.request !== writing.ticket || data.act !== writing.kind) return;
+        const done = writing;
+        writing = null;
+        const message = outcomes[done.kind][data.outcome] || (data.outcome === 'not_sent' ? 'Not sent. Refresh and try again.' :
+            'No clear answer from the server. Refresh to see whether it ' + (done.kind === 'run' ? 'was queued.' : 'changed.'));
+        const hadFocus = list.contains(document.activeElement);
+        if (done.kind === 'run') {
+            notes.set(done.form, {message, refused: !['queued', 'already_pending'].includes(data.outcome)});
+            writeStatus.textContent = '';
+        } else writeStatus.textContent = message;
+        // The server proved the NPC is enrolled even when the host could not mark its row.
+        if (data.outcome === 'already_enrolled' || data.outcome === 'enrolled') proven = targetEnrolled = true;
+        else if (data.outcome === 'removed') proven = false;
+        renderTarget();
+        // The History tab keeps its entries; the roster note shows when the player returns.
+        if (slot) return;
+        drawRows();
+        refocus = hadFocus || done.kind === 'enrol' ? {form: done.form, selector: done.kind === 'run' ? '.life-run' : '.life-open'} : null;
+        if (refocus) focusRow(refocus.form, refocus.selector);
+        if (reread.includes(data.outcome)) read('roster');
+        else refocus = null;
+    }
 
     function renderRoster(rows, binding) {
         displayed = binding;
+        shown = rows;
         if (home) summary.textContent = 'Background Life · ' + rows.length + (rows.length === 1 ? ' NPC' : ' NPCs');
         history.onclick = () => {
             if (displayed === binding && !slot && !pending && actor.selectedIndex >= 0) selectActor(actor.selectedIndex);
@@ -142,42 +266,93 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         actor.onchange = () => {
             if (displayed === binding && slot && actor.selectedIndex >= 0) selectActor(actor.selectedIndex);
         };
-        list.replaceChildren();
         actor.replaceChildren();
         history.disabled = !rows.length;
-        status.textContent = rows.length ? '' : 'No NPCs enrolled yet.';
+        status.textContent = rows.length ? '' : 'No NPCs yet. Look at an NPC, then press Enrol.';
         byId('life-columns').hidden = !rows.length;
         // Names alone, as in CHIM 4; the form ID tells apart NPCs that share a name.
         const shared = name => rows.filter(other => other.name === name).length > 1;
         for (const [index, row] of rows.entries()) {
             actor.add(new Option(shared(row.name) ? row.name + ' · ' + row.form : row.name, row.form));
             if (row.form === selectedForm) actor.selectedIndex = index;
-            const line = document.createElement('div'), name = document.createElement('strong');
-            const form = document.createElement('span'), button = document.createElement('button');
-            name.textContent = row.name;
-            if (row.membership === 'enrolled' && (row.enrollmentReason === null || reasons.has(row.enrollmentReason))) {
-                const membership = document.createElement('small');
-                const reason = reasons.get(row.enrollmentReason);
-                membership.textContent = reason || 'Enrolled';
-                name.append(membership);
+        }
+        drawRows();
+    }
+
+    // One line per NPC with CHIM 4's columns: NPC, Routine, State, Last Seen, Last Run and the row's actions.
+    function drawRows() {
+        const binding = displayed;
+        list.replaceChildren();
+        for (const [index, row] of shown.entries()) {
+            const line = element('div', index === wheelIndex ? 'wheel-match' : '');
+            line.dataset.form = row.form;
+            const name = element('strong', '', row.name);
+            if (row.membership === 'enrolled' && (row.enrollmentReason === null || reasons.has(row.enrollmentReason)))
+                name.append(element('small', '', reasons.get(row.enrollmentReason) || 'Enrolled'));
+            const columns = typeof row.state === 'string';
+            const routine = element('span', 'life-cell', columns && row.routine ? row.routine : '—');
+            const state = element('span', 'life-cell');
+            if (columns) {
+                state.append(element('span', 'life-badge life-' + row.state, states[row.state]));
+                if (row.doing) state.append(element('small', '', row.doing));
+            } else state.textContent = '—';
+            if (row.membership === 'enrolled' && row.snapshot?.inCombat === true) {
+                const combat = element('small', 'life-state', 'In Combat');
+                combat.title = 'At the last snapshot';
+                state.append(combat);
             }
-            form.textContent = row.form;
-            button.textContent = 'History';
-            button.setAttribute('aria-label', 'History for ' + actor.options[index].text);
-            button.onclick = () => {
-                if (displayed === binding && !pending && list.contains(button)) selectActor(index);
+            const seen = element('span', 'life-cell');
+            if (!columns) seen.textContent = '—';
+            else if (row.seen === null) seen.textContent = 'No position yet';
+            else {
+                seen.append(element('span', '', row.place || 'Unknown place'),
+                    element('small', '', (row.seen.date || 'Unknown time') + (row.seen.near ? ' · near the player' : '')));
+            }
+            const run = element('span', 'life-cell');
+            if (!columns) run.textContent = '—';
+            else if (row.lastRun === null) run.textContent = 'Never';
+            else {
+                run.append(element('span', '', row.lastRun.status !== 'done' ? 'Failed' : row.lastRun.manual ? 'Done (manual)' : 'Done'),
+                    element('small', '', row.lastRun.date || 'Unknown time'));
+            }
+            const actions = element('span', 'life-actions');
+            const buttons = element('span', 'life-action-buttons');
+            const open = element('button', 'life-open', 'History');
+            open.setAttribute('aria-label', 'History for ' + (actor.options[index]?.text || row.name));
+            open.title = 'Show what ' + row.name + ' thought, wrote and did';
+            open.onclick = () => {
+                if (displayed === binding && !pending && list.contains(open)) selectActor(index);
             };
-            line.append(name, form);
-            if (row.membership === 'enrolled' && typeof row.snapshot?.inCombat === 'boolean') {
-                const state = document.createElement('span');
-                state.className = 'life-state';
-                state.id = 'life-state-' + index;
-                state.textContent = row.snapshot.inCombat ? 'In Combat' : 'Not In Combat';
-                state.title = 'At the last snapshot';
-                button.setAttribute('aria-describedby', state.id);
-                line.append(state);
+            // Home only reads; the Background Life page also runs, removes and enrols, as in CHIM 4.
+            if (!home && confirming === row.form) {
+                line.append(name, routine, state, seen, run, actions);
+                list.append(line);
+                askRemove(actions, row, index);
+                continue;
             }
-            line.append(button);
+            if (!home) {
+                const sending = writing?.kind === 'run' && writing.form === row.form;
+                const runNow = element('button', 'life-run', sending ? 'Queuing...' : row.runPending ? 'Queued' : 'Run');
+                runNow.disabled = !!writing || row.runPending === true;
+                runNow.title = row.runPending ? 'A run is already queued. Runs at the next update.' :
+                    'Queue a Background Life run for ' + row.name + ' now';
+                runNow.onclick = () => startWrite('run', index + 1, row);
+                const remove = element('button', 'life-remove', 'Remove');
+                remove.disabled = !!writing;
+                remove.title = 'Take ' + row.name + ' off the Background Life roster';
+                remove.onclick = () => {
+                    if (!writing && !pending && displayed === binding) askRemove(actions, row, index);
+                };
+                buttons.append(runNow, open, remove);
+            } else buttons.append(open);
+            actions.append(buttons);
+            const note = notes.get(row.form);
+            if (!home && note) {
+                const text = element('small', 'life-note' + (note.refused ? ' is-refused' : ''), note.message);
+                text.setAttribute('role', 'status');
+                actions.append(text);
+            }
+            line.append(name, routine, state, seen, run, actions);
             list.append(line);
         }
     }
@@ -217,6 +392,11 @@ function createLifeReader(byId, send, menu, close, dashboard) {
             (size > 0 && (typeof data.roster !== 'string' || !data.roster)));
         if (!data.ok || size < 0 || invalid || invalidRoster || invalidWheel) {
             if (fromWheel) restoreRow = false;
+            if (!slot) {
+                shown = [];
+                targetKnown = false;
+                renderTarget();
+            }
             list.replaceChildren();
             byId('life-columns').hidden = true;
             if (!slot) actor.replaceChildren();
@@ -225,19 +405,29 @@ function createLifeReader(byId, send, menu, close, dashboard) {
             return;
         }
         if (!slot) {
+            // The host marks the menu's NPC only when its roster row is proven, so a missing mark offers Enrol.
+            const matched = Number.isInteger(data.wheelSlot) && data.wheelSlot > 0 && data.wheelSlot <= size;
+            wheelIndex = fromWheel && matched ? data.wheelSlot - 1 : -1;
+            targetKnown = true;
+            targetEnrolled = matched || proven;
             renderRoster(data.rows, {roster: data.roster});
+            renderTarget();
+            // Keep the player's place after a row action reread; a removed row falls back to the next one or the tab.
+            if (refocus && (!document.activeElement || document.activeElement === document.body || !panel.contains(document.activeElement))) {
+                const line = [...list.children].find(item => item.dataset.form === refocus.form);
+                if (line) focusRow(refocus.form, refocus.selector);
+                else (list.querySelector('.life-open') || (enrol.hidden ? roster : enrol)).focus({preventScroll: true});
+            }
+            refocus = null;
             if (restoreRow && document.activeElement === roster && actor.value === selectedForm)
-                list.children[actor.selectedIndex]?.querySelector('button').focus();
-            if (fromWheel && Number.isInteger(data.wheelSlot) && data.wheelSlot > 0 && data.wheelSlot <= size) {
+                list.children[actor.selectedIndex]?.querySelector('.life-open').focus();
+            if (fromWheel && matched) {
                 const index = data.wheelSlot - 1, line = list.children[index];
-                line.classList.add('wheel-match');
-                target.textContent = 'Selected NPC · ' + actor.options[index].text;
-                target.hidden = false;
                 // Keep explicit History return focus and never pull focus back from other controls.
                 if (!restoreRow || actor.value !== selectedForm) {
                     actor.selectedIndex = index;
                     if ([roster, refresh].includes(document.activeElement)) {
-                        line.querySelector('button').focus({preventScroll: true});
+                        line.querySelector('.life-open').focus({preventScroll: true});
                         line.scrollIntoView({block: 'nearest'});
                     }
                 }
@@ -267,7 +457,12 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     function key(event) {
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
-            if (!event.repeat) {
+            if (confirming && !event.repeat) {
+                const form = confirming;
+                confirming = '';
+                drawRows();
+                focusRow(form, '.life-remove');
+            } else if (!event.repeat) {
                 restoreRow = !!slot;
                 (slot ? roster : back).click();
             }
@@ -285,10 +480,11 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     }
 
     // Both presentations use one native cursor. Home may have only the external grant.
-    function open(granted, context, wheelEntry = false, openProfile) {
+    function open(granted, context, wheelEntry = false, openProfile, npcName = '') {
         clear();
         home = context;
         fromWheel = wheelEntry;
+        targetName = typeof npcName === 'string' ? npcName : '';
         if (fromWheel && !home && openProfile) {
             const button = document.createElement('button');
             button.id = 'life-profile';
@@ -329,5 +525,5 @@ function createLifeReader(byId, send, menu, close, dashboard) {
 
     // Drop local observations if focus is lost before native retirement.
     window.addEventListener('blur', () => { if (home || fromWheel) back.click(); });
-    return {open, clear, receive, key, active: () => !panel.hidden};
+    return {open, clear, receive, receiveWrite, key, active: () => !panel.hidden};
 }
