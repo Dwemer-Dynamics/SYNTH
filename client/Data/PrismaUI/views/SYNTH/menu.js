@@ -633,7 +633,6 @@
         if (activateSlot) activateSlot.hidden = !wheelReady || primarySlot !== 'npcActivate';
         wheel.querySelector('[data-slot=talk]').hidden = !wheelReady || primarySlot !== 'talk';
         wheel.querySelector('[data-slot=scene]').hidden = !wheelReady;
-        wheel.querySelector('[data-slot=menu]').hidden = false;
         wheel.querySelector('[data-slot=profile]').hidden = !wheelReady || !can('profileRefresh');
         wheel.querySelector('[data-slot=npcBackgroundLife]').hidden = !wheelReady || !can('backgroundLife');
         const diarySlot = wheel.querySelector('[data-slot=npcDiary]');
@@ -652,7 +651,7 @@
         const headerButtons = {};
         for (const slot of slots) {
             if (slot.hidden || slot.hasAttribute('data-other') ||
-                slot.dataset.slot === 'menu' || slot.dataset.slot === 'npcDiary' ||
+                slot.dataset.slot === 'npcDiary' ||
                 slot.dataset.slot === 'other' || slot.dataset.slot === 'npcActivate' ||
                 slot.dataset.slot === 'npcBackgroundLife') continue;
             const action = slot.dataset.slot;
@@ -885,7 +884,7 @@
 
     function slotDisabled(slot) {
         const name = slot.dataset.slot;
-        if (name === 'menu' || name === 'settings' || name === 'back') return false;
+        if (name === 'settings' || name === 'back') return false;
         if (!wheelNpc || wheelNpc.dead) return true;
         if (name === 'npcActivate') return primarySlot !== 'npcActivate' || !session || !can('npcActivate');
         if (!wheelNpc.active) return true;
@@ -993,7 +992,6 @@
             back: 'Return to the main wheel.',
             settings: 'Edit local SYNTH settings.',
             npcBackgroundLife: 'Browse Background Life and find ' + name + '.',
-            menu: 'Return to the SYNTH menu.',
             profile: 'View roleplay and profile settings for ' + name + '.'
         };
         const unavailable = {
@@ -1086,10 +1084,6 @@
                         pendingClose || !can('chat') || !can('profileRefresh')) return;
                     enterWheelSlot('lifeProfile');
                 });
-                return;
-            }
-            if (action === 'menu') {
-                byId('npc-wheel-menu').click();
                 return;
             }
             if (action === 'settings') {
@@ -1576,8 +1570,7 @@
         } else if (phase === 'offering' && data.status === 'preview') {
             const n = data.found;
             if (!Number.isInteger(n) || n < 1 || n > selectedCount) return endSaved();
-            warning.textContent = 'Delete ' + n + ' ' + (n === 1 ? 'event' : 'events') +
-                ' from your conversation with ' + session.name + '? Undo may be unavailable. Check Events > Recently deleted on the dashboard.';
+            warning.textContent = 'Press Confirm to delete the last ' + (n === 1 ? 'event.' : n + ' events.');
             offer.hidden = true;
             remove.hidden = false;
             cancel.focus();
