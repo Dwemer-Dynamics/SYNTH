@@ -1,7 +1,78 @@
-// Validate a paired settings response and project only the eight supported switches.
+// Validate a paired settings response and project only the eight switches and the fixed Chat and Context settings.
 #include "features/settings/NativeGlobals.h"
 
+#include <algorithm>
+#include <charconv>
+#include <optional>
+
 namespace synth::client {
+namespace {
+// The setting tokens after the eight switch digits, or nothing when any token is malformed or out of range.
+std::optional<std::array<std::uint64_t, globalSettings.size()>> tokens(std::string_view argCode) {
+    if (argCode.size() < globalSwitches.size() ||
+        argCode.substr(0, globalSwitches.size()).find_first_not_of("01") != std::string_view::npos) return {};
+    std::array<std::uint64_t, globalSettings.size()> numbers{};
+    auto rest = argCode.substr(globalSwitches.size());
+    for (std::size_t i = 0; i < globalSettings.size(); ++i) {
+        if (rest.empty() || rest.front() != ':') return {};
+        rest.remove_prefix(1);
+        const auto token = rest.substr(0, std::min(rest.find(':'), rest.size()));
+        if (token.empty() || token.size() > 3 || (token.size() > 1 && token.front() == '0') ||
+            token.find_first_not_of("0123456789") != std::string_view::npos) return {};
+        std::from_chars(token.data(), token.data() + token.size(), numbers[i]);
+        if (numbers[i] < globalSettings[i].minimum || numbers[i] > globalSettings[i].maximum) return {};
+        rest.remove_prefix(token.size());
+    }
+    if (!rest.empty()) return {};
+    return numbers;
+}
+}  // namespace
+
+bool NativeGlobals::validCode(std::string_view argCode) {
+    return tokens(argCode).has_value();
+}
+
+std::string NativeGlobals::encode(const json::Value& argValues) {
+    const auto value = [&](std::string_view argKey) -> const json::Value& {
+        if (auto found = argValues.find(argKey)) return *found;
+        throw std::invalid_argument{"missing setting"};
+    };
+    if (argValues.as_object().size() != globalSwitches.size() + globalSettings.size())
+        throw std::invalid_argument{"invalid settings snapshot"};
+    std::string code;
+    for (auto key : globalSwitches) code += value(key).as_bool() ? '1' : '0';
+    for (const auto& setting : globalSettings) {
+        const auto& item = value(setting.key);
+        std::uint64_t number{};
+        if (setting.flag) {
+            number = item.as_bool() ? 1 : 0;
+        } else if (!setting.options.front().empty()) {
+            const auto found = std::find(setting.options.begin(), setting.options.end(), item.as_string());
+            if (found == setting.options.end() || found->empty()) throw std::invalid_argument{"invalid choice"};
+            number = static_cast<std::uint64_t>(found - setting.options.begin());
+        } else {
+            number = item.as_uint64();
+        }
+        if (number < setting.minimum || number > setting.maximum) throw std::invalid_argument{"setting out of range"};
+        code += ':' + std::to_string(number);
+    }
+    return code;
+}
+
+json::Value::Object NativeGlobals::project(std::string_view argCode) {
+    const auto numbers = tokens(argCode);
+    if (!numbers) throw std::invalid_argument{"invalid draft code"};
+    json::Value::Object values;
+    for (std::size_t i = 0; i < globalSwitches.size(); ++i)
+        values.emplace_back(std::string{globalSwitches[i]}, argCode[i] == '1');
+    for (std::size_t i = 0; i < globalSettings.size(); ++i) {
+        const auto& setting = globalSettings[i];
+        const auto number = (*numbers)[i];
+        values.emplace_back(std::string{setting.key}, setting.flag ? json::Value{number == 1}
+            : !setting.options.front().empty() ? json::Value{std::string{setting.options[number]}} : json::Value{number});
+    }
+    return values;
+}
 
 // Only the view ids cross the DOM boundary. The host supplies all session data.
 json::Value::Object NativeGlobals::owner() const {
@@ -15,7 +86,7 @@ bool NativeGlobals::accept(std::string_view argCommand, const NativeGlobals* arg
     if (!request || request > maxRequest) return false;
     auto command = owner();
     try {
-        const auto parsed = json::parse(argCommand, {512, 2, 64, 1, 6});
+        const auto parsed = json::parse(argCommand, {512, 2, 128, 1, 6});
         const auto bits = parsed.find("switches");
         // A dropped bridge command can leave a gap. Only a canonical read may skip ahead.
         if (!bits) {
@@ -30,8 +101,7 @@ bool NativeGlobals::accept(std::string_view argCommand, const NativeGlobals* arg
         }
         if (!argPrevious || argPrevious->edit.empty() || opening != argPrevious->opening ||
             generation != argPrevious->generation || request != argPrevious->request + 1) return false;
-        if (!bits->is_string() || bits->as_string().size() != 8 ||
-            bits->as_string().find_first_not_of("01") != std::string::npos) return false;
+        if (!bits->is_string() || !validCode(bits->as_string())) return false;
         command.emplace_back("base", argPrevious->request);
         command.emplace_back("switches", *bits);
         if (argCommand != json::write(command)) return false;
@@ -52,7 +122,7 @@ std::string NativeGlobals::unavailable() const {
 
 // Decode a bounded answer and compare every echoed owner field before publishing any switch.
 std::string NativeGlobals::decode(std::string_view argBody, const json::Value::Object& argExpected) {
-    const auto reply = json::parse(argBody, {2048, 3, 128, 1, 14});
+    const auto reply = json::parse(argBody, {4096, 3, 128, 1, 40});
     const auto field = [](const json::Value& argObject, std::string_view argName) -> const json::Value& {
         if (auto value = argObject.find(argName)) return *value;
         throw std::invalid_argument{"missing settings field"};
@@ -66,14 +136,9 @@ std::string NativeGlobals::decode(std::string_view argBody, const json::Value::O
         if (field(reply, name) != value) throw std::invalid_argument{"wrong settings owner"};
     const auto& revision = field(reply, "revision").as_string();
     const auto& values = field(reply, "values");
-    if (revision.size() != 64 || revision.find_first_not_of("0123456789abcdef") != std::string::npos ||
-        values.as_object().size() != 8) throw std::invalid_argument{"invalid settings snapshot"};
-    std::string observed;
-    for (auto key : {"BGL_ENABLED", "BGL_AUTO_ENROLL", "BGL_ENCOUNTERS", "BGL_LIFE_ENABLED",
-                     "BGL_LIFE_LETTERS", "BGL_CONVERSATIONS", "BGL_DRIVE", "BGL_ECONOMY"}) {
-        if (!field(values, key).is_bool()) throw std::invalid_argument{"invalid switch"};
-        observed += field(values, key).as_bool() ? '1' : '0';
-    }
+    if (revision.size() != 64 || revision.find_first_not_of("0123456789abcdef") != std::string::npos)
+        throw std::invalid_argument{"invalid settings snapshot"};
+    const auto observed = encode(values);
     if (!switches.empty() && (!grant || observed != switches))
         throw std::invalid_argument{"unconfirmed settings"};
     auto message = owner();
