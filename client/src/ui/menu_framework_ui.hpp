@@ -1217,7 +1217,8 @@ inline void __stdcall render_chatbox() {
         }
         if (!panel_view.message.empty()) ImGuiMCP::TextWrapped("%s", panel_view.message.c_str());
         if (!published_configuration.load()) {
-            ImGuiMCP::TextColored(ImGuiMCP::ImVec4{1.0f, 0.78f, 0.25f, 1.0f},
+            const auto warn = theme::warn();
+            ImGuiMCP::TextColored(ImGuiMCP::ImVec4{warn[0], warn[1], warn[2], warn[3]},
                                   "SYNTH has not loaded a session yet, so there may be nobody to "
                                   "receive this message.");
         }

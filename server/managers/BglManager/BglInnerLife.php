@@ -108,10 +108,32 @@ final class BglInnerLife
         return null;
     }
 
-    /** The slot of a game time: runs happen once per slot of periodHours() game hours. */
-    public static function slot(int $gamets): int
+    /**
+     * The NPC Defaults schedule (CHIM 4's bgl.schedule, BGL_NPC_SCHEDULE): `standard` runs every periodHours() with drive
+     * actions, `daily` once a game day with thoughts, diary and letters only. SYNTH has no per-NPC schedule, so it applies to all.
+     */
+    public static function schedule(): string
     {
-        return intdiv($gamets, max(1, (int) round(self::periodHours() * NpcTaskActions::GAMETS_PER_HOUR)));
+        return BglRoster::setting('BGL_NPC_SCHEDULE') === 'daily' ? 'daily' : 'standard';
+    }
+
+    /**
+     * Whether a roster NPC is treated as a companion (recent history, letters): the game marked it the player's teammate
+     * (roster reason `companion`), else the NPC Defaults relation (CHIM 4's bgl.relation, BGL_NPC_RELATION) says so.
+     *
+     * @param array<string, mixed> $npc a row of BglLife::due()
+     */
+    public static function companion(array $npc): bool
+    {
+        return ($npc['reason'] ?? null) === 'companion' || BglRoster::setting('BGL_NPC_RELATION') === 'companion';
+    }
+
+    /** The slot of a game time: runs happen once per slot of periodHours() game hours, or of one game day on a daily schedule. */
+    public static function slot(int $gamets, string $schedule = 'standard'): int
+    {
+        $hours = $schedule === 'daily' ? 24 : self::periodHours();
+
+        return intdiv($gamets, max(1, (int) round($hours * NpcTaskActions::GAMETS_PER_HOUR)));
     }
 
     /**
@@ -119,7 +141,7 @@ final class BglInnerLife
      * no game time yet. The oldest waiting Run now request comes first (with its request_id), whatever the slot and the
      * player's presence; that NPC is not listed twice.
      *
-     * @return array{load: array<string, mixed>, slot: int, npcs: list<array<string, mixed>>}|null
+     * @return array{load: array<string, mixed>, slot: int, schedule: string, npcs: list<array<string, mixed>>}|null
      */
     public static function due(string $sessionId, string $playthroughId, int $limit): ?array
     {
@@ -127,16 +149,17 @@ final class BglInnerLife
         if ($load === null || $load['gamets'] <= 0) {
             return null;
         }
-        $slot = self::slot($load['gamets']);
+        $schedule = self::schedule();
+        $slot = self::slot($load['gamets'], $schedule);
         $requested = BglLife::requestedRun(null, $playthroughId);
         $npcs = $requested === null ? [] : [$requested];
-        foreach (BglLife::due(null, $playthroughId, $load, $slot, $limit) as $npc) {
+        foreach (BglLife::due(null, $playthroughId, $load, $slot, $limit, $schedule) as $npc) {
             if ($npc['npc_form_id'] !== ($requested['npc_form_id'] ?? null)) {
                 $npcs[] = $npc;
             }
         }
 
-        return ['load' => $load, 'slot' => $slot, 'npcs' => array_slice($npcs, 0, max(1, $limit))];
+        return ['load' => $load, 'slot' => $slot, 'schedule' => $schedule, 'npcs' => array_slice($npcs, 0, max(1, $limit))];
     }
 
     /**
@@ -176,9 +199,10 @@ final class BglInnerLife
      * @param array{session_id: string, generation: int, sequence: int, gamets: int, player: string} $load
      * @param array<string, mixed> $npc a row of BglLife::due()
      * @param Closure(Closure(): bool): bool $publish
+     * @param string $schedule the schedule $slot was counted in (due()); a daily run offers no drive action
      * @throws RuntimeException With a fixed code when the model gives no usable answer; the run is recorded as failed.
      */
-    public function run(string $playthroughId, array $load, int $slot, array $npc, Closure $publish): string
+    public function run(string $playthroughId, array $load, int $slot, array $npc, Closure $publish, string $schedule = 'standard'): string
     {
         $connectorId = self::connectorId();
         if ($connectorId === null) {
@@ -204,12 +228,12 @@ final class BglInnerLife
         $mail = array_values(array_filter(BglLife::playerLetters(null, $playthroughId, $formId, $load, self::MAIL_READ),
             static fn (array $sent): bool => !$sent['read'] && $sent['arrives_gamets'] <= $now));
         $reply = $mail !== [] && self::lettersEnabled();
-        $letter = $reply || ($diaryDue && $letterGap && $npc['reason'] === 'companion' && self::lettersEnabled());
+        $letter = $reply || ($diaryDue && $letterGap && self::companion($npc) && self::lettersEnabled());
         $place = self::place($playthroughId, $formId, $npc, $now);
         // A driven NPC (BglDrive) is where its own trip of the last period took it, and may also answer one action; it rides this
         // call.
         $place = BglDrive::tripPlace($playthroughId, $formId, $load, $place);
-        $offer = BglDrive::offer($playthroughId, $load, $npc, $place);
+        $offer = $schedule === 'daily' ? null : BglDrive::offer($playthroughId, $load, $npc, $place);
         $messages = self::messages($playthroughId, $load, $npc, $place, $recent, $diaryDue, $letter, array_reverse($mail), $reply,
             $offer);
         try {
@@ -221,18 +245,18 @@ final class BglInnerLife
         } catch (RuntimeException $error) {
             $code = preg_match('/^[a-z_]{1,64}$/D', $error->getMessage()) === 1 ? $error->getMessage() : 'provider_failed';
             BglLife::recordFailure(null, $playthroughId, $formId, $load, $slot, $code === 'invalid_answer' ? 'invalid' : 'failed', $code,
-                $requestId);
+                $requestId, $schedule);
             throw new RuntimeException($code, 0, $error);
         } catch (\Throwable $error) {
-            BglLife::recordFailure(null, $playthroughId, $formId, $load, $slot, 'failed', 'provider_failed', $requestId);
+            BglLife::recordFailure(null, $playthroughId, $formId, $load, $slot, 'failed', 'provider_failed', $requestId, $schedule);
             throw $error;
         }
 
         $activity = null;
         $stored = $publish(static function () use ($playthroughId, $formId, $name, $load, $slot, $place, $entries, $mail, $action,
-            $offer, $requestId, &$activity): bool {
+            $offer, $requestId, $schedule, &$activity): bool {
             $runId = BglLife::storeRun(null, $playthroughId, $formId, $name, $load, $slot, $place['name'], $entries,
-                array_column($mail, 'id'), $requestId);
+                array_column($mail, 'id'), $requestId, $schedule);
             if ($runId === null) {
                 return false;
             }
@@ -349,7 +373,7 @@ final class BglInnerLife
                 $data .= $known . "\n";
             }
         }
-        $history = $npc['reason'] === 'companion' ? self::history($playthroughId, $load, $npc, $recent, $journal) : [];
+        $history = self::companion($npc) ? self::history($playthroughId, $load, $npc, $recent, $journal) : [];
         if ($history !== []) {
             // With a history its own thoughts and diary entries are in it, so the separate list is left out (as CHIM 4).
             $data .= "Recent history, what you lived through lately with {$player} and alone, oldest first:\n"

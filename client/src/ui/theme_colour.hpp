@@ -16,11 +16,13 @@
 #include <string>
 #include <string_view>
 
+#if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
 #include <shlobj.h>
+#endif
 
 namespace synth::ui::theme {
 
@@ -43,6 +45,11 @@ inline std::atomic<std::uint32_t> packed{0x1aff80};
     if (!input) return std::nullopt;
     std::optional<std::uint8_t> channels[3];
     bool interface_section = false;
+    const auto same = [](std::string_view left, std::string_view right) {
+        return left.size() == right.size() && std::equal(left.begin(), left.end(), right.begin(), [](char a, char b) {
+            return (a >= 'A' && a <= 'Z' ? a + 32 : a) == (b >= 'A' && b <= 'Z' ? b + 32 : b);
+        });
+    };
     for (std::string line; std::getline(input, line);) {
         const auto trim = [](std::string_view text) {
             const auto first = text.find_first_not_of(" \t\r");
@@ -51,15 +58,14 @@ inline std::atomic<std::uint32_t> packed{0x1aff80};
         };
         const auto text = trim(line);
         if (text.starts_with('[')) {
-            interface_section = _stricmp(std::string{text}.c_str(), "[Interface]") == 0;
+            interface_section = same(text, "[Interface]");
             continue;
         }
         const auto equals = text.find('=');
         if (!interface_section || equals == text.npos) continue;
-        const auto key = std::string{trim(text.substr(0, equals))};
+        const auto key = trim(text.substr(0, equals));
         const auto value = trim(text.substr(equals + 1));
-        int index = _stricmp(key.c_str(), "iHUDColorR") == 0 ? 0 : _stricmp(key.c_str(), "iHUDColorG") == 0 ? 1
-            : _stricmp(key.c_str(), "iHUDColorB") == 0 ? 2 : -1;
+        const int index = same(key, "iHUDColorR") ? 0 : same(key, "iHUDColorG") ? 1 : same(key, "iHUDColorB") ? 2 : -1;
         unsigned number{};
         const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
         if (index >= 0 && error == std::errc{} && end == value.data() + value.size() && number <= 255)
@@ -70,12 +76,16 @@ inline std::atomic<std::uint32_t> packed{0x1aff80};
 }
 
 [[nodiscard]] inline std::filesystem::path prefs_path() {
+#if !defined(_WIN32)
+    return {};
+#else
     wchar_t documents[MAX_PATH]{};
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, documents))) return {};
 #if defined(SYNTH_WITH_F4SEVR)
     return std::filesystem::path{documents} / "My Games/Fallout4VR/Fallout4Prefs.ini";
 #else
     return std::filesystem::path{documents} / "My Games/Fallout4/Fallout4Prefs.ini";
+#endif
 #endif
 }
 
@@ -120,6 +130,21 @@ inline void set(std::uint32_t choice) {
     const float top = (std::max)({r, g, b});
     const float peak = (std::max)({1.0f, float(value.r), float(value.g), float(value.b)});
     return {value.r * top / peak, value.g * top / peak, value.b * top / peak, alpha};
+}
+
+// Amber hues (the Amber preset, or a game HUD colour near it): hue 25-55 degrees, saturated and bright.
+// Warnings are amber by default, so these hues move them to orange-red (the same rule as theme.js).
+[[nodiscard]] inline bool amber(Rgb value) noexcept {
+    const int top = (std::max)({value.r, value.g, value.b}), low = (std::min)({value.r, value.g, value.b});
+    if (top < 128 || value.r != top || (top - low) * 100 < top * 45) return false;
+    const float degrees = 60.0f * float(int(value.g) - int(value.b)) / float(top - low);
+    return degrees >= 25.0f && degrees <= 55.0f;
+}
+
+// The warning text colour of the native prompts, Control menu and settings pages.
+[[nodiscard]] inline std::array<float, 4> warn() noexcept {
+    if (amber(hue())) return {1.0f, 122.0f / 255.0f, 61.0f / 255.0f, 1.0f};
+    return {1.0f, 0.78f, 0.25f, 1.0f};
 }
 
 }  // namespace synth::ui::theme

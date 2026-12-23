@@ -29,9 +29,9 @@ const synthSettingsLayout = (() => {
     ]);
 
     // CHIM 4's sections, in CHIM's order: [category, [[section, icon, [[group title or '', note, [setting or
-    // [setting, {min, max, values, unit, more}]]]]]]]. A section is one card with its Jump To chip; its groups are subheadings.
-    // `more: true` keeps a setting behind the section's More Settings button. CHIM sections SYNTH has no settings for
-    // are left out.
+    // [setting, {min, max, values, unit, choices, more}]]]]]]]. A section is one card with its Jump To chip; its groups are
+    // subheadings. `more: true` keeps a setting behind the section's More Settings button. `choices: [off, on]` shows a switch
+    // as CHIM's two segments with those words. CHIM sections SYNTH has no settings for are left out.
     const LAYOUT = {
         'global-connectors': [
             ['Model Scheduling', '🗓️', [['', 'Runs every task on one model. Combat and dialogue go first.', ['SINGLE_MODEL_MODE']]]],
@@ -98,7 +98,10 @@ const synthSettingsLayout = (() => {
                     ['BGL_TRACK_MINUTES', {min: 1, max: 60, more: true}], ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10, more: true}],
                     ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72, more: true}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, more: true}],
                     ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120, more: true}]]],
-                ['Background Life Trade', '', ['BGL_ECONOMY', ['BGL_CAPS_MAX', {min: 100, max: 20000, more: true}],
+                // CHIM 4's bgl.schedule, bgl.control, bgl.relation and bgl.economy; SYNTH has no Real economy.
+                ['Background Life NPC Defaults', 'Defaults for every Background Life NPC; an NPC can set its own.', ['BGL_NPC_SCHEDULE',
+                    'BGL_NPC_CONTROL', 'BGL_NPC_RELATION', ['BGL_ECONOMY', {choices: ['Off', 'Simulate']}]]],
+                ['Background Life Trade', '', [['BGL_CAPS_MAX', {min: 100, max: 20000, more: true}],
                     ['BGL_TRADES_PER_DAY', {min: 1, max: 10, more: true}], ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000, more: true}],
                     ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000, more: true}], ['BGL_SUSPEND_NET_CAPS', {min: 50, max: 20000, more: true}]]]]],
             ['Letters And Plans', '✉️', [['Letters', '', ['BGL_LIFE_LETTERS', 'BGL_LETTER_ROUTES', ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72}]]]]],
@@ -156,6 +159,7 @@ const synthSettingsLayout = (() => {
             WORLDKNOWLEDGE_RUMOR_SCANNER: 'Daily Rumor Scan', WORLDKNOWLEDGE_RUMOR_JUDGE: 'Rumor Judge',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR: 'Minor Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE: 'Notable Rumor Days',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR: 'Major Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY: 'Legendary Rumor Days',
+            BGL_NPC_SCHEDULE: 'Schedule', BGL_NPC_CONTROL: 'Control', BGL_NPC_RELATION: 'Relation To You', BGL_ECONOMY: 'Economy',
             RECHAT_MODE: 'Who Speaks Next', CONVERSATIONS_DELAY_SECONDS: 'Next Conversation Delay',
             CONVERSATIONS_NEARBY_VOLUME: 'Nearby Talk Volume', CONVERSATIONS_INTERRUPT: 'NPCs Interrupt', CONVERSATIONS_TALK_OVER: 'NPCs Talk Over', BORED_EVENT_SERVERSIDE: 'Smart Bored Events', PROMPT_CONTEXT_OPTIONS: 'Prompt Sections',
             QUEST_AUTHORED_PROGRESSION_ENABLED: 'AI Quest Progression', QUEST_AUTHORED_REWARDS_ENABLED: 'AI Quest Rewards',
@@ -557,6 +561,11 @@ SynthUi.page('settings', ctx => {
     const controlFor = (definition, extra, id, connectors, profiles, musicConnectors) => {
         const type = String(definition.type || 'string');
         const disabled = definition.readonly === true;
+        if (type === 'boolean' && extra.choices) {
+            const select = h('select', {id, disabled}, ...extra.choices.map((text, index) => h('option', {value: String(index === 1), text})));
+            return {control: select, field: select, read: () => select.value === 'true',
+                write: value => { select.value = String(value === true || value === 'true' || value === 1 || value === '1'); }};
+        }
         if (type === 'boolean') {
             const box = h('input', {type: 'checkbox', id, disabled});
             return {control: box, field: box, read: () => box.checked,
