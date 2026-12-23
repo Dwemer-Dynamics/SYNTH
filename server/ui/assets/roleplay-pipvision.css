@@ -30,6 +30,7 @@
 
 /* Descriptions */
 .pipvision-page .pv-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pipvision-page .pv-subhead { margin: 18px 0 6px; color: var(--synth-accent); font-size: 1.1rem; }
 .pipvision-page .pv-item { min-width: 0; padding: 8px 10px; border: 1px solid var(--synth-border); border-radius: 4px; }
 .pipvision-page .pv-item.is-locked { border-color: var(--synth-accent-border); }
 .pipvision-page .pv-item-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
@@ -40,6 +41,7 @@
 .pipvision-page .pv-text { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pipvision-page .pv-text.is-empty { color: var(--synth-text-muted); font-style: italic; }
 .pipvision-page .pv-meta { margin: 0 0 6px; color: var(--synth-text-muted); font-size: 0.85em; }
+.pipvision-page .pv-item-head .pv-meta { margin: 0; }
 .pipvision-page .pv-described { margin: 0 0 6px; font-size: 0.9em; }
 .pipvision-page .pv-described summary { cursor: pointer; color: var(--synth-text-muted); }
 .pipvision-page .pv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
