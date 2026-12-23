@@ -205,6 +205,7 @@ struct VisualResponse {
     std::string request_id, turn_id, capture_id, status, detail;
     std::uint64_t generation{};
     bool ok{};
+    std::string code{};
 };
 // The six actions the player confirms first (protocol/v2/README.md, "Player-confirmed actions and action receipts").
 inline constexpr std::array<std::string_view, 6> player_confirm_actions{
@@ -319,6 +320,12 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool isolated_render{};
     // Beside place_vision: the lowercase worldspace|location keys of places that already have a look; none when unsaid.
     std::optional<std::vector<std::string>> place_vision_known;
+    // vision.npc_background.v1 (flat): the init grant for npc_describe captures, and beside it the lowercase
+    // playthrough|plugin|form id keys of NPCs that already have a look; none when unsaid.
+    bool npc_vision{};
+    std::optional<std::vector<std::string>> npc_vision_known;
+    // vision.npc_view.v1 (flat): the init grant for npc_view captures.
+    bool npc_view{};
     bool manual_group{}; bool worn_gear{};
     // agents.deactivate.v1 (flat and VR): init grant and context_accepted playthrough sync.
     bool agents_deactivate{};
@@ -1019,7 +1026,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1250,6 +1257,23 @@ inline Line decode_line(std::string_view wire) {
             }
             std::get<Status>(line.payload).place_vision_known = std::move(keys);
         }
+        if (payload.find("npc_vision"))
+            std::get<Status>(line.payload).npc_vision = boolean(payload, "npc_vision");
+        if (const auto* known = payload.find("npc_vision_known")) {
+            // status.schema.json npc_vision_known: only beside npc_vision, with the bounds of place_vision_known.
+            if (!std::get<Status>(line.payload).npc_vision || !known->is_array() || known->as_array().size() > 512)
+                throw std::invalid_argument{"invalid npc_vision_known"};
+            std::vector<std::string> keys;
+            for (const auto& item : known->as_array()) {
+                if (!item.is_string() || item.as_string().size() < 2 || item.as_string().size() > 300 ||
+                    item.as_string().find('|') == std::string::npos)
+                    throw std::invalid_argument{"invalid npc_vision_known entry"};
+                keys.push_back(item.as_string());
+            }
+            std::get<Status>(line.payload).npc_vision_known = std::move(keys);
+        }
+        if (payload.find("npc_view"))
+            std::get<Status>(line.payload).npc_view = boolean(payload, "npc_view");
         if (const auto* retarget = payload.find("retarget"); retarget || std::get<Status>(line.payload).code == "speech_retarget") {
             if (!retarget || std::get<Status>(line.payload).code != "speech_retarget" || line.runtime_variant != "flat")
                 throw std::invalid_argument{"invalid speech retarget"};
@@ -1444,6 +1468,7 @@ inline VisualResponse decode_visual_response(std::string_view wire) {
     for (const auto key : {"provider", "model", "code"}) {
         if (root.find(key)) (void)text(root, key);
     }
+    if (root.find("code")) result.code = text(root, "code");
     for (const auto key : {"retryable", "replayed"}) {
         if (const auto* value = root.find(key); value && !value->is_bool())
             throw std::invalid_argument{"visual response flag is not boolean"};

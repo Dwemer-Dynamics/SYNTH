@@ -64,6 +64,10 @@ declare(strict_types=1);
  * (NpcProfileRevision). Send dynamic_profile_fields (a list, empty to inherit) instead of a full metadata column
  * to edit that override without replacing a newer portrait. Send private_thoughts_enabled (boolean, null to inherit)
  * or a template relationship_seed (object) without extended_data to preserve newer memory settings.
+ * recollections_enabled and auto_greeting_enabled (boolean, null to inherit) work the same way.
+ *
+ * The NPC list also takes npc_own[]=recollections|auto_greeting (the NPC's own setting is on) and npc_created=1 (made with
+ * Create Character, or added or imported here and not bound to a game actor).
  *
  * Deleting the default NPC or Narrator profile answers 409 default_profile. JSON columns return secret-named keys as ""
  * and keep the stored secret when a write leaves the key out or sends "" (EntityEditor).
@@ -661,6 +665,23 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
                         throw EditError::conflict('NPC extended data is not an object.', 'invalid_extended_data');
                     }
                     unset($values['private_thoughts_enabled'], $values['relationship_seed']);
+                    if ($values === []) {
+                        return $editor->read('npc', $key);
+                    }
+                }
+                foreach (['recollections_enabled' => 'middle_term_enabled', 'auto_greeting_enabled' => 'salutation_after_a_while'] as $field => $stored) {
+                    if (!array_key_exists($field, $values)) {
+                        continue;
+                    }
+                    if (count($key) !== 1 || array_key_exists('extended_data', $values)
+                        || ($values[$field] !== null && !is_bool($values[$field]))) {
+                        throw EditError::invalid('Send a boolean or null for ' . $field . ' without extended data.', 'invalid_value');
+                    }
+                    if (!Npc::setOwnSwitch((int) $key[0], $stored, $values[$field])) {
+                        $editor->read('npc', $key);
+                        throw EditError::conflict('NPC extended data is not an object.', 'invalid_extended_data');
+                    }
+                    unset($values[$field]);
                     if ($values === []) {
                         return $editor->read('npc', $key);
                     }
