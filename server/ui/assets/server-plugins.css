@@ -19,7 +19,7 @@
 .plugins-page .plugin-card:focus { outline: 2px solid var(--synth-accent); outline-offset: -2px; }
 .plugins-page .plugin-picture { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; border-bottom: 1px solid var(--synth-border-soft, var(--synth-border)); background: var(--synth-bg); }
 .plugins-page .plugin-initial { color: var(--synth-text-muted); opacity: .6; font-size: 3rem; line-height: 1; }
-.plugins-page .plugin-text { flex: 1; padding: 8px 10px 0; overflow-wrap: anywhere; }
+.plugins-page .plugin-text { flex: 1; line-height: 1.5; padding: 8px 10px 0; overflow-wrap: anywhere; }
 .plugins-page .plugin-name { color: var(--synth-text); font-weight: 600; }
 .plugins-page .plugin-meta { color: var(--synth-text-muted); font-size: 0.85em; }
 .plugins-page .plugin-description { margin-top: 4px; color: var(--synth-text-muted); font-size: 0.9em; overflow-wrap: anywhere; }
@@ -35,6 +35,7 @@
 .plugins-page .plugins-browser-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 8px; }
 .plugins-page .plugins-browser-head .plugins-lead { margin: 0; }
 .plugins-page .plugins-topics { display: inline-flex; gap: 4px; }
+.plugins-page .plugins-topics .btn-base[aria-pressed=true] { border-color: var(--synth-accent) !important; background: var(--synth-accent-selected) !important; color: var(--synth-accent) !important; font-size: 12px !important; font-weight: 600 !important; }
 /* The advanced folder scan: a small secondary button under the installed cards, not a main action. */
 .plugins-page .plugins-advanced { margin: 8px 0 0; text-align: right; }
 .plugins-page [aria-disabled=true] { opacity: .6; cursor: progress; }
