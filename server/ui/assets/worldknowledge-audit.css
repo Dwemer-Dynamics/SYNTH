@@ -41,3 +41,4 @@
     .worldknowledge-audit-page .control-filters input[name="request_id"] { min-width: 0; width: 100%; }
     .worldknowledge-audit-page tr.wk-audit-detail > td { padding-left: 10px; }
 }
+@media (max-width: 600px) { body .worldknowledge-audit-panel .control-filters :is(select, input) { min-height: 44px !important; } }

@@ -373,6 +373,10 @@ SynthUi.page('prompts', ctx => {
         return group;
     };
 
+    // The text as nodes, with each {PLACEHOLDER} or {{placeholder}} in its own span.
+    const TOKENS = /(\{\{[a-z_]+\}\}|\{[A-Za-z_]+\})/;
+    const withTokens = text => text.split(TOKENS).map((part, index) => index % 2 ? h('span', {class: 'pm-token', text: part}) : part);
+
     const open = key => {
         const item = prompts.find(entry => entry.prompt_key === key);
         if (!item) { current = null; editorBox.replaceChildren(h('p', {class: 'synth-muted', text: 'Choose a prompt.'})); drawList(); return; }
@@ -382,22 +386,24 @@ SynthUi.page('prompts', ctx => {
         const field = budget ? 'output tokens' : fixed ? 'fixed instructions' : 'prompt';
         const Field = titleCase(field);
         const meta = info(item);
+        const defaultText = item.default_prompt ?? '';
+        const variables = [...new Set(defaultText.split(TOKENS).filter((part, index) => index % 2))];
         const draft = budget ? h('input', {id: 'pm-draft', type: 'text', inputmode: 'numeric', autocomplete: 'off',
             placeholder: 'Use default', 'aria-describedby': 'pm-limit-help'}) : h('textarea', {id: 'pm-draft', rows: 10, spellcheck: 'true', 'aria-describedby': 'pm-addition-status'});
         draft.value = saved;
         const line = h('p', {class: 'synth-status', role: 'status'});
         const size = h('span', {class: 'pm-draft-count', role: 'status'});
         const save = h('button', {type: 'button', class: 'btn-save', text: 'Save Custom ' + Field, disabled: true});
-        const discard = h('button', {type: 'button', text: 'Discard changes', hidden: true});
+        const discard = h('button', {type: 'button', text: 'Discard Changes', hidden: true});
         const clear = h('button', {type: 'button', class: 'danger', text: 'Clear…', disabled: !isCustom(item)});
         const copy = h('button', {type: 'button', class: 'synth-btn pm-link-button', text: 'Copy Default ' + Field});
         copy.hidden = budget && !/^[0-9]+$/.test(item.default_prompt);
         const unsaved = h('span', {class: 'synth-pill pm-unsaved', text: 'Unsaved'});
         const tag = h('p', {class: 'pm-help', id: 'pm-effective-tag'});
         const output = h('pre', {class: 'pm-text', id: 'pm-effective', tabindex: '0',
-            'aria-label': 'Preview with sample values', 'aria-describedby': 'pm-effective-tag pm-preview-help'});
+            'aria-label': 'Preview With Sample Values', 'aria-describedby': 'pm-effective-tag pm-preview-help'});
         const disclosure = h('details', {class: 'pm-disclosure', id: 'pm-preview', 'aria-live': 'off'},
-            h('summary', {text: 'Preview with sample values'}), tag, output,
+            h('summary', {text: 'Preview With Sample Values'}), tag, output,
             h('p', {class: 'pm-help', id: 'pm-preview-help', text: 'Before SYNTH adds instructions and live context. Sample values are synthetic. No game data is read.'}));
         disclosure.open = $('.pm-title')?.textContent === key && $('#pm-preview')?.open;
         const changed = () => {
@@ -462,7 +468,7 @@ SynthUi.page('prompts', ctx => {
                 purpose(item) ? h('p', {class: 'pm-use', text: purpose(item)}) : ''),
             relatedControls(item),
             h('section', {class: 'pm-field'}, h('h3', {class: 'pm-field-label', id: 'pm-default-label', text: 'Default ' + Field}),
-                h('pre', {class: 'pm-text', tabindex: '0', 'aria-labelledby': 'pm-default-label', text: item.default_prompt ?? ''})),
+                h('pre', {class: 'pm-text', tabindex: '0', 'aria-labelledby': 'pm-default-label'}, ...withTokens(defaultText))),
             h('section', {class: 'pm-field'}, h('label', {class: 'pm-field-label', for: 'pm-draft', text: 'Custom ' + Field}),
                 h('p', {class: 'pm-help', id: 'pm-addition-status', text: isCustom(item) ? 'Your custom ' + field + ' is used instead of the default.'
                     : 'Empty: the default ' + field + ' is used. Write your own wording here to use it instead.'}), draft,
@@ -470,7 +476,7 @@ SynthUi.page('prompts', ctx => {
                 h('p', {class: 'pm-draft-help', id: 'pm-limit-help',
                     text: budget ? 'Maximum generated tokens for this request. Leave blank to restore the original limit.'
                         : fixed ? 'Keep all placeholders. {{wording}} inserts the current wording where shown. Output rules and quoted data stay in code.'
-                            : 'Used instead of the default. Placeholders and tags are sent as written.'})),
+                            : (variables.length ? 'Variables: ' + variables.join(', ') + '. ' : '') + 'Used instead of the default. Placeholders and tags are sent as written.'})),
             budget || fixed ? '' : h('div', {class: 'pm-extras'}, disclosure),
             h('div', {class: 'pm-actionbar'}, line,
                 h('div', {class: 'pm-actionbar-row'}, clear, h('span', {class: 'pm-actionbar-spacer'}), discard, save)));

@@ -123,7 +123,7 @@
                     ["DynamicProfile.IncludeNarrator", "Include Narrator", "toggle", "Include The Narrator in timed profile updates."]
                 ],
                 "Bored Events": [
-                    ["BoredEvents.TimerSeconds", "Bored Event Timer", "integer", "Seconds of quiet before a nearby NPC may make an idle comment.", 5.0, 600.0, 5.0]
+                    ["BoredEvents.TimerSeconds", "Bored Event Timer", "integer", "Seconds of quiet before a nearby NPC may make an idle comment. A server that sends Next Conversation Delay uses that instead.", 5.0, 600.0, 5.0]
                 ]
             }
         ],

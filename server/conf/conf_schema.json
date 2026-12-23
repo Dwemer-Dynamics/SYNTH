@@ -159,6 +159,10 @@
   "ENFORCE_STRICT_RECHAT_RESPONSE": {"userlvl":"basic","type":"boolean","scope":"global","description":"If enabled, the NPC chosen for a rechat turn must respond directly to the previous speaker and set the listener to that speaker."},
  "BORED_EVENT": {"userlvl":"basic","type":"integer","description":"Bored Event Probability. Chance of an AI NPC starting a random conversation every couple of minutes.<br>0 = Never | 50 = 50% | 100 = Always"},
  "BORED_EVENT_SERVERSIDE": {"userlvl":"basic","type":"boolean","description":"Smart Bored Events. Will use the director to generate dynamic bored event topics. It is slower but topics will improve the quality of bored event topics.","scope":"global"},
+ "CONVERSATIONS_DELAY_SECONDS": {"userlvl":"basic","type":"integer","default":180,"min":0,"max":900,"scope":"global","description":"Seconds after a nearby conversation ends before another can start.","_title":"Next Conversation Delay"},
+ "CONVERSATIONS_NEARBY_VOLUME": {"userlvl":"basic","type":"integer","default":40,"min":1,"max":60,"scope":"global","description":"Volume of other conversations, in percent, while you or your NPC are talking.","_title":"Nearby Talk Volume"},
+ "CONVERSATIONS_INTERRUPT": {"userlvl":"basic","type":"boolean","default":true,"scope":"global","description":"An angry NPC may cut someone off mid-line, to object, correct or call out a lie.","_title":"NPCs Interrupt"},
+ "CONVERSATIONS_TALK_OVER": {"userlvl":"basic","type":"boolean","default":true,"scope":"global","description":"An NPC may react over the last words of a short line, such as a laugh, quick agreement or surprise.","_title":"NPCs Talk Over"},
  "CONTEXT_HISTORY": {"userlvl":"basic","type":"integer","description":"Amount of context history (dialogue and events) that will be sent to LLM. Improves short term memory.<br>Higher Context = more tokens used and slower response time.<br><b>We recommend you do not go over 100</b>"},
  "CONTEXT_HISTORY_MAX_TOKENS": {"userlvl":"basic","type":"integer","default":10000,"min":0,"max":100000,"description":"Caps native history by an estimate of its tokens (about 4 characters each), counting only the text the prompt shows. The newest lines are kept.<br>0 = no cap."},
  "CONTEXT_HISTORY_DIARY": {"userlvl":"basic","type":"integer","description":"Amount of context history (dialogue and events) that will be sent to LLM specifically for diary entries.<br>If set to 0, will use the regular CONTEXT_HISTORY value instead."},
@@ -823,6 +827,9 @@
  "TTSFUNCTION_PLAYER_VOICE_ID": {"type":"integer","userlvl":"pro","scope":"global","description":"Speaker ID to select a voice from multi-voice model."},
  "TTSFUNCTION_PLAYER_LANGUAGE": {"type":"string","userlvl":"basic","scope":"global","description":"Overrides the TTS language for the player character."},
  "PLAYER_RESPEECH":{"type":"boolean","description":"Allows the AI to rewrite player speech with Chat Assist & Creation modes.","scope":"global"},
+ "PLAYER_TTS":{"type":"boolean","default":false,"description":"Speaks your own lines with your Voice Service. Off shows them as text only.","scope":"global"},
+ "PLAYER_MENU_VOICE":{"type":"boolean","default":false,"description":"Speaks the dialogue choice you pick in Fallout 4's dialogue menu with your voice instead of the stock voice. Needs Speak My Lines and a Voice Service.","scope":"global"},
+ "PLAYER_MENU_VOICE_SKIP_GOODBYE":{"type":"boolean","default":true,"description":"Goodbye choices keep the stock voice when Voice My Dialogue Choices is on.","scope":"global"},
  "STTFUNCTION": {
  "type":"select","values":["deepgram","parakeet","whisper","localwhisper","gemini","azure","inworld","none"],"description":"Speech-to-Text service options. Transcribes your voice to text.",
  "_title":"Speech-to-Text Service","scope":"global"
