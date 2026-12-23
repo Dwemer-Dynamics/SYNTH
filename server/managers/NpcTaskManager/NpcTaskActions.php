@@ -680,7 +680,7 @@ final class NpcTaskActions
         if (ActionReceipt::record($db, $receipt) && $owner !== null && $db !== null) {
             // Only ordinary player requests establish a public origin here. Private narration stays local.
             \Synth\Managers\ExtensionManager\CommittedEvents::action($db, $owner['playthrough'], $receipt['action_id'],
-                $code, $receipt['outcome'], in_array($event['type'] ?? '', ['input_text', 'input_audio'], true));
+                $code, $receipt['outcome'], in_array($event['type'] ?? '', ['input_text', 'input_audio'], true), (string) $actor);
         }
     }
 }

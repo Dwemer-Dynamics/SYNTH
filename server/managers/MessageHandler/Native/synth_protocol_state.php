@@ -1071,7 +1071,7 @@ function synth_protocol_record_action_receipt($db, array $wireEvent, array $row,
     if ($written) {
         \Synth\Managers\ExtensionManager\CommittedEvents::action($db, strval($row['actor_playthrough'] ?? ''),
             strval($result['action_id']), $declared->code, $receipt['outcome'],
-            \Synth\Bootstrap::config('SYNTH_PRIVATE_NARRATOR_ACTION_RESULT') === false);
+            \Synth\Bootstrap::config('SYNTH_PRIVATE_NARRATOR_ACTION_RESULT') === false, (string) $actorName);
     }
     if ($written && $declared->code === 'DirectorCommand' && \Synth\Managers\ActionsManager\ActionReceipt::confirms($receipt)
         && ($result['status'] ?? '') === 'succeeded') {

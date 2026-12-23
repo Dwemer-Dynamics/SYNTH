@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Synth\Workers;
 
 use InvalidArgumentException;
+use Synth\Workers\Automations\AutomationModelsWorker;
+use Synth\Workers\Automations\AutomationsWorker;
 use Synth\Workers\BiographyAutofill\BiographyAutofillWorker;
 use Synth\Workers\BglLetters\BglLettersWorker;
 use Synth\Workers\BglLife\BglLifeWorker;
@@ -55,6 +57,8 @@ final class WorkerRegistry
         RumorJudgeWorker::NAME => RumorJudgeWorker::class,
         ItemDescriptionsWorker::NAME => ItemDescriptionsWorker::class,
         CharacterGenerateWorker::NAME => CharacterGenerateWorker::class,
+        AutomationsWorker::NAME => AutomationsWorker::class,
+        AutomationModelsWorker::NAME => AutomationModelsWorker::class,
         TimelinePruneWorker::NAME => TimelinePruneWorker::class,
         // The former name of memory-context, in no lane; kept so older launch scripts still work.
         MemoryWorker::NAME => MemoryWorker::class,
@@ -88,6 +92,9 @@ final class WorkerRegistry
             TimelinePruneWorker::NAME,
         ],
         'speech' => [SpeechWorker::NAME],
+        // Scripts act every second and wait at most 20 seconds for a decision, so neither may wait behind the other or a slow job.
+        'automations' => [AutomationsWorker::NAME],
+        'automationmodels' => [AutomationModelsWorker::NAME],
     ];
 
     // Seconds between the end of one run and the start of the next, for workers that always ran on a timer:
@@ -104,6 +111,7 @@ final class WorkerRegistry
         Player2HealthWorker::NAME => 5,
         SpeechWorker::NAME => 1,
         ExtensionEventsWorker::NAME => 5,
+        AutomationsWorker::NAME => 5,
         // Housekeeping that reads every stored load.
         TimelinePruneWorker::NAME => 600,
     ];

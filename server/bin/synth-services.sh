@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs, starts, stops and checks the SYNTH background services: the worker supervisor lanes (speech, general)
+# Runs, starts, stops and checks the SYNTH background services: the worker supervisor lanes (speech, automations, general)
 # and the notify-server (bin/notify-server.php), behind the heartbeat port the web side probes.
 #
 # Usage: synth-services.sh run|start|stop|restart|status
@@ -143,6 +143,8 @@ fi
 
 TTS_SUPERVISOR_PID=""
 GENERAL_LANE_PID=""
+AUTOMATIONS_LANE_PID=""
+AUTOMATION_MODELS_LANE_PID=""
 NOTIFY_PID=""
 MANAGER_PID=""
 SLEEP_PID=""
@@ -150,10 +152,10 @@ SLEEP_PID=""
 # Stop and reap the children this supervisor owns, even while a manager tick is busy.
 cleanup_service_children() {
     trap - EXIT TERM INT
-    for child_pid in "$LISTENER_PID" "$TTS_SUPERVISOR_PID" "$GENERAL_LANE_PID" "$NOTIFY_PID" "$MANAGER_PID" "$SLEEP_PID"; do
+    for child_pid in "$LISTENER_PID" "$TTS_SUPERVISOR_PID" "$GENERAL_LANE_PID" "$AUTOMATIONS_LANE_PID" "$AUTOMATION_MODELS_LANE_PID" "$NOTIFY_PID" "$MANAGER_PID" "$SLEEP_PID"; do
         if [[ "$child_pid" =~ ^[1-9][0-9]*$ ]]; then kill "$child_pid" 2>/dev/null; fi
     done
-    for child_pid in "$LISTENER_PID" "$TTS_SUPERVISOR_PID" "$GENERAL_LANE_PID" "$NOTIFY_PID" "$MANAGER_PID" "$SLEEP_PID"; do
+    for child_pid in "$LISTENER_PID" "$TTS_SUPERVISOR_PID" "$GENERAL_LANE_PID" "$AUTOMATIONS_LANE_PID" "$AUTOMATION_MODELS_LANE_PID" "$NOTIFY_PID" "$MANAGER_PID" "$SLEEP_PID"; do
         # The nested lane supervisors have their own one-second child shutdown bound.
         stop_service_child "$child_pid" 40
     done
@@ -244,6 +246,11 @@ fi
 # Default runtime: a speech lane (a 10-second dispatch window, restarted after 1 second) and a general lane.
 run_worker_lane speech 1 --max-seconds=10
 TTS_SUPERVISOR_PID=$!
+# One automations run lasts up to a minute and acts each second; the model answers scripts wait for have a lane of their own.
+run_worker_lane automations 5 --max-seconds=60
+AUTOMATIONS_LANE_PID=$!
+run_worker_lane automationmodels 5
+AUTOMATION_MODELS_LANE_PID=$!
 run_worker_lane general 5
 GENERAL_LANE_PID=$!
 

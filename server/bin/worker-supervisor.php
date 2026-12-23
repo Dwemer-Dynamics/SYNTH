@@ -4,7 +4,7 @@
  * Starts the worker supervisor: a long-running process that keeps running the
  * registered workers with bin/worker.php.
  *
- *   php bin/worker-supervisor.php [--lane=general|speech] [--workers=a,b] [--idle-seconds=30] [--max-idle-seconds=300] [--max-seconds=120]
+ *   php bin/worker-supervisor.php [--lane=general|speech|automations|automationmodels] [--workers=a,b] [--idle-seconds=30] [--max-idle-seconds=300] [--max-seconds=120]
  *
  * This is the default background runtime: bin/synth-services.sh starts one supervisor per lane
  * (WorkerRegistry::LANES). Without --workers it runs the workers of its lane, each on the
