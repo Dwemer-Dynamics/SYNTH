@@ -382,6 +382,11 @@ void bind_runtime_to_game_thread() {
     runtime->set_speech_spatial_pump([](const auto& owner) {
         return synth::adapters::commonlib::speech_spatial_snapshot(owner, session && session->configuration().audio.muffle);
     });
+    runtime->set_object_display_name_pump(
+        [](std::uint32_t ref_form_id, std::string_view wanted_name, std::string* previous_name) {
+            return synth::adapters::flat_object_npc_hooks::apply_or_restore_display_name(
+                ref_form_id, wanted_name, previous_name);
+        });
     runtime->set_room_observer([](std::uint32_t host, const synth::core::CancellationToken& token) {
         if (synth::adapters::FlatWorldEvents::available()) synth::adapters::FlatRoomRental::observe(host, token);
     });
@@ -647,9 +652,11 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
                 synth::adapters::commonlib::with_nearby_equipment(*enriched, form_id));
         return enriched;
     });
-    session->set_object_npc_created_hook([](std::uint32_t ref_form_id, const std::string& name) {
-        (void)synth::adapters::flat_object_npc_hooks::apply_creation_name_and_glow(ref_form_id, name);
-    });
+    session->set_object_npc_created_hook(
+        [](std::uint32_t ref_form_id, const std::string& name, std::string* previous_name_out) {
+            (void)synth::adapters::flat_object_npc_hooks::apply_creation_name_and_glow(
+                ref_form_id, name, previous_name_out);
+        });
     session->set_performer_role_probe([](std::uint32_t form_id) {
         return runtime ? runtime->probe_performer_role(form_id) : std::nullopt;
     });
@@ -1169,6 +1176,7 @@ void pump_runtime_impl(bool& dub_checked) {
             const auto* owner=session.get();
             const auto generation=runtime->generation();
             auto snapshot=runtime->capture_actor_snapshot(now,target->form_id);
+            if (!snapshot) snapshot=runtime->capture_snapshot(now);
             if (session.get()!=owner || runtime->generation()!=generation) return;
             session->submit_rechat_capture(std::move(snapshot),*target);
         }
@@ -1485,7 +1493,7 @@ void pump_runtime_impl(bool& dub_checked) {
             session->pump_reading_events();
         }
         if (!session->world_events_ready()) {
-            const auto dropped = synth::adapters::FlatWorldEvents::take_dropped_items();
+            const auto object_events = synth::adapters::FlatWorldEvents::take_object_container_events();
             synth::adapters::FlatWorldEvents::reset();
             synth::adapters::FlatDetailEvents::reset();
             synth::adapters::FlatActivationEvents::reset();
@@ -1494,13 +1502,17 @@ void pump_runtime_impl(bool& dub_checked) {
             synth::adapters::FlatSpeechChallengeEvents::reset();
             synth::adapters::FlatDiscoveryEvents::reset();
             synth::ModEvents::get().open(0);
-            if (!dropped.empty()) process_object_npc_drops(dropped, now);
+            for (const auto& change : object_events.container_changes)
+                (void)session->on_object_npc_changed(change.reference_form_id, change.base_form_id);
+            if (!object_events.dropped_items.empty()) process_object_npc_drops(object_events.dropped_items, now);
         } else {
             const bool crimes=session->configuration().behavior.crime_events;
             if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
             // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
             auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes,
                 std::max(session->configuration().behavior.pickup_min_value,session->pickup_min_caps()));
+            for (const auto& change : polled.container_changes)
+                (void)session->on_object_npc_changed(change.reference_form_id, change.base_form_id);
             if (!polled.dropped_items.empty()) process_object_npc_drops(polled.dropped_items, now);
             // Small deeds only after the server's detail_events grant (settlement work and gathering after detail_events_v2,
             // addiction after detail_events_v3, survival illness after illness_events): an older server refuses the whole
@@ -2160,6 +2172,25 @@ void pump_runtime_impl(bool& dub_checked) {
                 !refusal.empty()) present_notification("SYNTH: " + refusal);
         }
         if (hotkey_pressed(hotkeys.chat_status)) synth::ui::MenuFramework::toggle_status_hud();
+        if (hotkey_pressed(hotkeys.item_npc) && !menu_mode && !regular_dialogue_blocked &&
+            !synth::ui::MenuFramework::input_captured()) {
+            if (!session->object_npcs_ready()) {
+                present_notification("SYNTH Item NPCs are not available on this server");
+            } else {
+                const auto* owner = session.get();
+                const auto generation = runtime->generation();
+                const auto snapshot = runtime->capture_snapshot(now, synth::runtime::RuntimeCapturePurpose::dialogue);
+                if (session.get() != owner || runtime->generation() != generation || !desktop_input.current()) return;
+                const auto menu_session = session->menu_session();
+                if (snapshot && menu_session && session->connection_ready() &&
+                    !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() &&
+                    flat_menu::open_item_npc(*snapshot, *menu_session)) {
+                    hand_input_to_menu();
+                } else {
+                    present_notification("SYNTH Item NPC panel is unavailable right now");
+                }
+            }
+        }
         // The wheel's New portrait and the chat's Soulgaze buttons take the same PipVision pictures as the hotkey.
         const char* menu_vision = menu_kind(MenuKind::portrait) ? "npc_portrait" :
                                   menu_kind(MenuKind::vision_store) ? "store_only" :
@@ -2405,7 +2436,10 @@ void pump_runtime_impl(bool& dub_checked) {
             }
             // First entry into a named location: its catalog record is queued before this snapshot's context.
             session->note_location_entry(*runtime, snapshot);
-            if (periodic && !manual) session->note_item_descriptions(*runtime, snapshot);
+            if (periodic && !manual) {
+                session->refresh_object_npc_names(*runtime, snapshot);
+                session->note_item_descriptions(*runtime, snapshot);
+            }
             session->observe_place(snapshot, now);
             if (periodic && !manual) session->observe_npc_vision(snapshot, now);
             if (periodic && !manual && background_view && !manual_vision && !pip_vision_pending && !pip_vision_mode)

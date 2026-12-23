@@ -45,7 +45,8 @@ class ObjectNpcs final {
 public:
     using Snapshot = std::shared_ptr<const core::RuntimeSnapshot>;
     using Notify = std::function<void(std::string)>;
-    using CreatedHook = std::function<void(std::uint32_t ref_form_id, const std::string& name)>;
+    using CreatedHook = std::function<void(std::uint32_t ref_form_id, const std::string& name,
+                                           std::string* previous_name_out)>;
     // Game thread: apply or restore display name on a loaded world reference; fills previous_name_out when non-null.
     using NameApplyHook = std::function<bool(std::uint32_t ref_form_id, std::string_view wanted_name,
                                              std::string* previous_name_out)>;
@@ -278,7 +279,8 @@ public:
         listed_.store(false, std::memory_order_release);
     }
 
-    // Game thread: invoke the creation rename + glow hook for any registrations completed on the network lane.
+    // Game thread: invoke the creation rename + glow hook for any registrations completed on the network lane,
+    // capturing and persisting each object's original display name so server-side deletion restores it cleanly.
     void drain_created() {
         std::vector<CreatedItem> pending;
         CreatedHook hook;
@@ -289,7 +291,25 @@ public:
             hook = on_created_;
         }
         if (!hook) return;
-        for (const auto& item : pending) hook(item.ref_form_id, item.name);
+        for (const auto& item : pending) {
+            std::string captured_previous;
+            hook(item.ref_form_id, item.name, &captured_previous);
+            if (!captured_previous.empty() && captured_previous != item.name) {
+                {
+                    std::scoped_lock lock{mutex_};
+                    for (auto& entry : entries_) {
+                        if (entry.binding == item.binding && entry.previous_name.empty()) {
+                            entry.previous_name = captured_previous;
+                            break;
+                        }
+                    }
+                }
+                if (store_) {
+                    if (const auto sb = to_store_binding(item.binding))
+                        (void)store_->set_previous_name(*sb, captured_previous);
+                }
+            }
+        }
     }
 
     // Game thread, once per frame: drain creation hooks and list the playthrough's object NPCs once per session
@@ -691,6 +711,7 @@ private:
     struct CreatedItem final {
         std::uint32_t ref_form_id{};
         std::string name;
+        protocol_native::NarratorObjectRef binding;
     };
 
     struct WorldObjectMatch final {
@@ -981,7 +1002,7 @@ private:
                                             std::nullopt, {}, reg_seq});
                     }
                     std::erase_if(removed_entries_, [&](const RemovedEntry& dead) { return dead.binding == entry->binding; });
-                    if (ref_form_id != 0) pending_created_.push_back({ref_form_id, entry->name});
+                    if (ref_form_id != 0) pending_created_.push_back({ref_form_id, entry->name, entry->binding});
                 }
                 if (store_) {
                     if (const auto sb = to_store_binding(entry->binding))

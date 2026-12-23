@@ -6,6 +6,7 @@
 #include "client/wire_identity.hpp"
 #include "core/config.hpp"
 #include "core/conversation_trace.hpp"
+#include "core/talking_object.hpp"
 #include "features/speech/BargeInGate.h"
 #include "features/speech/MicCalibration.h"
 #include "features/speech/OpenMicRules.h"
@@ -125,7 +126,7 @@ public:
     };
     struct ObjectNpcRoute final {
         std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, bool*)> aimed;
-        std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, const context::ActorIdentity&, bool*)> locate;
+        std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, const context::ActorIdentity&, bool*, double)> locate;
         std::function<bool(const protocol_native::Identity&)> is_private;
         std::function<std::optional<context::TargetContext>(const core::RuntimeSnapshot&, bool*)> carried{};
         std::function<std::vector<ObjectChoice>(const core::RuntimeSnapshot&, double, bool)> around{};
@@ -687,9 +688,11 @@ public:
         }
         const auto controls = voice_controls_;
         if (object) {
-            // The object NPC chosen at the press answers while the same item is still held or within reach.
+            // The object NPC chosen at the press answers while the same item is still held or within hearing/look range.
             bool located_private = object_private;
-            auto located = object_route_.locate ? object_route_.locate(*snapshot, *object, &located_private) : std::nullopt;
+            const auto hearing = object_hearing_range(*snapshot, controls);
+            const auto max_range = hearing > core::talking_object_look_ray_range ? hearing : core::talking_object_look_ray_range;
+            auto located = object_route_.locate ? object_route_.locate(*snapshot, *object, &located_private, max_range) : std::nullopt;
             if (!located) {
                 clear_aborted_whisper();
                 notify_("SYNTH voice input: the object you spoke to is out of reach");
@@ -907,7 +910,9 @@ public:
                 const context::ActorIdentity obj_id{
                     context::FormIdentity{retained->form_id, retained->origin_plugin},
                     context::PlaythroughIdentity{retained->playthrough_id}};
-                if (auto located = object_route_.locate(snapshot, obj_id, &located_private)) {
+                const auto hearing = object_hearing_range(snapshot, controls);
+                const auto max_range = hearing > core::talking_object_look_ray_range ? hearing : core::talking_object_look_ray_range;
+                if (auto located = object_route_.locate(snapshot, obj_id, &located_private, max_range)) {
                     return make_object_turn(std::move(*located), located_private);
                 }
             }
@@ -1490,10 +1495,14 @@ private:
         return std::move(selected.target);
     }
 
+public:
     // Named listeners the nearest fallback could pick, nearest first: actors fill first, then present/carried
     // Item NPCs fill remaining slots up to limit (never offered while a manual Group Conversation is active).
+    // Private Item NPCs are excluded by default so wire name_candidates never leak private identities on public turns;
+    // local typed address matching passes include_private_objects = true.
     [[nodiscard]] std::vector<context::TargetContext> name_candidates(const core::RuntimeSnapshot& snapshot,
-        const protocol_native::ControlSelection& controls, std::size_t limit) {
+        const protocol_native::ControlSelection& controls, std::size_t limit,
+        bool include_private_objects = false) {
         std::vector<context::TargetContext> result;
         for (const auto& actor : snapshot.actors()) {
             if (actor.name().empty()) continue;
@@ -1508,6 +1517,7 @@ private:
         if (result.size() > limit) result.erase(result.begin() + static_cast<std::ptrdiff_t>(limit), result.end());
         if (result.size() < limit && group_size() == 0) {
             for (const auto& choice : object_choices(snapshot, controls)) {
+                if (!include_private_objects && choice.is_private) continue;
                 if (result.size() >= limit) break;
                 if (choice.target.name().empty()) continue;
                 if (std::ranges::any_of(result, [&](const auto& seen) { return seen.identity() == choice.target.identity(); }))
@@ -1518,6 +1528,7 @@ private:
         return result;
     }
 
+private:
     // A unique opening name is direct even when it names the nearest actor or a present Item NPC. No match keeps
     // the target; two or more keep it too and say so. The text is never changed.
     [[nodiscard]] std::optional<context::TargetContext> addressed_target(const core::RuntimeSnapshot& snapshot,
@@ -1530,7 +1541,7 @@ private:
         bool found_is_object{};
         bool found_is_private{};
         std::size_t matches{};
-        for (auto& candidate : name_candidates(snapshot, controls, 16)) {
+        for (auto& candidate : name_candidates(snapshot, controls, 16, true)) {
             if (!targeting::opens_with_address(line, candidate.name())) continue;
             ++matches;
             const auto obj = std::ranges::find_if(objects, [&](const ObjectChoice& choice) {

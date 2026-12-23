@@ -109,6 +109,9 @@ if(SYNTH_BUILD_CORE_TESTS)
     set(_synth_test_target "synth-${_synth_test_suite}-tests")
 
     add_executable("${_synth_test_target}" "${_synth_test_source}")
+    if(WIN32 AND _synth_test_suite STREQUAL "fake-server")
+      target_sources("${_synth_test_target}" PRIVATE "src/audio/FillerVoice.cpp")
+    endif()
     target_link_libraries("${_synth_test_target}" PRIVATE synth_core)
     if(_synth_test_suite STREQUAL "native" OR
        _synth_test_suite STREQUAL "tasks" OR

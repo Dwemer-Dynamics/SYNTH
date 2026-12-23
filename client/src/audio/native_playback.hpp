@@ -11,6 +11,9 @@
 #error "NativeAudioPlayback is available only in Windows plugin builds"
 #endif
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #if _WIN32_WINNT < 0x0602
 #undef _WIN32_WINNT
@@ -89,6 +92,7 @@ struct PlaybackFrame final {
     MouthWeights mouth{};
     std::string utterance_id;
     core::CancellationToken cancellation;
+    bool object_speaker{};
 };
 
 class NativeAudioPlayback final {
@@ -128,7 +132,7 @@ public:
         }
         // enqueue runs on the existing speech worker, before taking the playback lock.
         // Animation is optional: an allocation failure must not discard valid audio.
-        if (clip.caption && !clip.lip_animation) {
+        if (clip.caption && !clip.lip_animation && !(clip.speech_owner && clip.speech_owner->object_speaker)) {
             try { clip.lip_animation = std::make_shared<const SpeechAnimation>(clip.caption->text); }
             catch (...) {}
         }
@@ -560,7 +564,8 @@ public:
                 static_cast<double>(signal.play_length) / signal.sample_rate, level);
         }
         return PlaybackFrame{active_->clip.generation, active_->clip.speaker_id, level, active_->clip.facing,
-                             active_->clip.caption, mouth, active_->clip.utterance_id, active_->clip.cancellation};
+                             active_->clip.caption, mouth, active_->clip.utterance_id, active_->clip.cancellation,
+                             active_->clip.speech_owner && active_->clip.speech_owner->object_speaker};
     }
 
     // No game objects leave the adapter. Capture the exact speaker after releasing this lock.

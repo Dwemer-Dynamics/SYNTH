@@ -1032,7 +1032,7 @@ void test_object_npc_travel_drop_and_settings_refresh() {
     ObjectNpcs object_npcs{{synth_client, lanes, terminal, session.token(),
         [&](std::string msg) { notices.push_back(std::move(msg)); },
         &store,
-        [&](std::uint32_t ref_id, const std::string& name) { created_calls.emplace_back(ref_id, name); }}};
+        [&](std::uint32_t ref_id, const std::string& name, std::string*) { created_calls.emplace_back(ref_id, name); }}};
 
     const auto wait_idle = [&] {
         std::atomic_bool done{};
@@ -1765,12 +1765,32 @@ void test_object_npc_all_kinds_presence_lifecycle_and_cancel() {
     CHECK(menu.size() == 6);
     CHECK(menu.front().identity.ref_id == 0x0002A001U && menu.front().kind == core::TalkingObjectKind::terminal);
 
+    // Creation hook captures original display name and persists previous_name into ObjectNpcStore immediately.
+    std::uint32_t created_ref{};
+    object_npcs.set_created_hook([&](std::uint32_t ref_id, const std::string&, std::string* prev_out) {
+        created_ref = ref_id;
+        if (prev_out && prev_out->empty()) *prev_out = "Vault-Tec Terminal";
+    });
     // /npc make works on the 500u aimed terminal (not rejected as non-item!).
     const auto make_cmd = ObjectNpcs::parse("/npc make Console Nine | Helpful vault computer");
     CHECK(make_cmd.has_value() && !make_cmd->malformed);
     object_npcs.make(all_snap, *make_cmd, {});
     for (int i = 0; i < 40 && notices.empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds{5});
     CHECK(!notices.empty() && notices.back().find("Console Nine") != std::string::npos);
+    object_npcs.drain_created();
+    CHECK(created_ref == 0x0002A001U);
+    CHECK(store.previous_name_for(core::ObjectNpcBinding{"Fallout4.esm", 0x0002A001U, "Fallout4.esm", 0x0003A001U}) ==
+          "Vault-Tec Terminal");
+
+    // locate() respects caller-supplied SHOUT/exterior hearing range (> 1024u) and refuses beyond it.
+    const core::PointOfInterestSnapshot far_term{0x0002A001U, 0x0003A001U, 0x00001000U, std::string{"Fallout4.esm"},
+        "Fallout4.esm", "Fallout4.esm", "Console Nine", "terminal", {1500, 0, 0}, 1500.0, false, false};
+    const auto far_snap = make_snap({}, {far_term});
+    const context::ActorIdentity term_actor_id{
+        context::FormIdentity{0x0002A001U, "Fallout4.esm"}, context::PlaythroughIdentity{"save:obj-all"}};
+    CHECK(!object_npcs.locate(*far_snap, term_actor_id, nullptr, core::talking_object_look_ray_range).has_value());
+    CHECK(object_npcs.locate(*far_snap, term_actor_id, nullptr, 1750.0).has_value());
+    CHECK(!object_npcs.locate(*far_snap, term_actor_id, nullptr, 1400.0).has_value());
 
     // Pump list stage 0 (Console Nine public + Secret Radio private).
     object_npcs.request_refresh();

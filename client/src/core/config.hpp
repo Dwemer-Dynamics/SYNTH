@@ -88,6 +88,7 @@ struct HotkeysConfig {
     // In-game chat panel (P48): ask the addressed NPC to keep talking; show the status line. Unbound by default.
     std::uint32_t continue_speaking{};
     std::uint32_t chat_status{};
+    std::uint32_t item_npc{};
 };
 
 struct ActivationConfig {
@@ -602,6 +603,8 @@ inline void apply(Config& config,
         config.hotkeys.continue_speaking = parse_range(value, 0, 255, qualified);
     else if (section == "Hotkeys" && key == "ChatStatus")
         config.hotkeys.chat_status = parse_range(value, 0, 255, qualified);
+    else if (section == "Hotkeys" && key == "ItemNpc")
+        config.hotkeys.item_npc = parse_range(value, 0, 255, qualified);
     else if (section == "VRInput" && key == "PushToTalk")
         config.vr_input.push_to_talk = parse_vr_button(value, qualified);
     else if (section == "VRInput" && key == "Cancel")

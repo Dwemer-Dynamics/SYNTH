@@ -169,7 +169,7 @@ struct UtilitiesReturn {
     bool companion_orders_ready{};
 };
 std::optional<UtilitiesReturn> utilities_return;
-bool opening_utilities{};
+bool opening_utilities{}, opening_item_npc{};
 std::uint64_t settings_revision{};
 std::shared_ptr<client::NativeProfiles> profileInspection, profileBase;
 client::SynthClient::ContextReceipt profileInspectionReader, profileBaseOwner;
@@ -708,6 +708,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         allowed.initial_utilities = utilities;
         allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
         // Item NPC (CHIM 4 screen 03): the aimed or held item first, then named single items nearby, nearest first.
+        const bool initial_item_npc = opening_item_npc;
         itemNpcChoices.clear();
         if (!utilities && owner->connection_ready() && owner->object_npcs_ready()) {
             std::vector<std::string> labels;
@@ -722,6 +723,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             }
             codec.item_npc_items(std::move(labels));
             allowed.item_npc = true;
+            allowed.initial_item_npc = initial_item_npc;
+        } else if (initial_item_npc) {
+            opening_item_npc = false;
+            return false;
         }
         allowed.place_stored = owner->place_stored(*scene);
         const auto info_hud = ui::MenuFramework::status_hud_shown();
@@ -748,6 +753,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (!objectChoices.empty() && !publish_object_choices(epoch, *scene, *owner)) return false;
         if (view && epoch == serial) {
             opening_utilities = false;
+            opening_item_npc = false;
             if (!utilities) start_portraits(false);
         }
         return true;
@@ -1499,6 +1505,7 @@ void close() noexcept {
     picker.reset();
     compareOffer.reset();
     compareReady = false;
+    opening_item_npc = false;
     itemNpcChoices.clear();
     page_id.clear();
     objectChoices.clear();
@@ -1603,6 +1610,7 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
         if (resolved_runtime_id.empty()) return false;
     }
     runtime_id = std::move(resolved_runtime_id);
+    opening_item_npc = false;
     recipient = target;
     recipientIsObject = target_is_object;
     if (!runtime_id.empty()) recipient->runtime_id = runtime_id;
@@ -1650,6 +1658,7 @@ bool open_untargeted(const core::RuntimeSnapshot& scene, const core::Cancellatio
         !scene.world()->scene->valid(scene.world()->interior) || session.is_cancelled() ||
         session.generation() != scene.generation() || save.empty() || save == "unknown") return false;
     runtime_id.clear();
+    opening_item_npc = false;
     recipient = Target{.session = session, .playthrough_id = save};
     companion_orders_ready = false;
     native_choices.clear();
@@ -1660,6 +1669,29 @@ bool open_untargeted(const core::RuntimeSnapshot& scene, const core::Cancellatio
     frozen.clear();
     rows.clear();
     return create_view();
+}
+
+bool open_item_npc(const core::RuntimeSnapshot& scene, const core::CancellationToken& session) {
+    const auto& save = scene.player().playthrough_id();
+    if (!available() || captures_input() || !scene.world() || !scene.world()->scene ||
+        !scene.world()->scene->valid(scene.world()->interior) || session.is_cancelled() ||
+        session.generation() != scene.generation() || save.empty() || save == "unknown") return false;
+    runtime_id.clear();
+    recipient = Target{.session = session, .playthrough_id = save};
+    companion_orders_ready = false;
+    native_choices.clear();
+    scene_id = scene.world()->scene;
+    objectChoices.clear();
+    selectedObjectIndex = 0;
+    recipientIsObject = false;
+    frozen.clear();
+    rows.clear();
+    opening_item_npc = true;
+    if (!create_view()) {
+        opening_item_npc = false;
+        return false;
+    }
+    return true;
 }
 
 // One bounded probe across openings. A retired check can finish, but cannot populate another page.

@@ -196,12 +196,16 @@ public:
                   bool reading_events_available = false, bool location_catalog_available = false,
                   bool world_events_available = false, bool readable_notes_available = false,
                   bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
-                  bool vr_npc_actions = false, bool vr_combat_awareness = false)
+                  bool vr_npc_actions = false, bool vr_combat_awareness = false,
+                  std::unique_ptr<IHttpTransport> custom_transport = nullptr)
         : dispatcher_{dispatcher},
           filler_variant_{variant},
           configuration_{std::move(configuration)},
-          transport_{configuration_.server.base_url,
-                     configuration_.server.connect_timeout_ms},
+          owned_transport_{custom_transport
+                               ? std::move(custom_transport)
+                               : std::make_unique<WinHttpTransport>(configuration_.server.base_url,
+                                                                    configuration_.server.connect_timeout_ms)},
+          transport_{*owned_transport_},
           client_{transport_,
                   SessionOptions{
                       .runtime_session_id = make_runtime_session_id(variant) +
@@ -400,12 +404,67 @@ public:
             if (dubs_.enabled()) speech_.prepare_dubs();
         }
         portraits_.enable(variant == core::RuntimeVariant::flat && configuration_.behavior.auto_portraits);
-        dialogue_.route_object_npcs({[this](const core::RuntimeSnapshot& snapshot, bool* is_private) { return object_npcs_.aimed(snapshot, is_private); },
-            [this](const core::RuntimeSnapshot& snapshot, const context::ActorIdentity& identity, bool* is_private) {
-                return object_npcs_.locate(snapshot, identity, is_private);
+        dialogue_.route_object_npcs({
+            [this](const core::RuntimeSnapshot& snapshot, bool* is_private) {
+                return object_npcs_.aimed(snapshot, is_private);
+            },
+            [this](const core::RuntimeSnapshot& snapshot, const context::ActorIdentity& identity,
+                   bool* is_private, double max_range) {
+                return object_npcs_.locate(snapshot, identity, is_private, max_range);
             },
             [this](const protocol_native::Identity& actor) { return object_npcs_.is_private_actor(actor); },
-            [this](const core::RuntimeSnapshot& snapshot, bool* is_private) { return object_npcs_.carried(snapshot, is_private); }});
+            [this](const core::RuntimeSnapshot& snapshot, bool* is_private) {
+                return object_npcs_.carried(snapshot, is_private);
+            },
+            [this](const core::RuntimeSnapshot& snapshot, double radius, bool include_private) {
+                std::vector<PlayerDialogue::ObjectChoice> choices;
+                for (auto& present : object_npcs_.around(snapshot, radius, include_private)) {
+                    choices.push_back({std::move(present.target), present.base_form_id,
+                                       present.binding.base_plugin, present.is_private, present.held});
+                }
+                return choices;
+            },
+            [this](const core::RuntimeSnapshot& snapshot, double radius, bool* is_private) {
+                return object_npcs_.nearest(snapshot, radius, is_private);
+            }});
+        speech_.set_object_speaker_resolver(
+            [this](const core::RuntimeSnapshot& snapshot, const protocol_native::Identity& actor)
+                -> std::optional<SpeechDelivery::ObjectSpeakerLocation> {
+                const auto presence = object_npcs_.find_speaker(snapshot, actor);
+                if (!presence) return std::nullopt;
+                return SpeechDelivery::ObjectSpeakerLocation{
+                    presence->speaker_form_id, presence->location_form_id,
+                    presence->target.position(), presence->carried, true};
+            });
+        speech_.set_object_line_ended_hook([this](std::uint32_t speaker_form_id) {
+            object_npcs_.on_line_ended(speaker_form_id);
+        });
+        rechat_.set_object_npc_resolver(
+            [this](const core::RuntimeSnapshot& snapshot, const protocol_native::Identity& actor)
+                -> std::optional<RechatContinuation::ObjectRechatParticipant> {
+                const auto presence = object_npcs_.public_rechat_speaker(snapshot, actor);
+                if (!presence || presence->is_private) return std::nullopt;
+                return RechatContinuation::ObjectRechatParticipant{
+                    presence->speaker_form_id, presence->base_form_id, presence->location_form_id,
+                    presence->wire_identity.origin_plugin, presence->binding.base_plugin,
+                    presence->wire_identity.playthrough_id, presence->name, false};
+            });
+        context_.set_public_object_npcs(
+            [this](const core::RuntimeSnapshot& snapshot, double radius) {
+                std::vector<protocol_native::Identity> witnesses;
+                for (auto& present : object_npcs_.around(snapshot, radius, false)) {
+                    if (!present.is_private) witnesses.push_back(std::move(present.wire_identity));
+                }
+                return witnesses;
+            });
+        context_.set_object_target_present(
+            [this](const core::RuntimeSnapshot& snapshot, const protocol_native::Identity& actor) {
+                return object_npcs_.find_speaker(snapshot, actor).has_value();
+            });
+        object_npcs_.set_cancel_reply_hook([this](std::uint32_t speaker_form_id) {
+            speech_.stop_object_speaker(speaker_form_id);
+            (void)rechat_.on_object_changed(speaker_form_id, 0);
+        });
     }
 
     PluginSession(const PluginSession&) = delete;
@@ -1778,6 +1837,25 @@ public:
 
     [[nodiscard]] bool object_npcs_ready() const noexcept { return client_.object_npcs_ready(); }
     [[nodiscard]] bool has_object_npcs() const { return object_npcs_.has_entries(); }
+    [[nodiscard]] bool is_private_object_actor(const protocol_native::Identity& actor) const {
+        return object_npcs_.is_private_actor(actor);
+    }
+    [[nodiscard]] bool has_active_object_reply_watch() const { return object_npcs_.has_active_reply_watch(); }
+    bool on_object_npc_changed(std::uint32_t ref_form_id, std::uint32_t base_form_id) {
+        const auto cancelled = object_npcs_.on_object_changed(
+            ref_form_id, base_form_id, cancellation_.token().generation());
+        const bool rechat_cancelled = rechat_.on_object_changed(ref_form_id, base_form_id);
+        return cancelled.matched || rechat_cancelled;
+    }
+    void refresh_object_npc_names(runtime::IFalloutRuntime& runtime, const Snapshot& snapshot) noexcept {
+        try {
+            if (!snapshot || snapshot->generation() != cancellation_.token().generation()) return;
+            object_npcs_.refresh_world_names(*snapshot,
+                [&runtime](std::uint32_t ref_form_id, std::string_view wanted_name, std::string* previous_name) {
+                    return runtime.apply_object_display_name(ref_form_id, wanted_name, previous_name);
+                });
+        } catch (...) {}
+    }
     [[nodiscard]] std::vector<std::string> object_npc_names_for_base(
         std::uint32_t base_form_id, const std::vector<core::LoadedPlugin>& plugins) const {
         return object_npcs_.candidate_names_for_base(base_form_id, plugins);
@@ -2499,6 +2577,12 @@ public:
         if (!requests_.submit_voice(std::move(snapshot), std::move(voice->wave), target, controls, deadline, voice->turn,
                                     std::move(voice->name_candidates)))
             return false;
+        if (voice->object_npc && admitted) {
+            if (const auto presence = object_npcs_.find_speaker(*admitted, target)) {
+                object_npcs_.watch_reply(presence->speaker_form_id, presence->base_form_id,
+                                         presence->location_form_id, admitted->generation());
+            }
+        }
         if (voice->target) dialogue_.watch_autochat(*admitted, target, controls, voice->turn);
         if (voice->target && !voice->object_npc) attend_player(target, admitted->player(), controls, voice->turn);
         dialogue_.own_external_work(actor_key(target));
@@ -2532,18 +2616,29 @@ public:
         if (!retarget || !snapshot || retarget->turn.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
             runtime_paused_.load(std::memory_order_acquire) || snapshot->generation() != cancellation_.token().generation())
             return false;
-        if (client_.manual_group_ready() && !std::ranges::any_of(snapshot->actors(), [&](const auto& actor) {
+        const bool named_is_offered_actor = std::ranges::any_of(retarget->actors, [&](const auto& offered) {
+            char form[11]{};
+            std::snprintf(form, sizeof(form), "0x%08X", offered.form_id);
+            return actor_key({form, offered.origin_plugin, offered.playthrough_id, {}}) == actor_key(retarget->named);
+        });
+        const bool named_actor_still_present = std::ranges::any_of(snapshot->actors(), [&](const auto& actor) {
             return actor_key(identity(actor)) == actor_key(retarget->named) &&
                 std::ranges::any_of(retarget->actors, [&](const auto& offered) {
                     return offered.matches(actor) && (!core::runtime_form_id(actor.form_id()) ||
                         (!offered.runtime_id.empty() && offered.runtime_id == core::runtime_actor_store().id_for(actor.form_id())));
                 });
-        })) {
+        });
+        const bool named_is_allowed_object = dialogue_.group_size() == 0 && !named_is_offered_actor &&
+            object_npcs_.find_speaker(*snapshot, retarget->named).has_value();
+        if (client_.manual_group_ready() && !named_actor_still_present && !named_is_allowed_object) {
             push_notification("SYNTH: the named listener is no longer present. Nothing was sent.");
             return false;
         }
         bool kept{};
-        const auto listener = dialogue_.retarget_listener(*snapshot, retarget->controls, retarget->named, retarget->original, kept);
+        bool target_is_object{};
+        bool target_is_private{};
+        const auto listener = dialogue_.retarget_listener(*snapshot, retarget->controls, retarget->named, retarget->original,
+                                                          kept, &target_is_object, &target_is_private);
         if (!listener || (kept && client_.manual_group_ready())) {
             push_notification("SYNTH: " + retarget->named.display_name + " can no longer hear you; nothing was sent");
             return false;
@@ -2553,12 +2648,13 @@ public:
         const auto player = snapshot->player();
         const auto addressed = identity(*listener);
         retarget->controls.direct = true;
+        retarget->controls.private_object = target_is_private;
         retarget->controls.rechat_roster.clear();
         retarget->controls.group_revision.reset();
         if (!queue_text_for_actor(std::move(snapshot), std::move(retarget->transcript), addressed, retarget->controls,
-                                  protocol_native::TextIntent::speech_retarget))
+                                  protocol_native::TextIntent::speech_retarget, nullptr, target_is_object))
             return false;
-        attend_player(addressed, player, retarget->controls, current_turn_token());
+        if (!target_is_object) attend_player(addressed, player, retarget->controls, current_turn_token());
         if (retarget->controls.audience == protocol_native::AudienceIntent::normal) last_addressed_ = editor_identity(*listener);
         return true;
     }
@@ -2865,6 +2961,12 @@ private:
         if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner, std::move(action))) {
             if (current_turn_token().same_owner(owner)) speech_.cancel_filler();
             return false;
+        }
+        if (object_npc && admitted) {
+            if (const auto presence = object_npcs_.find_speaker(*admitted, target)) {
+                object_npcs_.watch_reply(presence->speaker_form_id, presence->base_form_id,
+                                         presence->location_form_id, admitted->generation());
+            }
         }
         // Only typed player input retains its controls. Replacement is game-thread only, so the current turn here is
         // the one just admitted.
@@ -3523,6 +3625,10 @@ private:
             if (!dialogue->receipt_required) context_.note_dialogue_history(snapshot->variant(), owner);
             mark_activity();
             if (const auto* reply_actor = std::get_if<protocol_native::Identity>(&dialogue->speaker)) {
+                if (const auto obj_presence = object_npcs_.find_speaker(*snapshot, *reply_actor)) {
+                    object_npcs_.watch_reply(obj_presence->speaker_form_id, obj_presence->base_form_id,
+                                             obj_presence->location_form_id, snapshot->generation());
+                }
                 order_replies_.note_reply(line, *reply_actor, cancellation);
                 if (npc_vision_ready()) {
                     std::scoped_lock lock{npc_replies_mutex_};
@@ -3655,7 +3761,8 @@ private:
     config::Config configuration_;
     // Only the game thread admits portrait work, including while an earlier opening drains.
     std::weak_ptr<MenuPortraits<SynthClient::ContextReceipt>::Work> portrait_work_;
-    WinHttpTransport transport_;
+    std::unique_ptr<IHttpTransport> owned_transport_;
+    IHttpTransport& transport_;
     SynthClient client_;
     // Read by game RPC handlers on the channel thread; declared before notify_channel_ so they outlive it.
     transport::GameStateProbe game_state_;

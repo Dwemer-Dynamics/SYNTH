@@ -886,6 +886,43 @@ void test_action_actor_reservations() {
     }
 }
 
+void test_object_display_name_pump_seam() {
+    using namespace synth;
+    const core::WorldPose pose{{}, core::UnitVector3::from({1, 0, 0}), core::UnitVector3::from({0, 0, 1})};
+    adapters::detail::RuntimeBase runtime{adapters::flat_descriptor,
+        [&](auto, auto) {
+            return adapters::detail::CapturedRuntimeValues{pose, {}, {}, {},
+                core::ActorSnapshot{0x14, "Player", {}, "Fallout4.esm", "save-a"}, {}, 42};
+        },
+        [](auto) {}, [](const auto&) { return synth::runtime::RuntimeActionResult{}; }};
+    // Without a pump installed, returns false cleanly (VR lane default).
+    std::string previous;
+    CHECK(!runtime.apply_object_display_name(0x0001F2A3U, "Skully", &previous));
+    CHECK(previous.empty());
+
+    std::uint32_t seen_ref{};
+    std::string seen_name;
+    runtime.set_object_display_name_pump([&](std::uint32_t ref_id, std::string_view wanted, std::string* prev_out) {
+        seen_ref = ref_id;
+        seen_name = std::string{wanted};
+        if (prev_out && prev_out->empty()) *prev_out = "Human Skull";
+        return true;
+    });
+    CHECK(!runtime.apply_object_display_name(0, "Skully", &previous));
+    CHECK(!runtime.apply_object_display_name(0x0001F2A3U, "", &previous));
+    CHECK(seen_ref == 0);
+    CHECK(runtime.apply_object_display_name(0x0001F2A3U, "Skully", &previous));
+    CHECK(seen_ref == 0x0001F2A3U && seen_name == "Skully" && previous == "Human Skull");
+
+    bool worker_rejected{};
+    std::thread worker{[&] {
+        try { (void)runtime.apply_object_display_name(0x0001F2A3U, "Skully", nullptr); }
+        catch (const std::logic_error&) { worker_rejected = true; }
+    }};
+    worker.join();
+    CHECK(worker_rejected);
+}
+
 }  // namespace
 
 int main() {
@@ -903,6 +940,7 @@ int main() {
         test_scoped_scene_capture_reuse();
         test_bounded_discovery_windows();
         test_action_actor_reservations();
+        test_object_display_name_pump_seam();
         std::cout << "adapter tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

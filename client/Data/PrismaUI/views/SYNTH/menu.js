@@ -1374,6 +1374,9 @@
             byId('voice-send').disabled = byId('voice-stop').disabled = true;
             byId('init-start').disabled = byId('locations-start').disabled = byId('quests-stop').disabled = true;
             showUtilities(false);
+        } else if (can('initialItemNpc') && can('itemNpc')) {
+            master.hidden = false;
+            showItemNpc();
         } else if (wheelReady) byId('target').click();
         else {
             master.hidden = false;
@@ -2803,6 +2806,8 @@
             recipient.classList.remove('is-nobody');
             message.placeholder = 'Say something to ' + activeObj.name + '...';
             byId('composer').hidden = false;
+        } else if (!sceneRows.length && !narratorChat && !chat.hidden) {
+            showNobodyChat();
         }
         if (!objectChoices.length) {
             list.hidden = true;

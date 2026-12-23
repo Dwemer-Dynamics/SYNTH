@@ -81,6 +81,10 @@ public:
     using HydrateSocial = std::function<void(const RequestOutcome&, const core::RuntimeSnapshot&)>;
     // Owner-scoped rollback for a streaming response admitted under this publication.
     using InvalidateResponse = std::function<void(core::CancellationToken)>;
+    // Public (non-private) Item NPC witnesses present within hearing radius; private Item NPCs must never be returned.
+    using PublicObjectNpcs = std::function<std::vector<protocol_native::Identity>(const core::RuntimeSnapshot&, double)>;
+    // Present Item NPC target check (world, moved 0xFF, or carried): prevents non-actor targets from throwing in actor-only targeting.
+    using ObjectTargetPresent = std::function<bool(const core::RuntimeSnapshot&, const protocol_native::Identity&)>;
 
     struct Dependencies final {
         const config::Config& configuration;
@@ -123,6 +127,18 @@ public:
 
     ContextPublication(const ContextPublication&) = delete;
     ContextPublication& operator=(const ContextPublication&) = delete;
+
+    // Any thread: install or replace the public Item NPC witness provider (never includes private objects).
+    void set_public_object_npcs(PublicObjectNpcs provider) {
+        std::scoped_lock lock{public_object_npcs_mutex_};
+        public_object_npcs_ = std::move(provider);
+    }
+
+    // Any thread: install or replace the present Item NPC target predicate (world, moved 0xFF, or carried).
+    void set_object_target_present(ObjectTargetPresent predicate) {
+        std::scoped_lock lock{public_object_npcs_mutex_};
+        object_target_present_ = std::move(predicate);
+    }
 
     [[nodiscard]] static std::vector<std::string> capabilities(core::RuntimeVariant variant, bool rest_events_available,
                                                              bool quest_events_available, bool actor_events_available,
@@ -930,18 +946,21 @@ public:
             ? std::function<bool(const core::ActorSnapshot&)>{[&](const auto& actor) {
                   return actor_key(identity(actor)) == selected_actor_key;
               }} : std::function<bool(const core::ActorSnapshot&)>{};
+        std::size_t actor_audience_count{};
         if (observed_dialogue) {
             // Exactly the speaker and the witnesses granted at first observation; nobody is added later.
             for (const auto& actor : snapshot.actors()) {
                 audience.push_back(identity(actor));
                 actor_states.push_back(make_state(actor));
             }
+            actor_audience_count = audience.size();
         } else if (actor_events) {
             // This audience carries exact source identities, not a new hearing/visibility or witness claim.
             for (const auto* resolved:actor_events->resolve_actor_states()) {
                 if (resolved==&snapshot.player()) continue;
                 audience.push_back(identity(*resolved));actor_states.push_back(make_state(*resolved));
             }
+            actor_audience_count = audience.size();
         } else if(social_pair) {
             // Only a saved task's private progress scene expands past player hearing.
             // Ordinary input witnesses keep their existing hearing selection unchanged.
@@ -955,6 +974,7 @@ public:
                     throw std::invalid_argument{"saved visit actor unavailable"};
                 audience.push_back(identity(*found));actor_states.push_back(make_state(*found));
             }
+            actor_audience_count = audience.size();
         } else {
             // Whisper and Close never publish without their addressed actor; the targeting helper rejects an
             // addressed actor outside the body-measured 200-unit radius (100 while sneaking) instead of substituting a hearer.
@@ -970,15 +990,54 @@ public:
                         targeting::distance(snapshot.player_pose().position(), anchor->position())))
                     throw std::invalid_argument{"Everyone anchor is no longer an eligible hearer"};
             }
-            for (const auto* actor : narrow && selected_actor_key.empty()
-                     ? std::vector<const core::ActorSnapshot*>{}
-                     : targeting::context_participants(snapshot, hearing_distance, selected, controls.mode)) {
+            bool target_is_object{};
+            if (target) {
+                ObjectTargetPresent predicate;
+                {
+                    std::scoped_lock lock{public_object_npcs_mutex_};
+                    predicate = object_target_present_;
+                }
+                if (predicate && predicate(snapshot, *target)) target_is_object = true;
+            }
+            // Private Item NPC turns have no human bystanders in audience; public Item NPC turns collect nearby
+            // human bystanders without requiring the non-actor object target to exist in snapshot.actors().
+            const auto actor_selector = target_is_object
+                ? std::function<bool(const core::ActorSnapshot&)>{}
+                : selected;
+            const auto participants = ((narrow && selected_actor_key.empty()) || (target_is_object && controls.private_object))
+                ? std::vector<const core::ActorSnapshot*>{}
+                : targeting::context_participants(snapshot, hearing_distance, actor_selector, controls.mode);
+            for (const auto* actor : participants) {
                 if (controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG") continue;
                 if (!controls.mode.empty() && !selected_actor_key.empty() && actor_key(identity(*actor)) != selected_actor_key &&
                     (!actor->conversation_area_available() || !targeting::player_speech_audible(
                         hearing_distance, targeting::distance(snapshot.player_pose().position(), actor->position())))) continue;
                 audience.push_back(identity(*actor));
                 if (actor_states.size() < 16) actor_states.push_back(make_state(*actor));
+            }
+            actor_audience_count = audience.size();
+            // Public Item NPCs within hearing distance join public context audience as witnesses; private objects never leak.
+            if (controls.mode != "NARRATOR" && controls.mode != "INJECTION_LOG" &&
+                controls.mode != "WHISPER" && !controls.private_object &&
+                snapshot.actors_observation() != "unavailable" &&
+                !(narrow && selected_actor_key.empty()) && audience.size() < 16) {
+                PublicObjectNpcs provider;
+                {
+                    std::scoped_lock lock{public_object_npcs_mutex_};
+                    provider = public_object_npcs_;
+                }
+                if (provider) {
+                    const auto player_key = actor_key(identity(snapshot.player()));
+                    for (auto& obj : provider(snapshot, hearing_distance)) {
+                        if (audience.size() >= 16) break;
+                        const auto key = actor_key(obj);
+                        if (key == player_key) continue;
+                        if (std::ranges::any_of(audience, [&](const auto& existing) {
+                                return actor_key(existing) == key;
+                            })) continue;
+                        audience.push_back(std::move(obj));
+                    }
+                }
             }
         }
         std::vector<protocol_native::QuestState> active_quests;
@@ -1037,7 +1096,7 @@ public:
                                        {}, cancellation, checkpoint_.binding().loaded_context, snapshot.active_quests_observation(),
                                        snapshot.nearby_items_observation(), snapshot.points_of_interest_observation(),
                                        protocol_native::retained_collection_observation(
-                                           snapshot.actors_observation(), snapshot.actors().size(), audience.size()), quest_events, player_event,
+                                           snapshot.actors_observation(), snapshot.actors().size(), actor_audience_count), quest_events, player_event,
                                        actor_events ? std::optional{actor_events->packet(core::SnapshotClock::now())} : std::nullopt,
                                        observed_dialogue ? std::optional{protocol_native::NativeDialogueObservation{
                                            observed_dialogue->observation, observation_age_ms(*observed_dialogue->scene), observed_dialogue->topic_kind}}
@@ -1328,6 +1387,9 @@ private:
     std::uint64_t acknowledged_world_generation_{};
     mutable std::mutex whisper_contexts_mutex_;
     std::vector<WhisperContextEntry> whisper_contexts_;
+    mutable std::mutex public_object_npcs_mutex_;
+    PublicObjectNpcs public_object_npcs_;
+    ObjectTargetPresent object_target_present_;
 };
 
 }  // namespace synth::client

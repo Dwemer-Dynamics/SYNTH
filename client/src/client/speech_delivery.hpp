@@ -63,16 +63,23 @@ public:
     };
     using ObjectSpeakerResolver = std::function<std::optional<ObjectSpeakerLocation>(
         const core::RuntimeSnapshot&, const protocol_native::Identity&)>;
+    using ObjectLineEndedHook = std::function<void(std::uint32_t)>;
 
     struct CaptionAdmissionResult final {
         std::shared_ptr<presentation::SceneAdmission> admission;
         bool recent_npc{};
         bool is_object_speaker{};
+        std::uint32_t object_speaker_form_id{};
     };
 
     void set_object_speaker_resolver(ObjectSpeakerResolver resolver) {
         std::scoped_lock lock{resolver_mutex_};
         object_speaker_resolver_ = std::move(resolver);
+    }
+
+    void set_object_line_ended_hook(ObjectLineEndedHook hook) {
+        std::scoped_lock lock{resolver_mutex_};
+        object_line_ended_hook_ = std::move(hook);
     }
 
     // Resolves an Item NPC speaker against the live resolver first (handling carried inventory items, moved 0xFF
@@ -113,6 +120,7 @@ public:
         auto admission = std::make_shared<presentation::SceneAdmission>();
         admission->original = snapshot;
         bool is_object_speaker{};
+        std::uint32_t object_speaker_form_id{};
         const auto retain = [&](const protocol_native::Identity& actor, bool is_speaker) {
             if (!snapshot) { admission->rejected.store(true); return; }
             const auto key = wire_actor_key(actor);
@@ -123,8 +131,11 @@ public:
             if (found == snapshot->actors().end()) {
                 // Item NPC (npc.object.v1): admit placed world objects, moved 0xFF dropped items, and carried items.
                 // No RE::Actor is retained, so face animation, gestures, drunk state, and actor facing stay skipped.
-                if (resolve_object_speaker(*snapshot, actor, resolver).has_value()) {
-                    if (is_speaker) is_object_speaker = true;
+                if (const auto resolved = resolve_object_speaker(*snapshot, actor, resolver)) {
+                    if (is_speaker) {
+                        is_object_speaker = true;
+                        object_speaker_form_id = resolved->speaker_form_id;
+                    }
                     return;
                 }
                 admission->rejected.store(true);
@@ -149,7 +160,7 @@ public:
                                 std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
                                 (!admission->actors.empty() || is_object_speaker);
         if (dialogue.listener) retain(*dialogue.listener, false);
-        return CaptionAdmissionResult{std::move(admission), recent_npc, is_object_speaker};
+        return CaptionAdmissionResult{std::move(admission), recent_npc, is_object_speaker, object_speaker_form_id};
     }
 
     // Builds the RuntimeSpeechOwner for a 3D-spatialized Item NPC line (world ref or carried on player).
@@ -398,6 +409,14 @@ public:
             holds.add(facing->listener,cancellation);
         }
         auto on_terminal = private_terminal ? std::move(private_terminal) : receipt_hook(line, dialogue, snapshot);
+        std::function<void()> on_finish;
+        if (built.is_object_speaker && built.object_speaker_form_id != 0) {
+            if (auto ended = object_line_ended_hook()) {
+                on_finish = [ended = std::move(ended), speaker_id = built.object_speaker_form_id] {
+                    ended(speaker_id);
+                };
+            }
+        }
         // A fast NPC caption may bypass the media lane. Bind it to this request's queued player line.
         std::scoped_lock lock{player_mutex_};
         std::weak_ptr<const presentation::DialogueCaption> preceding_player;
@@ -416,7 +435,7 @@ public:
             .text = dialogue.text, .cancellation = cancellation,
             .facing = facing,
             .trace = trace_, .request_id = line.request_id, .line_id = line.line_id, .context_sequence = line.context_sequence,
-            .admission = std::move(admission), .on_terminal = std::move(on_terminal),
+            .admission = std::move(admission), .on_terminal = std::move(on_terminal), .on_finish = std::move(on_finish),
             .recent_npc_pending = recent_npc, .preceding_player = preceding_player, .gesture = std::move(gesture),
             .drunk_until_ticks = drunk_until,
             .prepare_rechat = dialogue.timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready(),
@@ -1022,9 +1041,14 @@ private:
         std::scoped_lock lock{resolver_mutex_};
         return object_speaker_resolver_;
     }
+    [[nodiscard]] ObjectLineEndedHook object_line_ended_hook() const {
+        std::scoped_lock lock{resolver_mutex_};
+        return object_line_ended_hook_;
+    }
 
     mutable std::mutex resolver_mutex_;
     ObjectSpeakerResolver object_speaker_resolver_;
+    ObjectLineEndedHook object_line_ended_hook_;
     std::mutex player_mutex_;
     std::vector<std::weak_ptr<const presentation::DialogueCaption>> queued_players_;
     presentation::DialogueCaptions captions_;

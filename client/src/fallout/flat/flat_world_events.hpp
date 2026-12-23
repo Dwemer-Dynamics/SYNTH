@@ -49,9 +49,18 @@ public:
         std::uint32_t base_form_id{};
         std::uint32_t reference_form_id{};  // 0 when the drop event named no reference
     };
+    struct ContainerChange final {
+        std::uint32_t reference_form_id{};
+        std::uint32_t base_form_id{};
+    };
+    struct ObjectContainerEvents final {
+        std::vector<DroppedItem> dropped_items;
+        std::vector<ContainerChange> container_changes;
+    };
     struct Polled final {
         std::vector<core::WorldEvent> events;  // serial left for the session to stamp
         std::vector<DroppedItem> dropped_items;
+        std::vector<ContainerChange> container_changes;
     };
 
     // Idempotent. The event sinks need only the pinned sources; the slot hooks need the exact executable.
@@ -125,9 +134,9 @@ public:
         travel_.reset();
     }
 
-    // Game pump only: drain player drop events without emitting world events (used when world_events is off).
-    [[nodiscard]] static std::vector<DroppedItem> take_dropped_items() {
-        std::vector<DroppedItem> out;
+    // Game pump only: drain player container-change & drop events without emitting world events (when world_events is off).
+    [[nodiscard]] static ObjectContainerEvents take_object_container_events() {
+        ObjectContainerEvents out;
         if (!installed_) return out;
         std::array<Raw, raw_capacity> raw{};
         std::size_t count = 0;
@@ -144,9 +153,16 @@ public:
         for (std::size_t i = 0; i < count; ++i) {
             const auto& entry = raw[i];
             if (entry.epoch != current_epoch || entry.kind != RawKind::container) continue;
-            if (entry.from == 0x14 && entry.to == 0) out.push_back({entry.base, entry.reference});
+            if (entry.from == 0x14 || entry.to == 0x14 || entry.reference != 0)
+                out.container_changes.push_back({entry.reference, entry.base});
+            if (entry.from == 0x14 && entry.to == 0) out.dropped_items.push_back({entry.base, entry.reference});
         }
         return out;
+    }
+
+    // Backward-compatible wrapper draining player drop events only.
+    [[nodiscard]] static std::vector<DroppedItem> take_dropped_items() {
+        return take_object_container_events().dropped_items;
     }
 
     // Game pump only. Every engine lookup happens here; the result is copied and bounded.
@@ -177,6 +193,11 @@ public:
         for (std::size_t i = 0; i < count; ++i) {
             const auto& entry = raw[i];
             if (entry.epoch != current_epoch) continue;
+            if (entry.kind == RawKind::container &&
+                (entry.from == 0x14 || entry.to == 0x14 || entry.reference != 0) &&
+                result.container_changes.size() < raw_capacity) {
+                result.container_changes.push_back({entry.reference, entry.base});
+            }
             if (entry.kind == RawKind::furniture) {
                 furniture_used(entry, now, result.events);
             } else if (entry.from == 0 && entry.to == 0x14 && entry.reference != 0) {
