@@ -270,7 +270,7 @@ final class NpcProfileRevisionDao
         );
         $rows = $db->fetchAllAssociative(
             "SELECT id, xmin::text AS version, left(label, 128) AS label, slot, default_npc,
-                metadata->'MIDDLE_TERM_MEMORY_ENABLED' AS middle, metadata->>'LLM_RANDOMIZER_ENABLED' AS random,
+                COALESCE(metadata->'MIDDLE_TERM_MEMORY_ENABLED', to_jsonb((SELECT config_value FROM public.core_config_setting WHERE scope = 'general' AND config_key = 'MIDDLE_TERM_MEMORY_ENABLED'))) AS middle, metadata->>'LLM_RANDOMIZER_ENABLED' AS random,
                 llm_primary_id, llm_secondary_id, llm_tertiary_id, llm_quaternary_id
              FROM public.core_profiles WHERE slot > 0 OR id = ? OR default_npc = '1'
              ORDER BY slot, id LIMIT 259 FOR SHARE", [$npc['profile_id']]

@@ -10,11 +10,19 @@ use Synth\Core\Entities\System\Npc;
 
 final class PromptPreview
 {
-    /** Reject a concurrent load, new line or edit. Neither session identifiers nor log content leave this read. */
-    public static function read(): ?array
+    /** The NPCs the preview can show: those who spoke in the loaded game, newest first. */
+    public static function speakers(): array
     {
         $session = AiQuest::loadedSession();
-        if ($session === null || ($row = Npc::previewSpeaker($session)) === null) {
+
+        return $session === null ? [] : Npc::previewSpeakers($session);
+    }
+
+    /** Reject a concurrent load, new line or edit. Neither session identifiers nor log content leave this read. */
+    public static function read(?int $npc = null): ?array
+    {
+        $session = AiQuest::loadedSession();
+        if ($session === null || ($row = Npc::previewSpeaker($session, $npc)) === null) {
             return null;
         }
 
@@ -25,7 +33,7 @@ final class PromptPreview
                 $sections[$tag] = $text;
             }
         }
-        if (!$sections || $row !== Npc::previewSpeaker($session) || $session !== AiQuest::loadedSession()) {
+        if (!$sections || $row !== Npc::previewSpeaker($session, $npc) || $session !== AiQuest::loadedSession()) {
             return null;
         }
 

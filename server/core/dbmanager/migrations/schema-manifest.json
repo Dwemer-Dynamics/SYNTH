@@ -1032,6 +1032,12 @@
             "files": {
                 "Version20270125110000.php": "18f1bd0d97ea72d69f73ae657eeab3529e06c7384dcc9dc3fbb8c2446152e5ea"
             }
+        },
+        "Version20270125120000": {
+            "class": "Synth\\Migrations\\Version20270125120000",
+            "files": {
+                "Version20270125120000.php": "1eb78592133891ab72b3692567f48f2efac8d55c8b0ecfefead802ed5cc3338e"
+            }
         }
     }
 }

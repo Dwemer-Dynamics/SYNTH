@@ -521,7 +521,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
                 item.partial ? h('p', {class: 'pv-meta', text: 'Not everything in sight was listed.'}) : null)));
             scans.hidden = data.items.length === 0;
             none.hidden = data.enabled && data.items.length !== 0;
-            none.textContent = data.enabled ? 'No scans yet.' : 'NPC Perception is turned off in Settings → Context & Memory.';
+            none.textContent = data.enabled ? 'No scans yet.' : 'NPC Sight is turned off in Settings → Context & Memory.';
         } catch (error) {
             if (failed(error)) none.textContent = 'Scans could not be read.';
         }
