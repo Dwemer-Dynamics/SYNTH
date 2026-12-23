@@ -710,7 +710,7 @@ SynthUi.page('narrator', ctx => {
                     h('div', {}, h('span', {class: 'synth-muted', text: 'Profile: '}), profile ? (profile.name || 'Profile ' + profile.id) : 'Global'),
                     h('div', {}, h('span', {class: 'synth-muted', text: 'Voice: '}), String(settings.voiceid || '').trim() || 'Not set'),
                     h('div', {class: 'nr-excerpt synth-muted', text: 'The lead voice the player hears: when it speaks, who it is and how narration text is handled.'}))),
-            h('div', {class: 'nr-chips'}, h('span', {class: 'synth-pill nr-chip-builtin', text: 'Built-In'})),
+            h('div', {class: 'nr-chips'}, h('span', {class: 'synth-pill nr-chip-builtin', title: 'Ships with SYNTH.', text: 'Built-In'})),
             open);
         const show = () => { builtinEditor.showModal(); builtinEditor.querySelector('#nr-builtin-title').focus(); };
         card.addEventListener('click', show);

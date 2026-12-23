@@ -19,7 +19,7 @@
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% if view in ['catalog-admin', 'authored-admin'] %}{% set back %}<a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge">&larr; Back To World Knowledge</a>{% endset %}{{ ui.page_head(page.title, page.note, {actions_html: back}) }}{% else %}{{ ui.page_head(page.title, page.note) }}{% endif %}{% endblock %}
 {% block page_tabs %}{% if view not in ['catalog-admin', 'authored-admin'] %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: view} %}{% endif %}{% endblock %}
 {% block styles %}
-<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css?v=tablet-1">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css?v=wp16-1">
 <link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge.css?v=wk-2c">
 {% if view == 'dynamic' %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-dynamic.css?v=wk-2c">{% endif %}
 {% endblock %}
