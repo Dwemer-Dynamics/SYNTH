@@ -243,17 +243,8 @@ abstract class DatabaseTestCase extends TestCase
 
     public function setUpDefaultMinimeMocks() {
         // mock minime
-        $GLOBALS["mockMinimeExtract"] = function($text) {
-            return '{"is_memory_recall": "No", "elapsed_time": "0.05 seconds"}';
-        };
-        $GLOBALS["mockMinimePostTopic"] = function($text) {
-            return "null";
-        };
-        $GLOBALS["mockMinimeTask"] = function($text) {
-            return "null";
-        };
-        $GLOBALS["mockMinimeTopic"] = function($text) {
-            return '{"input_text": "'.$text.'", "generated_tags": "'.$text.'", "elapsed_time": "0.05 seconds"}';
+        $GLOBALS["mockMinimeDetectMemory"] = function($text) {
+            return false;
         };
     }
 

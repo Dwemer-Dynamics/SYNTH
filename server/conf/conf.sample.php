@@ -44,7 +44,6 @@ $DYNAMIC_PROFILE=false; //Dynamic profile updates using a timer system.
 // NOTE: AUTO_DIARY and AUTO_DIARY_WAIT have been moved to profile-level settings. Configure them in your profile settings UI instead of here.
 $CONDITION_CONTEXT_ENABLED=true; //Add one short line about radiation, addictions, active chems/effects, crippled limbs, low health and power armor to the prompt.
 $POWER_AWARENESS_ENABLED=false; //Enable Power Awareness system. NPCs will be aware of relative power levels and react appropriately to threats.
-$MINIME_T5=false; //Legacy setting. MiniMe v2 uses MEMORY_EMBEDDING below and never selects actions.
 $WORLDKNOWLEDGE=""; //Active NPC or narrator profile knowledge tags are applied per request.
 $WORLDKNOWLEDGE_AMOUNT=1; //Number of WorldKnowledge keywords to extract from each response. More keyword extraction will mean longer response times.
 $WORLDKNOWLEDGE_RESULT_LIMIT=3; //Maximum World Knowledge articles included in one prompt after conversational and forced selection.
@@ -172,7 +171,14 @@ $CORE_CONNECTOR_DECISION=0; // Dedicated openrouterjson connector with a typesaf
 $JEV_ACTION_TIMEOUT_MS=350; // One request, no retries; clamped to 50..750 ms, then ordinary actions fall back.
 $TWO_STEP_ACTIONS_ENABLED=false; // Optional second call that picks a negotiated action for an action-free reply.
 $CORE_CONNECTOR_TWO_STEP=0; // Fast connector for the second call; 0 uses Small when configured.
+$ACTIONS_BACKUP_ALWAYS=false; // Testing: send every action choice to the actions backup.
+$ACTIONS_SHORT_CHOICES=false; // Offer the actions backup only named and a few nearby people.
 $TWO_STEP_ACTION_TIMEOUT_MS=4000; // One attempt, clamped to 500..10000 ms; late answers are dropped.
+$CORE_CONNECTOR_AUTO_CHAT=0; // Auto Chat; 0 uses CORE_CONNECTOR_PLAYER, then Small.
+$CORE_CONNECTOR_QUEST_PROGRESS=0; // Quest checks; 0 uses the decision route.
+$SPEECH_TARGET_AI=false; // Ask who a voice line without a nearby name was meant for.
+$CORE_CONNECTOR_SPEECH_TARGET=0; // Voice targeting; 0 uses the decision route.
+$CORE_CONNECTOR_CONVERSATIONS=0; // Who answers; 0 uses the decision route.
 $JEV_ACTION_MIN_CONFIDENCE=0.8; // Uncertain/invalid answers retain the existing action path.
 $CORE_CONNECTOR_PROFILES=1;
 $RELLLM_CONNECTOR=5; // Relationship Management default (Mistral Small 3.2 24B)
@@ -417,7 +423,7 @@ $STT["INWORLD"]["LANGUAGE"]="en-US"; //BCP-47 language code, blank for auto-dete
 //[Memory Configuration]
 //Memory Settings
 $FEATURES["MEMORY_EMBEDDING"]["ENABLED"]=true; //Long term memory embedding.
-$FEATURES["MEMORY_EMBEDDING"]["TXTAI_URL"]='http://127.0.0.1:8082'; //MiniMe v2 base URL. Port 8092 is reserved for notifications by default.
+$FEATURES["MEMORY_EMBEDDING"]["TXTAI_URL"]='http://127.0.0.1:8092'; //MiniMe v2 base URL.
 $FEATURES["MEMORY_EMBEDDING"]["USE_TEXT2VEC"]=true; //Use MiniMe for memory classification and embeddings.
 
 $FEATURES["MEMORY_EMBEDDING"]["MEMORY_TIME_DELAY"]=12; //Time in minutes to delay before using a memory in a prompt.
@@ -446,6 +452,7 @@ $FEATURES["MISC"]["LIFE_LINK_PLUGIN"]=false; // WIP. Use life link plugin for dy
 $BORED_EVENT_SERVERSIDE=false;
 $RECHAT_ALLOW_ACTIONS=true;
 $RECHAT_MODE='random'; // tight = listener-only, conversational = focused back-and-forth, group = rotate around nearby NPCs, random = roll one mode per chain
+$RECHAT_AI_PICKS=false; // The decision model picks who answers or ends the exchange; RECHAT_MODE is the fallback.
 $ENFORCE_STRICT_RECHAT_RESPONSE=false; // if true, rechat responders must address the previous speaker directly
 $RANDOM_NARATION=false;
 $RANDOM_NARATION_CHANCE=15;

@@ -19,6 +19,9 @@ final class ModelSlot {
     // Background writers that use the Large tasks model until they have their own.
     private const LARGE = ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES'];
 
+    // The one slot every dialogue reply shares while CONVERSATIONS_REPLIES_AT_ONCE is 1.
+    private const REPLY = 'synth.reply';
+
     private static array $held = [];
     private static array $scope = [];
     private bool $released = false;
@@ -60,6 +63,10 @@ final class ModelSlot {
         $value = $saved === null ? Bootstrap::config($name) : ($saved[$name] ?? '');
         if (!in_array($value, [null, '', 0, '0'], true)) {
             return (int) $value;
+        }
+        // Auto Chat keeps the model it shared with rewrites until it has its own.
+        if ($name === 'CORE_CONNECTOR_AUTO_CHAT') {
+            return self::role('CORE_CONNECTOR_PLAYER', $saved);
         }
         // Rewrites and Auto Chat are small tasks. They never borrow the Standard model.
         if ($name === 'CORE_CONNECTOR_PLAYER') {
@@ -175,7 +182,40 @@ final class ModelSlot {
         if (!$id && ($row['url'] ?? null) === $url && ($row['model'] ?? null) === $model) {
             $id = (int) ($row['id'] ?? 0);
         }
-        return self::enter($url, $model, $timeout, $active, $id);
+        return self::enter($url, $model, $timeout, $active, $id) ?? self::reply($timeout, $active);
+    }
+
+    /**
+     * With CONVERSATIONS_REPLIES_AT_ONCE at 1, one dialogue reply at a time over every model: your turn waits for the reply
+     * under way and nearby talk gives up. Workers and tool requests never count. Single Model Mode schedules by itself.
+     */
+    private static function reply(int &$milliseconds, callable $active): ?self {
+        $priority = self::priority();
+        if (self::enabled() || $priority === self::QUEUED || $priority === self::WORKER || isset(self::$held[self::REPLY])
+            || (int) (Bootstrap::config('CONVERSATIONS_REPLIES_AT_ONCE') ?? 2) !== 1) {
+            return null;
+        }
+        $start = hrtime(true);
+        $slot = self::acquire(self::REPLY, $priority, $start + $milliseconds * 1000000, $active, null);
+        $milliseconds = max(1, $milliseconds - (int) ceil((hrtime(true) - $start) / 1000000));
+
+        return $slot;
+    }
+
+    // The issuing scope's priority, else the one the current request's purpose has.
+    private static function priority(): int {
+        $scope = self::$scope[self::owner()] ?? [];
+        if (!$scope && (Bootstrap::config('SYNTH_PROFILE_JOB_LEASE') || Bootstrap::config('SYNTH_MEMORY_JOB_LEASE'))) {
+            return self::WORKER;
+        }
+        return end($scope)[0] ?? match (Bootstrap::gameRequest()[0] ?? '') {
+            'rechat', 'director', 'instruction' => self::CONVERSATION,
+            'greeting', 'npc_greeting', 'auto_greeting', 'bored', 'combat_bark', 'combatbark',
+            'background', 'narration', 'random_narration' => self::AMBIENT,
+            'diary', 'diary_player', 'relationship_eval', 'summary', 'middleterm' => self::WORKER,
+            'inputtext', 'inputtext_s', 'narrator_inputtext', 'inputaudio', 'inputaudio_s' => self::PLAYER,
+            default => Bootstrap::claimedRequest() ? self::PLAYER : self::QUEUED,
+        };
     }
 
     // Classify the request after routing. A named image and a chat request use the same key.
@@ -197,19 +237,7 @@ final class ModelSlot {
             return null;
         }
         $scope = self::$scope[self::owner()] ?? [];
-        $purpose = Bootstrap::gameRequest()[0] ?? '';
-        $priority = end($scope)[0] ?? match ($purpose) {
-            'rechat', 'director', 'instruction' => self::CONVERSATION,
-            'greeting', 'npc_greeting', 'auto_greeting', 'bored', 'combat_bark', 'combatbark',
-            'background', 'narration', 'random_narration' => self::AMBIENT,
-            'diary', 'diary_player', 'relationship_eval', 'summary', 'middleterm' => self::WORKER,
-            'inputtext', 'inputtext_s', 'narrator_inputtext', 'inputaudio', 'inputaudio_s' => self::PLAYER,
-            default => Bootstrap::claimedRequest() ? self::PLAYER : self::QUEUED,
-        };
-        if (!$scope && (Bootstrap::config('SYNTH_PROFILE_JOB_LEASE') || Bootstrap::config('SYNTH_MEMORY_JOB_LEASE'))) {
-            $priority = self::WORKER;
-        }
-        $slot = self::acquire($key, $priority, $start + $milliseconds * 1000000, $active, $id);
+        $slot = self::acquire($key, self::priority(), $start + $milliseconds * 1000000, $active, $id);
         // Recheck caller-owned consent while holding the destination, before any transport starts.
         $beforeDispatch = end($scope)[2] ?? null;
         if ($beforeDispatch !== null) {

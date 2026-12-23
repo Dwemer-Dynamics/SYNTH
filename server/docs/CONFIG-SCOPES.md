@@ -177,6 +177,10 @@ Connector choices that are columns of `core_profiles` (`llm_primary_id` … `llm
 |---|---|---|
 | `llm.director_connector_id` | `CORE_CONNECTOR_DIRECTOR` | G |
 | `llm.player_connector_id` | `CORE_CONNECTOR_PLAYER` | G |
+| `llm.auto_chat_connector_id` | `CORE_CONNECTOR_AUTO_CHAT` (empty: player, then Small) | G |
+| `llm.quest_progress_connector_id` | `CORE_CONNECTOR_QUEST_PROGRESS` (empty: decision route) | G |
+| `llm.speech_target_connector_id` | `CORE_CONNECTOR_SPEECH_TARGET` (empty: decision route) | G |
+| `llm.conversations_connector_id` | `CORE_CONNECTOR_CONVERSATIONS` (empty: decision route) | G |
 | `llm.summary_connector_id` | `CORE_CONNECTOR_SUMMARY` | G |
 | `llm.middleterm_connector_id` | `CORE_CONNECTOR_MEDIUMTERM` | G |
 | `llm.scene_classifier_connector_id` | `CORE_CONNECTOR_SCENECLASSIFIER` | G |

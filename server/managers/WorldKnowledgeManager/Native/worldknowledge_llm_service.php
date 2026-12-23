@@ -2,7 +2,7 @@
 
 /**
  * LLM-based topic extraction for Japanese language support
- * This replaces the T5-based minimeTopic function for multilingual support
+ * Uses the LLM so topic extraction works in every language
  */
 
 require_once dirname(__DIR__, 3).'/lib/../lib/autoload.php';

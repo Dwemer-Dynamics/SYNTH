@@ -3,8 +3,8 @@
 /**
  * Runs the wake-up notification channel for the plugin.
  *
- *   php bin/notify-server.php [--host=127.0.0.1] [--port=8091] [--internal-port=8092]
- *   php bin/notify-server.php --check [--internal-port=8092]
+ *   php bin/notify-server.php [--host=127.0.0.1] [--port=8091] [--internal-port=18095]
+ *   php bin/notify-server.php --check [--internal-port=18095]
  *
  * Defaults come from SYNTH_NOTIFY_HOST / SYNTH_NOTIFY_PORT / SYNTH_NOTIFY_INTERNAL_PORT. The plugin-facing listener
  * binds loopback unless --host says otherwise; remote hosting binds it as the remote-hosting guide describes for the
