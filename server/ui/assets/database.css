@@ -45,7 +45,9 @@
 .database-page [data-facts] code { padding: 1px 5px; border-radius: 4px; background: var(--synth-surface-3); color: var(--synth-text); }
 .database-page .db-kind { padding: 1px 8px; border: 1px solid var(--synth-accent-border); border-radius: 999px; background: transparent !important; color: var(--synth-accent-bright) !important; font-size: 11px; font-weight: 700; text-transform: uppercase; }
 .database-page .db-scheduled { margin-top: 16px; }
-.database-page .db-next { max-width: 80ch; }
+.database-page .db-next { max-width: 80ch; margin-top: 14px; }
+/* The tables scroll inside CHIM's bordered box. */
+.database-page .synth-table-scroll { box-sizing: border-box; width: 100%; margin-top: 10px; padding: 12px; border: 1px solid var(--synth-border); border-radius: 10px; }
 .database-page .db-empty { margin: 0; padding: 12px 4px; color: var(--synth-text-muted); font-size: 14.4px; }
 .database-page .db-label input[type="file"]::file-selector-button { min-height: 30px; margin: 0 8px 0 0; padding: 4px 10px; border: 1px solid #565656; border-radius: 6px; background: #3b3b3b; color: var(--synth-text); font: 600 12px/1.2 var(--synth-font-body); cursor: pointer; }
 @media (max-width: 600px) {

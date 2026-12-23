@@ -112,7 +112,7 @@ SynthUi.page('keys', ctx => {
     // Reveal shared writes only on request. Cancelling clears the draft and returns keyboard focus.
     const providerPanel = (name, summary, secret, ...buttons) => {
         const action = summary ? 'Edit' : 'Add';
-        const edit = h('button', {type: 'button', text: action, disabled: !storeUp,
+        const edit = h('button', {type: 'button', text: action, disabled: !storeUp, hidden: !storeUp && !summary,
             'aria-label': action + ' ' + name + ' key', 'aria-expanded': 'false'});
         const cancel = h('button', {type: 'button', text: 'Cancel'});
         const controls = h('div', {class: 'keys-controls', hidden: true}, secret, ...buttons, cancel);

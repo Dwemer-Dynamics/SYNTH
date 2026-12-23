@@ -9,7 +9,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'keys', class: 'keys-page', title: 'API Keys', note: 'Keys for paid AI and voice services'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/keys.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/keys.css?v=wp22-1">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
 {% block page_attrs %} data-key-test-token="{{ key_test_token }}"{% endblock %}
 {% block page_body %}
@@ -73,4 +73,4 @@
     content_html: '<iframe name="key-test-frame" title="API key test" src="about:blank"></iframe>'}) }}
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/keys.js?v=ploofy-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/keys.js?v=wp22-1" defer></script>{% endblock %}

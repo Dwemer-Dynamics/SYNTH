@@ -9,12 +9,12 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'narrator', class: 'settings-page narrator-page', title: 'Narrators'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/narrator.css?v=wp16-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=wp22-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/narrator.css?v=wp22-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {# CHIM 4's narrator directory: narrator cards, each opening an editor window. The built-in narrator's card opens the
    shared settings (with Discard and Save All); a private narrator's card opens its revision editor; New Narrator opens
    an empty one. #}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" class="btn-primary" data-private-new>+ New Narrator</button>{% endset %}{{ ui.page_head(page.title, 'Your lead voice and the private narrators the player can select in game', {actions_html: actions}) }}{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" class="btn-save" data-private-new>+ New Narrator</button>{% endset %}{{ ui.page_head(page.title, 'Your lead voice answers you and comments on events. Invited guests can join in after a reply', {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <p class="synth-status" data-status role="status">Loading the narrator…</p>

@@ -6,13 +6,13 @@
 
   The catalog rows are read only (a resync is their only change). The record dialog's Edit button sets a game location's
   overrides (core_location_override, /api/v1/edit/locations/overrides/{id}): a shown name, a description and Hidden, which NPC
-  prompts read; "Use game values" clears them. The Custom sources list the places the player named for this save or for
+  prompts read; "Use Game Values" clears them. The Custom sources list the places the player named for this save or for
   every save (core_location_place, core_location_place_shared, managers/LocationManager/LocationPlaces): name the spot the player stands on, rename it, change its radius or description,
   share it or delete it, through /api/v1/edit/locations/places.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Game locations synced from Fallout 4 and your custom locations, kept in one list'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=wp20-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=wp22-1">{% endblock %}
 {% block page_body %}
 <section class="locations-sync" aria-label="Location sync" data-sync>
     <p class="locations-sync-summary" data-sync-summary>Reading the sync state…</p>
@@ -60,7 +60,7 @@
     <form method="dialog" data-place-form>
         <div class="control-dialog-head">
             <h2 id="place-add-title" class="control-dialog-title">Add Custom Location</h2>
-            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-place-add-cancel>Cancel</button></div>
+            <button type="button" class="synth-dialog-close" data-place-add-cancel aria-label="Close">×</button>
         </div>
         <p class="synth-muted">Names the spot where the player stands, such as a camp or a home. NPCs are told when the player is there. Outdoors only, with flat Fallout 4 running this save.</p>
         <p class="synth-status" data-place-status role="status" tabindex="-1"></p>
@@ -73,13 +73,14 @@
             <label>Radius (game units, 70 per metre) <input type="number" name="radius" min="256" max="20000" step="1" value="2048"></label>
             <label>Description <input name="description" maxlength="1000" autocomplete="off" placeholder="Optional, told to NPCs with the name"></label>
         </div>
+        <div class="synth-dialog-foot"><button type="button" data-place-add-cancel>Cancel</button><button type="submit" class="btn-save">Add Location</button></div>
     </form>
 </dialog>
 <dialog class="control-dialog" data-place-dialog aria-labelledby="place-edit-title">
     <form method="dialog" data-place-edit>
         <div class="control-dialog-head">
-            <h2 id="place-edit-title" class="control-dialog-title">Edit place</h2>
-            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-place-share>Share With All Saves</button><button type="button" data-place-cancel>Cancel</button></div>
+            <h2 id="place-edit-title" class="control-dialog-title">Edit Place</h2>
+            <button type="button" class="synth-dialog-close" data-place-cancel aria-label="Close">×</button>
         </div>
         <p class="synth-muted" data-place-scope></p>
         <p class="synth-status" data-place-edit-status role="status"></p>
@@ -88,12 +89,13 @@
             <label>Radius (game units) <input type="number" name="radius" min="256" max="20000" step="1" required></label>
             <label>Description <textarea name="description" maxlength="1000" rows="4"></textarea></label>
         </div>
+        <div class="synth-dialog-foot"><button type="button" data-place-cancel>Cancel</button><button type="submit" class="btn-save">Save Changes</button><button type="button" data-place-share>Share With All Saves</button><button type="button" class="btn-danger" data-place-delete>Delete</button></div>
     </form>
 </dialog>
 <dialog class="control-dialog" data-dialog aria-labelledby="location-title">
     <div class="control-dialog-head">
         <h2 id="location-title" class="control-dialog-title" data-dialog-title tabindex="-1">Location</h2>
-        <div class="control-dialog-actions"><button type="button" data-override-open hidden>Edit</button><button type="button" data-close>Close</button></div>
+        <button type="button" class="synth-dialog-close" data-close aria-label="Close">×</button>
     </div>
     <p class="synth-status" data-dialog-status role="status"></p>
     <div data-dialog-body hidden>
@@ -109,12 +111,13 @@
         <div class="control-chips" data-children></div>
         <p class="synth-muted locations-dialog-note">The game's data is shown as it was last sent. Locations are changed only by a new export from the game; Edit sets what NPCs are told instead, and survives a resync.</p>
     </div>
+    <div class="synth-dialog-foot"><button type="button" data-close>Close</button><button type="button" data-override-open hidden>Edit</button></div>
 </dialog>
 <dialog class="control-dialog" data-override-dialog aria-labelledby="override-title">
     <form method="dialog" data-override-form>
         <div class="control-dialog-head">
             <h2 id="override-title" class="control-dialog-title" data-override-title>Edit location</h2>
-            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-override-reset>Use game values</button><button type="button" data-override-cancel>Cancel</button></div>
+            <button type="button" class="synth-dialog-close" data-override-cancel aria-label="Close">×</button>
         </div>
         <p class="synth-status" data-override-status role="status"></p>
         <p class="synth-muted">What NPCs are told about this location. Empty fields use the game's own values.</p>
@@ -123,7 +126,8 @@
             <label>Description <textarea name="description" maxlength="1000" rows="4" placeholder="Optional, told to NPCs while the player is here"></textarea></label>
             <label><input type="checkbox" name="hidden"> Hidden: NPCs are never told of this location</label>
         </div>
+        <div class="synth-dialog-foot"><button type="button" data-override-cancel>Cancel</button><button type="submit" class="btn-save">Save Overrides</button><button type="button" data-override-reset>Use Game Values</button></div>
     </form>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=wp20-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=wp22-1" defer></script>{% endblock %}

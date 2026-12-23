@@ -5,7 +5,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'roleplay-songs', class: 'roleplay-view songs-page', title: 'Songs', note: 'Songs musicians performed, with lyrics and audio'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/bard-songs.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/bard-songs.css?v=wp22-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 <section class="song-library" data-library aria-label="Saved songs">

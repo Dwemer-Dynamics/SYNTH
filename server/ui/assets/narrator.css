@@ -82,5 +82,4 @@
 /* CHIM's Built-In chip: a rounded pill with a dot. */
 .narrator-page .nr-chips .synth-pill { display: inline-flex; align-items: center; gap: 5px; width: auto; min-width: 0; padding: 1px 8px; border: 1px solid rgba(var(--synth-accent-rgb), .5) !important; border-radius: 999px; background: rgba(var(--synth-accent-rgb), .1) !important; color: var(--synth-accent-bright) !important; font-size: 12px; line-height: 1.5; white-space: nowrap; }
 .narrator-page .nr-chips .synth-pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-/* The header button keeps the header at its usual height. */
-.narrator-page [data-private-new] { min-height: 30px !important; margin: 0 !important; padding: 4px 12px !important; }
+.narrator-page [data-private-new] { min-height: 36px !important; margin: 0 !important; padding: 6px 14px !important; font-weight: 600; }

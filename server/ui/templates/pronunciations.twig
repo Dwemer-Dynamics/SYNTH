@@ -1,6 +1,6 @@
 {% extends 'layouts/tts-studio.twig' %}
-{% set page = {key: 'pronunciations', class: 'tts-studio-page pron-page', title: 'TTS Studio', note: 'Voice samples, provider voices, fallback voices and pronunciations for SYNTH speech.'} %}
-{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/pronunciations.css?v=edit-filter-1">{% endblock %}
+{% set page = {key: 'pronunciations', class: 'tts-studio-page pron-page', title: 'TTS Studio', note: 'Voice samples, fallback voices, filler lines and pronunciations for every TTS service'} %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/pronunciations.css?v=wp22-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block studio_note %}
 <p class="pron-note"><strong>Note:</strong> Each Play request sends the selected spelling to your voice provider and may incur a charge. Saved rules do not apply during playback.</p>
@@ -85,7 +85,7 @@
 
 {% for builtin in [false, true] %}
 <section class="content-section" aria-labelledby="pron-{{ builtin ? 'defaults' : 'rules' }}">
-    <h2 id="pron-{{ builtin ? 'defaults' : 'rules' }}">{{ builtin ? 'Built-in' : 'Custom' }} Pronunciations</h2>
+    <h2 id="pron-{{ builtin ? 'defaults' : 'rules' }}">{{ builtin ? 'Built-In' : 'Custom' }} Pronunciations</h2>
     <div class="pron-toolbar">
         <label class="pron-toolbar-field"><span class="pron-label">{{ builtin ? 'Filter built-ins' : 'Filter entries' }}</span>
             <input class="pron-field" type="search" autocomplete="off" spellcheck="false" {{ builtin ? 'data-builtin-filter' : 'data-filter' }}>

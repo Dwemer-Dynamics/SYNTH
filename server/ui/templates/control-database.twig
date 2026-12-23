@@ -8,7 +8,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'database', class: 'control-view database-page', title: 'Database', note: 'Back up, restore and maintain the SYNTH database'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/database.css?v=wp19">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/database.css?v=wp22-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 <div class="synth-card db-card">
@@ -38,7 +38,6 @@
             <tbody data-rows></tbody>
         </table>
     </div>
-    <p class="db-meta db-next">Restoring replaces the whole SYNTH database with the backup. A safety backup of the current database is made first.</p>
 </section>
 <section class="db-section" aria-labelledby="db-kept-title">
     <h2 id="db-kept-title" class="db-heading">Previous Databases Kept After A Restore</h2>
@@ -54,6 +53,7 @@
         </div>
     </div>
 </section>
+<p class="db-meta db-next">Restoring replaces the whole SYNTH database with the backup. A safety backup of the current database is made first.</p>
 <section class="db-section db-maintenance" aria-labelledby="db-maintenance-title">
     <h2 id="db-maintenance-title" class="db-heading">Maintenance</h2>
     <p class="db-meta">Checks and tidies the database without touching your data. Nothing runs until you press a button.</p>

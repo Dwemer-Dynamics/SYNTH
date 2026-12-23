@@ -205,7 +205,7 @@ body .st-pick-field > button { flex: none; white-space: nowrap; }
 .settings-page .st-row.is-dirty { border-color: var(--synth-accent); }
 .settings-page .st-row .st-label { color: #e0e0e0; font-size: 14px; font-weight: 700; }
 .settings-page .st-row > .st-help { color: #bbb; font-size: 12px; line-height: 1.45; }
-.settings-page .st-section:not(.is-more-open) .st-row.is-advanced { display: none; }
+.settings-page .st-section:not(.is-more-open) :is(.st-row, .st-cx-more).is-advanced { display: none; }
 .settings-page .st-section:not(.is-more-open) .st-group:not(:has(.st-row:not(.is-advanced))) { display: none; }
 body .settings-page button.st-more-toggle {
     display: block; margin: 10px 0 0; min-height: 0 !important; padding: 5px 12px !important; border: 1px dashed #555 !important;
@@ -337,7 +337,7 @@ body .settings-page .st-mode-controls input[type=checkbox] { width: auto; min-he
 .settings-page [data-category="global-connectors"] .st-row.st-voice-row { min-height: 42px; grid-template-columns: minmax(8rem, 16.25rem) minmax(0, 1fr) auto; grid-template-areas: "title control action"; }
 .settings-page .st-voice-row > .st-cx-link { grid-area: action; color: var(--synth-accent); font-size: 13px; font-weight: 700; white-space: nowrap; }
 .settings-page .st-voice-row > .st-cx-current::after { display: none; }
-.settings-page .st-cx-links { margin: 8px 0 0; text-align: right; color: var(--synth-text-muted); font-size: 12.5px; }
+.settings-page .st-cx-links { margin: 0; text-align: right; color: var(--synth-text-muted); font-size: 12.5px; }
 .settings-page .st-cx-links a { color: var(--synth-accent); font-weight: 600; }
 @media (max-width: 760px) {
     .settings-page [data-category="global-connectors"] .st-row.st-voice-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title action" "control control"; }
@@ -384,3 +384,9 @@ body .settings-page .st-rules button.sc-reset:disabled { display: none; }
     .settings-page .st-rules tr { padding: 5px 0; border-bottom: 1px solid #404040; }
     .settings-page .st-rules td:last-child::before { content: "Wait after"; }
 }
+
+/* WP22: Models rows and headings at CHIM's compact height. */
+.settings-page [data-category="global-connectors"] > section.st-card { padding-bottom: 10px; }
+.settings-page [data-category="global-connectors"] > section.st-card > h2 { margin-bottom: 4px; padding-bottom: 6px; font-size: 1.08em; }
+body .settings-page [data-category="global-connectors"] .st-row button:is([data-favorite], .st-cx-choose) { height: 30px; min-height: 30px !important; margin-block: 0; padding-block: 3px; }
+.settings-page [data-category="global-connectors"] .st-row.st-voice-row { min-height: 43px; }

@@ -23,7 +23,9 @@
 .locations-page [data-region] th, .locations-page [data-region] td { overflow-wrap: normal; }
 .locations-page [data-region] td:first-child { min-width: 135px; }
 /* Override the global theme's button rules for inline record names and the search row. */
-.locations-page [data-details] {
+body .locations-page .control-table td :is([data-details], [data-place-change]) {
+    font-size: inherit !important;
+    font-weight: 600;
     display: block;
     padding: 0 !important;
     margin: 0 !important;
