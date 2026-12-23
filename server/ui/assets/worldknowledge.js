@@ -16,19 +16,18 @@ SynthUi.page('worldknowledge', ctx => {
     'use strict';
 
     const {root, h, api, status, toast, signal, url} = ctx;
+    const {filterRow, countBar, pager: pagerButtons, tags, words, empty} = WkList;
     const PAGE_SIZE = 50;
     const TOPIC_PATTERN = /^[\p{Ll}\p{Lo}\p{N}][\p{Ll}\p{Lo}\p{N}_'\-]*$/u;
     const ADDITIVE_FIELDS = ['basic_text', 'basic_tags', 'advanced_text', 'advanced_tags'];
 
     const catalogSummary = root.querySelector('[data-wk-catalog-summary]');
     const uncertainBanner = root.querySelector('[data-wk-uncertain]');
-    const categoriesBox = root.querySelector('[data-wk-categories]');
-    const sourcesBox = root.querySelector('[data-wk-sources]');
-    const sortBox = root.querySelector('[data-wk-sort]');
+    const filterHost = root.querySelector('[data-wk-filters]');
     const searchForm = root.querySelector('[data-wk-search]');
     const addBtn = root.querySelector('[data-wk-add]');
     const statusLine = root.querySelector('[data-wk-status]');
-    const tbody = root.querySelector('[data-wk-rows]');
+    const listHost = root.querySelector('[data-wk-list]');
     const pager = root.querySelector('[data-wk-pager]');
 
     const dialog = root.querySelector('[data-wk-dialog]');
@@ -73,21 +72,6 @@ SynthUi.page('worldknowledge', ctx => {
         addBtn.disabled = uncertain;
     };
 
-    const truncate = (text, max = 140) => {
-        const s = String(text || '').trim();
-        return s.length > max ? s.slice(0, max).trimEnd() + '…' : (s || '—');
-    };
-
-    const renderAccessChips = rule => {
-        const parts = String(rule || '').split(',').map(p => p.trim()).filter(Boolean);
-        if (!parts.length) return h('div', {class: 'library-chips'}, h('span', {class: 'library-chip', text: 'Everyone'}));
-        return h('div', {class: 'library-chips'}, parts.map(tag => (
-            tag.startsWith('!')
-                ? h('span', {class: 'library-chip is-deny', text: 'except ' + tag.slice(1)})
-                : h('span', {class: 'library-chip', text: tag})
-        )));
-    };
-
     const sourceBadge = row => {
         const cls = row.source === 'manual' ? 'is-manual' : row.source === 'custom' ? 'is-custom' : 'is-stock';
         const label = row.source === 'manual' ? 'Manual' : row.source === 'custom' ? 'Custom' : 'Stock';
@@ -113,61 +97,16 @@ SynthUi.page('worldknowledge', ctx => {
     };
 
     const renderFilters = () => {
-        const cats = ['', ...catalogCategories];
-        categoriesBox.replaceChildren(...cats.map(cat => {
-            const btn = h('button', {
-                type: 'button',
-                class: 'btn-sm' + (state.category === cat ? ' btn-primary' : ''),
-                'aria-pressed': String(state.category === cat),
-                text: cat === '' ? 'All Categories' : cat,
-            });
-            btn.addEventListener('click', () => {
-                state.category = cat;
-                state.page = 0;
-                renderFilters();
-                renderTable();
-            });
-            return btn;
-        }));
-
-        const srcOptions = [
-            ['', 'All'],
-            ['stock', 'Stock'],
-            ['custom', 'Custom'],
-            ['manual', 'Manual'],
-        ];
-        sourcesBox.replaceChildren(...srcOptions.map(([val, label]) => {
-            const btn = h('button', {
-                type: 'button',
-                class: 'btn-sm' + (state.source === val ? ' btn-primary' : ''),
-                'aria-pressed': String(state.source === val),
-                text: label,
-            });
-            btn.addEventListener('click', () => {
-                state.source = val;
-                state.page = 0;
-                renderFilters();
-                renderTable();
-            });
-            return btn;
-        }));
-
-        const sortOptions = [['asc', 'Ascending'], ['desc', 'Descending']];
-        sortBox.replaceChildren(...sortOptions.map(([val, label]) => {
-            const btn = h('button', {
-                type: 'button',
-                class: 'btn-sm' + (state.order === val ? ' btn-primary' : ''),
-                'aria-pressed': String(state.order === val),
-                text: label,
-            });
-            btn.addEventListener('click', () => {
-                state.order = val;
-                state.page = 0;
-                renderFilters();
-                renderTable();
-            });
-            return btn;
-        }));
+        const row = (label, key, options) => filterRow({label, options, value: state[key], onPick: value => {
+            state[key] = value;
+            state.page = 0;
+            renderFilters();
+            renderTable();
+        }});
+        filterHost.replaceChildren(
+            row('Filter By Category', 'category', [['', 'All Categories'], ...catalogCategories.map(category => [category, words(category)])]),
+            row('Source', 'source', [['', 'All'], ['stock', 'Stock'], ['custom', 'Custom'], ['manual', 'Manual']]),
+            row('Sort Order', 'order', [['asc', 'Ascending'], ['desc', 'Descending']]));
     };
 
     const filteredRows = () => {
@@ -188,6 +127,31 @@ SynthUi.page('worldknowledge', ctx => {
         return list;
     };
 
+    // CHIM's Oghma columns: advanced before basic, then tags, category and source.
+    const COLUMNS = ['Topic', 'Aliases', 'Topic Description (Advanced)', 'Knowledge Class (Advanced)', 'Topic Description (Basic)',
+        'Knowledge Class (Basic)', 'Tags', 'Category', 'Source', 'Actions'];
+    const entryRow = row => {
+        const text = value => h('td', {class: value ? 'wk-text' : 'wk-none', text: value.trim() || 'None'});
+        const editBtn = h('button', {type: 'button', 'data-wk-edit': row.topic, 'aria-label': `Edit ${row.topic}`, text: 'Edit'});
+        editBtn.addEventListener('click', () => openTopicModal(row.topic));
+        let delBtn = null;
+        if (row.source !== 'stock') {
+            delBtn = h('button', {type: 'button', class: 'danger', 'data-wk-del': row.topic, 'aria-label': `Delete ${row.topic}`, text: 'Delete'});
+            delBtn.addEventListener('click', () => openDeletePreview(row.topic));
+        }
+        return h('tr', {'data-topic': row.topic, 'data-source': row.source},
+            h('td', {text: row.topic}),
+            text(row.aliases),
+            text(row.advanced_text),
+            h('td', {}, tags(row.advanced_tags, 'Everyone')),
+            text(row.basic_text),
+            h('td', {}, tags(row.basic_tags, 'Everyone')),
+            text(row.tags.split(',').map(tag => tag.trim()).filter(Boolean).join(', ')),
+            h('td', {text: words(row.category) || 'None'}),
+            h('td', {}, sourceBadge(row)),
+            h('td', {}, h('div', {class: 'wk-row-actions'}, editBtn, delBtn)));
+    };
+
     const renderTable = () => {
         const list = filteredRows();
         const total = list.length;
@@ -196,69 +160,26 @@ SynthUi.page('worldknowledge', ctx => {
         const start = state.page * PAGE_SIZE;
         const slice = list.slice(start, start + PAGE_SIZE);
 
+        status(statusLine, '');
+        pager.replaceChildren(...pagerButtons({offset: start, total, size: PAGE_SIZE, onGo: offset => { state.page = offset / PAGE_SIZE; renderTable(); }}));
         if (total === 0) {
-            status(statusLine, allRows.length ? 'No articles match these filters.' : 'No World Knowledge articles found.');
-            tbody.replaceChildren(h('tr', {}, h('td', {colspan: 10, class: 'synth-muted', text: 'No matching entries.'})));
-            pager.hidden = true;
+            const clear = h('button', {type: 'button', text: 'Clear search and filters'});
+            clear.addEventListener('click', () => {
+                Object.assign(state, {q: '', category: '', source: '', page: 0});
+                searchForm.elements.q.value = '';
+                renderFilters();
+                renderTable();
+            });
+            listHost.replaceChildren(allRows.length ? empty('No entries match.', clear)
+                : empty('No World Knowledge entries yet.', h('p', {text: 'Sync the stock catalog in Database Management, or add your own entry.'})));
             return;
         }
-
-        // CHIM's count bar: highlighted range and total on the left, the page on the right.
-        status(statusLine, '');
-        statusLine.classList.add('library-count');
-        statusLine.replaceChildren(
-            h('span', {}, 'Showing ', h('strong', {text: `${(start + 1).toLocaleString()}–${(start + slice.length).toLocaleString()}`}), ' of ', h('strong', {text: total.toLocaleString()}), ' entries'),
-            h('span', {}, 'Page ', h('strong', {text: String(state.page + 1)}), ' of ', h('strong', {text: String(pages)})));
-
-        tbody.replaceChildren(...slice.map(row => {
-            const editLabel = row.source === 'stock'
-                ? 'Edit'
-                : 'Edit';
-            const editBtn = h('button', {
-                type: 'button',
-                class: 'btn-sm',
-                'data-wk-edit': row.topic,
-                text: editLabel,
-            });
-            editBtn.addEventListener('click', () => openTopicModal(row.topic));
-
-            const actions = [editBtn];
-            if (row.source !== 'stock') {
-                const delBtn = h('button', {
-                    type: 'button',
-                    class: 'btn-sm danger',
-                    'data-wk-del': row.topic,
-                    text: 'Delete',
-                });
-                delBtn.addEventListener('click', () => openDeletePreview(row.topic));
-                actions.push(delBtn);
-            }
-
-            return h('tr', {'data-topic': row.topic, 'data-source': row.source},
-                // CHIM's Oghma columns: advanced before basic, then tags, category and source.
-                h('td', {class: 'synth-mono'}, row.topic),
-                h('td', {class: 'library-small', text: row.aliases || '—'}),
-                h('td', {text: truncate(row.advanced_text)}),
-                h('td', {}, renderAccessChips(row.advanced_tags)),
-                h('td', {text: truncate(row.basic_text)}),
-                h('td', {}, renderAccessChips(row.basic_tags)),
-                h('td', {class: 'library-small', text: String(row.tags || '').split(',').map(tag => tag.trim()).filter(Boolean).join(', ') || '—'}),
-                h('td', {text: row.category || '—'}),
-                h('td', {}, sourceBadge(row)),
-                h('td', {class: 'library-actions'}, ...actions)
-            );
-        }));
-
-        if (pages > 1) {
-            pager.hidden = false;
-            const prev = h('button', {type: 'button', class: 'btn-sm', disabled: state.page === 0, text: 'Previous'});
-            const next = h('button', {type: 'button', class: 'btn-sm', disabled: state.page >= pages - 1, text: 'Next'});
-            prev.addEventListener('click', () => { state.page = Math.max(0, state.page - 1); renderTable(); });
-            next.addEventListener('click', () => { state.page = Math.min(pages - 1, state.page + 1); renderTable(); });
-            pager.replaceChildren(prev, h('span', {class: 'synth-muted', text: `Page ${state.page + 1} of ${pages}`}), next);
-        } else {
-            pager.hidden = true;
-        }
+        listHost.replaceChildren(
+            countBar({offset: start, shown: slice.length, total, size: PAGE_SIZE, noun: total === 1 ? 'entry' : 'entries'}),
+            h('div', {class: 'wk-pane', tabindex: '0', role: 'region', 'aria-label': 'World Knowledge entries'},
+                h('table', {class: 'synth-table wk-library-table'},
+                    h('thead', {}, h('tr', {}, COLUMNS.map(text => h('th', {scope: 'col', text})))),
+                    h('tbody', {}, slice.map(entryRow)))));
     };
 
     const fetchAllFactoryArticles = async () => {
@@ -277,7 +198,7 @@ SynthUi.page('worldknowledge', ctx => {
     };
 
     const loadLibrary = async () => {
-        status(statusLine, 'Loading World Knowledge catalog and custom overlays…');
+        status(statusLine, 'Loading World Knowledge articles…');
         try {
             const [catalogStatus, factoryItems, customExport] = await Promise.all([
                 api.json(url.edit('/worldknowledge-catalog/status'), {signal}).catch(() => null),
@@ -288,12 +209,8 @@ SynthUi.page('worldknowledge', ctx => {
             if (catalogStatus && catalogStatus.ok) {
                 const cRows = catalogStatus.custom_rows || {};
                 const customTotal = Number(cRows.addition || 0) + Number(cRows.custom_only || 0);
-                catalogSummary.textContent =
-                    `Installed catalog: ${catalogStatus.catalog_version || 'Unseeded'} · `
-                    + `${Number(catalogStatus.stored_articles || 0).toLocaleString()} stock articles · `
-                    + `${Number(catalogStatus.subject_bindings || 0).toLocaleString()} K3 subject bindings · `
-                    + `${Number(catalogStatus.reader_tag_topics || 0).toLocaleString()} reader-tag topics · `
-                    + `${customTotal.toLocaleString()} authored overlays/entries.`;
+                catalogSummary.replaceChildren('Stock catalog: ', h('strong', {text: catalogStatus.catalog_version || 'not installed'}),
+                    ` · ${Number(catalogStatus.stored_articles || 0).toLocaleString()} stock articles and ${customTotal.toLocaleString()} of your own.`);
                 catalogCategories = Array.isArray(catalogStatus.categories) ? catalogStatus.categories : [];
             } else {
                 catalogSummary.textContent = 'Catalog status unavailable.';

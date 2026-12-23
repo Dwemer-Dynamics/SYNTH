@@ -638,3 +638,31 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     .synth-mcm .npc-editor-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .synth-mcm .npc-editor-grid { grid-template-columns: minmax(0, 1fr); }
 }
+/* NPC editor Relationships, Actions and Schedules tabs (CHIM 4 screens 91, 93 and 94). */
+.synth-mcm .npc-editor-note.error, .synth-mcm .relation-note.error { color: var(--error); }
+.synth-mcm .relation-picker:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.synth-mcm .relation-picker .npc-field { margin-bottom: 0; }
+.synth-mcm .relation-candidates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 10px 0; }
+.synth-mcm .relation-candidate { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.synth-mcm .relation-candidate[aria-pressed=true] { background: var(--active-fill); border-color: var(--fo); color: var(--fo); }
+.synth-mcm .relation-paging:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 10px; color: var(--muted); font-size: .8rem; }
+.synth-mcm .relation-direction:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel-raised); }
+.synth-mcm .relation-lock { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: .82rem; }
+.synth-mcm .relation-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.synth-mcm .relation-actions .relation-note { margin: 0 auto 0 0; }
+.synth-mcm .npc-pill { display: inline-block; margin-right: 6px; padding: 1px 7px; border: 1px solid var(--line); color: var(--muted); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; }
+.synth-mcm .npc-pill.good { border-color: var(--fo); color: var(--fo); }
+.synth-mcm .npc-action-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding: 12px; border: 1px solid var(--line); background: var(--panel-raised); }
+.synth-mcm .npc-action-card p { color: var(--muted); font-size: .82rem; }
+.synth-mcm .npc-schedules-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel-raised); }
+.synth-mcm .npc-schedule { display: grid; gap: 5px; margin-bottom: 8px; padding: 9px 12px; border: 1px solid var(--line); background: var(--panel-raised); }
+.synth-mcm .npc-schedule strong { font-size: .85rem; }
+@media (max-width: 760px) {
+    .synth-mcm .relation-candidates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* NPC editor History tab (CHIM 4 screen 95). */
+.synth-mcm .history-inject { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.synth-mcm .history-inject .npc-field { margin-bottom: 0; }
+.synth-mcm .history-filter { max-width: 280px; }
+.synth-mcm .history-filter select { width: 100%; padding: 6px 8px; }
+.synth-mcm .npc-history-time { margin-right: 8px; color: var(--muted); font-size: .72rem; }
