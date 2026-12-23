@@ -53,6 +53,7 @@
 #include "features/narrator/NarratorTriggers.h"
 #include "features/saves/RollbackPrompt.h"
 #include "features/utilities/InitializeSynth.h"
+#include "features/utilities/CustomLocation.h"
 #include "net/winhttp_notify_transport.hpp"
 #include "net/winhttp_transport.hpp"
 #include "core/config.hpp"
@@ -568,6 +569,26 @@ public:
             }) == tasks::SubmitResult::accepted;
     }
 
+    // The Map tab's read: 200 with this request's answer, anything else nothing to draw.
+    bool read_life_map(BglMapRead read, const std::shared_ptr<const void>& opening, core::CancellationToken child,
+                       std::function<void(std::optional<BglMapAnswer>)> publish) {
+        const auto receipt = diary_receipt(child).value_or(SynthClient::ContextReceipt{});
+        if (!receipt || receipt != opening || !background_life_allowed() || !child.child_of(cancellation_.token()))
+            return false;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, child,
+            [this, read, receipt, child, publish = std::move(publish)](const core::CancellationToken&) {
+                std::optional<BglMapAnswer> answer;
+                try {
+                    const auto request = read.request(*receipt);
+                    const auto [status, body] = client_.post_chat_panel("bgl/map", json::write(request), receipt, child);
+                    if (status == 200 && !child.is_cancelled()) answer = BglMapAnswer::decode(body, request);
+                } catch (const std::exception&) {}
+                if (diary_receipt(child) != receipt) answer.reset();
+                publish(std::move(answer));
+            }) == tasks::SubmitResult::accepted;
+    }
+
     [[nodiscard]] DiaryOpening diary_opening() const {
         return poll_diary().value_or(DiaryOpening{});
     }
@@ -644,6 +665,34 @@ public:
             }) == tasks::SubmitResult::accepted;
     }
 
+    // The Diaries book: the diarist list, a book page or a diarist portrait, bound to the opening's exact receipt.
+    [[nodiscard]] bool read_diary_book(DiaryBookRead read, const DiaryOpening& opening,
+                                       std::function<void(std::optional<DiaryBook>)> publish) {
+        const auto token = cancellation_.token();
+        const auto receipt = diary_receipt(token).value_or(SynthClient::ContextReceipt{});
+        const auto allowed = client_.diary_opening(receipt);
+        const auto granted = [&](std::string_view role) {
+            return role == "player" ? allowed.player && opening.player :
+                role == "narrator" ? allowed.narrator && opening.narrator : role == "npc" && allowed.npc && opening.npc;
+        };
+        if (!receipt || receipt != opening.receipt || read.generation != receipt->generation.value() ||
+            !granted(read.kind == DiaryBookRead::Kind::diarists ? "npc" : read.role)) return false;
+        read.sequence = receipt->sequence;
+        read.context_request_id = receipt->context_request_id;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token,
+            [this, read = std::move(read), receipt, token, publish = std::move(publish)](const core::CancellationToken&) {
+                std::optional<DiaryBook> book;
+                try {
+                    const auto [status, body] = client_.post_chat_panel("diary/page",
+                        read.encode(receipt->playthrough_id, receipt->session_id), receipt, token);
+                    if (status == 200) book = DiaryBook::decode(body, read, receipt->playthrough_id, receipt->session_id);
+                } catch (const std::exception&) {}
+                if (diary_receipt(token) != receipt) return publish(std::nullopt);
+                publish(std::move(book));
+            }) == tasks::SubmitResult::accepted;
+    }
+
     // Reuse the paused menu's latest acknowledged publication, including its flat-only check.
     [[nodiscard]] SynthClient::ContextReceipt globalsReceipt(const core::CancellationToken& argToken) const {
         if (!client_.globalsAllowed()) return {};
@@ -683,7 +732,7 @@ public:
 #endif
     // The worker owns only this request. A retired view drops its reference without waiting for HTTP.
     [[nodiscard]] bool readProfiles(std::shared_ptr<NativeProfiles> argWork, SynthClient::ContextReceipt argReceipt) {
-        if (!profileEditNegotiated && !argWork->models && !argWork->expected.empty()) return false;
+        if (!profileEditNegotiated && !argWork->models && argWork->editor.empty() && !argWork->expected.empty()) return false;
         const auto token = cancellation_.token();
         if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
         // Retirement drops the view, but only the final task copy releases a pending save.
@@ -693,14 +742,15 @@ public:
                 std::string result;
                 try {
                     const json::Value::Object expected{
-                        {"type", argWork->models ? (argWork->expected.empty() ? "settings.models.v1" : "settings.models.save.v1")
-                            : (argWork->expected.empty() ? "settings.profiles.v1" : "settings.profiles.save.v1")},
+                        {"type", std::string{argWork->wireType()}},
                         {"opening", argWork->opening}, {"request_id", argWork->request},
                         {"generation", argWork->generation}, {"context_sequence", argReceipt->sequence},
                         {"session_id", argReceipt->session_id}, {"playthrough_id", argReceipt->playthrough_id},
                         {"context_request_id", argReceipt->context_request_id}};
                     auto payload = expected;
-                    if (!argWork->expected.empty()) {
+                    if (!argWork->editor.empty()) {
+                        payload.insert(payload.end(), argWork->editorFields.begin(), argWork->editorFields.end());
+                    } else if (!argWork->expected.empty()) {
                         payload.emplace_back("expected", argWork->expected);
                         if (argWork->models) {
                             payload.emplace_back("profile", argWork->profile);
@@ -1568,6 +1618,10 @@ public:
     // Any thread: the Utilities Stop AI Quests card (control.ai_quests). The answer arrives on a network worker.
     bool stop_ai_quests() { return server_control_.request_ai_quest_stop(); }
     [[nodiscard]] utilities::QuestStopReadback quest_stop_readback() const { return server_control_.ai_quest_stop(); }
+
+    // Game thread: the Utilities Custom Location card (place_editor). The answer arrives on a network worker.
+    bool place_action(utilities::CustomLocation::Request request) { return custom_location_.start(std::move(request)); }
+    [[nodiscard]] utilities::PlaceReadback place_readback() const { return custom_location_.readback(); }
 
     [[nodiscard]] bool request_control(std::string setting = "status", std::string value = "") {
         return server_control_.request(std::move(setting), std::move(value));
@@ -3335,6 +3389,8 @@ private:
     // first.
     NamedPlaceCommand named_places_{{client_, network_, terminal_, cancellation_.token(),
         [this](std::string message) { push_notification(std::move(message)); }}};
+    // The Utilities Custom Location card. Same borrowing and lifetime as named_places_.
+    utilities::CustomLocation custom_location_{{client_, network_, terminal_, cancellation_.token()}};
     // Borrows configuration, client, network lane, response accounting, context publication and the
     // terminal flag. Its network tasks and progress bindings capture it and its callbacks capture this
     // session; ~PluginSession joins the network lane first. Native visits run only in its game-thread

@@ -60,6 +60,11 @@
         <section id="profiles-page" class="page" role="tabpanel" aria-labelledby="tab-profiles" hidden>
             <div class="settings-section">
                 <h2>Profiles</h2>
+                <div class="profile-actions" id="profile-actions" hidden>
+                    <button id="profile-new" class="button" type="button">New</button>
+                    <button id="profile-delete" class="button danger" type="button" disabled>Delete</button>
+                </div>
+                <div id="profile-action-box" class="profile-action-box" hidden></div>
                 <button type="button" class="button secondary" id="profile-models">Models &amp; Quick Slots</button>
                 <p id="profile-summary"></p>
                 <div id="profile-list"></div>

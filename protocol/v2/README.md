@@ -242,6 +242,21 @@ needs the active load of the named playthrough (`409 session_not_active` otherwi
 
 Continue Speaking adds nothing to the wire: the client sends the existing `external_reaction` trigger to the addressed NPC.
 
+## In-game Diaries reads (2026-12-22)
+
+`POST /api/v1/diary/page` answers the flat client's Diaries book. Bodies are JSON objects named by `type`;
+`schemas/diary-page.schema.json` covers requests and answers, and `fixtures/diary/` holds examples. Each body names the
+acknowledged flat context (`session_id`, `playthrough_id`, `context_request_id`, `generation`, `context_sequence`) and a
+`request_id`; every answer echoes the request. A context that is not the load's newest completed one returns 409.
+
+- `diary.diarists`: up to 100 NPCs with journals visible on this load, newest writer first, each with `actor` (its native
+  identity), `name` (from its latest journal), `entries` and `latest` (Fallout date). Needs `diary.manual.npc`.
+- `diary.book` (`role` player, narrator or npc; `actor` the diarist for npc, else 0; `offset` 0 to 100000): up to ten
+  entries newest first with `date`, `time`, `reason`, `topic` and `content`, and `more` while older entries remain. A page
+  stops early past 128 KiB of text.
+- `diary.portrait` (`actor`): the diarist's saved NPC portrait as a JPEG thumbnail of at most 128 by 192, or null.
+- `diary.page` (`role` player or narrator, `cursor`): one entry and its neighbours, for the SYNTH Control menu.
+
 ## NPC daily routines and Go To Place (2026-12-11)
 
 `npc.schedules` is a flat v2 capability; the server refuses a VR or v1 event that lists it. To such a game every
@@ -1950,6 +1965,25 @@ The first group is Global. Up to 256 profile groups follow. Each group's mode fi
 The server compares the publication, load, opening, nonce and row versions, then rotates
 the nonce on each read or successful save. Limit replies to 512 KiB. A refusal or lost reply
 never confirms a save. Older peers keep ordinary inspection and reject unknown messages.
+
+### Flat profile editor
+
+POST `settings/profiles` with `X-Synth-Profile-Editor: editor-v1` and `X-Synth-Request: edit-api`.
+The [schema](schemas/settings-profile-editor.schema.json) reuses the eight flat publication fields.
+`settings.profile.v1` reads `profile` (zero for the NPC default). `settings.profile.save.v1` sends
+`profile`, `expected` (that profile's last read revision) and at least one change: `label`
+(1–128 characters), `slot` (0–4, zero for none), `prompt` (up to 2000 characters), `set` (override
+key to a boolean, number or option) and `clear` (override keys). `settings.profile.create.v1` sends
+`label`. `settings.profile.delete.v1` sends `profile` and `expected`. Saves are limited to 8 KiB.
+
+The server writes through the web Profiles page's entity and revision. Success echoes the owner
+and includes `ok`, `outcome` (read, saved, created, deleted, conflict or refused), `message` for a
+conflict or refusal, and `values`: up to 256 profile rows (id, label, slot, NPC and Narrator default)
+and one profile. That profile has its revision, a label and prompt (null when too long to edit in
+game), slot, defaults and the overridable settings. Each setting has key, label, type (boolean,
+integer, number or select), `present`, the stored `value`, the `global` value, options for a select
+and an optional range. The host keeps the revision and fills `expected`; the view never sends it.
+A lost reply never confirms a write. Limit replies to 512 KiB.
 
 ### Flat profile inspection and assigned memory flag
 

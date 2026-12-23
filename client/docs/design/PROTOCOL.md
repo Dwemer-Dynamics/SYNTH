@@ -319,6 +319,11 @@ grants it with the RPC token) and otherwise says "Your server cannot name places
 status, so client and server ship together. The answer is one status, place_named (shown as "Named this place: <name>") or
 place_refused with the reason, shown as a chat notice. No engine read, so VR builds it; VR has no game RPC and is refused.
 
+The flat Utilities Custom Location card (V219; features/utilities/CustomLocation.h) sends the same event with an action
+(look, create, update, remove) after an init status that carried place_editor. The menu bridge's placeLook, placeCreate,
+placeUpdate and placeRemove keep the menu open; the answer (status place_result with place_state, or place_refused) reaches
+the page as placeState.
+
 ## Authored AI quest notices (2026-12-18)
 
 A flat context_accepted status may carry authored_quest_notices (status.schema.json): at most 4 server-built

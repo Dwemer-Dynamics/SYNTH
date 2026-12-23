@@ -1025,7 +1025,7 @@ Stability:
 - [ ] Sustained session (60 minutes or more) with repeated conversations, cell changes and
       saves/loads. No freeze, crash, growing queue or log loop.
 
-## VR (Fallout 4 VR 1.2.72, F4SEVR 0.6.21, VR Address Library v1.13.1)
+## VR (Fallout 4 VR 1.2.72, F4SEVR 0.6.21, VR Address Library v1.14.0)
 
 - [ ] The plugin loads and fails closed on other builds. No flat-only path runs.
 - [ ] First dialogue, nearby targeting, STT (push-to-talk and open microphone) and TTS,

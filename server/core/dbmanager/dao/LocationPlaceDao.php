@@ -36,12 +36,14 @@ final class LocationPlaceDao
      * Stores a new place and returns it, or 'limit' when the playthrough holds the most places, or 'name_taken' when it
      * already has a place of that name (any case). One transaction, serialized per playthrough.
      *
+     * @param list<string> $tags The place's types, already checked (LocationPlaces::tags()).
      * @return array<string, mixed>|string
      */
-    public function create(string $playthroughId, string $name, ?string $description, float $radius, int $mapWorldspaceId, float $x, float $y): array|string
+    public function create(string $playthroughId, string $name, ?string $description, float $radius, int $mapWorldspaceId, float $x, float $y,
+        array $tags = []): array|string
     {
         return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
-            function () use ($playthroughId, $name, $description, $radius, $mapWorldspaceId, $x, $y): array|string {
+            function () use ($playthroughId, $name, $description, $radius, $mapWorldspaceId, $x, $y, $tags): array|string {
                 $this->lock($playthroughId);
                 $connection = $this->connection();
                 if ((int) $connection->fetchOne('SELECT count(*) FROM public.core_location_place WHERE playthrough_id = ?', [$playthroughId])
@@ -52,9 +54,9 @@ final class LocationPlaceDao
                     return 'name_taken';
                 }
                 $id = (int) $connection->fetchOne(
-                    'INSERT INTO public.core_location_place (playthrough_id, name, description, map_worldspace_id, map_x, map_y, radius)
-                     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING place_id',
-                    [$playthroughId, $name, $description, $mapWorldspaceId, $x, $y, $radius]
+                    'INSERT INTO public.core_location_place (playthrough_id, name, description, map_worldspace_id, map_x, map_y, radius, tags)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb)) RETURNING place_id',
+                    [$playthroughId, $name, $description, $mapWorldspaceId, $x, $y, $radius, json_encode(array_values($tags), JSON_THROW_ON_ERROR)]
                 );
 
                 return $this->one($playthroughId, $id) ?? throw new \RuntimeException('The new place could not be read back.');
@@ -63,21 +65,23 @@ final class LocationPlaceDao
     }
 
     /**
-     * Changes the name, radius or description of one place when it is still at the version the caller read. Returns the
-     * changed place, or 'not_found', 'stale' or 'name_taken'.
+     * Changes the name, radius, description or types of one place when it is still at the version the caller read (any
+     * version when $expectedUpdatedAt is null, as from the game). Returns the changed place, or 'not_found', 'stale' or
+     * 'name_taken'.
      *
-     * @param array{name?: string, radius?: float, description?: ?string} $changes
+     * @param array{name?: string, radius?: float, description?: ?string, tags?: list<string>} $changes
      * @return array<string, mixed>|string
      */
-    public function update(string $playthroughId, int $placeId, array $changes, string $expectedUpdatedAt): array|string
+    public function update(string $playthroughId, int $placeId, array $changes, ?string $expectedUpdatedAt): array|string
     {
         return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId,
             function () use ($playthroughId, $placeId, $changes, $expectedUpdatedAt): array|string {
                 $this->lock($playthroughId);
                 $connection = $this->connection();
                 $current = $connection->fetchAssociative(
-                    'SELECT updated_at = CAST(? AS timestamptz) AS same FROM public.core_location_place WHERE playthrough_id = ? AND place_id = ? FOR UPDATE',
-                    [$expectedUpdatedAt, $playthroughId, $placeId]
+                    'SELECT (CAST(? AS timestamptz) IS NULL OR updated_at = CAST(? AS timestamptz)) AS same
+                       FROM public.core_location_place WHERE playthrough_id = ? AND place_id = ? FOR UPDATE',
+                    [$expectedUpdatedAt, $expectedUpdatedAt, $playthroughId, $placeId]
                 );
                 if ($current === false) {
                     return 'not_found';
@@ -95,6 +99,10 @@ final class LocationPlaceDao
                         $sets[] = $column . ' = ?';
                         $parameters[] = $changes[$column];
                     }
+                }
+                if (array_key_exists('tags', $changes)) {
+                    $sets[] = 'tags = CAST(? AS jsonb)';
+                    $parameters[] = json_encode(array_values($changes['tags']), JSON_THROW_ON_ERROR);
                 }
                 // clock_timestamp(): two changes in one transaction still get distinct versions.
                 $connection->executeStatement(
@@ -122,12 +130,12 @@ final class LocationPlaceDao
     /**
      * The places of a playthrough on one map whose centre lies within $maxDistance of the point, nearest first, at most $limit.
      *
-     * @return list<array{place_id: int, name: string, description: ?string, radius: float, distance: float}>
+     * @return list<array{place_id: int, name: string, description: ?string, tags: list<string>, radius: float, distance: float}>
      */
     public function near(string $playthroughId, int $mapWorldspaceId, float $x, float $y, float $maxDistance, int $limit): array
     {
         $rows = $this->connection()->fetchAllAssociative(
-            'SELECT place_id, name, description, radius, sqrt(power(map_x - :x, 2) + power(map_y - :y, 2)) AS distance
+            'SELECT place_id, name, description, tags, radius, sqrt(power(map_x - :x, 2) + power(map_y - :y, 2)) AS distance
                FROM public.core_location_place
               WHERE playthrough_id = :playthrough AND map_worldspace_id = :map
                 AND sqrt(power(map_x - :x, 2) + power(map_y - :y, 2)) <= :max
@@ -136,8 +144,8 @@ final class LocationPlaceDao
         );
 
         return array_map(static fn (array $row): array => ['place_id' => (int) $row['place_id'], 'name' => (string) $row['name'],
-            'description' => $row['description'] === null ? null : (string) $row['description'], 'radius' => (float) $row['radius'],
-            'distance' => (float) $row['distance']], $rows);
+            'description' => $row['description'] === null ? null : (string) $row['description'], 'tags' => self::tags($row['tags']),
+            'radius' => (float) $row['radius'], 'distance' => (float) $row['distance']], $rows);
     }
 
     /** One place of a playthrough, or null. @return array<string, mixed>|null */
@@ -167,14 +175,20 @@ final class LocationPlaceDao
         $this->connection()->executeStatement("SELECT pg_advisory_xact_lock(hashtextextended('synth-location-place:' || ?, 0))", [$playthroughId]);
     }
 
+    /** The stored types of a place: the strings of its tags column. @return list<string> */
+    private static function tags(mixed $raw): array
+    {
+        $tags = is_string($raw) ? json_decode($raw, true) : null;
+
+        return is_array($tags) ? array_values(array_filter($tags, 'is_string')) : [];
+    }
+
     /** @return array<string, mixed> */
     private static function row(array $row): array
     {
-        $tags = is_string($row['tags']) ? json_decode($row['tags'], true) : null;
-
         return ['place_id' => (int) $row['place_id'], 'name' => (string) $row['name'],
             'description' => $row['description'] === null ? null : (string) $row['description'],
-            'tags' => is_array($tags) ? array_values(array_filter($tags, 'is_string')) : [],
+            'tags' => self::tags($row['tags']),
             'map_worldspace_id' => (int) $row['map_worldspace_id'],
             'worldspace' => $row['worldspace_name'] === null ? null : (string) $row['worldspace_name'],
             'x' => (float) $row['map_x'], 'y' => (float) $row['map_y'], 'radius' => (float) $row['radius'],

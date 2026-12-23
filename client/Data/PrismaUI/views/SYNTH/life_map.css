@@ -1,0 +1,120 @@
+/* The Background Life Map tab (CHIM 4's background_life.css map block), in the Pip-Boy palette. life_map.js reads the
+   --life-map-* colours for the canvas. */
+#life-map {
+    --life-map-frame: #030a06;
+    --life-map-ground: #06140c;
+    --life-map-grid: rgba(var(--fo-rgb), .07);
+    --life-map-edge: rgba(var(--fo-rgb), .35);
+    --life-map-halo: rgba(2, 10, 5, .92);
+    --life-map-text: rgba(var(--fo-rgb), .94);
+    --life-map-place: rgba(var(--fo-rgb), .5);
+    --life-map-building: rgba(var(--fo-rgb), .16);
+    --life-map-accent: var(--fo);
+    --life-map-travel: var(--fo);
+    --life-map-stay: rgba(var(--fo-rgb), .55);
+    --life-map-own: rgba(var(--fo-rgb), .2);
+    --life-map-dead: var(--warn);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: auto;
+    padding: 12px 16px;
+}
+#life-map[hidden] { display: none; }
+#life-map-view { display: flex; flex: auto; min-height: 0; }
+#life-map-status:empty { display: none; }
+#life-map-status { margin: 0 0 8px; font-size: 13px; }
+.life-map-layout { display: flex; gap: 12px; min-height: 0; min-width: 0; flex: auto; }
+.life-map-main { display: flex; flex-direction: column; min-width: 0; flex: auto; }
+.life-map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 8px; }
+.life-map-toolbar > button { min-width: 30px; padding: 0 10px; }
+.life-map-crumb { display: flex; align-items: center; gap: 6px; flex: auto; min-width: 0; font-size: 14px; }
+.life-map-crumb-world { font-weight: 600; }
+.life-map-crumb-world:disabled { opacity: 1; border-color: transparent; background: none; color: var(--text); cursor: default; }
+.life-map-crumb-maps {
+    min-height: 28px;
+    padding: 0 8px;
+    font: inherit;
+    font-weight: 600;
+    border: 1px solid var(--frame);
+    background: var(--surface);
+    color: var(--text);
+}
+.life-map-crumb-maps option { background: var(--surface-raised); color: var(--text); }
+.life-map-crumb-sep { color: var(--muted); }
+.life-map-crumb-town { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.life-map-legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; }
+.life-map-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+/* State keys match the roster badges: travel solid, stay half bright, own routine faint. */
+.life-map-key { display: inline-block; flex-shrink: 0; width: 10px; height: 10px; border: 1.5px solid var(--fo); border-radius: 50%; }
+.life-map-key.life-travel { background: var(--life-map-travel); }
+.life-map-key.life-stay { background: var(--life-map-stay); }
+.life-map-key.life-own { background: var(--life-map-own); }
+.life-map-frame { position: relative; flex: auto; min-height: 120px; border: 1px solid var(--frame); overflow: hidden; }
+.life-map-canvas { position: absolute; inset: 0; display: block; cursor: grab; outline: none; }
+.life-map-canvas.is-over-pin { cursor: pointer; }
+.life-map-canvas.is-dragging { cursor: grabbing; }
+.life-map-frame:has(.life-map-canvas:focus-visible) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.life-map-empty {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    max-width: 70%;
+    margin: 0;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    background: var(--life-map-halo);
+    color: var(--muted);
+    text-align: center;
+    pointer-events: none;
+}
+.life-map-card {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 230px;
+    padding: 10px 12px;
+    border: 1px solid var(--accent);
+    background: var(--life-map-halo);
+    color: var(--text);
+    font-size: 13px;
+}
+.life-map-card[hidden] { display: none; }
+.life-map-card-entry { display: flex; flex-direction: column; gap: 2px; }
+.life-map-card-entry + .life-map-card-entry { padding-top: 8px; border-top: 1px solid var(--line); }
+.life-map-card-entry strong { display: flex; align-items: center; gap: 6px; color: var(--accent); }
+.life-map-card-entry small, .life-map-card > small { color: var(--muted); }
+.life-map-card-place strong { color: var(--text); }
+.life-map-card-history { align-self: flex-start; margin-top: 4px; min-height: 26px; padding: 0 10px; }
+.life-map-card-keys { font-style: italic; }
+.life-map-help { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.life-map-side { display: flex; flex-direction: column; width: 240px; flex-shrink: 0; min-height: 0; }
+.life-map-side h3 { margin: 4px 0 8px; font-size: 13px; letter-spacing: .06em; color: var(--muted); }
+.life-map-list { flex: auto; min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.life-map-list li + li { border-top: 1px solid var(--line); }
+#life-panel .life-map-entry {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 6px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: left;
+}
+#life-panel .life-map-entry:is(:hover, :focus) { background: var(--wash); color: var(--text); }
+.life-map-entry .life-map-key { margin-top: 4px; }
+.life-map-entry-text { display: flex; flex-direction: column; min-width: 0; }
+.life-map-entry-text strong { overflow-wrap: anywhere; }
+.life-map-entry-text small { color: var(--muted); font-size: 12px; }
+.life-map-entry-text .life-map-off { color: var(--warn); }
+.life-map-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+/* A roster row opened from the map. */
+#life-list > .map-match { background: var(--wash); box-shadow: inset 3px 0 var(--accent); }
+@container (max-width: 820px) {
+    .life-map-side { width: 180px; }
+}

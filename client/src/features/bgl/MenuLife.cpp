@@ -19,9 +19,19 @@ void MenuLife::cancelWrite() {
     writeOpening = 0;
 }
 
+// Drop a pending map read; its late answer is never published.
+void MenuLife::cancelMap() {
+    if (mapChild) mapChild->cancel();
+    mapChild.reset();
+    mapping.reset();
+    currentMap = {};
+    mapOpening = 0;
+}
+
 MenuLife::~MenuLife() {
     cancel();
     cancelWrite();
+    cancelMap();
 }
 
 // Forget actor handles and paging state when returning to the launcher.

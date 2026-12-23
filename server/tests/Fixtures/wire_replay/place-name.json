@@ -40,7 +40,8 @@
                         "rpc_game": {
                             "token": "<string>"
                         },
-                        "place_names": true
+                        "place_names": true,
+                        "place_editor": true
                     },
                     "context_sequence": 0
                 },

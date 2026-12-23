@@ -11,6 +11,11 @@ namespace synth::client {
 // Only paired fixtures negotiate profile edits. The host controls both the marker and the grant.
 inline constexpr bool profileEditNegotiated = false;
 
+// The flat profile editor's bodies name their type first. Only they get the editor marker and the 8 KiB limit.
+[[nodiscard]] inline bool profileEditorBody(std::string_view argBody) noexcept {
+    return argBody.starts_with(R"({"type":"settings.profile.)");
+}
+
 enum class HttpMethod : unsigned char { get, post, put };
 
 struct HttpRequest final {

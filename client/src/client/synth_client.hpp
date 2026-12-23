@@ -383,6 +383,10 @@ public:
     [[nodiscard]] bool place_names_ready() const noexcept {
         return place_names_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // The Utilities Custom Location card (place_name actions, rides rpc.game): granted with place_names by place_editor.
+    [[nodiscard]] bool place_editor_ready() const noexcept {
+        return place_names_ready() && place_editor_negotiated_.load(std::memory_order_acquire);
+    }
     // Voice name addressing (speech.name_targeting.v1): flat v2 only, granted by an init that carried name_targeting.
     [[nodiscard]] bool name_targeting_ready() const noexcept {
         return name_targeting_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -729,6 +733,7 @@ public:
             speech_gestures_negotiated_.store(false, std::memory_order_release);
             object_npcs_negotiated_.store(false, std::memory_order_release);
             place_names_negotiated_.store(false, std::memory_order_release);
+            place_editor_negotiated_.store(false, std::memory_order_release);
             text_origin_negotiated_.store(false, std::memory_order_release);
             name_targeting_negotiated_.store(false, std::memory_order_release);
             nearby_equipment_negotiated_.store(false, std::memory_order_release);
@@ -877,6 +882,10 @@ public:
             // `/place` reads the position over game RPC, so the server grants it only with rpc.game listed (flat and VR).
             place_names_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->place_names &&
+                std::ranges::find(options_.capabilities, "rpc.game") != options_.capabilities.end(),
+                std::memory_order_release);
+            place_editor_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->place_names && status->place_editor &&
                 std::ranges::find(options_.capabilities, "rpc.game") != options_.capabilities.end(),
                 std::memory_order_release);
             agents_deactivate_negotiated_.store(framed_init && options_.protocol_version == 2 &&
@@ -1598,6 +1607,24 @@ public:
         return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
     }
 
+    // Network worker: one Custom Location card request (place_name with an action), on the `/place` lock. Unbound and never
+    // retried here: the card shows a lost answer as a failure, and a repeated create is refused as name_taken.
+    [[nodiscard]] RequestOutcome send_place_action(json::Value::Object payload) {
+        std::scoped_lock place_lock{place_name_mutex_};
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!place_editor_ready()) throw std::invalid_argument{"place actions are not negotiated"};
+            request_id = next_id("place-action");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = protocol_native::encode_place_action(context(request_id, turn_id), std::move(payload));
+        }
+        return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
+    }
+
     // Network worker: tells the server the game finished writing a save of this playthrough. Unbound and never retried: a
     // missed signal costs nothing. Its own lock, so a slow request never holds the dialogue request mutex.
     [[nodiscard]] RequestOutcome send_save_created(std::string_view playthrough_id) {
@@ -1765,7 +1792,7 @@ public:
             return std::ranges::find(options_.capabilities, name) != options_.capabilities.end();
         };
         if (!receipt || options_.runtime_variant != "flat" || options_.protocol_version != 2 || !has("control.menu")) return {};
-        return {std::move(receipt), has("diary.manual.player"), has("diary.manual.narrator")};
+        return {std::move(receipt), has("diary.manual.player"), has("diary.manual.narrator"), has("diary.manual.npc")};
     }
 
     // Bind both menu paths to the context and session captured before queueing.
@@ -1791,7 +1818,7 @@ public:
         return result;
     }
 
-    // Network worker: settings/globals, bgl/page, bgl/action, diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
+    // Network worker: settings/globals, bgl/page, bgl/action, bgl/map, diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
     [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
         ContextReceipt expected = {}, core::CancellationToken token = {}) {
@@ -1841,16 +1868,17 @@ private:
         if (globals && (!grant || !globalsAllowed())) return {409, {}};
         const bool suggestions = route == "dialogue/suggestions";
         if (suggestions && !suggestions_ready()) return {409, {}};
-        const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "bgl/action" || route == "context/exchange";
+        const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "bgl/action" || route == "bgl/map" || route == "context/exchange";
         const bool creator = route == "character/creator";  // Create Character (client/menu_creator.hpp)
         if (route == "context/exchange" && !gift_menu_ready()) return {409, {}};
-        if ((route == "bgl/page" || route == "bgl/action") && !background_life_allowed()) return {409, {}};
+        if ((route == "bgl/page" || route == "bgl/action" || route == "bgl/map") && !background_life_allowed()) return {409, {}};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
             if ((reader || profile || suggestions || creator || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
-                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U : reader ? 1024U : profile ? 20480U : creator ? 40960U : 4096U) ||
+                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U :
+                    inspection && profileEditorBody(body) ? 8192U : reader ? 1024U : profile ? 20480U : creator ? 40960U : 4096U) ||
                 (!reader && !profile && !suggestions && !creator && route != "dialogue/scene-note"))) return {409, {}};
         }
         if (!reader && !suggestions && !creator && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
@@ -3497,6 +3525,7 @@ private:
     std::atomic_bool speech_gestures_negotiated_{};
     std::atomic_bool object_npcs_negotiated_{};
     std::atomic_bool place_names_negotiated_{};
+    std::atomic_bool place_editor_negotiated_{};
     std::mutex object_npc_mutex_;
     std::mutex place_name_mutex_;
     std::atomic_bool name_targeting_negotiated_{};
