@@ -77,6 +77,12 @@ final class RuntimeContext extends AbstractRuntimeContext
         return RuntimeContextDao::current()->withGlobalsLock($session, $scope, $keys, $work);
     }
 
+    /** The Globals session guard inside the caller's open transaction. */
+    public static function guardOpenTransaction(array $request): bool
+    {
+        return RuntimeContextDao::current()->guardOpenTransaction($request);
+    }
+
     /** Latest flat init and stored row versions, or an empty string if unavailable. */
     public static function globalsRevision(array $request, bool $lock, string $scope, array $keys): string
     {

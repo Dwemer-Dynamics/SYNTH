@@ -385,6 +385,22 @@
                             <select id="chat-mood" aria-label="Mood"></select>
                             <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.2"/><circle cx="9" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10.5" r="1" fill="currentColor" stroke="none"/><path d="M8.6 15.6h6.8"/></svg>
                         </label>
+                        <!-- Special commands: hovering or focusing the ? lists SYNTH's chat commands, as CHIM 4's ? does. -->
+                        <span class="chat-shortcut-wrap">
+                            <span class="chat-shortcut-help" tabindex="0" aria-label="Special Commands" aria-describedby="chat-shortcut-list">?</span>
+                            <span id="chat-shortcut-list" class="chat-shortcut-list" role="tooltip">
+                                <strong>Start a line with</strong>
+                                <span class="chat-shortcut-items">
+                                    <span><kbd>/talk</kbd> talk only, with no actions</span>
+                                    <span><kbd>/diary</kbd> the NPC writes a diary entry (<kbd>/diary player</kbd>, <kbd>/diary narrator</kbd>)</span>
+                                    <span><kbd>/narrator</kbd> narrator commands; <kbd>/narrator wait</kbd> describes a Smart Wait</span>
+                                    <span><kbd>/npc make</kbd> Name | bio: the item you aim at becomes an NPC</span>
+                                    <span><kbd>/place</kbd> Name | description: names the place you stand in</span>
+                                    <span><kbd>/share-note</kbd> shares the note you last read</span>
+                                    <span><kbd>/hypnosis</kbd> rewrites the NPC's profile (<kbd>/hypnosis undo</kbd>)</span>
+                                </span>
+                            </span>
+                        </span>
                         <div id="chat-ai" class="row" hidden>
                             <details open>
                                 <summary id="chat-model-label">Model</summary>
@@ -451,8 +467,8 @@
                             <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release Wait</button>
                         </div>
                         <details class="vision-options">
-                            <summary>PipVision</summary>
-                            <button data-advanced="visionStore" title="Close chat. Store a snapshot of the current location.">Capture Snapshot</button>
+                            <summary>PipVision <span id="vision-dot" class="vision-dot is-unknown" aria-hidden="true"></span><span id="vision-status" class="visually-hidden">Snapshot status unknown for the current location.</span></summary>
+                            <button id="vision-store" data-advanced="visionStore" title="Close chat. Store a snapshot of the current location.">Capture Snapshot</button>
                             <button data-advanced="visionPortrait" title="Close chat. Take a new portrait of the NPC you are talking to.">Update Portrait</button>
                             <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe Scene</button>
                         </details>
@@ -474,6 +490,11 @@
         <h2 id="interact-title">Interact</h2>
         <p class="interact-target"></p>
         <p id="interact-status" role="status"></p>
+        <!-- CHIM 4's result card: the outcome as a heading, then what happened. -->
+        <div id="interact-outcome" role="status" hidden>
+            <strong id="interact-outcome-label"></strong>
+            <p id="interact-outcome-message"></p>
+        </div>
         <div id="interact-fields" hidden>
             <label for="interact-intent" class="interact-describe-label">Describe What You Do</label>
             <textarea id="interact-intent" rows="3" spellcheck="false"
@@ -496,7 +517,7 @@
         <button id="interact-close" autofocus>Cancel</button>
     </dialog>
     <dialog id="exchange-dialog" class="panel" aria-labelledby="exchange-title">
-        <h2 id="exchange-title"></h2>
+        <header><h2 id="exchange-title"></h2><button id="exchange-close" type="button" aria-label="Cancel Exchange" title="Cancel (Esc)">×</button></header>
         <p id="exchange-detail" role="status"></p>
         <button id="exchange-cancel" autofocus>Cancel</button>
         <button id="exchange-confirm">Open Inventory</button>

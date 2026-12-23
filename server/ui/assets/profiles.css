@@ -13,7 +13,7 @@
 .profiles-page .pf-slots { padding: 8px; background: var(--synth-surface-3); }
 .profiles-page .pf-slots h2 { margin: 0 0 8px; font-size: 1rem; }
 .profiles-page .pf-slots div div { display: grid; grid-template-columns: 60px 1fr; padding: 2px 0; }
-.profiles-page .pf-slots button { background: transparent; border: 0; padding: 0; min-height: 0; min-width: 0; text-align: left; white-space: normal; color: var(--synth-accent); }
+.profiles-page .pf-slots button { margin: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; min-height: 0 !important; min-width: 0 !important; justify-content: flex-start; text-align: left; white-space: normal; color: var(--synth-accent) !important; font-weight: 400 !important; }
 .profiles-page .pf-slots button:hover { text-decoration: underline; }
 .profiles-page .pf-list { max-height: none; overflow: visible; }
 .profiles-page .pf-list .pf-item { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px; border-radius: 10px; white-space: normal; }
@@ -52,3 +52,9 @@
 .profiles-page .pf-pager { display: flex; flex-wrap: wrap; gap: 8px; }
 .profiles-page .pf-tools [hidden] { display: none; }
 .profiles-page .pf-slots div div > span:first-child { font-weight: 700; }
+body .profiles-page [data-pf-search] button[type="submit"].btn-secondary { border-color: #565656 !important; background: #3b3b3b !important; color: var(--synth-text) !important; }
+.profiles-page :is(.pf-item, .pf-defaults) .synth-pill { border: 1px solid var(--synth-border); border-radius: 999px; background: transparent; color: var(--synth-text-muted); font-size: 11px; }
+.profiles-page :is(.pf-item, .pf-defaults) .synth-pill.is-ok { border-color: var(--synth-accent-border); color: var(--synth-accent-bright); }
+.profiles-page .pf-section > fieldset { padding: 8px 10px 10px; }
+.profiles-page .pf-section .pf-check { align-content: start; }
+.profiles-page .pf-check .st-help { margin: 0; font-weight: 400; line-height: 1.4; }

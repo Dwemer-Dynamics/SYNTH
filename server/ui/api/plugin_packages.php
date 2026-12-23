@@ -68,14 +68,15 @@ function pluginPackageJson(array $payload, int $status = 200): never
 
 /**
  * The Server Plugins page's Plugin Browser (chevo api/v1/plugins.php pluginsCatalog): public, unarchived GitHub
- * repositories tagged synth-plugin. The list is cached in cache/plugin-catalog-synth.json for six hours; a failed search
+ * repositories tagged dwemer-synth-plugin (plain synth-plugin is a music-software tag). The list is cached in
+ * cache/plugin-catalog-dwemer-synth.json for six hours; a failed search
  * keeps the last list and is retried after five minutes, so the page never waits on GitHub more than once per window.
  *
  * @return array{plugins: list<array{repo: string, name: string, description: string, url: string}>, fetched_at: int, error: ?string}
  */
 function pluginBrowserCatalog(string $directory): array
 {
-    $file = $directory . DIRECTORY_SEPARATOR . 'plugin-catalog-synth.json';
+    $file = $directory . DIRECTORY_SEPARATOR . 'plugin-catalog-dwemer-synth.json';
     $cached = is_file($file) ? json_decode((string) @file_get_contents($file), true) : null;
     $cache = is_array($cached) && is_array($cached['plugins'] ?? null)
         ? $cached + ['fetched_at' => 0, 'attempted_at' => 0, 'error' => null]
@@ -84,7 +85,7 @@ function pluginBrowserCatalog(string $directory): array
     if ($now - (int) $cache['fetched_at'] >= 21600 && $now - (int) $cache['attempted_at'] >= 300 && function_exists('curl_init')) {
         $cache['attempted_at'] = $now;
         $handle = curl_init('https://api.github.com/search/repositories?' . http_build_query(
-            ['q' => 'topic:synth-plugin archived:false fork:false', 'sort' => 'updated', 'order' => 'desc', 'per_page' => 100],
+            ['q' => 'topic:dwemer-synth-plugin archived:false fork:false', 'sort' => 'updated', 'order' => 'desc', 'per_page' => 100],
             '', '&', PHP_QUERY_RFC3986));
         curl_setopt_array($handle, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,

@@ -956,6 +956,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($nativeTurn && in_array('dialogue.filler.v1', $event['capabilities'], true)) $statusPayload['filler_media'] = true;
     if ($deliveryReceipts && \Synth\Managers\Conversation\ConversationManager::supportsRechatTiming($event)) $statusPayload['rechat_timing_enabled'] = true;
     if ($deliveryReceipts) $statusPayload['delivery_receipts'] = true;
+    if (str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && ($tuning = \Synth\Managers\Conversation\ConversationManager::tuningGrant($event)) !== null) $statusPayload['conversation_tuning'] = $tuning;
     if ($status === 'init_accepted' && \Synth\Managers\Conversation\ConversationManager::initGranted($event)) $statusPayload['conversation'] = true;
     if ($actorStats) $statusPayload['actor_stats'] = true;
     if ($actorCondition) $statusPayload['actor_condition'] = true;

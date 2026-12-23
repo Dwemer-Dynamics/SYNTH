@@ -10,6 +10,8 @@ final class ConversationManager
 {
     // The negotiated capability name.
     public const CAPABILITY = 'dialogue.conversation';
+    // Conversation timing settings sent with the init acknowledgement (conversation_tuning).
+    public const TUNING_CAPABILITY = 'dialogue.conversation_tuning.v1';
     // Allowed cancel reasons (server-side allowlist).
     public const CANCEL_REASONS = ['player_cancel', 'dialogue_closed', 'conversation_reset', 'superseded'];
     // Allowed cancel scopes.
@@ -102,6 +104,45 @@ final class ConversationManager
         return ($event['protocol_version'] ?? 1) === 2 && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
             && !array_diff(['dialogue.turn_ownership', 'dialogue.rechat.ownership', 'dialogue.rechat.scene',
                 'dialogue.delivery_receipts', 'speech.rechat_timing.v1'], $event['capabilities'] ?? []);
+    }
+
+    // Settings > Conversations timing for the client (dialogue.conversation_tuning.v1): the bored-conversation delay and
+    // the nearby talk volume, read once per init. An unreadable setting falls back to its CHIM default.
+    public static function tuningGrant(array $event): ?array
+    {
+        if (($event['type'] ?? '') !== 'init' || ($event['protocol_version'] ?? 1) !== 2
+            || !in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
+            || !in_array(self::TUNING_CAPABILITY, $event['capabilities'] ?? [], true)) return null;
+        try {
+            $values = \Synth\Managers\ConfigManager\ConfigManager::shared()
+                ->effectiveMany(['CONVERSATIONS_DELAY_SECONDS', 'CONVERSATIONS_NEARBY_VOLUME']);
+        } catch (\Throwable) {
+            $values = [];
+        }
+        $delay = $values['CONVERSATIONS_DELAY_SECONDS'] ?? null;
+        $volume = $values['CONVERSATIONS_NEARBY_VOLUME'] ?? null;
+        return [
+            'delay_seconds' => is_int($delay) && $delay >= 0 && $delay <= 900 ? $delay : 180,
+            'volume_percent' => is_int($volume) && $volume >= 1 && $volume <= 60 ? $volume : 40,
+        ];
+    }
+
+    // The Rechat timing a qualifying reply may offer: an angry line cuts in (NPCs Interrupt), any other talks over the
+    // end of the line before it (NPCs Talk Over). A switched-off timing is not offered, so the reply waits.
+    public static function rechatTimingFor(string $mood): ?string
+    {
+        static $allowed = null;
+        if ($allowed === null) {
+            try {
+                $allowed = \Synth\Managers\ConfigManager\ConfigManager::shared()
+                    ->effectiveMany(['CONVERSATIONS_INTERRUPT', 'CONVERSATIONS_TALK_OVER']);
+            } catch (\Throwable) {
+                $allowed = [];
+            }
+        }
+        $timing = $mood === 'angry' ? 'interrupt' : 'overlap';
+        $key = $timing === 'interrupt' ? 'CONVERSATIONS_INTERRUPT' : 'CONVERSATIONS_TALK_OVER';
+        return ($allowed[$key] ?? true) === false ? null : $timing;
     }
 
     // The init acknowledgement: granted to the init that asked for the capability with its prerequisite.

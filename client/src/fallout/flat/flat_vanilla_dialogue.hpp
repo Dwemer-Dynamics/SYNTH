@@ -39,6 +39,8 @@ public:
         Status status{Status::unavailable};
         bool partial{}; // A missing half of a subtitle cannot establish silence between quest lines.
         unsigned player_info{}; // Identity only, never forwarded as an NPC line.
+        std::string player_text; // The player's line on screen, for Voice My Dialogue Choices only.
+        bool player_goodbye{}; // That line belongs to a goodbye topic.
         bool eligible{}; // A present but ineligible line still occupies residency; it is never delivered.
         core::DialogueLine line;
         std::string_view topic_kind{"misc"};
@@ -187,7 +189,13 @@ public:
         auto* actor = speaker->As<RE::Actor>();
         if (!actor || actor == player) {
             // Player-voiced or non-actor lines are outside this slice, but they are a positive transition.
-            if (actor == player) result.player_info = info->GetFormID();
+            if (actor == player) {
+                result.player_info = info->GetFormID();
+                result.player_text = std::move(result.line.text);
+                const auto* topic = info->parentTopic;
+                result.player_goodbye = topic && topic->GetFormType() == RE::ENUM_FORM_ID::kDIAL &&
+                    static_cast<RE::DIALOGUE_SUBTYPE>(topic->data.subtype) == RE::DIALOGUE_SUBTYPE::kMisc_Goodbye;
+            }
             result.status = Status::excluded;
             result.line = {};
             return result;

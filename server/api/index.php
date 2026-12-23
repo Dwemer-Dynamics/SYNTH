@@ -89,7 +89,7 @@ $synthApiBodyLimits = [
     'settings/favorites' => 512,
     'settings/globals' => 1024,
     'settings/star' => 1024,
-    'settings/profiles' => 8192,             // profile editor saves; inspection and models stay within 1 KiB
+    'settings/profiles' => 32768,            // NPC editor saves (profile editor 8 KiB); inspection and models stay within 1 KiB
     'settings/known' => 1024,
     'dialogue/profile' => 20480,
     'dialogue/suggestions' => 4096,
@@ -112,6 +112,7 @@ $synthApiBodyLimits = [
     'messages/ack' => 16384,                 // a synth.message.ack.v1 document: at most 64 request and 64 message ids
     'spectator/sync' => 1024,                // a synth.spectator.sync.v1 document
     'items/describe' => 16384,               // a synth.item.describe.v1 document: item text of at most 1000 characters
+    'player/menu-voice' => 4096,             // a synth.player_voice.menu_line.v1 document: a line of at most 1000 bytes
 ];
 // An extension route takes a small JSON object (api/v1/ext.php); a DELETE without a body is fine.
 if (in_array($method, ['POST', 'PUT', 'PATCH'], true) && str_starts_with($route, 'ext/')) {

@@ -1,0 +1,5 @@
+{
+  "schema": "synth.player_voice.menu_line.result.v1",
+  "outcome": "enabled",
+  "skip_goodbye": true
+}
