@@ -113,7 +113,9 @@ final class NpcRegistration
                 $replaces = $adopted->getRuntimeActorId();
                 $status = RegistrationResult::RE_ADOPTED;
             } else {
-                $characterId = $this->characters->createScoped($name, $playthrough, $formId);
+                // Create Character placed this actor: it speaks as the created profile (CharacterManager/CharacterCreator).
+                $characterId = $this->characters->placedCreatedCharacter($playthrough, $formId)
+                    ?? $this->characters->createScoped($name, $playthrough, $formId);
                 $status = RegistrationResult::REGISTERED;
             }
         }

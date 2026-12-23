@@ -12,6 +12,8 @@
  *                                      date, localts}], truncated}.
  * - GET roleplay/pipvision             the PipVision gallery, locked first: {"items": [...]} (managers/VisualContext).
  * - GET roleplay/looks                 the kept PipVision looks of places and NPCs, places first: {"items": [...]}.
+ * - GET roleplay/perception            What NPCs See: each NPC's newest stored scan in the save being played (or last scanned),
+ *                                      {enabled, items: [{name, scanned_at, lines, partial}]}. Asks the game for nothing.
  * - GET roleplay/diary-archive?author=&role=&save=&search=&page=   the Diary Archive (R13d; formerly ui/diaries.php): 20
  *                                      written diaries per page, newest first, with the author and playthrough lists.
  * - GET roleplay/diary-calendar        the diary calendar (R13e): the Fallout days with entries, {"days": [{date, entries}]}.
@@ -30,6 +32,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
 use Synth\Core\Entities\System\ContextEvent;
 use Synth\Managers\ContextManager\AdventureJournal;
+use Synth\Managers\ContextManager\NpcPerception;
 use Synth\Managers\MemoryManager\DiaryBook;
 use Synth\Managers\VisualContext\PipVisionGallery;
 use Synth\Managers\VisualContext\VisionLooks;
@@ -54,6 +57,7 @@ if (!isset($route, $method)) {
         'roleplay/diaries' => ['npc'],
         'roleplay/pipvision' => [],
         'roleplay/looks' => [],
+        'roleplay/perception' => [],
         'roleplay/diary-archive' => ['author', 'role', 'save', 'search', 'page'],
         'roleplay/diary-calendar' => ['date'],
     ][$route];
@@ -93,6 +97,7 @@ if (!isset($route, $method)) {
             'roleplay/diaries' => $npc === null ? ['authors' => (new DiaryBook())->authors()] : (new DiaryBook())->book($npc),
             'roleplay/pipvision' => ['items' => (new PipVisionGallery(dirname(__DIR__, 3)))->items()],
             'roleplay/looks' => ['items' => (new VisionLooks())->items()],
+            'roleplay/perception' => NpcPerception::stored(),
             'roleplay/diary-calendar' => $date === null ? (new DiaryBook())->calendar() : (new DiaryBook())->calendarDay($date),
             // A thin call-through to the archive's legacy reads (frozen path), which validate the filters.
             'roleplay/diary-archive' => (static function (): array {

@@ -589,8 +589,8 @@ final class MemoryHistorySql
         ) ";
     }
 
-    /** The ranked candidate pool over $source (recall_candidates or diary_ranked). */
-    public static function candidateQuery(string $source, bool $hybrid, bool $recent=false): string
+    /** The ranked candidate pool over $source (recall_candidates or diary_ranked), or its $scenes newest rows when $recent. */
+    public static function candidateQuery(string $source, bool $hybrid, bool $recent=false, int $scenes=1): string
     {
         if (!in_array($source,['recall_candidates','diary_ranked'],true)) throw new \LogicException('Unknown memory candidate source');
         // Order each bounded pool by the same score used after merging diaries and summaries.
@@ -598,7 +598,7 @@ final class MemoryHistorySql
         $ranked="SELECT *,CASE WHEN distance IS NOT NULL THEN 1 - recall_score END AS mixed_distance
             FROM (SELECT *,CASE WHEN distance IS NULL THEN rank_any
                 ELSE 0.7 * GREATEST(0, 1 - distance) + 0.3 * rank_any END AS recall_score FROM $source) scored";
-        if ($recent) return " $ranked ORDER BY gamets_truncated DESC,rowid DESC LIMIT 1";
+        if ($recent) return " $ranked ORDER BY gamets_truncated DESC,rowid DESC LIMIT ".max(1,$scenes);
         if (!$hybrid) return " $ranked ORDER BY rank_any DESC,rank_all DESC,gamets_truncated DESC,rowid DESC LIMIT 50";
         return ", ranked_memory_candidates AS MATERIALIZED ($ranked)
             (SELECT * FROM ranked_memory_candidates WHERE distance IS NOT NULL
@@ -609,7 +609,7 @@ final class MemoryHistorySql
     }
 
     /** The native memory recall statement (:floor, :any, :all, :vector) after the visible batch CTE. */
-    public static function recallQuery(string $batchCte, bool $hybrid, bool $recent): string
+    public static function recallQuery(string $batchCte, bool $hybrid, bool $recent, int $scenes=1): string
     {
         return $batchCte.", recall_query AS (
             SELECT CAST(:floor AS bigint) AS floor,
@@ -632,7 +632,7 @@ final class MemoryHistorySql
                 AND ".($recent ? 'TRUE' : '((q.search_vector IS NOT NULL AND s.embedding IS NOT NULL)
                     OR (s.embedding IS NULL AND s.native_vec @@ q.any_query)
                     OR (q.search_vector IS NULL AND s.native_vec @@ q.any_query))')."
-        )".self::candidateQuery('recall_candidates',$hybrid,$recent);
+        )".self::candidateQuery('recall_candidates',$hybrid,$recent,$scenes);
     }
 
     /** The diary recall statement ($1 floor, $2 any, $3 all, $4 vector) after the diary history CTE. */

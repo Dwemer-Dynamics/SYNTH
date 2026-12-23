@@ -64,6 +64,25 @@
         byId('open-diaries')?.focus();
         command('diaryBack');
     });
+    // Create Character keeps the launcher frame; Back returns to the shortcuts.
+    const creator = createCharacterCreator(byId, (operation, payload) => {
+        const ticket = ++request;
+        // The codec takes flat commands, so the payload travels as JSON text.
+        command('creator', {operation, payload: JSON.stringify(payload)}, ticket);
+        return session && !disconnected && !pendingClose ? ticket : 0;
+    }, () => {
+        byId('open-creator')?.focus();
+    });
+    // Close, Settings, Player and Narrators leave Create Character too: ask before discarding a draft, then retire it.
+    master.querySelector('.menu-header-actions').addEventListener('click', event => {
+        if (!creator.active() || !event.target.closest('button')) return;
+        if (!creator.mayLeave()) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
+        creator.clear();
+    }, true);
     let session = null;
     let disconnected = false;
     let pendingClose = null;
@@ -714,6 +733,7 @@
         itemNpc.pending = 0;
         life.clear();
         diaries.clear();
+        creator.clear();
         endSaved('', false);
         savedToggle.disabled = false;
         byId('saved-tools').hidden = true;
@@ -1051,6 +1071,24 @@
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
                 showItemNpc();
+            };
+            byId('shortcuts').append(button);
+        }
+        if (can('characterCreator')) {
+            const button = document.createElement('button');
+            button.id = 'open-creator';
+            button.className = 'setting-btn';
+            const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            icon.setAttribute('viewBox', '0 0 24 24');
+            icon.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(icon.namespaceURI, 'path');
+            path.setAttribute('d', 'M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M2 21a8 7 0 0 1 14-4 M19 13v8 M15 17h8');
+            icon.append(path);
+            button.append(icon, 'Create Character');
+            button.dataset.help = 'Create or import a character for your game';
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose || !can('characterCreator')) return;
+                creator.start();
             };
             byId('shortcuts').append(button);
         }
@@ -3001,6 +3039,7 @@
         if (data.type === 'bglWrite') return life.receiveWrite(data);
         if (data.type === 'bglMap') return life.receiveMap(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
+        if (data.type === 'creatorReply') return creator.receive(data);
         if (data.type === 'diaryPortrait') return diaries.portrait(data);
         if (data.type === 'menuScale') {
             if (Number.isInteger(data.percent) && data.percent >= 100 && data.percent <= 200 &&
@@ -3728,6 +3767,17 @@
         }
         if (life.active()) return life.key(event);
         if (diaries.active()) return diaries.key(event);
+        // Escape leaves Create Character the way Back does; arrows stay with its fields.
+        if (creator.active()) {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                if (event.repeat) return;
+                if (disconnected || pendingClose) close();
+                else byId('creator-back').click();
+                return;
+            }
+            if (event.key !== 'Tab') return;
+        }
         if (!utilities.hidden && event.repeat && ['Enter', ' '].includes(event.key) && !event.target.matches?.('input[type="text"], textarea')) {
             event.preventDefault();
             return;
@@ -3782,7 +3832,7 @@
         } else if (event.key === 'Tab') {
             const root = [dialog, chat, wheel, utilities, master].find(node => !node.hidden);
             if (!root) return;
-            const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary,#lines'))
+            const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary,#creator-panel summary,#lines'))
                 .filter(node => node.offsetWidth && !node.matches(':disabled'));
             const first = controls[0];
             const last = controls[controls.length - 1];

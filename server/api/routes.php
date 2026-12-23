@@ -34,6 +34,8 @@ $synthApiRoutes = [
     'dialogue/suggestions' => [['POST'], 'dialogue/suggestions.php'],
     'dialogue/scene-note' => [['POST'], 'dialogue/scene-note.php'],
     'diary/page' => [['POST'], 'diary/page.php'],
+    // Create Character in the in-game menu (managers/CharacterManager/CharacterCreator).
+    'character/creator' => [['POST'], 'character/creator.php'],
     'settings/favorites' => [['GET', 'POST'], 'settings/favorites.php'],
     ...(is_file(__DIR__ . '/v1/settings/star.php') ? ['settings/star' => [['POST'], 'settings/star.php']] : []),
     'settings/globals' => [['POST'], 'settings/globals.php'],
@@ -125,6 +127,7 @@ $synthApiRoutes = [
     'roleplay/diaries' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     'roleplay/pipvision' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     'roleplay/looks' => [['GET', 'HEAD'], 'roleplay/reads.php'],
+    'roleplay/perception' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     // The Diary Archive (R13d): the written diaries with their author, playthrough and text filters.
     'roleplay/diary-archive' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     // The diary calendar (R13e): the Fallout days with diary entries, and one day's entries.

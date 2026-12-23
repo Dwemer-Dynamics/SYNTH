@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     const keys = ['PROMPT_HEAD', 'NPC_PERCEPTION_ENABLED', 'POWER_AWARENESS_ENABLED', 'CONDITION_CONTEXT_ENABLED',
-        'GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'PROMPT_TIMESTAMP', 'HIDE_AMBIENT_COMBAT',
+        'GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'PROMPT_TIMESTAMP', 'PROMPT_TIMESTAMP_EXACT', 'HIDE_AMBIENT_COMBAT',
         'COMPACT_NPC_CONTEXT_HISTORY', 'WORLDKNOWLEDGE_INFINIUM'];
     const tokens = text => Math.ceil(Array.from(text).length / 4);
 
@@ -38,10 +38,16 @@
             inventory: 'Water (sealed bottle)' + (draft.INVENTORY_ITEMS_DESCRIPTIONS_ONLY ? '' : ', scrap'),
             current_activity: 'Sorting supplies.', current_condition: 'Low health.',
             active_quests: 'Find the caravan.', equipment_descriptions: 'A patched canvas pack.',
-            power_awareness: 'Lightly armed.', factions: 'Traders', custom_state: 'Waiting for payment.'
+            power_awareness: 'Lightly armed.', factions: 'Traders', custom_state: 'Waiting for payment.',
+            worldspace: 'Commonwealth', location: 'Roadside clinic', weather: 'Clear', date: '2287-10-23', time: '19:40',
+            player_character: 'A courier from the south.', in_sight: 'A trader at the door.', action_outcomes: 'Morgan handed over a bandage.',
+            combat: 'Lee is fighting a raider.', enemy_awareness: 'One raider behind the van.', npc_tasks: 'Meet Lee at the clinic at noon.',
+            background_life: 'Morgan restocked the shelves this morning.', gameplay_knowledge: 'Morgan has met the player twice.',
+            authored_quests: 'The missing caravan.', quest_progress: 'The player found the caravan.', quest_memory: 'Morgan saw the player find the caravan.',
+            latest_diary_entry: 'A quiet day. No patients.', drunk: 'Morgan is tipsy.'
         };
         const gates = {knowledge: draft.WORLDKNOWLEDGE_INFINIUM, power_awareness: draft.POWER_AWARENESS_ENABLED === true,
-            current_condition: draft.CONDITION_CONTEXT_ENABLED};
+            current_condition: draft.CONDITION_CONTEXT_ENABLED, in_sight: draft.NPC_PERCEPTION_ENABLED};
         const sections = [];
         const add = (group, tag, body, stable, reason = '') => {
             const text = reason ? '' : group === 'enabled_nearby_actor_subsections' ? body : `<${tag}>\n${body}\n</${tag}>`;
@@ -61,10 +67,7 @@
                 add(bucket, tag, body, bucket === 'enabled_character_subsections' || tag === 'roleplay_instructions', reason);
             }
         }
-        if (draft.NPC_PERCEPTION_ENABLED !== undefined) {
-            add('Scene', 'in_sight', 'A trader at the door.', false, draft.NPC_PERCEPTION_ENABLED ? '' : 'Feature off');
-        }
-        const history = [draft.PROMPT_TIMESTAMP && '[Earlier today]', !draft.HIDE_AMBIENT_COMBAT && 'A raider died down the road.',
+        const history = [draft.PROMPT_TIMESTAMP && (draft.PROMPT_TIMESTAMP_EXACT ? '--- 2287-10-23 14:00 ---' : '[Earlier today]'), !draft.HIDE_AMBIENT_COMBAT && 'A raider died down the road.',
             'Player: Is the clinic open?', draft.COMPACT_NPC_CONTEXT_HISTORY ? 'Morgan: Come in.' : 'Morgan (calm, speaking to Player): Come in.'];
         add('Dialogue', 'history', history.filter(Boolean).join('\n'), true);
         add('Dialogue', 'turn', 'Player: What do you need?\nReply as Morgan in dialogue.', false);
@@ -74,13 +77,14 @@
     // Both columns use one immutable profile. Only the section checkboxes vary.
     const comparison = (panel, context, catalog, {api, url, signal}) => {
         const h = SynthUi.h;
-        const button = h('button', {type: 'button', class: 'synth-btn', text: 'Load last speaker'});
+        const button = h('button', {type: 'button', class: 'synth-btn', text: 'Refresh'});
+        const who = h('select', {id: 'st-preview-npc'}, h('option', {value: '', text: 'Last NPC who replied'}));
         const note = h('p', {role: 'status'});
         const output = h('div');
         panel.append(h('section', {class: 'synth-card st-card st-preview'},
             h('h2', {text: 'Saved vs draft'}),
-            h('p', {text: 'Compare plain biography sections for the last speaker in the loaded game. Only section choices apply. Estimates use characters ÷ 4 with tags. No model call or save.'}),
-            button, note, output));
+            h('p', {text: 'Compare plain biography sections for an NPC who spoke in the loaded game. Only section choices apply. Estimates use characters ÷ 4 with tags. No model call or save.'}),
+            h('div', {class: 'st-pick-field st-preview-npc'}, h('label', {for: who.id, text: 'NPC'}), who, button), note, output));
         let snapshot, timeout, baseline;
         let generation = 0;
 
@@ -123,21 +127,26 @@
                 ? snapshot.recorded + ' tokens' : 'unavailable';
             output.replaceChildren(h('p', {text: 'Provider-reported input for this reply · ' + measured}), ...sections);
         };
-        button.addEventListener('click', async () => {
+        const load = async () => {
             clear('Reading the loaded game…');
             const request = generation;
             baseline = context.saved;
             timeout = setTimeout(invalidate, 60000);
             try {
-                const {preview} = await api.json(url.root('/context/preview'), {signal});
+                const {preview, speakers} = await api.json(url.root('/context/preview') + (who.value && '?npc=' + who.value), {signal});
                 if (request !== generation || signal.aborted) return;
+                const chosen = who.value;
+                who.replaceChildren(who.options[0], ...speakers.map(npc => h('option', {value: String(npc.id), text: npc.name})));
+                who.value = speakers.some(npc => String(npc.id) === chosen) ? chosen : '';
                 if (!preview) return clear('No eligible speaker in the loaded game.');
                 snapshot = preview;
                 render();
             } catch {
                 if (request === generation) clear('Preview unavailable. Try again.');
             }
-        });
+        };
+        button.addEventListener('click', load);
+        who.addEventListener('change', load);
         signal.addEventListener('abort', invalidate, {once: true});
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) invalidate();

@@ -7,9 +7,11 @@
 #include "fallout/flat/flat_fallout_runtime.hpp"
 #include "fallout/flat/flat_server_page.hpp"
 #include "fallout/flat/ExchangeTarget.h"
+#include "fallout/flat/FlatCharacterSpawn.h"
 #include "client/menu_panels.hpp"
 #include "features/settings/NpcDirectory.h"
 #include "features/settings/KnownNpcBridge.h"
+#include "client/menu_creator.hpp"
 #include "features/settings/NativeNpcEditor.h"
 #include "fallout/flat/FlatNpcTravel.h"
 #include "client/menu_diary.hpp"
@@ -96,6 +98,7 @@ struct KnownSettings {
 };
 KnownSettings knownSettings;
 client::MenuDiary diary;
+client::MenuCreator creator;
 client::MenuLife life;
 // The chat Narrator tab's library editor for the open menu.
 client::MenuNarrator narratorMenu;
@@ -591,6 +594,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 allowed.npc_diary = books.npc;
             }
         }
+        // Create Character only while this session answers character.spawn and SYNTH.esp carries the bases.
+        allowed.character_creator = owner->character_creator_allowed() && synth::FlatCharacterSpawn::available();
         allowed.narrator = owner->narrator_menu_ready();
         allowed.narrator_address = allowed.narrator && owner->narrator_address_ready();
         allowed.narrator_chorus = allowed.narrator && owner->narrator_chorus_ready();
@@ -714,6 +719,11 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
         diary.back();
         return life.start(*owner, *event.life, target.session, previous.serial);
+    }
+    if (event.creator) {
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        creator.start(*owner, *event.creator, previous);
+        return true;
     }
     if (event.life_map) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
@@ -942,6 +952,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     if (previous != codec.opening()) {
         diary = {};
+        creator.back();
         life.back();
         life.cancelWrite();
         life.cancelMap();
@@ -1335,6 +1346,7 @@ void close() noexcept {
     suggestions.reset();
     panels.close(codec);
     diary = {};
+    creator.back();
     life.back();
     life.cancelWrite();
     life.cancelMap();
@@ -1958,6 +1970,17 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!life.pollMap(*owner, session, codec, reply)) return failure();
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
+        } catch (...) { return failure(); }
+    }
+    if (creator.active() && focused && recipient && owner) {
+        try {
+            const auto epoch = serial;
+            std::vector<std::string> replies;
+            creator.poll(codec, replies);
+            for (const auto& reply : replies) {
+                if (!publish(epoch, reply)) return failure();
+                if (!view || serial != epoch) return {};
+            }
         } catch (...) { return failure(); }
     }
     if (focused && recipient && owner && owner->narrator_menu_ready()) {

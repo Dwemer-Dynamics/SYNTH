@@ -36,10 +36,16 @@ final class Npc extends AbstractNpc
         return NameLookup::search('npc', $query);
     }
 
-    /** Only the last delivered speaker and the public fields needed by Global Settings. */
-    public static function previewSpeaker(array $session): ?array
+    /** The last delivered speaker, or $npc's own last line, with only the public fields needed by Global Settings. */
+    public static function previewSpeaker(array $session, ?int $npc = null): ?array
     {
-        return NpcDao::current()->previewSpeaker($session);
+        return NpcDao::current()->previewSpeaker($session, $npc);
+    }
+
+    /** NPCs who spoke in the loaded game, for the Prompt Preview picker. @return list<array{id: int, name: string}> */
+    public static function previewSpeakers(array $session): array
+    {
+        return NpcDao::current()->previewSpeakers($session);
     }
 
     /** @return array{form_id: string, origin_plugin: string, name: string}|null */
@@ -86,6 +92,16 @@ final class Npc extends AbstractNpc
     public static function namesForPlaythrough(?object $db, string $playthroughId, int $limit): array
     {
         return NpcDao::current($db)->namesForPlaythrough($playthroughId, $limit);
+    }
+
+    /**
+     * The characters whose own row or profile sets one of two on/off settings, as stored text.
+     *
+     * @return list<array{npc_name: string, learns: ?string, tracked: ?string}>
+     */
+    public static function learningSwitches(?object $db, string $playthroughId, string $learnsKey, string $trackedKey): array
+    {
+        return NpcDao::current($db)->learningSwitches($playthroughId, $learnsKey, $trackedKey);
     }
 
     /** Only one character linked to the observed identity can own a death or return. */

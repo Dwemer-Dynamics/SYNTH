@@ -7,12 +7,13 @@
   (GET /api/v1/gallery/files; upload, delete, Reimagine and Animate through POST /api/v1/gallery/*). Use as NPC portrait of a
   gallery file posts /api/v1/npcs/{id}/picture. ?portrait_for=<npc id>&npc=<name> opens it as the NPC portrait picker.
 
-  Descriptions: the stored looks of places and NPCs from GET /api/v1/roleplay/looks, edited through /api/v1/edit/looks/{id}.
+  Descriptions: the stored looks of places and NPCs from GET /api/v1/roleplay/looks, edited through /api/v1/edit/looks/{id},
+  and What NPCs See: each NPC's newest stored scan from GET /api/v1/roleplay/perception, read-only.
   Styles: roleplay-pipvision.css, scoped to .pipvision-page.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'roleplay-pipvision', class: 'control-view roleplay-view pipvision-page', title: 'PipVision', note: 'Pictures and descriptions PipVision captured of NPCs and places'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=descriptions-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-pipvision.css?v=wp16-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=descriptions-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-pipvision.css?v=wp20-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -26,7 +27,7 @@
     <li>Double-tap it to capture the NPC under your crosshair; the picture also becomes their portrait.</li>
     <li>Hold it to have the nearest NPC describe the scene, or use the chat window's PipVision menu.</li>
 </ul>
-<p>Descriptions use the <a href="{{ ui_base_path }}/configuration?tab=ittcfg">ITT connector</a>. Letting NPCs take a PipVision picture is NPC Uses PipVision in <a href="{{ ui_base_path }}/configuration?tab=settings&amp;settings_tab=context-knowledge">Settings → Context &amp; Memory</a>.</p>
+<p>Descriptions use the <a href="{{ ui_base_path }}/configuration?tab=ittcfg">ITT connector</a>. Letting NPCs take a PipVision picture is NPCs Look Through PipVision in <a href="{{ ui_base_path }}/configuration?tab=settings&amp;settings_tab=world">Settings → World &amp; Lore</a>.</p>
 </details>
 
 <section class="pv-gallery" aria-label="Gallery" data-pv-gallery data-pv-panel="gallery">
@@ -107,7 +108,11 @@
 <p class="pv-empty" data-pv-loading>Loading descriptions…</p>
 <ul class="pv-list" data-pv-list hidden></ul>
 <p class="pv-empty" data-pv-empty hidden></p>
+<h2 class="pv-subhead">What NPCs See</h2>
+<p class="pv-help">Each time an NPC is asked for a reply, the game scans what is in front of its eyes: people and objects in its line of sight. The scan is text: no picture is taken and no AI model is called. Turn it on or off with NPC Sight in <a href="{{ ui_base_path }}/configuration?tab=settings&amp;settings_tab=context-knowledge">Settings → Context &amp; Memory</a>. VR does not send scans.</p>
+<ul class="pv-list" data-pv-perception hidden></ul>
+<p class="pv-empty" data-pv-perception-empty>Loading scans…</p>
 </section>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-pipvision.js?v=wp16-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-pipvision.js?v=wp18-1" defer></script>{% endblock %}
