@@ -5,12 +5,14 @@
 #include "fallout/flat/prisma_settings_host.hpp"
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_fallout_runtime.hpp"
+#include "fallout/flat/flat_server_page.hpp"
 #include "fallout/flat/ExchangeTarget.h"
 #include "client/menu_panels.hpp"
 #include "features/settings/NpcDirectory.h"
 #include "features/settings/KnownNpcBridge.h"
 #include "client/menu_diary.hpp"
 #include "features/bgl/MenuLife.h"
+#include "features/narrator/MenuNarrator.h"
 #include "client/connection_notice.hpp"
 #include "net/winhttp_transport.hpp"
 #include "client/plugin_session.hpp"
@@ -36,6 +38,8 @@ HMODULE module{};
 PrismaView view{};
 Codec codec;
 std::uint32_t requested_scale{100}, published_scale{100};
+// The Theme Colour last handed to this page's theme.js ("r,g,b"); empty until the page is ready.
+std::string published_theme;
 using Panels = client::MenuPanels<client::SynthClient::ContextReceipt>;
 Panels panels;
 client::SynthClient::ContextReceipt wheelDirectoryOwner;
@@ -89,6 +93,38 @@ struct KnownSettings {
 KnownSettings knownSettings;
 client::MenuDiary diary;
 client::MenuLife life;
+// The chat Narrator tab's library editor for the open menu.
+client::MenuNarrator narratorMenu;
+
+// The Narrator tab's view of the private narrator: the save's roster, who typed chat goes to and the recent transcript.
+Codec::NarratorView narrator_view(const client::PluginSession& owner) {
+    Codec::NarratorView result;
+    const auto current = owner.narrator_menu_view();
+    result.available = current.available;
+    result.loaded = current.loaded;
+    result.talking = current.talking;
+    result.busy = current.busy;
+    result.chorus = current.chorus;
+    result.object = current.object;
+    result.retire = current.state.triggers_known;
+    result.selected = current.state.selected ? current.state.selected->definition_id : std::string{};
+    result.addressed = current.addressed;
+    for (const auto& entry : current.state.definitions) {
+        const auto latest = std::ranges::find(current.state.available, entry.definition_id,
+                                              &protocol_native::NarratorRef::definition_id);
+        result.roster.push_back({entry.definition_id, entry.display_name, entry.revision_id,
+                                 latest == current.state.available.end() ? 0 : latest->revision_id});
+    }
+    // The last lines only, each cut on a character boundary.
+    const auto& transcript = current.state.transcript;
+    for (auto it = transcript.size() > 8 ? transcript.end() - 8 : transcript.begin(); it != transcript.end(); ++it) {
+        auto text = it->text.substr(0, 600);
+        while (!text.empty() && text.size() < it->text.size() && (static_cast<unsigned char>(it->text[text.size()]) & 0xC0) == 0x80)
+            text.pop_back();
+        result.history.emplace_back(it->narrator ? it->display_name : std::string{}, std::move(text));
+    }
+    return result;
+}
 using Portraits = client::MenuPortraits<client::SynthClient::ContextReceipt>;
 Portraits portraits;
 client::SynthClient::ContextReceipt portrait_receipt;
@@ -546,6 +582,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 allowed.npc_diary = books.npc;
             }
         }
+        allowed.narrator = owner->narrator_menu_ready();
+        allowed.narrator_address = allowed.narrator && owner->narrator_address_ready();
         if (owner->connection_ready()) {
             allowed.voice_ticket = ui::detail::voice_import.ticket();
             allowed.locations = owner->location_readback().phase != utilities::LocationReadback::Phase::unavailable;
@@ -618,6 +656,22 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (event.hud) {
         if (mcm::owner.load() != mcm::Owner::render) return false;
         hud::submit(previous, target.session, *event.hud);
+        return true;
+    }
+    if (event.narrator) {
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        const auto& press = *event.narrator;
+        if (press.act == "library" || press.act == "save") {
+            // Bind the same acknowledged, save-owned receipt the other menu readers use.
+            if (const auto current = owner->diary_receipt(target.session);
+                current && *current && Panels::matches(*current, *scene) && target.playthrough_id == (*current)->playthrough_id)
+                narratorMenu.receipt = *current;
+            if (narratorMenu.startLibrary(*owner, press, target.session, previous.serial)) return true;
+            return publish(epoch, codec.narrator_library(press, press.act == "save" ? "not_sent" : "failed", {}, {}, {}, {}, 0));
+        }
+        // The next state is sent even when the press changed nothing, so the page always settles.
+        (void)owner->narrator_menu_press(scene, press.act, press.narrator);
+        codec.narrator_resend();
         return true;
     }
     if (event.life) {
@@ -838,6 +892,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         life.cancelWrite();
         life.cancelMap();
         life.receipt.reset();
+        narratorMenu.reset();
         expected_echo.clear();
         next_probe = Clock::now();
         start_portraits(true);
@@ -1173,7 +1228,7 @@ void publish_controls(Codec::Controls state) {
 std::optional<Codec::ControlChange> take_control() noexcept { return std::exchange(control_change, std::nullopt); }
 
 bool captures_input() noexcept {
-    return active() || !foreground() || (available() && provider.HasAnyActiveFocus());
+    return active() || flat_server_page::active() || !foreground() || (available() && provider.HasAnyActiveFocus());
 }
 
 void close() noexcept {
@@ -1224,6 +1279,7 @@ void close() noexcept {
     life.cancelWrite();
     life.cancelMap();
     life.receipt.reset();
+    narratorMenu.reset();
     saved.reset();
     line_deletion.reset();
     recipient.reset();
@@ -1238,6 +1294,7 @@ void close() noexcept {
     startup_nonce.clear();
     token.clear();
     published_scale = 100;
+    published_theme.clear();
     listening = focused = companion_orders_ready = false;
     if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) {
         if (views.HasFocus(old)) views.Unfocus(old);
@@ -1261,6 +1318,8 @@ static bool create_view() {
         receiving = true;
         overflow = false;
     }
+    // Match Game HUD Colour follows a HUD colour changed since the last page.
+    ui::theme::refresh();
     const auto path = settings_session ? "SYNTH/config_manager.html" :
         startup_generation ? "SYNTH/startup.html" : "SYNTH/index.html";
     view = views.CreateView(path, [](PrismaView id) { enqueue(id, nullptr); });
@@ -1482,16 +1541,22 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                 std::to_string(settings_revision) + R"(","destination":")";
             if (!event.command.starts_with(prefix)) return true;
             const auto destination = std::string_view{event.command}.substr(prefix.size());
+            // The page opens in the in-game server page once Settings has closed, else in the web browser.
+            const auto openPage = [&](const std::string& argUrl, auto argBrowser) {
+                return !argUrl.empty() && (flat_server_page::request(argUrl, settings_session->generation()) || argBrowser());
+            };
             for (const auto& [name, route] : {std::pair{"models", Page::models}, {"profiles", Page::profiles},
                     {"narrators", Page::narrators}, {"prompts", Page::prompts}, {"settings", Page::settings},
                     {"npcs", Page::npcs}}) {
-                if (destination == std::string{name} + R"("})") return !argOwner.open_control_panel(route);
+                if (destination == std::string{name} + R"("})")
+                    return !openPage(argOwner.dashboard_url(route), [&] { return argOwner.open_control_panel(route); });
             }
             if (destination.starts_with("profile:") && profileBase && profileBaseOwner &&
                 argOwner.globalsReceipt(*settings_session) == profileBaseOwner) {
                 for (const auto id : profileBase->editorIds) {
                     if (destination == "profile:" + std::to_string(profileBase->request) + ":" + std::to_string(id) + R"("})")
-                        return !argOwner.open_control_panel(Page::profiles, id);
+                        return !openPage(argOwner.dashboard_url(Page::profiles, id),
+                                         [&] { return argOwner.open_control_panel(Page::profiles, id); });
                 }
             }
             if (destination.starts_with("group:")) {
@@ -1500,15 +1565,18 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                     if (destination != "group:" + std::to_string(npcDirectory.displayedRequest()) + ":" +
                         std::to_string(i) + R"("})") continue;
                     const auto& actor = group[i];
-                    return !argOwner.open_placed_editor(actor.form_id, actor.playthrough_id, actor.origin_plugin);
+                    return !openPage(argOwner.placed_editor_url(actor.form_id, actor.playthrough_id, actor.origin_plugin),
+                        [&] { return argOwner.open_placed_editor(actor.form_id, actor.playthrough_id, actor.origin_plugin); });
                 }
             }
             if (knownSettings.receipt && knownSettings.bridge && knownBound.value_or(false)) {
                 const auto request = knownSettings.bridge->displayedRequest();
                 if (destination == "known:" + std::to_string(request) + R"("})") {
                     if (const auto item = knownSettings.bridge->editor()) {
-                        return !argOwner.open_placed_editor("local-" + item->local,
-                                                            knownSettings.receipt->playthrough_id, item->plugin);
+                        const auto form = "local-" + item->local;
+                        const auto& playthrough = knownSettings.receipt->playthrough_id;
+                        return !openPage(argOwner.placed_editor_url(form, playthrough, item->plugin),
+                            [&] { return argOwner.open_placed_editor(form, playthrough, item->plugin); });
                     }
                 }
             }
@@ -1636,6 +1704,13 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     const auto health = views.GetViewHealth(view);
     if (health >= api::ViewHealth::kLoadFailed || (!focused && Clock::now() >= deadline) ||
         (focused && health < api::ViewHealth::kDomReady)) return failure();
+    // Every SYNTH page loads theme.js; its shared setter applies the Theme Colour before the page is shown.
+    if (health >= api::ViewHealth::kDomReady) {
+        if (auto hue = ui::theme::css(); hue != published_theme) {
+            interop.InteropCall(view, "synthTheme", hue.c_str());
+            published_theme = std::move(hue);
+        }
+    }
     if (settings_session) {
         const auto epoch = serial;
         try {
@@ -1734,6 +1809,24 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!view || serial != epoch) return {};
             reply.clear();
             if (!life.pollMap(*owner, session, codec, reply)) return failure();
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
+        } catch (...) { return failure(); }
+    }
+    if (focused && recipient && owner && owner->narrator_menu_ready()) {
+        try {
+            const auto epoch = serial;
+            // The narrator state is copied a few times a second, not every frame.
+            static Clock::time_point nextNarrator{};
+            std::string reply;
+            if (const auto now = Clock::now(); now >= nextNarrator) {
+                nextNarrator = now + std::chrono::milliseconds{200};
+                reply = codec.narrator_state(narrator_view(*owner));
+            }
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
+            reply.clear();
+            if (!narratorMenu.pollLibrary(*owner, recipient->session, codec, reply)) return failure();
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
         } catch (...) { return failure(); }

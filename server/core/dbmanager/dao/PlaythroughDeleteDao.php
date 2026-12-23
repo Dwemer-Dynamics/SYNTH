@@ -42,7 +42,7 @@ final class PlaythroughDeleteDao
     public const KEPT_TABLES = [
         'core_config_setting', 'core_config_preset', 'core_chat_mode',
         'core_profiles', 'core_playthrough_profile',
-        'core_llm_connector', 'core_tts_connector', 'core_stt_connector', 'core_itt_connector', 'core_api_badge',
+        'core_llm_connector', 'core_tts_connector', 'core_stt_connector', 'core_itt_connector', 'core_music_connector', 'core_api_badge',
         'core_npc', 'core_npc_history', 'core_npc_actor', 'core_npc_profile_rule', 'core_npc_profile_revision',
         'core_npc_biography_template', 'core_npc_biography_template_actor', 'core_npc_biography_template_custom',
         'core_worldknowledge_article', 'core_worldknowledge_catalog', 'core_worldknowledge_custom',

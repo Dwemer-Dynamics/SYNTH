@@ -43,6 +43,10 @@ SynthUi.page('npcs', ctx => {
     const PAGE = 48;
     const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
     const THOUGHTS = 'PRIVATE_THOUGHTS_ENABLED';
+    const MUSIC_PERFORMER = 'MUSIC_PERFORMER';
+    const MUSIC_SINGING_VOICE = 'MUSIC_SINGING_VOICE';
+    const MUSIC_PERFORMER_VALUES = ['auto', 'allow', 'deny'];
+    const MUSIC_VOICE_RE = /^[A-Za-z0-9_-]{0,128}$/;
     const DYNAMIC_FIELDS = ['personality', 'occupation', 'skills', 'speechstyle', 'goals'];
     const SOURCES = {npc: 'this NPC', profile: 'its profile', global: 'Global Settings', default: 'the SYNTH default'};
     const TYPES = ['neutral', 'friend', 'close_friend', 'ally', 'lover', 'family', 'rival', 'enemy', 'acquaintance', 'employer', 'employee'];
@@ -557,13 +561,37 @@ SynthUi.page('npcs', ctx => {
             refresh: h('small', {class: 'synth-muted', role: 'status'})};
         const refresh = h('button', {type: 'button', class: 'btn-sm', text: 'Update Now', disabled: true});
         refresh.addEventListener('click', requestRefresh);
+        const musicPerformer = tristate('music_performer', 'Musician capability', [
+            ['', 'Inherit'],
+            ['auto', 'Follow Only musicians sing'],
+            ['allow', 'Always'],
+            ['deny', 'Never'],
+        ]);
+        const musicVoiceError = h('small', {class: 'synth-muted', role: 'alert', hidden: true, 'data-music-voice-error': ''});
+        const musicVoice = h('input', {type: 'text', name: 'music_singing_voice', maxlength: 128, autocomplete: 'off', spellcheck: 'false',
+            placeholder: 'Blank for original singer, or auto', 'aria-label': 'ElevenLabs singing voice'});
+        const validateMusicVoice = () => {
+            const ok = MUSIC_VOICE_RE.test(musicVoice.value.trim());
+            musicVoice.setAttribute('aria-invalid', ok ? 'false' : 'true');
+            musicVoiceError.textContent = ok ? '' : 'Use up to 128 letters, digits, hyphens, or underscores.';
+            musicVoiceError.hidden = ok;
+            return ok;
+        };
+        musicVoice.addEventListener('input', validateMusicVoice);
+        const musicNode = h('fieldset', {class: 'npcs-group is-wide', 'data-music-settings': ''},
+            h('legend', {text: 'Music & Singing'}),
+            h('label', {class: 'npcs-field'}, h('span', {text: '🎵 Musician Capability'}), musicPerformer,
+                h('small', {class: 'synth-muted', text: 'Override whether this NPC can perform songs. Inherit follows the profile, then Only musicians sing.'})),
+            h('label', {class: 'npcs-field'}, h('span', {text: '🎙️ ElevenLabs Singing Voice'}), musicVoice,
+                h('small', {class: 'synth-muted', text: 'Optional ElevenLabs voice ID for singing voice conversion (enter auto to use this NPC\'s saved ElevenLabs speech voice, or leave blank for the original singer). Requires Voice Conversion set to ElevenLabs on the active music preset; extra ElevenLabs charges apply.'}),
+                musicVoiceError));
         const node = h('fieldset', {class: 'npcs-overrides npcs-group is-wide'}, h('legend', {text: 'Memory And Behaviour'}),
             h('label', {class: 'npcs-field'}, h('span', {text: '💭 Private Thoughts'}), thoughts, notes.thoughts),
             h('label', {class: 'npcs-field'}, h('span', {text: '♻️ Dynamic Profile'}), dynamic, notes.dynamic),
             h('fieldset', {class: 'npcs-field npcs-dynamic-fields'}, h('legend', {text: 'Dynamic Profile Fields'}),
                 h('div', {class: 'npcs-checks'}, fieldBoxes.map(box => h('label', {class: 'npcs-check'}, box, h('span', {text: box.value})))), notes.fields),
             h('div', {class: 'npcs-field npcs-refresh'}, h('span', {text: 'Update The Dynamic Profile'}), h('div', {class: 'npcs-refresh-row'}, refresh, notes.refresh)));
-        return {node, thoughts, dynamic, fieldBoxes, notes, refresh};
+        return {node, musicNode, thoughts, dynamic, fieldBoxes, musicPerformer, musicVoice, validateMusicVoice, notes, refresh};
     };
 
     // Update now (P13b): POST /edit/npc/{id}/profile-refresh wakes the game, which refreshes this NPC's dynamic profile
@@ -654,22 +682,43 @@ SynthUi.page('npcs', ctx => {
         const fields = savedMeta.DYNAMIC_PROFILE_FIELDS;
         const ticked = overrides.fieldBoxes.filter(box => box.checked).map(box => box.value);
         const dynamicFieldsChanged = overrides.fieldBoxes.some(box => box.checked !== (Array.isArray(fields) && fields.includes(box.value)));
+        const savedPerformer = MUSIC_PERFORMER_VALUES.includes(savedMeta[MUSIC_PERFORMER]) ? savedMeta[MUSIC_PERFORMER] : '';
+        const nextPerformer = overrides.musicPerformer.value;
+        const performerChanged = nextPerformer !== savedPerformer;
+        const savedVoice = typeof savedMeta[MUSIC_SINGING_VOICE] === 'string' ? savedMeta[MUSIC_SINGING_VOICE].trim() : '';
+        const nextVoice = overrides.musicVoice.value.trim();
+        const voiceChanged = nextVoice !== savedVoice;
+        const musicChanged = performerChanged || voiceChanged;
         if (editor.id === null) {
-            if (ticked.length) out.metadata = {DYNAMIC_PROFILE_FIELDS: ticked};
-        } else if (itemChanged) {
+            const initialMeta = {};
+            if (ticked.length) initialMeta.DYNAMIC_PROFILE_FIELDS = ticked;
+            if (nextPerformer) initialMeta[MUSIC_PERFORMER] = nextPerformer;
+            if (nextVoice) initialMeta[MUSIC_SINGING_VOICE] = nextVoice;
+            if (Object.keys(initialMeta).length) out.metadata = initialMeta;
+        } else if (itemChanged || musicChanged) {
             const nextMeta = {...savedMeta};
-            for (const setting of ITEM_SETTINGS) {
-                const checked = editor.itemSettings[setting.key].checked;
-                if (checked === itemSettingOn(savedMeta, setting)) {
-                    if (Object.hasOwn(savedMeta, setting.key)) nextMeta[setting.key] = savedMeta[setting.key];
-                    else delete nextMeta[setting.key];
-                } else {
-                    nextMeta[setting.key] = checked;
+            if (itemChanged) {
+                for (const setting of ITEM_SETTINGS) {
+                    const checked = editor.itemSettings[setting.key].checked;
+                    if (checked === itemSettingOn(savedMeta, setting)) {
+                        if (Object.hasOwn(savedMeta, setting.key)) nextMeta[setting.key] = savedMeta[setting.key];
+                        else delete nextMeta[setting.key];
+                    } else {
+                        nextMeta[setting.key] = checked;
+                    }
                 }
             }
             if (dynamicFieldsChanged) {
                 if (ticked.length) nextMeta.DYNAMIC_PROFILE_FIELDS = ticked;
                 else delete nextMeta.DYNAMIC_PROFILE_FIELDS;
+            }
+            if (performerChanged) {
+                if (nextPerformer) nextMeta[MUSIC_PERFORMER] = nextPerformer;
+                else delete nextMeta[MUSIC_PERFORMER];
+            }
+            if (voiceChanged) {
+                if (nextVoice) nextMeta[MUSIC_SINGING_VOICE] = nextVoice;
+                else delete nextMeta[MUSIC_SINGING_VOICE];
             }
             out.metadata = nextMeta;
         } else if (dynamicFieldsChanged) {
@@ -868,8 +917,16 @@ SynthUi.page('npcs', ctx => {
         editor.showSavedProfile(record.profile_id);
         if (!changed(overrides.thoughts)) overrides.thoughts.value = thoughtsValue(record);
         if (!changed(overrides.dynamic)) overrides.dynamic.value = record.dynamic_profile === null || record.dynamic_profile === undefined ? '' : String(record.dynamic_profile ? 1 : 0);
-        const fields = objectOf(record.metadata).DYNAMIC_PROFILE_FIELDS;
+        const metaForMusic = objectOf(record.metadata);
+        const fields = metaForMusic.DYNAMIC_PROFILE_FIELDS;
         overrides.fieldBoxes.forEach(box => { if (!changed(box)) box.checked = Array.isArray(fields) && fields.includes(box.value); });
+        if (!changed(overrides.musicPerformer)) {
+            overrides.musicPerformer.value = MUSIC_PERFORMER_VALUES.includes(metaForMusic[MUSIC_PERFORMER]) ? metaForMusic[MUSIC_PERFORMER] : '';
+        }
+        if (!changed(overrides.musicVoice)) {
+            overrides.musicVoice.value = typeof metaForMusic[MUSIC_SINGING_VOICE] === 'string' ? metaForMusic[MUSIC_SINGING_VOICE] : '';
+            overrides.validateMusicVoice();
+        }
         if (editor.itemSettings) {
             const meta = objectOf(record.metadata);
             for (const setting of ITEM_SETTINGS) {
@@ -961,7 +1018,7 @@ SynthUi.page('npcs', ctx => {
             }
         }
         const identity = h('div', {class: 'npcs-column'}, ...panels.general.children);
-        panels.general.append(identity, h('div', {class: 'npcs-column'}, overrides.node));
+        panels.general.append(identity, h('div', {class: 'npcs-column'}, overrides.node, overrides.musicNode));
         panels.relationships.append(h('div', {class: 'npcs-authored npcs-section is-wide', 'data-authored': ''}));
         panels.schedule.append(h('div', {class: 'npcs-section is-wide', 'data-schedule': ''}));
         panels.tasks.append(h('div', {class: 'npcs-section is-wide', 'data-tasks': ''}));
@@ -2642,6 +2699,12 @@ SynthUi.page('npcs', ctx => {
             status(editorLine, 'An NPC needs a name.', 'error');
             return;
         }
+        if (!editor.overrides.validateMusicVoice()) {
+            selectTab('general', false);
+            editor.overrides.musicVoice.focus();
+            status(editorLine, 'Singing voice ID may only contain letters, digits, hyphens, and underscores (up to 128 characters).', 'error');
+            return;
+        }
         const ticked = editor.overrides.fieldBoxes.filter(box => box.checked).length;
         if (ticked > 3 && !window.confirm('More than three dynamic profile fields can make the NPC drift. Save anyway?')) return;
         const body = changes();
@@ -2655,8 +2718,8 @@ SynthUi.page('npcs', ctx => {
         more.inert = true;
         status(editorLine, 'Saving…');
         const current = editor;
-        const {thoughts, dynamic, fieldBoxes} = current.overrides;
-        const controls = [...Object.values(current.controls), thoughts, dynamic, ...fieldBoxes, ...Object.values(current.itemSettings ?? {})];
+        const {thoughts, dynamic, fieldBoxes, musicPerformer, musicVoice} = current.overrides;
+        const controls = [...Object.values(current.controls), thoughts, dynamic, ...fieldBoxes, musicPerformer, musicVoice, ...Object.values(current.itemSettings ?? {})];
         const submitted = new Map(controls.map(control => [control, controlValue(control)]));
         try {
             const answer = editor.id === null

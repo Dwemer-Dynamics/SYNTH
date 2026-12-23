@@ -12,7 +12,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'settings', class: 'settings-page', title: 'Settings'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings-controls.css?v=wp4-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=wp4-1">
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings-controls.css?v=wp4-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=wp8-1">
 <style>
 body .settings-page .st-chance button.st-chance-tick {
     padding: 0 !important;
@@ -79,4 +79,4 @@ body .settings-page .st-chance button.st-chance-tick {
 {{ ui.toast() }}
 {% endblock %}
 {% block scripts %}
-<script src="{{ ui_base_path }}/assets/settings-controls.js?v=wp4-1" defer></script><script src="{{ ui_base_path }}/assets/lib/connector-tests.js?v=saved-1" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=dynamic-1" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/settings-controls.js?v=wp4-1" defer></script><script src="{{ ui_base_path }}/assets/lib/connector-tests.js?v=saved-1" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=wp12-1" defer></script>{% endblock %}

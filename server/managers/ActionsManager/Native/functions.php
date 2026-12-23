@@ -41,6 +41,7 @@ function synthNormalizeActionCodeName($codeName)
         'StopFollow' => 'StopFollowing',
         'DismissFollower' => 'StopFollowing',
         'LeaveParty' => 'StopFollowing',
+        'perform_song' => 'PerformSong',
     ];
     return $aliases[$codeName] ?? $codeName;
 }
@@ -472,6 +473,14 @@ function synthActionCodeIsNegotiated(string $codeName): bool
         && !\Synth\Managers\ActionsManager\FollowActorOrder::supported($event)) return false;
     // Use PipVision: owned flat player lines only, while ACTION_USE_PIPVISION is on and a vision connector is set.
     if ($codeName === 'UsePipVision' && !\Synth\Managers\ActionsManager\UsePipVision::offered($event)) return false;
+    // PerformSong: server-owned action negotiated via music.performance.v1, live performer_role, MUSIC_CONNECTOR_ID > 0, and Option B eligibility.
+    if ($codeName === \Synth\Managers\ActionsManager\PerformSongAction::ACTION) {
+        if (function_exists('synth_protocol_response_is_narrator') && \synth_protocol_response_is_narrator()) {
+            return false;
+        }
+        $npcRow = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA');
+        return \Synth\Managers\ActionsManager\PerformSongAction::offeredForTurn($event, is_array($npcRow) ? $npcRow : null);
+    }
     // Take Held Item: owned flat player lines only, while the captured scene holds exactly one item the player holds.
     if ($codeName === \Synth\Managers\ActionsManager\TakeHeldItem::CODE
         && !\Synth\Managers\ActionsManager\TakeHeldItem::offered(\Synth\Bootstrap::db() ?? null, $event)) return false;

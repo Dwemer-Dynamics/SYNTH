@@ -37,9 +37,9 @@ final class BglLife
      * @param array{session_id: string, generation: int, sequence: int} $load
      * @return list<array<string, mixed>>
      */
-    public static function due(?object $db, string $playthroughId, array $load, int $slot, int $limit): array
+    public static function due(?object $db, string $playthroughId, array $load, int $slot, int $limit, string $schedule = 'standard'): array
     {
-        return BglLifeDao::current($db)->due($playthroughId, $load, $slot, $limit);
+        return BglLifeDao::current($db)->due($playthroughId, $load, $slot, $limit, $schedule);
     }
 
     public static function runsLastHour(?object $db): int
@@ -81,17 +81,17 @@ final class BglLife
      * @return int|null the new run's id, or null when a run of that slot (or the request) was taken already
      */
     public static function storeRun(?object $db, string $playthroughId, string $npcFormId, string $npcName, array $load, int $slot,
-        string $locationName, array $entries, array $readLetterIds = [], ?int $requestId = null): ?int
+        string $locationName, array $entries, array $readLetterIds = [], ?int $requestId = null, string $schedule = 'standard'): ?int
     {
         return BglLifeDao::current($db)->storeRun($playthroughId, $npcFormId, $npcName, $load, $slot, $locationName, $entries,
-            $readLetterIds, $requestId);
+            $readLetterIds, $requestId, $schedule);
     }
 
     /** @param array{session_id: string, generation: int, sequence: int, gamets: int} $load */
     public static function recordFailure(?object $db, string $playthroughId, string $npcFormId, array $load, int $slot, string $status,
-        string $error, ?int $requestId = null): void
+        string $error, ?int $requestId = null, string $schedule = 'standard'): void
     {
-        BglLifeDao::current($db)->recordFailure($playthroughId, $npcFormId, $load, $slot, $status, $error, $requestId);
+        BglLifeDao::current($db)->recordFailure($playthroughId, $npcFormId, $load, $slot, $status, $error, $requestId, $schedule);
     }
 
     /** @return array<string, mixed>|null the oldest waiting Run now request, as a due() row with its request_id */
