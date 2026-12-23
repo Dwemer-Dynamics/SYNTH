@@ -352,7 +352,7 @@ struct AuthoredQuestNotice { std::string id, text; };
 // speech.name_targeting.v1: the spoken line opened with another offered candidate's name; nothing else ran.
 struct SpeechRetarget { Identity target; std::string transcript; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; std::optional<AiQuestsControl> ai_quests; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool detail_events{}; bool detail_events_v2{}; bool detail_events_v3{}; bool activation_events{}; bool vr_quest_stage{}, vr_journal{}, vr_journal_v2{}, vr_wait{}; bool perk_events{}; bool action_before_reply{}; bool illness_events{}; bool magazine_events{}; bool speech_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool place_editor{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; std::optional<AiQuestsControl> ai_quests; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool detail_events{}; bool detail_events_v2{}; bool detail_events_v3{}; bool activation_events{}; bool vr_quest_stage{}, vr_journal{}, vr_journal_v2{}, vr_wait{}; bool perk_events{}; bool action_before_reply{}; bool illness_events{}; bool magazine_events{}; bool speech_events{}; bool discovery_events{}; std::optional<std::uint32_t> pickup_min_caps; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool object_npcs{}; bool place_names{}; bool place_editor{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     std::optional<std::vector<AuthoredQuestNotice>> authored_quest_notices;
     std::optional<PlaceState> place_state;
@@ -1104,7 +1104,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1265,6 +1265,16 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).magazine_events = boolean(payload, "magazine_events");
         if (payload.find("speech_events"))
             std::get<Status>(line.payload).speech_events = boolean(payload, "speech_events");
+        if (payload.find("discovery_events"))
+            std::get<Status>(line.payload).discovery_events = boolean(payload, "discovery_events");
+        if (payload.find("pickup_min_caps")) {
+            // status.schema.json pickup_min_caps: an accepted init only, a whole number in range.
+            const auto& code = std::get<Status>(line.payload).code;
+            const auto minimum = integer(payload, "pickup_min_caps");
+            if (!code.starts_with("init_") || !code.ends_with("_accepted") || minimum > 100000)
+                throw std::invalid_argument{"invalid pickup_min_caps"};
+            std::get<Status>(line.payload).pickup_min_caps = static_cast<std::uint32_t>(minimum);
+        }
         if (payload.find("event_comments"))
             std::get<Status>(line.payload).event_comments = boolean(payload, "event_comments");
         if (payload.find("party_reactions"))
@@ -3224,6 +3234,7 @@ inline json::Value world_events_value(const std::vector<NativeWorldEvent>& value
     const bool illness = std::ranges::find(context.capabilities, "context.world_events.illness.v1") != context.capabilities.end();
     const bool magazine = std::ranges::find(context.capabilities, "context.world_events.magazine.v1") != context.capabilities.end();
     const bool speech = std::ranges::find(context.capabilities, "context.world_events.speech.v1") != context.capabilities.end();
+    const bool discovery = std::ranges::find(context.capabilities, "context.world_events.discovery.v1") != context.capabilities.end();
     const auto form = [](const core::WorldForm& value) {
         char id[11]{};
         std::snprintf(id, sizeof(id), "0x%08X", value.form_id);
@@ -3252,7 +3263,8 @@ inline json::Value world_events_value(const std::vector<NativeWorldEvent>& value
             (core::world_event_detail_v2_kind(event.kind) && !detail_v2) ||
             (core::world_event_detail_v3_kind(event.kind) && !detail_v3) || (core::world_event_activation_kind(event.kind) && !activation) ||
             (core::world_event_perk_kind(event.kind) && !perk) || (core::world_event_illness_kind(event.kind) && !illness) ||
-            (core::world_event_magazine_kind(event.kind) && !magazine) || (core::world_event_speech_kind(event.kind) && !speech))
+            (core::world_event_magazine_kind(event.kind) && !magazine) || (core::world_event_speech_kind(event.kind) && !speech) ||
+            (core::world_event_discovery_kind(event.kind) && !discovery))
             throw std::invalid_argument{"invalid world event"};
         serials.push_back(event.serial);
         auto fields = object({{"event_id", "world:" + std::to_string(event.serial)},

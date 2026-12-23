@@ -9,8 +9,8 @@
  * (context.world_events.detail.v3), an activator the player used (a switch, button or lever) under
  * context.world_events.activation.v1, a perk the player took (with its rank) under context.world_events.perk.v1, a
  * survival illness the player came down with under context.world_events.illness.v1, a perk magazine the player read
- * for the first time under context.world_events.magazine.v1, and a Charisma speech challenge the player passed or failed
- * under context.world_events.speech.v1.
+ * for the first time under context.world_events.magazine.v1, a Charisma speech challenge the player passed or failed
+ * under context.world_events.speech.v1, and a place the player discovered under context.world_events.discovery.v1.
  *
  * Names are copied game text. Nothing here interprets them; they are only checked against the closed contract and
  * quoted for the prompt.
@@ -26,7 +26,7 @@ final class WorldEvent
     // conf_schema.json WORLD_EVENTS_IGNORED.values must list every kind here, or players cannot switch a new kind off.
     public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed',
         'mod_event', ...self::DETAIL_KINDS, ...self::DETAIL_V2_KINDS, ...self::DETAIL_V3_KINDS, ...self::ACTIVATION_KINDS,
-        ...self::PERK_KINDS, ...self::ILLNESS_KINDS, ...self::MAGAZINE_KINDS, ...self::SPEECH_KINDS];
+        ...self::PERK_KINDS, ...self::ILLNESS_KINDS, ...self::MAGAZINE_KINDS, ...self::SPEECH_KINDS, ...self::DISCOVERY_KINDS];
     // Kinds only a client that listed DETAIL_CAPABILITY may send; the init grants them as detail_events.
     public const DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'location_cleared'];
     public const DETAIL_CAPABILITY = 'context.world_events.detail.v1';
@@ -51,6 +51,12 @@ final class WorldEvent
     // Kinds only a client that listed SPEECH_CAPABILITY may send; the init grants them as speech_events.
     public const SPEECH_KINDS = ['player_speech_challenge'];
     public const SPEECH_CAPABILITY = 'context.world_events.speech.v1';
+    // Kinds only a client that listed DISCOVERY_CAPABILITY may send; the init grants them as discovery_events.
+    public const DISCOVERY_KINDS = ['location_discovered'];
+    public const DISCOVERY_CAPABILITY = 'context.world_events.discovery.v1';
+    // A client that listed this gets PICKUP_MIN_CAPS as pickup_min_caps in its init acknowledgement.
+    public const PICKUP_MIN_CAPABILITY = 'context.pickup_minimum.v1';
+    public const PICKUP_MIN_LIMIT = 100000;
     // How a speech challenge went, as the NPC's reply line was conditioned.
     public const SPEECH_OUTCOMES = ['succeeded', 'failed'];
     // A perk rank; the client sums the ranks held along one perk's rank chain.
@@ -84,6 +90,7 @@ final class WorldEvent
         'player_illness' => [['object'], []],
         'player_magazine_read' => [['object'], []],
         'player_speech_challenge' => [['actor', 'outcome'], []],
+        'location_discovered' => [['object'], []],
     ];
     private const MAX_WIRE_INTEGER = 9007199254740991;
 
@@ -368,6 +375,44 @@ final class WorldEvent
     }
 
     /**
+     * Tells whether an init asks for discovered places on a lane that may have world events.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isDiscoveryOffered(array $event): bool
+    {
+        return ($event['runtime_variant'] ?? '') === 'flat' && self::isOffered($event) && in_array(self::DISCOVERY_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /**
+     * Tells whether a validated list carries a discovered place its event did not list DISCOVERY_CAPABILITY for.
+     *
+     * @param list<array<string, mixed>> $events Validated world events.
+     * @param array<string, mixed> $event The decoded wire event that carries them.
+     */
+    public static function needsDiscovery(array $events, array $event): bool
+    {
+        return !in_array(self::DISCOVERY_CAPABILITY, $event['capabilities'] ?? [], true)
+            && array_intersect(array_column($events, 'kind'), self::DISCOVERY_KINDS) !== [];
+    }
+
+    /**
+     * PICKUP_MIN_CAPS for the client's pickup observer, or null when the init did not ask for it. The server never sees
+     * an item's price, so the client does the filtering. An unreadable setting is 0 (every pickup).
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function pickupMinimumFor(array $event): ?int
+    {
+        if (($event['type'] ?? '') !== 'init' || ($event['runtime_variant'] ?? '') !== 'flat' || !self::isOffered($event)
+            || !in_array(self::PICKUP_MIN_CAPABILITY, $event['capabilities'] ?? [], true)) {
+            return null;
+        }
+        $minimum = \Synth\Bootstrap::config('PICKUP_MIN_CAPS');
+        return is_int($minimum) && $minimum >= 0 && $minimum <= self::PICKUP_MIN_LIMIT ? $minimum : 0;
+    }
+
+    /**
      * Tells whether an init asks for survival illnesses on a lane that may have world events.
      *
      * @param array<string, mixed> $event The decoded wire event.
@@ -454,6 +499,8 @@ final class WorldEvent
             case 'player_speech_challenge':
                 return $playerName . ($event['outcome'] === 'succeeded' ? ' persuaded ' : ' failed to persuade ')
                     . $name($event['actor']) . '.';
+            case 'location_discovered':
+                return $playerName . ' discovered ' . $name($event['object']) . '.';
             default:
                 return $name($event['actor']) . ' falls to the ground, badly hurt.';
         }
@@ -512,7 +559,7 @@ final class WorldEvent
             'lock_picked', 'terminal_hacked' => !array_key_exists('object', $event) || self::validForm($event['object']),
             'items_crafted', 'settlement_built' => self::validStacks($event['items']) && $event['items'] !== [] && is_bool($event['truncated'])
                 && (!array_key_exists('object', $event) || self::validForm($event['object'])),
-            'location_cleared', 'player_addicted', 'object_activated', 'player_illness', 'player_magazine_read' => self::validForm($event['object']),
+            'location_cleared', 'location_discovered', 'player_addicted', 'object_activated', 'player_illness', 'player_magazine_read' => self::validForm($event['object']),
             'items_harvested' => self::validStacks($event['items']) && $event['items'] !== [] && is_bool($event['truncated']),
             'player_perk_gained' => self::validForm($event['object']) && is_int($event['rank']) && $event['rank'] >= 1
                 && $event['rank'] <= self::RANK_LIMIT,
