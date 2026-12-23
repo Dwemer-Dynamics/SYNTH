@@ -25,6 +25,9 @@ match on the bound target continue the turn unchanged. There is no model call. T
 text turn, so speech-to-text never runs twice. The crosshair, a chosen recipient, Everyone and untargeted modes never
 send candidates.
 
+With `SPEECH_TARGET_AI` on (off by default), a line that names none of the candidates goes to `SpeechTarget`, which asks
+the voice targeting model who was meant. Only a clear answer retargets the line; anything else keeps the bound target.
+
 ## Turn admission
 
 `TurnAdmission::admit()` admits the v2 turn family (`input_text` without conversation intent, `input_audio`, `trigger`,
