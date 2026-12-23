@@ -400,7 +400,7 @@ SynthUi.page('profiles', ctx => {
             })))));
         const musicPerformer = h('select', {id: 'pf-meta-MUSIC_PERFORMER'},
             h('option', {value: '', text: 'Inherit'}),
-            h('option', {value: 'auto', text: 'Follow Only musicians sing'}),
+            h('option', {value: 'auto', text: 'Follow Only bards sing'}),
             h('option', {value: 'allow', text: 'Always'}),
             h('option', {value: 'deny', text: 'Never'}));
         musicPerformer.value = ['auto', 'allow', 'deny'].includes(metadata.MUSIC_PERFORMER) ? metadata.MUSIC_PERFORMER : '';
