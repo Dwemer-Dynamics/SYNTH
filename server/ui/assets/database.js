@@ -82,7 +82,7 @@ SynthUi.page('database', ctx => {
             notReady.textContent = data.ready ? '' : (reasons[data.reason] || 'Backups are not available on this server.');
             createButton.disabled = !data.ready || busy;
             const facts = root.querySelector('[data-facts]');
-            facts.replaceChildren('Folder: ', h('code', {text: data.directory}), ' Scheduled backups keep the newest ' + (data.keep_scheduled ?? 7)
+            facts.replaceChildren('Folder: ', h('code', {text: data.directory}), ' · Scheduled backups keep the newest ' + (data.keep_scheduled ?? 7)
                 + '; safety backups the newest ' + data.keep_safety + ' of each kind; manual and uploaded backups are never pruned.');
             const schema = root.querySelector('[data-schema]');
             schema.hidden = !data.schema_version;
@@ -93,7 +93,8 @@ SynthUi.page('database', ctx => {
             const backups = Array.isArray(data.backups) ? data.backups : [];
             root.querySelector('[data-rows]').replaceChildren(...backups.map(row));
             root.querySelector('[data-region]').hidden = backups.length === 0;
-            status(line, backups.length ? '' : data.ready ? 'No backups yet. Press Back Up Now to make the first one.' : '');
+            root.querySelector('[data-empty]').hidden = backups.length > 0 || !data.ready;
+            status(line, '');
         } catch (error) {
             if (error?.name !== 'AbortError') status(line, error.message || 'The backups could not be read.', 'error');
         }

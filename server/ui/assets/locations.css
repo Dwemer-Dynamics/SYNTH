@@ -1,7 +1,7 @@
 /* The catalog uses compact library controls. The read-only dialog keeps control.css. */
 .locations-page .locations-sync { margin: 0 0 15px; color: var(--synth-text-muted); font: .9em/1.5 var(--synth-font-body); }
 .locations-page .locations-sync-summary { margin: 0; }
-.locations-page .locations-sync .synth-callout { margin: var(--synth-space-3) 0 0; }
+.locations-page .locations-sync .synth-callout { margin: 0; padding: 8px 10px; border-width: 1px; line-height: 1.5; }
 .locations-page .locations-heading { margin: 0 0 15px; text-align: center; font: 1.6em/1.2 var(--synth-font-title); color: var(--synth-accent); }
 .locations-page .locations-toolbar {
     container-type: inline-size;
@@ -15,7 +15,7 @@
 .locations-page .locations-toolbar select { width: auto; min-width: 0; max-width: 200px; min-height: 30px; margin: 0; padding: 5px 8px; font-size: .84rem; }
 .locations-page .locations-filters select { min-width: 120px; }
 .locations-page .locations-actions { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--synth-border-soft); }
-.locations-page .locations-search { display: flex; gap: 8px; flex: 0 1 480px; flex-wrap: wrap; margin-left: auto; }
+.locations-page .locations-search { display: flex; gap: 8px; flex: 0 1 380px; flex-wrap: wrap; margin-left: auto; }
 .locations-page .locations-search input { flex: 1; width: 0; min-width: 0; margin: 0; }
 .locations-page [data-view] > :is([data-status], [data-place-status]) { margin: 15px 0 0; min-height: 0; overflow-wrap: anywhere; font-size: .9em; line-height: 1.45; }
 .locations-page [data-region] { margin: 20px 0; border: 1px solid var(--synth-border); border-radius: var(--synth-radius-md); }
@@ -90,4 +90,4 @@ body .locations-page .locations-toolbar .locations-search button[type="submit"] 
 .locations-page > [data-status], .locations-page .locations-sub { margin: 12px 0 0; font-size: .9em; }
 .locations-page .locations-sub:empty { display: none; }
 .locations-page [data-place-change] { display: block; padding: 0 !important; margin: 0 !important; border: 0 !important; background: none !important; min-height: 0 !important; color: var(--synth-accent-bright) !important; text-align: left; }
-.locations-page .locations-sub { text-align: center; color: var(--synth-text-muted); margin: 0 0 12px !important; }
+.locations-page .locations-sub { text-align: center; color: #ccc; margin: 0 0 12px !important; }

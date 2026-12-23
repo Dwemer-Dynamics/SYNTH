@@ -4,7 +4,7 @@
  */
 .automations-page [hidden] { display: none !important; }
 .automations-page .auto-dim { color: var(--synth-text-muted); }
-.automations-page h2 { margin: 0 0 4px; font-size: 1.1em; }
+.automations-page h2 { margin: 0 0 4px; font-family: var(--synth-font-body) !important; font-size: 1.1em; }
 .automations-page .auto-lead { margin: 0; color: var(--synth-text-muted); font-size: .9em; }
 .automations-page .auto-section { margin: 0 0 20px; }
 .automations-page .auto-section-head { margin: 0 0 10px; }
@@ -84,7 +84,7 @@
 
 /* Empty state. */
 .automations-page .auto-empty { padding: 18px; border: 1px dashed var(--synth-border); border-radius: 8px; background: var(--synth-surface-1); }
-.automations-page .auto-empty > p { max-width: 70ch; margin: 0 0 8px; color: var(--synth-text); }
+.automations-page .auto-empty > p { max-width: 70ch; margin: 0 0 8px; color: #ccc; }
 
 /* Dialogs: New Automation and the routine editor. */
 .automations-page .auto-dialog { width: min(560px, 94vw); max-height: min(88vh, 900px); padding: 0; overflow-wrap: anywhere; }

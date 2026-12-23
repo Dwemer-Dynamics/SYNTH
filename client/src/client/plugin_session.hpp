@@ -16,6 +16,7 @@
 #include "features/settings/McmSettings.h"
 #endif
 #include "features/settings/NativeGlobals.h"
+#include "features/settings/NativeNpcEditor.h"
 #include "features/settings/NativeProfiles.h"
 #include "net/http.hpp"
 #include "features/speech/FillerAdmission.h"
@@ -592,6 +593,7 @@ public:
     // negotiated. A roster narrator other than the selected one needs narrator.roster.v1.
     [[nodiscard]] bool narrator_menu_ready() const { return narrator_.ready() && client_.runtime_variant() == "flat"; }
     [[nodiscard]] bool narrator_address_ready() const { return client_.private_narrator_address_ready(); }
+    [[nodiscard]] bool narrator_chorus_ready() const { return client_.private_narrator_chorus_ready(); }
     [[nodiscard]] PrivateNarrator::View narrator_menu_view() const { return narrator_.view(); }
 
     // Game thread: one Narrator tab press, as the matching `/narrator` command would run it. False when nothing was sent.
@@ -606,6 +608,7 @@ public:
                 return narrator_.set_talking(true);
             return narrator_.talk_named(std::move(snapshot), narrator);
         }
+        if (act == "chorus") return narrator_.talk_chorus(std::move(snapshot));
         if (act == "select") return narrator_.select(std::move(snapshot), narrator);
         if (act == "retire") return narrator_.retire_named(std::move(snapshot), narrator);
         if (act == "comment") {
@@ -787,6 +790,38 @@ public:
                 argWork->result.store(std::make_shared<const std::string>(std::move(result)));
             };
         if (!argWork->expected.empty()) task = tasks::TaskLanes::track_activity(profileWrites_, std::move(task));
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token, std::move(task)) == tasks::SubmitResult::accepted;
+    }
+
+    // One NPC editor read or save on the profiles route. Saves share the profile write fence.
+    [[nodiscard]] bool readNpcEditor(std::shared_ptr<NativeNpcEditor> argWork, SynthClient::ContextReceipt argReceipt) {
+        const auto token = cancellation_.token();
+        if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
+        const bool save = argWork->editor == "save";
+        if (profileWrites_.load() != 0 || (save && globalsWrites_.load() != 0)) return false;
+        tasks::TaskLanes::Task task =
+            [this, argWork, argReceipt, token](const core::CancellationToken&) {
+                std::string result;
+                try {
+                    const json::Value::Object expected{
+                        {"type", std::string{argWork->wireType()}},
+                        {"opening", argWork->opening}, {"request_id", argWork->request},
+                        {"generation", argWork->generation}, {"context_sequence", argReceipt->sequence},
+                        {"session_id", argReceipt->session_id}, {"playthrough_id", argReceipt->playthrough_id},
+                        {"context_request_id", argReceipt->context_request_id}};
+                    auto payload = expected;
+                    const auto fields = argWork->fields();
+                    payload.insert(payload.end(), fields.begin(), fields.end());
+                    const auto [status, body] = client_.post_chat_panel("settings/profiles", json::write(payload), argReceipt, token);
+                    if (status == 200) result = argWork->decode(body, expected);
+                } catch (const std::exception&) {
+                    result.clear();
+                }
+                if (result.empty() || globalsReceipt(token) != argReceipt) result = argWork->unavailable();
+                argWork->result.store(std::make_shared<const std::string>(std::move(result)));
+            };
+        if (save) task = tasks::TaskLanes::track_activity(profileWrites_, std::move(task));
         return network_.try_submit("network", tasks::TaskClass::background,
             tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token, std::move(task)) == tasks::SubmitResult::accepted;
     }
@@ -2907,6 +2942,17 @@ public:
         if (auto known = client_.take_place_vision_known()) places_.seed(*known);
         places_.observe(*snapshot, now);
     }
+
+    // Game thread: the chat's PipVision dot for this snapshot's place (see PlaceVision::stored); empty while the
+    // background place feature is off, since only its init lists the places that have a look.
+    [[nodiscard]] std::optional<bool> place_stored(const core::RuntimeSnapshot& snapshot) {
+        if (snapshot.generation() != cancellation_.token().generation() || !place_vision_ready()) return std::nullopt;
+        if (auto known = client_.take_place_vision_known()) places_.seed(*known);
+        return places_.stored(snapshot);
+    }
+
+    // Game thread: a manual Capture Snapshot taken at this snapshot's place.
+    void note_place_capture(const core::RuntimeSnapshot& snapshot) { places_.note_capture(snapshot); }
 
     // Both background camera users yield to dialogue, recording and foreground captures.
     [[nodiscard]] bool background_camera_idle() const {

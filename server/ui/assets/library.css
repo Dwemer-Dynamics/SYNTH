@@ -84,7 +84,6 @@
         white-space: normal;
         overflow-wrap: anywhere;
     }
-    .library-page:is(.biographies-page, .descriptions-page) .library-source .synth-pill { box-sizing: border-box; padding-inline: 3px; }
     .library-page.biographies-page .library-table th:nth-child(2) { width: 28%; }
     .library-page.biographies-page .library-table th:nth-child(5) { width: 12%; }
     .library-page.biographies-page .library-table th:nth-child(6) { width: 13%; }
@@ -105,5 +104,31 @@
 .library-page .bio-details { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 6px 8px; text-align: left; font-size: .8rem; }
 .library-page .bio-details small { color: var(--synth-accent); }
 .library-page .library-chip { padding: 2px 5px; border: 0; border-radius: 3px; background: var(--synth-accent-selected); color: var(--synth-accent); font-size: .7rem; }
-/* CHIM's letter row fits one line at desktop width. */
-.library-page .library-filter-buttons[data-library-letters] button { min-width: 22px; min-height: 26px !important; padding: 2px 5px !important; }
+
+/* CHIM's list look for the catalogs that share this table: NPC Biographies, Items and Animations. World Knowledge keeps
+   its own. The theme's table hides overflow, which would stop the sticky header, so the frame moves to the scroll box. */
+.library-page:not(.worldknowledge-page) .synth-table-scroll { border: 1px solid var(--synth-border); border-radius: 10px; background: var(--synth-surface-1); }
+.library-page:not(.worldknowledge-page) .library-table { overflow: visible; border: 0 !important; border-radius: 0; border-collapse: separate; border-spacing: 0; }
+.library-page:not(.worldknowledge-page) .library-table thead th { position: sticky; top: 0; z-index: 3; font-family: inherit; font-size: .8rem; font-weight: 700; border-bottom: 2px solid rgba(var(--synth-accent-rgb), .3) !important; }
+.library-page:not(.worldknowledge-page) .library-table td { color: #d0d0d0; border-top: 0; border-bottom: 1px solid var(--synth-border-soft); }
+.library-page:not(.worldknowledge-page) .library-table .synth-pill { box-sizing: border-box; min-width: 0; padding: 2px 8px; border: 1px solid #4a4a4a; border-radius: 4px; background: rgba(160, 160, 160, .12); color: #cfcfcf; font-size: .8rem; line-height: 1.4; }
+.library-page:not(.worldknowledge-page) .library-table .library-source-custom { border-color: rgba(110, 160, 230, .5); background: rgba(110, 160, 230, .14); color: #a9c8f2; }
+.library-page:not(.worldknowledge-page) .library-table .library-source-manual { border-color: rgba(var(--synth-accent-rgb), .55); background: rgba(var(--synth-accent-rgb), .14); color: var(--synth-accent); }
+.library-page:not(.worldknowledge-page) .library-filter-buttons button { min-width: 30px; min-height: 30px !important; margin: 0 !important; padding: 5px 9px !important; font-size: .75rem !important; }
+.library-page:not(.worldknowledge-page) .library-card > summary { display: flex; align-items: center; gap: 12px; list-style: none; }
+.library-page:not(.worldknowledge-page) .library-card > summary::-webkit-details-marker { display: none; }
+.library-page:not(.worldknowledge-page) .library-card > summary::before { content: ''; flex: none; width: 8px; height: 8px; margin-inline: 2px; border-right: 2px solid var(--synth-accent); border-bottom: 2px solid var(--synth-accent); transform: rotate(-45deg); transition: transform .2s ease; }
+.library-page:not(.worldknowledge-page) .library-card[open] > summary::before { transform: rotate(45deg); }
+.library-page:not(.worldknowledge-page) .library-files > a.button { box-sizing: border-box; }
+.library-page:not(.worldknowledge-page) .library-pager { align-items: center; gap: 6px; margin: 15px 0 0; }
+.library-page:not(.worldknowledge-page) .library-pager > * { display: inline-block; box-sizing: border-box; min-width: 36px; min-height: 0 !important; margin: 0 !important; padding: 6px 10px !important; border: 1px solid #3a3a3a !important; border-radius: 6px !important; background: rgba(26, 26, 26, .8) !important; color: var(--synth-text); font-size: .85rem !important; font-weight: 600; line-height: 1.4; text-align: center; }
+.library-page:not(.worldknowledge-page) .library-pager > button:hover:not(:disabled) { border-color: rgba(var(--synth-accent-rgb), .5) !important; color: var(--synth-accent) !important; }
+.library-page:not(.worldknowledge-page) .library-pager > [aria-current="page"] { border-color: rgba(var(--synth-accent-rgb), .6) !important; background: rgba(var(--synth-accent-rgb), .2) !important; color: var(--synth-accent); }
+.library-page:not(.worldknowledge-page) .library-pager > .library-pager-gap { min-width: 0; padding: 6px 2px !important; border-color: transparent !important; background: none !important; color: #888; }
+/* The biography Details box: a quiet count with a link-coloured View, as CHIM's. */
+.library-page .bio-details span { color: #888; }
+.library-page .bio-details small { color: #6fa8dc; }
+@media (max-width: 900px) {
+    .library-page:not(.worldknowledge-page) :is(.bio-cards, .item-cards) { gap: 12px; margin-bottom: 20px; }
+    .library-page:not(.worldknowledge-page) .library-files > :is(a, button) { width: 100%; margin-inline: 0; text-align: center; }
+}

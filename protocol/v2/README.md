@@ -2017,6 +2017,25 @@ integer, number or select), `present`, the stored `value`, the `global` value, o
 and an optional range. The host keeps the revision and fills `expected`; the view never sends it.
 A lost reply never confirms a write. Limit replies to 512 KiB.
 
+### Flat NPC editor
+
+POST `settings/profiles` with `X-Synth-Npc-Editor: editor-v1` and `X-Synth-Request: edit-api`.
+The [schema](schemas/settings-npc-editor.schema.json) reuses the eight flat publication fields.
+Both types send the placement the host resolved from the listed NPC: `actor` (`local-` plus six
+hex digits, or a full form ID that is not a runtime actor) and `plugin`. `settings.npc.v1` reads.
+`settings.npc.save.v1` also sends `npc` (the id the last read showed), `expected` (its revision)
+and `columns`: at least one of core, npc_static_bio, appearance, personality, occupation,
+speechstyle, voiceid, tags, worldknowledge_tags and emote_moods. Each is text of at most 8000
+bytes; the voice type is one line of at most 256 characters. Saves are limited to 32 KiB.
+
+The server resolves the placement as the web NPC handoff does and saves through the web NPC
+editor's recorded edit. Success echoes the owner and includes `ok`, `outcome` (read, saved,
+conflict or refused), `message` for a conflict or refusal, and `values.npc`: id, revision, name,
+gender, race, base, refid, the assigned profile label (or null), goals and the ten editable
+`texts`. Goals and texts are null when too long to edit in game. The host keeps the id and
+revision and fills `npc` and `expected`; the view never sends them. A lost reply never confirms
+a write.
+
 ### Flat chat narrator library
 
 POST `narrator/native`. The [schema](schemas/narrator-library.schema.json) reuses the eight flat publication
