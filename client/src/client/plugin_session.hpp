@@ -629,6 +629,27 @@ public:
         return false;
     }
 
+    // Game thread: a line typed in the menu chat opened with no NPC. It goes only to the private narrator while Talk is
+    // on, through the same route as a typed line to the narrator; a slash command other than `/narrator` needs an NPC.
+    [[nodiscard]] bool submit_narrator_text(Snapshot snapshot, std::string text) {
+        const auto first = text.find_first_not_of(" \t\r\n\v\f");
+        const auto command = PrivateNarrator::parse(text);
+        if (!narrator_menu_ready() || !narrator_.talking() || (first != std::string::npos && text[first] == '/' && !command) ||
+            !snapshot || !PlayerDialogue::text_within_bounds(text) ||
+            terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire)) return false;
+        if (!client_.ready()) {
+            push_notification("SYNTH is still connecting; try your message again when connected");
+            return false;
+        }
+        // The private narrator branch of submit_text, taken directly: there is no NPC fallback if Talk ends meanwhile.
+        const auto view = narrator_.view();
+        if (!command || (command->command == PrivateNarrator::Command::scene && view.available && view.loaded &&
+                         view.state.selected.has_value()))
+            (void)begin_player_turn({}, false, actions::confirm::Interrupt::new_line);
+        mark_activity();
+        return narrator_.handle_text(std::move(snapshot), text);
+    }
+
     // The Narrator tab's library read or save: 200 with this request's answer, anything else nothing.
     bool narrator_library(NarratorLibraryRequest request, const std::shared_ptr<const void>& opening, core::CancellationToken child,
                           std::function<void(std::optional<NarratorLibraryAnswer>)> publish) {
