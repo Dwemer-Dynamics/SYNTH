@@ -31,6 +31,30 @@ selection changes and session replacement invalidate pending output. Text-only p
 Provider settings and profile contents are read live. Voice input uses the definition, private history and authored
 player background; typed turns may add copied scene facts. Private content stays outside NPC history and journals.
 
+## One narrator's own settings
+
+The narrator's editor can set these for one narrator. A setting left on **Shared setting** follows the
+**When it speaks** card, so a narrator that sets nothing behaves as before.
+
+- **When it speaks**: each switch, chance and cooldown of the automatic lines below. The lead voice's values decide
+  whether a line happens.
+- **Automatic comment prompts**: a short text that leads the request when this narrator speaks that line. The built-in
+  rules still follow.
+- **Reading**: lines in one passage (1 to 8) and the remark after a passage.
+- **Reads all narrators** (off): it also reads recent shared lines of the other narrators in this save. Lines from
+  `/narrator talk <name>` and talking objects stay private.
+- **World Knowledge** (off): its replies to you get the articles that match the place and your line. Knowledge tags limit
+  which articles it knows; no tags means all of them. This is a database search, not a model call.
+- **Author direction** and **Goals**: added to every turn of this narrator.
+
+They are saved with the revision, so a save uses the ones it applied. Send the new revision to the game to use an edit.
+
+## Import and export
+
+**Export** saves narrators to a JSON file: text, voice, profile name and own settings, with no keys and no dialogue.
+**Import** adds every narrator in such a file, or none when one is invalid or the library has no room. A profile is
+matched by its exact name; without a match the narrator uses the default narrator profile. A file is at most 1 MiB.
+
 ## Automatic lines
 
 The selected private narrator can also speak on its own. The **When it speaks** card on the Narration page switches
