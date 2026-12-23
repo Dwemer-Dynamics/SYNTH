@@ -1789,6 +1789,109 @@ int main(int argc,char** argv){
     if (!rejects_bad([&] { return decode_line(make_status("context_accepted", {{"deactivated_actors", synth::json::Value{list}}})); }))
       throw std::runtime_error{"duplicate deactivated_actors accepted"};
   }
+  // music.performance.v1: performer_role encoding, music_song/music_song_intro/music_performance decoding, capability gating.
+  {
+    using namespace synth::protocol_native;
+    const auto rejects = [](auto&& fn) {
+      try { (void)fn(); return false; } catch (const std::invalid_argument&) { return true; }
+    };
+    const Identity npc{"0x0001A4D7", "Fallout4.esm", "save:fo4:001", "Settler"};
+    const Media wav{"media/" + std::string(64, 'a'), "audio/wav", std::string(64, 'a'), 44};
+    EventContext ctx{"session:music", "req-m-1", "turn-m-1", "flat", "0.1.0", "1.11.240", 2,
+        {"dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.rechat.ownership",
+         "dialogue.rechat.scene", "music.performance.v1"}, 2, 7};
+
+    // input_text with explicit performer_role and ControlSelection::performer_role.
+    const auto txt_musician = synth::json::parse(encode_input_text(ctx, "Play a song.", {}, TextIntent::unmarked, false, nullptr, "musician"));
+    if (text(required(txt_musician, "payload"), "performer_role") != "musician")
+      throw std::runtime_error{"input_text performer_role musician missing"};
+    ControlSelection sel; sel.performer_role = "other";
+    const auto txt_other = synth::json::parse(encode_input_text(ctx, "Hello there.", sel));
+    if (text(required(txt_other, "payload"), "performer_role") != "other")
+      throw std::runtime_error{"input_text performer_role other from ControlSelection missing"};
+
+    // input_audio on VR lane with performer_role.
+    auto vr_ctx = ctx; vr_ctx.runtime_variant = "vr"; vr_ctx.runtime_version = "1.2.72";
+    const auto aud = synth::json::parse(encode_input_audio(vr_ctx, wav, {}, {}, "other"));
+    if (text(required(aud, "payload"), "performer_role") != "other")
+      throw std::runtime_error{"input_audio VR performer_role missing"};
+
+    // trigger bored and rechat with performer_role.
+    const auto bored = synth::json::parse(encode_trigger(ctx, "bored", npc, std::nullopt, std::nullopt, std::nullopt,
+        std::nullopt, std::nullopt, std::nullopt, std::nullopt, {}, "musician"));
+    if (text(required(bored, "payload"), "performer_role") != "musician")
+      throw std::runtime_error{"bored trigger performer_role missing"};
+    const auto rechat = synth::json::parse(encode_trigger(ctx, "rechat", npc, std::nullopt, std::nullopt, std::nullopt,
+        std::nullopt, std::nullopt, std::nullopt, RechatParent{"req-prev-1", "line-1", 8}, {}, "other"));
+    if (text(required(rechat, "payload"), "performer_role") != "other")
+      throw std::runtime_error{"rechat trigger performer_role missing"};
+
+    // Capability gating, enum validation, bound context check, and trigger kind gating.
+    auto no_cap = ctx;
+    std::erase(no_cap.capabilities, std::string{"music.performance.v1"});
+    if (!rejects([&] { return encode_input_text(no_cap, "Play", {}, TextIntent::unmarked, false, nullptr, "musician"); }))
+      throw std::runtime_error{"performer_role encoded without music.performance.v1"};
+    if (!rejects([&] { return encode_input_audio(no_cap, wav, {}, {}, "other"); }))
+      throw std::runtime_error{"input_audio performer_role encoded without music.performance.v1"};
+    if (!rejects([&] { return encode_trigger(no_cap, "bored", npc, std::nullopt, std::nullopt, std::nullopt,
+        std::nullopt, std::nullopt, std::nullopt, std::nullopt, {}, "musician"); }))
+      throw std::runtime_error{"bored performer_role encoded without music.performance.v1"};
+    if (!rejects([&] { return encode_input_text(ctx, "Play", {}, TextIntent::unmarked, false, nullptr, "singer"); }))
+      throw std::runtime_error{"invalid performer_role enum accepted"};
+    auto unbound = ctx; unbound.context_sequence = 0;
+    if (!rejects([&] { return encode_input_text(unbound, "Play", {}, TextIntent::unmarked, false, nullptr, "musician"); }))
+      throw std::runtime_error{"performer_role accepted without bound context"};
+    if (!rejects([&] { return encode_trigger(ctx, "combat_bark", npc, std::nullopt, std::nullopt, std::nullopt,
+        std::nullopt, std::nullopt, std::nullopt, std::nullopt, {}, "musician"); }))
+      throw std::runtime_error{"performer_role accepted on combat_bark trigger"};
+
+    // Decode response_start, init status, and dialogue music markers.
+    const auto make_line = [&](std::string type, synth::json::Value::Object payload, std::uint64_t seq) {
+      return synth::json::write(synth::json::Value{object({
+          {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}}, {"type", std::move(type)},
+          {"line_id", "line-music-1"}, {"request_id", "req-m-1"}, {"turn_id", "turn-m-1"}, {"generation", std::uint64_t{2}},
+          {"game", "fo4"}, {"runtime_variant", "vr"}, {"context_sequence", seq},
+          {"payload", synth::json::Value{std::move(payload)}}})});
+    };
+    const auto start = std::get<Start>(decode_line(make_line("response_start",
+        {{"server_version", "0.1.0"}, {"music_performance", true}}, 0)).payload);
+    if (!start.music_performance) throw std::runtime_error{"response_start music_performance not decoded"};
+    if (!rejects([&] { return decode_line(make_line("response_start", {{"server_version", "0.1.0"}, {"music_performance", false}}, 0)); }))
+      throw std::runtime_error{"response_start music_performance=false accepted"};
+
+    const auto st = std::get<Status>(decode_line(make_line("status",
+        {{"code", "init_accepted"}, {"music_performance", true}}, 0)).payload);
+    if (!st.music_performance) throw std::runtime_error{"status music_performance not decoded"};
+    if (!rejects([&] { return decode_line(make_line("status", {{"code", "context_accepted"}, {"music_performance", true}}, 0)); }))
+      throw std::runtime_error{"status music_performance accepted on non-init status"};
+
+    auto speech_obj = object({
+        {"schema", "synth.speech.v1"}, {"utterance_id", "utt-song-1"},
+        {"cache_key", "0123456789abcdef0123456789abcdef"}, {"status", "ready"},
+        {"deadline_ms", std::uint64_t{120000}}, {"media", media_value(wav)}});
+    const auto intro_dlg = std::get<Dialogue>(decode_line(make_line("dialogue", {
+        {"speaker", identity_value(npc)}, {"text", "Let me tune up."}, {"music_song_intro", true}}, 7)).payload);
+    if (!intro_dlg.music_song_intro || intro_dlg.music_song)
+      throw std::runtime_error{"music_song_intro not decoded"};
+    const auto song_dlg = std::get<Dialogue>(decode_line(make_line("dialogue", {
+        {"speaker", identity_value(npc)}, {"text", "Over the Commonwealth hills..."},
+        {"speech", synth::json::Value{speech_obj}}, {"music_song", true}}, 7)).payload);
+    if (!song_dlg.music_song || song_dlg.music_song_intro)
+      throw std::runtime_error{"music_song not decoded"};
+
+    // Reject malformed music dialogue markers.
+    if (!rejects([&] { return decode_line(make_line("dialogue", {
+        {"speaker", identity_value(npc)}, {"text", "Silent song"}, {"music_song", true}}, 7)); }))
+      throw std::runtime_error{"music_song accepted without speech"};
+    if (!rejects([&] { return decode_line(make_line("dialogue", {
+        {"speaker", identity_value(npc)}, {"text", "Bad bool"},
+        {"speech", synth::json::Value{speech_obj}}, {"music_song", false}}, 7)); }))
+      throw std::runtime_error{"music_song=false accepted"};
+    if (!rejects([&] { return decode_line(make_line("dialogue", {
+        {"speaker", identity_value(npc)}, {"text", "Both flags"},
+        {"speech", synth::json::Value{speech_obj}}, {"music_song_intro", true}, {"music_song", true}}, 7)); }))
+      throw std::runtime_error{"both music_song_intro and music_song accepted on one line"};
+  }
   std::cout<<"protocol native tests passed\n"; return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }
