@@ -563,7 +563,7 @@ SynthUi.page('npcs', ctx => {
         refresh.addEventListener('click', requestRefresh);
         const musicPerformer = tristate('music_performer', 'Musician capability', [
             ['', 'Inherit'],
-            ['auto', 'Follow Only bards sing'],
+            ['auto', 'Follow Only musicians sing'],
             ['allow', 'Always'],
             ['deny', 'Never'],
         ]);
@@ -581,7 +581,7 @@ SynthUi.page('npcs', ctx => {
         const musicNode = h('fieldset', {class: 'npcs-group is-wide', 'data-music-settings': ''},
             h('legend', {text: 'Music & Singing'}),
             h('label', {class: 'npcs-field'}, h('span', {text: '🎵 Musician Capability'}), musicPerformer,
-                h('small', {class: 'synth-muted', text: 'Override whether this NPC can perform songs. Inherit follows the profile, then Only bards sing.'})),
+                h('small', {class: 'synth-muted', text: 'Override whether this NPC can perform songs. Inherit follows the profile, then Only musicians sing.'})),
             h('label', {class: 'npcs-field'}, h('span', {text: '🎙️ ElevenLabs Singing Voice'}), musicVoice,
                 h('small', {class: 'synth-muted', text: 'Optional ElevenLabs voice ID for singing voice conversion (enter auto to use this NPC\'s saved ElevenLabs speech voice, or leave blank for the original singer). Requires Voice Conversion set to ElevenLabs on the active music preset; extra ElevenLabs charges apply.'}),
                 musicVoiceError));
