@@ -1,0 +1,1 @@
+{"schema":"synth.rpc.v1","type":"request","id":31,"method":"npc.order","params":{"playthrough_id":"playthrough-7f3a","session_id":"session:flat:7f3a","request_id":"auto-1","form_id":"0x0001A4E6","origin_plugin":"Fallout4.esm","action":"give_caps","arguments":{"target_form_id":"0x00000014","target_origin_plugin":"Fallout4.esm","amount":25}},"deadline_ms":1000}
