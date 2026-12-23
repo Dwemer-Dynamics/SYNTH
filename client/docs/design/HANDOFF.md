@@ -1,5 +1,20 @@
 # SYNTH developer handoff
 
+## Create Character
+
+Flat only. The menu's `creator` action (payload as JSON text, under 32 KiB) goes through `client/menu_creator.hpp` to
+`POST /api/v1/character/creator`; each request gets a UUID ticket, and a spawn's ticket is the one-use grant
+`character.spawn` must name. AI drafts are queued server-side and polled (`generate_status`), so no request holds the
+network lane. `character.spawn` places a SYNTH.esp Create Character base (`build_gameplay.py`, 0xD00 on, three per catalog
+face: normal, protected, essential, Traits only from the Fallout4.esm donor) through `SYNTHWait.CreateCharacterByFormIds`
+(PlaceAtMe, relationship rank, combat for hostile), then names the actor, adds and equips the recipe's items and asks for
+runtime-actor registration (`fallout/flat/FlatCharacterSpawn`). The tile shows only while the session offers the method and
+SYNTH.esp has the bases. Needs SYNTH.esp and SYNTHWait.pex rebuilt at packaging.
+
+Verify in game: the base's face and body come from the donor (presets are character-creation faces); the Traits voice type
+of a preset donor is the player's; Papyrus runs while the Prisma menu is open (if not, the placement answers after the menu
+closes and Retry Spawn confirms it); the placed actor registers as a runtime actor linked to the created profile.
+
 ## Optional VR journal
 
 Build the observer separately with the matching DLL. Older scripts still send four rows.

@@ -18,6 +18,8 @@
     <script defer src="place_icons.js"></script>
     <script defer src="life_map.js"></script>
     <script defer src="life.js"></script>
+    <link rel="stylesheet" href="character_creator.css">
+    <script defer src="character_creator.js"></script>
     <script defer src="dropdown.js"></script>
     <script defer src="menu.js?group=1&web=1"></script>
 </head>
@@ -148,6 +150,15 @@
                 <p class="object-npc-status" id="object-npc-status" role="status" aria-live="polite" hidden></p>
             </section>
         </div>
+        <section id="creator-panel" hidden aria-labelledby="creator-title">
+            <div class="cc-toolbar">
+                <button type="button" id="creator-back">Back</button>
+                <h2 id="creator-title">Create Character</h2>
+                <select id="creator-list" aria-label="New Or Saved Character"><option value="">New Character</option></select>
+            </div>
+            <p id="creator-message" role="status"></p>
+            <div id="creator-editor"></div>
+        </section>
         <footer class="menu-footer">
             <div id="hover-description" role="status">Choose a shortcut or return to the NPC wheel.</div>
             <button id="target" data-help="Return to the NPC wheel">NPC Wheel · <strong id="target-name"></strong></button>
