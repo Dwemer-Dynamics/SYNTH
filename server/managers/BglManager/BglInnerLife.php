@@ -274,6 +274,12 @@ final class BglInnerLife
                 // The run and its activity are stored; a meeting that could not be written only loses a conversation.
                 \Logger::info('[bgl-life] meeting skipped (' . $error::class . ').');
             }
+            try {
+                BglTravel::follow($playthroughId, $load, $npc, $activity);
+            } catch (\Throwable $error) {
+                // The trip stays the NPC's own story; its body is where the game has it.
+                \Logger::info('[bgl-life] move skipped (' . $error::class . ').');
+            }
         }
 
         return $stored ? 'stored' : 'taken';

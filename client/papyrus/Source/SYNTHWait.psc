@@ -660,7 +660,8 @@ Function MeetArriveByFormIds(String ticket, Int actorId, Int markerId) Global
 EndFunction
 
 ; NPC editor moves (npc.travel): 0 player to NPC; 1 NPC to player, its place kept by a persistent XMarker (or the given
-; one); 2 NPC back to that marker, which is deleted. Answer 0 done, 1 blocked, 2 marker gone.
+; one); 2 NPC back to that marker, which is deleted. Background Life (bgl.travel): 3 NPC to a place's own map marker, only
+; while neither is loaded, so nobody sees it. Answer 0 done, 1 blocked, 2 marker gone.
 Bool Function CurrentTravel(String ticket) Global Native
 Function FinishedTravel(String ticket, Int outcome, Int markerId) Global Native
 
@@ -678,6 +679,13 @@ Function TravelByFormIds(String ticket, Int mode, Int actorId, Int markerId) Glo
         ObjectReference spot = Game.GetForm(markerId) as ObjectReference
         If markerId != 0 && !spot
             FinishedTravel(ticket, 2, 0)
+        ElseIf mode == 3
+            If spot && !subject.Is3DLoaded() && !spot.Is3DLoaded()
+                subject.MoveTo(spot, 0.0, 0.0, 0.0, True)
+                FinishedTravel(ticket, 0, 0)
+            Else
+                FinishedTravel(ticket, 1, 0)
+            EndIf
         ElseIf mode == 1
             If !spot
                 spot = subject.PlaceAtMe(Game.GetFormFromFile(0x0000003B, "Fallout4.esm"), 1, True, False, False)
