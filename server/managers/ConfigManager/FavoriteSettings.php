@@ -92,20 +92,22 @@ final class FavoriteSettings {
         'WORLDKNOWLEDGE_RUMORS_REACH_MINOR', 'WORLDKNOWLEDGE_RUMORS_REACH_NOTABLE', 'WORLDKNOWLEDGE_RUMORS_REACH_MAJOR',
         'WORLDKNOWLEDGE_RUMORS_REACH_LEGENDARY',
     ];
-    // As CHIM 4, Who Speaks Next and the Prompt Sections grid stay on their own tabs until starred.
+    // CHIM 4's default stars in its order. CHIM's one background vision switch is two here, places and NPCs. Two of its stars
+    // are left out: Auto Chat has no on/off setting here, and Filler Lines do not play in the clients.
     private const DEFAULTS = [
-        self::CHAT_MODE, 'PROMPT_HEAD', 'JEV_ACTIONS_ENABLED', 'TWO_STEP_ACTIONS_ENABLED',
-        'CORE_CONNECTOR_PLAYER', 'RELATIONSHIP_SYSTEM_ENABLED', 'WORLDKNOWLEDGE_CUSTOM',
-        'GROUND_ITEMS_DESCRIPTIONS_ONLY', 'FEATURES@MEMORY_EMBEDDING@ENABLED',
-        'AUTO_LOCK_PROFILE', 'LOCATION_BLACKLIST', 'BGL_ENABLED', 'BGL_LIFE_ENABLED', 'BGL_ENCOUNTERS',
-        'WORLDKNOWLEDGE_INFINIUM',
+        self::CHAT_MODE, 'REPLY_LANGUAGE', 'PLAYER_TTS', 'PLAYER_VOICE_ID', 'PLAYER_RESPEECH', 'PLAYER_MENU_VOICE',
+        'NARRATOR_INLINE_NARRATION_MODE', 'RECHAT_P', 'RECHAT_H', 'CONVERSATIONS_BACKGROUND', 'RPG_COMMENTS_MAX_PER_10_MINUTES',
+        'RPG_COMMENTS_COMPANION_CHANCE', 'BORED_EVENT', 'SPEECH_OPEN_MIC', 'SPEECH_OPEN_MIC_NPC_POLICY',
+        'SPEECH_OPEN_MIC_COMBAT_PAUSE', 'VISION_BACKGROUND_PLACES', 'VISION_BACKGROUND_NPCS',
     ];
     // The Chat Mode card is starred like a setting but saves through its own endpoint.
     private const CHAT_MODE = 'CHAT_MODE';
     // Rows of the Settings page that save through the Narrator or the default profile. settings.js starKey() makes the same IDs.
+    // The PLAYER_ rows are edited on the Player page only, so Common links to them.
     private const PAGE_ROWS = [
         'NARRATOR_INLINE_NARRATION_MODE', 'NARRATOR_REMOVE_ASTERISKS_FROM_NPC_OUTPUT', 'NARRATOR_PRESERVE_ASTERISKS_IN_CONTEXT',
         'NARRATOR_REMOVE_ASTERISKS_FROM_PLAYER_INPUT', 'NARRATOR_REMOVE_PLAYER_AUTOCHAT_ASTERISKS', 'DEFAULT_PROFILE_VOICE',
+        'PLAYER_TTS', 'PLAYER_VOICE_ID', 'PLAYER_RESPEECH', 'PLAYER_MENU_VOICE',
     ];
     private readonly array $eligible;
 
