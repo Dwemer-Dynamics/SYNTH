@@ -101,6 +101,7 @@ window.SynthSettingControls = (() => {
             if (spec.unit === 'percent' && max === 60) values = [10, 25, 40, 60];
             if (unit === 'turns') values = [0, 2, 5, 10, max];
             if (unit === 'readiness') values = [min, 25, 50, max];
+            if (spec.presets) values = spec.presets;
             for (const n of new Set(values.map(v => Number(v.toFixed(integer ? 0 : 2))))) {
                 if (n < min || n > max) continue;
                 const text = n + (unit === 'percent' ? '%' : '');
@@ -123,7 +124,7 @@ window.SynthSettingControls = (() => {
     };
 
     // Presets and custom values always use the setting's stored unit, including per-event waits.
-    const duration = (box, input, {label, unit, min, max, integer, fallback}) => {
+    const duration = (box, input, {label, unit, min, max, integer, fallback, presets: listed}) => {
         const base = {ms:1, seconds:1000, minutes:60000}[unit];
         const suffix = {ms:'ms', seconds:'s', minutes:'min'}[unit];
         const describe = n => n + ' ' + suffix;
@@ -171,7 +172,7 @@ window.SynthSettingControls = (() => {
         } else {
             const popular = unit === 'ms' ? [100, 250, 500, 1000, 1500, 2000] : [60, 180, 300, 600, 3600].map(n => n * 1000 / base);
             const quick = popular.filter(n => choices.includes(n));
-            const picks = quick.length >= 3 ? quick : choices;
+            const picks = listed || (quick.length >= 3 ? quick : choices);
             for (const n of picks.slice(0, 4)) {
                 const chip = button(describe(n), label + ' · ' + describe(n), () => edit(input, n));
                 chip.value = n;
@@ -292,6 +293,7 @@ window.SynthSettingControls = (() => {
         }
     };
 
+    // spec.presets lists a number's quick values when the usual ones do not suit it.
     // Enhance a field once. Form owners call the returned function after resets, imports and busy-state changes.
     const enhance = (input, spec) => {
         const {key, label, schema = {}, fallback} = spec;
@@ -315,11 +317,11 @@ window.SynthSettingControls = (() => {
             const unit = spec.unit || inferredUnit(key, min, max);
             const integer = input.step !== 'any' && input.step !== '0.01';
             const chance = spec.control === 'chance' || (unit === 'percent' && key.includes('chance'));
-            const options = {label, min, max, unit, integer, chance, fallback};
+            const options = {label, min, max, unit, integer, chance, fallback, presets: spec.presets};
             const bounded = Number.isFinite(max - min);
             if (bounded && ['ms', 'seconds', 'minutes'].includes(unit)) {
                 paint = duration(box, input, options);
-            } else if (integer && max - min <= 10 && !chance) {
+            } else if (integer && max - min <= 10 && !chance && !spec.presets) {
                 const step = delta => edit(input, Math.min(max, Math.max(min, Number(input.value) + delta)));
                 const less = button('−', 'Decrease ' + label, () => step(-1));
                 const more = button('+', 'Increase ' + label, () => step(1));
