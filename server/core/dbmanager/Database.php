@@ -81,6 +81,7 @@ use Synth\Core\DbManager\Dao\LocationPlaceDao;
 use Synth\Core\DbManager\Dao\LocationStateDao;
 use Synth\Core\DbManager\Dao\LogDao;
 use Synth\Core\DbManager\Dao\McpAccessPolicyDao;
+use Synth\Core\DbManager\Dao\MediaRequestLogDao;
 use Synth\Core\DbManager\Dao\MediaObjectDao;
 use Synth\Core\DbManager\Dao\MemoryBatchControlDao;
 use Synth\Core\DbManager\Dao\MemoryBatchControlEventDao;
@@ -208,7 +209,7 @@ final class Database
      * @var list<class-string>
      */
     public const DAOS = [
-        ExtensionDataDao::class, LlmRequestLogDao::class, ConfigSettingDao::class, NpcActorDao::class, NpcRuntimeActorDao::class, PluginManifestRevisionDao::class,
+        ExtensionDataDao::class, LlmRequestLogDao::class, MediaRequestLogDao::class, ConfigSettingDao::class, NpcActorDao::class, NpcRuntimeActorDao::class, PluginManifestRevisionDao::class,
         LlmConnectorDao::class,
         TtsConnectorDao::class,
         SttConnectorDao::class,

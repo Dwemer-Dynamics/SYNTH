@@ -401,7 +401,21 @@ function synth_speech_fetch(string $url, $context = null, ?array &$responseHeade
         }
         $context = stream_context_create($options);
     }
-    return synth_provider_fetch($url, $context, $responseHeaders, 64 * 1024 * 1024);
+    try {
+        return synth_provider_fetch($url, $context, $responseHeaders, 64 * 1024 * 1024);
+    } finally {
+        $answers = preg_grep('#^HTTP/#', $responseHeaders ?? []);
+        synth_speech_note_transport(intval(explode(' ', end($answers) ?: '')[1] ?? 0));
+    }
+}
+
+// Tells the media request log that a provider was called and how it answered (0: no answer). Never headers or bodies.
+function synth_speech_note_transport(int $status): void
+{
+    // Some callers load this file without the class loader; they have no request log either.
+    if (class_exists(\Synth\Drivers\Llm\Logging\MediaRequestRecorder::class)) {
+        \Synth\Drivers\Llm\Logging\MediaRequestRecorder::noteTransport($status);
+    }
 }
 
 // Runs the speech drivers' RETURNTRANSFER handles without changing uploads, authentication or HTTP error semantics.
@@ -411,6 +425,7 @@ function synth_speech_curl_exec(CurlHandle $handle, int $timeoutMs = 60000, ?arr
     if (empty(\Synth\Bootstrap::claimedRequest())) {
         $body = curl_exec($handle);
         $diagnostic = ['errno' => curl_errno($handle), 'error' => curl_error($handle)];
+        synth_speech_note_transport(curl_getinfo($handle, CURLINFO_RESPONSE_CODE));
         return $body;
     }
     synth_protocol_assert_request_active();
@@ -450,6 +465,7 @@ function synth_speech_curl_exec(CurlHandle $handle, int $timeoutMs = 60000, ?arr
             if ($ready <= 0 && hrtime(true) - $start < 1_000_000) usleep(1000);
         }
     } finally {
+        synth_speech_note_transport(curl_getinfo($handle, CURLINFO_RESPONSE_CODE));
         // Removing an active transfer closes it; drop our buffer callback while retaining HTTP metadata.
         curl_multi_remove_handle($multi, $handle);
         curl_setopt($handle, CURLOPT_WRITEFUNCTION, null);

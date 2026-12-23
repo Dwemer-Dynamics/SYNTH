@@ -11,8 +11,9 @@
  * `replay` re-sends a logged request through the same driver (the original connector, or another by id). Without --send it
  * only prints what it would send: a replay is a real provider call and costs what the original cost. A replay is logged as
  * a new row whose replay_of_id is the original, and the report says whether its provider body equals the original's.
- * `prune` applies the retention settings (LLM_REQUEST_LOG_RETENTION_DAYS, default 14, and LLM_REQUEST_LOG_MAX_ROWS, default
- * 5000); without --apply it prints them and does nothing. The same retention also runs with the periodic log trim.
+ * `prune` applies the retention settings to this log and the media request log (LLM_REQUEST_LOG_RETENTION_DAYS, default
+ * 14, and LLM_REQUEST_LOG_MAX_ROWS, default 5000); without --apply it prints them and does nothing. The same retention
+ * also runs with the periodic log trim.
  *
  * Output is JSON on stdout. Secrets were redacted when the rows were written. Exit code: 0 done, 1 failed, 2 usage error.
  */
@@ -58,6 +59,7 @@ require_once $root . '/lib/runtime_bootstrap.php';
 use Synth\Core\DbManager\Dao\LlmRequestLogDao;
 use Synth\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Synth\Drivers\Llm\Logging\LlmRequestReplayer;
+use Synth\Drivers\Llm\Logging\MediaRequestRecorder;
 
 $emit = static function (array $report, int $status = 0): never {
     echo json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . PHP_EOL;
@@ -115,7 +117,7 @@ try {
         if (!isset($options['apply'])) {
             $emit(['dry_run' => true, 'hint' => 'pass --apply to apply the retention settings']);
         }
-        $emit(['pruned' => DatabaseLlmRequestRecorder::prune($dao)]);
+        $emit(['pruned' => DatabaseLlmRequestRecorder::prune($dao), 'media_pruned' => MediaRequestRecorder::prune()]);
     }
 
     // replay
