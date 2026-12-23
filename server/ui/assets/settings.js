@@ -220,7 +220,7 @@ const synthSettingsLayout = (() => {
                     ['BGL_LETTERS_PER_DAY', {min: 0, max: 100, unit: 'letters'}],
                     ['BGL_LETTER_ROUTES', {more: true, help: 'Your letters take longer when the NPC is far away, up to 72 game hours. Flat only.'}]]],
                 ['NPC Plans', '', ['NPC_ROUTINES_IN_CONVERSATION', 'NPC_ROUTINES_CHANGE_YOURS', ['NPC_ROUTINES_NOTICES', {help: 'Shows a notice in game when an NPC changes a routine. Flat only.'}], 'NPC_MEETINGS_ENABLED']]]],
-            // CHIM's live game quest controls are left out: SYNTH never runs the game's own quest lines.
+            // CHIM's Live mode and its three rows are left out: no safe way to run a game quest line in Fallout 4 is known.
             ['Quests', '🗺️', [['', ['AI quests. The quests themselves are on the ', ['AI Quests', '/', {section: 'roleplay', tab: 'questgen'}], ' page.'], [
                 ['QUEST_AUTHORED_ENABLED', {help: 'Runs the AI quests you activated. Off pauses them; nothing is deleted.'}],
                 ['QUEST_AUTHORED_PROGRESSION_ENABLED', {help: 'Conversation moves an active AI quest to its next step. One decision call for each reply that could count.'}],
@@ -228,7 +228,7 @@ const synthSettingsLayout = (() => {
                 ['QUEST_AUTHORED_REWARDS_ENABLED', {help: 'NPCs hand over the caps or item a finished step promises, from their own inventory.'}],
                 ['QUEST_AUTHORED_NOTICES', {help: 'Shows a notice in game when an AI quest starts, moves on or ends. Flat only.'}], 'QUEST_COMPANION_MEMORY',
                 ['QUEST_DRAFTS_ENABLED', {help: 'The AI drafts new quests for you to review. Uses your quest writing model, one call per click.'}],
-                ['QUEST_SHADOW_DECIDE_ENABLED', {more: true}]]]]],
+                ['QUEST_SHADOW_DECIDE_ENABLED', {choices: ['Off', 'Watch only'], help: 'Watch only logs which game quest a conversation moved on. SYNTH never runs game quest lines. One decision call per answer.'}]]]]],
             // CHIM's reach, effects-per-action and NPC reaction rows are left out: SYNTH's Interact has no planner or Narrator step.
             ['Interact', '✋', [['Interact Option', '', ['INTERACT_ENABLED', 'INTERACT_FREETEXT',
                 ['INTERACT_RATE_PER_MINUTE', {min: 1, max: 30, more: true}]]]]],
@@ -354,7 +354,7 @@ const synthSettingsLayout = (() => {
             CONVERSATIONS_NEARBY_VOLUME: 'Nearby Talk Volume', CONVERSATIONS_INTERRUPT: 'NPCs Interrupt', CONVERSATIONS_TALK_OVER: 'NPCs Talk Over', BORED_EVENT_SERVERSIDE: 'Smart Bored Events', PROMPT_CONTEXT_OPTIONS: 'Prompt Sections',
             QUEST_AUTHORED_PROGRESSION_ENABLED: 'Advance Quests From Dialogue', QUEST_AUTHORED_REWARDS_ENABLED: 'AI Quest Rewards',
             QUEST_AUTHORED_NOTICES: 'AI Quest HUD Notices', QUEST_DRAFTS_ENABLED: 'AI Writes New Quests', QUEST_DRAFTS_CONNECTOR: 'Quest Writing Model',
-            QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Quest Shadow Decisions',
+            QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Game Quest Lines',
             MUSIC_CONNECTOR_ID: 'Musician Music Service', MUSIC_RESTRICT: 'Only Musicians Sing', MUSIC_AUTONOMOUS: 'Autonomous Musician Songs',
             MUSIC_MEMORIES: 'Use Memories In Songs', MUSIC_CACHE: 'Reuse Musician Songs',
             MUSIC_COOLDOWN: 'Wait Between Songs', MUSIC_DAILY_LIMIT: 'New Songs Per Day',
