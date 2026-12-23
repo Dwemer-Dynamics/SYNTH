@@ -157,11 +157,13 @@ function synthPersistActorResurrections($db,array $event,array $batch): void
 // Aid use (Fallout 4 reports chems, food and Stimpaks as an equip of an ALCH form, type 48) becomes one 'player_consume'
 // history line for the player and everyone present ("Sole Survivor uses Jet."); returns the other known records, which
 // keep the player-only actor_equipment line. An ALCH unequip (the engine sends one after use) is dropped. Gated by
-// PLAYER_CONSUME_HISTORY (default on); off leaves every record on the actor_equipment line as before.
+// PLAYER_CONSUME_HISTORY and SMALL_GAMEPLAY_EVENTS (both default on); either off leaves every record on the actor_equipment
+// line as before.
 function synthPersistPlayerConsumption($db,array $event,array $batch,array $known): array
 {
     $enabled=\Synth\Bootstrap::config('PLAYER_CONSUME_HISTORY');
-    if (!$known || ($enabled!==null && !filter_var($enabled,FILTER_VALIDATE_BOOLEAN))) return $known;
+    if (!$known || ($enabled!==null && !filter_var($enabled,FILTER_VALIDATE_BOOLEAN))
+        || !\Synth\Managers\ContextManager\WorldEventHistory::enabled()) return $known;
     $payload=$event['payload'];
     $rest=[];
     $items=[];
@@ -175,8 +177,10 @@ function synthPersistPlayerConsumption($db,array $event,array $batch,array $know
         $items[$key]['count']++;
     }
     if (!$items) return $rest;
-    // Repeat window: an item already told for this playthrough in the last 30 real seconds is not told again.
-    $recent=\Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->recentPlayerConsumeItems(strval($payload['playthrough_id']),30);
+    // Repeat window: an item already told for this playthrough in the last PLAYER_CONSUME_REPEAT_SECONDS real seconds (0 = no
+    // window) is not told again.
+    $seconds=max(0,min(3600,intval(\Synth\Bootstrap::config('PLAYER_CONSUME_REPEAT_SECONDS')??30)));
+    $recent=$seconds===0 ? [] : \Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->recentPlayerConsumeItems(strval($payload['playthrough_id']),$seconds);
     if ($recent===false) throw new RuntimeException('player_consume_history_read_failed');
     $items=array_values(array_diff_key($items,array_flip($recent)));
     if (!$items) return $rest;

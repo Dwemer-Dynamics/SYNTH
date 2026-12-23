@@ -19,6 +19,7 @@ use Synth\Core\Entities\System\BglEncounter;
 use Synth\Core\Entities\System\BglLife;
 use Synth\Lib\Logger;
 use Synth\Managers\ContextManager\AdventureJournal;
+use Synth\Managers\ContextManager\HistorySources;
 use Synth\Managers\NpcTaskManager\NpcTaskActions;
 use Throwable;
 
@@ -59,10 +60,18 @@ final class BglLifePrompt
 
             $db = \Synth\Bootstrap::db() ?? null;
             $entries = BglLife::entries($db, $owner['playthrough'], $owner['form_id'], $load, ['thought', 'diary', 'letter'], 12);
+            // Events NPCs Learn About can leave thoughts or talks out of the prompt; the stored ones stay.
+            if (HistorySources::hides(HistorySources::BACKGROUND_THOUGHT)) {
+                $entries = array_values(array_filter($entries, static fn (array $entry): bool => $entry['kind'] !== 'thought'));
+            }
             $letters = array_column(array_filter($entries, static fn (array $entry): bool => $entry['kind'] === 'letter'), 'id');
 
             $met = BglEncounter::forNpc($db, $owner['playthrough'], $owner['form_id'], $load,
                 $owner['gamets'] - self::RECENT_DAYS * BglInnerLife::GAMETS_PER_DAY, self::MET_SHOWN);
+
+            if (HistorySources::hides(HistorySources::BACKGROUND_TALK)) {
+                $met = array_map(static fn (array $encounter): array => ['summary' => null] + $encounter, $met);
+            }
 
             // Drive mode and the caps economy (BglDrive, BglEconomy): what it did lately, its purse and its shop.
             $since = $owner['gamets'] - self::RECENT_DAYS * BglInnerLife::GAMETS_PER_DAY;

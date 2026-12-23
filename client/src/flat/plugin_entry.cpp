@@ -35,6 +35,7 @@
 #include "fallout/flat/flat_location_catalog.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/musician_performance.hpp"
 #include "fallout/commonlib_item_text.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_external_requests.hpp"
@@ -373,6 +374,9 @@ void bind_runtime_to_game_thread() {
     runtime->set_rechat_owner_pump(synth::adapters::FlatRechatExclusion::update);
     runtime->set_speech_owner_pump(synth::adapters::FlatSpeechExclusion::update);
     runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);
+    runtime->set_musician_performance_pumps(
+        [](std::uint32_t form_id) { return synth::fallout::music::probe_performer_role_wire(form_id); },
+        [](std::uint32_t form_id) { return synth::fallout::music::can_continue_performance(form_id); });
     runtime->set_speech_spatial_pump([](const auto& owner) {
         return synth::adapters::commonlib::speech_spatial_snapshot(owner, session && session->configuration().audio.muffle);
     });
@@ -642,6 +646,9 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     });
     session->set_object_npc_created_hook([](std::uint32_t ref_form_id, const std::string& name) {
         (void)synth::adapters::flat_object_npc_hooks::apply_creation_name_and_glow(ref_form_id, name);
+    });
+    session->set_performer_role_probe([](std::uint32_t form_id) {
+        return runtime ? runtime->probe_performer_role(form_id) : std::nullopt;
     });
     next_profile_refresh = now +
         std::chrono::minutes{session->configuration().behavior.dynamic_profile_minutes};
