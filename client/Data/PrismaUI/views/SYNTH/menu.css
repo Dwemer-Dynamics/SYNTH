@@ -1039,7 +1039,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .narrator-actions { flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 #narrator-panel button { height: 28px; padding: 3px 8px; font-size: 13px; }
 #narrator-panel #narrator-close { padding: 0 6px; font-size: 18px; }
-#narrator-retire, #narrator-review-drop { background: var(--danger-fill); border-color: var(--danger-border); color: #ffd8cf; }
+#narrator-retire, #narrator-review-drop { background: var(--danger-fill); border-color: var(--danger-border); color: var(--synth-danger-text); }
 #narrator-retire:is(:hover, :focus):not(:disabled), #narrator-review-drop:is(:hover, :focus) {
     background: var(--danger-bright);
     border-color: var(--danger-bright);
