@@ -1,0 +1,123 @@
+{#
+  World > Places & Lore > Locations (/ui/configuration?tab=locations): chevo's Locations page (abeiro/chevo
+  ui/templates/locations.twig) over SYNTH's location catalog (docs/LOCATION-CATALOG.md). One list of the Commonwealth,
+  Far Harbor and Nuka-World locations the game exported, with search, map, region, type and playthrough-state filters,
+  the catalog's sync state, and a record dialog. ui/assets/locations.js fills it from /api/v1/locations/catalog.
+
+  The catalog rows are read only (a resync is their only change). The record dialog's Edit button sets a game location's
+  overrides (core_location_override, /api/v1/edit/locations/overrides/{id}): a shown name, a description and Hidden, which NPC
+  prompts read; "Use game values" clears them. The Custom places view (?view=places) lists the places the player named (core_location_place,
+  managers/LocationManager/LocationPlaces): name the spot the player stands on, rename it, change its radius or description,
+  or delete it, through /api/v1/edit/locations/places.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Game locations synced from Fallout 4 and your custom locations, kept in one list'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=places-1">{% endblock %}
+{% block page_body %}
+<section class="locations-sync" aria-label="Location sync" data-sync>
+    <p class="locations-sync-summary" data-sync-summary>Reading the sync state…</p>
+    <p class="synth-callout is-warning" data-sync-warning hidden></p>
+</section>
+<h2 class="visually-hidden" tabindex="-1">All Locations</h2>
+<p class="locations-sub" data-scope></p>
+<form class="locations-toolbar" data-filters role="search" aria-label="Filter locations">
+    <div class="locations-filters">
+        <div class="locations-source">
+            <strong class="locations-label" id="locations-source-label">Source:</strong>
+            <div class="locations-source-buttons" role="group" aria-labelledby="locations-source-label">
+                <button type="button" data-source="" aria-pressed="false">All</button>
+                <button type="button" data-source="game" aria-pressed="false" title="Exported from the game">Game</button>
+                <button type="button" data-source="playthrough" aria-pressed="false" title="Custom locations of the current save only">Custom (This Save)</button>
+            </div>
+        </div>
+        <label><span class="locations-label">Hold:</span><select name="region"><option value="">Any hold</option></select></label>
+        <label><span class="locations-label">Type:</span><select name="tag"><option value="">Any type</option></select></label>
+        <label><span class="locations-label">Cleared:</span><select name="state"><option value="">Any</option><option value="cleared">Cleared</option><option value="not_cleared">Not cleared</option></select></label>
+    </div>
+    <div class="locations-actions">
+        <button type="button" class="btn-save" data-place-add>Add Custom Location</button>
+        <button type="button" data-refresh>Refresh</button>
+        <div class="locations-search">
+            <input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Search locations..." aria-label="Search name or editor ID">
+            <button type="submit">Search</button>
+            <a class="button" data-clear>Clear</a>
+        </div>
+    </div>
+</form>
+<p class="synth-status" data-status role="status" tabindex="-1">Loading locations…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Locations" data-region hidden>
+    <table class="synth-table control-table">
+        <thead><tr><th scope="col">Name</th><th scope="col">Source</th><th scope="col">Hold</th><th scope="col">Type</th><th scope="col">Cleared</th></tr></thead>
+        <tbody data-place-rows></tbody>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+<nav class="locations-pager" aria-label="Location pages" data-pager hidden>
+    <a class="button" data-previous>&laquo; Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next &raquo;</a>
+</nav>
+<dialog class="control-dialog" data-place-add-dialog aria-labelledby="place-add-title">
+    <form method="dialog" data-place-form>
+        <div class="control-dialog-head">
+            <h2 id="place-add-title" class="control-dialog-title">Add Custom Location</h2>
+            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-place-add-cancel>Cancel</button></div>
+        </div>
+        <p class="synth-muted">Names the spot where the player stands, such as a camp or a home. NPCs are told when the player is there. Outdoors only, with flat Fallout 4 running this save.</p>
+        <p class="synth-status" data-place-status role="status" tabindex="-1"></p>
+        <div class="locations-place-fields">
+            <label>Name <input name="name" maxlength="80" required autocomplete="off" placeholder="Red Rocket Camp"></label>
+            <label>Radius (game units, 70 per metre) <input type="number" name="radius" min="256" max="20000" step="1" value="2048"></label>
+            <label>Description <input name="description" maxlength="1000" autocomplete="off" placeholder="Optional, told to NPCs with the name"></label>
+        </div>
+    </form>
+</dialog>
+<dialog class="control-dialog" data-place-dialog aria-labelledby="place-edit-title">
+    <form method="dialog" data-place-edit>
+        <div class="control-dialog-head">
+            <h2 id="place-edit-title" class="control-dialog-title">Edit place</h2>
+            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-place-cancel>Cancel</button></div>
+        </div>
+        <p class="synth-status" data-place-edit-status role="status"></p>
+        <div class="locations-place-fields">
+            <label>Name <input name="name" maxlength="80" required autocomplete="off"></label>
+            <label>Radius (game units) <input type="number" name="radius" min="256" max="20000" step="1" required></label>
+            <label>Description <textarea name="description" maxlength="1000" rows="4"></textarea></label>
+        </div>
+    </form>
+</dialog>
+<dialog class="control-dialog" data-dialog aria-labelledby="location-title">
+    <div class="control-dialog-head">
+        <h2 id="location-title" class="control-dialog-title" data-dialog-title tabindex="-1">Location</h2>
+        <div class="control-dialog-actions"><button type="button" data-override-open hidden>Edit</button><button type="button" data-close>Close</button></div>
+    </div>
+    <p class="synth-status" data-dialog-status role="status"></p>
+    <div data-dialog-body hidden>
+        <dl class="control-summary" data-summary></dl>
+        <h3 class="locations-dialog-heading">Markers</h3>
+        <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Markers">
+            <table class="synth-table control-table">
+                <thead><tr><th scope="col">Marker</th><th scope="col">Reference</th><th scope="col">Where</th><th scope="col">Position</th></tr></thead>
+                <tbody data-markers></tbody>
+            </table>
+        </div>
+        <h3 class="locations-dialog-heading">Places inside</h3>
+        <div class="control-chips" data-children></div>
+        <p class="synth-muted locations-dialog-note">The game's data is shown as it was last sent. Locations are changed only by a new export from the game; Edit sets what NPCs are told instead, and survives a resync.</p>
+    </div>
+</dialog>
+<dialog class="control-dialog" data-override-dialog aria-labelledby="override-title">
+    <form method="dialog" data-override-form>
+        <div class="control-dialog-head">
+            <h2 id="override-title" class="control-dialog-title" data-override-title>Edit location</h2>
+            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-override-reset>Use game values</button><button type="button" data-override-cancel>Cancel</button></div>
+        </div>
+        <p class="synth-status" data-override-status role="status"></p>
+        <p class="synth-muted">What NPCs are told about this location. Empty fields use the game's own values.</p>
+        <div class="locations-place-fields">
+            <label>Shown name <input name="shown_name" maxlength="80" autocomplete="off"></label>
+            <label>Description <textarea name="description" maxlength="1000" rows="4" placeholder="Optional, told to NPCs while the player is here"></textarea></label>
+            <label><input type="checkbox" name="hidden"> Hidden: NPCs are never told of this location</label>
+        </div>
+    </form>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=overrides-1" defer></script>{% endblock %}

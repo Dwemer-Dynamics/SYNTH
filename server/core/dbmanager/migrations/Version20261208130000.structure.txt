@@ -1,0 +1,19 @@
+# Structure of Version20261208130000 (standing consent for automatic NPC diaries). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_wait_diary_consent|connector_id|integer|int4|NO||
+column|public|core_wait_diary_consent|destination_digest|text|text|NO||
+column|public|core_wait_diary_consent|granted_at|timestamp with time zone|timestamptz|NO|clock_timestamp()|
+column|public|core_wait_diary_consent|granted_via|text|text|NO||
+column|public|core_wait_diary_consent|id|bigint|int8|NO||
+column|public|core_wait_diary_consent|npc_id|integer|int4|NO||
+column|public|core_wait_diary_consent|scope|text|text|NO||
+constraint|public|core_wait_diary_consent|core_wait_diary_consent_connector_fkey|f|t|FOREIGN KEY (connector_id) REFERENCES core_llm_connector(id) ON DELETE CASCADE
+constraint|public|core_wait_diary_consent|core_wait_diary_consent_digest_check|c|t|CHECK ((destination_digest ~ '^[0-9a-f]{64}$'::text))
+constraint|public|core_wait_diary_consent|core_wait_diary_consent_npc_fkey|f|t|FOREIGN KEY (npc_id) REFERENCES core_npc(id) ON DELETE CASCADE
+constraint|public|core_wait_diary_consent|core_wait_diary_consent_npc_scope_key|u|t|UNIQUE (npc_id, scope)
+constraint|public|core_wait_diary_consent|core_wait_diary_consent_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_wait_diary_consent|core_wait_diary_consent_scope_check|c|t|CHECK ((scope = ANY (ARRAY['party_wait'::text, 'nearby_wait'::text, 'nearby_sleep'::text])))
+constraint|public|core_wait_diary_consent|core_wait_diary_consent_via_check|c|t|CHECK ((granted_via = ANY (ARRAY['grant'::text, 'upgrade'::text])))
+index|public|core_wait_diary_consent|core_wait_diary_consent_connector|CREATE INDEX core_wait_diary_consent_connector ON public.core_wait_diary_consent USING btree (connector_id)
+index|public|core_wait_diary_consent|core_wait_diary_consent_npc_scope_key|CREATE UNIQUE INDEX core_wait_diary_consent_npc_scope_key ON public.core_wait_diary_consent USING btree (npc_id, scope)
+index|public|core_wait_diary_consent|core_wait_diary_consent_pkey|CREATE UNIQUE INDEX core_wait_diary_consent_pkey ON public.core_wait_diary_consent USING btree (id)
+table|public|core_wait_diary_consent|BASE TABLE

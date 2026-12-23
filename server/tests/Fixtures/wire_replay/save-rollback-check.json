@@ -1,0 +1,110 @@
+{
+    "fixture": "save-rollback-check.json",
+    "type": "save_rollback",
+    "route": "save_rollback",
+    "primed": {
+        "init": {
+            "http_status": 200,
+            "content_type": "application/x-ndjson",
+            "body": [
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_start",
+                    "line_id": "replay-58b46190:session:flat:fixture:init:start",
+                    "request_id": "replay-58b46190:session:flat:fixture:init",
+                    "turn_id": "replay-58b46190:session:flat:fixture:init-turn",
+                    "generation": 3,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "server_version": "<string>"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "status",
+                    "line_id": "replay-58b46190:session:flat:fixture:init:status",
+                    "request_id": "replay-58b46190:session:flat:fixture:init",
+                    "turn_id": "replay-58b46190:session:flat:fixture:init-turn",
+                    "generation": 3,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "code": "init_accepted"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_end",
+                    "line_id": "replay-58b46190:session:flat:fixture:init:end",
+                    "request_id": "replay-58b46190:session:flat:fixture:init",
+                    "turn_id": "replay-58b46190:session:flat:fixture:init-turn",
+                    "generation": 3,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "status": "complete"
+                    },
+                    "context_sequence": 0
+                }
+            ]
+        }
+    },
+    "response": {
+        "http_status": 200,
+        "content_type": "application/x-ndjson",
+        "body": [
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "response_start",
+                "line_id": "req-save-rollback-1:start",
+                "request_id": "req-save-rollback-1",
+                "turn_id": "turn-save-rollback-1",
+                "generation": 3,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "server_version": "<string>"
+                },
+                "context_sequence": 0
+            },
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "status",
+                "line_id": "req-save-rollback-1:status",
+                "request_id": "req-save-rollback-1",
+                "turn_id": "turn-save-rollback-1",
+                "generation": 3,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "code": "save_rollback_none",
+                    "detail": "no_saved_anchor"
+                },
+                "context_sequence": 0
+            },
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "response_end",
+                "line_id": "req-save-rollback-1:end",
+                "request_id": "req-save-rollback-1",
+                "turn_id": "turn-save-rollback-1",
+                "generation": 3,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "status": "complete"
+                },
+                "context_sequence": 0
+            }
+        ]
+    }
+}

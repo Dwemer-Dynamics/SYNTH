@@ -1,0 +1,16 @@
+# Structure of Version20261210093700 (Event Log delete archive). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_event_removal|channel|text|text|NO||
+column|public|core_event_removal|created_at|timestamp with time zone|timestamptz|NO|clock_timestamp()|
+column|public|core_event_removal|event_count|integer|int4|NO||
+column|public|core_event_removal|event_rows|jsonb|jsonb|NO||
+column|public|core_event_removal|id|bigint|int8|NO||
+column|public|core_event_removal|remote_addr|text|text|YES||
+column|public|core_event_removal|restored_at|timestamp with time zone|timestamptz|YES||
+constraint|public|core_event_removal|core_event_removal_channel_check|c|t|CHECK ((channel = ANY (ARRAY['web'::text, 'cli'::text])))
+constraint|public|core_event_removal|core_event_removal_count_check|c|t|CHECK (((event_count >= 1) AND (event_count <= 200)))
+constraint|public|core_event_removal|core_event_removal_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_event_removal|core_event_removal_remote_check|c|t|CHECK (((remote_addr IS NULL) OR (length(remote_addr) <= 64)))
+constraint|public|core_event_removal|core_event_removal_rows_check|c|t|CHECK ((jsonb_typeof(event_rows) = 'array'::text))
+index|public|core_event_removal|core_event_removal_created|CREATE INDEX core_event_removal_created ON public.core_event_removal USING btree (created_at DESC, id DESC)
+index|public|core_event_removal|core_event_removal_pkey|CREATE UNIQUE INDEX core_event_removal_pkey ON public.core_event_removal USING btree (id)
+table|public|core_event_removal|BASE TABLE

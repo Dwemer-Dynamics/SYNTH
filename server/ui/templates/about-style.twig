@@ -1,0 +1,23 @@
+{% extends 'layouts/page.twig' %}
+{% import 'components/token-swatch.twig' as tokens_ui %}
+{% set page = {class: 'about-style-page', title: 'Theme tokens', note: 'The --synth-* tokens from ui/css/synth-theme.css, as the Slim/Twig dashboard draws them.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/about-style.css">{% endblock %}
+{% block page_body %}
+<section class="about-style-stack" aria-label="Stack">
+    <dl>
+        {% for name, version in stack %}
+        <div><dt>{{ name }}</dt><dd>{{ version }}</dd></div>
+        {% endfor %}
+    </dl>
+</section>
+<section aria-label="Tokens">
+    <h2>{{ tokens|length }} tokens</h2>
+    {% if tokens is empty %}
+    <p class="about-style-empty">No --synth-* tokens were found in ui/css/synth-theme.css.</p>
+    {% else %}
+    <ul class="token-list">
+        {% for token in tokens %}{{ tokens_ui.token_swatch(token) }}{% endfor %}
+    </ul>
+    {% endif %}
+</section>
+{% endblock %}

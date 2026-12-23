@@ -1,0 +1,26 @@
+{#
+  Control Panel > Data & Tools > Audio Cache (/ui/?section=control&tab=cache), as CHIM 4's: the newest cached speech
+  files on this server, each playable. Generated images are in Roleplay > PipVision Gallery, where CHIM keeps them. ui/assets/cache.js fills it from /api/v1/control/cache.
+  Read-only: nothing is deleted or regenerated here.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'cache', class: 'control-view cache-page', title: 'Audio Cache', note: 'Generated speech stored on this server'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/cache.css">{% endblock %}
+{% block page_body %}
+<div class="synth-card">
+<section aria-labelledby="cache-audio-title">
+    <h2 id="cache-audio-title" class="visually-hidden">Audio Cache</h2>
+    <div class="cache-actions"><button type="button" data-refresh>Refresh</button><a class="button" href="{{ ui_base_path }}/tts-studio">TTS Studio</a></div>
+    <p class="synth-status" data-status role="status">Reading the cache…</p>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Cached speech, newest first" data-region hidden>
+        <table class="synth-table control-table">
+            <colgroup><col class="cache-key"><col class="cache-size"><col></colgroup>
+            <thead><tr><th scope="col">Cache Key</th><th scope="col">Size</th><th scope="col">Modified</th></tr></thead>
+            <tbody data-rows></tbody>
+        </table>
+    </div>
+</section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/cache.js" defer></script>{% endblock %}

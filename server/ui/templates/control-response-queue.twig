@@ -1,0 +1,56 @@
+{#
+  Control Panel > Monitoring > Response Queue (/ui/?section=control&tab=responses): the lines waiting for, or already
+  taken by, the game, in CHIM 4's layout. ui/assets/response-queue.js fills it from the read-only edit API's
+  message-queue entity (core_message_queue, the durable speech queue). Read-only. The response log itself is Roleplay >
+  AI Responses.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'response-queue', class: 'control-view response-queue-page', title: 'Response Queue', note: 'AI responses waiting to reach the game, and what happened to each'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/control-records.css">{% endblock %}
+{% block page_body %}
+<div class="record-card">
+    <div class="record-toolbar">
+        <nav aria-label="Queue pages" data-pager>
+            <a class="button" data-previous hidden>Previous</a>
+            <a class="button" data-next hidden>Next</a>
+            {% for size in ['100', '200'] %}
+                <a class="button" data-size="{{ size }}">Limit {{ size }}</a>
+            {% endfor %}
+        </nav>
+        <form class="control-filters" data-filters role="search" aria-label="Filter the response queue">
+            <label>State<select name="status"><option value="">All</option></select></label>
+            <label>Search<input type="search" name="q" maxlength="200" placeholder="Type, request ID, scope or error"></label>
+            <label>Request ID<input type="text" name="request" maxlength="200" spellcheck="false" autocomplete="off"></label>
+            <label>Order<select name="order"><option value="oldest">Oldest first</option><option value="newest">Newest first</option></select></label>
+            <button type="submit">Apply</button><a class="button" data-clear hidden>Clear filters</a><button type="button" data-refresh>Refresh</button>
+        </form>
+    </div>
+    <div class="record-meta">
+        <span data-queue-status class="synth-status" role="status">Loading responses…</span>
+        <details><summary>Message States</summary><dl class="control-summary" data-states></dl></details>
+    </div>
+    <div class="record-empty" data-queue-empty hidden></div>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Speech message queue" data-queue-region hidden>
+        <table class="synth-table control-table">
+            <colgroup>{% for width in [16,14,11,16,12,23,8] %}<col style="width:{{ width }}%">{% endfor %}</colgroup>
+            <thead><tr><th scope="col">Time</th><th scope="col">Type</th><th scope="col">State</th><th scope="col">Delivered</th><th scope="col">Attempts</th><th scope="col">Error</th><th scope="col"><span class="visually-hidden">Record</span></th></tr></thead>
+            <tbody data-queue-rows></tbody>
+        </table>
+    </div>
+</div>
+<dialog class="control-dialog" data-dialog aria-labelledby="queue-title">
+    <div class="synth-dialog-head">
+        <h2 id="queue-title" class="control-dialog-title">Stored Message</h2>
+        <button type="button" class="synth-dialog-close" data-close aria-label="Close">×</button>
+    </div>
+    <div class="control-dialog-body">
+        <p class="synth-status" data-dialog-status role="status"></p>
+        <dl class="control-summary" data-summary></dl>
+        <pre class="control-pre" data-payload></pre>
+    </div>
+    <div class="synth-dialog-foot">
+        <button type="button" data-close>Close</button>
+    </div>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/response-queue.js" defer></script>{% endblock %}

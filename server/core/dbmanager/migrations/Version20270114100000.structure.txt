@@ -1,0 +1,163 @@
+# Structure of Version20270114100000 (World Knowledge Phase 2A storage parity). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_worldknowledge_article|retrieval_phrases|text|text|NO|''::text|
+column|public|core_worldknowledge_article|row_sha256|text|text|NO|''::text|
+column|public|core_worldknowledge_audit|request_id|uuid|uuid|YES||
+column|public|core_worldknowledge_audit|routing_outcome|character varying|varchar|NO|'not_attempted'::character varying|20
+column|public|core_worldknowledge_audit|slot|smallint|int2|NO||
+column|public|core_worldknowledge_audit|topics|jsonb|jsonb|NO|'[]'::jsonb|
+column|public|core_worldknowledge_catalog_state|articles_sha256|character varying|varchar|YES||64
+column|public|core_worldknowledge_catalog_state|catalog_id|text|text|YES||
+column|public|core_worldknowledge_catalog_state|catalog_version|text|text|YES||
+column|public|core_worldknowledge_catalog_state|id|smallint|int2|NO||
+column|public|core_worldknowledge_catalog_state|imported_at|timestamp with time zone|timestamptz|YES||
+column|public|core_worldknowledge_catalog_state|manifest_sha256|character varying|varchar|YES||64
+column|public|core_worldknowledge_catalog_state|row_count|integer|int4|YES||
+column|public|core_worldknowledge_catalog_state|supplements|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_worldknowledge_custom|advanced_tags|text|text|YES||
+column|public|core_worldknowledge_custom|advanced_text|text|text|YES||
+column|public|core_worldknowledge_custom|aliases|text|text|YES||
+column|public|core_worldknowledge_custom|basic_tags|text|text|YES||
+column|public|core_worldknowledge_custom|basic_text|text|text|YES||
+column|public|core_worldknowledge_custom|category|text|text|YES||
+column|public|core_worldknowledge_custom|created_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_worldknowledge_custom|kind|text|text|NO||
+column|public|core_worldknowledge_custom|plugin_id|text|text|YES||
+column|public|core_worldknowledge_custom|provenance|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_worldknowledge_custom|source|text|text|NO||
+column|public|core_worldknowledge_custom|tags|text|text|YES||
+column|public|core_worldknowledge_custom|topic|text|text|NO||
+column|public|core_worldknowledge_custom|updated_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_worldknowledge_gameplay_contact|a_character_id|integer|int4|NO||
+column|public|core_worldknowledge_gameplay_contact|b_character_id|integer|int4|NO||
+column|public|core_worldknowledge_gameplay_contact|game_day|bigint|int8|NO||
+column|public|core_worldknowledge_gameplay_contact|kind|text|text|NO||
+column|public|core_worldknowledge_gameplay_contact|playthrough_id|text|text|NO||
+column|public|core_worldknowledge_gameplay_contact|source_event_id|bigint|int8|NO||
+column|public|core_worldknowledge_gameplay_state|last_bgl_encounter_id|bigint|int8|NO|0|
+column|public|core_worldknowledge_gameplay_state|last_bgl_letter_id|bigint|int8|NO|0|
+column|public|core_worldknowledge_gameplay_state|last_event_id|bigint|int8|NO|0|
+column|public|core_worldknowledge_gameplay_state|last_milestone_id|bigint|int8|NO|0|
+column|public|core_worldknowledge_gameplay_state|last_party|jsonb|jsonb|NO|'[]'::jsonb|
+column|public|core_worldknowledge_gameplay_state|last_relationship_change_id|bigint|int8|NO|0|
+column|public|core_worldknowledge_gameplay_state|playthrough_id|text|text|NO||
+column|public|core_worldknowledge_gameplay_state|updated_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_worldknowledge_reader_tags|catalog_version|text|text|NO||
+column|public|core_worldknowledge_reader_tags|created_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_worldknowledge_reader_tags|tags|text|text|NO||
+column|public|core_worldknowledge_reader_tags|topic|text|text|NO||
+column|public|core_worldknowledge_reader_tags|updated_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_worldknowledge_subject|catalog_version|text|text|NO||
+column|public|core_worldknowledge_subject|created_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_worldknowledge_subject|formid|character varying|varchar|NO||8
+column|public|core_worldknowledge_subject|origin|text|text|NO|'package'::text|
+column|public|core_worldknowledge_subject|plugin|text|text|NO||
+column|public|core_worldknowledge_subject|topic|text|text|NO||
+column|public|core_worldknowledge_subject|updated_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_worldknowledge_update_rule|created_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_worldknowledge_update_rule|origin|text|text|NO|'manual'::text|
+column|public|core_worldknowledge_update_rule|rule_id|text|text|NO||
+column|public|core_worldknowledge_update_rule|rule|jsonb|jsonb|NO||
+column|public|core_worldknowledge_update_rule|status|text|text|NO|'active'::text|
+column|public|core_worldknowledge_update_rule|updated_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_worldknowledge_update|advanced_tags|text|text|YES||
+column|public|core_worldknowledge_update|advanced_text|text|text|YES||
+column|public|core_worldknowledge_update|append_index|smallint|int2|NO|0|
+column|public|core_worldknowledge_update|audience_tags|text|text|YES||
+column|public|core_worldknowledge_update|basic_tags|text|text|YES||
+column|public|core_worldknowledge_update|basic_text|text|text|YES||
+column|public|core_worldknowledge_update|created_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_worldknowledge_update|expires_gamets|bigint|int8|YES||
+column|public|core_worldknowledge_update|gameplay_kind|text|text|YES||
+column|public|core_worldknowledge_update|gametm|bigint|int8|NO|0|
+column|public|core_worldknowledge_update|gamets|bigint|int8|NO||
+column|public|core_worldknowledge_update|milestone_id|bigint|int8|YES||
+column|public|core_worldknowledge_update|parent_update_id|bigint|int8|YES||
+column|public|core_worldknowledge_update|playthrough_id|text|text|NO||
+column|public|core_worldknowledge_update|provenance|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_worldknowledge_update|rule_id|text|text|YES||
+column|public|core_worldknowledge_update|source_event_id|bigint|int8|YES||
+column|public|core_worldknowledge_update|source|text|text|NO||
+column|public|core_worldknowledge_update|status|text|text|NO|'active'::text|
+column|public|core_worldknowledge_update|topic|text|text|NO||
+column|public|core_worldknowledge_update|update_id|bigint|int8|NO|nextval('core_worldknowledge_update_update_id_seq'::regclass)|
+column|synth_meta|doctrine_migration_versions|executed_at|timestamp without time zone|timestamp|YES|NULL::timestamp without time zone|
+column|synth_meta|doctrine_migration_versions|execution_time|integer|int4|YES||
+column|synth_meta|doctrine_migration_versions|version|character varying|varchar|NO||191
+constraint|public|core_worldknowledge_article|core_worldknowledge_article_row_sha256_check|c|t|CHECK (((row_sha256 = ''::text) OR (row_sha256 ~ '^[a-f0-9]{64}$'::text)))
+constraint|public|core_worldknowledge_audit|core_worldknowledge_audit_routing_check|c|t|CHECK (((routing_outcome)::text = ANY ((ARRAY['not_attempted'::character varying, 'native'::character varying, 'no_connector'::character varying, 'no_shortlist'::character varying, 'no_match'::character varying, 'none'::character varying, 'routed'::character varying, 'failed'::character varying, 'error'::character varying, 'timeout'::character varying])::text[])))
+constraint|public|core_worldknowledge_audit|core_worldknowledge_audit_slot_check|c|t|CHECK (((slot >= 0) AND (slot <= 999)))
+constraint|public|core_worldknowledge_audit|core_worldknowledge_audit_slot_key|u|t|UNIQUE (slot)
+constraint|public|core_worldknowledge_audit|core_worldknowledge_audit_topics_check|c|t|CHECK (((jsonb_typeof(topics) = 'array'::text) AND (jsonb_array_length(topics) <= 200)))
+constraint|public|core_worldknowledge_audit|worldknowledge_audit_status_check|c|t|CHECK ((status = ANY (ARRAY['ok'::text, 'catalog_missing'::text, 'grounded'::text, 'no_match'::text, 'fallback_succeeded'::text, 'fallback_unresolved'::text, 'fallback_failed'::text, 'fallback_disabled'::text, 'fallback_unconfigured'::text, 'disabled'::text, 'ineligible'::text, 'unavailable'::text, 'not_run'::text, 'legacy'::text])))
+constraint|public|core_worldknowledge_catalog_state|core_worldknowledge_catalog_state_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_worldknowledge_catalog_state|core_worldknowledge_catalog_state_single_check|c|t|CHECK ((id = 1))
+constraint|public|core_worldknowledge_catalog_state|core_worldknowledge_catalog_state_supplements_check|c|t|CHECK ((jsonb_typeof(supplements) = 'object'::text))
+constraint|public|core_worldknowledge_custom|core_worldknowledge_custom_kind_check|c|t|CHECK ((kind = ANY (ARRAY['addition'::text, 'custom_only'::text])))
+constraint|public|core_worldknowledge_custom|core_worldknowledge_custom_pkey|p|t|PRIMARY KEY (topic)
+constraint|public|core_worldknowledge_custom|core_worldknowledge_custom_provenance_check|c|t|CHECK ((jsonb_typeof(provenance) = 'object'::text))
+constraint|public|core_worldknowledge_custom|core_worldknowledge_custom_source_check|c|t|CHECK ((source = ANY (ARRAY['manual'::text, 'import'::text, 'legacy'::text])))
+constraint|public|core_worldknowledge_gameplay_contact|core_worldknowledge_gameplay_contact_day|c|t|CHECK ((game_day >= 0))
+constraint|public|core_worldknowledge_gameplay_contact|core_worldknowledge_gameplay_contact_event_fk|f|t|FOREIGN KEY (source_event_id) REFERENCES core_context_event(rowid) ON DELETE CASCADE
+constraint|public|core_worldknowledge_gameplay_contact|core_worldknowledge_gameplay_contact_kind|c|t|CHECK ((kind = ANY (ARRAY['talk'::text, 'party'::text])))
+constraint|public|core_worldknowledge_gameplay_contact|core_worldknowledge_gameplay_contact_pair|c|t|CHECK (((a_character_id > 0) AND (a_character_id < b_character_id)))
+constraint|public|core_worldknowledge_gameplay_contact|core_worldknowledge_gameplay_contact_pkey|p|t|PRIMARY KEY (playthrough_id, a_character_id, b_character_id, kind, game_day)
+constraint|public|core_worldknowledge_gameplay_state|core_worldknowledge_gameplay_state_bgl_cursor|c|t|CHECK (((last_bgl_encounter_id >= 0) AND (last_bgl_letter_id >= 0) AND (jsonb_typeof(last_party) = 'array'::text)))
+constraint|public|core_worldknowledge_gameplay_state|core_worldknowledge_gameplay_state_cursor|c|t|CHECK (((last_event_id >= 0) AND (last_milestone_id >= 0) AND (last_relationship_change_id >= 0)))
+constraint|public|core_worldknowledge_gameplay_state|core_worldknowledge_gameplay_state_pkey|p|t|PRIMARY KEY (playthrough_id)
+constraint|public|core_worldknowledge_reader_tags|core_worldknowledge_reader_tags_pkey|p|t|PRIMARY KEY (topic)
+constraint|public|core_worldknowledge_subject|core_worldknowledge_subject_formid_check|c|t|CHECK (((formid)::text ~ '^[0-9A-F]{8}$'::text))
+constraint|public|core_worldknowledge_subject|core_worldknowledge_subject_origin_check|c|t|CHECK ((origin = 'package'::text))
+constraint|public|core_worldknowledge_subject|core_worldknowledge_subject_pkey|p|t|PRIMARY KEY (plugin, formid)
+constraint|public|core_worldknowledge_subject|core_worldknowledge_subject_plugin_check|c|t|CHECK (((plugin <> ''::text) AND (plugin = lower(plugin))))
+constraint|public|core_worldknowledge_update_rule|core_worldknowledge_update_rule_object|c|t|CHECK (((jsonb_typeof(rule) = 'object'::text) AND ((rule ->> 'id'::text) = rule_id)))
+constraint|public|core_worldknowledge_update_rule|core_worldknowledge_update_rule_origin|c|t|CHECK ((origin = ANY (ARRAY['manual'::text, 'import'::text])))
+constraint|public|core_worldknowledge_update_rule|core_worldknowledge_update_rule_pkey|p|t|PRIMARY KEY (rule_id)
+constraint|public|core_worldknowledge_update_rule|core_worldknowledge_update_rule_status|c|t|CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text])))
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_content|c|t|CHECK (((COALESCE(basic_text, basic_tags, advanced_text, advanced_tags, audience_tags) IS NOT NULL) OR ((gameplay_kind = 'renew'::text) AND (expires_gamets IS NOT NULL))))
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_event_fk|f|t|FOREIGN KEY (source_event_id) REFERENCES core_context_event(rowid) ON DELETE CASCADE
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_gameplay|c|t|CHECK (((((source = 'gameplay'::text) AND (gameplay_kind = ANY (ARRAY['knows'::text, 'fact'::text, 'spread'::text, 'renew'::text]))) OR ((source = 'manual'::text) AND ((gameplay_kind IS NULL) OR (gameplay_kind = 'fact'::text))) OR ((source <> ALL (ARRAY['gameplay'::text, 'manual'::text])) AND (gameplay_kind IS NULL))) AND (COALESCE((gameplay_kind = ANY (ARRAY['spread'::text, 'renew'::text])), false) = (parent_update_id IS NOT NULL)) AND ((gameplay_kind IS NOT NULL) OR ((audience_tags IS NULL) AND (source_event_id IS NULL)))))
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_milestone_fk|f|t|FOREIGN KEY (milestone_id) REFERENCES core_quest_milestone(id) ON DELETE CASCADE
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_parent_fk|f|t|FOREIGN KEY (parent_update_id) REFERENCES core_worldknowledge_update(update_id) ON DELETE CASCADE
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_pkey|p|t|PRIMARY KEY (update_id)
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_provenance|c|t|CHECK ((jsonb_typeof(provenance) = 'object'::text))
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_rule|c|t|CHECK (((source = 'rule'::text) = ((rule_id IS NOT NULL) AND (milestone_id IS NOT NULL))))
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_source|c|t|CHECK ((source = ANY (ARRAY['rule'::text, 'manual'::text, 'model'::text, 'gameplay'::text])))
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_status|c|t|CHECK ((status = ANY (ARRAY['active'::text, 'suppressed'::text, 'pending'::text])))
+constraint|public|core_worldknowledge_update|core_worldknowledge_update_time|c|t|CHECK (((gamets >= 0) AND (gametm >= 0)))
+constraint|synth_meta|doctrine_migration_versions|doctrine_migration_versions_pkey|p|t|PRIMARY KEY (version)
+index|public|core_worldknowledge_audit|core_worldknowledge_audit_request_idx|CREATE INDEX core_worldknowledge_audit_request_idx ON public.core_worldknowledge_audit USING btree (request_id, audit_id DESC) WHERE (request_id IS NOT NULL)
+index|public|core_worldknowledge_audit|core_worldknowledge_audit_slot_key|CREATE UNIQUE INDEX core_worldknowledge_audit_slot_key ON public.core_worldknowledge_audit USING btree (slot)
+index|public|core_worldknowledge_catalog_state|core_worldknowledge_catalog_state_pkey|CREATE UNIQUE INDEX core_worldknowledge_catalog_state_pkey ON public.core_worldknowledge_catalog_state USING btree (id)
+index|public|core_worldknowledge_catalog|worldknowledge_one_active_catalog_idx|CREATE UNIQUE INDEX worldknowledge_one_active_catalog_idx ON public.core_worldknowledge_catalog USING btree (catalog_id) WHERE is_active
+index|public|core_worldknowledge_custom|core_worldknowledge_custom_kind_idx|CREATE INDEX core_worldknowledge_custom_kind_idx ON public.core_worldknowledge_custom USING btree (kind)
+index|public|core_worldknowledge_custom|core_worldknowledge_custom_pkey|CREATE UNIQUE INDEX core_worldknowledge_custom_pkey ON public.core_worldknowledge_custom USING btree (topic)
+index|public|core_worldknowledge_custom|core_worldknowledge_custom_plugin_idx|CREATE INDEX core_worldknowledge_custom_plugin_idx ON public.core_worldknowledge_custom USING btree (plugin_id)
+index|public|core_worldknowledge_gameplay_contact|core_worldknowledge_gameplay_contact_event_idx|CREATE INDEX core_worldknowledge_gameplay_contact_event_idx ON public.core_worldknowledge_gameplay_contact USING btree (source_event_id)
+index|public|core_worldknowledge_gameplay_contact|core_worldknowledge_gameplay_contact_pkey|CREATE UNIQUE INDEX core_worldknowledge_gameplay_contact_pkey ON public.core_worldknowledge_gameplay_contact USING btree (playthrough_id, a_character_id, b_character_id, kind, game_day)
+index|public|core_worldknowledge_gameplay_state|core_worldknowledge_gameplay_state_pkey|CREATE UNIQUE INDEX core_worldknowledge_gameplay_state_pkey ON public.core_worldknowledge_gameplay_state USING btree (playthrough_id)
+index|public|core_worldknowledge_reader_tags|core_worldknowledge_reader_tags_pkey|CREATE UNIQUE INDEX core_worldknowledge_reader_tags_pkey ON public.core_worldknowledge_reader_tags USING btree (topic)
+index|public|core_worldknowledge_subject|core_worldknowledge_subject_pkey|CREATE UNIQUE INDEX core_worldknowledge_subject_pkey ON public.core_worldknowledge_subject USING btree (plugin, formid)
+index|public|core_worldknowledge_subject|core_worldknowledge_subject_topic_idx|CREATE INDEX core_worldknowledge_subject_topic_idx ON public.core_worldknowledge_subject USING btree (topic)
+index|public|core_worldknowledge_update_rule|core_worldknowledge_update_rule_pkey|CREATE UNIQUE INDEX core_worldknowledge_update_rule_pkey ON public.core_worldknowledge_update_rule USING btree (rule_id)
+index|public|core_worldknowledge_update|core_worldknowledge_update_event_idx|CREATE INDEX core_worldknowledge_update_event_idx ON public.core_worldknowledge_update USING btree (source_event_id) WHERE (source_event_id IS NOT NULL)
+index|public|core_worldknowledge_update|core_worldknowledge_update_fact_idx|CREATE INDEX core_worldknowledge_update_fact_idx ON public.core_worldknowledge_update USING btree (playthrough_id, gamets) WHERE ((gameplay_kind = 'fact'::text) AND (status = 'active'::text))
+index|public|core_worldknowledge_update|core_worldknowledge_update_knows_key|CREATE UNIQUE INDEX core_worldknowledge_update_knows_key ON public.core_worldknowledge_update USING btree (playthrough_id, topic, COALESCE(basic_tags, ''::text), COALESCE(advanced_tags, ''::text)) WHERE (gameplay_kind = 'knows'::text)
+index|public|core_worldknowledge_update|core_worldknowledge_update_lifetime_idx|CREATE INDEX core_worldknowledge_update_lifetime_idx ON public.core_worldknowledge_update USING btree (playthrough_id, expires_gamets) WHERE ((expires_gamets IS NOT NULL) AND (status = 'active'::text))
+index|public|core_worldknowledge_update|core_worldknowledge_update_pkey|CREATE UNIQUE INDEX core_worldknowledge_update_pkey ON public.core_worldknowledge_update USING btree (update_id)
+index|public|core_worldknowledge_update|core_worldknowledge_update_renew_key|CREATE UNIQUE INDEX core_worldknowledge_update_renew_key ON public.core_worldknowledge_update USING btree (parent_update_id, ((gamets / 10000000))) WHERE (gameplay_kind = 'renew'::text)
+index|public|core_worldknowledge_update|core_worldknowledge_update_renew_lookup_idx|CREATE INDEX core_worldknowledge_update_renew_lookup_idx ON public.core_worldknowledge_update USING btree (playthrough_id, ((provenance ->> 'renew_key'::text))) WHERE ((gameplay_kind = 'fact'::text) AND jsonb_exists(provenance, 'renew_key'::text))
+index|public|core_worldknowledge_update|core_worldknowledge_update_rule_key|CREATE UNIQUE INDEX core_worldknowledge_update_rule_key ON public.core_worldknowledge_update USING btree (milestone_id, rule_id, append_index) WHERE (milestone_id IS NOT NULL)
+index|public|core_worldknowledge_update|core_worldknowledge_update_spread_key|CREATE UNIQUE INDEX core_worldknowledge_update_spread_key ON public.core_worldknowledge_update USING btree (parent_update_id, ((provenance ->> 'step'::text))) WHERE (gameplay_kind = 'spread'::text)
+index|public|core_worldknowledge_update|core_worldknowledge_update_time_idx|CREATE INDEX core_worldknowledge_update_time_idx ON public.core_worldknowledge_update USING btree (playthrough_id, gamets)
+index|public|core_worldknowledge_update|core_worldknowledge_update_topic_idx|CREATE INDEX core_worldknowledge_update_topic_idx ON public.core_worldknowledge_update USING btree (playthrough_id, topic) WHERE (status = 'active'::text)
+index|public|core_worldknowledge_update|core_worldknowledge_update_unjudged_idx|CREATE INDEX core_worldknowledge_update_unjudged_idx ON public.core_worldknowledge_update USING btree (playthrough_id, update_id) WHERE ((gameplay_kind = 'fact'::text) AND (status = ANY (ARRAY['pending'::text, 'active'::text])) AND jsonb_exists(provenance, 'severity'::text) AND (NOT jsonb_exists(provenance, 'judge'::text)))
+index|synth_meta|doctrine_migration_versions|doctrine_migration_versions_pkey|CREATE UNIQUE INDEX doctrine_migration_versions_pkey ON synth_meta.doctrine_migration_versions USING btree (version)
+table|public|core_worldknowledge_catalog_state|BASE TABLE
+table|public|core_worldknowledge_custom|BASE TABLE
+table|public|core_worldknowledge_gameplay_contact|BASE TABLE
+table|public|core_worldknowledge_gameplay_state|BASE TABLE
+table|public|core_worldknowledge_reader_tags|BASE TABLE
+table|public|core_worldknowledge_subject|BASE TABLE
+table|public|core_worldknowledge_update_rule|BASE TABLE
+table|public|core_worldknowledge_update|BASE TABLE
+table|synth_meta|doctrine_migration_versions|BASE TABLE

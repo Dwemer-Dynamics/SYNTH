@@ -1,0 +1,9 @@
+{#
+  The Events page's two subtabs, CHIM 4's nav.event-log-views: Events (every recorded line, for inspection) and Adventure
+  (the playthrough day by day, ?tab=events&view=adventure). They come first, above the save picker and filters.
+  `view` is the page's own: 'events' or 'adventure'.
+#}
+<nav class="event-log-views" aria-label="Events views">
+    <a href="{{ ui_base_path }}/?section=roleplay&amp;tab=events"{% if view == 'events' %} aria-current="page"{% endif %}><b>Events</b><small>Every recorded event, for inspection</small></a>
+    <a href="{{ ui_base_path }}/?section=roleplay&amp;tab=events&amp;view=adventure"{% if view == 'adventure' %} aria-current="page"{% endif %}><b>Adventure</b><small>The playthrough day by day</small></a>
+</nav>

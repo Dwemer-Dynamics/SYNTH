@@ -1,0 +1,1 @@
+column|public|core_narrator_definition_revision|narrator_actions_enabled|boolean|bool|NO|true|

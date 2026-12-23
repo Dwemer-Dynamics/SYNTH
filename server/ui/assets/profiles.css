@@ -1,0 +1,54 @@
+.profiles-page .pf-layout { grid-template-columns: minmax(240px,340px) minmax(0,1fr); gap: 16px; overflow-wrap: anywhere; }
+.profiles-page .pf-side { display: block; position: static; height: 800px; overflow: auto; padding: 12px; border-radius: 10px; }
+.profiles-page .pf-side > summary { cursor: pointer; font-weight: 700; }
+.profiles-page .pf-side > * { margin: 0 0 8px; }
+.profiles-page .pf-groups, .profiles-page .pf-tools, .profiles-page .pf-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.profiles-page .pf-tools button { white-space: normal; padding: 6px; }
+.profiles-page .pf-add { gap: 8px; margin-top: 4px; }
+.profiles-page .pf-add[hidden] { display: none; }
+.profiles-page .pf-add input { flex: 1 1 0; min-width: 0; }
+.profiles-page :is(.pf-slots,.pf-section,.pf-editor-head,.pf-grid > div,.pf-defaults) {
+    background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: 8px; padding: 12px;
+}
+.profiles-page .pf-slots { padding: 8px; background: var(--synth-surface-3); }
+.profiles-page .pf-slots h2 { margin: 0 0 8px; font-size: 1rem; }
+.profiles-page .pf-slots div div { display: grid; grid-template-columns: 60px 1fr; padding: 2px 0; }
+.profiles-page .pf-slots button { background: transparent; border: 0; padding: 0; min-height: 0; min-width: 0; text-align: left; white-space: normal; color: var(--synth-accent); }
+.profiles-page .pf-slots button:hover { text-decoration: underline; }
+.profiles-page .pf-list { max-height: none; overflow: visible; }
+.profiles-page .pf-list .pf-item { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px; border-radius: 10px; white-space: normal; }
+.profiles-page .pf-item .synth-pill { align-self: start; }
+.profiles-page .pf-line { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; font-weight: 400; }
+.profiles-page .pf-line span:first-child, .profiles-page .pf-editor-head small { color: var(--synth-text-muted); }
+.profiles-page .pf-editor-head { position: sticky; top: 0; z-index: 5; padding: 10px 12px; gap: 12px; margin-bottom: 10px; }
+.profiles-page .pf-editor-head small { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; }
+.profiles-page .pf-editor-head h2 { font-size: 16px; margin-top: 2px; }
+.profiles-page .pf-editor-head p { flex: 1 1 0; min-height: 0; margin: 0; }
+.profiles-page .pf-editor-head p:not(:empty) { flex-basis: 180px; }
+.profiles-page .pf-core { display: grid; grid-template-columns: minmax(0,2fr) 120px 190px; gap: 10px; margin-bottom: 10px; }
+.profiles-page .pf-defaults { display: grid; align-content: start; gap: 6px; padding: 8px; }
+.profiles-page .pf-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding: 10px 12px; background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: 8px; }
+.profiles-page .pf-section { margin-bottom: 12px; }
+.profiles-page .pf-section fieldset { min-width: 0; border: 0; margin: 10px 0 0; padding: 0; }
+.profiles-page .pf-section legend { color: var(--synth-accent); font-weight: 700; }
+.profiles-page .pf-grid > div, .profiles-page .pf-defaults { background: var(--synth-surface-2); min-width: 0; }
+.profiles-page .pf-section :is(select,textarea,input:not([type=checkbox])) { min-width: 0; width: 100%; }
+.profiles-page .pf-groups .pf-grid { grid-template-columns: minmax(0,1fr); }
+.profiles-page .pf-groups fieldset { border: 1px solid var(--synth-border); border-radius: 8px; padding: 10px; }
+@media (max-width:1100px) {
+    .profiles-page .pf-layout { grid-template-columns: minmax(220px,300px) minmax(0,1fr); }
+    .profiles-page .pf-core { grid-template-columns: minmax(0,1fr) 110px; }
+    .profiles-page .pf-defaults { grid-column: 1/-1; }
+}
+@media (min-width:761px) { .profiles-page .pf-side > summary { display: none; } }
+@media (max-width:760px) {
+    .profiles-page :is(.pf-layout,.pf-core,.pf-grid,.pf-groups) { grid-template-columns: minmax(0,1fr); }
+    .profiles-page .pf-side { height: auto; max-height: 70vh; }
+    .profiles-page .pf-side:not([open]) > summary { margin: 0; }
+    .profiles-page .pf-editor-head { position: static; }
+}
+/* WP4: CHIM's side panel: the small-caps search label, the profile list pager and Delete in red. */
+.profiles-page .pf-find-label { display: block; margin: 4px 0; color: var(--synth-text-muted); font: 600 11px/1.2 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.profiles-page .pf-pager { display: flex; flex-wrap: wrap; gap: 8px; }
+.profiles-page .pf-tools [hidden] { display: none; }
+.profiles-page .pf-slots div div > span:first-child { font-weight: 700; }

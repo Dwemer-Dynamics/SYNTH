@@ -1,0 +1,131 @@
+/*
+  World Knowledge shared styles (Articles 4-mode additive library, Stock Catalog Admin,
+  Your Articles / Transfer Admin, and Navigation Tabs).
+*/
+.wk-views { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.wk-tab {
+    display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px;
+    border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm);
+    background: var(--synth-surface-1); color: var(--synth-text); font-size: .85rem; font-weight: 600;
+    text-decoration: none; transition: background-color .14s ease, border-color .14s ease;
+}
+.wk-tab:hover { border-color: var(--synth-accent); color: var(--synth-text); }
+.wk-tab[aria-current="page"] {
+    border-color: var(--synth-accent); background: var(--synth-accent-selected); color: var(--synth-accent);
+}
+
+.worldknowledge-page .knowledge-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.worldknowledge-page .library-card { min-width: 0; }
+.worldknowledge-page .library-card summary { cursor: pointer; color: var(--synth-accent); }
+.worldknowledge-page .library-card summary h2 { display: inline; font-size: 1.05rem; margin: 0; }
+.worldknowledge-page .library-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+.worldknowledge-page .wk-admin-stack { display: flex; flex-direction: column; gap: 14px; }
+.worldknowledge-page .wk-section-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.worldknowledge-page .wk-section-head h2 { margin: 0; font-size: 1.15rem; color: var(--synth-accent); }
+.worldknowledge-page .wk-btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.worldknowledge-page .wk-sep { border: 0; border-top: 1px solid var(--synth-border); margin: 14px 0; }
+.worldknowledge-page .wk-inline-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.worldknowledge-page .wk-check { display: inline-flex !important; align-items: center; gap: 8px; margin: 10px 0 !important; font-weight: 500; cursor: pointer; }
+.worldknowledge-page .wk-digest { font-size: .78rem; padding: 6px 8px; border-radius: 6px; background: var(--synth-surface-2); border: 1px solid var(--synth-border); overflow-wrap: anywhere; }
+
+/* Source & Kind badges */
+.worldknowledge-page .wk-source-cell { display: flex; flex-wrap: wrap; gap: 4px; }
+.worldknowledge-page .wk-source-pill,
+.worldknowledge-page .wk-kind-pill {
+    display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: .74rem; font-weight: 700;
+    border: 1px solid var(--synth-border); white-space: nowrap;
+}
+.worldknowledge-page .wk-source-pill.is-stock { background: rgba(111, 155, 209, .14); border-color: #5b82b3; color: #b7d3f5; }
+.worldknowledge-page .wk-source-pill.is-custom { background: rgba(165, 139, 214, .16); border-color: #8f74c4; color: #d9c8fa; }
+.worldknowledge-page .wk-source-pill.is-manual { background: rgba(242, 154, 46, .16); border-color: var(--synth-accent); color: #ffd49c; }
+.worldknowledge-page .wk-kind-pill { background: var(--synth-surface-2); color: var(--synth-text-muted); font-weight: 600; }
+.worldknowledge-page .wk-kind-pill.is-overlay { border-color: var(--synth-accent); color: var(--synth-accent); }
+.worldknowledge-page .wk-sub-meta { font-size: .74rem; color: var(--synth-text-muted); font-family: var(--synth-font-body); margin-top: 2px; }
+
+/* Table */
+.worldknowledge-page .wk-library-table { width: 100%; min-width: 980px; }
+.worldknowledge-page .wk-library-table :is(th, td) { vertical-align: top; overflow-wrap: anywhere; }
+.worldknowledge-page .library-actions { display: flex; flex-direction: column; gap: 4px; min-width: 112px; }
+.worldknowledge-page .library-actions button { width: 100%; }
+.worldknowledge-page .library-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
+
+/* 4-mode Additive Dialog */
+.worldknowledge-page .library-dialog { box-sizing: border-box; width: min(860px, 94vw); max-height: 92dvh; padding: 0; border-radius: 12px; background: var(--synth-surface-1); color: var(--synth-text); border: 1px solid var(--synth-border); overflow: hidden; }
+.worldknowledge-page .library-dialog form { display: flex; flex-direction: column; max-height: 92dvh; }
+.worldknowledge-page .library-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; background: var(--synth-surface-2); border-bottom: 1px solid var(--synth-border); }
+.worldknowledge-page .library-dialog-head h2 { margin: 0; font-size: 1.2rem; color: var(--synth-accent); overflow-wrap: anywhere; }
+.worldknowledge-page .library-fields { flex: 1 1 auto; overflow: auto; padding: 16px 20px; }
+.worldknowledge-page .library-fields fieldset { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--synth-border); border-radius: 8px; }
+.worldknowledge-page .library-fields legend { color: var(--synth-accent); font-weight: 700; padding: 0 6px; }
+.worldknowledge-page .library-field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 !important; }
+.worldknowledge-page .library-field span { color: var(--synth-accent); font-size: .84rem; font-weight: 700; }
+.worldknowledge-page .library-field small { color: var(--synth-text-muted); font-size: .76rem; font-weight: 400; }
+.worldknowledge-page .library-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; background: var(--synth-surface-2); border-top: 1px solid var(--synth-border); }
+.worldknowledge-page .wk-spacer { flex: 1 1 auto; }
+.worldknowledge-page .knowledge-intro { margin: 0 0 12px; padding: 10px 12px; border-left: 3px solid var(--synth-accent); background: var(--synth-accent-selected); border-radius: 4px; font-size: .84rem; }
+
+/* Read-only Stock preview box inside modal */
+.worldknowledge-page .wk-stock-readonly { margin: 0 0 14px; padding: 12px 14px; border: 1px solid #486382; border-radius: 8px; background: rgba(111, 155, 209, .08); }
+.worldknowledge-page .wk-stock-readonly-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.worldknowledge-page .wk-stock-meta { margin: 0 0 8px; font-size: .8rem; color: var(--synth-text-muted); }
+.worldknowledge-page .wk-stock-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.worldknowledge-page .wk-stock-col h4 { margin: 0 0 4px; font-size: .84rem; color: #b7d3f5; }
+.worldknowledge-page .wk-stock-pre { margin: 0 0 6px; padding: 8px 10px; max-height: 150px; overflow: auto; white-space: pre-wrap; font-family: var(--synth-font-body); font-size: .82rem; line-height: 1.45; background: rgba(0, 0, 0, .28); border: 1px solid var(--synth-border); border-radius: 6px; color: var(--synth-text); }
+.worldknowledge-page .wk-stock-tags { margin: 0; font-size: .78rem; color: var(--synth-text-muted); }
+
+/* Status definition grids (catalog-admin & authored-admin) */
+.worldknowledge-page .wk-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 10px 0; }
+.worldknowledge-page .wk-stat-box { padding: 10px 12px; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-2); }
+.worldknowledge-page .wk-stat-box small { display: block; color: var(--synth-text-muted); font-size: .76rem; }
+.worldknowledge-page .wk-stat-box strong { display: block; margin-top: 2px; font-size: 1.05rem; overflow-wrap: anywhere; }
+.worldknowledge-page .wk-pill-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.worldknowledge-page .wk-review-list { margin: 8px 0; padding-left: 20px; max-height: 280px; overflow: auto; font-size: .84rem; }
+
+@media (max-width: 900px) {
+    .worldknowledge-page .knowledge-cards { grid-template-columns: minmax(0, 1fr); }
+    .worldknowledge-page .wk-stock-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+    .worldknowledge-page .library-dialog { width: calc(100vw - 12px); max-width: none; }
+    .worldknowledge-page .library-fields { padding: 12px; }
+    .worldknowledge-page .library-dialog-head, .worldknowledge-page .library-dialog-actions { padding: 10px 12px; }
+}
+
+/* WP3: CHIM's three centred Oghma view tabs, and its bordered filter toolbar on the article library. */
+.wk-oghma-tabs { justify-content: center; }
+.wk-oghma-tabs .wk-tab { border-radius: var(--synth-radius); min-width: 140px; padding: 6px 14px; text-align: center; white-space: nowrap; }
+.worldknowledge-page .wk-library-table { min-width: 1180px; }
+.worldknowledge-page .wk-library-table td:first-child { min-width: 110px; overflow-wrap: anywhere; }
+.worldknowledge-page .library-filter { flex-wrap: nowrap; align-items: start; }
+.worldknowledge-page .library-filter-label { padding-top: 5px; white-space: nowrap; }
+.worldknowledge-page .library-search { flex: 0 1 460px; margin-left: auto; }
+.worldknowledge-page .library-toolbar { padding: 12px 14px; border: 1px solid var(--synth-border); border-radius: var(--synth-radius); background: var(--synth-surface-1); }
+.worldknowledge-page .library-filter-label { color: var(--synth-accent); }
+.worldknowledge-page .library-search-row { justify-content: space-between; }
+.worldknowledge-page .knowledge-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px; align-items: start; margin-bottom: 20px; }
+.worldknowledge-page .knowledge-cards .library-card { margin: 0; }
+@media (max-width: 760px) { .worldknowledge-page .knowledge-cards { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+.worldknowledge-page .wk-library-table th { white-space: normal; }
+.worldknowledge-page .wk-library-table td:nth-child(7) { min-width: 140px; }
+.worldknowledge-page .wk-library-table td:nth-child(2) { min-width: 80px; }
+.wk-oghma-tabs { width: fit-content; margin-inline: auto !important; }
+/* WP9: CHIM keeps the three view tabs on one row at desktop widths, each as wide as its label. */
+.wk-oghma-tabs { flex-wrap: nowrap; }
+.wk-oghma-tabs .wk-tab { flex: 0 0 auto; justify-content: center; }
+@media (max-width: 560px) { .wk-oghma-tabs { flex-direction: column; align-items: stretch; width: auto; } .wk-oghma-tabs .wk-tab { flex: none; } }
+/* WP9: CHIM's fixed article table: 13px text and set column shares, so headers wrap by word instead of by letter. */
+.worldknowledge-page .wk-library-table { table-layout: fixed; width: 100%; min-width: 1080px; font-size: 13px; }
+.worldknowledge-page .wk-library-table thead th { overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.worldknowledge-page .wk-library-table td:is(:first-child, :nth-child(2), :nth-child(7)) { min-width: 0; }
+.worldknowledge-page .wk-library-table th:nth-child(1) { width: 10%; }
+.worldknowledge-page .wk-library-table th:nth-child(2) { width: 8%; }
+.worldknowledge-page .wk-library-table th:nth-child(3) { width: 18%; }
+.worldknowledge-page .wk-library-table th:nth-child(4) { width: 8%; }
+.worldknowledge-page .wk-library-table th:nth-child(5) { width: 17%; }
+.worldknowledge-page .wk-library-table th:nth-child(6) { width: 8%; }
+.worldknowledge-page .wk-library-table th:nth-child(7) { width: 11%; }
+.worldknowledge-page .wk-library-table th:nth-child(8) { width: 7%; }
+.worldknowledge-page .wk-library-table th:nth-child(9) { width: 6%; }
+.worldknowledge-page .wk-library-table th:nth-child(10) { width: 7%; }
+.worldknowledge-page .wk-library-table .library-actions { min-width: 0; }

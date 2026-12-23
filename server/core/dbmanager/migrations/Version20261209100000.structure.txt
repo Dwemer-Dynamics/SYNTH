@@ -1,0 +1,13 @@
+# Structure of Version20261209100000 (automatic first biographies). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_npc_biography_generation|failures|integer|int4|NO|0|
+column|public|core_npc_biography_generation|generated_at|timestamp with time zone|timestamptz|YES||
+column|public|core_npc_biography_generation|last_attempt_at|timestamp with time zone|timestamptz|YES||
+column|public|core_npc_biography_generation|last_error|text|text|YES||
+column|public|core_npc_biography_generation|next_attempt_at|timestamp with time zone|timestamptz|YES||
+column|public|core_npc_biography_generation|npc_id|integer|int4|NO||
+constraint|public|core_npc_biography_generation|core_npc_biography_generation_error_check|c|t|CHECK (((last_error IS NULL) OR (last_error ~ '^[a-z_]{1,64}$'::text)))
+constraint|public|core_npc_biography_generation|core_npc_biography_generation_failures_check|c|t|CHECK ((failures >= 0))
+constraint|public|core_npc_biography_generation|core_npc_biography_generation_npc_fkey|f|t|FOREIGN KEY (npc_id) REFERENCES core_npc(id) ON DELETE CASCADE
+constraint|public|core_npc_biography_generation|core_npc_biography_generation_pkey|p|t|PRIMARY KEY (npc_id)
+index|public|core_npc_biography_generation|core_npc_biography_generation_pkey|CREATE UNIQUE INDEX core_npc_biography_generation_pkey ON public.core_npc_biography_generation USING btree (npc_id)
+table|public|core_npc_biography_generation|BASE TABLE

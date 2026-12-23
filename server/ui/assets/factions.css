@@ -1,0 +1,26 @@
+.factions-page :is(.factions-filters,.factions-filter-buttons,.factions-bulk,.factions-pages,.factions-dialog-buttons) {
+    display: flex;
+    gap: var(--synth-space-3);
+    align-items: end;
+    flex-wrap: wrap;
+    margin-block: var(--synth-space-4);
+}
+.factions-page label, .factions-dialog form { display: grid; gap: var(--synth-space-2); min-width: 0; }
+.factions-search { flex: 1 1 16rem; }
+.factions-page :is(select,input,textarea) { min-width: 0; max-width: 100%; }
+.factions-table { overflow: auto; border: 1px solid var(--synth-border); }
+.factions-table table { width: 100%; border-collapse: collapse; }
+.factions-table :is(th,td) { padding: var(--synth-space-3); border-bottom: 1px solid var(--synth-border-soft); text-align: left; }
+.factions-table th, .factions-badge { color: var(--synth-accent); }
+.factions-page :is(small,code,.factions-muted) { display: block; color: var(--synth-text-muted); overflow-wrap: anywhere; }
+.factions-pages { justify-content: center; align-items: center; }
+.factions-dialog { width: min(32rem, 90vw); }
+.factions-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* WP3: CHIM's lead width, filter sizes and empty state (hidden table, bulk row and pager). */
+.factions-page [hidden] { display: none !important; }
+.factions-page .factions-lead { color: var(--synth-text-muted); margin: 8px 0 12px; max-width: 90ch; }
+.factions-page .factions-filters label, .factions-page .factions-bulk label { gap: 3px; font-size: .85em; color: var(--synth-text-muted); }
+.factions-page .factions-filters :is(input, select), .factions-page .factions-bulk select { margin: 0; min-width: 130px; }
+.factions-page .factions-filters .factions-search { flex: 1 1 220px; }
+.factions-page .factions-filter-buttons button { background: var(--synth-surface-2) !important; border-color: var(--synth-border) !important; color: var(--synth-text) !important; }

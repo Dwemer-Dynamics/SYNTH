@@ -1,0 +1,262 @@
+/*
+  The Roleplay pages (P37): Event Log, Adventure and the pages after them. Every rule is scoped to .roleplay-view, the class
+  their roots carry. Filters, tables and dialogs of the list pages are ui/assets/control.css; cards, pills and the toast
+  are ui/assets/app.css.
+*/
+
+.roleplay-view [hidden] { display: none !important; }
+
+/* The activity pages (CHIM 4 roleplay.css): Events | Adventure subtabs first, an underline row with the active tab's
+   accent top border joined to a rule across the content width; then the Save and filter toolbar, the note and the list. */
+.roleplay-view .event-log-views { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 4px 0 12px; border-bottom: 1px solid var(--synth-border); }
+.roleplay-view .event-log-views a { display: grid; padding: 6px 14px 7px; margin-bottom: -1px; border: 1px solid transparent; border-radius: 6px 6px 0 0; color: var(--synth-text-muted); text-decoration: none; line-height: 1.2; }
+.roleplay-view .event-log-views a b { font-size: .95rem; }
+.roleplay-view .event-log-views a small { font-size: .72rem; }
+.roleplay-view .event-log-views a:hover { color: var(--synth-text); }
+.roleplay-view .event-log-views a[aria-current] { color: var(--synth-accent); background: var(--synth-surface-1); border-color: var(--synth-border); border-bottom-color: var(--synth-surface-1); box-shadow: inset 0 2px 0 var(--synth-accent); }
+.roleplay-view .event-log-views a[aria-current] small { color: var(--synth-text-muted); }
+.roleplay-view .event-log-note { margin: 0 0 6px; padding: 9px 12px; border-radius: 5px; font-size: .88em; line-height: 1.4; background: #1a4d6d; border-left: 4px solid #3b82f6; color: #e0f2ff; }
+.roleplay-view .event-log-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 6px; padding: 0; background: none; border: 0; box-shadow: none; }
+.roleplay-view #activity-filters label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; color: var(--synth-text-muted); font-size: .85em; white-space: nowrap; }
+.roleplay-view #activity-filters :is(select, input:not([type=hidden])) { box-sizing: border-box; width: auto; min-width: 150px; max-width: 340px; min-height: 34px; margin: 0; padding: 5px 8px; font-size: .8rem; }
+.roleplay-view #activity-filters select[name=playthrough] { max-width: 380px; }
+.roleplay-view #activity-filters select[name=limit] { min-width: 0; }
+.roleplay-view #activity-filters button { margin: 0; }
+/* CHIM's Apply is a plain grey button; the theme paints every submit green. */
+.roleplay-view #activity-filters button[type=submit] { background: var(--synth-surface-3) !important; border-color: var(--synth-border) !important; color: var(--synth-text) !important; }
+.roleplay-view .event-hidden-chips { display: contents; }
+.roleplay-view .activity-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+.roleplay-view .event-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.roleplay-view .activity-pager .event-actions { margin: 0; }
+.roleplay-view .event-actions button { margin: 0; }
+.roleplay-view .activity-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.roleplay-view .activity-pages :is(a, [aria-current]) { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 34px; min-height: 34px; padding: 0 10px; border: 1px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-2); color: var(--synth-text) !important; font-size: .82rem; font-weight: 700; text-decoration: none; }
+.roleplay-view .activity-pages a:hover { filter: brightness(1.12); }
+.roleplay-view .activity-pages [aria-current] { background: var(--synth-surface-3); border-color: var(--synth-accent-border); }
+.roleplay-view .activity-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.roleplay-view .activity-live-indicator { color: #28a745; font-weight: bold; font-size: .9em; }
+.roleplay-view :is(.activity-page-count, .activity-summary) { margin: 4px 0; color: var(--synth-text-muted); font-size: .85em; }
+.roleplay-view .activity-pages .activity-page-count { margin: 0 4px; }
+.roleplay-view .activity-empty { margin: 8px 0 0; padding: 30px 12px; border: 1px solid var(--synth-border); border-radius: 10px; background: var(--synth-surface-1); color: var(--synth-text-muted); text-align: center; }
+.roleplay-view .event-edit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.roleplay-view .event-edit-bar button[data-delete-selected]:not(:disabled) { border-color: var(--synth-danger); }
+.roleplay-view .event-edit-latest { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--synth-text-muted); font-size: .85em; }
+.roleplay-view .event-edit-latest select { width: auto; min-height: 30px; margin: 0; padding: 2px 6px; }
+
+/* The type label the Adventure journal still uses, and the Memories edit bar. */
+.roleplay-view .roleplay-type { display: inline-block; padding: 0 var(--synth-space-2); color: var(--synth-accent); background: var(--synth-surface-2); border: 1px solid var(--synth-border-soft); border-radius: var(--synth-radius-xs); font-family: var(--synth-font-mono); font-size: .75rem; white-space: nowrap; }
+.roleplay-view .roleplay-edit-bar { margin-top: 0; }
+
+/* Event rows (CHIM's activity table cells). */
+.roleplay-view .activity-tag { display: inline-block; padding: 0 6px; border: 1px solid var(--synth-accent-border); border-radius: 4px; color: var(--synth-accent); font-size: .85em; line-height: 1.5; white-space: nowrap; }
+.roleplay-view .activity-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--synth-text); }
+.roleplay-view .activity-table small { font-size: .85em; }
+.roleplay-view .activity-table .event-select { width: 28px; text-align: center; }
+.roleplay-view .activity-table .event-select input { width: auto; min-height: 0; margin: 0; }
+.roleplay-view .activity-table td:nth-last-child(6) { min-width: 180px; }
+.roleplay-view .activity-table :is(.event-utc, .event-clock) { white-space: nowrap; }
+.roleplay-view .event-record { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.roleplay-view .event-person { display: flex; align-items: center; min-width: 140px; gap: 6px; }
+.roleplay-view .event-person + .event-person { margin-top: 2px; }
+.roleplay-view .event-person img { flex: none; border-radius: 3px; object-fit: cover; }
+/* The Record cell's Delete is a text link, as CHIM's; the theme styles every button, hence !important. */
+.roleplay-view .btn-linklike { min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; color: var(--synth-accent) !important; font-size: .85em !important; font-weight: normal !important; text-decoration: underline; text-transform: none !important; cursor: pointer; }
+.roleplay-view .roleplay-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-4); margin: 0 0 var(--synth-space-5); padding: var(--synth-space-3) var(--synth-space-5); background: var(--synth-surface-2); border-left: 3px solid var(--synth-accent); border-radius: var(--synth-radius-sm); }
+.roleplay-view .roleplay-recent { display: grid; gap: var(--synth-space-4); margin: 0; padding: 0; list-style: none; }
+.roleplay-view .roleplay-recent > li { padding: var(--synth-space-4); background: var(--synth-surface-1); border: 1px solid var(--synth-border-soft); border-radius: var(--synth-radius-sm); }
+.roleplay-view .roleplay-recent-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-3) var(--synth-space-5); }
+.roleplay-view .roleplay-recent-head > :last-child { margin-left: auto; }
+.roleplay-view .roleplay-recent-preview { margin: var(--synth-space-3) 0 0; padding-left: 1.2rem; font-size: .85rem; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+    .roleplay-view .event-log-views a { flex: 1; }
+    .roleplay-view #activity-filters label { max-width: 100%; min-width: 0; }
+    .roleplay-view #activity-filters label :is(select, input) { min-width: 0; max-width: 100%; flex: 1 1 auto; }
+}
+
+/* AI Responses and Memories */
+.roleplay-view .roleplay-sub { margin: var(--synth-space-5) 0 var(--synth-space-2); font-size: .95rem; color: var(--synth-accent); }
+.roleplay-view .roleplay-score { color: var(--synth-accent); letter-spacing: 1px; white-space: nowrap; }
+.roleplay-view .roleplay-prompt { margin-top: var(--synth-space-4); }
+.roleplay-view .roleplay-rating fieldset, .roleplay-view .roleplay-explain { display: grid; gap: var(--synth-space-3); margin: var(--synth-space-5) 0 0; padding: var(--synth-space-4); border: 1px solid var(--synth-border-soft); border-radius: var(--synth-radius-sm); }
+.roleplay-view .roleplay-rating legend { padding: 0 var(--synth-space-2); color: var(--synth-text-muted); font-size: .85rem; }
+.roleplay-view .roleplay-stars { display: flex; gap: var(--synth-space-1); }
+.roleplay-view .roleplay-stars label { display: inline-flex; margin: 0; cursor: pointer; font-size: 1.4rem; line-height: 1; color: var(--synth-text-muted); }
+.roleplay-view .roleplay-stars input { position: absolute; opacity: 0; }
+.roleplay-view .roleplay-stars label:has(~ label input:checked), .roleplay-view .roleplay-stars label:has(input:checked) { color: var(--synth-accent); }
+.roleplay-view .roleplay-stars input:focus-visible + span { outline: 2px solid var(--synth-accent); outline-offset: 2px; }
+.roleplay-view .roleplay-answer { padding: var(--synth-space-4); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--synth-surface-2); border-left: 3px solid var(--synth-accent); border-radius: var(--synth-radius-sm); }
+.roleplay-view .roleplay-forgotten td { opacity: .6; }
+.roleplay-view dialog label { display: grid; gap: var(--synth-space-1); margin: 0 0 var(--synth-space-3); }
+
+/* Adventure: a journal with the Fallout calendar behind the chapter date. */
+.roleplay-view .adventure-summary { margin-bottom: 16px; text-align: center; font-size: .85rem; }
+/* A no-save or other-save message sits at the content's left edge, as CHIM's. */
+.roleplay-view .adventure-summary.adventure-plain { margin: 8px 0; text-align: left; font-size: .9rem; }
+.roleplay-view .adventure-layout { padding: 14px clamp(14px, 3vw, 36px) 22px; background: var(--synth-surface-3); border: 1px solid var(--synth-border); border-radius: 10px; }
+.roleplay-view .adventure-picker { box-sizing: border-box; width: 22.5rem; max-width: calc(100vw - 16px); padding: 14px clamp(8px, 2.5vw, 16px) 16px; }
+.roleplay-view .adventure-picker header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.roleplay-view .adventure-picker h2 { margin: 0; font-size: 1.15rem; }
+.roleplay-view .adventure-calendar { display: grid; gap: var(--synth-space-5); max-height: 65vh; overflow-y: auto; }
+.roleplay-view .adventure-month-head { display: grid; grid-template-columns: 34px minmax(0, 1fr) 34px; align-items: center; margin-bottom: var(--synth-space-2); }
+.roleplay-view .adventure-month-head button { padding: 0 !important; font-size: 1.35rem !important; }
+.roleplay-view .adventure-month-head small { display: block; color: var(--synth-text-muted); font-weight: normal; }
+.roleplay-view .adventure-month h3 { margin: 0; overflow-wrap: anywhere; font-size: .95rem; color: var(--synth-accent); text-align: center; }
+.roleplay-view .adventure-weekdays, .roleplay-view .adventure-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.roleplay-view .adventure-weekdays { color: var(--synth-text-muted); font-size: .7rem; }
+/* Override the legacy theme's important button defaults only inside this journal. */
+.roleplay-view .adventure-layout button { margin: 0 !important; }
+.roleplay-view .adventure-empty, .roleplay-view .adventure-day { display: grid; place-items: center; aspect-ratio: 1; min-height: 0 !important; padding: 0 !important; font-size: .85rem !important; border-radius: 7px !important; }
+.roleplay-view .adventure-empty { color: var(--synth-text-muted); opacity: .55; }
+.roleplay-view .adventure-day.is-open { color: var(--synth-accent-on) !important; background: var(--synth-accent) !important; border-color: var(--synth-accent-border) !important; }
+.roleplay-view .adventure-chapter-head { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 2px; }
+.roleplay-view .adventure-chapter-head h2 { min-width: 0; margin: 0; }
+.roleplay-view .adventure-chapter-head button { background: transparent !important; border: 1px solid transparent !important; color: var(--synth-accent) !important; }
+.roleplay-view .adventure-chapter-head > button { flex: none; width: 34px; min-height: 34px !important; padding: 0 !important; border-radius: 50% !important; font-size: 1.6rem !important; line-height: 1; }
+.roleplay-view .adventure-chapter-head .adventure-date { max-width: 100%; gap: 10px; padding: 4px 12px !important; font: 600 1.55rem Georgia, serif !important; text-wrap: balance; }
+.roleplay-view .adventure-chapter-head button:hover:not(:disabled) { background: var(--synth-surface-2) !important; }
+.roleplay-view .adventure-chapter { container-type: inline-size; }
+@container (width < 12rem) {
+    .roleplay-view .adventure-chapter-head { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; }
+    .roleplay-view .adventure-chapter-head h2 { grid-area: 1 / 1 / 2 / 3; }
+    .roleplay-view .adventure-chapter-head .adventure-date { flex-direction: column; padding: 4px !important; }
+}
+.roleplay-view .adventure-date span, .roleplay-view .adventure-picker h2 { overflow-wrap: anywhere; white-space: normal; }
+.roleplay-view .adventure-date svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.roleplay-view .adventure-layout button:focus-visible { outline: 2px solid var(--synth-text); outline-offset: -2px; }
+.roleplay-view .adventure-chapter .synth-status:empty { display: none; }
+.roleplay-view .adventure-entries { display: flow-root; max-width: calc(64ch + 260px); margin: 0 auto; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.roleplay-view .adventure-entry { max-width: 64ch; margin-bottom: .75em; }
+.roleplay-view .adventure-entry .roleplay-type { padding: 0; background: none; border: 0; font: 600 .78rem var(--synth-font-body); letter-spacing: .08em; text-transform: uppercase; white-space: normal; }
+.roleplay-view .adventure-entry.is-quest, .roleplay-view .adventure-entry.is-rpg_lvlup { box-sizing: border-box; float: right; clear: right; width: 240px; margin: 4px 0 10px 20px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--synth-accent-border); background: var(--synth-surface-1); }
+.roleplay-view .adventure-entry.is-death .roleplay-type { color: var(--synth-text); border-bottom: 2px solid var(--synth-danger); }
+.roleplay-view .adventure-time { margin-right: 8px; font-family: var(--synth-font-mono); font-size: .8rem; color: var(--synth-text-muted); }
+.roleplay-view .adventure-text p { margin: 0; white-space: pre-wrap; font: 1.12rem/1.6 Georgia, serif; }
+.roleplay-view .adventure-text p + p, .roleplay-view :is(.is-quest, .is-rpg_lvlup) .adventure-text p { font: .82rem/1.4 var(--synth-font-body); }
+
+@media (max-width: 760px) {
+    .roleplay-view .adventure-chapter-head .adventure-date { font-size: 1.2rem !important; }
+    .roleplay-view .adventure-entry.is-quest, .roleplay-view .adventure-entry.is-rpg_lvlup { float: none; width: auto; margin: 6px 0 10px; }
+}
+
+/* SYNTH Diaries: a shelf of books beside the open book, one entry per page. */
+.roleplay-view .diary-layout { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: var(--synth-space-6); align-items: start; }
+.roleplay-view .diary-shelf ul { display: grid; gap: var(--synth-space-2); max-height: 75vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.roleplay-view .diary-spine { display: flex; justify-content: space-between; align-items: baseline; gap: var(--synth-space-3); width: 100%; text-align: left; }
+.roleplay-view .diary-spine small { color: var(--synth-text-muted); }
+.roleplay-view .diary-spine[aria-current="true"] { color: var(--synth-accent-on); background: var(--synth-accent); border-color: var(--synth-accent-border); }
+.roleplay-view .diary-spine[aria-current="true"] small { color: inherit; }
+.roleplay-view .diary-book { padding: var(--synth-space-5) var(--synth-space-6); background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: var(--synth-radius); }
+.roleplay-view .diary-book-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-3) var(--synth-space-5); margin-bottom: var(--synth-space-4); }
+.roleplay-view .diary-book-head h2 { flex: 1 1 auto; margin: 0; font-size: 1.2rem; color: var(--synth-accent); }
+.roleplay-view .diary-index { display: inline-flex; align-items: center; gap: var(--synth-space-2); margin: 0; color: var(--synth-text-muted); }
+.roleplay-view .diary-index select { max-width: 260px; margin: 0; }
+.roleplay-view .diary-page { min-height: 240px; padding: var(--synth-space-5) 0; border-top: 1px solid var(--synth-border-soft); border-bottom: 1px solid var(--synth-border-soft); }
+.roleplay-view .diary-date { margin: 0; color: var(--synth-text-muted); font-size: .85rem; }
+.roleplay-view .diary-topic { margin: var(--synth-space-2) 0 var(--synth-space-4); font-size: 1.05rem; }
+.roleplay-view .diary-text p { margin: 0 0 var(--synth-space-4); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.roleplay-view .diary-turn { display: flex; justify-content: space-between; align-items: center; gap: var(--synth-space-4); margin-top: var(--synth-space-4); }
+
+/* Diary Calendar (R13e): one Fallout month beside the chosen day's entries; days with entries are buttons. */
+.roleplay-view .diary-calendar-layout { display: grid; grid-template-columns: minmax(280px, 420px) minmax(0, 1fr); gap: var(--synth-space-6); align-items: start; }
+.roleplay-view .diary-calendar-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-2) var(--synth-space-3); margin-bottom: var(--synth-space-3); }
+.roleplay-view .diary-calendar-head h2 { flex: 1 1 auto; margin: 0; font-size: 1.15rem; color: var(--synth-accent); text-align: center; }
+.roleplay-view .diary-calendar-grid { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.roleplay-view .diary-calendar-grid th { padding: var(--synth-space-1) 0; color: var(--synth-text-muted); font-size: .8rem; font-weight: 600; text-align: center; }
+.roleplay-view .diary-calendar-grid td { height: 44px; padding: 2px; text-align: center; color: var(--synth-text-muted); }
+.roleplay-view .diary-calendar-mark { display: grid; place-items: center; gap: 0; width: 100%; height: 100%; min-height: 40px; padding: 0; line-height: 1.1; }
+.roleplay-view .diary-calendar-mark small { color: var(--synth-text-muted); font-size: .7rem; }
+.roleplay-view .diary-calendar-mark[aria-pressed="true"] { color: var(--synth-accent-on); background: var(--synth-accent); border-color: var(--synth-accent-border); }
+.roleplay-view .diary-calendar-mark[aria-pressed="true"] small { color: inherit; }
+.roleplay-view .diary-calendar-day h2 { margin: 0 0 var(--synth-space-2); font-size: 1.15rem; }
+.roleplay-view .diary-calendar-day .diary-archive { display: grid; gap: var(--synth-space-3); }
+
+@media (max-width: 760px) {
+    .roleplay-view .diary-calendar-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* PipVision Gallery: a grid of capture cards; locked captures carry the accent border. */
+.roleplay-view .pipvision-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: var(--synth-space-3); }
+@media (max-width: 360px) {
+    .roleplay-view .pipvision-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); }
+}
+/* Override the shared button theme only on capture tiles. */
+.roleplay-view .pipvision-card {
+    display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; min-width: 0;
+    margin: 0 !important; padding: 0 !important; overflow: hidden; text-align: left;
+    background: var(--synth-surface-1) !important; border-color: var(--synth-border) !important;
+}
+.roleplay-view .pipvision-card.is-locked { border-color: var(--synth-accent) !important; }
+.roleplay-view .pipvision-card img, .roleplay-view .pipvision-missing {
+    display: grid; place-items: center; width: 100%; aspect-ratio: 1; object-fit: cover;
+    color: var(--synth-text-muted); background: var(--synth-surface-3);
+}
+.roleplay-view .pipvision-card-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--synth-space-1); padding: var(--synth-space-1) var(--synth-space-2); overflow-wrap: anywhere; }
+.roleplay-view .pipvision-card-body strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roleplay-view .pipvision-flags { display: flex; flex-wrap: wrap; gap: var(--synth-space-1); }
+.roleplay-view .pipvision-flags:empty { display: none; }
+
+.roleplay-view .pipvision-viewer { box-sizing: border-box; padding: 0; max-height: 94vh; overflow-wrap: anywhere; }
+.roleplay-view .pipvision-viewer [data-form] { box-sizing: border-box; min-width: 0; padding: var(--synth-space-4); }
+.roleplay-view .pipvision-viewer :is(input, textarea) { box-sizing: border-box; }
+.roleplay-view .pipvision-full { display: block; width: 100%; max-height: 50vh; object-fit: contain; background: var(--synth-surface-3); }
+@media (min-width: 761px) {
+    .roleplay-view .pipvision-viewer[open]:has(.pipvision-full:not([hidden])) {
+        display: grid; grid-template-columns: minmax(0, 1fr) 22rem; width: min(96vw, 76rem);
+    }
+    .roleplay-view .pipvision-full { align-self: center; max-height: 92vh; }
+    .roleplay-view .pipvision-viewer [data-form] { max-height: 92vh; overflow-y: auto; }
+}
+.roleplay-view .roleplay-check { display: flex !important; align-items: center; gap: var(--synth-space-3); }
+.roleplay-view .pipvision-actions { display: grid; min-width: 0; gap: var(--synth-space-3); margin: var(--synth-space-4) 0 0; padding: var(--synth-space-3) var(--synth-space-4); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
+.roleplay-view .pipvision-action-row { display: flex; flex-wrap: wrap; gap: var(--synth-space-2); }
+/* Descriptions view: one card per place or person; locked descriptions carry the accent border. */
+.roleplay-view .pipvision-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 8px; }
+.roleplay-view .pipvision-look {
+    display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 6px;
+    min-width: 0; margin: 0 !important; padding: 8px 10px !important; text-align: left; font: inherit; font-size: inherit !important; overflow-wrap: anywhere;
+    background: var(--synth-surface-1) !important; border: 1px solid var(--synth-border) !important; border-radius: 4px !important;
+}
+.roleplay-view .pipvision-look.is-locked { border-color: var(--synth-accent) !important; }
+.roleplay-view .pipvision-look .pipvision-flags { align-items: baseline; gap: 6px; }
+.roleplay-view .pipvision-look .synth-pill { padding: 0 6px; font-size: .78em; border-radius: 3px; }
+.roleplay-view .pipvision-look .pipvision-kind { font-size: .78em; text-transform: uppercase; letter-spacing: .04em; color: var(--synth-text-muted); }
+.roleplay-view .pipvision-look .synth-muted { font-size: .85em; }
+.roleplay-view .pipvision-look .synth-muted:empty { display: none; }
+.roleplay-view .pipvision-look-text { white-space: pre-wrap; }
+.roleplay-view [data-look-dialog] { box-sizing: border-box; overflow-wrap: anywhere; }
+.roleplay-view [data-look-form] textarea { box-sizing: border-box; max-width: 100%; margin-inline: 0 !important; }
+
+@media (max-width: 760px) {
+    .roleplay-view .diary-layout { grid-template-columns: minmax(0, 1fr); }
+    .roleplay-view .diary-shelf ul { max-height: 30vh; }
+    .roleplay-view .diary-book { padding: var(--synth-space-4); }
+}
+
+
+@media print {
+    .roleplay-view .diary-shelf, .roleplay-view .diary-book-head label, .roleplay-view .diary-book-head button, .roleplay-view .diary-turn button { display: none !important; }
+    .roleplay-view .diary-layout { display: block; }
+    .roleplay-view .diary-book { border: 0; }
+}
+
+/* Shared dialog frame fallback (aligned with page-shell.css) and Roleplay readability polish (#688/#691/#692). */
+.roleplay-view dialog[open] { border: 1px solid var(--synth-accent); }
+.roleplay-view .synth-keep-case { text-transform: none; }
+.roleplay-view .synth-dialog-head { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 0 0 10px; border-bottom: 1px solid var(--synth-border-soft); }
+.roleplay-view .synth-dialog-head :is(h1, h2, h3, .control-dialog-title, .synth-dialog-title) { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--synth-accent); font-size: 1.2rem; line-height: 1.25; overflow-wrap: anywhere; }
+.roleplay-view .synth-dialog-close { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 32px; min-width: 32px; height: 32px; min-height: 32px; margin: 0 0 0 auto; padding: 0; border: 1px solid var(--synth-border); border-radius: 6px; background: transparent; color: var(--synth-text-muted); font: 400 20px/1 Arial, sans-serif; text-transform: none; cursor: pointer; }
+.roleplay-view .synth-dialog-close:hover:not(:disabled) { border-color: var(--synth-accent); background: transparent; color: var(--synth-text); }
+.roleplay-view .synth-dialog-close:focus-visible { outline: 2px solid var(--synth-accent); outline-offset: 2px; }
+.roleplay-view .synth-dialog-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--synth-border-soft); }
+.roleplay-view .synth-dialog-foot > :first-child:not(button) { margin-right: auto; }
+.roleplay-view .control-time { white-space: nowrap; overflow-wrap: normal; }
+.roleplay-view .roleplay-confirm-dialog { box-sizing: border-box; width: min(560px, 92vw); padding: 16px 18px; overflow-wrap: anywhere; }
+.roleplay-view .roleplay-confirm-dialog form { padding: 0; border: 0; background: none; box-shadow: none; }
+.roleplay-view .roleplay-confirm-label { display: grid; gap: 6px; margin-top: 12px; text-transform: none; }
+.roleplay-view .roleplay-confirm-label input { box-sizing: border-box; width: 100%; max-width: 22rem; min-width: 0; }
+/* Legible text containers across Roleplay views (#692). */
+.roleplay-view .roleplay-text { color: var(--synth-text); font-weight: 500; line-height: 1.55; }
+.roleplay-view .diary-archive-entry { border: 1px solid var(--synth-border); background: var(--synth-surface-1); }
+.roleplay-view .diary-archive-entry .diary-text { margin-top: var(--synth-space-3); padding: var(--synth-space-3) var(--synth-space-4); border-left: 3px solid var(--synth-accent); border-radius: var(--synth-radius-sm); background: var(--synth-surface-2); color: var(--synth-text); font-weight: 500; }
+.roleplay-view .pipvision-look-text { padding: 6px 8px; border-left: 2px solid var(--synth-accent-border); border-radius: 4px; background: var(--synth-surface-2); color: var(--synth-text); font-weight: 500; line-height: 1.5; }
+.roleplay-view .roleplay-answer { color: var(--synth-text); font-weight: 500; line-height: 1.6; }

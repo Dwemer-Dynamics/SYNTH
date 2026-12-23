@@ -1,0 +1,75 @@
+/* Theme tokens probe page (/ui/about-style). Draws only with the --synth-* tokens of ui/css/synth-theme.css. */
+.about-style-stack dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 16px;
+}
+
+.about-style-stack dl > div {
+    display: flex;
+    gap: 6px;
+    padding: 4px 10px;
+    border: 1px solid var(--synth-border);
+    border-radius: var(--synth-radius-sm);
+    background: var(--synth-surface-1);
+}
+
+.about-style-stack dt {
+    color: var(--synth-text-muted);
+}
+
+.about-style-stack dd {
+    margin: 0;
+}
+
+.about-style-page h2 {
+    margin: 0 0 8px;
+    font-size: 1rem;
+}
+
+.token-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.token {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 8px;
+    align-items: center;
+    padding: 6px 8px;
+    border: 1px solid var(--synth-border-soft);
+    border-radius: var(--synth-radius-sm);
+    background: var(--synth-surface-3);
+}
+
+.token-swatch {
+    grid-row: span 2;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--synth-border);
+    border-radius: var(--synth-radius-sm);
+}
+
+.token-swatch-none {
+    border-style: dashed;
+    background: transparent;
+}
+
+.token-name,
+.token-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.token-value {
+    color: var(--synth-text-muted);
+    font-size: 0.85em;
+}

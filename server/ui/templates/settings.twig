@@ -1,0 +1,82 @@
+{#
+  Settings > Global Settings (/ui/configuration?tab=settings&settings_tab=<category>), chevo's Settings page in SYNTH form:
+  the global defaults in the available categories, switched in place so
+  drafts survive a category change. ui/assets/settings.js (SynthUi.page('settings')) reads the declared settings from
+  /api/v1/edit/config (its _schema for types and options) and saves only the changed ones with Save All, one
+  PATCH /api/v1/edit/config/{key} each (ConfigManager::setEditable). Leaving with unsaved changes asks first.
+  `setting_labels` and `context_options` come from the settingLabels loader (ui/public/index.php). R13b ported the rest of
+  the classic page: Test Global Connectors (ui/api/profile_connector_tests.php, scope=global, only when pressed) and the
+  filter value pickers (ui/api/filter_candidates.php). WP4 matched the header, sections and controls to CHIM 4
+  (settings-controls.js); Settings > Models holds the Chat Modes editor. API keys are not settings
+  here and never reach this page.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'settings', class: 'settings-page', title: 'Settings'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings-controls.css?v=wp4-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=wp8-1">
+<style>
+body .settings-page .st-chance button.st-chance-tick {
+    padding: 0 !important;
+    min-height: 24px !important;
+    font-size: 11px !important;
+    background: transparent !important;
+    border: 0 !important;
+}
+.st-chance-tick:hover { text-decoration: underline; }
+.settings-page .st-row.is-vr-unavailable { opacity: .6; }
+@media (min-width: 761px) {
+    .settings-page .st-row.is-wide:has(> .st-chance) {
+        display: grid;
+        grid-template-columns: minmax(130px, 2fr) minmax(0, 3fr);
+        align-items: center;
+        row-gap: 3px;
+    }
+    .settings-page .st-row:has(> .st-chance) > :is(.st-help, .st-row-error) { grid-column: 1 / -1; }
+}
+</style>
+{% endblock %}
+{% block page_attrs %} data-labels="{{ setting_labels|json_encode }}" data-context-options="{{ context_options|json_encode }}"{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-export-globals disabled>Export</button><button type="button" data-import-globals disabled>Import</button><button type="button" data-global-test>Test Global Connectors</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'Global defaults for every NPC. Profiles and NPCs can change some of them', {actions_html: actions}) }}{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<div class="st-find" data-find>
+    <label for="st-find-input">Find A Setting</label>
+    <div class="st-find-field">
+        <input type="search" id="st-find-input" role="combobox" autocomplete="off" spellcheck="false" placeholder="Name or description"
+               aria-autocomplete="list" aria-expanded="false" aria-controls="st-find-results" aria-describedby="st-find-status" disabled>
+        <div id="st-find-results" role="listbox" aria-label="Matching settings" hidden></div>
+    </div>
+    <p id="st-find-status" role="status"></p>
+</div>
+<p class="synth-status" data-status role="status">Loading settings…</p>
+<p class="synth-status" data-transfer-status role="status" style="overflow-wrap:anywhere"></p>
+<dialog class="st-dialog" data-review-globals aria-labelledby="st-review-title" style="box-sizing:border-box;overflow-wrap:anywhere">
+    <h2 id="st-review-title">Review Global Settings</h2>
+    <p data-transfer-summary></p>
+    <ul data-transfer-list></ul>
+    <p>Stage these changes as a draft. Nothing is saved until you use Save All.</p>
+    <form method="dialog">
+        <button type="submit" autofocus>Cancel</button>
+        <button type="button" class="btn-primary" data-stage-globals>Stage Changes</button>
+    </form>
+</dialog>
+<div data-panels></div>
+<dialog class="st-dialog" data-global-dialog aria-labelledby="st-global-title">
+    <div class="st-dialog-head"><h2 id="st-global-title">Global Connector Test</h2><button type="button" data-close>Close</button></div>
+    <p class="synth-muted">Tests saved assignments, including features that are off. Unsaved edits are ignored. Tests may send a sample image, synthetic speech or text to providers and incur charges. Closing stops remaining tests.</p>
+    <button type="button" data-run-saved disabled>Run saved tests</button>
+    <p class="synth-status" data-global-status role="status"></p>
+    <table class="synth-table"><thead><tr><th scope="col">Task</th><th scope="col">Connector</th><th scope="col">Result</th></tr></thead><tbody data-global-rows></tbody></table>
+</dialog>
+<dialog class="st-dialog" data-pick-dialog aria-labelledby="st-pick-title">
+    <form method="dialog" data-pick-form>
+        <div class="st-dialog-head"><h2 id="st-pick-title" data-pick-title>Recent Values</h2><span><button type="submit" class="btn-primary" value="add">Add Chosen</button> <button type="button" data-close>Close</button></span></div>
+        <p class="synth-muted" data-pick-note></p>
+        <input type="search" data-pick-filter placeholder="Filter" aria-label="Filter values" autocomplete="off">
+        <p class="synth-status" data-pick-status role="status"></p>
+        <div class="st-pick-list" data-pick-list></div>
+    </form>
+</dialog>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}
+<script src="{{ ui_base_path }}/assets/settings-controls.js?v=wp4-1" defer></script><script src="{{ ui_base_path }}/assets/lib/connector-tests.js?v=saved-1" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=wp8-1" defer></script>{% endblock %}

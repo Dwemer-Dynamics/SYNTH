@@ -1,0 +1,65 @@
+{#
+  Control Panel > Diagnostics > World Knowledge Audit (/ui/?section=control&tab=worldknowledgeaudit):
+  CHIM 4's Oghma Audit layout (Routing, Request ID, Apply, Refresh; no World Knowledge view row). Privacy-preserving retrieval audit over GET /api/v1/edit/worldknowledge-audit (bounded 1,000-slot ring).
+  Columns: Time, Request ID, Status, Routing, Topics (expandable per-topic decision breakdown).
+  Zero PII: never shows raw player input, NPC names, NPC tags, or article text.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {
+    key: 'worldknowledge-audit',
+    class: 'control-view worldknowledge-audit-page',
+    title: 'World Knowledge Audit',
+    note: 'Which World Knowledge topics each request looked up, and why'
+} %}
+{% block styles %}
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-audit.css?v=wk-2c">
+{% endblock %}
+{% block page_body %}
+<div class="synth-card worldknowledge-audit-panel">
+    <div class="audit-toolbar">
+        <nav class="synth-toolbar" aria-label="Audit pages" data-pager hidden>
+            <button type="button" class="btn-sm" data-previous>Newer</button>
+            <span class="synth-muted" data-range></span>
+            <button type="button" class="btn-sm" data-next>Older</button>
+        </nav>
+        <form class="control-filters" data-filters aria-label="Filter retrieval decisions">
+            <label>Routing
+                <select name="routing_outcome">
+                    <option value="">All</option>
+                </select>
+            </label>
+            <label>Request ID
+                <input type="search" name="request_id" maxlength="64" spellcheck="false" autocomplete="off">
+            </label>
+            <div class="control-filter-actions">
+                <button type="submit">Apply</button>
+                <button type="button" data-refresh>Refresh</button>
+            </div>
+        </form>
+    </div>
+    <p class="synth-status" data-status role="status">Loading retrieval audit…</p>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="World Knowledge retrieval audit" data-region hidden>
+        <table class="synth-table wk-audit-table">
+            <colgroup>
+                <col class="col-time">
+                <col class="col-request">
+                <col class="col-status">
+                <col class="col-routing">
+                <col class="col-topics">
+            </colgroup>
+            <thead>
+                <tr>
+                    <th scope="col">Time</th>
+                    <th scope="col">Request ID</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Routing</th>
+                    <th scope="col">Topics</th>
+                </tr>
+            </thead>
+            <tbody data-rows></tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/worldknowledge-audit.js?v=wk-2c" defer></script>{% endblock %}

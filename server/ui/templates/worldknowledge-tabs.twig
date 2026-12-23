@@ -1,0 +1,16 @@
+{#
+  World Knowledge's three views, as CHIM 4's oghma-tabs.twig (Lore Oghma, World Oghma, Dynamic Oghma): the article library,
+  what happened in the world (world state and the rules that turn it into lore) and what play teaches NPCs. The Stock
+  Catalog and Your Articles transfer pages have no tab; the Batch Upload and Database Management cards link to them.
+  Each view keeps its own page script.
+#}
+<nav class="wk-views wk-oghma-tabs" aria-label="World Knowledge views">
+    {% set tabs = [
+        {key: 'articles', label: '📜 Lore Knowledge', href: ui_base_path ~ '/configuration?tab=worldknowledge'},
+        {key: 'dynamic', label: '🌍 World State', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=dynamic'},
+        {key: 'gameplay', label: '🕸️ Dynamic Knowledge', href: ui_base_path ~ '/configuration?tab=worldknowledge&view=gameplay'}
+    ] %}
+    {% for item in tabs %}
+        <a class="wk-tab"{% if knowledge_view == item.key %} aria-current="page"{% endif %} href="{{ item.href }}">{{ item.label }}</a>
+    {% endfor %}
+</nav>

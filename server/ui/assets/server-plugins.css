@@ -1,0 +1,57 @@
+/*
+ * Server Plugins, scoped to .plugins-page: chevo's plugins.css in the SYNTH palette. Sections are cards; both lists use
+ * one card in a grid of up to four per row: the picture area on top, details, then the buttons at the bottom.
+ */
+.plugins-page .plugins-section { margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-1); }
+.plugins-page .plugins-section h2 { margin: 0 0 6px; color: var(--synth-accent); font-size: 1.2em; font-weight: normal; }
+.plugins-page .plugins-lead { margin: 0 0 8px; color: var(--synth-text-muted); font-size: 0.9em; }
+.plugins-page .plugin-discovery-status { margin: 0 0 10px; padding: 8px 10px; border-radius: 5px; background: var(--synth-bg); color: var(--synth-text); overflow-wrap: anywhere; }
+.plugins-page .plugins-notice:empty { display: none; }
+.plugins-page .plugins-notice[role=alert], .plugins-page .plugins-notice.is-error { color: #ffb5a5; border: 1px solid rgba(220, 110, 110, 0.45); }
+.plugins-page .plugins-notice:focus { outline: 2px solid rgba(var(--synth-accent-rgb), 0.5); outline-offset: 1px; }
+.plugins-page .plugins-guard { margin: 0 0 12px; padding: 10px 12px; border: 1px solid rgba(216, 165, 76, 0.45); border-radius: 6px; background: rgba(98, 73, 27, 0.3); color: #f3d8a0; overflow-wrap: anywhere; }
+.plugins-page [hidden] { display: none !important; }
+
+/* Up to four cards per row; fewer as the page narrows. */
+.plugins-page .plugins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(252px, calc((100% - 36px) / 4))), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.plugins-page .plugin-card { display: flex; flex-direction: column; min-width: 0; margin: 0; overflow: hidden; border: 1px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-2, var(--synth-surface-1)); color: var(--synth-text); }
+.plugins-page .plugin-card:hover { border-color: rgba(var(--synth-accent-rgb), 0.45); }
+.plugins-page .plugin-card:focus { outline: 2px solid var(--synth-accent); outline-offset: -2px; }
+.plugins-page .plugin-picture { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; border-bottom: 1px solid var(--synth-border-soft, var(--synth-border)); background: var(--synth-bg); }
+.plugins-page .plugin-initial { color: var(--synth-text-muted); opacity: .6; font-size: 3rem; line-height: 1; }
+.plugins-page .plugin-text { flex: 1; padding: 8px 10px 0; overflow-wrap: anywhere; }
+.plugins-page .plugin-name { color: var(--synth-text); font-weight: 600; }
+.plugins-page .plugin-meta { color: var(--synth-text-muted); font-size: 0.85em; }
+.plugins-page .plugin-description { margin-top: 4px; color: var(--synth-text-muted); font-size: 0.9em; overflow-wrap: anywhere; }
+.plugins-page .plugin-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: auto; padding: 10px; }
+.plugins-page .plugin-actions:empty { padding: 0 0 10px; }
+.plugins-page .plugin-actions > :only-child { grid-column: 1 / -1; }
+.plugins-page .plugin-actions .btn-base { margin: 0 !important; }
+/* One button size for the page: the head bar, the list toggle and the card buttons. */
+.plugins-page :is(.chim-page-head-actions, .plugins-topics, .plugin-actions) .btn-base { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 108px; height: 36px; margin: 0; font-size: 13px; line-height: 1.2; text-decoration: none; white-space: nowrap; vertical-align: middle; }
+.plugins-page .plugin-actions .btn-base { width: 100%; }
+.plugins-page .plugin-download { border-color: #2e9e5e !important; background: #1f7a46 !important; color: #fff !important; }
+.plugins-page .plugin-download:hover, .plugins-page .plugin-download:focus-visible { border-color: #3fbf75 !important; background: #258f53 !important; }
+.plugins-page .plugins-browser-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 8px; }
+.plugins-page .plugins-browser-head .plugins-lead { margin: 0; }
+.plugins-page .plugins-topics { display: inline-flex; gap: 4px; }
+/* The advanced folder scan: a small secondary button under the installed cards, not a main action. */
+.plugins-page .plugins-advanced { margin: 8px 0 0; text-align: right; }
+.plugins-page [aria-disabled=true] { opacity: .6; cursor: progress; }
+
+/* Status only when a plugin is not simply enabled. */
+.plugins-page .plugin-notes { margin-top: 4px; }
+.plugins-page .plugin-state-label { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--synth-border); font-size: 11px; white-space: nowrap; }
+.plugins-page .plugin-state-label:is([data-state=auto_disabled], [data-state=invalid], [data-state=load_failed]) { color: #ffb3b3; border-color: rgba(220, 110, 110, 0.45); background: rgba(96, 32, 32, 0.32); }
+
+/* A plugin's settings opened inline in its card; an open section takes the whole row and the picture steps aside. */
+.plugins-page .plugin-settings { margin-top: 6px; border-top: 1px solid var(--synth-border); }
+.plugins-page .plugin-settings > summary { padding: 6px 0 2px; color: var(--synth-accent); font-size: 0.9em; cursor: pointer; }
+.plugins-page .plugin-settings-form { display: grid; gap: 6px; margin: 6px 0 0; }
+.plugins-page .plugin-setting { display: flex; align-items: center; gap: 8px; }
+.plugins-page .plugin-setting input { width: auto; margin: 0; }
+.plugins-page .plugin-setting-state, .plugins-page .plugin-setting-note, .plugins-page .plugin-settings-status { margin: 0; color: var(--synth-text-muted); font-size: 0.85em; }
+.plugins-page .plugin-settings-status:empty { display: none; }
+.plugins-page .plugin-settings-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.plugins-page .plugin-card:has(.plugin-settings[open]) { grid-column: 1 / -1; }
+.plugins-page .plugin-card:has(.plugin-settings[open]) .plugin-picture { display: none; }

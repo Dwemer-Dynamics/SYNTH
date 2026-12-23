@@ -1,0 +1,17 @@
+{#
+  Playthrough > Memories (/ui/?section=roleplay&tab=memory), CHIM 4's layout: the Book / List switch, the Save picker, the
+  "Showing" NPC scope and its name search, then the chosen NPC's memories as a journal (Book, the default) or the timeline
+  with its inspector and the NPC's stored recollections (List, ?layout=list). Memories are core_memory, read from the
+  read-only edit API (/api/v1/edit/memory); the Save picker is the shared one in roleplay-events.js
+  (/api/v1/edit/playthrough-profile); NPCs and their middle-term recollections come from /api/v1/edit/npc.
+  ui/assets/roleplay-memories.js fills it; roleplay-memory-edits.js adds Edit, Forget, Restore, History with Undo, Sync and
+  the recollection rebuild, all through /api/v1/edit/memory-edits (managers/MemoryManager). The book is journal-book.js,
+  styled by roleplay-diaries.css (the Diaries book).
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'roleplay-memories', class: 'control-view roleplay-view', title: 'Memories', note: 'What NPCs remember in the selected playthrough, with the evidence behind each memory'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-diaries.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-memories.css?v=chim-memory-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-memory-edits.css?v=chim-memory-1">{% endblock %}
+{% block page_body %}
+<div id="roleplay-content" class="memory-manager" data-content><p role="status">Loading memories…</p><noscript><p class="error">Memories needs JavaScript.</p></noscript></div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=activity-1" defer></script><script src="{{ ui_base_path }}/assets/journal-book.js?v=chim-memory-1" defer></script><script src="{{ ui_base_path }}/assets/roleplay-memories.js?v=chim-memory-1" defer></script><script src="{{ ui_base_path }}/assets/roleplay-memory-edits.js?v=chim-memory-1" defer></script>{% endblock %}

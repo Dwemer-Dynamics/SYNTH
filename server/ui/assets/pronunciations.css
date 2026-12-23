@@ -1,0 +1,99 @@
+/* Pronunciations dashboard. Grid proportions follow the Voice Management layout. */
+.pron-page [hidden], .pron-page [data-status]:empty { display: none !important; }
+.pron-page a:is([aria-current], :hover) { border-color: var(--synth-accent); color: var(--synth-accent); }
+.pron-page .pron-note { margin: 0 0 12px; color: var(--synth-accent); font-size: .9em; }
+.pron-page .content-section {
+    background: linear-gradient(135deg, var(--synth-surface-2), var(--synth-surface-1));
+    padding: 25px;
+    border: 1px solid var(--synth-border);
+    border-radius: 10px;
+    margin-bottom: 20px;
+    overflow-wrap: anywhere;
+}
+.pron-page .content-section h2 {
+    color: var(--synth-accent);
+    text-align: center;
+    font: normal 1.8em/1.2 serif !important;
+    letter-spacing: .02em;
+    word-spacing: 8px;
+    margin: 0 0 20px;
+}
+.pron-page .pron-intro-list { margin: 10px 0 0; padding-left: 20px; color: var(--synth-text-muted); }
+.pron-page .pron-intro-list li { margin-bottom: 6px; }
+.pron-page .pron-preview, .pron-page .pron-toolbar {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin: 16px 0 12px;
+}
+.pron-page .pron-preview, .pron-page .pron-grid {
+    background: var(--synth-surface-3);
+    border: 1px solid var(--synth-border);
+    border-radius: 7px;
+}
+.pron-page .pron-preview { margin: 14px 0 0; padding: 10px 12px; }
+.pron-page .pron-preview-field { flex: 1 1 170px; max-width: 250px; }
+.pron-page .pron-preview-player { flex: 2 1 260px; }
+.pron-page .pron-preview-audio { display: block; width: 100%; height: 32px; }
+.pron-page .pron-preview-status { flex: 1 1 100%; min-height: 16px; }
+.pron-page .pron-toolbar-field { width: 220px; max-width: 100%; }
+.pron-page .pron-label, .pron-page .pron-head, .pron-page .pron-preview-caption, .pron-page .pron-badge {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    margin: 0 0 5px;
+    text-transform: uppercase;
+}
+.pron-page .pron-preview-caption { padding-bottom: 9px; margin: 0; }
+.pron-page .pron-field { box-sizing: border-box; font-size: 14px; padding: 8px 10px; width: 100%; }
+.pron-page :focus-visible { outline: 2px solid var(--synth-accent); outline-offset: 2px; }
+.pron-page .pron-cols {
+    display: grid;
+    align-items: center;
+    gap: 10px;
+    grid-template-columns: minmax(120px, 1fr) minmax(130px, 1.15fr) minmax(190px, 1.5fr) 96px minmax(170px, 210px);
+    padding: 10px 12px;
+    margin: 0;
+}
+.pron-page .pron-cols > *, .pron-page .pron-preview > *, .pron-page .pron-access > * { min-width: 0; }
+.pron-page .pron-add-row { align-items: start; padding: 0; }
+.pron-page .pron-add-row :is(.pron-toggle, .pron-actions, .pron-access) { margin-top: 21px; }
+.pron-page .pron-add-row .pron-access { padding-top: 8px; }
+.pron-page .pron-head, .pron-page .pron-row:not(:last-child) { border-bottom: 1px solid var(--synth-border); }
+.pron-page .pron-row { background: var(--synth-surface-1); }
+.pron-page .pron-row:is(:hover, :focus-within) { background: var(--synth-surface-2); }
+.pron-page .pron-row.is-disabled :is(.pron-static, .pron-scope) { opacity: .65; }
+.pron-page .pron-static { flex: 1; font-size: 14px; min-width: 0; }
+.pron-page .pron-access, .pron-page .pron-scope-fields { display: grid; gap: 7px; }
+.pron-page .pron-scope-fields { margin-top: 6px; }
+.pron-page .pron-scope, .pron-page .pron-preview-status, .pron-page .pron-count {
+    color: var(--synth-text-muted);
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 0;
+}
+.pron-page .pron-badge { display: inline-block; border: 1px solid var(--synth-border); border-radius: 999px; padding: 2px 9px; margin: 0 6px 0 0; }
+.pron-page .pron-badge, .pron-page summary { color: var(--synth-accent); }
+.pron-page summary { font-size: 12px; cursor: pointer; }
+.pron-page .pron-static-row, .pron-page .pron-toggle, .pron-page .pron-actions { display: flex; align-items: center; gap: 6px; }
+.pron-page .pron-actions { flex-wrap: wrap; }
+.pron-page .pron-actions button, .pron-page .pron-play { margin: 0 !important; padding: 6px 8px !important; min-width: 0; width: auto; }
+.pron-page .pron-actions .danger { background: var(--synth-danger-dark) !important; }
+.pron-page .pron-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--synth-accent); }
+.pron-page .pron-toggle .pron-label { margin: 0; }
+.pron-page .pron-empty { margin: 0; padding: 14px 12px; }
+@media (min-width: 901px) {
+    .pron-page .pron-grid .pron-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 900px) {
+    .pron-page .content-section { padding: 15px; }
+    .pron-page .content-section h2 { font-size: 1.5em !important; }
+    .pron-page .pron-head { display: none; }
+    .pron-page .pron-cols { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+    .pron-page .pron-row { padding: 14px 12px; }
+    .pron-page .pron-toolbar-field { width: 100%; }
+    .pron-page .pron-preview-field, .pron-page .pron-preview-player { flex-basis: 100%; max-width: none; }
+    .pron-page .pron-add-row :is(.pron-toggle, .pron-actions, .pron-access) { margin-top: 0; padding-top: 0; }
+}

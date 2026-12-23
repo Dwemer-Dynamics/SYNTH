@@ -1,0 +1,6 @@
+# Structure of Version20261208150000 (runtime actors: context event metadata and manifest revision recency). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_context_event|context_metadata|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_plugin_manifest_revision|last_seen_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_context_event|core_context_event_context_metadata_check|c|t|CHECK ((jsonb_typeof(context_metadata) = 'object'::text))
+index|public|core_context_event|core_context_event_unresolved_idx|CREATE INDEX core_context_event_unresolved_idx ON public.core_context_event USING gin (((context_metadata -> 'unresolved_references'::text)) jsonb_path_ops) WHERE ((context_metadata -> 'unresolved_references'::text) IS NOT NULL)
+index|public|core_plugin_manifest_revision|core_plugin_manifest_revision_latest_idx|CREATE INDEX core_plugin_manifest_revision_latest_idx ON public.core_plugin_manifest_revision USING btree (playthrough_id, last_seen_at DESC, id DESC)

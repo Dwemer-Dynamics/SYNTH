@@ -1,0 +1,181 @@
+{#
+  Settings > AI & Voice > TTS Studio (/ui/tts-studio?tab=<key>), chevo's /tts-studio in SYNTH form. The tab row is
+  ui/nav.php's studio list; the studioTab loader (ui/public/index.php) sets studio_tab and studio_item. One page module,
+  ui/assets/tts-studio.js (SynthUi.page('tts-studio')), fills the open tab:
+    samples    the Voice Library (POST /api/v1/voice/samples.php), Play sample (POST /api/v1/tts/voice-sample-audio),
+               Replace Sample and Audition of a voice through a saved connector (POST /api/v1/voice/preview.php);
+    <provider> that driver's saved connectors (edit API tts-connector) and Audition through them, and its voice cloning
+               (GET/POST /api/v1/tts/cloning/<provider>): the local samples against the provider's voices, check,
+               speaker list, send (sync), re-send, delete, forget, clear cache and the batch of missing voices;
+    higgs      SYNTH has no Higgs TTS 3 driver yet, so the tab only says so;
+    fallbacks  every TTS connector's male and female fallback voice (metadata fallback_male / fallback_female),
+               written with PATCH /api/v1/edit/tts-connector/{id}.
+  Both the samples tab and a provider tab upload samples into data/voices (POST /api/v1/tts/voice-samples/upload).
+  Only the buttons that name a provider reach it (Play sample reads the stored file), and only when pressed. The voice
+  and cloning routes take the dashboard session token (data-csrf); edit API and cloning writes carry X-Synth-Request: edit-api.
+#}
+{% extends 'layouts/tts-studio.twig' %}
+{% set page = {key: 'tts-studio', class: 'tts-studio-page', title: 'TTS Studio', note: 'Voice samples, fallback voices, filler lines and pronunciations for every TTS service'} %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-studio.css">{% endblock %}
+{% block page_attrs %} data-studio-tab="{{ studio_tab }}" data-driver="{{ studio_item.driver|default('') }}" data-provider-label="{{ studio_item.label }}" data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<p class="synth-status" data-status role="status" tabindex="-1"></p>
+
+{% if studio_tab == 'samples' %}
+<section class="synth-card tts-section" aria-labelledby="tts-upload-title" data-upload-slot></section>
+
+<section class="synth-card tts-section" aria-labelledby="tts-library-title">
+    <h2 class="tts-section-title" id="tts-library-title">Voice Library</h2>
+    <p class="synth-muted">One sample per voice ID on this server, from the game's voice export and your uploads. Choose a voice to play, replace or audition it.</p>
+    <div class="tts-tools">
+        <button type="button" data-reload disabled>Refresh Voice Library</button>
+        <label class="tts-filter">Filter By Voice ID<input type="search" autocomplete="off" spellcheck="false" aria-controls="tts-voices" data-filter></label>
+        <p class="synth-muted tts-count" role="status" data-count>Loading voices…</p>
+    </div>
+    <ul id="tts-voices" class="tts-voice-grid" aria-label="Voices" aria-busy="true" data-voices></ul>
+</section>
+
+<section class="synth-card tts-section" aria-labelledby="tts-detail-title" data-detail>
+    <h2 class="tts-section-title tts-voice-title" id="tts-detail-title" tabindex="-1" data-detail-title>No Voice Chosen</h2>
+    <p class="synth-muted" data-detail-empty>Choose a voice in the Voice Library to play, replace or audition it.</p>
+    <div class="tts-detail-grid" data-detail-body hidden>
+        <div class="synth-card">
+            <h3>Sample</h3>
+            <dl class="tts-facts" data-facts></dl>
+            <div class="tts-actions">
+                <button type="button" data-play-sample>▶ Play sample</button>
+                <button type="button" data-copy-id>Copy voice ID</button>
+            </div>
+            <form class="tts-replace" data-replace-form novalidate>
+                <h3>Replace Sample</h3>
+                <label class="tts-wide">Sample File<input type="file" accept=".wav,audio/wav,audio/x-wav,audio/wave" data-replace-file></label>
+                <p class="synth-muted tts-hint">One .wav file, up to 8 MiB.</p>
+                <div class="tts-actions"><button type="submit" data-replace-upload disabled>Replace…</button></div>
+            </form>
+        </div>
+        <div class="synth-card" data-audition-slot></div>
+    </div>
+</section>
+{% elseif studio_tab == 'higgs' %}
+<section class="synth-card tts-section">
+    <h2 class="tts-section-title">Higgs TTS 3</h2>
+    <p class="synth-callout is-warning">SYNTH has no Higgs TTS 3 driver yet, so it cannot speak or clone voices with it. This tab manages Higgs voices once the driver is added.</p>
+</section>
+{% elseif studio_tab == 'fallbacks' %}
+<section class="synth-card tts-section" aria-labelledby="tts-fallback-title">
+    <h2 class="tts-section-title" id="tts-fallback-title">Fallback Voices</h2>
+    <p class="synth-muted">The voice each TTS connector speaks for an NPC with no saved voice, or when the provider rejects that voice. Leave a field blank to use the built-in voice (<code>maleadult02</code>, <code>femaleadult02</code>).</p>
+    <div class="tts-fallbacks" data-fallbacks>Loading connectors…</div>
+</section>
+{% else %}
+<div data-clone>
+<section class="synth-card tts-section" aria-labelledby="tts-provider-title">
+    <div class="tts-section-head">
+        <h2 class="tts-section-title" id="tts-provider-title">{{ studio_item.label }} connectors</h2>
+        <p class="synth-muted">Saved TTS connectors that use {{ studio_item.label }}. Edit them under <a href="{{ ui_base_path }}/configuration?tab=ttscfg">TTS</a>.</p>
+    </div>
+    <ul class="tts-connector-list" data-provider-connectors aria-busy="true"><li class="synth-muted">Loading connectors…</li></ul>
+    <div class="tts-form tts-setup">
+        <label>Connector<select data-clone-connector><option value="">Loading…</option></select></label>
+        {% if studio_tab == 'omnivoice' %}<label>Language library<select data-clone-language><option value="">Connector default</option></select></label>{% endif %}
+        <div>
+            <strong>Status</strong>
+            <div class="tts-check-line">
+                <span class="tts-badge" data-check-status>{{ studio_tab == 'cartesia' ? 'Guidance only' : 'Not checked' }}</span>
+                <button type="button" data-clone-check disabled>{{ studio_tab == 'inworld' ? 'Check workspace' : (studio_tab == 'cartesia' ? 'Show guidance' : 'Check connection') }}</button>
+            </div>
+        </div>
+    </div>
+    <p class="synth-muted tts-clone-state" role="status" data-clone-state></p>
+</section>
+<section class="synth-card tts-section" aria-labelledby="tts-provider-clone-title">
+    <div class="tts-section-head">
+        <h2 class="tts-section-title" id="tts-provider-clone-title">Voice Cache</h2>
+        {% if studio_tab in ['cartesia', 'inworld'] %}
+        <p class="synth-muted">Each local sample in <code>data/voices</code> and its {{ studio_item.label }} clone. Dialogue also clones a voice the first time an NPC speaks with it, so sending them all ahead is optional.</p>
+        {% else %}
+        <p class="synth-muted">Each local sample in <code>data/voices</code> and whether {{ studio_item.label }} has it. Nothing is read from the server until you press Check or Load speaker list.</p>
+        {% endif %}
+    </div>
+    <div class="tts-actions">
+        {% if studio_tab not in ['cartesia', 'inworld'] %}<button type="button" data-clone-speakers disabled>Load speaker list</button>{% endif %}
+        {% if studio_tab in ['cartesia', 'inworld'] %}<button type="button" class="btn-danger" data-clone-clear disabled>Clear voice cache</button>{% endif %}
+    </div>
+    <div class="synth-table-scroll">
+        <table class="tts-clone-table">
+            <thead class="visually-hidden"><tr><th scope="col">Voice</th><th scope="col">Sample</th><th scope="col">{{ studio_item.label }}</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody data-clone-voices><tr><td colspan="4" class="synth-muted">Loading voices…</td></tr></tbody>
+        </table>
+    </div>
+</section>
+<section class="synth-card tts-section" aria-labelledby="tts-batch-title">
+    <h2 class="tts-section-title" id="tts-batch-title">Batch Process Missing Voices</h2>
+    <div class="tts-actions">
+        <button type="button" class="btn-save" data-clone-batch disabled>Send missing voices</button>
+        {% if studio_tab not in ['cartesia', 'inworld'] %}<button type="button" data-clone-all disabled>Send all again</button>{% endif %}
+        <button type="button" data-clone-cancel hidden>Stop</button>
+    </div>
+    <div class="tts-batch" data-clone-progress hidden>
+        <progress max="1" value="0" data-clone-bar></progress>
+        <ol class="tts-batch-log" data-clone-log aria-label="Batch progress"></ol>
+    </div>
+    <p class="synth-muted tts-cost">Send, re-send, delete and the batch call {{ studio_item.label }} once per voice{{ studio_tab in ['cartesia', 'inworld'] ? ', and each clone may be charged. The batch waits ' ~ (studio_tab == 'cartesia' ? 2 : 3) ~ ' seconds between voices and stops at a rate limit' : '' }}. Forget and Clear voice cache only drop SYNTH's saved clone IDs.</p>
+</section>
+</div>
+<section class="synth-card tts-section" aria-labelledby="tts-provider-audition-title">
+    <h2 class="tts-section-title" id="tts-provider-audition-title">Voice Test</h2>
+    <div data-audition-slot></div>
+</section>
+<section class="synth-card tts-section" aria-labelledby="tts-upload-title" data-upload-slot></section>
+{% endif %}
+
+<section class="synth-card tts-player" data-player hidden aria-label="Studio audio">
+    <p class="synth-muted" data-now-playing></p>
+    <audio controls preload="none" data-audio></audio>
+</section>
+<template data-upload-template>
+    <h2 class="tts-section-title" id="tts-upload-title">Voice Sample Upload</h2>
+    <p class="synth-muted">Upload a sample for a new voice ID. SYNTH stores it and TTS connectors that clone voices read it from here.</p>
+    <form class="tts-upload-form" novalidate data-single-form>
+        <label class="tts-upload-field">Voice ID<input type="text" autocomplete="off" spellcheck="false" maxlength="128" data-single-id></label>
+        <label class="tts-upload-field">Sample File<input type="file" accept=".wav,audio/wav,audio/x-wav,audio/wave" data-single-file></label>
+        <p class="synth-muted tts-hint">One .wav file, up to 8 MiB.</p>
+        <div class="tts-actions"><button type="submit" class="btn-save" data-single-upload disabled>Upload Voice Sample</button></div>
+    </form>
+    <form class="tts-upload-form tts-batch-form" novalidate aria-labelledby="tts-batch-title" data-batch-form>
+        <h3 id="tts-batch-title">Several New Voices</h3>
+        <label class="tts-upload-field">Sample Files
+            <span class="synth-muted tts-hint">Audio files or one ZIP. Each file name becomes its voice ID.</span>
+            <input type="file" accept=".wav,.zip,application/zip,audio/wav,audio/x-wav,audio/wave" multiple data-upload-files>
+        </label>
+        <p class="synth-muted tts-hint">One file per new voice, each up to 8 MiB.</p>
+        <label class="tts-check" data-upload-send-label hidden><input type="checkbox" checked data-upload-send> Then send them to {{ studio_item.label|default('the provider') }}</label>
+        <div class="tts-actions"><button type="submit" class="btn-save" data-upload disabled>Upload New Voices</button></div>
+    </form>
+    <ul class="tts-upload-result" data-upload-result aria-live="polite"></ul>
+    <div class="tts-requirements">
+        <p class="tts-requirements-title">File Requirements:</p>
+        <ul>
+            <li>Format: one WAV file (mono 16-bit PCM of 5 to 15 seconds clones best), or a ZIP of them</li>
+            <li>Size: 8 MiB or less; silent audio is refused</li>
+            <li>Voice ID: letters, digits, <code>_</code>, <code>-</code> and <code>.</code> (e.g., "doc_mitchell")</li>
+            <li>Samples are stored in <code>data/voices</code></li>
+        </ul>
+        <p class="tts-requirements-note"><b>Note:</b> Several New Voices skips voice IDs that already have a sample. To replace an existing voice, choose it in the Voice Library. A replaced sample's saved transcript is removed with it, and a provider keeps its old copy until you send the voice again.</p>
+    </div>
+</template>
+<template data-audition-template>
+    {% if studio_tab == 'samples' %}<h3>Audition</h3>{% endif %}
+    <div class="tts-form">
+        <label>TTS connector<select data-connector></select></label>
+        <label data-voice-label>Voice ID<input type="text" maxlength="128" autocomplete="off" spellcheck="false" list="tts-voice-ids" data-voice></label>
+        <label class="tts-wide">Line to speak<input type="text" maxlength="300" data-text></label>
+    </div>
+    <datalist id="tts-voice-ids" data-voice-ids></datalist>
+    <div class="tts-actions"><button type="button" class="btn-save" data-audition disabled>Audition</button></div>
+    <p class="synth-muted tts-cost">Each Audition sends the line to the connector's TTS provider, which may charge for it. Nothing is saved or assigned to an NPC; replaying the audio below sends nothing.</p>
+</template>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/tts-studio.js?v=library-2" defer></script>{% endblock %}

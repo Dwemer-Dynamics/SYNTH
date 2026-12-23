@@ -1,0 +1,31 @@
+# Structure of Version20261208120000 (memory status and revision, memory edit audit). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_memory_edit_audit|action|text|text|NO||
+column|public|core_memory_edit_audit|after_state|jsonb|jsonb|NO||
+column|public|core_memory_edit_audit|before_state|jsonb|jsonb|NO||
+column|public|core_memory_edit_audit|channel|text|text|NO||
+column|public|core_memory_edit_audit|created_at|timestamp with time zone|timestamptz|NO|clock_timestamp()|
+column|public|core_memory_edit_audit|id|bigint|int8|NO||
+column|public|core_memory_edit_audit|remote_addr|text|text|YES||
+column|public|core_memory_edit_audit|store|text|text|NO||
+column|public|core_memory_edit_audit|target_ids|ARRAY|_int8|NO||
+column|public|core_memory_edit_audit|undo_of|bigint|int8|YES||
+column|public|core_memory_edit_audit|undone_by|bigint|int8|YES||
+column|public|core_memory_summary|revision|bigint|int8|NO|0|
+column|public|core_memory_summary|status|text|text|NO|'active'::text|
+column|public|core_memory|revision|bigint|int8|NO|0|
+column|public|core_memory|status|text|text|NO|'active'::text|
+constraint|public|core_memory_edit_audit|core_memory_edit_audit_action_check|c|t|CHECK ((action = ANY (ARRAY['edit'::text, 'forget'::text, 'restore'::text, 'undo'::text, 'digest.rebuild'::text])))
+constraint|public|core_memory_edit_audit|core_memory_edit_audit_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_memory_edit_audit|core_memory_edit_audit_remote_check|c|t|CHECK (((remote_addr IS NULL) OR (length(remote_addr) <= 64)))
+constraint|public|core_memory_edit_audit|core_memory_edit_audit_state_check|c|t|CHECK (((jsonb_typeof(before_state) = 'object'::text) AND (jsonb_typeof(after_state) = 'object'::text)))
+constraint|public|core_memory_edit_audit|core_memory_edit_audit_store_check|c|t|CHECK ((store = ANY (ARRAY['legacy'::text, 'native'::text, 'digest'::text])))
+constraint|public|core_memory_edit_audit|core_memory_edit_audit_targets_check|c|t|CHECK (((cardinality(target_ids) >= 1) AND (cardinality(target_ids) <= 200)))
+constraint|public|core_memory_edit_audit|core_memory_edit_audit_undo_of_fkey|f|t|FOREIGN KEY (undo_of) REFERENCES core_memory_edit_audit(id)
+constraint|public|core_memory_edit_audit|core_memory_edit_audit_undone_by_fkey|f|t|FOREIGN KEY (undone_by) REFERENCES core_memory_edit_audit(id)
+constraint|public|core_memory_summary|core_memory_summary_revision_check|c|t|CHECK ((revision >= 0))
+constraint|public|core_memory_summary|core_memory_summary_status_check|c|t|CHECK ((status = ANY (ARRAY['active'::text, 'forgotten'::text])))
+constraint|public|core_memory|core_memory_revision_check|c|t|CHECK ((revision >= 0))
+constraint|public|core_memory|core_memory_status_check|c|t|CHECK ((status = ANY (ARRAY['active'::text, 'forgotten'::text])))
+index|public|core_memory_edit_audit|core_memory_edit_audit_created|CREATE INDEX core_memory_edit_audit_created ON public.core_memory_edit_audit USING btree (created_at DESC, id DESC)
+index|public|core_memory_edit_audit|core_memory_edit_audit_pkey|CREATE UNIQUE INDEX core_memory_edit_audit_pkey ON public.core_memory_edit_audit USING btree (id)
+table|public|core_memory_edit_audit|BASE TABLE

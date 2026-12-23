@@ -1,0 +1,37 @@
+{#
+  Page skeleton for a Slim/Twig dashboard page, inside the SYNTH page shell (layouts/shell.twig). A page extends this
+  layout, sets `page` (and nav_menu/nav_current when it belongs to a menu) before any block, and fills page_body
+  instead of writing its own root and header:
+
+    {% extends 'layouts/page.twig' %}
+    {% set nav_menu = 'control' %}{% set nav_current = 'requests' %}
+    {% set page = {class: 'request-logs-page', title: 'Request Logs', note: 'One line on what the page is for.'} %}
+    {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/request-logs.css">{% endblock %}
+    {% block page_body %}…{% endblock %}
+
+  page:
+    key           the page module's key: data-page on the root, which SynthUi.page(key, …) finds (ui/assets/lib).
+    class         the page's own scope class on the root (.synth-page-root).
+    title         the document title and the h1 of the page header bar (components/ui.twig page_head).
+    note          the header's one-line purpose; omit for none.
+    head_class    extra header classes.
+
+  Blocks:
+    page_attrs  the root's data-* attributes, each starting with a space.
+    page_head   the header bar; override it only to add actions_html.
+    page_tabs   a tab row under the header, when the page has one.
+    page_body   everything else.
+  The root also carries data-ui-base, data-api-base (/api/v1/edit) and data-api-root (/api/v1) for SynthUi.url.
+  The title, styles and scripts blocks are layouts/shell.twig's. The root adds no padding, centring or max-width:
+  the shell's frame owns the gutters (ui/assets/page-shell.css).
+#}
+{% extends 'layouts/shell.twig' %}
+{% block title %}{{ page.title|default('SYNTH') }} - SYNTH{% endblock %}
+{% block content %}
+{% set page = {key: '', class: '', title: 'SYNTH', note: null, head_class: ''}|merge(page|default({})) %}
+<div class="synth-page-root{{ page.class ? ' ' ~ page.class : '' }}"{% if page.key %} data-page="{{ page.key }}"{% endif %} data-ui-base="{{ ui_base_path }}" data-api-base="{{ api_base_path }}" data-api-root="{{ api_root_path }}"{% block page_attrs %}{% endblock %}>
+{% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {class: page.head_class}) }}{% endblock %}
+{% block page_tabs %}{% endblock %}
+{% block page_body %}{% endblock %}
+</div>
+{% endblock %}

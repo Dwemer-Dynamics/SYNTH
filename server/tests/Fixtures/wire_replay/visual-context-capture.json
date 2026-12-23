@@ -1,0 +1,73 @@
+{
+    "fixture": "visual-context-capture.json",
+    "type": "visual_context_capture",
+    "route": "itt.php",
+    "primed": {
+        "init": {
+            "http_status": 422,
+            "content_type": "application/json",
+            "body": {
+                "schema": "synth.error.response.v1",
+                "ok": false,
+                "error": "Request does not match the SYNTH event contract",
+                "code": "invalid_envelope",
+                "retryable": false,
+                "issues": [
+                    {
+                        "field": "event.client_version",
+                        "issue": "required"
+                    },
+                    {
+                        "field": "event.runtime_version",
+                        "issue": "required"
+                    },
+                    {
+                        "field": "event.capabilities",
+                        "issue": "required"
+                    }
+                ]
+            }
+        },
+        "context": {
+            "http_status": 422,
+            "content_type": "application/json",
+            "body": {
+                "schema": "synth.error.response.v1",
+                "ok": false,
+                "error": "Request does not match the SYNTH event contract",
+                "code": "invalid_envelope",
+                "retryable": false,
+                "issues": [
+                    {
+                        "field": "event.client_version",
+                        "issue": "required"
+                    },
+                    {
+                        "field": "event.runtime_version",
+                        "issue": "required"
+                    },
+                    {
+                        "field": "event.capabilities",
+                        "issue": "required"
+                    }
+                ]
+            }
+        }
+    },
+    "response": {
+        "http_status": 409,
+        "content_type": "application/json",
+        "body": {
+            "schema": "synth.visual_context.response.v1",
+            "request_id": "req-vision-1",
+            "turn_id": "turn-vision-1",
+            "generation": 2,
+            "capture_id": "capture-vision-1",
+            "ok": false,
+            "status": "error",
+            "code": "runtime_not_initialized",
+            "error": "Runtime session is not active.",
+            "retryable": false
+        }
+    }
+}

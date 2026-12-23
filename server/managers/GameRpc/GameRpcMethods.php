@@ -1,0 +1,298 @@
+<?php
+
+// The closed list of calls the server may make to the running game, and the bounds of their parameters. The same list is the
+// `method` enum of protocol/v2/schemas/rpc-frame.schema.json. A method here is only a request the game may answer: the client
+// answers `method_unavailable` for one whose game feature it does not have, so nothing in this list is guaranteed to succeed.
+
+declare(strict_types=1);
+
+namespace Synth\Managers\GameRpc;
+
+/** Allowlist and parameter validation for game calls. */
+final class GameRpcMethods
+{
+    public const PING = 'ping';
+    public const SESSION_INFO = 'session.info';
+    public const INVENTORY_PLAYER = 'inventory.player';
+    public const NEARBY_ITEMS = 'world.nearby_items';
+    public const GAME_STATE = 'game.state';
+    public const QUESTS_ACTIVE = 'quests.active';
+    public const ACTOR_INVENTORY = 'actor.inventory';
+    public const ACTOR_PERCEPTION = 'actor.perception';
+    public const ACTORS_POSITIONS = 'actors.positions';
+    public const BGL_LETTER_DELIVER = 'bgl.letter.deliver';
+    public const ACTORS_POSITIONS_SNAPSHOT = 'actors.positions.snapshot';
+    public const NPC_TRAVEL = 'npc.travel';
+    public const NPC_SAY = 'npc.say';
+    public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
+        self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER,
+        self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY];
+    /** The NPC editor's moves (npc.travel `action`). */
+    public const TRAVEL_ACTIONS = ['visit', 'teleport', 'return'];
+    /** Longest npc.say line, in characters; it also stays within MAX_SAY_BYTES. */
+    public const MAX_SAY_TEXT = 500;
+    public const MAX_SAY_BYTES = 1000;
+    /** Most NPCs one actors.positions call may name. */
+    public const MAX_POSITION_ACTORS = 20;
+    /** Longest texts of a bgl.letter.deliver call, in characters; the body also stays within MAX_LETTER_BYTES. */
+    public const MAX_LETTER_FROM = 128;
+    public const MAX_LETTER_TITLE = 120;
+    public const MAX_LETTER_BODY = 4000;
+    public const MAX_LETTER_BYTES = 8000;
+    /** The `error` codes a game may answer with; no free text crosses the wire. */
+    public const ERRORS = ['method_unavailable', 'invalid_params', 'busy', 'failed'];
+    public const MIN_TIMEOUT_MS = 100;
+    public const MAX_TIMEOUT_MS = 10000;
+
+    /** Whether the method is on the allowlist. */
+    public static function isAllowed(string $method): bool
+    {
+        return in_array($method, self::METHODS, true);
+    }
+
+    /**
+     * The parameters a method accepts, or null when they are not acceptable. Unknown keys are refused, not dropped.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    public static function cleanParams(string $method, array $params): ?array
+    {
+        if ($method === self::QUESTS_ACTIVE) {
+            if (array_key_exists('dialogue', $params)) {
+                return in_array($params['dialogue'], ['choices.v1', 'choices.v2'], true)
+                    ? self::cleanScoped($params, ['playthrough_id', 'request_id', 'dialogue'], []) : null;
+            }
+            return self::cleanScoped($params, [], ['playthrough_id', 'request_id']);
+        }
+        if ($method === self::ACTOR_INVENTORY || $method === self::ACTOR_PERCEPTION) {
+            $clean = self::cleanScoped($params, ['form_id', 'origin_plugin', 'playthrough_id'], ['request_id']);
+            if ($clean === null || !self::validActor($clean['form_id'], $clean['origin_plugin'])) {
+                return null;
+            }
+
+            return $clean;
+        }
+        if ($method === self::ACTORS_POSITIONS_SNAPSHOT) {
+            foreach (['generation', 'context_sequence'] as $key) {
+                if (!is_int($params[$key] ?? null) || $params[$key] < 1 || $params[$key] > 9007199254740991) {
+                    return null;
+                }
+            }
+            foreach (['request_id', 'session_id', 'context_request_id', 'playthrough_id'] as $key) {
+                if (!is_string($params[$key] ?? null) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $params[$key])) {
+                    return null;
+                }
+            }
+            if (count($params) !== 7 || $params['playthrough_id'] === 'unknown' || str_starts_with($params['playthrough_id'], 'unbound:')) {
+                return null;
+            }
+            $legacy = self::cleanParams(self::ACTORS_POSITIONS, ['actors' => $params['actors'] ?? null,
+                'playthrough_id' => $params['playthrough_id']]);
+            if ($legacy === null) {
+                return null;
+            }
+            $seen = [];
+            foreach ($legacy['actors'] as $actor) {
+                $form = $actor['form_id'];
+                if (isset($seen[$form]) || str_starts_with($form, '0xFF') || in_array($form, ['0x00000000', '0x00000014'], true)
+                    || !preg_match('/^[^\x00-\x1f\x7f]+$/uD', $actor['origin_plugin'])) {
+                    return null;
+                }
+                $seen[$form] = true;
+            }
+
+            return $params;
+        }
+        if ($method === self::ACTORS_POSITIONS && (array_key_exists('merchant_generation', $params)
+            || array_key_exists('session_id', $params))) {
+            $generation = $params['merchant_generation'] ?? null;
+            $session = $params['session_id'] ?? null;
+            // Only an explicitly scoped single vendor may request a live or recent quantity display.
+            $barter = array_key_exists('barter', $params);
+            $mode = $params['barter'] ?? null;
+            if ($barter && !in_array($mode, ['quantity', 'recent', 'history', 'selection'], true)) {
+                return null;
+            }
+            unset($params['merchant_generation'], $params['session_id'], $params['barter']);
+            $clean = self::cleanParams(self::ACTORS_POSITIONS, $params);
+            if (!is_int($generation) || $generation < 1 || $generation > 9007199254740991
+                || !is_string($session) || $session === '' || strlen($session) > 128 || !isset($clean['request_id'])
+                || count($clean['actors']) > ($barter ? 1 : 2) || $clean['playthrough_id'] === 'unknown' || str_starts_with($clean['playthrough_id'], 'unbound:')) {
+                return null;
+            }
+            $seen = [];
+            foreach ($clean['actors'] as $actor) {
+                $id = $actor['form_id'];
+                if (isset($seen[$id]) || str_starts_with($id, '0xFF') || in_array($id, ['0x00000000', '0x00000014'], true)) {
+                    return null;
+                }
+                $seen[$id] = true;
+            }
+
+            return $clean + ['merchant_generation' => $generation, 'session_id' => $session] + ($barter ? ['barter' => $mode] : []);
+        }
+        if ($method === self::ACTORS_POSITIONS) {
+            $actors = $params['actors'] ?? null;
+            unset($params['actors']);
+            $clean = self::cleanScoped($params, ['playthrough_id'], ['request_id']);
+            if ($clean === null || !is_array($actors) || !array_is_list($actors) || $actors === []
+                || count($actors) > self::MAX_POSITION_ACTORS) {
+                return null;
+            }
+            foreach ($actors as $actor) {
+                if (!is_array($actor) || count($actor) !== 2 || !is_string($actor['form_id'] ?? null)
+                    || !is_string($actor['origin_plugin'] ?? null) || !self::validActor($actor['form_id'], $actor['origin_plugin'])) {
+                    return null;
+                }
+            }
+
+            return ['actors' => array_map(static fn (array $actor): array => ['form_id' => $actor['form_id'],
+                'origin_plugin' => $actor['origin_plugin']], $actors)] + $clean;
+        }
+        if ($method === self::BGL_LETTER_DELIVER) {
+            return self::cleanLetter($params);
+        }
+        if ($method === self::NPC_TRAVEL || $method === self::NPC_SAY) {
+            return self::cleanNpcEditor($method, $params);
+        }
+        if ($method === self::NEARBY_ITEMS) {
+            $clean = [];
+            foreach ($params as $key => $value) {
+                if ($key === 'radius' && is_int($value) && $value >= 1 && $value <= 5000) {
+                    $clean['radius'] = $value;
+                } elseif ($key === 'limit' && is_int($value) && $value >= 1 && $value <= 50) {
+                    $clean['limit'] = $value;
+                } else {
+                    return null;
+                }
+            }
+
+            return $clean;
+        }
+
+        return self::isAllowed($method) && $params === [] ? [] : null;
+    }
+
+    /**
+     * bgl.letter.deliver: the playthrough, a positive letter id and the mode; `deliver` also carries the sender's name, the
+     * title and the body, `status` none of them. Texts are non-empty UTF-8 within their bounds.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanLetter(array $params): ?array
+    {
+        $mode = $params['mode'] ?? null;
+        $texts = ['from_name' => self::MAX_LETTER_FROM, 'title' => self::MAX_LETTER_TITLE, 'body' => self::MAX_LETTER_BODY];
+        $keys = array_merge(['playthrough_id', 'letter_id', 'mode'], $mode === 'deliver' ? array_keys($texts) : []);
+        if (($mode !== 'deliver' && $mode !== 'status') || array_diff(array_keys($params), $keys) !== []
+            || array_diff($keys, array_keys($params)) !== []) {
+            return null;
+        }
+        $playthrough = $params['playthrough_id'];
+        $id = $params['letter_id'];
+        if (!is_string($playthrough) || $playthrough === '' || strlen($playthrough) > 128 || !is_int($id) || $id < 1) {
+            return null;
+        }
+        $clean = ['playthrough_id' => $playthrough, 'letter_id' => $id, 'mode' => $mode];
+        if ($mode === 'status') {
+            return $clean;
+        }
+        foreach ($texts as $key => $max) {
+            $text = $params[$key];
+            if (!is_string($text) || trim($text) === '' || !mb_check_encoding($text, 'UTF-8') || mb_strlen($text, 'UTF-8') > $max
+                || ($key === 'body' && strlen($text) > self::MAX_LETTER_BYTES)) {
+                return null;
+            }
+            $clean[$key] = $text;
+        }
+
+        return $clean;
+    }
+
+    /**
+     * npc.travel and npc.say: exactly the playthrough, session and request ids, a placed NPC (not the player, not a form
+     * created in the save) and the action or the line (non-blank UTF-8 within MAX_SAY_TEXT characters and MAX_SAY_BYTES).
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanNpcEditor(string $method, array $params): ?array
+    {
+        // Errands require a generation even when a reload retains the same session and actor.
+        if (array_key_exists('errand_generation', $params)) {
+            $generation = $params['errand_generation'];
+            if (!is_int($generation) || $generation < 1 || $generation > 9007199254740991) {
+                return null;
+            }
+            unset($params['errand_generation']);
+        }
+        $extra = $method === self::NPC_TRAVEL ? 'action' : 'text';
+        $keys = ['playthrough_id', 'session_id', 'request_id', 'form_id', 'origin_plugin', $extra];
+        if (count($params) !== count($keys) || array_diff($keys, array_keys($params)) !== []) {
+            return null;
+        }
+        $clean = self::cleanScoped(array_diff_key($params, [$extra => true]), array_slice($keys, 0, 5), []);
+        if ($clean === null || !self::validActor($clean['form_id'], $clean['origin_plugin'])
+            || $clean['form_id'] === '0x00000014' || str_starts_with($clean['form_id'], '0xFF')) {
+            return null;
+        }
+        if (isset($generation)) {
+            $clean['errand_generation'] = $generation;
+        }
+        $value = $params[$extra];
+        if ($method === self::NPC_TRAVEL) {
+            return in_array($value, self::TRAVEL_ACTIONS, true) ? $clean + ['action' => $value] : null;
+        }
+        if (!is_string($value) || trim($value) === '' || !mb_check_encoding($value, 'UTF-8')
+            || mb_strlen($value, 'UTF-8') > self::MAX_SAY_TEXT || strlen($value) > self::MAX_SAY_BYTES) {
+            return null;
+        }
+
+        return $clean + ['text' => $value];
+    }
+
+    /** A runtime form id (`0x` and eight uppercase hex digits) with the plugin file that defines it. */
+    private static function validActor(string $formId, string $plugin): bool
+    {
+        return preg_match('/^0x[0-9A-F]{8}$/D', $formId) === 1 && strlen($plugin) <= 255
+            && preg_match('#^[^/\\\\]+\.(esm|esp|esl)$#D', $plugin) === 1;
+    }
+
+    /**
+     * String parameters of a scoped read: every required key present, optional keys allowed, nothing else. Each value is a
+     * string of 1 to 128 bytes; the format of form ids and plugins is checked by the caller.
+     *
+     * @param array<string, mixed> $params
+     * @param list<string> $required
+     * @param list<string> $optional
+     * @return array<string, string>|null
+     */
+    private static function cleanScoped(array $params, array $required, array $optional): ?array
+    {
+        $clean = [];
+        foreach ($params as $key => $value) {
+            if (!in_array($key, $required, true) && !in_array($key, $optional, true)) {
+                return null;
+            }
+            if (!is_string($value) || $value === '' || strlen($value) > ($key === 'origin_plugin' ? 255 : 128)) {
+                return null;
+            }
+            $clean[$key] = $value;
+        }
+        foreach ($required as $key) {
+            if (!isset($clean[$key])) {
+                return null;
+            }
+        }
+
+        return $clean;
+    }
+
+    /** A timeout inside the bounds the protocol allows. */
+    public static function clampTimeout(int $milliseconds): int
+    {
+        return max(self::MIN_TIMEOUT_MS, min(self::MAX_TIMEOUT_MS, $milliseconds));
+    }
+}

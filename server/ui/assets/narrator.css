@@ -1,0 +1,84 @@
+.narrator-page .nr-library { min-width: 0; overflow-wrap: anywhere; }
+.narrator-page .nr-search { padding: 12px 14px; margin-bottom: 12px; }
+.narrator-page .nr-search label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.narrator-page .nr-search input { flex: 1 1 18rem; }
+.narrator-page .nr-library > .synth-status:empty { margin: 0; min-height: 0; }
+.narrator-page [data-private-count] { margin: 4px 2px 10px; }
+.narrator-page .nr-directory {
+    grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+    gap: 14px;
+    margin: 0 0 18px;
+}
+.narrator-page .nr-directory article {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 220px;
+    padding: 16px;
+    border-radius: 10px;
+    background: var(--synth-surface-1);
+}
+.narrator-page .nr-directory .nr-openable:hover:not(:has(.nr-foot:hover)) {
+    cursor: pointer;
+    border-color: var(--synth-accent);
+}
+.narrator-page .nr-directory .nr-openable:has(a:focus-visible) { border-color: var(--synth-accent); }
+.narrator-page .nr-directory h3 { font-size: 18px; line-height: 1.25; font-weight: 800; letter-spacing: .3px; }
+.narrator-page .nr-divider { height: 1px; margin-bottom: 8px; background: linear-gradient(90deg, transparent, rgba(var(--synth-accent-rgb), .3), transparent); }
+.narrator-page .nr-body { display: flex; flex: 1 1 auto; gap: 12px; min-width: 0; }
+.narrator-page .nr-fields { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; gap: 6px; font-size: 13px; line-height: 1.35; }
+.narrator-page .nr-excerpt { display: -webkit-box; overflow: hidden; font-style: italic; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.narrator-page .nr-portrait {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: clamp(84px, 8.5vw, 110px);
+    aspect-ratio: 4 / 5;
+    border-radius: 14% / 11.2%;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 38%, var(--synth-surface-2), var(--synth-bg) 72%);
+    box-shadow: 0 0 0 2px var(--synth-bg), 0 0 0 3.5px rgba(var(--synth-accent-rgb), .55);
+    color: var(--synth-accent);
+    font-size: 2.6rem;
+    line-height: 1;
+    user-select: none;
+}
+.narrator-page .nr-foot { gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--synth-border); font-size: 13px; }
+.narrator-page .nr-foot > :is(button, a.button) { --synth-control-sm: 27px; margin: 0 !important; line-height: 17px; }
+.narrator-page .nr-foot details { margin-right: auto; }
+.narrator-page .nr-foot details[open] { flex-basis: 100%; }
+.narrator-page .nr-rosters, .narrator-page .nr-shared { margin: 14px 0; padding: 14px 18px; border-radius: 7px; }
+.narrator-page .nr-shared > summary { color: var(--synth-accent); cursor: pointer; font-weight: 600; }
+.narrator-page .nr-shared[open] > summary { margin-bottom: 14px; }
+@media (max-width: 720px) {
+    .narrator-page .nr-portrait { width: 72px; font-size: 2rem; }
+}
+
+.narrator-page .nr-editor { width: min(1180px, 100vw - 2rem); max-height: 92dvh; padding: 0; overscroll-behavior: contain; }
+.nr-editor .nr-private-form { margin: 0; padding: 0 16px 16px; border: 0; grid-template-columns: minmax(0, 1fr); }
+.nr-editor-bar {
+    position: sticky; top: 0; z-index: 1; display: flex; align-items: center; flex-wrap: wrap;
+    gap: 8px; margin: 0 -16px; padding: 12px 16px; overflow-wrap: anywhere;
+    background: var(--synth-surface-2); border-bottom: 1px solid var(--synth-border);
+}
+.nr-editor-bar h3 { margin-right: auto; color: var(--synth-accent); }
+.nr-editor-bar .synth-status { flex-basis: 100%; margin: 0; max-height: 18dvh; overflow: auto; }
+.nr-editor-bar .synth-status:empty { display: none; }
+.nr-editor :is(label, input, select, small) { min-width: 0; overflow-wrap: anywhere; }
+@media (max-height: 560px) {
+    .nr-editor-bar { position: static; }
+}
+
+/* WP3: CHIM's narrator directory. The built-in card opens the shared settings window; chips sit under the fields. */
+.narrator-page .nr-directory { display: grid; }
+.narrator-page [data-builtin-rows] { margin-bottom: 14px; }
+.narrator-page .nr-directory article { position: relative; border: 1px solid var(--synth-border); }
+.narrator-page .nr-card-open { position: absolute; inset: 0; opacity: 0; min-height: 0 !important; margin: 0 !important; cursor: pointer; }
+.narrator-page .nr-chips { display: flex; gap: 6px; }
+.narrator-page .nr-chip-builtin { border-color: var(--synth-accent); color: var(--synth-accent); }
+.narrator-page .nr-private-note { margin-top: 0; }
+.nr-builtin-editor .nr-builtin-body { padding: 0 16px 16px; }
+.nr-builtin-editor .nr-editor-bar { margin: 0; }
+.narrator-page .nr-chips .synth-pill { display: inline-block; width: auto; padding: 1px 8px; font-size: .75rem; }
+.narrator-page [data-builtin-rows] article { min-height: 0; }
+.narrator-page .nr-chips .synth-pill { background: transparent !important; border: 1px solid var(--synth-accent) !important; color: var(--synth-accent) !important; }

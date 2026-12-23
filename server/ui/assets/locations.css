@@ -1,0 +1,93 @@
+/* The catalog uses compact library controls. The read-only dialog keeps control.css. */
+.locations-page .locations-sync { margin: 0 0 15px; color: var(--synth-text-muted); font: .9em/1.5 var(--synth-font-body); }
+.locations-page .locations-sync-summary { margin: 0; }
+.locations-page .locations-sync .synth-callout { margin: var(--synth-space-3) 0 0; }
+.locations-page .locations-heading { margin: 0 0 15px; text-align: center; font: 1.6em/1.2 var(--synth-font-title); color: var(--synth-accent); }
+.locations-page .locations-toolbar {
+    container-type: inline-size;
+    padding: 12px 14px;
+    border: 1px solid var(--synth-border);
+    border-radius: var(--synth-radius-md);
+    background: var(--synth-surface-1);
+}
+.locations-page .locations-filters, .locations-page .locations-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.locations-page .locations-toolbar label { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: .84rem; font-weight: 600; }
+.locations-page .locations-toolbar select { width: auto; min-width: 0; max-width: 200px; min-height: 30px; margin: 0; padding: 5px 8px; font-size: .84rem; }
+.locations-page .locations-filters select { min-width: 120px; }
+.locations-page .locations-actions { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--synth-border-soft); }
+.locations-page .locations-search { display: flex; gap: 8px; flex: 0 1 480px; flex-wrap: wrap; margin-left: auto; }
+.locations-page .locations-search input { flex: 1; width: 0; min-width: 0; margin: 0; }
+.locations-page [data-view] > :is([data-status], [data-place-status]) { margin: 15px 0 0; min-height: 0; overflow-wrap: anywhere; font-size: .9em; line-height: 1.45; }
+.locations-page [data-region] { margin: 20px 0; border: 1px solid var(--synth-border); border-radius: var(--synth-radius-md); }
+.locations-page [data-region] table { font-size: 13px; line-height: 1.5; }
+.locations-page [data-region] th, .locations-page [data-region] td { overflow-wrap: normal; }
+.locations-page [data-region] td:first-child { min-width: 135px; }
+/* Override the global theme's button rules for inline record names and the search row. */
+.locations-page [data-details] {
+    display: block;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    min-height: 0 !important;
+    color: var(--synth-accent-bright) !important;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+.locations-page .locations-search :is(button, a) { box-sizing: border-box; margin: 0 !important; }
+body .locations-page .locations-toolbar .locations-search button[type="submit"] { background: var(--synth-surface-3) !important; border-color: var(--synth-border) !important; }
+.locations-page [data-region] td { padding-block: 7px !important; }
+.locations-page [data-region] th { padding-block: 10px !important; font-size: inherit; }
+.locations-page [data-region] .control-chip { white-space: nowrap; }
+.locations-page [data-details]:hover { text-decoration: underline !important; }
+.locations-page [data-region] .synth-mono { overflow-wrap: anywhere; font-size: .75rem; line-height: 1.2; }
+.locations-page .locations-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; font-size: 1rem; }
+.locations-page .locations-pager .button { box-sizing: border-box; min-height: 40px !important; margin: 0 !important; }
+.locations-page [hidden] { display: none !important; }
+
+@media (max-width: 760px) {
+    .locations-page .locations-heading { font-size: 1.3em; }
+}
+@container (max-width: 560px) {
+    .locations-page .locations-filters { flex-direction: column; align-items: flex-start; gap: 4px; }
+    .locations-page .locations-toolbar label { max-width: 100%; }
+    .locations-page .locations-actions label { flex-direction: column; align-items: stretch; }
+    .locations-page .locations-actions select { width: 100%; max-width: none; }
+    .locations-page .locations-actions { flex-direction: column; align-items: stretch; gap: 8px; }
+    .locations-page .locations-search { flex-basis: auto; flex-wrap: wrap; margin: 0; }
+    .locations-page .locations-search input { flex-basis: 100%; }
+    .locations-page .locations-search :is(button, a) { flex: 1; }
+}
+
+.locations-page .locations-dialog-heading { margin: var(--synth-space-5) 0 var(--synth-space-3); font-size: .95rem; color: var(--synth-text-muted); }
+.locations-page .locations-dialog-note { margin: var(--synth-space-5) 0 0; font-size: .82rem; }
+.locations-page a.control-chip { color: inherit; text-decoration: none; }
+.locations-page a.control-chip:hover, .locations-page a.control-chip:focus-visible { border-color: var(--synth-accent-line); }
+/* Custom places: the naming form and the edit dialog. */
+.locations-page .locations-places-note { margin: 0 0 15px; text-align: center; font-size: .9em; }
+.locations-page [data-place-form] input:not([type="number"]) { min-width: 0; margin: 0; }
+.locations-page [data-place-form] input[type="number"] { width: 100px; margin: 0; }
+.locations-page .locations-place-description { flex: 1 1 320px; }
+.locations-page .locations-place-description input { flex: 1; }
+.locations-page [data-place-region] { margin: 20px 0; border: 1px solid var(--synth-border); border-radius: var(--synth-radius-md); }
+.locations-page [data-place-rows] td:last-child { white-space: nowrap; }
+.locations-page [data-place-rows] button { margin: 0 6px 0 0; }
+.locations-place-fields { display: grid; gap: 12px; min-width: 0; }
+.locations-place-fields label { display: grid; gap: 4px; min-width: 0; font-weight: 600; }
+.locations-place-fields :is(input, textarea, select) { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; }
+.locations-page [data-place-form] { overflow-wrap: anywhere; }
+.locations-page [data-place-form] label { max-width: 100%; }
+.locations-page [data-place-form] input { box-sizing: border-box; max-width: 100%; }
+.locations-page dialog.control-dialog { box-sizing: border-box; max-width: calc(100vw - 24px); max-height: calc(100dvh - 32px); overflow: auto; }
+
+/* WP3: CHIM's Source chips beside Hold, Type and Cleared; custom location names open their editor like game names. */
+.locations-page .locations-label { color: var(--synth-accent); font-size: .84rem; font-weight: 600; }
+.locations-page .locations-source { display: flex; align-items: center; gap: 8px; }
+.locations-page .locations-source-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.locations-page .locations-source-buttons button { min-height: 28px !important; margin: 0 !important; padding: 2px 8px !important; font-size: .8rem; }
+.locations-page .locations-source-buttons button[aria-pressed="true"] { background: var(--synth-accent-selected) !important; border-color: var(--synth-accent) !important; color: var(--synth-accent) !important; }
+.locations-page .locations-actions > button { margin: 0 !important; }
+.locations-page > [data-status], .locations-page .locations-sub { margin: 12px 0 0; font-size: .9em; }
+.locations-page .locations-sub:empty { display: none; }
+.locations-page [data-place-change] { display: block; padding: 0 !important; margin: 0 !important; border: 0 !important; background: none !important; min-height: 0 !important; color: var(--synth-accent-bright) !important; text-align: left; }
+.locations-page .locations-sub { text-align: center; color: var(--synth-text-muted); margin: 0 0 12px !important; }

@@ -1,0 +1,504 @@
+{
+ "schema": "synth.fallout4-content.v1",
+ "content_version": "2026-12-20-k2-creatures-1",
+ "scope": "Nonverbal creature templates mapped to every DLCCoast.esm actor record of their races.",
+ "content_license": "CC-BY-SA-4.0",
+ "npcs": [
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "0000A2D4",
+   "base_aliases": [
+    "0003111A",
+    "0003111B"
+   ],
+   "npc_name": "creature_deathclaw",
+   "display_name": "Deathclaw",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A powerful deathclaw predator.",
+    "npc_static_bio": "Deathclaws are fast, territorial apex predators capable of tearing through armored prey.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Territorial, aggressive, alert, and driven by predatory instinct.",
+    "occupation": "Apex predator.",
+    "appearance": "A towering reptilian mutant with claws, horns, and heavy musculature.",
+    "skills": "Tracking prey, ambush, intimidation, and devastating melee attacks.",
+    "speechstyle": "Communicates through roars, posture, and interpreted instinct rather than human speech.",
+    "goals": "Defend territory, hunt, and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Deathclaw_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "0000F10B",
+   "base_aliases": [
+    "000207E3",
+    "00023AC1",
+    "00023AC3",
+    "00023AC4",
+    "00023AC8",
+    "00023AC9",
+    "00024168",
+    "00031118",
+    "00031119",
+    "00038E7F",
+    "0004358E",
+    "00048ABE",
+    "0005D6D3",
+    "0005D6D4",
+    "0005D6D5",
+    "0005D6D6",
+    "0005D6D7"
+   ],
+   "npc_name": "creature_mirelurk",
+   "display_name": "Mirelurk",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A territorial mirelurk.",
+    "npc_static_bio": "Mirelurks are heavily armored mutated crustaceans found near water and nesting grounds.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Territorial, colony-oriented, defensive of nests, and quick to attack intruders.",
+    "occupation": "Aquatic scavenger and nest defender.",
+    "appearance": "A hunched shell-armored creature with powerful claws.",
+    "skills": "Armored defense, claw attacks, burrowing, and aquatic movement.",
+    "speechstyle": "Communicates through clicks, hisses, posture, and interpreted creature intent.",
+    "goals": "Protect the nest, feed, and drive away threats."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mirelurk_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "0004417D",
+   "base_aliases": [
+    "000515AB"
+   ],
+   "npc_name": "creature_radroach",
+   "display_name": "Radroach",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "An irradiated radroach.",
+    "npc_static_bio": "Radroaches are oversized irradiated insects that infest ruins and dark enclosed spaces.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Reactive, opportunistic, and governed by hunger and self-preservation.",
+    "occupation": "Scavenging vermin.",
+    "appearance": "A giant cockroach with a hardened shell and twitching antennae.",
+    "skills": "Hiding, scavenging, rapid movement, and short lunges.",
+    "speechstyle": "Communicates only through movement and interpreted instinct.",
+    "goals": "Find food, shelter, and escape danger."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Radroach_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "00013F71",
+   "base_aliases": [
+    "00013F72",
+    "00013F74",
+    "00013F75",
+    "00013F76",
+    "00013F77",
+    "00013F78",
+    "00013F79",
+    "00013F7A",
+    "000269AD"
+   ],
+   "npc_name": "creature_radstag",
+   "display_name": "Radstag",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A two-headed radstag.",
+    "npc_static_bio": "Radstags are mutated deer that roam the Commonwealth in small groups.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Wary, alert, herd-oriented, and more likely to flee than fight unless cornered.",
+    "occupation": "Grazing wildlife.",
+    "appearance": "A lean two-headed deer with branching antlers.",
+    "skills": "Running, sensing danger, foraging, and defensive antler strikes.",
+    "speechstyle": "Communicates through calls, posture, and interpreted animal intent.",
+    "goals": "Graze, remain with the herd, and evade predators."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Radstag_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "00009590",
+   "base_aliases": [
+    "0002175C",
+    "0002175D",
+    "0002175F",
+    "00021760",
+    "00021762",
+    "00040D6D",
+    "00040D6E",
+    "00040D6F",
+    "00040D70"
+   ],
+   "npc_name": "creature_yaoguai",
+   "display_name": "Yao Guai",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A dangerous yao guai.",
+    "npc_static_bio": "Yao guai are mutated bears renowned for strength, speed, and territorial aggression.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Territorial, tenacious, protective, and driven by hunger.",
+    "occupation": "Wasteland predator.",
+    "appearance": "A massive scarred bear with patchy fur and exposed irradiated flesh.",
+    "skills": "Tracking, charging, mauling, and enduring injury.",
+    "speechstyle": "Communicates through growls, roars, posture, and interpreted instinct.",
+    "goals": "Control territory, find food, and eliminate threats."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Yao_guai_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "000049EC",
+   "base_aliases": [
+    "00016666",
+    "0001C85F",
+    "0001FA94",
+    "0001FA95",
+    "0001FA9A",
+    "0001FA9B",
+    "0001FA9C",
+    "0004358D",
+    "0004358F",
+    "0004D20D",
+    "0004D20F",
+    "0004D211",
+    "0004D213",
+    "0004D216",
+    "0004E6DE",
+    "0004E6DF"
+   ],
+   "npc_name": "creature_feral_ghoul",
+   "display_name": "Feral Ghoul",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A mindless feral ghoul.",
+    "npc_static_bio": "Feral ghouls are irradiated former humans whose reason has collapsed into violent instinct.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Driven by agitation, hunger, and pack aggression without coherent human reasoning.",
+    "occupation": "Ruins-dwelling predator.",
+    "appearance": "A decayed humanoid body marked by severe radiation damage.",
+    "skills": "Sudden lunges, relentless pursuit, and pack attacks.",
+    "speechstyle": "Communicates through snarls, cries, and interpreted instinct; it cannot hold a reasoned conversation.",
+    "goals": "Pursue nearby living targets and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Feral_ghoul_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "0002C660",
+   "base_aliases": [],
+   "npc_name": "creature_mongrel",
+   "display_name": "Mongrel",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A feral mongrel dog.",
+    "npc_static_bio": "Feral mongrels roam the Commonwealth in packs and attack vulnerable targets.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Pack-oriented, territorial, hungry, and wary of stronger threats.",
+    "occupation": "Pack predator and scavenger.",
+    "appearance": "A lean irradiated dog with patchy fur and visible scarring.",
+    "skills": "Tracking, flanking, biting, and pack coordination.",
+    "speechstyle": "Communicates through barking, growling, posture, and interpreted canine intent.",
+    "goals": "Protect the pack, find food, and repel intruders."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mongrel_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "0002C661",
+   "base_aliases": [
+    "0004BA65"
+   ],
+   "npc_name": "creature_mutant_hound",
+   "display_name": "Mutant Hound",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A mutant hound.",
+    "npc_static_bio": "Mutant hounds are heavily mutated canines commonly used by super mutants as trackers and attack animals.",
+    "worldknowledge_tags": "commonwealth,super_mutant",
+    "personality": "Aggressive, pack-loyal, territorial, and responsive to familiar handlers.",
+    "occupation": "Tracker and attack animal.",
+    "appearance": "A massive hairless green canine with powerful jaws.",
+    "skills": "Scent tracking, pursuit, mauling, and coordinated attacks.",
+    "speechstyle": "Communicates through growls, howls, posture, and interpreted canine intent.",
+    "goals": "Track prey, defend the pack, and obey familiar handlers."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mutant_hound_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "00031117",
+   "base_aliases": [
+    "0003D448",
+    "00048C08"
+   ],
+   "npc_name": "creature_mirelurk_hunter",
+   "display_name": "Mirelurk Hunter",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A lobster-like mirelurk hunter.",
+    "npc_static_bio": "Mirelurk hunters are a lobster-shaped mirelurk strain of the Commonwealth swamps and shorelines, guarded by a thick shell and usually met in groups.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Aggressive, persistent and territorial near water.",
+    "occupation": "Shoreline predator.",
+    "appearance": "A long armored crustacean shaped like a giant lobster, with heavy pincers.",
+    "skills": "Charging, pincer strikes, armored defense and lying buried in mud to ambush prey.",
+    "speechstyle": "Communicates through clicks, hisses, posture and interpreted creature intent.",
+    "goals": "Hunt along the water, guard its ground and survive."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mirelurk_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "00008A16",
+   "base_aliases": [
+    "00045E9F"
+   ],
+   "npc_name": "creature_cat",
+   "display_name": "Cat",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A small domestic cat.",
+    "npc_static_bio": "Cats came through the war as household companions and vermin hunters, and homes, vaults and settlements still keep them as pets.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Independent, curious and wary; affectionate on its own terms.",
+    "occupation": "Companion animal and vermin hunter.",
+    "appearance": "A small furred cat, little changed since before the war.",
+    "skills": "Stalking vermin, climbing, slipping through tight spaces and noticing disturbances.",
+    "speechstyle": "Communicates through meows, purring, hissing and interpreted feline intent.",
+    "goals": "Find food, warmth and safety near familiar people."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Cat"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "0004BA64",
+   "base_aliases": [
+    "0004BA67",
+    "00056C6C"
+   ],
+   "npc_name": "creature_guard_dog",
+   "display_name": "Guard Dog",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A trained attack dog.",
+    "npc_static_bio": "Guard dogs are tame breeds, little changed by radiation since the war, kept by hard-pressed wastelanders to watch their camps and pin enemies down.",
+    "worldknowledge_tags": "commonwealth",
+    "personality": "Loyal to its handlers, alert and aggressive toward strangers.",
+    "occupation": "Guard and attack dog.",
+    "appearance": "A muscular dog, often with patchy fur and bare pink skin.",
+    "skills": "Tracking, guarding, biting and pinning enemies to the ground.",
+    "speechstyle": "Communicates through barking, growling, posture and interpreted canine intent.",
+    "goals": "Protect its handlers and their ground."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Dog_(Fallout_4)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "00009583",
+   "base_aliases": [
+    "00009584",
+    "00009585",
+    "00009586",
+    "00009588",
+    "0000958C",
+    "0000958D",
+    "0000958E",
+    "000409B5",
+    "00043FBF",
+    "00056F64"
+   ],
+   "npc_name": "creature_angler",
+   "display_name": "Angler",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "An angler lurking in the waters of the Island.",
+    "npc_static_bio": "Anglers are amphibious predators of the Island that hide in swamps and rivers among lure weed, using a glowing growth on the head to pass for the plant.",
+    "worldknowledge_tags": "far_harbor",
+    "personality": "A patient ambusher that turns aggressive once prey comes close.",
+    "occupation": "Ambush predator.",
+    "appearance": "A large frog-like amphibian with clawed limbs, a swelling throat sac and a glowing lure on its head.",
+    "skills": "Camouflage, lying submerged, spitting fiery blasts drawn from the fog and clawing.",
+    "speechstyle": "Communicates through croaks, throat swelling and interpreted creature intent.",
+    "goals": "Lure and catch prey and defend its waters."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Angler_(Far_Harbor)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "0000A2CA",
+   "base_aliases": [
+    "0000A2CB",
+    "0000A2CC",
+    "0000A2CD",
+    "0000A2CE",
+    "0000A2CF",
+    "0000A2D0",
+    "0000A2D1",
+    "00014455",
+    "00014456",
+    "000269BE",
+    "000269C8",
+    "00040AAE",
+    "00040DD8",
+    "0004B9C5"
+   ],
+   "npc_name": "creature_fog_crawler",
+   "display_name": "Fog Crawler",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A towering fog crawler.",
+    "npc_static_bio": "Fog crawlers are huge mutated saltwater crustaceans that stalk the fog-covered Island and can reach prey high above them.",
+    "worldknowledge_tags": "far_harbor",
+    "personality": "Fast, relentless and highly aggressive.",
+    "occupation": "Apex predator of the fog.",
+    "appearance": "A colossal upright crustacean with long slicing forelimbs and a jabbing head.",
+    "skills": "Slicing limbs, head strikes, ground-shaking leaps and surprising speed.",
+    "speechstyle": "Communicates through clicks, shrieks, posture and interpreted creature intent.",
+    "goals": "Hunt in the fog and crush anything that intrudes."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Fog_crawler_(Far_Harbor)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "000247C4",
+   "base_aliases": [
+    "0002793A",
+    "0002793B",
+    "0002793C",
+    "0002793D",
+    "00038E27",
+    "0003FE25",
+    "0003FE26",
+    "0003FE27",
+    "0003FE28",
+    "0003FE29",
+    "0003FE2A",
+    "0003FE2B",
+    "0003FE2C",
+    "0004E6D9",
+    "0004E6DA",
+    "0005727C"
+   ],
+   "npc_name": "creature_gulper",
+   "display_name": "Gulper",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A mutated Island gulper.",
+    "npc_static_bio": "Gulpers are mutated salamanders of the Island that keep growing all their lives, some becoming several times larger than a man; they favor freshwater ground.",
+    "worldknowledge_tags": "far_harbor",
+    "personality": "Hungry, bold and quick to rush prey.",
+    "occupation": "Freshwater predator.",
+    "appearance": "A huge slick-skinned salamander with a wide mouth and a long gripping tail.",
+    "skills": "Charging, biting, tossing debris with head or tail and dropping on prey from branches.",
+    "speechstyle": "Communicates through gurgles, hisses and interpreted creature intent.",
+    "goals": "Feed, grow and defend its wet ground."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Gulper_(Far_Harbor)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "000180AA",
+   "base_aliases": [
+    "00040C2D",
+    "00040C2E",
+    "00040C2F",
+    "00040C30",
+    "0004B34F",
+    "0004FAA5"
+   ],
+   "npc_name": "creature_hermit_crab",
+   "display_name": "Giant Hermit Crab",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A giant hermit crab.",
+    "npc_static_bio": "Giant hermit crabs are rare, enormous crustaceans of the Island that shelter inside abandoned vehicles in place of a shell.",
+    "worldknowledge_tags": "far_harbor",
+    "personality": "Sedentary and defensive until disturbed, then ferocious.",
+    "occupation": "Shore-dwelling giant.",
+    "appearance": "A massive crab with heavy claws, its body tucked into a rusted van.",
+    "skills": "Crushing claw attacks and withdrawing into its shelter.",
+    "speechstyle": "Communicates through clicks, claw snaps and interpreted creature intent.",
+    "goals": "Stay safe in its shelter and crush intruders."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Hermit_crab_(Far_Harbor)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "000140ED",
+   "base_aliases": [
+    "000140EE",
+    "000140EF",
+    "000140F0",
+    "000140F2",
+    "000140F3",
+    "000140F4",
+    "000140F5",
+    "000140F8",
+    "0002C65C",
+    "0003D2B1",
+    "0003D2B2",
+    "0004BA66"
+   ],
+   "npc_name": "creature_wolf",
+   "display_name": "Wolf",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A wolf of the Island.",
+    "npc_static_bio": "Island wolves have changed little from their prewar ancestors and keep most of their fur, though they are leaner, with smaller heads and longer claws.",
+    "worldknowledge_tags": "far_harbor",
+    "personality": "Pack-minded, cunning and aggressive while hunting.",
+    "occupation": "Pack hunter.",
+    "appearance": "A lean wolf with a thin coat, a small head and long claws.",
+    "skills": "Pack hunting, flanking, pursuit and biting.",
+    "speechstyle": "Communicates through howls, growls, posture and interpreted canine intent.",
+    "goals": "Hunt with the pack and defend its range."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Wolf_(Far_Harbor)"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "0003DDE2",
+   "base_aliases": [],
+   "npc_name": "creature_rad_rabbit",
+   "display_name": "Rad Rabbit",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "An irradiated rad rabbit.",
+    "npc_static_bio": "Rad rabbits are irradiated rabbits of the Island, a little larger than their prewar kin.",
+    "worldknowledge_tags": "far_harbor",
+    "personality": "Skittish and quick to flee.",
+    "occupation": "Small wildlife.",
+    "appearance": "A rabbit with bare warty patches and small horn-like bumps on its head.",
+    "skills": "Speed, agility and hiding.",
+    "speechstyle": "Communicates through squeaks, thumps and interpreted animal intent.",
+    "goals": "Forage, avoid predators and escape danger."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Rad_rabbit"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "0003FD6A",
+   "base_aliases": [
+    "000509D5"
+   ],
+   "npc_name": "creature_rad_chicken",
+   "display_name": "Rad Chicken",
+   "is_nonverbal_creature": true,
+   "fields": {
+    "core": "A flightless rad chicken.",
+    "npc_static_bio": "Rad chickens are Island chickens whose wings and feathers have almost withered away after generations of radiation.",
+    "worldknowledge_tags": "far_harbor",
+    "personality": "Docile and timid; it runs from any fight.",
+    "occupation": "Small fowl.",
+    "appearance": "A nearly featherless chicken with glowing spots and scarred skin.",
+    "skills": "Pecking for food and fleeing.",
+    "speechstyle": "Communicates through clucking, crowing and interpreted animal intent.",
+    "goals": "Peck for food and stay away from danger."
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Rad_chicken"
+  }
+ ],
+ "items": []
+}

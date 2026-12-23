@@ -1,0 +1,15 @@
+# Structure of Version20261208150000 (location catalog sync state). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_location_catalog_state|export_id|text|text|YES||
+column|public|core_location_catalog_state|game_locations|integer|int4|NO|0|
+column|public|core_location_catalog_state|id|smallint|int2|NO|1|
+column|public|core_location_catalog_state|last_full_export_at|timestamp with time zone|timestamptz|YES||
+column|public|core_location_catalog_state|load_order_fingerprint|character|bpchar|YES||64
+column|public|core_location_catalog_state|sync_requested_at|timestamp with time zone|timestamptz|YES||
+column|public|core_location_catalog_state|updated_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_location_catalog_state|core_location_catalog_state_count_check|c|t|CHECK ((game_locations >= 0))
+constraint|public|core_location_catalog_state|core_location_catalog_state_export_check|c|t|CHECK (((export_id IS NULL) OR ((length(export_id) >= 1) AND (length(export_id) <= 128))))
+constraint|public|core_location_catalog_state|core_location_catalog_state_fingerprint_check|c|t|CHECK (((load_order_fingerprint IS NULL) OR (load_order_fingerprint ~ '^[0-9a-f]{64}$'::text)))
+constraint|public|core_location_catalog_state|core_location_catalog_state_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_location_catalog_state|core_location_catalog_state_singleton_check|c|t|CHECK ((id = 1))
+index|public|core_location_catalog_state|core_location_catalog_state_pkey|CREATE UNIQUE INDEX core_location_catalog_state_pkey ON public.core_location_catalog_state USING btree (id)
+table|public|core_location_catalog_state|BASE TABLE

@@ -1,0 +1,62 @@
+{#
+  Playthrough > AI Responses (/ui/?section=roleplay&tab=responselog), CHIM 4's layout: the Save / Show / Per Page bar, then
+  one page of recorded replies (core_log), newest first, from /api/v1/roleplay/responses. The Save picker is the shared one in
+  roleplay-events.js (/api/v1/edit/playthrough-profile). A row opens the reply with its prompt; there it can be rated 1 to 5
+  stars with a note (/api/v1/edit/reply-ratings/{rowid}) and explained by the Summaries connector, only when Explain is
+  pressed (/api/v1/roleplay/responses/{rowid}/explain). Nothing is sent to the game. ui/assets/roleplay-responses.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'roleplay-responses', class: 'control-view roleplay-view roleplay-activity', title: 'AI Responses', note: 'Every AI reply in the selected playthrough, with its prompt and timing'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=activity-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-responses.css?v=activity-1">{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<form id="activity-filters" class="event-log-toolbar" data-filters aria-label="Response filters">
+    <label>Save<select name="playthrough" data-save><option value="">Choose a save</option></select></label>
+    <label>Show<select name="request_type"><optgroup label="This save"><option value="timeline" selected>Dialogue replies</option></optgroup></select></label>
+    <label>Per Page<select name="limit"><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
+    <button type="submit">Apply</button>
+</form>
+<div id="roleplay-content">
+<div class="activity-pager" data-pager hidden>
+    <nav class="event-actions activity-pages" aria-label="Response pages" data-pages></nav>
+    <p class="activity-summary" data-summary></p>
+</div>
+<p class="activity-summary" data-status role="status">Loading responses…</p>
+<div class="table-container synth-table-scroll" tabindex="0" role="region" aria-label="AI Responses" data-region hidden>
+    <table class="synth-table control-table activity-table response-table">
+        <thead><tr><th scope="col">Time</th><th scope="col">Reply</th><th scope="col">Service</th><th scope="col">Rating</th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+</div>
+<dialog class="control-dialog" data-dialog aria-labelledby="reply-title">
+    <div class="control-dialog-head">
+        <h2 id="reply-title" class="control-dialog-title" data-dialog-title>Reply</h2>
+        <div class="control-dialog-actions"><button type="button" data-close>Close</button></div>
+    </div>
+    <p class="synth-status" data-dialog-status role="status"></p>
+    <div data-dialog-body hidden>
+        <p class="synth-muted" data-service></p>
+        <h3 class="roleplay-sub">Reply</h3>
+        <pre class="control-pre" data-reply></pre>
+        <details class="roleplay-prompt"><summary data-prompt-label>Prompt</summary><pre class="control-pre" data-prompt></pre></details>
+        <form class="roleplay-rating" data-rating-form>
+            <fieldset><legend>Your rating</legend>
+                <div class="roleplay-stars">{% for n in 1..5 %}<label><input type="radio" name="score" value="{{ n }}"><span aria-hidden="true">★</span><span class="visually-hidden">{{ n }} of 5</span></label>{% endfor %}</div>
+                <label>Note<textarea name="note" rows="2" maxlength="2000" placeholder="What was good or wrong about this reply"></textarea></label>
+                <div class="control-filter-actions"><button type="submit" class="btn-primary">Save rating</button><button type="button" data-clear-rating>Clear rating</button></div>
+            </fieldset>
+        </form>
+        <section class="roleplay-explain" aria-labelledby="explain-title">
+            <h3 id="explain-title" class="roleplay-sub">Explain</h3>
+            <p class="synth-muted" data-explain-note>Asks the Summaries connector why this reply reads as it does. This sends the prompt and reply to that service and costs one request.</p>
+            <label>Question (optional)<input type="text" data-question maxlength="1000" placeholder="For example: why did she mention Diamond City?"></label>
+            <div class="control-filter-actions"><button type="button" data-explain>Explain</button></div>
+            <p class="synth-status" data-explain-status role="status"></p>
+            <div class="roleplay-answer" data-answer hidden></div>
+        </section>
+    </div>
+</dialog>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=activity-1" defer></script><script src="{{ ui_base_path }}/assets/roleplay-responses.js?v=activity-1" defer></script>{% endblock %}

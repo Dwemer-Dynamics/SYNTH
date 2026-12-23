@@ -1,0 +1,38 @@
+{#
+  Playthrough > Diaries (/ui/?section=roleplay&tab=diaries[&npc=Name][&view=list]), as CHIM's Diaries tab: one NPC's diary
+  at a time, shown as a book with page turns (default) or as a list, newest first under its game date. The page only reads.
+  roleplay-diaries.js picks the state: it reads the active playthrough (edit API playthrough-profile, filter is_active) and
+  shows "No active playthrough", "Diaries cannot be read now" or the diary from /api/v1/roleplay/diaries (diarists) and
+  /api/v1/roleplay/diaries?npc=Name (one book). Export PDF prints the open diary through the browser's print dialog.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'roleplay-diaries', class: 'roleplay-view roleplay-diaries-page', title: 'Diaries', note: 'Diary entries NPCs write in the active playthrough'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-diaries.css">{% endblock %}
+{% block page_body %}
+<p class="activity-empty" role="status" data-rd-loading>Loading diaries…</p>
+<section class="roleplay-gap" aria-labelledby="rd-unavailable" data-rd-unavailable hidden><h2 id="rd-unavailable">Diaries cannot be read now</h2><p>SYNTH could not open its database for this page. Check that the SYNTH server is running, then reload this page. No diary can be shown until then.</p></section>
+<section class="roleplay-gap" aria-labelledby="rd-inactive" data-rd-inactive hidden><h2 id="rd-inactive">No active playthrough</h2><p>Load a save in Fallout 4, then reload this page. Diary entries belong to the playthrough that is loaded.</p></section>
+<section class="requested-diary" aria-labelledby="rd-title" data-requested-diary hidden>
+<p class="visually-hidden" role="status" aria-live="polite" data-rd-status></p>
+<div role="alert" data-rd-alert></div>
+<div class="rd-book" data-rd-book>
+<h2 id="rd-title" class="visually-hidden" data-rd-title>Diaries</h2>
+<div class="bgl-history-toolbar rd-toolbar">
+<select aria-label="Whose diary" data-rd-pick disabled><option value="">Loading diarists…</option></select>
+<select aria-label="Show entries" data-rd-filter hidden></select>
+<div class="rd-views" role="group" aria-label="View">
+<button type="button" data-rd-view="book" aria-pressed="true">Book</button>
+<button type="button" data-rd-view="list" aria-pressed="false">List</button>
+</div>
+<p class="rd-count" data-rd-sub></p>
+<span class="rd-spacer"></span>
+<button type="button" data-rd-refresh disabled>Refresh</button>
+<button type="button" data-rd-export disabled title="Opens the print dialog; choose Save as PDF">Export PDF</button>
+</div>
+<div data-rd-entries aria-live="polite"><p class="activity-empty" role="status">Loading diaries…</p></div>
+<p class="rd-foot muted">Entries written in Background Life are also in <a href="{{ ui_base_path }}/?section=roleplay&amp;tab=backgroundlife&amp;bgl_tab=history&amp;kind=diary">Background Life history</a>.</p>
+</div>
+</section>
+<noscript><p class="error">Diaries need JavaScript.</p></noscript>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-diaries.js?v=chim-1" defer></script>{% endblock %}

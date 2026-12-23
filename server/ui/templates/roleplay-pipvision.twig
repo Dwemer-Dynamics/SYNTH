@@ -1,0 +1,113 @@
+{#
+  Playthrough > PipVision (/ui/?section=roleplay&tab=pipvision): CHIM's Soulgaze page for SYNTH. ?view=looks opens
+  Descriptions; anything else opens the Gallery. ui/assets/roleplay-pipvision.js fills both.
+
+  Gallery: PipVision captures (GET /api/v1/roleplay/pipvision; changes and capture actions through /api/v1/edit/pipvision/{id}),
+  the player's portrait captures (GET/PATCH /api/v1/player/portrait) and the image gallery's uploads, tool results and videos
+  (GET /api/v1/gallery/files; upload, delete, Reimagine and Animate through POST /api/v1/gallery/*). Use as NPC portrait of a
+  gallery file posts /api/v1/npcs/{id}/picture. ?portrait_for=<npc id>&npc=<name> opens it as the NPC portrait picker.
+
+  Descriptions: the stored looks of places and NPCs from GET /api/v1/roleplay/looks, edited through /api/v1/edit/looks/{id}.
+  Styles: roleplay-pipvision.css, scoped to .pipvision-page.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'roleplay-pipvision', class: 'control-view roleplay-view pipvision-page', title: 'PipVision', note: 'Pictures and descriptions PipVision captured of NPCs and places'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=descriptions-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-pipvision.css?v=soulgaze-1">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<nav class="pv-views" aria-label="PipVision views">
+    <button type="button" class="pv-view" data-pv-view="gallery" aria-pressed="true">Gallery</button>
+    <button type="button" class="pv-view" data-pv-view="looks" aria-pressed="false">Descriptions</button>
+</nav>
+<details class="pv-help"><summary>How To Capture</summary>
+<ul>
+    <li>Tap the <b>PipVision key</b> to capture this place. Bind it as Use PipVision in the in-game SYNTH menu; it is unbound by default.</li>
+    <li>Double-tap it to capture the NPC under your crosshair; the picture also becomes their portrait.</li>
+    <li>Hold it to have the nearest NPC describe the scene, or use the chat window's PipVision menu.</li>
+</ul>
+<p>Descriptions use the <a href="{{ ui_base_path }}/configuration?tab=ittcfg">ITT connector</a>. Letting NPCs take a PipVision picture is NPC Uses PipVision in <a href="{{ ui_base_path }}/configuration?tab=settings&amp;settings_tab=context-knowledge">Settings → Context &amp; Memory</a>.</p>
+</details>
+
+<section class="pv-gallery" aria-label="Gallery" data-pv-gallery data-pv-panel="gallery">
+<div class="pv-picker" data-pv-picker hidden></div>
+<div class="pv-bar">
+    <div class="pv-filters" role="group" aria-label="Show">
+        <button type="button" class="pv-filter" data-pv-source="" aria-pressed="true">All</button>
+        <button type="button" class="pv-filter" data-pv-source="captures" aria-pressed="false">Captures</button>
+        <button type="button" class="pv-filter" data-pv-source="player" aria-pressed="false">Player Portraits</button>
+        <button type="button" class="pv-filter" data-pv-source="upload" aria-pressed="false">Uploads</button>
+        <button type="button" class="pv-filter" data-pv-source="tools" aria-pressed="false">Tool Results</button>
+        <button type="button" class="pv-filter" data-pv-source="video" aria-pressed="false">Videos</button>
+    </div>
+    <input type="search" class="pv-search" maxlength="200" placeholder="Search descriptions, names, places" aria-label="Search the gallery" data-pv-search>
+    <label class="button btn-save pv-upload">Upload<input type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple hidden data-pv-upload></label>
+    <span class="pv-status" data-pv-usage role="status"></span>
+</div>
+<div role="alert" class="pv-alert" data-pv-alert hidden></div>
+<p class="pv-empty" data-pv-loading>Loading the gallery…</p>
+<ul class="pv-grid" data-pv-grid hidden></ul>
+<p class="pv-empty" data-pv-empty hidden></p>
+<div class="pv-more"><button type="button" data-pv-more hidden>Show more</button></div>
+<dialog class="pv-viewer" data-pv-viewer aria-labelledby="pv-viewer-title">
+    <div class="pv-viewer-media" data-pv-media></div>
+    <div class="pv-viewer-side">
+        <div class="pv-viewer-head synth-dialog-head"><div class="pv-viewer-title"><h2 id="pv-viewer-title" class="control-dialog-title" data-pv-title></h2><span class="pv-meta" data-pv-meta></span></div><button type="button" class="synth-dialog-close" data-pv-close aria-label="Close">&times;</button></div>
+        <div class="pv-capture" data-pv-capture-only>
+            <label class="pv-field">Description<textarea rows="5" maxlength="12000" data-pv-description></textarea></label>
+            <p class="pv-row" data-pv-native hidden>This description is the game's own observation. Only its use can change.</p>
+            <div class="pv-actions"><button type="button" class="btn-primary" data-pv-save>Save description</button><span class="pv-saved" data-pv-saved role="status"></span></div>
+            <label class="pv-check"><input type="checkbox" data-pv-locked> Keep as this place's description (across saves, beyond the scene time limit)</label>
+            <label class="pv-check"><input type="checkbox" data-pv-active> Use in prompts</label>
+        </div>
+        <div class="pv-row" data-pv-portraits></div>
+        <div class="pv-actions">
+            <button type="button" data-pv-player title="Show this capture as the player's portrait in the loaded playthrough">Use as player portrait</button>
+        </div>
+        <label class="pv-field">NPC<input type="search" list="pv-npc-list" maxlength="128" placeholder="Type an NPC name" data-pv-npc autocomplete="off"><datalist id="pv-npc-list" data-pv-npc-list></datalist></label>
+        <div class="pv-actions">
+            <button type="button" data-pv-portrait title="Make this picture the NPC's portrait">Use as NPC portrait</button>
+            <button type="button" data-pv-appearance title="Ask the vision connector once to describe this NPC and save their description">Describe appearance</button>
+        </div>
+        <div class="pv-actions">
+            <button type="button" data-pv-place title="Store this as the place's description and lock it across saves">Lock as place description</button>
+        </div>
+        <label class="pv-field">Tools (paid third-party services)<select data-pv-tool>
+            <option value="">Choose a tool…</option>
+            <option value="gpt">GPT Reimagine (openai key)</option>
+            <option value="replicate">Replicate Reimagine (replicate key)</option>
+            <option value="openrouter">OpenRouter Reimagine (openrouter key)</option>
+            <option value="animate">Animate (openrouter and replicate keys)</option>
+        </select></label>
+        <div class="pv-actions">
+            <button type="button" data-pv-run>Run tool</button>
+            <a class="button pv-link" data-pv-open target="_blank" rel="noopener">Open</a>
+            <a class="button pv-link" data-pv-download download>Download</a>
+            <button type="button" class="danger" data-pv-delete>Delete</button>
+        </div>
+        <div role="status" class="pv-viewer-status" data-pv-viewer-status></div>
+        <div class="pv-actions pv-nav">
+            <button type="button" data-pv-prev aria-label="Previous">‹</button>
+            <button type="button" data-pv-next aria-label="Next">›</button>
+        </div>
+    </div>
+</dialog>
+</section>
+
+<section class="pv-looks" aria-label="Stored descriptions" data-pv-looks data-pv-panel="looks" hidden>
+<div class="pv-bar">
+    <div class="pv-filters" role="group" aria-label="Show">
+        <button type="button" class="pv-filter" data-pv-kind="all" aria-pressed="true">All</button>
+        <button type="button" class="pv-filter" data-pv-kind="npc" aria-pressed="false">NPCs</button>
+        <button type="button" class="pv-filter" data-pv-kind="location" aria-pressed="false">Places</button>
+    </div>
+    <input type="search" class="pv-search" maxlength="200" placeholder="Search names and text" aria-label="Search descriptions" data-pv-search>
+</div>
+<div role="alert" class="pv-alert" data-pv-alert hidden></div>
+<p class="pv-empty" data-pv-loading>Loading descriptions…</p>
+<ul class="pv-list" data-pv-list hidden></ul>
+<p class="pv-empty" data-pv-empty hidden></p>
+</section>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-pipvision.js?v=soulgaze-1" defer></script>{% endblock %}

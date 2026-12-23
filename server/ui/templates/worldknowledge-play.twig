@@ -1,0 +1,180 @@
+{#
+  World > Places & Lore > World Knowledge > Gameplay & Rumors (/ui/configuration?tab=worldknowledge&view=gameplay)
+  Unifies and upgrades the playthrough inspector with:
+  - Live Gameplay Status summary strip (GET /api/v1/edit/worldknowledge/rumor/status)
+  - Collapsible "How It Works" Fallout 4 explainer
+  - Add Rumor form (where, type, text, lifetime_days, severity)
+  - Happening-grouped Rumors (reach timeline, pending/live/suppressed/expired/lore, Extend, Suppress/Restore with optimistic guards)
+    vs. Learned Knowledge toggle (knows + fact rows)
+  - Grouped Gameplay & Rumor Settings panel wired to /api/v1/edit/config
+#}
+{% extends 'layouts/page.twig' %}
+{% set list_mode = knowledge_list|default('rumors') %}
+{% set page = {
+    key: 'worldknowledge-gameplay',
+    class: 'worldknowledge-page knowledge-play wk-gameplay-page',
+    title: 'Dynamic Knowledge',
+    note: 'Inspect what Wastelanders learned in play, track happening-grouped rumors across the Commonwealth, and manage Gameplay World Knowledge settings.'
+} %}
+{% block page_attrs %} data-list="{{ list_mode }}"{% endblock %}
+{% block page_tabs %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: 'gameplay'} %}{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge.css?v=wk-2c">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-play.css?v=wk-2c">
+{% endblock %}
+
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<div class="wk-gameplay-stack" data-gp-root>
+
+    <section class="synth-card" aria-label="Gameplay World Knowledge summary">
+        <div class="wk-section-head">
+            <h2>Gameplay &amp; Rumor Status</h2>
+            <div class="wk-btn-row">
+                <button type="button" data-gp-refresh>Refresh</button>
+            </div>
+        </div>
+        <p class="synth-status" data-gp-status-line role="status">Loading gameplay status…</p>
+        <div class="wk-stat-grid" data-gp-summary></div>
+        <div class="wk-gp-cursors synth-muted" data-gp-cursors></div>
+    </section>
+
+    <div class="knowledge-cards">
+        <details class="synth-card library-card" data-gp-how>
+            <summary><h2>How It Works</h2></summary>
+            <ul class="wk-how-list">
+                <li><strong>Acquaintances &amp; Relationships.</strong> Named Wastelanders who talk to each other, travel in your party, or build affinity unlock each other's basic and advanced World Knowledge articles over game days.</li>
+                <li><strong>Witnessed Facts &amp; Events.</strong> Combat deaths, resurrections, downed allies, cleared locations, and witnessed crimes are recorded for the people and places involved. Only witnesses know at first.</li>
+                <li><strong>Lore, Books &amp; Places.</strong> Hearing a faction or location named in dialogue, reading holotapes/books while companions travel with you, follower changes, and opt-in place discoveries teach nearby NPCs automatically.</li>
+                <li><strong>Background Life.</strong> Off-screen encounters, fights, and delivered letters between named NPCs count as contact and record fight outcomes on the fighters' articles.</li>
+                <li><strong>Happening-Grouped Rumors.</strong> Major events are grouped by happening and scored by severity (Minor, Notable, Major, Legendary). Minor news stays with witnesses; notable news reaches the region and factions (Minutemen, Brotherhood of Steel, Railroad, Institute, settlements); major news reaches neighboring Commonwealth zones; legendary news spans the Commonwealth (and Far Harbor / Nuka-World when applicable) and can graduate into permanent <em>Lore</em> after expiry.</li>
+                <li><strong>Rumor Judge &amp; Scanner.</strong> New rumors start <em>Pending</em> while the Decisions model decides whether people would spread them and confirms severity. Witnesses know immediately; wider spread follows the verdict.</li>
+                <li><strong>Hand-Written Rumors.</strong> Add Rumor injects a rumor immediately in one Fallout 4 region/settlement (such as Diamond City, Goodneighbor, Sanctuary, Far Harbor, or Nuka-World) or <code>everywhere</code> for your chosen lifetime.</li>
+            </ul>
+            <p class="synth-muted">Loading an earlier save rewinds gameplay-learned rows after that timestamp automatically. Suppressing a happening hides it from NPC prompts without erasing its record; Restore brings it back with its original audience and expiry.</p>
+        </details>
+
+        <details class="synth-card library-card" open>
+            <summary><h2>Add Rumor</h2></summary>
+            <form class="wk-add-rumor-form" data-gp-add-form>
+                <div class="wk-inline-form">
+                    <label>Where (region, settlement, or <code>everywhere</code>)
+                        <input type="text" name="where" required maxlength="120" list="wk-fo4-places" placeholder="diamond_city or everywhere">
+                    </label>
+                    <label>Type
+                        <select name="type">
+                            <option value="rumor" selected>rumor</option>
+                            <option value="fact">fact</option>
+                            <option value="general">general</option>
+                        </select>
+                    </label>
+                    <label>Lifetime (game days)
+                        <input type="number" name="lifetime_days" required min="1" max="365" value="7">
+                    </label>
+                    <label>Severity (optional)
+                        <select name="severity">
+                            <option value="">Auto</option>
+                            <option value="minor">Minor</option>
+                            <option value="notable">Notable</option>
+                            <option value="major">Major</option>
+                            <option value="legendary">Legendary</option>
+                        </select>
+                    </label>
+                </div>
+                <label>Rumor text
+                    <input type="text" name="text" required maxlength="300" placeholder="Word is the Gunners are massing near Quincy.">
+                </label>
+                <div class="wk-btn-row">
+                    <button type="submit" class="btn-primary" data-gp-add-submit>Add Rumor</button>
+                    <span class="synth-status" data-gp-add-status role="status"></span>
+                </div>
+            </form>
+            <datalist id="wk-fo4-places">
+                <option value="everywhere"></option>
+                <option value="commonwealth"></option>
+                <option value="diamond_city"></option>
+                <option value="goodneighbor"></option>
+                <option value="sanctuary"></option>
+                <option value="concord"></option>
+                <option value="cambridge"></option>
+                <option value="bunker_hill"></option>
+                <option value="boston"></option>
+                <option value="castle"></option>
+                <option value="quincy"></option>
+                <option value="glowing_sea"></option>
+                <option value="vault_81"></option>
+                <option value="covenant"></option>
+                <option value="far_harbor"></option>
+                <option value="nuka_world"></option>
+            </datalist>
+        </details>
+    </div>
+
+    <section class="synth-card" aria-label="Rumors and Learned Knowledge">
+        <div class="wk-gp-list-head">
+            <h2 id="entries" tabindex="-1" data-gp-list-title>{{ list_mode == 'learned' ? 'Learned This Playthrough' : 'Happening-Grouped Rumors' }}</h2>
+            <div class="wk-gp-switch" role="group" aria-label="Switch between Rumors and Learned views">
+                <button type="button" class="btn-sm{{ list_mode == 'rumors' ? ' btn-primary' : '' }}" data-gp-view="rumors" aria-pressed="{{ list_mode == 'rumors' ? 'true' : 'false' }}">Rumors</button>
+                <button type="button" class="btn-sm{{ list_mode == 'learned' ? ' btn-primary' : '' }}" data-gp-view="learned" aria-pressed="{{ list_mode == 'learned' ? 'true' : 'false' }}">Learned</button>
+            </div>
+        </div>
+
+        <form class="synth-toolbar wk-gp-filters" data-gp-filters>
+            <label>Search
+                <input type="search" name="q" maxlength="120" placeholder="Text, topic, or place…">
+            </label>
+            <label data-gp-filter-state-wrap>State
+                <select name="status">
+                    <option value="">All</option>
+                    <option value="live">Live</option>
+                    <option value="pending">Pending</option>
+                    <option value="suppressed">Suppressed</option>
+                    <option value="expired">Expired</option>
+                    <option value="lore">Lore</option>
+                </select>
+            </label>
+            <label data-gp-filter-source-wrap>Source
+                <select name="source">
+                    <option value="">All</option>
+                    <option value="gameplay">Gameplay</option>
+                    <option value="manual">Manual</option>
+                </select>
+            </label>
+            <label data-gp-filter-severity-wrap>Severity
+                <select name="severity">
+                    <option value="">All</option>
+                    <option value="minor">Minor</option>
+                    <option value="notable">Notable</option>
+                    <option value="major">Major</option>
+                    <option value="legendary">Legendary</option>
+                </select>
+            </label>
+            <label data-gp-filter-kind-wrap hidden>Kind
+                <select name="kind">
+                    <option value="">All (Knows + Facts)</option>
+                    <option value="knows">Knows</option>
+                    <option value="fact">Facts</option>
+                </select>
+            </label>
+            <button type="submit">Apply</button>
+        </form>
+
+        <p class="synth-status" data-gp-list-status role="status">Loading…</p>
+        <div class="wk-gp-cards" data-gp-list-body></div>
+        <nav class="library-pager" aria-label="Records pages" data-gp-pager hidden></nav>
+    </section>
+
+    <details class="synth-card library-card" data-gp-settings-details>
+        <summary><h2>Gameplay &amp; Rumor Settings</h2></summary>
+        <p class="synth-muted">Adjust global <code>WORLDKNOWLEDGE_*</code> gameplay and rumor settings directly here, or open <a href="{{ ui_base_path }}/configuration?tab=settings">Global Settings</a>.</p>
+        <p class="synth-status" data-gp-settings-status role="status"></p>
+        <div class="wk-gp-settings" data-gp-settings-body></div>
+    </details>
+</div>
+
+{{ ui.toast() }}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ ui_base_path }}/assets/worldknowledge-gameplay.js?v=wk-2c" defer></script>
+{% endblock %}

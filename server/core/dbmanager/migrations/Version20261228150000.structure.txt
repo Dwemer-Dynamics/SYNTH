@@ -1,0 +1,9 @@
+column|public|core_director_audio_attempt|attempt_id|text|text|NO||
+column|public|core_director_audio_attempt|request_id|text|text|NO||
+column|public|core_director_audio_attempt|request_sha256|text|text|NO||
+column|public|core_director_audio_attempt|session_id|text|text|NO||
+column|public|core_director_audio_attempt|state|text|text|NO||
+constraint|public|core_director_audio_attempt|core_director_audio_attempt_pkey|p|t|PRIMARY KEY (session_id, request_id)
+constraint|public|core_director_audio_attempt|core_director_audio_attempt_state_check|c|t|CHECK ((state = ANY (ARRAY['pending_or_uncertain'::text, 'committed'::text])))
+index|public|core_director_audio_attempt|core_director_audio_attempt_pkey|CREATE UNIQUE INDEX core_director_audio_attempt_pkey ON public.core_director_audio_attempt USING btree (session_id, request_id)
+table|public|core_director_audio_attempt|BASE TABLE

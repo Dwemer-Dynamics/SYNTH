@@ -1,0 +1,9 @@
+{
+    "schema": "synth.catalog-pack.v1",
+    "pack_id": "fallout4-characters",
+    "kind": "fallout4_content",
+    "version": 2026122101,
+    "order": 100,
+    "description": "Named Fallout 4 and DLC character biographies with their stable actor mappings, and equipment descriptions.",
+    "files": ["fallout4_content_pack.json"]
+}

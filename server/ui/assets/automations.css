@@ -1,0 +1,112 @@
+/*
+ * Automations (automations.js), scoped to .automations-page: chevo's automations.css in the SYNTH palette. The page
+ * shell owns the gutters and the header bar. Cards follow the Server Plugins cards with an accent hover edge.
+ */
+.automations-page [hidden] { display: none !important; }
+.automations-page .auto-dim { color: var(--synth-text-muted); }
+.automations-page h2 { margin: 0 0 4px; font-size: 1.1em; }
+.automations-page .auto-lead { margin: 0; color: var(--synth-text-muted); font-size: .9em; }
+.automations-page .auto-section { margin: 0 0 20px; }
+.automations-page .auto-section-head { margin: 0 0 10px; }
+.automations-page .auto-note { margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgba(216, 165, 76, .4); border-radius: 6px; background: rgba(98, 73, 27, .22); color: #f3e2bd; }
+.automations-page .auto-note b { color: #fff; }
+.automations-page .auto-status:empty { display: none; }
+.automations-page .auto-context { margin: 0 0 12px; font-size: .85em; overflow-wrap: anywhere; }
+.automations-page .auto-context:empty { display: none; }
+
+/* Running now: a strip with a live dot; quiet (no colour edge) when nothing runs. */
+.automations-page .auto-running { margin: 0 0 16px; padding: 10px 12px; border: 1px solid rgba(var(--synth-accent-rgb), .45); border-left-width: 4px; border-radius: 6px; background: rgba(var(--synth-accent-rgb), .06); }
+.automations-page .auto-running.is-idle { border-color: var(--synth-border); background: var(--synth-surface-1); }
+.automations-page .auto-running h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 1em; }
+.automations-page .auto-live { width: 9px; height: 9px; border-radius: 50%; background: var(--synth-accent); animation: auto-pulse 1.8s ease-out infinite; }
+.automations-page .is-idle .auto-live { background: #666; animation: none; }
+.automations-page .auto-live-note { font-size: 12px; font-weight: 400; }
+@keyframes auto-pulse { 70% { box-shadow: 0 0 0 7px rgba(var(--synth-accent-rgb), 0); } 100% { box-shadow: 0 0 0 0 rgba(var(--synth-accent-rgb), 0); } }
+@media (prefers-reduced-motion: reduce) { .automations-page .auto-live { animation: none; } }
+.automations-page .auto-running-list { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.automations-page .auto-run { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 6px; background: var(--synth-surface-2, var(--synth-surface-1)); }
+.automations-page .auto-run[data-claimed=true] { border-inline-start: 3px solid var(--synth-accent); }
+.automations-page .auto-run-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.automations-page .auto-run p { margin: 0; }
+.automations-page .auto-run-who { color: var(--synth-text-muted); }
+.automations-page .auto-run-meta { margin-top: 2px !important; color: var(--synth-text-muted); font-size: .85em; }
+.automations-page .auto-run-none { color: var(--synth-text-muted); font-size: .9em; }
+
+/* Search and filter chips. */
+.automations-page .auto-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; }
+.automations-page .auto-search { flex: 1 1 260px; max-width: 420px; margin: 0; }
+.automations-page .auto-search input { width: 100%; box-sizing: border-box; margin: 0; }
+.automations-page .auto-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.automations-page .auto-filters .btn-base { margin: 0 !important; }
+.automations-page .auto-filters .btn-base[aria-pressed=true] { border-color: var(--synth-accent) !important; color: var(--synth-accent-bright) !important; }
+.automations-page .auto-count { margin-left: 2px; color: var(--synth-text-muted); font-weight: 400; }
+.automations-page .auto-nomatch { color: var(--synth-text-muted); }
+
+/* Cards: up to three per row on a wide frame, one on a phone. */
+.automations-page .auto-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.automations-page .auto-grid:empty { display: none; }
+.automations-page [data-errands] + .auto-grid { margin-top: 12px; }
+.automations-page .auto-card { display: flex; gap: 12px; min-width: 0; padding: 12px; border: 1px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-1); color: var(--synth-text); }
+.automations-page .auto-card:hover, .automations-page .auto-card:focus-within { border-color: rgba(var(--synth-accent-rgb), .45); }
+.automations-page .auto-card-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.automations-page .auto-card p { margin: 0; }
+.automations-page .auto-sentence { font-size: 1.02em; line-height: 1.45; }
+.automations-page .auto-sentence b { color: var(--synth-text); }
+.automations-page .auto-arrow { margin: 0 2px; color: var(--synth-accent); font-weight: 700; }
+.automations-page .auto-facts { margin-top: 6px !important; color: var(--synth-text-muted); font-size: .85em; }
+.automations-page .auto-card-side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 8px; }
+.automations-page .auto-card-side:empty { display: none; }
+.automations-page .auto-card-side .btn-base { margin: 0 !important; white-space: nowrap; }
+.automations-page .auto-script-name { margin: 0 0 2px; color: var(--synth-text); font-size: 1.02em; font-weight: 600; }
+.automations-page .auto-desc { color: var(--synth-text-muted); font-size: .92em; }
+
+/* Errand scripts: a saved-script card that opens into its step builder. */
+.automations-page .auto-errand-lead { grid-column: 1 / -1; }
+.automations-page .auto-errand { display: block; overflow-wrap: anywhere; }
+.automations-page .auto-errand summary { cursor: pointer; font-weight: 600; }
+.automations-page .auto-errand summary:focus-visible { outline: 2px solid var(--synth-accent); outline-offset: 4px; }
+.automations-page .auto-errand p { margin: 6px 0 0; font-size: .9em; }
+.automations-page .auto-errand ol { margin: 6px 0 0; padding-left: 1.6em; }
+.automations-page .auto-errand .work-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.automations-page .auto-errand .work-actions .btn-base { margin: 0 !important; }
+.automations-page .auto-errand select { min-width: 0; max-width: 100%; }
+.automations-page [data-errands] > p.synth-muted { grid-column: 1 / -1; margin: 0; }
+
+/* Recent visits: one read-only disclosure under the running rows. */
+.automations-page .auto-run-history { list-style: none; }
+.automations-page .visit-history { font-size: .85rem; }
+.automations-page .visit-history summary { cursor: pointer; color: var(--synth-text-muted); }
+.automations-page .visit-history summary:hover { color: var(--synth-text); }
+.automations-page .visit-history ul { display: grid; gap: 3px; margin: 6px 0 0; padding: 0; list-style: none; }
+.automations-page .visit-history li { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 3px 8px; border-inline-start: 3px solid var(--synth-warning); border-radius: 3px; background: var(--synth-surface-1); }
+.automations-page .visit-history li[data-outcome="completed"] { border-inline-start-color: var(--synth-success); }
+.automations-page .visit-history li span:first-child { color: var(--synth-text-muted); }
+
+/* Empty state. */
+.automations-page .auto-empty { padding: 18px; border: 1px dashed var(--synth-border); border-radius: 8px; background: var(--synth-surface-1); }
+.automations-page .auto-empty > p { max-width: 70ch; margin: 0 0 8px; color: var(--synth-text); }
+
+/* Dialogs: New Automation and the routine editor. */
+.automations-page .auto-dialog { width: min(560px, 94vw); max-height: min(88vh, 900px); padding: 0; overflow-wrap: anywhere; }
+.automations-page .auto-dialog .synth-dialog-head { padding: 12px 12px 12px 18px; }
+.automations-page .auto-dialog-body { padding: 12px 18px; }
+.automations-page .auto-dialog-body p { margin: 0 0 10px; }
+.automations-page .auto-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 18px 14px; }
+.automations-page .auto-dialog-actions .btn-base { margin: 0 !important; }
+.automations-page .auto-new-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.automations-page .auto-new-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--synth-border); border-radius: 6px; }
+.automations-page .auto-new-list .btn-base { margin: 0 !important; flex: none; }
+.automations-page .routine-hours { width: min(520px, 94vw); max-width: revert; max-height: min(88dvh, 900px); box-sizing: border-box; padding: 18px 20px; overflow: hidden; overflow-wrap: anywhere; }
+.automations-page .routine-hours[open] { display: flex; flex-direction: column; }
+.automations-page .routine-hours .routine-hours-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.automations-page .routine-hours p { margin: 8px 0 0; }
+.automations-page .routine-hours label { display: grid; gap: 3px; margin: 10px 0 0; }
+.automations-page .routine-hours select { width: 100%; min-width: 0; }
+.automations-page .routine-hours footer { flex: 0 0 auto; }
+
+/* Phones: a card's buttons move under its text, so nothing scrolls sideways. */
+@media (max-width: 560px) {
+    .automations-page .auto-card, .automations-page .auto-run { flex-direction: column; align-items: stretch; }
+    .automations-page .auto-card-side { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
+    .automations-page .auto-search { max-width: none; }
+}

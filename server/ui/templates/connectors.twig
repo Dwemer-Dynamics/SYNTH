@@ -1,0 +1,54 @@
+{#
+  Settings > AI & Voice: the LLM, TTS, STT and ITT connector pages (/ui/configuration?tab=llm|ttscfg|sttcfg|ittcfg),
+  chevo's connectors.twig and tts-connectors.twig in SYNTH form. One template and one module serve all four kinds:
+  `connector` (ui/public/index.php) names the edit API entity, the short kind and the header note. LLM and ITT list the
+  saved connectors (LLM with New and Import, ITT with New); TTS and STT list one fixed entry per service instead. The
+  template is the skeleton only; ui/assets/connectors.js (SynthUi.page('connectors')) fills the list and the editor from
+  /api/v1/edit/<entity>, its _setup and readiness routes. Saved API keys are never sent to this page: a connector names a
+  key by reference, set through /<entity>/<id>/key. Test opens the kind's test page in the dialog below, only when pressed.
+#}
+{% extends connector.tab == 'ttscfg' ? 'layouts/tts-studio.twig' : 'layouts/page.twig' %}
+{% set services = connector.tab in ['ttscfg', 'sttcfg'] %}
+{% set llm = connector.tab == 'llm' %}
+{% set page = {key: 'connectors', class: 'connectors-page connectors-' ~ connector.tab ~ (services ? ' cp-on' : ''),
+    title: connector.kind ~ ' Connectors', note: connector.note, head_class: 'cw-page-head'} %}
+{% block styles %}{% if connector.tab == 'ttscfg' %}{{ parent() }}{% endif %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/connectors.css?v=wp6">{% endblock %}
+{# TTS shares the section links with Studio, without its provider tabs. #}
+{% block page_tabs %}{% endblock %}
+{% block page_attrs %} data-entity="{{ connector.entity }}" data-kind="{{ connector.kind }}" data-tab="{{ connector.tab }}"{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<div class="{{ llm ? 'llm-layout' : 'layout' }} connector-layout">
+    <div class="{{ llm ? 'llm-left' : 'left-col' }} connector-list-panel" aria-label="{{ connector.kind }} {{ services ? 'services' : 'connectors' }}">
+{% if services %}
+        <div class="cp-presets" role="region" aria-labelledby="cp-title">
+            <h2 class="group-title cp-title" id="cp-title">Services</h2>
+            <ul class="list-wrap cp-list" aria-label="{{ connector.kind }} services" aria-busy="true" data-cw-services></ul>
+        </div>
+{% else %}
+        <div class="btn-row sidebar-action-grid{{ llm ? '' : ' single-action' }}">
+            <button type="button" class="btn-save" data-cw-new>New</button>
+{% if llm %}
+            <button type="button" data-cw-import>Import</button>
+            <input type="file" accept=".csv,text/csv" multiple hidden data-cw-import-file>
+{% endif %}
+        </div>
+        <p class="connector-transfer-status" data-cw-side-status role="status"></p>
+        <form class="list-filters" role="search" aria-label="Search connectors" data-cw-search>
+            <label class="visually-hidden" for="cw-filter">Search connectors</label>
+            <input type="text" id="cw-filter" placeholder="Search connectors" autocomplete="off" data-cw-filter>
+            <button type="submit">Search</button>
+        </form>
+        <div class="{{ llm ? 'conn-list' : 'list-wrap' }} connector-list" aria-busy="true" data-cw-list></div>
+        <div class="connector-list-foot" data-cw-foot></div>
+{% endif %}
+    </div>
+    <div class="{{ llm ? 'llm-right' : 'right-col' }} connector-editor-panel" aria-live="polite" data-cw-editor>
+        {{ ui.loading('Loading connectors…') }}
+    </div>
+</div>
+{{ ui.modal('cw-test', connector.kind ~ ' connector test', {class: 'synth-test-modal', close_attrs_html: 'data-close',
+    content_html: '<iframe title="' ~ connector.kind ~ ' connector test" src="about:blank"></iframe>'}) }}
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/connectors.js?v=wp6" defer></script>{% endblock %}

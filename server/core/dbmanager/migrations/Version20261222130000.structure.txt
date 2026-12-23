@@ -1,0 +1,11 @@
+# Spectator policy, runtime binding and original admission.
+column|public|core_config_setting|spectator_epoch|uuid|uuid|YES||
+column|public|core_config_setting|spectator_revision|bigint|int8|YES||
+column|public|core_request_execution|spectator_context_sequence|bigint|int8|YES||
+column|public|core_request_execution|spectator_enabled|boolean|bool|YES||
+column|public|core_request_execution|spectator_epoch|uuid|uuid|YES||
+column|public|core_request_execution|spectator_revision|bigint|int8|YES||
+column|public|core_runtime_session|spectator_applied|bigint|int8|YES||
+column|public|core_runtime_session|spectator_epoch|uuid|uuid|YES||
+column|public|core_runtime_session|spectator_generation|bigint|int8|YES||
+column|public|core_runtime_session|spectator_verifier|text|text|YES||

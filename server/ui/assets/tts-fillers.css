@@ -1,0 +1,15 @@
+/* Keep Studio line controls readable at narrow widths. */
+#tts-fillers { color: var(--synth-text); overflow-wrap: anywhere; }
+#tts-fillers .content-section { margin-block: 16px; padding: 16px; background: var(--synth-surface-2); border: 1px solid var(--synth-border); border-radius: 8px; }
+#tts-fillers h2 { margin: 0 0 12px; font-size: 18px; }
+#tts-fillers .filler-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
+#tts-fillers .filler-row + .filler-row { border-top: 1px solid var(--synth-border); }
+#tts-fillers label, #tts-fillers input[type=text], #tts-fillers select { flex: 1 1 220px; min-width: 0; max-width: 100%; }
+#tts-fillers input[type=checkbox] { margin-right: 10px; }
+#tts-fillers .tts-hint { color: var(--synth-text-muted); font-size: 14px; }
+#tts-fillers [hidden] { display: none; }
+#tts-fillers .tts-error { color: var(--synth-danger, #ff9388); }
+@media (max-width: 600px) {
+    #tts-fillers .filler-row label { flex-basis: 100%; }
+    #tts-fillers button, #tts-fillers select { min-height: 44px; }
+}

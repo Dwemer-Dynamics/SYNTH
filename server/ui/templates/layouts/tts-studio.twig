@@ -1,0 +1,36 @@
+{% extends 'layouts/page.twig' %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-navigation.css">{% endblock %}
+{% block page_head %}
+{% import 'components/ui.twig' as ui %}
+{% set sections %}
+<nav class="tts-sections" aria-label="TTS sections">
+    <a href="{{ ui_base_path }}/configuration?tab=ttscfg"{% if page.key == 'connectors' %} aria-current="page"{% endif %}><span aria-hidden="true">🔌</span> Connectors</a>
+    <a href="{{ ui_base_path }}/tts-studio"{% if page.key != 'connectors' %} aria-current="{{ page.key in ['pronunciations', 'fillers'] ? 'true' : 'page' }}"{% endif %}><span aria-hidden="true">📢</span> Studio</a>
+</nav>
+{% endset %}
+{{ ui.page_head(page.title, page.note, {actions_html: sections}) }}
+{% endblock %}
+{% block page_tabs %}
+{% set active_tab = page.key in ['pronunciations', 'fillers'] ? page.key : studio_tab %}
+<nav class="tts-studio-tabs" aria-label="TTS Studio">
+    {% set badges = {samples: 'Local', fallbacks: 'Per connector', fillers: 'Global', pronunciations: 'Global', higgs: 'No Connector'} %}
+    {% for label, keys in {
+        'Connectors': ['pockettts', 'chatterbox', 'xtts', 'higgs', 'omnivoice', 'cartesia', 'inworld'],
+        'Configuration': ['samples', 'fallbacks', 'fillers', 'pronunciations']
+    } %}
+    <div class="tts-tab-group" role="group" aria-label="{{ label }}">
+        <span aria-hidden="true">{{ label }}</span>
+        <div class="tts-tab-list">
+            {% for key in keys %}
+            {% for item in nav.studio[0].items|filter(item => item.key == key) %}
+            <a href="{{ ui_base_path ~ item.href }}" data-tab="{{ key }}"{% if item.driver is defined %} data-driver="{{ item.driver }}"{% endif %}{% if key == active_tab %} aria-current="page"{% endif %}>
+                <span>{{ item.label }}</span>
+                <span class="tts-badge{{ label == 'Configuration' ? ' is-set' : '' }}"{% if item.driver is defined %} data-provider-status{% endif %}>{{ badges[key]|default('Not checked') }}</span>
+            </a>
+            {% endfor %}
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+</nav>
+{% endblock %}

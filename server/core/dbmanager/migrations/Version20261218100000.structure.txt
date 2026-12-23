@@ -1,0 +1,54 @@
+# Structure of Version20261218100000 (Background Life drive mode and caps economy). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_bgl_activity|action|text|text|NO||
+column|public|core_bgl_activity|caps|integer|int4|NO|0|
+column|public|core_bgl_activity|context_sequence|bigint|int8|NO||
+column|public|core_bgl_activity|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_bgl_activity|gamets|bigint|int8|NO||
+column|public|core_bgl_activity|generation|bigint|int8|NO||
+column|public|core_bgl_activity|goods|text|text|YES||
+column|public|core_bgl_activity|goods_count|integer|int4|NO|0|
+column|public|core_bgl_activity|id|bigint|int8|NO|nextval('core_bgl_activity_id_seq'::regclass)|
+column|public|core_bgl_activity|npc_form_id|text|text|NO||
+column|public|core_bgl_activity|npc_name|text|text|NO||
+column|public|core_bgl_activity|other_form_id|text|text|YES||
+column|public|core_bgl_activity|other_name|text|text|YES||
+column|public|core_bgl_activity|place_name|text|text|NO|''::text|
+column|public|core_bgl_activity|playthrough_id|text|text|NO||
+column|public|core_bgl_activity|reason|text|text|YES||
+column|public|core_bgl_activity|refusal|text|text|YES||
+column|public|core_bgl_activity|run_id|bigint|int8|NO||
+column|public|core_bgl_activity|session_id|text|text|NO||
+column|public|core_bgl_activity|status|text|text|NO||
+column|public|core_bgl_npc_rule|drive|text|text|NO|'none'::text|
+column|public|core_bgl_npc_rule|id|bigint|int8|NO|nextval('core_bgl_npc_rule_id_seq'::regclass)|
+column|public|core_bgl_npc_rule|job|text|text|NO|'none'::text|
+column|public|core_bgl_npc_rule|merchant|text|text|NO|'none'::text|
+column|public|core_bgl_npc_rule|npc_form_id|text|text|NO||
+column|public|core_bgl_npc_rule|playthrough_id|text|text|NO||
+column|public|core_bgl_npc_rule|updated_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_bgl_activity|core_bgl_activity_action_check|c|t|CHECK ((action = ANY (ARRAY['work'::text, 'sell'::text, 'buy'::text, 'travel'::text, 'socialize'::text, 'rest'::text])))
+constraint|public|core_bgl_activity|core_bgl_activity_amount_check|c|t|CHECK (((abs(goods_count) <= 100) AND (abs(caps) <= 10000) AND ((status = 'done'::text) OR ((goods_count = 0) AND (caps = 0)))))
+constraint|public|core_bgl_activity|core_bgl_activity_context_fkey|f|t|FOREIGN KEY (session_id, generation, context_sequence) REFERENCES core_runtime_context(session_id, generation, snapshot_sequence) ON DELETE CASCADE
+constraint|public|core_bgl_activity|core_bgl_activity_goods_check|c|t|CHECK (((goods IS NULL) OR (goods = ANY (ARRAY['food'::text, 'water'::text, 'chems'::text, 'ammo'::text, 'scrap'::text, 'weapons'::text, 'armor'::text, 'clothing'::text]))))
+constraint|public|core_bgl_activity|core_bgl_activity_npc_check|c|t|CHECK (((npc_form_id ~ '^0x[0-9A-F]{8}$'::text) AND (length(npc_name) >= 1) AND (length(npc_name) <= 128)))
+constraint|public|core_bgl_activity|core_bgl_activity_other_check|c|t|CHECK ((((other_form_id IS NULL) = (other_name IS NULL)) AND ((other_form_id IS NULL) OR ((other_form_id ~ '^0x[0-9A-F]{8}$'::text) AND (other_form_id <> npc_form_id) AND (length(other_name) >= 1) AND (length(other_name) <= 128)))))
+constraint|public|core_bgl_activity|core_bgl_activity_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_bgl_activity|core_bgl_activity_place_check|c|t|CHECK ((length(place_name) <= 128))
+constraint|public|core_bgl_activity|core_bgl_activity_reason_check|c|t|CHECK (((reason IS NULL) OR (length(reason) <= 200)))
+constraint|public|core_bgl_activity|core_bgl_activity_refusal_check|c|t|CHECK ((((status = 'refused'::text) = (refusal IS NOT NULL)) AND ((refusal IS NULL) OR (refusal ~ '^[a-z_]{1,64}$'::text))))
+constraint|public|core_bgl_activity|core_bgl_activity_run_fkey|f|t|FOREIGN KEY (run_id) REFERENCES core_bgl_run(id) ON DELETE CASCADE
+constraint|public|core_bgl_activity|core_bgl_activity_status_check|c|t|CHECK ((status = ANY (ARRAY['done'::text, 'refused'::text])))
+constraint|public|core_bgl_activity|core_bgl_activity_time_check|c|t|CHECK ((gamets > 0))
+constraint|public|core_bgl_npc_rule|core_bgl_npc_rule_drive_check|c|t|CHECK ((drive = ANY (ARRAY['none'::text, 'work'::text, 'trade'::text, 'socialize'::text, 'travel'::text, 'rest'::text])))
+constraint|public|core_bgl_npc_rule|core_bgl_npc_rule_job_check|c|t|CHECK ((job = ANY (ARRAY['none'::text, 'farmer'::text, 'scavenger'::text, 'laborer'::text, 'guard'::text, 'mechanic'::text, 'doctor'::text, 'bartender'::text, 'caravan'::text])))
+constraint|public|core_bgl_npc_rule|core_bgl_npc_rule_merchant_check|c|t|CHECK ((merchant = ANY (ARRAY['none'::text, 'general'::text, 'weapons'::text, 'armor'::text, 'chems'::text, 'food'::text, 'clothing'::text])))
+constraint|public|core_bgl_npc_rule|core_bgl_npc_rule_npc_check|c|t|CHECK ((npc_form_id ~ '^0x[0-9A-F]{8}$'::text))
+constraint|public|core_bgl_npc_rule|core_bgl_npc_rule_pkey|p|t|PRIMARY KEY (id)
+index|public|core_bgl_activity|core_bgl_activity_npc_idx|CREATE INDEX core_bgl_activity_npc_idx ON public.core_bgl_activity USING btree (playthrough_id, npc_form_id, id)
+index|public|core_bgl_activity|core_bgl_activity_other_idx|CREATE INDEX core_bgl_activity_other_idx ON public.core_bgl_activity USING btree (playthrough_id, other_form_id, id)
+index|public|core_bgl_activity|core_bgl_activity_pkey|CREATE UNIQUE INDEX core_bgl_activity_pkey ON public.core_bgl_activity USING btree (id)
+index|public|core_bgl_activity|core_bgl_activity_run_idx|CREATE INDEX core_bgl_activity_run_idx ON public.core_bgl_activity USING btree (run_id)
+index|public|core_bgl_npc_rule|core_bgl_npc_rule_npc_idx|CREATE UNIQUE INDEX core_bgl_npc_rule_npc_idx ON public.core_bgl_npc_rule USING btree (playthrough_id, npc_form_id)
+index|public|core_bgl_npc_rule|core_bgl_npc_rule_pkey|CREATE UNIQUE INDEX core_bgl_npc_rule_pkey ON public.core_bgl_npc_rule USING btree (id)
+table|public|core_bgl_activity|BASE TABLE
+table|public|core_bgl_npc_rule|BASE TABLE

@@ -1,0 +1,35 @@
+# Structure of Version20261208160000 (action receipts and action metadata). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_action_metadata|action_id|text|text|NO||
+column|public|core_action_metadata|overrides|jsonb|jsonb|NO||
+column|public|core_action_metadata|owner|text|text|NO||
+column|public|core_action_metadata|revision|bigint|int8|NO||
+column|public|core_action_metadata|updated_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+column|public|core_action_receipt|action_id|text|text|NO||
+column|public|core_action_receipt|action|text|text|NO||
+column|public|core_action_receipt|actor_form_id|text|text|YES||
+column|public|core_action_receipt|actor_name|text|text|NO||
+column|public|core_action_receipt|created_at|timestamp with time zone|timestamptz|NO|clock_timestamp()|
+column|public|core_action_receipt|game_seconds|bigint|int8|NO|0|
+column|public|core_action_receipt|generation|bigint|int8|NO||
+column|public|core_action_receipt|origin_request_id|text|text|NO||
+column|public|core_action_receipt|outcome|text|text|NO||
+column|public|core_action_receipt|reason|text|text|YES||
+column|public|core_action_receipt|session_id|text|text|NO||
+constraint|public|core_action_metadata|core_action_metadata_action|c|t|CHECK ((action_id ~ '^[a-z][a-z0-9_]{0,63}$'::text))
+constraint|public|core_action_metadata|core_action_metadata_overrides|c|t|CHECK (((jsonb_typeof(overrides) = 'object'::text) AND (octet_length((overrides)::text) <= 4000)))
+constraint|public|core_action_metadata|core_action_metadata_owner|c|t|CHECK ((owner ~ '^[a-z][a-z0-9_]{0,31}$'::text))
+constraint|public|core_action_metadata|core_action_metadata_pkey|p|t|PRIMARY KEY (owner, action_id)
+constraint|public|core_action_metadata|core_action_metadata_revision|c|t|CHECK ((revision >= 1))
+constraint|public|core_action_receipt|core_action_receipt_action_check|c|t|CHECK ((action ~ '^[A-Z][A-Za-z]{1,63}$'::text))
+constraint|public|core_action_receipt|core_action_receipt_action_id_check|c|t|CHECK ((action_id ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'::text))
+constraint|public|core_action_receipt|core_action_receipt_actor_check|c|t|CHECK (((length(actor_name) >= 1) AND (length(actor_name) <= 128)))
+constraint|public|core_action_receipt|core_action_receipt_game_seconds_check|c|t|CHECK ((game_seconds >= 0))
+constraint|public|core_action_receipt|core_action_receipt_generation_check|c|t|CHECK ((generation >= 0))
+constraint|public|core_action_receipt|core_action_receipt_outcome_check|c|t|CHECK ((outcome = ANY (ARRAY['applied'::text, 'refused'::text, 'cancelled'::text, 'expired'::text, 'failed'::text, 'unknown'::text])))
+constraint|public|core_action_receipt|core_action_receipt_pkey|p|t|PRIMARY KEY (action_id)
+constraint|public|core_action_receipt|core_action_receipt_reason_check|c|t|CHECK (((reason IS NULL) OR (reason ~ '^[a-z][a-z0-9_]{0,31}$'::text)))
+index|public|core_action_metadata|core_action_metadata_pkey|CREATE UNIQUE INDEX core_action_metadata_pkey ON public.core_action_metadata USING btree (owner, action_id)
+index|public|core_action_receipt|core_action_receipt_actor_recent|CREATE INDEX core_action_receipt_actor_recent ON public.core_action_receipt USING btree (session_id, lower(actor_name), created_at DESC)
+index|public|core_action_receipt|core_action_receipt_pkey|CREATE UNIQUE INDEX core_action_receipt_pkey ON public.core_action_receipt USING btree (action_id)
+table|public|core_action_metadata|BASE TABLE
+table|public|core_action_receipt|BASE TABLE

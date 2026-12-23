@@ -1,0 +1,57 @@
+{#
+  Control Panel > Diagnostics > Request Logs (/ui/?section=control&tab=requests): every request sent to a language
+  model (core_llm_request_log), newest first. ui/assets/request-logs.js fills it from the read-only edit API
+  (/api/v1/edit/llm-request-log) and the purpose list (/api/v1/control/request-log-purposes). Nothing is sent or replayed.
+  The Log select follows CHIM 4; SYNTH records language-model requests only, so the speech, transcription and vision
+  logs show that nothing is recorded.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'request-logs', class: 'control-view request-logs-page', title: 'Request Logs', note: 'Each request sent to an LLM, speech, transcription or vision service, with what was sent and what came back'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/control-records.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_body %}
+<div class="record-card">
+    <div class="record-toolbar">
+        <nav aria-label="Log pages" data-pager>
+            <a class="button" data-previous hidden>Previous</a>
+            <a class="button" data-next hidden>Next</a>
+            {% for size in ['100', '200'] %}
+                <a class="button" data-size="{{ size }}">Limit {{ size }}</a>
+            {% endfor %}
+        </nav>
+        <form class="control-filters" data-filters role="search" aria-label="Filter request logs">
+            <label>Log<select name="log" data-log><option value="">Language model</option><option value="tts">Speech (TTS)</option><option value="stt">Transcription (STT)</option><option value="vision">Vision</option></select></label>
+            <label data-purpose-field>Purpose<select name="purpose" data-purpose><option value="">All</option></select></label>
+            <label>Status<select name="status"><option value="">All</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="running">Running</option><option value="cancelled">Cancelled</option></select></label>
+            <label>Search<input type="search" name="q" maxlength="200" placeholder="Model, driver, purpose, error or reply"></label>
+            <label>Request ID<input type="text" name="request" maxlength="200" spellcheck="false" autocomplete="off"></label>
+            <button type="submit">Apply</button><a class="button" data-clear hidden>Clear filters</a><a class="button" data-refresh>Refresh</a>
+        </form>
+    </div>
+<p class="synth-status record-meta" data-status role="status">Loading requests…</p>
+<div class="record-empty" data-empty hidden></div>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Language model requests" data-region hidden>
+    <table class="synth-table control-table">
+        <colgroup>{% for width in [6,14,18,10,16,8,8,20] %}<col style="width:{{ width }}%">{% endfor %}</colgroup>
+        <thead><tr><th scope="col">ID</th><th scope="col">Time</th><th scope="col">Connector / Model</th><th scope="col">Status</th><th scope="col" title="Prompt / completion / total">Tokens (In / Out / Total)</th><th scope="col">Request</th><th scope="col">Result</th><th scope="col">Error</th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+</div>
+<dialog class="control-dialog" data-dialog aria-labelledby="request-log-title">
+    <div class="synth-dialog-head">
+        <h2 id="request-log-title" class="control-dialog-title" data-dialog-title>Request</h2>
+        <button type="button" class="synth-dialog-close" data-close aria-label="Close">×</button>
+    </div>
+    <div class="control-dialog-body">
+        <div class="control-toggle" role="group" aria-label="Payload shown"><button type="button" data-kind="request">Request</button><button type="button" data-kind="result">Result</button></div>
+        <p class="synth-status" data-dialog-status role="status"></p>
+        <dl class="control-summary" data-summary hidden></dl>
+        <pre class="control-pre" data-payload></pre>
+    </div>
+    <div class="synth-dialog-foot">
+        <button type="button" data-close>Close</button>
+    </div>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/request-logs.js" defer></script>{% endblock %}

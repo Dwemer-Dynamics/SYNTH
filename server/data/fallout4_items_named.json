@@ -1,0 +1,619 @@
+{
+  "schema": "synth.fallout4-content.v1",
+  "content_version": "2026-12-20-k5b-named-items-1",
+  "scope": "The 43 reviewed named variants of shared Fallout 4 and DLC weapon and armour bases. Each row is keyed by its LVLI constructor record, never a weapon or armour base, and is shown only for an equipped item whose display name and base record match display_name and one of carriers.",
+  "content_license": "CC-BY-SA-4.0",
+  "npcs": [],
+  "items": [
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0022576D",
+      "name": "Kremvh's Tooth (named item)",
+      "display_name": "Kremvh's Tooth",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "00033FE0"
+        }
+      ],
+      "description": "A named machete fitted with a jagged sacrificial blade. Its cuts are known to leave bleeding, poisoned wounds.",
+      "source_url": "https://fallout.fandom.com/wiki/Kremvh%27s_Tooth"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00225AC1",
+      "name": "Kellogg's pistol (named item)",
+      "display_name": "Kellogg's pistol",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000CE97D"
+        }
+      ],
+      "description": "A named .44 revolver. Its critical hits are said to leave the shooter ready to act again at once.",
+      "source_url": "https://fallout.fandom.com/wiki/Kellogg%27s_pistol_(Fallout_4)"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "002266FB",
+      "name": "Lorenzo's Artifact gun (named item)",
+      "display_name": "Lorenzo's Artifact gun",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000DDB7C"
+        }
+      ],
+      "description": "A named gamma gun fitted with a strange removable artifact. It throws targets back with a burst of directed force.",
+      "source_url": "https://fallout.fandom.com/wiki/Lorenzo%27s_Artifact_gun"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "002266FC",
+      "name": "Zeta gun (named item)",
+      "display_name": "Zeta gun",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000DDB7C"
+        }
+      ],
+      "description": "A named gamma gun fitted with a removable Zeta modification that changes its discharge.",
+      "source_url": "https://fallout.fandom.com/wiki/Zeta_gun"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0023E5EC",
+      "name": "Big Jim (named item)",
+      "display_name": "Big Jim",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000D83BF"
+        }
+      ],
+      "description": "A named pipe wrench. Its blows are known for crippling an opponent's legs.",
+      "source_url": "https://fallout.fandom.com/wiki/Big_Jim_(weapon)"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "001F61E7",
+      "name": "Overseer's Guardian (named item)",
+      "display_name": "Overseer's Guardian",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000DF42E"
+        }
+      ],
+      "description": "A named combat rifle. It fires an extra projectile with each shot without using a second round.",
+      "source_url": "https://fallout.fandom.com/wiki/Overseer%27s_Guardian"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00225963",
+      "name": "Righteous Authority (named item)",
+      "display_name": "Righteous Authority",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "0009983B"
+        }
+      ],
+      "description": "A named laser rifle. It is known for harder critical hits and a faster build-up to them.",
+      "source_url": "https://fallout.fandom.com/wiki/Righteous_Authority"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "001F61E3",
+      "name": "Spray n' Pray (named item)",
+      "display_name": "Spray n' Pray",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "0015B043"
+        }
+      ],
+      "description": "A named submachine gun. Its bullets burst in small explosions on impact.",
+      "source_url": "https://fallout.fandom.com/wiki/Spray_n%27_Pray"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00225771",
+      "name": "Le Fusil Terribles (named item)",
+      "display_name": "Le Fusil Terribles",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "0014831C"
+        }
+      ],
+      "description": "A named combat shotgun. It hits and maims harder than usual at the cost of heavier recoil.",
+      "source_url": "https://fallout.fandom.com/wiki/Le_Fusil_Terribles"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0022595F",
+      "name": "Pickman's Blade (named item)",
+      "display_name": "Pickman's Blade",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000913CA"
+        }
+      ],
+      "description": "A named combat knife with a stealth blade. It leaves bleeding wounds, though its fitted blade can be changed.",
+      "source_url": "https://fallout.fandom.com/wiki/Pickman%27s_Blade"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "00226438",
+      "name": "2076 World Series baseball bat (named item)",
+      "display_name": "2076 World Series baseball bat",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "0008E736"
+        }
+      ],
+      "description": "A named baseball bat from the 2076 World Series. A solid hit can now and then send a target flying.",
+      "source_url": "https://fallout.fandom.com/wiki/2076_World_Series_baseball_bat"
+    },
+    {
+      "plugin": "Fallout4.esm",
+      "baseid": "0021A53E",
+      "name": "Big Boy (named item)",
+      "display_name": "Big Boy",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000BD56F"
+        }
+      ],
+      "description": "A named Fat Man. It launches an extra mini nuke with each shot.",
+      "source_url": "https://fallout.fandom.com/wiki/Arturo_Rodriguez"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00057055",
+      "name": "Atom's Bulwark (named item)",
+      "display_name": "Atom's Bulwark",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00009E56"
+        },
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00009E57"
+        },
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00009E5B"
+        }
+      ],
+      "description": "A named piece of marine armour. Its protection is said to grow as its wearer takes on radiation.",
+      "source_url": "https://fallout.fandom.com/wiki/Atom%27s_Bulwark"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00051599",
+      "name": "Sergeant Ash (named item)",
+      "display_name": "Sergeant Ash",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000E5881"
+        }
+      ],
+      "description": "A named flamer. Its flames can cripple a target's legs.",
+      "source_url": "https://fallout.fandom.com/wiki/Sergeant_Ash"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0005158F",
+      "name": "Old Reliable (named item)",
+      "display_name": "Old Reliable",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "0002C8B0"
+        }
+      ],
+      "description": "A named lever-action rifle. It fires an extra projectile with each shot.",
+      "source_url": "https://fallout.fandom.com/wiki/Old_Reliable"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0005158E",
+      "name": "Kiloton Radium Rifle (named item)",
+      "display_name": "Kiloton Radium Rifle",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00025FC4"
+        }
+      ],
+      "description": "A named radium rifle. Its rounds burst in small explosions on impact.",
+      "source_url": "https://fallout.fandom.com/wiki/Kiloton_radium_rifle"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0005158D",
+      "name": "The Fish Catcher (named item)",
+      "display_name": "The Fish Catcher",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00009582"
+        }
+      ],
+      "description": "A named pole hook. It is quicker to use in deliberate, aimed strikes.",
+      "source_url": "https://fallout.fandom.com/wiki/The_Fish_Catcher"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0005158C",
+      "name": "Butcher's Hook (named item)",
+      "display_name": "Butcher's Hook",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "0004B5F4"
+        }
+      ],
+      "description": "A named meat hook. Its critical hits leave its wielder ready to act again at once.",
+      "source_url": "https://fallout.fandom.com/wiki/Butcher%27s_Hook"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0005158B",
+      "name": "Admiral's Friend (named item)",
+      "display_name": "Admiral's Friend",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00010B81"
+        }
+      ],
+      "description": "A named harpoon gun. It strikes much harder against a target that is still unhurt.",
+      "source_url": "https://fallout.fandom.com/wiki/Admiral%27s_Friend"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0005158A",
+      "name": "Recon Marine Right Arm (named item)",
+      "display_name": "Recon Marine Right Arm",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00009E57"
+        }
+      ],
+      "description": "A named marine armour right arm. It helps its wearer move faster.",
+      "source_url": "https://fallout.fandom.com/wiki/Recon_Marine_Right_Arm"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00051589",
+      "name": "Recon Marine Left Arm (named item)",
+      "display_name": "Recon Marine Left Arm",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00009E56"
+        }
+      ],
+      "description": "A named marine armour left arm. Time seems to slow for its wearer when badly hurt.",
+      "source_url": "https://fallout.fandom.com/wiki/Recon_Marine_Left_Arm"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00051588",
+      "name": "Recon Marine Helmet (named item)",
+      "display_name": "Recon Marine Helmet",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00009E58"
+        }
+      ],
+      "description": "A named marine armour helmet. It sharpens its wearer's perception and agility.",
+      "source_url": "https://fallout.fandom.com/wiki/Recon_Marine_Helmet"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00051587",
+      "name": "Recon Marine Chest Piece (named item)",
+      "display_name": "Recon Marine Chest Piece",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00009E5B"
+        }
+      ],
+      "description": "A named marine armour chest piece. It shields its wearer better while standing still.",
+      "source_url": "https://fallout.fandom.com/wiki/Recon_Marine_Chest_Piece"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0004FA7E",
+      "name": "The Harvester (named item)",
+      "display_name": "The Harvester",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000FA2F6"
+        }
+      ],
+      "description": "A named ripper. Its strikes can stagger a target.",
+      "source_url": "https://fallout.fandom.com/wiki/The_Harvester"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0004E752",
+      "name": "Skipper's Last Stand (named item)",
+      "display_name": "Skipper's Last Stand",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00010B81"
+        }
+      ],
+      "description": "A named harpoon gun. It protects its user better while reloading.",
+      "source_url": "https://fallout.fandom.com/wiki/Skipper%27s_Last_Stand"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0004923C",
+      "name": "Fencebuster (named item)",
+      "display_name": "Fencebuster",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "0008E736"
+        }
+      ],
+      "description": "A named baseball bat. Its blows cut through part of a target's armour.",
+      "source_url": "https://fallout.fandom.com/wiki/Fencebuster"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00045678",
+      "name": "Acadia's Shield (named item)",
+      "display_name": "Acadia's Shield",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "00187974"
+        }
+      ],
+      "description": "A named synth chest piece with a special modification that sharpens its wearer's abilities.",
+      "source_url": "https://fallout.fandom.com/wiki/Acadia%27s_Shield"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00045675",
+      "name": "Lucky Eddy (named item)",
+      "display_name": "Lucky Eddy",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "0002C8B0"
+        }
+      ],
+      "description": "A named lever-action rifle that brings its user a little extra luck.",
+      "source_url": "https://fallout.fandom.com/wiki/Lucky_Eddy"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00045673",
+      "name": "Radical Conversion (named item)",
+      "display_name": "Radical Conversion",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00025FC4"
+        }
+      ],
+      "description": "A named radium rifle. Its rounds cut through part of a target's armour.",
+      "source_url": "https://fallout.fandom.com/wiki/Radical_Conversion"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "0003A388",
+      "name": "Atom's Judgement (named item)",
+      "display_name": "Atom's Judgement",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000FF964"
+        }
+      ],
+      "description": "A named super sledge with a fusion-core head modification that irradiates what it strikes.",
+      "source_url": "https://fallout.fandom.com/wiki/Atom%27s_Judgement"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00034E7B",
+      "name": "Bloodletter (named item)",
+      "display_name": "Bloodletter",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00009582"
+        }
+      ],
+      "description": "A named pole hook. It leaves its targets bleeding.",
+      "source_url": "https://fallout.fandom.com/wiki/Bloodletter"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00032507",
+      "name": "Defender's Harpoon Gun (named item)",
+      "display_name": "Defender's Harpoon Gun",
+      "carriers": [
+        {
+          "plugin": "DLCCoast.esm",
+          "baseid": "00010B81"
+        }
+      ],
+      "description": "A named harpoon gun. Its harpoons cut through part of a target's armour.",
+      "source_url": "https://fallout.fandom.com/wiki/Defender%27s_harpoon_gun"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00031702",
+      "name": "The Striker (named item)",
+      "display_name": "The Striker",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000BD56F"
+        }
+      ],
+      "description": "A named Fat Man with a removable modification that launches modified bowling balls.",
+      "source_url": "https://fallout.fandom.com/wiki/The_Striker"
+    },
+    {
+      "plugin": "DLCCoast.esm",
+      "baseid": "00014459",
+      "name": "December's Child (named item)",
+      "display_name": "December's Child",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000DF42E"
+        }
+      ],
+      "description": "A named combat rifle with a special modification that fires 5.56 rounds.",
+      "source_url": "https://fallout.fandom.com/wiki/December%27s_Child"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0005178F",
+      "name": "Nuka-nuke launcher (named item)",
+      "display_name": "Nuka-nuke launcher",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000BD56F"
+        }
+      ],
+      "description": "A named Fat Man with a removable Nuka-nuke conversion.",
+      "source_url": "https://fallout.fandom.com/wiki/Nuka-nuke_launcher"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "00050DD3",
+      "name": "Sword of Wonders (named item)",
+      "display_name": "Sword of Wonders",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "00147BE4"
+        }
+      ],
+      "description": "A named Chinese officer sword. Its blade cuts through part of a target's armour.",
+      "source_url": "https://fallout.fandom.com/wiki/Sword_of_Wonders"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0004F084",
+      "name": "Cito's Shiny Slugger (named item)",
+      "display_name": "Cito's Shiny Slugger",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "0008E736"
+        }
+      ],
+      "description": "A named baseball bat. Its critical hits leave its wielder ready to act again at once.",
+      "source_url": "https://fallout.fandom.com/wiki/Cito%27s_Shiny_Slugger"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0004EC35",
+      "name": "Aeternus (named item)",
+      "display_name": "Aeternus",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000E27BC"
+        }
+      ],
+      "description": "A named Gatling laser with a special Never Ending modification that lets it keep firing without reloading.",
+      "source_url": "https://fallout.fandom.com/wiki/Aeternus"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0004E424",
+      "name": "Splattercannon (named item)",
+      "display_name": "Splattercannon",
+      "carriers": [
+        {
+          "plugin": "DLCNukaWorld.esm",
+          "baseid": "00033B60"
+        }
+      ],
+      "description": "A named handmade rifle. Each hit in a row on the same target strikes harder.",
+      "source_url": "https://fallout.fandom.com/wiki/Splattercannon"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "0004E422",
+      "name": "Throatslicer (named item)",
+      "display_name": "Throatslicer",
+      "carriers": [
+        {
+          "plugin": "DLCNukaWorld.esm",
+          "baseid": "0001AABC"
+        }
+      ],
+      "description": "A named Disciples blade. It leaves its targets bleeding.",
+      "source_url": "https://fallout.fandom.com/wiki/Throatslicer"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "00043416",
+      "name": "Hub's Alien Blaster (named item)",
+      "display_name": "Hub's Alien Blaster",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "000FF995"
+        }
+      ],
+      "description": "A named alien blaster. It is known for harder critical hits and a faster build-up to them.",
+      "source_url": "https://fallout.fandom.com/wiki/Hub%27s_Alien_Blaster"
+    },
+    {
+      "plugin": "DLCNukaWorld.esm",
+      "baseid": "00036C24",
+      "name": "The Problem Solver (named item)",
+      "display_name": "The Problem Solver",
+      "carriers": [
+        {
+          "plugin": "DLCNukaWorld.esm",
+          "baseid": "00033B60"
+        }
+      ],
+      "description": "A named handmade rifle. Each hit in a row on the same target strikes harder.",
+      "source_url": "https://fallout.fandom.com/wiki/The_Problem_Solver"
+    },
+    {
+      "plugin": "DLCRobot.esm",
+      "baseid": "00001F06",
+      "name": "Protectron's Gaze (named item)",
+      "display_name": "Protectron's Gaze",
+      "carriers": [
+        {
+          "plugin": "Fallout4.esm",
+          "baseid": "0009983B"
+        }
+      ],
+      "description": "A named laser gun that fires and reloads faster than usual.",
+      "source_url": "https://fallout.fandom.com/wiki/Protectron%27s_Gaze_(Automatron)"
+    }
+  ]
+}

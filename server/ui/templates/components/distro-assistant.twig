@@ -1,0 +1,25 @@
+{#
+  The DwemerDistro Assistant in the top bar (components/top-nav.twig), CHIM 4's slot left of the logo: the title opens
+  a panel under it that pairs this tab with the locally registered SYNTH client and asks the Launcher's engine through
+  /api/v1/assistant/{pair|ask|poll|disconnect} (api/v1/assistant/relay.php). It is a top-bar menu, so top-nav.js keeps
+  one open at a time; ui/assets/distro-assistant.js runs it. Nothing is sent until Pair or Ask is pressed.
+#}
+<details class="synth-top-menu synth-top-assistant" data-synth-menu data-distro-assistant data-api="{{ api_root_path|default(app_base_path ~ '/api/v1')|e }}/assistant/">
+    <summary class="synth-top-assistant-link" title="DwemerDistro Assistant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span class="synth-top-assistant-label">Assistant</span></summary>
+    <section class="synth-top-panel synth-assistant-panel" aria-label="DwemerDistro Assistant">
+        <p class="synth-assistant-title">DwemerDistro Assistant</p>
+        <p class="synth-assistant-note">Pair this tab with the locally registered SYNTH client. Pairing registers two read-only tools and sends no question.</p>
+        <p class="synth-assistant-note">Ask sends your text to the Launcher’s selected engine, which may incur charges. Core retains conversation history. SYNTH sends no logs, pins or save data.</p>
+        <div class="synth-assistant-actions">
+            <button type="button" data-pair>Pair with DwemerDistro</button>
+            <button type="button" data-disconnect disabled>Cancel and disconnect</button>
+        </div>
+        <form data-ask>
+            <label>Assistant question <textarea name="message" rows="2" maxlength="2000" required></textarea></label>
+            <button type="submit" disabled>Ask DwemerDistro</button>
+        </form>
+        <p role="status" class="synth-assistant-note" data-state>Disconnected</p>
+        <div class="synth-assistant-answer" aria-live="polite" data-answer></div>
+    </section>
+</details>
+<script src="{{ ui_base_path|e }}/assets/distro-assistant.js?v=wp0-1" defer></script>
