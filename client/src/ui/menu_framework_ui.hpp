@@ -953,9 +953,9 @@ inline void __stdcall render_dialogue() {
     static constexpr auto layout = [] {
         const auto& [scenes, safety, timeout, hold, mute, cooldown,
                      combat, allow, cancel, barks, period, comments, orders, pipvision,
-                     hud, subtitles, scale, portraits, notice] = behavior_page;
+                     hud, subtitles, scale, theme, portraits, notice] = behavior_page;
         return std::array{scenes, safety, timeout, hold, mute, cooldown,
-                          hud, subtitles, scale, portraits, notice,
+                          hud, subtitles, scale, theme, portraits, notice,
                           combat, allow, cancel, barks, period, comments, orders, pipvision};
     }();
     draw_page({pages[2].title, layout, pages[2].right_heading});
@@ -1639,6 +1639,14 @@ public:
 #if SYNTH_HAS_MENU_FRAMEWORK
         detail::status_hud_visible.store(!detail::status_hud_visible.load(std::memory_order_relaxed), std::memory_order_relaxed);
 #endif
+    }
+
+    // The main menu's Info HUD switch shows this flag; empty when the framework cannot draw the status card.
+    [[nodiscard]] static std::optional<bool> status_hud_shown() noexcept {
+#if SYNTH_HAS_MENU_FRAMEWORK
+        if (F4SEMenuFramework::IsInstalled()) return detail::status_hud_visible.load(std::memory_order_relaxed);
+#endif
+        return std::nullopt;
     }
 
     // `IsInstalled` is a plain `GetModuleHandleW` probe: it resolves no framework

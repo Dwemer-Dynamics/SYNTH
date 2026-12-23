@@ -140,6 +140,13 @@
     <p class="synth-muted player-card-note">Marked *text* and stage directions in your own speech are set in <a href="{{ ui_base_path }}/configuration?tab=settings&amp;settings_tab=prompt-rechat">Conversations › Player Voice</a>.</p>
     <div data-voice><p class="synth-muted" role="status">Loading voice settings…</p></div>
     <div class="player-voice-rows" data-voice-main hidden>
+        <form class="player-voice-row" data-row="PLAYER_TTS" novalidate>
+            <label class="player-voice-label" for="player-tts">Speak My Lines</label>
+            <div class="player-voice-control"><label class="player-voice-switch"><input id="player-tts" name="value" type="checkbox" aria-describedby="player-tts-help"><span data-switch-text>Off</span></label></div>
+            <p class="synth-muted player-voice-help" id="player-tts-help">Reads your own lines aloud.</p>
+            <div class="player-voice-actions"></div>
+            <p class="player-voice-status" role="status" data-row-status></p>
+        </form>
         <form class="player-voice-row" data-row="tts_connector_id" novalidate>
             <label class="player-voice-label" for="player-tts-connector">Voice Service</label>
             <div class="player-voice-control"><select id="player-tts-connector" name="value" aria-describedby="player-tts-connector-help"><option value="">Off</option></select></div>
@@ -161,6 +168,13 @@
             <div class="player-voice-actions"></div>
             <p class="player-voice-status" role="status" data-row-status></p>
         </form>
+        <form class="player-voice-row" data-row="PLAYER_MENU_VOICE" novalidate>
+            <label class="player-voice-label" for="player-menu-voice">Voice My Dialogue Choices</label>
+            <div class="player-voice-control"><label class="player-voice-switch"><input id="player-menu-voice" name="value" type="checkbox" aria-describedby="player-menu-voice-help"><span data-switch-text>Off</span></label></div>
+            <p class="synth-muted player-voice-help" id="player-menu-voice-help">Speaks the choice you pick in the dialogue menu with your voice instead of the stock voice. Needs Speak My Lines.</p>
+            <div class="player-voice-actions"></div>
+            <p class="player-voice-status" role="status" data-row-status></p>
+        </form>
     </div>
     <details class="player-voice-more" data-voice-more hidden>
         <summary>More Voice Options<span class="player-more-count" data-more-count></span></summary>
@@ -172,6 +186,13 @@
                 <div class="player-voice-actions"></div>
                 <div class="player-voice-status"><audio data-preview-audio controls hidden></audio><span class="synth-status" data-preview-status role="status"></span></div>
             </div>
+            <form class="player-voice-row" data-row="PLAYER_MENU_VOICE_SKIP_GOODBYE" novalidate>
+                <label class="player-voice-label" for="player-menu-voice-skip-goodbye">Skip Goodbye Choices</label>
+                <div class="player-voice-control"><label class="player-voice-switch"><input id="player-menu-voice-skip-goodbye" name="value" type="checkbox" aria-describedby="player-menu-voice-skip-goodbye-help"><span data-switch-text>Off</span></label></div>
+                <p class="synth-muted player-voice-help" id="player-menu-voice-skip-goodbye-help">Goodbye choices keep the stock voice.</p>
+                <div class="player-voice-actions"></div>
+                <p class="player-voice-status" role="status" data-row-status></p>
+            </form>
         </div>
         <div class="player-voice-rows" data-eleven hidden>
             <p class="synth-muted player-card-note">ElevenLabs overrides for the player. Leave a field blank to inherit the connector.</p>

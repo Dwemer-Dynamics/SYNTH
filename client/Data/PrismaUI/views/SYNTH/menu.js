@@ -207,6 +207,23 @@
         command(action, fields, ticket);
     }
 
+    // The Info HUD tile shows On or Off, and its help offers the opposite, as in CHIM 4.
+    let infoHudPending = 0;
+    function showInfoHud(button, visible) {
+        button.setAttribute('aria-pressed', String(visible));
+        button.querySelector('.panel-state').textContent = visible ? 'On' : 'Off';
+        button.dataset.help = (visible ? 'Hide' : 'Show') + ' the Info HUD';
+    }
+
+    function receiveInfoHud(data) {
+        const button = byId('info-hud-button');
+        if (!infoHudPending || data.request !== infoHudPending || typeof data.visible !== 'boolean' || !button) return;
+        infoHudPending = 0;
+        button.removeAttribute('aria-busy');
+        showInfoHud(button, data.visible);
+        if (document.activeElement === button || button.matches(':hover')) showHelp(button);
+    }
+
     function receiveHud(data) {
         if (!hudPending || data.request !== hudPending.ticket) return;
         const {action, recovery, focus} = hudPending;
@@ -438,7 +455,9 @@
     }
     // Ends the choosing state; Cancel moves after the fields so it is the only button left. Compare and Give keep
     // an unsent description for the next opening.
+    const outcome = byId('interact-outcome');
     function busy(text) {
+        if (outcome) outcome.hidden = true;
         if (intent.value.trim()) keptDraft = intent.value;
         closeItems();
         fields.hidden = true;
@@ -477,13 +496,24 @@
         fields.hidden = true;
         fields.after(leave);
         const item = offered[chosen];
-        progress.textContent = data.state === 'compared' && item ?
-            'Done. ' + item.name + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
+        const state = data.state === 'compared' && !item ? 'unavailable' : data.state;
+        const label = {compared: 'Done', given: 'Done', sent: 'Sent', uncertain: 'Transfer Unconfirmed', refused: 'Not Sent',
+            empty: 'Nothing Happened'}[state] || 'Could Not Complete';
+        const text = state === 'compared' ?
+            item.name + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
             (data.count >= quantity.valueAsNumber ? 'enough for ' : 'short of ') + 'the selected ' + quantity.value + '.' :
-            data.state === 'given' ? 'Done. Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
-            data.state === 'uncertain' ? 'Transfer unconfirmed. Check both inventories before trying again.' :
-            data.state === 'refused' ? 'Not sent. Use a spoken chat mode, wait for the current reply, then reopen the wheel.' :
-            data.state === 'empty' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.';
+            state === 'given' ? 'Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
+            state === 'sent' ? 'Your action went to ' + name + '. Closing so you can watch their reaction.' :
+            state === 'uncertain' ? 'Check both inventories before trying again.' :
+            state === 'refused' ? 'Use a spoken chat mode, wait for the current reply, then reopen the wheel.' :
+            state === 'empty' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.';
+        if (outcome) {
+            progress.textContent = '';
+            outcome.dataset.outcome = state;
+            byId('interact-outcome-label').textContent = label;
+            byId('interact-outcome-message').textContent = text;
+            outcome.hidden = false;
+        } else progress.textContent = label + '. ' + text;
         leave.textContent = 'Close';
         leave.focus();
     }
@@ -501,6 +531,7 @@
             fields.hidden = true;
             fields.after(leave);
             picker.querySelector('.interact-target').textContent = byId('npc-wheel-name').textContent;
+            if (outcome) outcome.hidden = true;
             progress.textContent = 'Checking items...';
             leave.textContent = 'Cancel';
             picker.showModal();
@@ -624,12 +655,14 @@
         command('exchangeCancel');
     }
     if (exchangeReady) byId('exchange-cancel').onclick = cancelExchange;
+    if (exchangeReady && byId('exchange-close')) byId('exchange-close').onclick = cancelExchange;
     if (exchangeReady) exchangeDialog.oncancel = event => { event.preventDefault(); cancelExchange(); };
 
     function reset() {
         window.synthDropdown?.close(false);
         retireExchange();
         retireHud();
+        infoHudPending = 0;
         dismissDiscard();
         lastEditor = null;
         voiceRevision = 0;
@@ -811,7 +844,9 @@
         byId('target').hidden = !wheelReady;
         byId('fallback').hidden = wheelReady;
         byId('target-name').textContent = byId('npc-wheel-name').textContent = npc?.name || '';
-        byId('npc-wheel-detail').textContent = npc?.location || '';
+        // CHIM 4 detail line: race · location, each shown only when the host sends it.
+        const race = typeof npc?.race === 'string' && npc.race.length <= 64 ? npc.race : '';
+        byId('npc-wheel-detail').textContent = [race, npc?.location || ''].filter(Boolean).join(' · ');
         const chips = byId('npc-wheel-chips');
         chips.replaceChildren();
         if (npc) {
@@ -976,6 +1011,38 @@
             };
             if (header) headerButtons[action] = button;
             else byId('shortcuts').append(button);
+        }
+        // CHIM 4 ends the grid with the display switches. V209's Recent Context switch goes just before Info HUD.
+        if (wheelReady && can('infoHud')) {
+            const button = document.createElement('button');
+            button.id = 'info-hud-button';
+            button.className = 'setting-btn';
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(svg.namespaceURI, 'path');
+            path.setAttribute('d', 'M2 12Q12-3 22 12 12 27 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0');
+            svg.append(path);
+            const label = document.createElement('span');
+            label.textContent = 'Info HUD';
+            const state = document.createElement('span');
+            state.className = 'panel-state';
+            button.append(svg, label, state);
+            showInfoHud(button, data.infoHudVisible === true);
+            // The switch waits for the plugin's answer before it shows the new state; the menu stays open.
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose || infoHudPending || !can('infoHud')) return;
+                infoHudPending = ++request;
+                button.setAttribute('aria-busy', 'true');
+                const ticket = infoHudPending;
+                setTimeout(() => {
+                    if (infoHudPending !== ticket) return;
+                    infoHudPending = 0;
+                    button.removeAttribute('aria-busy');
+                }, panelTimeout);
+                command('infoHud', {}, ticket);
+            };
+            byId('shortcuts').append(button);
         }
         // Settings is the header gear and shares the left wheel position with Profile when the NPC is active.
         if (settingsShortcut) {
@@ -1710,9 +1777,24 @@
             if (!groups.has(row.group)) groups.set(row.group, Object.assign(document.createElement('optgroup'), {label: row.group || 'Other'}));
             groups.get(row.group).append(new Option(row.label, row.value));
         }
+        // CHIM 4's Event Inject opens the Scene Note. It is no server mode, so the picker keeps the mode in use.
+        if (can('standingNoteRead')) {
+            const group = 'Context Injection';
+            if (!groups.has(group)) groups.set(group, Object.assign(document.createElement('optgroup'), {label: group}));
+            groups.get(group).prepend(Object.assign(new Option('Event Inject', 'event-inject'), {title: 'Open the Scene Note all NPCs see'}));
+        }
         mode.append(...groups.values());
         mode.value = data.mode in speech ? '' : data.mode;
-        mode.onchange = () => setControl('mode', mode.value || 'STANDARD');
+        mode.onchange = () => {
+            if (mode.value === 'event-inject') {
+                mode.value = data.mode in speech ? '' : data.mode;
+                showScene(true);
+                showDescription(true);
+                note.focus();
+                return;
+            }
+            setControl('mode', mode.value || 'STANDARD');
+        };
         const model = byId('chat-model');
         model.replaceChildren(...data.models.map(row => new Option(row.label, row.value)));
         if (data.model === '') model.prepend(Object.assign(new Option('Model Slot', ''), {disabled: true}));
@@ -1772,6 +1854,14 @@
         if (can('chatAdvanced')) byId('chat-halt').after(byId('saved-tools'));
         else byId('context-bar').after(byId('saved-tools'));
         note.disabled = byId('save').disabled = byId('clear').disabled = true;
+        // CHIM 4's snapshot dot: filled when this place has a stored look, a ring when it has none, dim when unknown.
+        const vision = ['stored', 'missing'].includes(data.vision) ? data.vision : 'unknown';
+        const visionText = vision === 'stored' ? 'Snapshot stored for this location. Capture again to refresh it.'
+            : vision === 'missing' ? 'No snapshot stored for this location.' : 'Snapshot status unknown for this location.';
+        byId('vision-dot').className = 'vision-dot is-' + vision;
+        byId('vision-status').textContent = visionText;
+        byId('vision-dot').parentElement.title = 'PipVision. ' + visionText;
+        byId('vision-store').textContent = vision === 'stored' ? 'Refresh Snapshot' : 'Capture Snapshot';
         showScene(intent !== 'talk' || !can('send'));
         showDescription(intent === 'scene');
         (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
@@ -2148,7 +2238,7 @@
             targets.some((row, i) => row?.rid !== i + 1 || typeof row.name !== 'string')) return;
         byId('saved-tools').hidden = targets[0].name !== session.name || targets.slice(1).some(row => row.name === session.name) || !can('controlSet') || !can('send');
         sceneRows = targets;
-        for (const {rid, name, role, profile} of targets) {
+        for (const {rid, name, role, profile, distance} of targets) {
             // Internal ids stay hidden unless two NPCs share this name.
             const tag = targets.filter(row => row.name === name).length > 1 ? ' · #' + rid : '';
             const row = document.createElement('li');
@@ -2170,6 +2260,11 @@
             member.hidden = true;
             detail.append(member);
             label.append(detail);
+            // CHIM 4 shows each row's distance in metres (70 game units each); the host sends 0 when unknown.
+            const metres = document.createElement('small');
+            metres.className = 'scene-distance';
+            if (Number.isInteger(distance) && distance > 0) metres.textContent = Math.max(1, Math.round(distance / 70)) + ' m';
+            metres.hidden = !metres.textContent;
             const button = document.createElement('button');
             button.className = 'scene-profile';
             button.textContent = '⋯';
@@ -2205,8 +2300,8 @@
                 direct.setAttribute('aria-label', 'Talk directly to ' + name + tag);
                 direct.onclick = () => changeGroup('groupTalk', {rid});
                 // CHIM 4 row order: who, then the row's actions, then the group tick.
-                row.append(avatar, label, direct, button, box);
-            } else row.append(avatar, label, button);
+                row.append(avatar, label, metres, direct, button, box);
+            } else row.append(avatar, label, metres, button);
             list.append(row);
         }
         syncControls();
@@ -2556,6 +2651,7 @@
             return;
         }
         if (data.type === 'hudCorners') return receiveHud(data);
+        if (data.type === 'infoHud') return receiveInfoHud(data);
         if (data.type === 'voiceProgress') return voiceProgress(data);
         if (data.type === 'initializeProgress') return initializeProgress(data);
         if (data.type === 'locationProgress') return locationProgress(data);
