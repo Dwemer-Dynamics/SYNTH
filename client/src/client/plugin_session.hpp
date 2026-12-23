@@ -790,11 +790,14 @@ public:
             tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token, std::move(task)) == tasks::SubmitResult::accepted;
     }
 
+    // A HUD notice from a game-thread menu, such as the result of an NPC editor move after Settings closed.
+    void notify(std::string argMessage) { push_notification(std::move(argMessage)); }
+
     // One NPC editor read or save on the profiles route. Saves share the profile write fence.
     [[nodiscard]] bool readNpcEditor(std::shared_ptr<NativeNpcEditor> argWork, SynthClient::ContextReceipt argReceipt) {
         const auto token = cancellation_.token();
         if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
-        const bool save = argWork->editor == "save";
+        const bool save = argWork->editor == "save" || argWork->editor == "relationSave";
         if (profileWrites_.load() != 0 || (save && globalsWrites_.load() != 0)) return false;
         tasks::TaskLanes::Task task =
             [this, argWork, argReceipt, token](const core::CancellationToken&) {

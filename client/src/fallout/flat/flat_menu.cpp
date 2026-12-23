@@ -11,6 +11,7 @@
 #include "features/settings/NpcDirectory.h"
 #include "features/settings/KnownNpcBridge.h"
 #include "features/settings/NativeNpcEditor.h"
+#include "fallout/flat/FlatNpcTravel.h"
 #include "client/menu_diary.hpp"
 #include "features/bgl/MenuLife.h"
 #include "features/narrator/MenuNarrator.h"
@@ -168,6 +169,14 @@ client::SynthClient::ContextReceipt npcEditorReader, npcEditorBaseOwner;
 std::uint64_t npcEditorRequest{};
 Clock::time_point npcEditorDeadline{};
 bool settings_open_npc{};
+// An NPC editor move waiting for Settings to close, then for the script's answer.
+struct PendingMove {
+    NpcTravel::Request request;
+    core::CancellationToken session;
+    std::string ticket;
+    Clock::time_point until;
+};
+std::optional<PendingMove> pending_move;
 Clock::time_point settings_timeout{};
 bool settings_inbox{}, edit_queued{}; // protected by gate
 PrismaView settings_dom{};
@@ -1484,7 +1493,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         const auto editor = commonView.lock();
         if (!utilities_return || settings_timeout != Clock::time_point{} ||
             (editor && editor->bridge.busy()) || (profileInspection && !profileInspection->expected.empty()) ||
-            (npcEditorWork && npcEditorWork->editor == "save") ||
+            (npcEditorWork && (npcEditorWork->editor == "save" || npcEditorWork->editor == "relationSave")) ||
             !mcm::leave_for_utilities(page, settings_revision, event.command)) return true;
         auto back = std::move(*utilities_return);
         close();
@@ -1574,7 +1583,22 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
             const auto receipt = argOwner.globalsReceipt(*settings_session);
             // Ignore duplicates without retiring a newer request or consuming its sequence.
             if (!work->accept(event.command, npcEditorBase.get())) return true;
-            bool valid = work->editor == "save" ? receipt == npcEditorBaseOwner : false;
+            bool valid = work->editor != "read" && receipt == npcEditorBaseOwner;
+            // Moves need the game unpaused (CHIM 4 closes the window for Go To NPC). Close Settings, then the pump runs it.
+            if (work->editor == "move") {
+                const auto form = valid && receipt ? FlatNpcTravel::placedForm(work->actor, work->plugin) : 0;
+                // Leave only as Utilities does: no Settings, Globals or profile write may still be waiting.
+                const auto editor = commonView.lock();
+                if (!form || settings_timeout != Clock::time_point{} || (editor && editor->bridge.busy()) ||
+                    (profileInspection && !profileInspection->expected.empty()) || !mcm::leave_for_move(page)) return true;
+                using Action = NpcTravel::Action;
+                const auto session = *settings_session;
+                close();
+                pending_move = PendingMove{{form, work->plugin, receipt->playthrough_id,
+                    work->move == "visit" ? Action::VISIT : work->move == "teleport" ? Action::TELEPORT : Action::RETURN},
+                    session, {}, now + std::chrono::seconds{5}};
+                return true;
+            }
             // A read names a listed NPC. Resolve it to the placement the web handoff would open.
             if (work->editor == "read" && receipt) {
                 if (knownSettings.receipt && knownSettings.bridge && knownBound.value_or(false) &&
@@ -2044,7 +2068,50 @@ void pump_startup(core::RuntimeGeneration generation, const config::ServerConfig
     (void)pump_view(nullptr, generation, false, nullptr, nullptr, &server, nullptr);
 }
 
+// Game thread. Start an NPC editor move once Settings has closed and the game is free, then report the script's answer
+// with CHIM 4's texts. A load or a new game retires it.
+static void pump_move(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked) {
+    if (!pending_move || view) return;
+    auto& move = *pending_move;
+    // A load or a new game retires the move silently; NpcTravel drops its job on reset.
+    if (move.session.generation() != argGeneration) return pending_move.reset();
+    const auto now = Clock::now();
+    const auto finish = [&](std::string_view argText) {
+        argOwner.notify("SYNTH: " + std::string{argText});
+        pending_move.reset();
+    };
+    if (move.session.is_cancelled()) return pending_move.reset();
+    using Outcome = NpcTravel::Outcome;
+    const auto report = [&](Outcome argOutcome) {
+        const auto action = move.request.action;
+        switch (argOutcome) {
+        case Outcome::DONE:
+            return finish(action == NpcTravel::Action::VISIT ? "You travelled to this NPC." :
+                action == NpcTravel::Action::TELEPORT ? "This NPC was brought to you." : "This NPC was moved back.");
+        case Outcome::NO_RETURN: return finish("Not moved. Nothing to send back. This NPC was not brought here.");
+        case Outcome::FULL: return finish("Not moved. Too many NPCs are away from home. Send some of them back first.");
+        case Outcome::BLOCKED: break;
+        }
+        finish("Not moved. This NPC cannot be moved right now.");
+    };
+    if (move.ticket.empty()) {
+        if (argBlocked) {
+            if (now >= move.until) finish("Not moved. This NPC cannot be moved right now.");
+            return;
+        }
+        const auto start = FlatNpcTravel::start(move.request);
+        if (!start) return finish("Not moved. This NPC is not in the world right now.");
+        if (start->outcome) return report(*start->outcome);
+        move.ticket = start->ticket;
+        move.until = now + std::chrono::seconds{10};
+        return;
+    }
+    if (const auto result = NpcTravel::get().result(move.ticket)) return report(result->outcome);
+    if (now >= move.until) finish("The move did not answer in time. It may still happen.");
+}
+
 std::optional<Fallback> pump(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked, Capture argCapture, Submit argSubmit, Capture argIdleCapture) {
+    pump_move(argOwner, argGeneration, argBlocked);
     // Release cancelled work after the view has gone, without publishing to another document.
     if (auto editor = argOwner.commonEditor().lock(); editor && !editor->opening->load())
         (void)editor->bridge.pump();
