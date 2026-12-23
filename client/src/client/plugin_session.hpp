@@ -1487,6 +1487,15 @@ public:
                       : configuration_.behavior.cancel_dialogue_on_combat;
     }
 
+    // Whether the open mic is on: Settings > Conversations when set there, otherwise the game's own setting.
+    [[nodiscard]] bool open_mic_enabled() const noexcept { return dialogue_.open_mic_rules().enabled; }
+    // Whether the host must pump the open mic: also once it was switched off, until its last recording has closed.
+    [[nodiscard]] bool open_mic_wanted() const noexcept {
+        return open_mic_enabled() || capture_owner() == CaptureOwner::open_mic;
+    }
+    // Game thread, every frame: Settings > Conversations > Pause In Combat follows the player's combat.
+    void observe_player_combat(bool in_combat) noexcept { player_in_combat_ = in_combat; }
+
     using ControlState = ServerControl::State;
 
     // Game thread only. The opening token belongs to this save-bound session, even across a same-save reload.
@@ -2303,7 +2312,7 @@ public:
     [[nodiscard]] bool filler_quiet(bool drained_submission = false) const {
         return !terminal_.load() && !halting_.load() && !runtime_paused() && (drained_submission || !composing_.load()) &&
             !dialogue_.recording() && !player_voice_active() && !narrator_.talking() &&
-            !(configuration_.input.open_microphone && !configuration_.audio.open_mic_muted);
+            !(open_mic_enabled() && !configuration_.audio.open_mic_muted);
     }
 
     [[nodiscard]] std::shared_ptr<FillerAdmission> filler_capture_candidate() {
@@ -2850,11 +2859,11 @@ public:
     // Only speech boundaries request a game-thread snapshot; idle/recording frames do no scene work.
     [[nodiscard]] MicrophoneEvent pump_open_microphone(core::SnapshotClock::time_point now) {
         // Stop optional output before the passive recorder can open, including calibration retries.
-        if (configuration_.input.open_microphone && !configuration_.audio.open_mic_muted && !dialogue_.recording())
+        if (open_mic_enabled() && !configuration_.audio.open_mic_muted && !dialogue_.recording())
             speech_.cancel_filler();
         const auto pumped = dialogue_.pump_open_microphone(now,
             runtime_paused_.load(std::memory_order_acquire) || composing_.load(std::memory_order_acquire) ||
-            terminal_.load(std::memory_order_acquire), !speech_.playback_idle(), [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::new_line); });
+            terminal_.load(std::memory_order_acquire), !speech_.playback_idle(), player_in_combat_, [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::new_line); });
         if (pumped.voiced) mark_activity(now);
         set_open_mic_duck(pumped.duck);
         return pumped.event;
@@ -3618,6 +3627,7 @@ private:
     std::atomic<std::uint64_t> rollback_checked_generation_{};
     // Game thread only: a Continue Speaking from the chat window, as (generation, target form id), until the window closes.
     std::optional<std::pair<std::uint64_t, std::uint32_t>> continue_pending_;
+    bool player_in_combat_{}; // Game thread only, from observe_player_combat.
     std::atomic_bool runtime_paused_{};
     // Steady-clock tick count of the last pause start; read on resume to extend the bored clock.
     std::atomic<core::SnapshotClock::rep> runtime_paused_since_{};

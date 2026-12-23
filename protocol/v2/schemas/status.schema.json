@@ -18,6 +18,7 @@
     "isolated_render": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "conversation_tuning": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "speech_timing": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
+    "open_mic": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "place_vision_known": {"required": ["place_vision"]},
     "npc_vision_known": {"required": ["npc_vision"]},
     "agents_deactivate": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}},
@@ -82,6 +83,20 @@
       "properties": {
         "delay_seconds": {"type": "integer", "minimum": 0, "maximum": 900},
         "volume_percent": {"type": "integer", "minimum": 1, "maximum": 60}
+      }
+    },
+    "open_mic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ignore_while_npc_speaks", "pause_in_combat", "min_speech_ms", "per_minute"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "ignore_while_npc_speaks": {"type": "boolean"},
+        "pause_in_combat": {"type": "boolean"},
+        "end_delay_ms": {"type": "integer", "minimum": 300, "maximum": 3000},
+        "min_speech_ms": {"type": "integer", "minimum": 0, "maximum": 2000},
+        "sensitivity": {"type": "integer", "minimum": 100, "maximum": 10000},
+        "per_minute": {"type": "integer", "minimum": 0, "maximum": 60}
       }
     },
     "speech_timing": {

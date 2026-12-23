@@ -300,6 +300,28 @@ struct SpeechTiming {
         return result;
     }
 };
+
+// Settings > Conversations open mic rows (audio.open_mic_settings.v1), carried only by an accepted init. No `enabled`, and
+// zero for end_delay_ms or sensitivity, keep the game's own [OpenMic] setting.
+struct OpenMicSettings {
+    std::optional<bool> enabled;
+    bool ignore_while_npc_speaks{}, pause_in_combat{};
+    std::uint32_t end_delay_ms{}, min_speech_ms{}, sensitivity{}, per_minute{};
+    // One word for an atomic, never zero for a real value.
+    [[nodiscard]] std::uint64_t pack() const noexcept {
+        return std::uint64_t{1} << 63U | std::uint64_t{sensitivity} << 40U | std::uint64_t{end_delay_ms} << 28U |
+            std::uint64_t{min_speech_ms} << 16U | std::uint64_t{per_minute} << 8U | (pause_in_combat ? 8U : 0U) |
+            (ignore_while_npc_speaks ? 4U : 0U) | (enabled ? (*enabled ? 2U : 1U) : 0U);
+    }
+    [[nodiscard]] static std::optional<OpenMicSettings> unpack(std::uint64_t packed) noexcept {
+        if (packed == 0) return std::nullopt;
+        const auto part = [packed](unsigned shift, std::uint32_t mask) { return static_cast<std::uint32_t>(packed >> shift) & mask; };
+        OpenMicSettings result{std::nullopt, part(2, 1U) != 0, part(3, 1U) != 0, part(28, 0xFFFU), part(16, 0xFFFU),
+            part(40, 0x3FFFU), part(8, 0x3FU)};
+        if (part(0, 0x3U) != 0) result.enabled = part(0, 0x3U) == 2;
+        return result;
+    }
+};
 // One daily routine entry (npc.schedules, beside a context_accepted): sleep or work between two minutes of the game day,
 // at a remembered place's BGSLocation (required for work). A meet entry is one meeting with the player at a place, only
 // on game day once_day. The client applies it (client/npc_schedule.hpp).
@@ -329,6 +351,7 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool rechat_timing{};
     std::optional<ConversationTuning> conversation_tuning;
     std::optional<SpeechTiming> speech_timing;
+    std::optional<OpenMicSettings> open_mic;
     // protocol.capabilities_max.v1: an accepted init's server takes up to this many capabilities (256), or 0 when unsaid.
     std::uint16_t capabilities_max{};
     // context.nearby_equipment.v1 (flat): the init grant for equipped-only samples of nearby NPCs.
@@ -1046,7 +1069,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1324,6 +1347,22 @@ inline Line decode_line(std::string_view wire) {
                 ranged("overlap_ms", 0, 400), ranged("voices", 1, 2), std::nullopt};
             if (timing->find("cancel_on_combat")) result.cancel_on_combat = boolean(*timing, "cancel_on_combat");
             std::get<Status>(line.payload).speech_timing = result;
+        }
+        if (const auto* mic = payload.find("open_mic")) {
+            // status.schema.json open_mic: an accepted init only; a number that is left out keeps the game's own setting.
+            const auto& code = std::get<Status>(line.payload).code;
+            if (!code.starts_with("init_") || !code.ends_with("_accepted")) throw std::invalid_argument{"invalid open_mic"};
+            closed_object(*mic, {"enabled", "ignore_while_npc_speaks", "pause_in_combat", "end_delay_ms", "min_speech_ms", "sensitivity", "per_minute"});
+            const auto ranged = [mic](const char* key, std::uint32_t lowest, std::uint32_t highest) {
+                const auto value = integer(*mic, key);
+                if (value < lowest || value > highest) throw std::invalid_argument{"invalid open_mic"};
+                return static_cast<std::uint32_t>(value);
+            };
+            OpenMicSettings result{std::nullopt, boolean(*mic, "ignore_while_npc_speaks"), boolean(*mic, "pause_in_combat"),
+                mic->find("end_delay_ms") ? ranged("end_delay_ms", 300, 3000) : 0U, ranged("min_speech_ms", 0, 2000),
+                mic->find("sensitivity") ? ranged("sensitivity", 100, 10000) : 0U, ranged("per_minute", 0, 60)};
+            if (mic->find("enabled")) result.enabled = boolean(*mic, "enabled");
+            std::get<Status>(line.payload).open_mic = result;
         }
         if (payload.find("agents_deactivate")) {
             const auto& code = std::get<Status>(line.payload).code;

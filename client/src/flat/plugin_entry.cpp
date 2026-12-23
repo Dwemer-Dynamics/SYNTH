@@ -1019,6 +1019,7 @@ void pump_runtime_impl(bool& dub_checked) {
             drop_pip_vision_capture();
         }
         player_was_in_combat = player_in_combat;
+        session->observe_player_combat(player_in_combat);
         trace_pump_phase("session pump");
         if (const auto caption = session->presentation_capture_candidate(now)) {
             const auto* owner = session.get();

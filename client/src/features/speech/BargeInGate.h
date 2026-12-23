@@ -27,7 +27,13 @@ namespace synth {
 
         // argConfirm is how long speech over an NPC line must last before it interrupts; zero
         // interrupts at the first loud sample, which is SYNTH's behaviour without barge-in settings.
-        void configure(std::chrono::milliseconds argConfirm) noexcept { confirm = argConfirm; }
+        // argShortest is how long any speech must last before it starts a turn; over an NPC line the longer
+        // of the two applies.
+        void configure(std::chrono::milliseconds argConfirm,
+                       std::chrono::milliseconds argShortest = std::chrono::milliseconds{0}) noexcept {
+            confirm = argConfirm;
+            shortest = argShortest;
+        }
 
         // One microphone sample. argLoud: the peak reached the open mic sensitivity. argNpcSpeaking: a
         // SYNTH NPC line is playing or queued.
@@ -36,11 +42,12 @@ namespace synth {
         // Forgets a candidate, for example when the open mic stops or a turn starts another way.
         void reset() noexcept { candidate = false; }
 
-        // True while speech over an NPC line is waiting to be confirmed.
+        // True while speech is waiting to be confirmed.
         [[nodiscard]] bool pending() const noexcept { return candidate; }
 
     private:
         std::chrono::milliseconds confirm{0};
+        std::chrono::milliseconds shortest{0};
         bool                      candidate = false;
         Clock::time_point         firstLoud{};
         Clock::time_point         lastLoud{};

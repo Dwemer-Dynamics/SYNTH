@@ -148,6 +148,12 @@ const synthSettingsLayout = (() => {
                     ' page. Subtitles keep the written word.'], ['TTS_BUILTIN_PRONUNCIATIONS']]]],
             ['Player Voice', '🎙️', [
                 ['Speech Input', '', [['SPEECH_ECHO_GUARD', {more: true}], ['SPEECH_FILLER_FILTER', {more: true}]]],
+                ['Open Mic', '', [['SPEECH_OPEN_MIC', {names: {game: 'Game Setting', on: 'On', off: 'Off'}}],
+                    ['SPEECH_OPEN_MIC_NPC_POLICY', {values: ['ignore', 'interrupt'],
+                        names: {ignore: 'Ignore My Voice While NPCs Speak', interrupt: 'Interrupt NPCs When I Speak'}}],
+                    'SPEECH_OPEN_MIC_COMBAT_PAUSE', ['SPEECH_OPEN_MIC_END_DELAY', {unit: 'ms', more: true}],
+                    ['SPEECH_OPEN_MIC_MIN_SPEECH', {unit: 'ms', more: true}], ['SPEECH_OPEN_MIC_SENSITIVITY', {more: true}],
+                    ['SPEECH_OPEN_MIC_PER_MINUTE', {more: true}]]],
                 ['Player Speech', '', ['narrator:remove_player_autochat_asterisks', ['narrator:remove_asterisks_from_player_input', {wide: true}]]]]],
             // A bard is a musician NPC (Music/MusicianResolver): Magnolia, RedEye, or one whose biography, occupation or tags say so.
             ['Music And Musicians', '🎵', [['Musicians', '', ['MUSIC_RESTRICT', 'MUSIC_AUTONOMOUS', 'MUSIC_MEMORIES', 'MUSIC_CACHE',
