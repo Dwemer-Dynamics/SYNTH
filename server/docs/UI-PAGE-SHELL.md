@@ -218,7 +218,9 @@ without calling the provider, and `POST /api/v1/tts/cloning/<tab>/check|speakers
 voice per request (edit API write gate and the session token). The batch of missing voices runs one request per voice,
 Cartesia and Inworld with a pause, and stops at a rate limit. Only those buttons reach a provider. Higgs TTS 3 has no
 SYNTH driver, so its tab only says so. Fallback Voices edits each TTS connector's
-`fallback_male` and `fallback_female` metadata through the edit API. `core/config_hub.php?tab=xtts` and
+`fallback_male` and `fallback_female` metadata through the edit API, and the optional race voices `fallback_child_male`,
+`fallback_child_female`, `fallback_ghoul_male`, `fallback_ghoul_female`, `fallback_supermutant`, `fallback_synth` and
+`fallback_robot`, which win over the gender voices when set. `core/config_hub.php?tab=xtts` and
 every `xtts_clone.php?tab=` URL answers 302 to its Studio tab (the classic page is only a redirect since P43b). Pronunciations is `/ui/tts-studio/pronunciations` (`pronunciations.twig`,
 `assets/pronunciations.js`): the rules over `/api/v1/tts/pronunciations` (edit API write gate), with ▶ buttons that speak a
 spelling through the Audition route; `xtts_clone.php?tab=pronunciations` answers 302 there.
@@ -349,6 +351,19 @@ connector test tools.
 Check a new or changed page at 1920px and 390px wide (`tools/ui-browser-check.mjs`):
 the header sits 10% from each side on desktop, and nothing scrolls sideways on a
 phone.
+
+## Navbar art (2026-12-22)
+
+The top bar's background is `ui/assets/navbar-panorama.jpg`, set in `ui/assets/top-nav.css`. It joins ten oil-painted
+Fallout 4 scenes into one looping strip, 128 px tall and drawn at 64 px, that pans at about 19 px a second. Its scenes
+and reference sources are listed in `ui/assets/navbar-panorama.md`.
+
+- The navbar background shows no people. Its art may show landscapes, buildings, airships and creatures such as
+  deathclaws, brahmin and mirelurks, but no humans, ghouls, super mutants, synths, humanoid robots, power armour,
+  statues or other humanoid figures, however small.
+- Navbar art is drawn from real reference pictures of the game (screenshots, official concept art, game assets),
+  never invented from a text prompt alone. A creature must look like Fallout 4's version. List the reference sources
+  next to the art file.
 
 ## Voice Library selection
 

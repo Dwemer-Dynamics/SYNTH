@@ -68,7 +68,7 @@ final class AuthoredQuestProgression
             || synth_protocol_response_is_narrator() || !self::enabled() || !AuthoredQuests::running()) {
             return;
         }
-        $connector = DecisionRoute::connector();
+        $connector = DecisionRoute::connector('CORE_CONNECTOR_QUEST_PROGRESS');
         $reply = trim(implode(' ', array_filter((array) \Synth\Managers\DialogueManager\TurnState::current()->talkedSoFar, 'is_string')));
         $characterId = AuthoredQuests::speakerId($turn->db, $playthrough, $target);
         if ($connector < 1 || $reply === '' || $characterId === null) {
