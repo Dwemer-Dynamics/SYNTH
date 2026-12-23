@@ -8,10 +8,10 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'server-logs', class: 'control-view server-logs-page', title: 'Server Logs', note: 'Every server log in one timeline, with filters, search and diagnosis'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css?v=wp7"><link rel="stylesheet" href="{{ ui_base_path }}/assets/server-logs.css?v=wp7">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css?v=wp7"><link rel="stylesheet" href="{{ ui_base_path }}/assets/server-logs.css?v=wp14">{% endblock %}
 {% block page_body %}
 <div class="synth-card control-card">
 <div id="control-content"><p role="status">Loading server logs…</p></div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/server-logs.js?v=wp7" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/server-logs.js?v=wp14" defer></script>{% endblock %}

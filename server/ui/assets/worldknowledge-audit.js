@@ -131,7 +131,7 @@ SynthUi.page('worldknowledge-audit', ctx => {
             const filtered = !!(state.status || state.routing_outcome || state.request_id);
             status(statusLine, state.offset > 0
                 ? 'No decisions on this page. Use Newer to go back.'
-                : (filtered ? 'No retrieval audit decisions match these filters.' : 'No retrieval audit decisions have been recorded yet.'));
+                : (filtered ? 'No World Knowledge decisions match these filters.' : 'No World Knowledge decisions have been recorded yet.'));
             return;
         }
 

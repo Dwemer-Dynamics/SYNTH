@@ -827,7 +827,7 @@ SynthUi.page('home', ctx => {
             if (defaults.length !== 1) {
                 skip(defaults.length ? 'Multiple NPC defaults.' : 'No NPC default.',
                     defaults.length ? 'Check Profiles. If the intended profile is already marked, ask the server admin to repair duplicate NPC defaults.'
-                        : 'Open or create a profile and choose Make NPC default.');
+                        : 'Open or create a profile and choose Make NPC Default.');
                 return;
             }
             const slots = defaults[0].slots;
@@ -835,7 +835,7 @@ SynthUi.page('home', ctx => {
             const slot = standard[0];
             if (standard.length !== 1 || slot.type !== 'llm' || !validId(slot.connector_id)
                 || slot.status !== 'pending' || slot.job_key !== 'llm:' + slot.connector_id) {
-                skip('No valid Standard LLM.', 'Choose a Standard LLM on the NPC defaults profile and select Save profile.');
+                skip('No valid Standard LLM.', 'Choose a Standard LLM on the NPC defaults profile and select Save Profile.');
                 return;
             }
             submitted = true;
