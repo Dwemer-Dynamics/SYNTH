@@ -54,11 +54,31 @@ final class BiographyGenerator
     }
 
     /** The profile connector a biography is written with, or null when none is set. */
-    public function connectorId(): ?int
+    public function connectorId(?int $override = null): ?int
     {
+        if ($override !== null && $override > 0) {
+            return $override;
+        }
         $id = $this->connectorId ?? (int) (\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PROFILES') ?? 0);
 
         return $id > 0 ? $id : null;
+    }
+
+    /**
+     * Rewrites or previews selected biography fields for the NPC editor's Generate Biography dialog.
+     *
+     * @param array<string, mixed> $options
+     * @return array{npc_id: int, fields: array<string, string>, skipped: list<string>, applied: bool, fields_updated: int}
+     */
+    public function rewrite(int $npcId, array $options = []): array
+    {
+        return BiographyRewrite::run($npcId, $options, $this->completion);
+    }
+
+    /** @return list<string> */
+    public static function fieldColumns(): array
+    {
+        return array_keys(BiographyRewrite::FIELDS);
     }
 
     /**

@@ -265,16 +265,12 @@ final class TurnPrompts
                 "player_request"=>[(\Synth\Bootstrap::config('PLAYER_NAME') . ": " . \Synth\Bootstrap::config('SYNTH_NAME') . ", check this book: ")]  //requirement
 
             ],
-            // Database Prompt (Combat End)
+            // Editable Companion Comment prompt (companion_comment) + fixed spoken-only rules
             "combatend"=>[
                 "cue"=>[
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " comments about  " . \Synth\Bootstrap::config('PLAYER_NAME') . " weapons) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " comments about foes defeated) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " curses the defeated enemies.) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " insults the defeated enemies with anger) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a joke about the defeated enemies) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the type of enemies that was defeated) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " notes something peculiar about last enemy defeated) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))
+                    trim(PromptDefaults::effective('companion_comment')) . ' '
+                    . PromptDefaults::OWNED_RULES['companion_comment'] . ' '
+                    . \Synth\Bootstrap::config('TEMPLATE_DIALOG')
                 ],
                 "extra" => []
             ],
@@ -301,41 +297,14 @@ final class TurnPrompts
                 "player_request"=>[(\Synth\Bootstrap::config('SYNTH_NAME') . ", what should we do about this new quest?")] // Fallback - will be overridden in request.php if database prompt exists
             ],
 
-            // Database Prompt (Bored)
+            // Editable Idle NPC Directive (npc_bored.instruction) + fixed actor/listener rules
             "bored"=>[
                 "cue"=>[
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the current location) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the current weather) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about today) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about what you are currently thinking about) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about local beliefs, cults, or wasteland superstitions) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about how they currently feel) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about an old-world or wasteland historical event) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about something they like or dislike) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the last task we have completed) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about a recent rumor) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about something theyre curious about regarding " . \Synth\Bootstrap::config('PLAYER_NAME') . ") " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about current thoughts about " . \Synth\Bootstrap::config('PLAYER_NAME') . ") " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about a random entity in the area) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about what might happen next) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about their thoughts on the journey so far) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about something they like or dislike) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about something theyve been wanting to do) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about something completely unrelated) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about something they cant quite explain) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the last combat encounter) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the current ambiance) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the smell of the area) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about a nearby creature or NPC) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about how the current location compares to another place) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about a lesson they learned in a place like this) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the energy or atmosphere of the area) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about something they been thinking about lately) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the danger or safety of this area) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about something they overheard earlier) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about their hopes and dreams) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))
+                    trim(strtr(PromptDefaults::effective('idle_npc_directive'), [
+                        '{SYNTH_NAME}' => (string) (\Synth\Bootstrap::config('SYNTH_NAME') ?? 'Companion'),
+                        '{PLAYER_NAME}' => (string) (\Synth\Bootstrap::config('PLAYER_NAME') ?? 'Player'),
+                    ])) . ' ' . PromptDefaults::OWNED_RULES['idle_npc_directive'] . ' ' . \Synth\Bootstrap::config('TEMPLATE_DIALOG')
                 ]
-                //,"extra"=>["dontuse"=>true]   //DEACTIVATED WHILE BETA STAGE
                 ,"extra" => ["dontuse" => (rand(0, 99) >= intval(\Synth\Bootstrap::config("BORED_EVENT")))]
             ],
             // Database Prompt (Combat Bark)

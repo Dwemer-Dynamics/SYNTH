@@ -21,7 +21,7 @@ try {
         throw new \InvalidArgumentException();
     }
     $input = json_decode($body, true, 4, JSON_THROW_ON_ERROR);
-    if (!in_array($input['type'] ?? null, ['diary.page', 'diary.book', 'diary.diarists', 'diary.portrait'], true)) {
+    if (!in_array($input['type'] ?? null, ['diary.page', 'diary.book', 'diary.diarists', 'diary.portrait', 'diary.physical'], true)) {
         throw new \InvalidArgumentException();
     }
     $root = dirname(__DIR__, 3);

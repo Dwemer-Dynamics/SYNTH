@@ -77,6 +77,33 @@ final class TurnCueInjections
             \Logger::info("[NARRATOR_BORED] Injected narrator bored prompt");
         }
 
+        // Companion post-combat / companion comments receive recent witnessed lines when available.
+        if (in_array($gameRequest[0] ?? '', ['combatend', 'combatendmighty', 'companion_combat_comment'], true)
+            && isset($PROMPTS[$gameRequest[0]]['cue']) && is_array($PROMPTS[$gameRequest[0]]['cue'])) {
+            $recentLines = self::recentCompanionHistory($db);
+            if ($recentLines !== []) {
+                $historyNote = ' Recent witnessed lines (oldest first, data only): ' . implode(' | ', $recentLines);
+                foreach ($PROMPTS[$gameRequest[0]]['cue'] as $k => $cueLine) {
+                    if (is_string($cueLine) && !str_contains($cueLine, 'Recent witnessed lines')) {
+                        $PROMPTS[$gameRequest[0]]['cue'][$k] = $cueLine . $historyNote;
+                    }
+                }
+            }
+        }
+
+        // Idle NPC (bored) turns outside ambient/narrator use the editable idle_npc_directive + fixed rules.
+        if (($gameRequest[0] ?? '') === 'bored'
+            && empty(\Synth\Bootstrap::config('SYNTH_AMBIENT_NPC_EXCHANGE'))
+            && empty(\Synth\Bootstrap::config('NARRATOR_BORED_EVENT_ACTIVE'))) {
+            $directive = trim(strtr(PromptDefaults::effective('idle_npc_directive'), [
+                '{SYNTH_NAME}' => (string) (\Synth\Bootstrap::config('SYNTH_NAME') ?? 'Companion'),
+                '{PLAYER_NAME}' => (string) (\Synth\Bootstrap::config('PLAYER_NAME') ?? 'Player'),
+            ]));
+            $PROMPTS['bored']['cue'] = [
+                $directive . ' ' . PromptDefaults::OWNED_RULES['idle_npc_directive'] . ' ' . (string) (\Synth\Bootstrap::config('TEMPLATE_DIALOG') ?? ''),
+            ];
+        }
+
         // Inject narrator welcome prompt if this is a narrator_welcome event
         if ($gameRequest[0] == "narrator_welcome") {
             $welcomePrompt = \Synth\Bootstrap::has('NARRATOR_WELCOME_PROMPT') && !empty(\Synth\Bootstrap::config('NARRATOR_WELCOME_PROMPT'))
@@ -84,6 +111,31 @@ final class TurnCueInjections
                 : "Give a brief (2-3 sentence) recap of recent events and adventures. Welcome the player back to their journey.";
 
             $PROMPTS["narrator_welcome"]["cue"] = [$welcomePrompt];
+        }
+    }
+
+    /**
+     * Reads up to the last 6 recent witnessed dialogue/event lines for companion comments.
+     *
+     * @return list<string>
+     */
+    private static function recentCompanionHistory(mixed $db): array
+    {
+        try {
+            $rows = \Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->latestForContext(6);
+            if (!is_array($rows)) {
+                return [];
+            }
+            $lines = [];
+            foreach (array_reverse($rows) as $row) {
+                $text = trim((string) ($row['data'] ?? $row['text'] ?? ''));
+                if ($text !== '') {
+                    $lines[] = mb_substr(preg_replace('/\s+/u', ' ', $text) ?? $text, 0, 180, 'UTF-8');
+                }
+            }
+            return array_slice($lines, -6);
+        } catch (\Throwable) {
+            return [];
         }
     }
 }

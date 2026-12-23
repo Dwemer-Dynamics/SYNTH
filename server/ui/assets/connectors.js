@@ -52,6 +52,16 @@ SynthUi.page('connectors', ctx => {
     const OWN = ['id', 'label', 'driver', 'url', 'model', 'metadata', 'api_key_id', 'local_api_key_id', 'provider', 'service'];
     // Driver fields the URL column already holds, and metadata the editor keeps but never shows.
     const URL_FIELDS = ['endpoint', 'url', 'URL'];
+    // OpenRouter reasoning metadata values (mirrors OpenRouterJsonDriver::REASONING_EFFORTS / REASONING_MODES).
+    const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+    const REASONING_MODES = ['standard', 'pro'];
+    const REASONING_TIPS = {
+        enabled: 'On turns reasoning on with the model defaults (medium effort). Off turns it off.',
+        effort: 'How hard the model thinks. Not every model offers every level. Ignored when Reasoning Max Tokens is set.',
+        max_tokens: 'Caps the reasoning tokens directly. Best on Anthropic, Gemini and Qwen thinking models; on effort-only models OpenRouter turns it into an effort level. Wins over Effort.',
+        exclude: 'Hide runs and bills the reasoning but leaves its text out of the reply. SYNTH never uses that text, so hiding only saves traffic. Default follows Reasoning Model Fix.',
+        mode: 'pro sends supported models to their deeper multi-pass -pro variant. Slower and dearer.',
+    };
     const HIDDEN_META = ['_title'];
     // The test page of each tab, below /ui. STT and ITT test the active connector of their kind, so they take no id.
     const TEST_PAGES = {llm: ['/core/tests/llmtest.php', true], ttscfg: ['/tests/tts-test.php', true],
@@ -388,6 +398,52 @@ SynthUi.page('connectors', ctx => {
         let selectedKey = keyOf(record);
         const urlBlock = urlField.wrap;
         const driverBlock = h('div', {class: 'field-block cw-field'}, h('label', {for: 'cw-driver', text: 'Driver'}), driverSelect);
+        // Collapsible OpenRouter-only Reasoning section (stored under metadata.reasoning).
+        const initialReasoning = metadata.reasoning && typeof metadata.reasoning === 'object' && !Array.isArray(metadata.reasoning) ? metadata.reasoning : {};
+        const makeReasoningSelect = (key, labelText, options) => {
+            const currentVal = initialReasoning[key];
+            const valStr = currentVal === undefined || currentVal === null ? '' : String(currentVal);
+            const sel = h('select', {id: 'cw-reasoning-' + key, 'data-reasoning': key},
+                h('option', {value: '', text: 'Default', selected: valStr === ''}),
+                ...options.map(([optVal, optLabel]) => h('option', {value: optVal, text: optLabel, selected: valStr === optVal})));
+            sel.addEventListener('change', () => { dirty = true; });
+            return {
+                key,
+                input: sel,
+                wrap: h('div', {class: 'field-block cw-field'},
+                    h('label', {for: sel.id, title: REASONING_TIPS[key], text: labelText}),
+                    sel),
+            };
+        };
+        const reasoningMaxTokensInput = h('input', {
+            type: 'number',
+            class: 'inline-num',
+            id: 'cw-reasoning-max_tokens',
+            'data-reasoning': 'max_tokens',
+            min: '1',
+            step: '1',
+            placeholder: 'Default',
+            value: initialReasoning.max_tokens === undefined || initialReasoning.max_tokens === null ? '' : String(initialReasoning.max_tokens),
+        });
+        reasoningMaxTokensInput.addEventListener('input', () => { dirty = true; });
+        const reasoningControls = llm ? [
+            makeReasoningSelect('enabled', 'Reasoning', [['true', 'On'], ['false', 'Off']]),
+            makeReasoningSelect('effort', 'Effort', REASONING_EFFORTS.map(effort => [effort, effort])),
+            {
+                key: 'max_tokens',
+                input: reasoningMaxTokensInput,
+                wrap: h('div', {class: 'field-block cw-field'},
+                    h('label', {for: reasoningMaxTokensInput.id, title: REASONING_TIPS.max_tokens, text: 'Reasoning Max Tokens'}),
+                    reasoningMaxTokensInput),
+            },
+            makeReasoningSelect('exclude', 'Reasoning Text', [['true', 'Hide from the Reply'], ['false', 'Keep in the Reply']]),
+            makeReasoningSelect('mode', 'Mode', REASONING_MODES.map(mode => [mode, mode])),
+        ] : [];
+        const reasoningSection = llm ? h('details', {class: 'collapsible cw-reasoning', id: 'reasoning_box', hidden: true},
+            h('summary', {class: 'collapsible-header'}, 'Reasoning (OpenRouter)'),
+            h('div', {class: 'collapsible-content'},
+                h('p', {class: 'field-help', text: 'Saved in metadata.reasoning. Default leaves the setting out, so the model uses its own. Reasoning tokens count toward Max Tokens on most models.'}),
+                h('div', {class: 'cw-grid cw-grid-compact'}, ...reasoningControls.map(entry => entry.wrap)))) : null;
         const drawDriver = () => {
             const driver = driverOf(driverSelect.value);
             const service = serviceById(detect(driverSelect.value, urlField.input.value));
@@ -412,6 +468,9 @@ SynthUi.page('connectors', ctx => {
                 tile.classList.toggle('active', on);
                 tile.setAttribute('aria-pressed', String(on));
             });
+            if (reasoningSection) {
+                reasoningSection.hidden = driverSelect.value !== 'openrouterjson' && service?.id !== 'openrouter';
+            }
         };
         // The service tiles fill the driver and endpoint of the chosen service; Custom keeps them for you to set.
         for (const service of SERVICES.filter(entry => !entry.driver || driverOf(entry.driver))) {
@@ -519,10 +578,32 @@ SynthUi.page('connectors', ctx => {
             if (providerColumn) values.provider = providerColumn.read();
             advanced.forEach(entry => { values[entry.field.name] = entry.read(); });
             const metaEntries = [...driverFields, ...fallbacks];
-            if (metaEntries.length || metaModel || (!draft.saved && Object.keys(metadata).length)) {
+            const openRouterActive = llm && (driverSelect.value === 'openrouterjson' || detect(driverSelect.value, urlField.input.value) === 'openrouter');
+            if (metaEntries.length || metaModel || openRouterActive || (!draft.saved && Object.keys(metadata).length)) {
                 const next = {...metadata};
                 metaEntries.forEach(entry => { const value = entry.read(); if (value === null) delete next[entry.field.name]; else next[entry.field.name] = value; });
                 if (metaModel) { const value = model.read(); if (value === null) delete next.model; else next.model = value; }
+                if (openRouterActive && reasoningControls.length) {
+                    const nextReasoning = {};
+                    for (const entry of reasoningControls) {
+                        const raw = entry.input.value.trim();
+                        if (raw === '') continue;
+                        if (entry.key === 'max_tokens') {
+                            const tokens = Number(raw);
+                            if (!Number.isInteger(tokens) || tokens < 1) {
+                                status(formStatus, 'Reasoning Max Tokens must be a whole number of at least 1.', 'error');
+                                return;
+                            }
+                            nextReasoning.max_tokens = tokens;
+                        } else if (entry.key === 'enabled' || entry.key === 'exclude') {
+                            nextReasoning[entry.key] = raw === 'true';
+                        } else {
+                            nextReasoning[entry.key] = raw;
+                        }
+                    }
+                    if (Object.keys(nextReasoning).length) next.reasoning = nextReasoning;
+                    else delete next.reasoning;
+                }
                 values.metadata = next;
             }
             if (!values.label) { status(formStatus, 'Give the connector a name.', 'error'); return; }
@@ -706,6 +787,7 @@ SynthUi.page('connectors', ctx => {
         advancedBody.append(providerExtra);
         setupPanel.append(h('details', {class: 'collapsible cw-advanced'},
             h('summary', {class: 'collapsible-header'}, 'Advanced', h('span', {class: 'cw-advanced-count', text: advancedCount})), advancedBody));
+        if (reasoningSection) setupPanel.append(reasoningSection);
         const restoreFocus = root.contains(document.activeElement);
         // As in chevo, Save waits for a change; Create is always available.
         save.disabled = draft.saved && !dirty;

@@ -98,8 +98,19 @@ function synth_diary_prepare_npc($db, array $identity): ?int
             static fn(int $id)=>$dispatch?->connector() ?? \Synth\Core\DbManager\Dao\LlmConnectorDao::current($db)->driverAndMaxTokens($id),
             static fn()=>null,$forced);
         if ($settings===null) return null;
-        return synth_diary_capture_npc($db,$identity,$settings['prompt'],$settings['connector_id'],
-            $settings['max_tokens'],$settings['history_limit'],$settings['prompt_head'],$automation);
+        $profileMeta=json_decode(($profile['metadata'] ?? '')==='' ? '{}' : (string) $profile['metadata'],true);
+        $historyLimit=\Synth\Managers\Diary\DiaryPage::historyEventLimit(is_array($profileMeta) ? $profileMeta : [],$environment);
+        $previousPage=null;
+        $lastVisible=synth_diary_visible_role($db,$event,$binding['actor_identity_id'],'npc',true);
+        if (is_array($lastVisible) && is_string($lastVisible['result_payload'] ?? null)) {
+            $decodedPrev=json_decode($lastVisible['result_payload'],true);
+            if (is_array($decodedPrev) && is_string($decodedPrev['content'] ?? null)) {
+                $previousPage=$decodedPrev['content'];
+            }
+        }
+        $upgradedPrompt=\Synth\Managers\Diary\DiaryPage::upgradeDiaryPrompt((string) $settings['prompt'],$npc,$previousPage);
+        return synth_diary_capture_npc($db,$identity,$upgradedPrompt,$settings['connector_id'],
+            $settings['max_tokens'],$historyLimit,$settings['prompt_head'],$automation);
     },2000);
 }
 
@@ -154,7 +165,11 @@ function synth_diary_prepare_player($db): ?int
             static fn(int $id)=>\Synth\Core\DbManager\Dao\LlmConnectorDao::current($db)->driverAndMaxTokens($id),
             static fn()=>synthResolveDiaryConnectorName(\Synth\Bootstrap::config('CONNECTORS_DIARY') ?? null,false));
         if ($settings===null) return null;
-        return synth_diary_capture_character($db,null,$settings['prompt'],$settings['connector_id'],$settings['max_tokens'],
+        $playerPrompt=trim((string) $settings['prompt']);
+        if (!str_contains($playerPrompt, \Synth\Managers\Diary\DiaryPage::NO_HEADING)) {
+            $playerPrompt=trim($playerPrompt . "\n\n" . \Synth\Managers\Diary\DiaryPage::NO_HEADING);
+        }
+        return synth_diary_capture_character($db,null,$playerPrompt,$settings['connector_id'],$settings['max_tokens'],
             $settings['history_limit'],$settings['prompt_head'],'player',$settings['connector_source']==='legacy_diary' ? $settings['connector_driver'] : null,$automation);
     },2000);
 }
@@ -233,7 +248,7 @@ function synth_diary_generate($db, array $input, ?DiaryDispatch $dispatch=null):
         $text=$handler->fast_request($input['messages'],['MAX_TOKENS'=>$input['max_tokens']],'diary');
     }
     if (!is_string($text) || trim($text)==='') throw new RuntimeException('Diary provider returned no text.');
-    return ['topic'=>ucfirst($reason).' diary','content'=>trim($text)];
+    return ['topic'=>ucfirst($reason).' diary','content'=>\Synth\Managers\Diary\DiaryPage::stripLeadingDateHeading($text)];
 }
 
 // Recovered input is checked independently of its hash before provider use.

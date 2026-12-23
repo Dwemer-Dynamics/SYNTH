@@ -54,6 +54,30 @@ SynthUi.page('npcs', ctx => {
     ];
     const MUSIC_PERFORMER = 'MUSIC_PERFORMER';
     const MUSIC_SINGING_VOICE = 'MUSIC_SINGING_VOICE';
+    const BGL_NPC_HOME = 'BGL_NPC_HOME';
+    const BIO_REWRITE_FIELDS = [
+        ['core', 'Summary Bio'],
+        ['npc_static_bio', 'Backstory'],
+        ['personality', 'Personality'],
+        ['occupation', 'Occupation'],
+        ['speechstyle', 'Speech Style'],
+        ['goals', 'Goals'],
+    ];
+    let locationPickerLoader = null;
+    const ensureLocationPicker = () => {
+        if (window.SynthLocationPicker) return Promise.resolve(window.SynthLocationPicker);
+        if (!locationPickerLoader) {
+            locationPickerLoader = new Promise(resolve => {
+                const script = document.createElement('script');
+                script.src = url.ui('/assets/location-picker.js');
+                script.async = true;
+                script.addEventListener('load', () => resolve(window.SynthLocationPicker || null), {once: true});
+                script.addEventListener('error', () => resolve(null), {once: true});
+                document.head.append(script);
+            });
+        }
+        return locationPickerLoader;
+    };
     const MUSIC_PERFORMER_VALUES = ['auto', 'allow', 'deny'];
     const MUSIC_VOICE_RE = /^[A-Za-z0-9_-]{0,128}$/;
     const DYNAMIC_FIELDS = ['personality', 'occupation', 'skills', 'speechstyle', 'goals'];
@@ -699,7 +723,44 @@ SynthUi.page('npcs', ctx => {
             h('fieldset', {class: 'npcs-field npcs-dynamic-fields'}, h('legend', {text: 'Dynamic Profile Fields'}),
                 h('div', {class: 'npcs-checks'}, fieldBoxes.map(box => h('label', {class: 'npcs-check'}, box, h('span', {text: box.value})))), notes.fields),
             h('div', {class: 'npcs-field npcs-refresh'}, h('span', {text: 'Update The Dynamic Profile'}), h('div', {class: 'npcs-refresh-row'}, refresh, notes.refresh)));
-        return {node, musicNode, thoughts, recollections, greeting, dynamic, fieldBoxes, musicPerformer, musicVoice, validateMusicVoice, notes, refresh};
+        const homePlaceError = h('small', {class: 'synth-muted', role: 'alert', hidden: true, 'data-home-place-error': ''});
+        const homePlace = h('input', {type: 'text', name: 'bgl_npc_home', maxlength: 128, autocomplete: 'off',
+            placeholder: 'Search Commonwealth locations…', 'aria-label': 'Home Place', 'data-home-place': ''});
+        let homePicker = null;
+        const homeNode = h('fieldset', {class: 'npcs-group is-wide'},
+            h('legend', {text: 'Background Life · Home Place'}),
+            h('label', {class: 'npcs-field'},
+                h('span', {text: 'Home Place'}),
+                homePlace,
+                h('small', {text: 'Choose a known place from the Fallout 4 location catalog. Leave blank for no set home.'}),
+                homePlaceError));
+        ensureLocationPicker().then(pickerApi => {
+            if (!pickerApi || !homePlace.isConnected) return;
+            homePicker = pickerApi.attach(homePlace, {endpoint: url.root('/locations/catalog')});
+        });
+        const resolveHomePlace = async () => {
+            const raw = homePlace.value.trim();
+            homePlaceError.textContent = '';
+            homePlaceError.hidden = true;
+            homePlace.setAttribute('aria-invalid', 'false');
+            if (!raw) return true;
+            if (!homePicker) return true;
+            const resolved = await homePicker.resolve(raw);
+            if (!resolved.ok) return true;
+            if (!resolved.name) {
+                homePlace.setAttribute('aria-invalid', 'true');
+                homePlaceError.textContent = 'Choose a location from the catalog list (unknown place names are not allowed).';
+                homePlaceError.hidden = false;
+                return false;
+            }
+            homePlace.value = resolved.name;
+            return true;
+        };
+        homePlace.addEventListener('input', () => {
+            homePlaceError.hidden = true;
+            homePlace.setAttribute('aria-invalid', 'false');
+        });
+        return {node, musicNode, homeNode, thoughts, recollections, greeting, dynamic, fieldBoxes, musicPerformer, musicVoice, validateMusicVoice, homePlace, resolveHomePlace, notes, refresh};
     };
 
     // Update now (P13b): POST /edit/npc/{id}/profile-refresh wakes the game, which refreshes this NPC's dynamic profile
@@ -798,12 +859,16 @@ SynthUi.page('npcs', ctx => {
         const savedVoice = typeof savedMeta[MUSIC_SINGING_VOICE] === 'string' ? savedMeta[MUSIC_SINGING_VOICE].trim() : '';
         const nextVoice = overrides.musicVoice.value.trim();
         const voiceChanged = nextVoice !== savedVoice;
-        const musicChanged = performerChanged || voiceChanged;
+        const savedHome = typeof savedMeta[BGL_NPC_HOME] === 'string' ? savedMeta[BGL_NPC_HOME].trim() : '';
+        const nextHome = overrides.homePlace.value.trim();
+        const homeChanged = nextHome !== savedHome;
+        const musicChanged = performerChanged || voiceChanged || homeChanged;
         if (editor.id === null) {
             const initialMeta = {};
             if (ticked.length) initialMeta.DYNAMIC_PROFILE_FIELDS = ticked;
             if (nextPerformer) initialMeta[MUSIC_PERFORMER] = nextPerformer;
             if (nextVoice) initialMeta[MUSIC_SINGING_VOICE] = nextVoice;
+            if (nextHome) initialMeta[BGL_NPC_HOME] = nextHome;
             if (Object.keys(initialMeta).length) out.metadata = initialMeta;
         } else if (itemChanged || musicChanged) {
             const nextMeta = {...savedMeta};
@@ -829,6 +894,10 @@ SynthUi.page('npcs', ctx => {
             if (voiceChanged) {
                 if (nextVoice) nextMeta[MUSIC_SINGING_VOICE] = nextVoice;
                 else delete nextMeta[MUSIC_SINGING_VOICE];
+            }
+            if (homeChanged) {
+                if (nextHome) nextMeta[BGL_NPC_HOME] = nextHome;
+                else delete nextMeta[BGL_NPC_HOME];
             }
             out.metadata = nextMeta;
         } else if (dynamicFieldsChanged) {
@@ -1037,6 +1106,9 @@ SynthUi.page('npcs', ctx => {
             overrides.musicVoice.value = typeof metaForMusic[MUSIC_SINGING_VOICE] === 'string' ? metaForMusic[MUSIC_SINGING_VOICE] : '';
             overrides.validateMusicVoice();
         }
+        if (!changed(overrides.homePlace)) {
+            overrides.homePlace.value = typeof metaForMusic[BGL_NPC_HOME] === 'string' ? metaForMusic[BGL_NPC_HOME] : '';
+        }
         if (editor.itemSettings) {
             const meta = objectOf(record.metadata);
             for (const setting of ITEM_SETTINGS) {
@@ -1132,9 +1204,7 @@ SynthUi.page('npcs', ctx => {
         panels.relationships.append(h('div', {class: 'npcs-authored npcs-section is-wide', 'data-authored': ''}));
         panels.schedule.append(h('div', {class: 'npcs-section is-wide', 'data-schedule': ''}));
         panels.tasks.append(h('div', {class: 'npcs-section is-wide', 'data-tasks': ''}));
-        panels.life.append(h('div', {class: 'synth-callout is-wide'},
-            h('h3', {class: 'npcs-subhead', text: 'Availability'}),
-            h('p', {text: 'Background Life (enrollment, auto actions, letters, home and requests) is not in SYNTH yet. It arrives with the Background Life work; nothing here changes it.'})));
+        panels.life.append(overrides.homeNode);
         panels.history.append(h('div', {class: 'npcs-section is-wide', 'data-revisions': ''}));
         panels.history.append(h('section', {class: 'npcs-section is-wide'},
             h('h3', {class: 'npcs-subhead', text: 'Snapshots'}),
@@ -1899,7 +1969,7 @@ SynthUi.page('npcs', ctx => {
         }
     });
 
-    // AI Generate Profile: preview the events, let the user drop some, then one model call rewrites the profile.
+    // Generate Biography overhaul (#716): pick fields vertically, optional overwrite, optional context sources, model picker, inline preview.
     const ai = $('[data-ai]');
     const aiLine = $('[data-ai-status]');
     const aiEvents = $('[data-ai-events]');
@@ -1907,13 +1977,100 @@ SynthUi.page('npcs', ctx => {
     const aiRun = $('[data-ai-run]');
     const aiConnector = $('[data-ai-connector]');
     let aiState = null;
+
+    // Build overhaul controls cleanly inside the existing [data-ai] dialog without editing npcs.twig.
+    const aiDesc = h('p', {class: 'npcs-ai-desc', text: 'Pick which biography fields to write, choose context sources, preview the generated text inline, and apply when ready.'});
+    const aiHead = ai.querySelector('.npcs-editor-head');
+    if (aiHead) aiHead.insertAdjacentElement('afterend', aiDesc);
+
+    const aiFieldInputs = new Map();
+    const aiFieldList = h('div', {class: 'npcs-ai-fields'});
+    for (const [col, labelText] of BIO_REWRITE_FIELDS) {
+        const box = h('input', {type: 'checkbox', value: col, checked: true, 'data-ai-field': col});
+        aiFieldInputs.set(col, box);
+        aiFieldList.append(h('label', {class: 'npcs-ai-check'}, box, labelText));
+    }
+    const aiOverwrite = h('input', {type: 'checkbox', checked: true, 'data-ai-overwrite': ''});
+    const aiIncludeSheet = h('input', {type: 'checkbox', checked: true, 'data-ai-include-sheet': ''});
+    const aiIncludeDialogue = h('input', {type: 'checkbox', checked: false, 'data-ai-include-dialogue': ''});
+    const aiIncludeEvents = h('input', {type: 'checkbox', checked: true, 'data-ai-include-events': ''});
+    const aiIncludeMemory = h('input', {type: 'checkbox', checked: true, 'data-ai-include-memory': ''});
+
+    const aiOptionsWrap = h('div', {class: 'npcs-ai-options'},
+        h('fieldset', {class: 'npcs-ai-fieldset'},
+            h('legend', {text: 'Fields to Generate'}),
+            aiFieldList),
+        h('fieldset', {class: 'npcs-ai-fieldset'},
+            h('legend', {text: 'Options and Context'}),
+            h('div', {class: 'npcs-ai-toggles'},
+                h('label', {class: 'npcs-ai-check'}, aiOverwrite, 'Overwrite existing text'),
+                h('label', {class: 'npcs-ai-check'}, aiIncludeSheet, 'Include Character Sheet'),
+                h('label', {class: 'npcs-ai-check'}, aiIncludeDialogue, 'Include Recent Dialogue'),
+                h('label', {class: 'npcs-ai-check'}, aiIncludeEvents, 'Include Recent Events'),
+                h('label', {class: 'npcs-ai-check'}, aiIncludeMemory, 'Include Recollections'))));
+    aiLine.insertAdjacentElement('beforebegin', aiOptionsWrap);
+
+    const aiPreviewBox = h('section', {class: 'npcs-ai-preview', hidden: true, 'data-ai-preview': ''});
+    const aiPreviewFields = h('div', {class: 'npcs-ai-fields'});
+    const aiApplyBtn = h('button', {type: 'button', class: 'btn-primary', text: 'Apply Generated Biography', 'data-ai-apply': ''});
+    const aiDiscardBtn = h('button', {type: 'button', text: 'Discard Preview'});
+    aiPreviewBox.append(
+        h('h3', {text: 'Generated Biography Preview'}),
+        aiPreviewFields,
+        h('div', {class: 'npcs-editor-actions'}, aiDiscardBtn, aiApplyBtn));
+    aiEvents.insertAdjacentElement('afterend', aiPreviewBox);
+    aiRun.textContent = 'Generate Biography';
+
+    const syncEventsVisibility = () => {
+        const show = aiIncludeEvents.checked;
+        aiEvents.hidden = !show;
+        $('[data-ai-reset]').hidden = !show;
+    };
+    aiIncludeEvents.addEventListener('change', syncEventsVisibility);
+
+    const clearAiPreview = () => {
+        if (aiState) aiState.generated = null;
+        aiPreviewFields.replaceChildren();
+        aiPreviewBox.hidden = true;
+    };
+    aiDiscardBtn.addEventListener('click', () => {
+        clearAiPreview();
+        status(aiLine, 'Preview discarded. Adjust fields or instructions and generate again.');
+    });
+
+    const renderAiPreview = (fields, skipped) => {
+        const labelMap = Object.fromEntries(BIO_REWRITE_FIELDS);
+        const entries = Object.entries(fields || {});
+        if (!entries.length) {
+            clearAiPreview();
+            status(aiLine, skipped?.length
+                ? 'All chosen fields already have text (enable Overwrite existing text to replace them).'
+                : 'No fields were generated.');
+            return;
+        }
+        aiState.generated = {...fields};
+        aiPreviewFields.replaceChildren(...entries.map(([col, textVal]) => {
+            const area = h('textarea', {rows: col === 'npc_static_bio' ? 5 : 3, 'data-ai-preview-field': col});
+            area.value = String(textVal ?? '');
+            area.addEventListener('input', () => {
+                if (aiState?.generated) aiState.generated[col] = area.value;
+            });
+            return h('div', {class: 'npcs-ai-preview-item'},
+                h('label', {text: labelMap[col] || col}),
+                area);
+        }));
+        aiPreviewBox.hidden = false;
+        const skippedNote = skipped?.length ? ' Skipped existing: ' + skipped.map(c => labelMap[c] || c).join(', ') + '.' : '';
+        status(aiLine, 'Review the generated answers below and press Apply Generated Biography to save.' + skippedNote);
+    };
+
     const renderAiEvents = () => {
         aiEvents.replaceChildren(...(aiState.events.length ? aiState.events.map(event => {
             const remove = h('button', {type: 'button', class: 'btn-sm', text: 'Leave Out', 'aria-label': 'Leave out this event'});
             remove.addEventListener('click', () => { aiState.events = aiState.events.filter(item => item !== event); renderAiEvents(); });
             return h('li', {}, h('div', {}, h('strong', {text: event.label || 'Event'}), h('p', {text: event.content || ''})), remove);
-        }) : [h('li', {class: 'synth-muted', text: 'No events chosen. The profile is then written from the character sheet, memory and your instructions.'})]));
-        status(aiLine, aiState.events.length + ' of ' + aiState.total + ' events chosen.' + (aiState.memory ? ' This NPC’s saved Recollections are also included.' : ''));
+        }) : [h('li', {class: 'synth-muted', text: 'No events chosen. The biography will be written from the remaining checked context sources and your instructions.'})]));
+        status(aiLine, aiState.events.length + ' of ' + aiState.total + ' events chosen.' + (aiState.memory ? ' Saved Recollections available.' : ''));
     };
     const loadAiPreview = async () => {
         const id = aiState.id;
@@ -1934,24 +2091,34 @@ SynthUi.page('npcs', ctx => {
         }
     };
     $('[data-editor-ai]').addEventListener('click', async () => {
-        if (!editor || editor.id === null) { status(editorLine, 'Save the NPC before generating its profile.', 'error'); return; }
-        if (dirty()) { status(editorLine, 'Save or discard your changes first: AI Generate rewrites the saved profile.', 'error'); return; }
+        if (!editor || editor.id === null) { status(editorLine, 'Save the NPC before generating its biography.', 'error'); return; }
+        if (dirty()) { status(editorLine, 'Save or discard your changes first: Generate Biography reads the saved NPC.', 'error'); return; }
         const current = editor;
-        const opening = {id: editor.id, all: [], events: [], total: 0, memory: false};
+        const opening = {id: editor.id, all: [], events: [], total: 0, memory: false, generated: null};
         aiState = opening;
-        $('[data-ai-title]').textContent = 'AI Generate Profile: ' + (editor.record.npc_name || 'NPC ' + editor.id);
+        $('[data-ai-title]').textContent = 'Generate Biography: ' + (editor.record.npc_name || 'NPC ' + editor.id);
         $('[data-ai-prompt]').value = '';
+        aiFieldInputs.forEach(box => { box.checked = true; });
+        aiOverwrite.checked = true;
+        aiIncludeSheet.checked = true;
+        aiIncludeDialogue.checked = false;
+        aiIncludeEvents.checked = true;
+        aiIncludeMemory.checked = true;
+        syncEventsVisibility();
+        clearAiPreview();
         aiEvents.replaceChildren();
         if (aiConnector.options.length <= 1) {
             try {
                 const data = await api.json(url.edit('/llm-connector') + '?limit=500&order=label', {signal});
                 if (aiState !== opening) return;
-                aiConnector.append(...(data.items || []).map(item => h('option', {value: String(item.id), text: item.label || 'Connector ' + item.id})));
+                aiConnector.append(...(data.items || []).map(item => h('option', {
+                    value: String(item.id),
+                    text: (item.label || 'Connector ' + item.id) + (item.model ? ' · ' + item.model : ''),
+                })));
             } catch (error) {
                 if (error?.name === 'AbortError') return;
             }
         }
-        // Connector discovery may finish after the originating editor has gone away.
         if (editor !== current || aiState !== opening || !dialog.open || dirty()) return;
         more.querySelector('summary').focus({preventScroll: true});
         ai.showModal();
@@ -1960,24 +2127,63 @@ SynthUi.page('npcs', ctx => {
     aiLimit.addEventListener('input', () => { $('[data-ai-limit-value]').textContent = aiLimit.value; });
     aiLimit.addEventListener('change', loadAiPreview);
     $('[data-ai-reset]').addEventListener('click', () => { if (aiState) { aiState.events = aiState.all.slice(); renderAiEvents(); } });
-    $('[data-ai-close]').addEventListener('click', () => { aiState = null; ai.close(); });
+    $('[data-ai-close]').addEventListener('click', () => { clearAiPreview(); aiState = null; ai.close(); });
     aiRun.addEventListener('click', async () => {
         if (!aiState) return;
+        const chosenFields = [...aiFieldInputs.entries()].filter(([, box]) => box.checked).map(([col]) => col);
+        if (!chosenFields.length) {
+            status(aiLine, 'Select at least one biography field to generate.', 'error');
+            return;
+        }
         const id = aiState.id;
         aiRun.disabled = true;
-        status(aiLine, 'Generating the profile. This can take a minute…');
+        clearAiPreview();
+        status(aiLine, 'Generating biography preview. This can take a minute…');
         try {
-            const answer = await post('/' + id + '/ai-profile', {event_limit: Number(aiLimit.value), selected_events: aiState.events,
-                user_prompt: $('[data-ai-prompt]').value.slice(0, 4000), connector_id: aiConnector.value});
+            const answer = await post('/' + id + '/ai-profile', {
+                fields: chosenFields,
+                overwrite: aiOverwrite.checked,
+                include_sheet: aiIncludeSheet.checked,
+                include_dialogue: aiIncludeDialogue.checked,
+                include_events: aiIncludeEvents.checked,
+                include_memory: aiIncludeMemory.checked,
+                preview_only: true,
+                event_limit: Number(aiLimit.value),
+                selected_events: aiIncludeEvents.checked ? aiState.events : [],
+                user_prompt: $('[data-ai-prompt]').value.slice(0, 4000),
+                connector_id: aiConnector.value,
+            });
+            if (!aiState || aiState.id !== id) return;
+            renderAiPreview(answer.fields || {}, answer.skipped || []);
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(aiLine, failure(error, 'The biography could not be generated.'), 'error');
+        } finally {
+            aiRun.disabled = false;
+        }
+    });
+    aiApplyBtn.addEventListener('click', async () => {
+        if (!aiState || !aiState.generated || !Object.keys(aiState.generated).length) return;
+        const id = aiState.id;
+        aiApplyBtn.disabled = true;
+        aiRun.disabled = true;
+        status(aiLine, 'Saving generated biography…');
+        try {
+            const answer = await post('/' + id + '/ai-profile', {
+                apply_fields: aiState.generated,
+                overwrite: aiOverwrite.checked,
+            });
+            clearAiPreview();
             aiState = null;
             ai.close();
-            toast('Profile generated' + (answer.fields_updated ? ': ' + answer.fields_updated + ' fields updated.' : '.'));
+            toast('Biography updated' + (answer.fields_updated ? ': ' + answer.fields_updated + ' fields saved.' : '.'));
             if (editor && editor.id === id) { editor = null; dialog.close(); }
             await loadList();
             openEditor(id);
         } catch (error) {
+            if (error?.name !== 'AbortError') status(aiLine, failure(error, 'The generated biography could not be saved.'), 'error');
+        } finally {
+            aiApplyBtn.disabled = false;
             aiRun.disabled = false;
-            if (error?.name !== 'AbortError') status(aiLine, failure(error, 'The profile could not be generated.'), 'error');
         }
     });
 
@@ -2815,6 +3021,12 @@ SynthUi.page('npcs', ctx => {
             status(editorLine, 'Singing voice ID may only contain letters, digits, hyphens, and underscores (up to 128 characters).', 'error');
             return;
         }
+        if (!(await editor.overrides.resolveHomePlace())) {
+            selectTab('life', false);
+            editor.overrides.homePlace.focus();
+            status(editorLine, 'Choose a Home Place from the Fallout 4 location catalog, or leave it blank.', 'error');
+            return;
+        }
         const ticked = editor.overrides.fieldBoxes.filter(box => box.checked).length;
         if (ticked > 3 && !window.confirm('More than three dynamic profile fields can make the NPC drift. Save anyway?')) return;
         const body = changes();
@@ -2828,8 +3040,8 @@ SynthUi.page('npcs', ctx => {
         more.inert = true;
         status(editorLine, 'Saving…');
         const current = editor;
-        const {thoughts, recollections, greeting, dynamic, fieldBoxes, musicPerformer, musicVoice} = current.overrides;
-        const controls = [...Object.values(current.controls), thoughts, recollections, greeting, dynamic, ...fieldBoxes, musicPerformer, musicVoice, ...Object.values(current.itemSettings ?? {})];
+        const {thoughts, recollections, greeting, dynamic, fieldBoxes, musicPerformer, musicVoice, homePlace} = current.overrides;
+        const controls = [...Object.values(current.controls), thoughts, recollections, greeting, dynamic, ...fieldBoxes, musicPerformer, musicVoice, homePlace, ...Object.values(current.itemSettings ?? {})];
         const submitted = new Map(controls.map(control => [control, controlValue(control)]));
         try {
             const answer = editor.id === null
