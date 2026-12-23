@@ -67,6 +67,8 @@ struct NativeClip final {
     presentation::DialogueCaptions::Caption timed_parent{};
     bool cut_parent{};
     std::function<PlaybackHold()> parent_receipt{};
+    bool music_song_intro{};
+    bool music_song{};
 
     // A failed parent cannot turn a prepared response into an independent line.
     [[nodiscard]] bool parent_lost() const noexcept {
@@ -165,6 +167,35 @@ public:
         return state.BuffersQueued && volume > 0.0F;
     }
 
+    // music.performance.v1: true while an uncancelled song clip is active (drives background music ducking).
+    [[nodiscard]] bool playing_music_song(std::uint64_t generation) const noexcept {
+        std::scoped_lock lock{mutex_};
+        return active_ && active_->running && !paused_ && !terminal_ && !active_->mix_failed &&
+               active_->clip.generation == generation && active_->clip.music_song &&
+               !active_->clip.cancellation.is_cancelled();
+    }
+
+    // music.performance.v1: speaker FormID of an active song clip for game-thread continuity checks.
+    [[nodiscard]] std::optional<std::uint32_t> active_music_song_speaker(std::uint64_t generation) const noexcept {
+        std::scoped_lock lock{mutex_};
+        if (!active_ || terminal_ || active_->clip.generation != generation || !active_->clip.music_song ||
+            active_->clip.cancellation.is_cancelled() || !active_->clip.speech_owner) return std::nullopt;
+        return active_->clip.speech_owner->speaker.form_id;
+    }
+
+    // music.performance.v1: immediately halt an active/queued song on safety interruption (death/combat/cell-change/unload).
+    void interrupt_music_song(std::uint64_t generation) noexcept {
+        std::scoped_lock lock{mutex_};
+        if (active_ && active_->clip.generation == generation && active_->clip.music_song) {
+            destroy_active(VoiceEnd::interrupted);
+        }
+        std::erase_if(queued_, [&](const NativeClip& clip) {
+            if (clip.generation != generation || !clip.music_song) return false;
+            if (clip.caption) clip.caption->mark_delivery(presentation::DialogueDelivery::discarded, true);
+            return true;
+        });
+    }
+
     // Game thread only. Move exactly the FIFO head and borrow this engine, never a second device.
     // The owning session halts the borrower first, before this engine can leave its wait.
     // overlap_ms is how long before the parent ends an ordinary reply may start, zero for not at all. A reply that cuts
@@ -174,6 +205,7 @@ public:
         std::scoped_lock lock{mutex_, next.mutex_};
         if (terminal_ || next.terminal_ || paused_ || next.paused_ || menu_open_ || !active_ ||
             !active_->running || active_->mix_failed || !active_->clip.speech_owner || queued_.empty() ||
+            active_->clip.music_song || queued_.front().music_song ||
             active_->reply_offered || next.active_ || !next.queued_.empty() || next.engine_thread_.joinable() ||
             game_gain_ <= 0 || duck_ <= 0) return;
         const auto& parent = active_->clip;
@@ -242,12 +274,12 @@ public:
         // The text queue cannot enforce a timed parent dependency. Retire failed replies
         // under the lane lock, even before Start has installed an active voice.
         const auto fail_pending = [&](const NativeClip& clip) noexcept {
-            if (clip.timed_parent) {
+            if (clip.timed_parent || clip.music_song) {
                 if (clip.caption) clip.caption->mark_delivery(presentation::DialogueDelivery::discarded);
             } else if (failed_caption) *failed_caption = clip.caption;
         };
         const auto fail_active = [&]() noexcept {
-            if (active_ && failed_caption && !borrowed_ && !active_->clip.timed_parent)
+            if (active_ && failed_caption && !borrowed_ && !active_->clip.timed_parent && !active_->clip.music_song)
                 *failed_caption = active_->clip.caption;
             destroy_active();
         };
@@ -919,12 +951,15 @@ private:
         buffer.AudioBytes = wave.audio_bytes;
         buffer.pAudioData = reinterpret_cast<const BYTE*>(wave.audio);
         const auto total_samples = wave.audio_bytes / format->nBlockAlign;
+        // Full-duration song playback never trims leading or trailing audio.
+        const std::uint32_t effective_skip_begin_ms = clip.music_song ? 0U : clip.skip_begin_ms;
+        const std::uint32_t effective_skip_end_ms = clip.music_song ? 0U : clip.skip_end_ms;
         const auto begin_samples = std::min<std::uint64_t>(
             total_samples,
-            static_cast<std::uint64_t>(format->nSamplesPerSec) * clip.skip_begin_ms / 1000ULL);
+            static_cast<std::uint64_t>(format->nSamplesPerSec) * effective_skip_begin_ms / 1000ULL);
         const auto end_samples = std::min<std::uint64_t>(
             total_samples - begin_samples,
-            static_cast<std::uint64_t>(format->nSamplesPerSec) * clip.skip_end_ms / 1000ULL);
+            static_cast<std::uint64_t>(format->nSamplesPerSec) * effective_skip_end_ms / 1000ULL);
         if (begin_samples + end_samples >= total_samples) {
             throw std::invalid_argument{"configured TTS clip trim removes all audio"};
         }

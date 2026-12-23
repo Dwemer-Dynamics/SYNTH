@@ -495,6 +495,25 @@ class HistoryEventDao
     }
 
     /**
+     * Which of these history rows hold the narrator's account of a Smart Wait (PrivateNarratorDao); at most 512 ids are read.
+     *
+     * @param array<int, mixed> $ids
+     * @return list<int>
+     */
+    public function smartWaitIds(array $ids): array
+    {
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0))), 0, 512);
+        if ($ids === []) {
+            return [];
+        }
+
+        return array_map('intval', $this->connection()->fetchFirstColumn(
+            "SELECT id FROM public.core_history_event
+             WHERE id IN (" . implode(',', $ids) . ") AND event_payload->>'synth_smart_wait_source' = 'smart_wait'"
+        ));
+    }
+
+    /**
      * The party document (as JSON text) of the world event with this event id, recorded in this session and playthrough at or
      * after $minSequence; null when none.
      */
@@ -549,6 +568,30 @@ class HistoryEventDao
                           AND recorded_at > clock_timestamp() - make_interval(secs => :seconds)
                         ORDER BY id DESC LIMIT 16) h,
                       jsonb_array_elements((h.event_payload->>'party')::jsonb->'items') item",
+                ['playthrough' => $playthroughId, 'seconds' => $seconds]
+            );
+        } catch (\Doctrine\DBAL\Exception) {
+            return false;
+        }
+    }
+
+    /**
+     * The base forms ("FORM|plugin") a playthrough's items_harvested lines told in the last $seconds real seconds; false when
+     * they cannot be read. Newest 16 lines only.
+     *
+     * @return list<string>|false
+     */
+    public function recentHarvestedItems(string $playthroughId, int $seconds): array|false
+    {
+        try {
+            return $this->connection()->fetchFirstColumn(
+                "SELECT DISTINCT upper(item->>'form_id')||'|'||lower(item->>'origin_plugin')
+                 FROM (SELECT (event_payload->>'party')::jsonb AS party FROM public.core_history_event
+                        WHERE playthrough_id = :playthrough AND event_payload->>'type' = 'world_event'
+                          AND recorded_at > clock_timestamp() - make_interval(secs => :seconds)
+                          AND (event_payload->>'party')::jsonb->'input_event'->>'kind' = 'items_harvested'
+                        ORDER BY id DESC LIMIT 16) h,
+                      jsonb_array_elements(COALESCE(h.party->'told_items', h.party->'input_event'->'items')) item",
                 ['playthrough' => $playthroughId, 'seconds' => $seconds]
             );
         } catch (\Doctrine\DBAL\Exception) {

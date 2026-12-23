@@ -25,11 +25,13 @@ inline DWORD destination_mask{3};
 inline float volume{};
 inline std::vector<float> matrix;
 inline std::vector<std::uint64_t> start_samples;
+inline UINT32 last_play_begin{}, last_play_length{};
 inline void reset() {
     events.clear(); matrix.clear(); start_samples.clear(); fail_create = fail_submit = fail_start = fail_matrix = fail_volume = false;
     throw_matrix=false;
     destination_channels = 2; destination_mask = 3; source_channels = matrix_source_channels = matrix_destination_channels = 0;
     volume = 0.0F;
+    last_play_begin = last_play_length = 0;
 }
 }
 inline constexpr UINT32 XAUDIO2_VOICE_USEFILTER = 8;
@@ -57,8 +59,9 @@ public:
         fake_xaudio::matrix.assign(values, values + source * destination);
         return S_OK;
     }
-    HRESULT SubmitSourceBuffer(const XAUDIO2_BUFFER*) {
+    HRESULT SubmitSourceBuffer(const XAUDIO2_BUFFER* buffer) {
         fake_xaudio::events.push_back("submit"); queued = 1;
+        if (buffer) { fake_xaudio::last_play_begin = buffer->PlayBegin; fake_xaudio::last_play_length = buffer->PlayLength; }
         return fake_xaudio::fail_submit ? E_FAIL : S_OK;
     }
     HRESULT Start() {

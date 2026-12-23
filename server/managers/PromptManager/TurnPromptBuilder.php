@@ -122,7 +122,9 @@ final class TurnPromptBuilder
             $turnActorStates = \Synth\Managers\ContextManager\Spectator::withoutPlayer($turnActorStates);
             $equipmentActorStates = \Synth\Managers\ContextManager\Spectator::withoutPlayer($equipmentActorStates);
         }
-        if ($audienceSnapshot!==null) {
+        // Prompt Sections > Observed Scene Sections. Left out here: the tag filter would leave their closing sentences behind.
+        $observed = static fn (string $section): bool => synthPromptContextOptionEnabled('enabled_added_sections', $section);
+        if ($audienceSnapshot!==null && $observed('nearby_audience_observation')) {
             $nearbySections.="\n\n<nearby_audience_observation>"
                 .synth_protocol_audience_observation($audienceSnapshot)
                 ."</nearby_audience_observation>\n"
@@ -149,6 +151,7 @@ final class TurnPromptBuilder
                 . "Their present gear is unknown; older dialogue descriptions cannot establish what they currently hold or wear."
                 . "</current_observed_equipment>";
         }
+        if (!$observed('current_observed_equipment')) $equipmentPrompt = '';
         $nearbySections .= $equipmentPrompt;
         // What the other people present visibly wear and wield (context.nearby_equipment.v1, off by default).
         if (function_exists('synthPromptContextOptionEnabled')
@@ -160,7 +163,7 @@ final class TurnPromptBuilder
                 $targetIdentity);
         }
         require_once $path.'managers/CharacterManager/Native/synth_character_forms.php';
-        $nearbySections .= synth_character_form_prompt($equipmentActorStates,$targetIdentity);
+        if ($observed('character_form_context')) $nearbySections .= synth_character_form_prompt($equipmentActorStates,$targetIdentity);
         $nearbySections .= synth_protocol_current_combat_target_prompt($turnActorStates, $targetIdentity, $playerIdentity,
             synth_combat_contacts_supported(\Synth\Bootstrap::requestEvent()['json'] ?? []));
         $nearbySections .= synth_enemy_awareness_prompt(\Synth\Bootstrap::requestEvent()['json'] ?? [],$turnActorStates,$targetIdentity,$playerIdentity);
@@ -171,7 +174,7 @@ final class TurnPromptBuilder
             $targetIdentity, pending: $turn->pendingPerception);
         $turn->pendingPerception = null;
         // What everyone knows about the saved NPCs standing nearby (authored public profiles, ordinary NPC answers only).
-        $nearbySections .= \Synth\Managers\ContextManager\NearbyPublicProfiles::forCurrentRequest(
+        if ($observed('nearby_public_profiles')) $nearbySections .= \Synth\Managers\ContextManager\NearbyPublicProfiles::forCurrentRequest(
             $targetIdentity, $playerIdentity, $turnActorStates);
         // The quest steps the playthrough reached, for the narrator only.
         $nearbySections .= \Synth\Managers\QuestManager\QuestMilestones::narratorSection($playerIdentity);
@@ -182,13 +185,15 @@ final class TurnPromptBuilder
         // Whom this NPC knows and the news that reached it in this playthrough (gameplay World Knowledge, NPCs only).
         $nearbySections .= \Synth\Managers\WorldKnowledgeManager\GameplayKnowledge::forLegacyTurn(
             is_array($audienceSnapshot) ? $audienceSnapshot : [], (string) ($turn->gameRequest[3] ?? ''));
+        // Whether this NPC has barely talked with the player (First-Meeting Length, off at 0).
+        $nearbySections .= \Synth\Managers\ContextManager\FirstMeeting::forCurrentRequest();
         // The responding NPC's own open tasks, daily routine and remembered places (NpcTaskManager, NPCs only).
         $nearbySections .= \Synth\Managers\NpcTaskManager\NpcRoutinePrompt::forCurrentRequest();
         // The responding NPC is drunk after enough drinks through Consume (CharacterManager DrunkState, NPC_DRUNK_ENABLED).
         $nearbySections .= \Synth\Managers\CharacterManager\DrunkState::forCurrentRequest();
         // What the responding NPC thought, wrote and sent on its own lately (Background Life, BglManager, NPCs only).
         $nearbySections .= \Synth\Managers\BglManager\BglLifePrompt::forCurrentRequest();
-        if ($turnActorStates !== []) {
+        if ($turnActorStates !== [] && $observed('nearby_actor_states')) {
             $promptActorStates = synth_protocol_prompt_actor_states(
                 $turnActorStates,
                 $playerIdentity,
@@ -211,7 +216,7 @@ final class TurnPromptBuilder
         $turnWorldState = is_array(\Synth\Bootstrap::config('SYNTH_TURN_WORLD_STATE') ?? null)
             ? \Synth\Bootstrap::config('SYNTH_TURN_WORLD_STATE')
             : [];
-        if ($turnWorldState !== []) {
+        if ($turnWorldState !== [] && $observed('world_state')) {
             $encodedWorldState = json_encode(
                 $turnWorldState,
                 JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE

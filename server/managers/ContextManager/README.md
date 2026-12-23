@@ -13,6 +13,13 @@ Neutral and omission leave the prompt unchanged. Only STANDARD, WHISPER, CLOSE a
 The selected description stays in the canonical request for retries. Only the current user prompt
 receives the tone cue. Speech, dialogue history and quest evidence use the original words.
 
+## History sources
+
+`EVENT_TYPE_FILTER` lists event types and history sources left out of prompts. `HistorySources` names the sources a type
+alone does not tell: `npc_action`, `player_action`, `travel`, `waiting`, `bgl_thought`, `bgl_talk` and `editor_note`.
+A hidden source only leaves the prompt; its rows stay stored and return when it is switched back on. The older value
+`infoaction` still hides every action and wait row; the settings page opens it into the three tiles that replaced it.
+
 ## Actor condition
 
 Turn context helpers beside it.
@@ -254,6 +261,16 @@ The NPC editor's History > Add Event tells one NPC a private note (`NpcEditorEve
 CTE (`NpcRecentHistory::notesForReader`) and `TurnPromptBuilder` adds them to the character block as things it learned.
 Only native turns read them; notes from another save or a rolled-back branch never appear. A note added after the last
 published context appears from the next turn.
+
+## FirstMeeting
+
+`<first_meeting>` tells an NPC that has answered you fewer than `FIRST_MEETING_EXCHANGES` times (0-50, 0 = off) to treat you as someone
+new. An exchange is a request the NPC answered to you aloud, counted through the loaded save's history ancestry. Player turns only.
+
+## GameStartDate
+
+`GAME_START_DATE` moves the date that game time counts from, in prompts, diaries, first-met memories and the Adventure journal. The SQL
+date functions still count from 2287-10-23, so their readers work the date out again when the setting is changed.
 
 ## Spectator
 
