@@ -66,6 +66,15 @@ inline bool leave_for_utilities(Page page, std::uint64_t revision, std::string_v
     return true;
 }
 
+// The NPC editor's moves leave Settings as Utilities does, without the Utilities command: only when nothing is in flight.
+inline bool leave_for_move(Page page) {
+    std::scoped_lock lock{mutex};
+    if (page != focused || session.is_cancelled() || busy || pending || reply) return false;
+    focused.reset();
+    wake();
+    return true;
+}
+
 inline void begin(Page page, core::CancellationToken source, std::chrono::steady_clock::time_point expires,
                   std::optional<bool> ready) {
     std::scoped_lock lock{mutex};
