@@ -89,13 +89,15 @@ const synthSettingsLayout = (() => {
             ['Model Scheduling', '🗓️', [['', 'Runs every task on one model. Combat and dialogue go first.', ['SINGLE_MODEL_MODE']]]],
             ['Chat', '💬', [['', '', ['CORE_CONNECTOR_CHAT_BACKUP', ['CHAT_BACKUP_AFTER_SECONDS', {unit: 'seconds', more: true}], 'CORE_CONNECTOR_DIRECTOR']]]],
             ['Background', '⚙️', [['', '', ['CORE_CONNECTOR_SMALL', ['CORE_CONNECTOR_PLAYER', {under: 'CORE_CONNECTOR_SMALL'}],
+                ['CORE_CONNECTOR_AUTO_CHAT', {under: 'CORE_CONNECTOR_SMALL'}],
                 'CORE_CONNECTOR_LARGE', ...['CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_DIARY',
                     'QUEST_DRAFTS_CONNECTOR', 'RELLLM_CONNECTOR', 'CORE_CONNECTOR_SUMMARY'].map(key => [key, {under: 'CORE_CONNECTOR_LARGE'}]),
                 'CORE_CONNECTOR_DECISION', 'DECISIONS_ENABLED', ['CORE_CONNECTOR_TWO_STEP', {more: true}],
                 ['JEV_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750, under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
                 ['JEV_ACTION_MIN_CONFIDENCE', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['TWO_STEP_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
                 ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000, under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
-                ...['SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM']
+                ...['ACTIONS_BACKUP_ALWAYS', 'ACTIONS_SHORT_CHOICES', 'SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'SPEECH_TARGET_AI',
+                    'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM', 'CORE_CONNECTOR_QUEST_PROGRESS']
                     .map(key => [key, {under: 'CORE_CONNECTOR_TWO_STEP', more: true}])]]]],
             // CHIM's speech, voice, vision and music rows. The Player Voice link (voiceRows below) follows NPC Voice.
             [VOICE, '🎧', [['', '', [['GLOBAL_STT_CONNECTOR_ID', {pick: 'stt-connector'}], NPC_VOICE,
@@ -104,20 +106,23 @@ const synthSettingsLayout = (() => {
         'prompt-rechat': [
             ['NPC Conversations', '💬', [['', ['Follow-up rounds, follow-up chance, bored chatter and actions in follow-ups can also be set per profile on the ',
                 ['Profiles', '/configuration', {tab: 'profiles'}], ' page.'], [['CONVERSATIONS_DELAY_SECONDS', {unit: 'seconds'}], ['CONVERSATIONS_NEARBY_VOLUME', {unit: 'percent'}],
-                ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'CONVERSATIONS_INTERRUPT', 'CONVERSATIONS_TALK_OVER',
+                ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'RECHAT_AI_PICKS', 'CONVERSATIONS_INTERRUPT', 'CONVERSATIONS_TALK_OVER',
                 ['BORED_EVENT', {min: 0, max: 100, control: 'chance', unit: 'percent', help: 'Chance that an idle NPC starts a random conversation every few minutes.'}],
                 ['RECHAT_P', {min: 0, max: 100, control: 'chance', unit: 'percent', help: 'Chance that an NPC carries on a conversation with a follow-up line.'}],
                 ['RECHAT_H', {min: 0, max: 10, help: 'How many times NPCs go back and forth before a conversation ends.'}],
+                'CONVERSATIONS_BACKGROUND',
                 ['CONVERSATIONS_NEARBY_SIZE', {...SIZES, help: 'Most NPCs in one conversation you are not part of.'}],
                 ['CONVERSATIONS_YOUR_SIZE', {...SIZES, help: 'Most NPCs who can join in with follow-up lines after you speak.'}],
                 ['GROUP_ORDER_COMMANDS', {more: true, help: 'Orders such as "Both of you, follow me" reach every companion nearby. Needs companion orders on in the game. Flat only.'}],
                 ['GROUP_ORDER_LIMIT', {more: true}],
                 ['GROUP_ORDER_WILLINGNESS', {more: true, help: 'Your decision model first lets each NPC accept, refuse or ask what you mean. Adds one model call to each group order.'}],
+                ['CONVERSATIONS_REPLIES_AT_ONCE', {values: ['1', '2'], more: true}],
                 ['CONVERSATIONS_QUIET_SNEAKING', {more: true}], ['BORED_EVENT_SERVERSIDE', {more: true}], ['RECHAT_ALLOW_ACTIONS', {more: true}],
                 ['ENFORCE_STRICT_RECHAT_RESPONSE', {more: true, help: 'Each follow-up answers the NPC who just spoke.'}]]]]],
             ['How NPCs Reply', '🗨️', [
-                ['', '', ['REPLY_IN_VOICE_LANGUAGE', ['PRIVATE_THOUGHTS_ENABLED', {help: 'Each reply also keeps one short unspoken thought. Only that NPC reads it back later. Works with OpenAI JSON and OpenRouter JSON connectors.'}],
-                    'FOLLOWER_PROFILE_ID']],
+                ['', '', [['REPLY_LANGUAGE', {names: {auto: 'Automatic', en: 'English', de: 'German', es: 'Spanish', fr: 'French', ja: 'Japanese', it: 'Italian',
+                    pt: 'Portuguese', pl: 'Polish', ru: 'Russian', zh: 'Chinese (Mandarin)', ko: 'Korean'}}], 'REPLY_IN_VOICE_LANGUAGE', ['PRIVATE_THOUGHTS_ENABLED', {help: 'Each reply also keeps one short unspoken thought. Only that NPC reads it back later. Works with OpenAI JSON and OpenRouter JSON connectors.'}],
+                    'FOLLOWER_PROFILE_ID', ['ACTIONS_FAMILY_LINES', {more: true}]]],
                 ['Stage Directions', 'Stage directions in NPC replies. Your own speech is under Player Voice.', ['narrator:inline_narration_mode',
                     'narrator:remove_asterisks_from_npc_output', ['narrator:preserve_asterisks_in_context', {more: true}]]]]],
             ['Unprompted Speech', '📢', [
@@ -125,7 +130,7 @@ const synthSettingsLayout = (() => {
                     ['RPG_COMMENTS', {tags: true, help: 'Game events NPCs may react to when near you. An empty list stops event comments, unless a profile or NPC has its own list.'}],
                     ['RPG_COMMENTS_CHANCE', {help: 'Percent chance that an NPC comments on an event in the list.'}],
                     ['RPG_COMMENTS_RULES', {rules: true, more: true}], ['RPG_COMMENTS_NPC_WAIT_SECONDS', {unit: 'seconds', more: true}],
-                    ['RPG_COMMENTS_MIN_GAP_SECONDS', {unit: 'seconds'}],
+                    ['RPG_COMMENTS_MIN_GAP_SECONDS', {unit: 'seconds'}], ['RPG_COMMENTS_MAX_PER_10_MINUTES', {unit: 'lines'}],
                     ['RPG_COMMENTS_COMPANION_CHANCE', {help: 'Chance that a companion makes a remark after a fight.'}],
                     ['RPG_COMMENTS_PARTY_CHANCE', {control: 'chance', unit: 'percent', help: 'Chance that a companion remarks when someone joins or leaves the party. Needs Party Changes in the event list. Each remark is one model call. Flat only.'}],
                     ['RPG_COMMENTS_OVERHEARD_CHANCE', {control: 'chance', unit: 'percent', help: 'Chance that a companion remarks on two NPCs you both overheard. Needs Overheard Conversation in the event list. Each remark is one model call. Flat only.'}],
@@ -552,7 +557,9 @@ SynthUi.page('settings', ctx => {
     const disclosures = [];
     // The model an unset row really uses, in the order the server tries them.
     const INHERITS = {
-        CORE_CONNECTOR_PLAYER: ['CORE_CONNECTOR_SMALL'],
+        CORE_CONNECTOR_PLAYER: ['CORE_CONNECTOR_SMALL'], CORE_CONNECTOR_AUTO_CHAT: ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_SMALL'],
+        ...Object.fromEntries(['CORE_CONNECTOR_QUEST_PROGRESS', 'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS']
+            .map(key => [key, ['CORE_CONNECTOR_DECISION', 'CORE_CONNECTOR_SMALL']])),
         CORE_CONNECTOR_SUMMARY: ['CORE_CONNECTOR_LARGE'], CORE_CONNECTOR_MEDIUMTERM: ['CORE_CONNECTOR_LARGE'], CORE_CONNECTOR_PROFILES: ['CORE_CONNECTOR_LARGE'],
         BGL_LIFE_CONNECTOR: ['CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_LARGE'], QUEST_DRAFTS_CONNECTOR: ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_LARGE'],
         CORE_CONNECTOR_DIARY: ['CORE_CONNECTOR_LARGE'],
@@ -574,6 +581,8 @@ SynthUi.page('settings', ctx => {
     };
     // Rows saved outside /edit/config carry no setting revision of their own.
     const separate = row => Boolean(row.narration || row.profile);
+    // The Common list's ID of a row: its key, or for a row saved elsewhere the name FavoriteSettings::PAGE_ROWS gives it.
+    const starKey = row => row.narration ? 'NARRATOR_' + row.narration.toUpperCase() : row.profile ? 'DEFAULT_PROFILE_VOICE' : row.key;
     const folds = [];
     const refresh = () => {
         const dirty = dirtyRows();
@@ -1198,16 +1207,15 @@ SynthUi.page('settings', ctx => {
         };
         // Chat Mode stars like a setting; its row redraws itself, so it picks the star up from the holder.
         for (const row of [{key: 'CHAT_MODE', label: 'Chat Mode', node: holder, category: 'global-connectors', where: 'Models › Chat'}, ...catalog]) {
-            // Optional comment rows and rows saved elsewhere are outside the server's favorites catalog.
-            if (separate(row) || chances.has(row.key) || (row.node !== holder && byKey[row.key].readonly !== false)) continue;
+            if (row.node !== holder && !separate(row) && byKey[row.key].readonly !== false) continue;
             const marker = document.createComment('home');
             row.node.before(marker);
             const star = h('button', {type: 'button', class: 'btn-sm', 'data-favorite': '',
                 'aria-label': 'Show ' + row.label + ' on the Common tab'});
-            star.addEventListener('click', () => toggle(row.key, star));
+            star.addEventListener('click', () => toggle(starKey(row), star));
             if (row.node === holder) holder.star = star;
             row.node.querySelector('.st-row-head')?.prepend(star);
-            homes.set(row.key, {row, marker, category: row.category, where: row.where, star});
+            homes.set(starKey(row), {row, marker, category: row.category, where: row.where, star});
         }
         place();
     };

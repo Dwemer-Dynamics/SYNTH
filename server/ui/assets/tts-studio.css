@@ -73,6 +73,8 @@
 .tts-genders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tts-genders label { font-size: 12px; font-weight: 700; text-transform: uppercase; }
 .tts-genders input { width: 100%; padding: 9px 10px; margin: 5px 0 10px; font-size: 1rem; }
+.tts-races { margin-bottom: 12px; }
+.tts-races summary { padding: 6px 0; font-size: 13px; cursor: pointer; }
 @media (max-width: 768px) {
     .tts-studio-page { --studio-pad: 15px; }
     .tts-voice-grid, .tts-clone-table tbody { grid-template-columns: minmax(0, 1fr); }
