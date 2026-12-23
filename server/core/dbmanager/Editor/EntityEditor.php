@@ -168,7 +168,7 @@ final class EntityEditor
      * Lists records: limit (1..500, default 50), offset, order ("column" or "-column"), q (text search across text
      * columns), filter[column]=value (exact match), prefix[column]=text (a text column starting with text, any case;
      * the NPC list's letter filter) and exclude[column][]=value (none of up to 100 values; empty columns stay listed;
-     * the Event Log's hidden types). The NPC list also takes npc_own[] and npc_created (npcListFilters()).
+     * the Event Log's hidden types). The NPC list also takes npc_own[], npc_created and npc_object (npcListFilters()).
      *
      * @param array<string, mixed> $query
      * @return array{items: list<array<string, mixed>>, total: int, limit: int, offset: int}
@@ -183,7 +183,7 @@ final class EntityEditor
         $where = [];
         if ($name === 'npc') {
             $where = $this->npcListFilters($query);
-            unset($query['npc_own'], $query['npc_created']);
+            unset($query['npc_own'], $query['npc_created'], $query['npc_object']);
         }
         foreach (array_keys($query) as $parameter) {
             if (!in_array($parameter, self::LIST_PARAMETERS, true)) {
@@ -313,7 +313,7 @@ final class EntityEditor
      *
      * npc_own[]=recollections|auto_greeting: the NPC's own switch is on (what it inherits does not count), read as
      * synth_middleterm_enabled() and synthResolveAutoGreetingEnabled() read it. npc_created=1: made with Create Character, or
-     * added or imported in the editor and neither registered by nor bound to a game actor.
+     * added or imported in the editor and neither registered by nor bound to a game actor. npc_object=1: Item NPCs.
      *
      * @param array<string, mixed> $query
      * @return list<string>
@@ -343,6 +343,12 @@ final class EntityEditor
             $where[] = "(EXISTS (SELECT 1 FROM public.core_character_creation made WHERE made.character_id = core_npc.id)
                 OR (actor_identity_id IS NULL AND scope_playthrough_id IS NULL AND metadata->>'last_seen_by' IS NULL
                     AND NOT EXISTS (SELECT 1 FROM public.core_npc_actor actor WHERE actor.character_id = core_npc.id)))";
+        }
+        if (array_key_exists('npc_object', $query)) {
+            if ($query['npc_object'] !== '1') {
+                throw EditError::invalid('npc_object takes only 1.');
+            }
+            $where[] = "(object_binding IS NOT NULL OR (jsonb_typeof(metadata) = 'object' AND metadata->'object_npc' = 'true'::jsonb))";
         }
 
         return array_values($where);
@@ -1638,6 +1644,17 @@ final class EntityEditor
         if ($name === 'profile' || $name === 'npc' || $name === 'npc-biography-template-custom') {
             $record['revision'] = $row['revision'];
         }
+        if ($name === 'npc') {
+            $metaObj = is_object($record['metadata'] ?? null) ? $record['metadata'] : null;
+            $isItemNpc = array_key_exists('is_item_npc', $row)
+                ? in_array($row['is_item_npc'], [true, 't', 1, '1'], true)
+                : (($row['object_binding'] ?? null) !== null || ($metaObj?->object_npc ?? false) === true);
+            $privateObject = array_key_exists('private_object', $row)
+                ? in_array($row['private_object'], [true, 't', 1, '1'], true)
+                : ($isItemNpc && ($metaObj?->private ?? false) === true);
+            $record['is_item_npc'] = $isItemNpc;
+            $record['private_object'] = $privateObject;
+        }
         if ($name === 'npc-biography-template-custom') {
             $record['origin'] = $row['origin'];
         }
@@ -1980,6 +1997,10 @@ final class EntityEditor
         }
         if ($name === 'profile' || $name === 'npc') {
             $list[] = self::PROFILE_REVISION . ' AS revision';
+        }
+        if ($name === 'npc') {
+            $list[] = "(object_binding IS NOT NULL OR (jsonb_typeof(metadata) = 'object' AND metadata->'object_npc' = 'true'::jsonb)) AS is_item_npc";
+            $list[] = "((object_binding IS NOT NULL OR (jsonb_typeof(metadata) = 'object' AND metadata->'object_npc' = 'true'::jsonb)) AND jsonb_typeof(metadata) = 'object' AND metadata->'private' = 'true'::jsonb) AS private_object";
         } elseif ($name === 'npc-biography-template-custom') {
             $list[] = 'origin';
             $list[] = self::BIO_REVISION . ' AS revision';

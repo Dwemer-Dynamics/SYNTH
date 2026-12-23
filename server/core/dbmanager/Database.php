@@ -450,10 +450,11 @@ final class Database
     }
 
     /**
-     * Forgets the EntityManager. For tests that boot more than once; production code never calls it.
+     * Forgets the EntityManager and static ConfigSettingDao. For tests that boot more than once; production code never calls it.
      */
     public static function reset(): void
     {
         self::$entityManager = null;
+        ConfigSettingDao::reset();
     }
 }

@@ -139,14 +139,16 @@ final class NpcRegistration
     }
 
     /**
-     * Object NPCs (npc.object.v1, ObjectNpcWire): makes one exact world item a public or private NPC of the playthrough. $actor is
-     * the item's wire identity (its full form id, its plugin and the chosen name as display_name) and $binding its normalized
-     * talking-object binding; both must name the same plugin reference. Runtime-created (0xFF) items are refused: their identity
-     * has no plugin to link. The name is locked: it is stored here and the client always sends it. Nothing is stored on a refusal.
+     * Item NPCs (npc.object.v1, ObjectNpcWire): makes one exact Fallout 4 world object (loose item, terminal, radio/activator,
+     * container, furniture, light or movable static) a public or private NPC of the playthrough. $actor is the object's wire
+     * identity (its full form id, its plugin and the chosen name as display_name) and $binding its normalized object binding;
+     * both must name the same plugin reference. Runtime-created (0xFF) objects are refused: their identity has no plugin to link.
+     * The name is locked: it is stored here and the client always sends it. Optional $baseName records the base item label as
+     * core_npc_actor.actor_class for automatic profile generation. Nothing is stored on a refusal.
      *
      * @param array<string, mixed> $actor @param array{ref_plugin: ?string, ref_id: string, base_plugin: string, base_id: string} $binding
      */
-    public function registerObject(string $playthroughId, array $actor, array $binding, string $bio, string $voice, ?int $profileId, bool $isPrivate = false): RegistrationResult
+    public function registerObject(string $playthroughId, array $actor, array $binding, string $bio, string $voice, ?int $profileId, bool $isPrivate = false, ?string $baseName = null): RegistrationResult
     {
         if ($binding['ref_plugin'] === null) return RegistrationResult::rejected('runtime_reference');
         $name = $this->cleanName($actor['display_name'] ?? null);
@@ -163,9 +165,10 @@ final class NpcRegistration
         if (($light ? ($full & 0xFFF) !== ($local & 0xFFF) || $local > 0xFFF : ($full & 0xFFFFFF) !== $local)) {
             return RegistrationResult::rejected('invalid_identity');
         }
+        $baseLabel = self::shortText($baseName ?? ($actor['base_name'] ?? $actor['actor_class'] ?? null), 64);
         $stored = $this->characters->registerObjectNpc($playthroughId, '0x'.$form, $plugin, str_pad(strtolower(dechex($local)), 6, '0', STR_PAD_LEFT),
             ['ref_plugin' => $binding['ref_plugin'], 'ref_id' => $binding['ref_id'], 'base_plugin' => $binding['base_plugin'], 'base_id' => $binding['base_id']],
-            $name, $bio, $voice, $profileId, ObjectNpcWire::MAX_PER_PLAYTHROUGH, $isPrivate);
+            $name, $bio, $voice, $profileId, ObjectNpcWire::MAX_PER_PLAYTHROUGH, $isPrivate, $baseLabel);
 
         return isset($stored['id']) ? RegistrationResult::accepted(RegistrationResult::REGISTERED, $stored['id'])
             : RegistrationResult::rejected($stored['reason']);

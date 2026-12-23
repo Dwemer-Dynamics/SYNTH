@@ -44,7 +44,8 @@ SynthUi.narratorEditor = (ctx, host) => {
     let connectorsFailed = false;
 
     const changed = () => fields.filter(field => !same(field.read(), field.base));
-    const dirty = () => item !== null && !item.retired && changed().length > 0;
+    const isReadOnly = () => item !== null && (!!item.retired || (!item.isNew && item.scope === 'object'));
+    const dirty = () => item !== null && !isReadOnly() && changed().length > 0;
 
     // ---- Fields -----------------------------------------------------------------------------------------------------
 
@@ -107,7 +108,7 @@ SynthUi.narratorEditor = (ctx, host) => {
             + (spec.sub ? ' is-sub' : '') + (spec.kind === 'switch' ? ' is-switch' : '')},
         h('span', {class: 'nr-row-name'}, tip, spec.kind === 'checks' ? h('span', {text: spec.label}) : h('label', {for: id, text: spec.label})), made.input, help);
         made.write(spec.value);
-        if (item.retired) {
+        if (isReadOnly()) {
             for (const input of made.input.matches('div') ? made.input.querySelectorAll('input') : [made.input]) {
                 if (input.matches('textarea, [type="text"], [type="number"]')) input.readOnly = true;
                 else input.disabled = true;
@@ -457,17 +458,15 @@ SynthUi.narratorEditor = (ctx, host) => {
         const make = (key, label, kind, extra = {}) => row({key, label, kind, value: item[key], ...extra});
         const mine = (key, label, kind, extra = {}) => row({key, label, kind, value: own[key], behaviour: true, ...extra});
         const prompt = (key, label, what) => mine(key, label, 'long', {max: 600, help: `Leads the ${what} request; its own rules still follow. Blank adds nothing.`});
-        const scope = item.isNew ? make('scope', 'Scope', 'select', {options: [['narrator', 'Narrator'], ['object', 'Talking Object']], value: item.scope ?? 'narrator',
-            help: 'A talking object is bound to a terminal, radio or other object in game instead of joining the chorus. This cannot change later.'}) : null;
         const panels = {
             general: () => [
-                column(group('Identity', 'Only the player hears this narrator. Its lines never enter NPC dialogue, diaries or memories.',
+                column(group('Identity', object ? 'Legacy talking objects are retired in favour of unified Item NPCs. This record is read-only and may be retired from the More menu.' : 'Only the player hears this narrator. Its lines never enter NPC dialogue, diaries or memories.',
                     make('name', 'Name', 'text', {max: 64}), make('profile_id', 'Profile', 'profile', {help: 'Supplies the language model and the voice service. Replies need a profile with a voice.'}),
                     make('voice', 'Voice ID', 'text', {max: 128, placeholder: 'Connector default', help: 'This narrator’s own TTS voice. Blank uses the voice connector’s default voice.'}),
-                    scope, object || item.isNew ? make('object_hint', 'Object hint', 'text', {max: 200, placeholder: 'For example a Vault-Tec wall terminal', help: 'What the object is.'}) : null),
+                    object ? make('object_hint', 'Object hint', 'text', {max: 200, placeholder: 'For example a Vault-Tec wall terminal', help: 'Legacy object hint (read-only).'}) : null),
                 voiceCard()),
                 column(item.isNew || item.retired || object ? null : standingCard(),
-                    object ? null : group('Memory', null, mine('read_all_history', 'Reads all narrators', 'switch', {help: 'This narrator also reads recent shared lines of the other narrators in this save. Lines from /narrator talk and talking objects stay private.'})),
+                    object ? null : group('Memory', null, mine('read_all_history', 'Reads all narrators', 'switch', {help: 'This narrator also reads recent shared lines of the other narrators in this save. Lines from /narrator talk stay private.'})),
                     item.isNew || item.retired ? null : group('Revisions', 'Every save here adds a revision. A game save keeps the revision it applied until you send it a newer one.',
                         h('ul', {class: 'nr-history synth-muted'}, ...item.history.map(entry => h('li', {text: 'Revision ' + entry.revision_id + ' · ' + entry.name + ' · ' + SynthUi.formatLocalTime(entry.created_at)}))),
                         h('small', {class: 'synth-muted', text: 'ID ' + item.definition_id}))),
@@ -522,17 +521,12 @@ SynthUi.narratorEditor = (ctx, host) => {
             button.textContent = button.dataset.label + (on ? ' •' : '');
             button.toggleAttribute('data-dirty', on);
         });
-        draftNote.textContent = item.retired ? 'Retired, read only' : edits.length ? 'Unsaved changes · ' + tabs.size + (tabs.size === 1 ? ' tab' : ' tabs')
+        draftNote.textContent = item.retired ? 'Retired, read only' : isReadOnly() ? 'Legacy talking object, read only'
+            : edits.length ? 'Unsaved changes · ' + tabs.size + (tabs.size === 1 ? ' tab' : ' tabs')
             : item.isNew ? 'Not created yet' : 'No unsaved changes';
-        saveButton.disabled = busy || stale || (!item.isNew && edits.length === 0);
+        saveButton.disabled = busy || stale || isReadOnly() || (!item.isNew && edits.length === 0);
         const discard = more.querySelector('[data-discard]');
         if (discard) discard.disabled = edits.length === 0;
-        if (item.isNew) {
-            const kind = fields.find(field => field.key === 'scope')?.read();
-            const hint = fields.find(field => field.key === 'object_hint');
-            if (hint) hint.row.hidden = kind !== 'object';
-            tabBar.querySelectorAll('[data-tab="behaviour"], [data-tab="prompts"]').forEach(button => { button.hidden = kind === 'object'; });
-        }
         voice?.show();
     };
     const showTab = (key, focus = false) => {
@@ -579,22 +573,22 @@ SynthUi.narratorEditor = (ctx, host) => {
             return h('div', {class: 'nr-panel', role: 'tabpanel', id: 'nr-panel-' + key, 'data-panel': key, 'aria-labelledby': 'nr-tab-' + key}, ...content);
         }));
         const name = item.isNew ? (item.name || 'New narrator') : item.name;
-        $('[data-editor-eyebrow]').textContent = item.isNew ? 'New narrator' : item.retired ? 'Retired narrator' : item.scope === 'object' ? 'Edit talking object' : 'Edit narrator';
+        $('[data-editor-eyebrow]').textContent = item.isNew ? 'New narrator' : item.retired ? 'Retired narrator' : item.scope === 'object' ? 'Legacy talking object' : 'Edit narrator';
         $('[data-editor-name]').textContent = item.isNew && !item.name ? 'Unnamed' : name;
         $('[data-editor-meta]').textContent = item.isNew ? 'Created on this server. Add it to a save in game.' : item.builtIn ? 'Built-In · shared settings'
             : item.retired ? 'Revision ' + item.revision_id + ' · retired ' + SynthUi.formatLocalTime(item.retired_at)
             : 'Revision ' + item.revision_id + ' · ' + item.revisions + (item.revisions === 1 ? ' revision' : ' revisions');
         portrait.textContent = SynthUi.narratorInitial(name);
-        saveButton.textContent = item.isNew ? (item.scope === 'object' ? 'Create object' : 'Create narrator') : 'Save';
-        saveButton.hidden = !!item.retired;
+        saveButton.textContent = item.isNew ? 'Create narrator' : 'Save';
+        saveButton.hidden = isReadOnly();
         const tools = [
-            item.retired || item.isNew ? null : tool('Discard changes', () => {
+            isReadOnly() || item.isNew ? null : tool('Discard changes', () => {
                 fields.forEach(field => field.write(field.base));
                 status(line, '');
                 refresh();
             }, {'data-discard': ''}),
-            item.builtIn || item.isNew ? null : tool('Duplicate', () => host.navigate('new', {...item, name: Array.from(item.name).slice(0, 59).join('') + ' copy'})),
-            item.builtIn || item.isNew ? null : tool('Export', () => host.exportItems([item])),
+            item.builtIn || item.isNew || item.scope === 'object' ? null : tool('Duplicate', () => host.navigate('new', {...item, scope: 'narrator', name: Array.from(item.name).slice(0, 59).join('') + ' copy'})),
+            item.builtIn || item.isNew || item.scope === 'object' ? null : tool('Export', () => host.exportItems([item])),
             item.isNew ? null : tool('Copy link', async () => {
                 try {
                     await navigator.clipboard.writeText(new URL(host.link(item), location.href).href);
@@ -632,7 +626,7 @@ SynthUi.narratorEditor = (ctx, host) => {
         build();
         if (next.isNew && options.draft) {
             // Compare with an empty narrator, so an unsaved copy counts as unsaved.
-            for (const field of fields) field.base = {name: '', voice: '', personality: '', background: '', style: '', object_hint: '', profile_id: null, scope: 'narrator', narrator_actions_enabled: true}[field.key]
+            for (const field of fields) field.base = {name: '', voice: '', personality: '', background: '', style: '', profile_id: null, narrator_actions_enabled: true}[field.key]
                 ?? (field.kind === 'text' || field.kind === 'long' ? '' : null);
             refresh();
         }
@@ -682,22 +676,19 @@ SynthUi.narratorEditor = (ctx, host) => {
                 busy = false;
                 host.sharedSaved(answer.settings);
             } else {
-                const object = (target.isNew ? value.scope : target.scope) === 'object';
-                const body = {name: value.name, voice: value.voice, profile_id: value.profile_id, personality: value.personality, background: value.background, style: value.style};
-                if (target.isNew) body.scope = value.scope;
+                if (isReadOnly()) return;
+                const body = {name: value.name, voice: value.voice, profile_id: value.profile_id, personality: value.personality, background: value.background, style: value.style,
+                    narrator_actions_enabled: value.narrator_actions_enabled,
+                    behaviour: Object.fromEntries(fields.filter(field => field.behaviour).map(field => [field.key, field.read()]).filter(([, own]) => own !== null && own !== ''))};
+                if (target.isNew) body.scope = 'narrator';
                 else Object.assign(body, {definition_id: target.definition_id, expected_revision: target.revision_id});
-                if (object) body.object_hint = value.object_hint;
-                else {
-                    body.narrator_actions_enabled = value.narrator_actions_enabled;
-                    body.behaviour = Object.fromEntries(fields.filter(field => field.behaviour).map(field => [field.key, field.read()]).filter(([, own]) => own !== null && own !== ''));
-                }
                 const answer = await host.post('', body);
                 if (signal.aborted) return;
                 fields.forEach((field, i) => { field.base = submitted[i]; });
-                item = {...target, isNew: false, definition_id: answer.definition_id, revision_id: answer.revision_id, scope: object ? 'object' : 'narrator', name: value.name.trim()};
+                item = {...target, isNew: false, definition_id: answer.definition_id, revision_id: answer.revision_id, scope: 'narrator', name: value.name.trim()};
                 status(line, '');
-                toast('Saved ' + value.name.trim() + ' as revision ' + answer.revision_id + (object ? '. Bind it to an object in game with /narrator object bind.'
-                    : target.isNew ? '. Select it in game with /narrator select to add it to a save.' : '. Send it to your save, or select it in game, to use it.'));
+                toast('Saved ' + value.name.trim() + ' as revision ' + answer.revision_id
+                    + (target.isNew ? '. Select it in game with /narrator select to add it to a save.' : '. Send it to your save, or select it in game, to use it.'));
                 busy = false;
                 await host.saved(answer.definition_id);
             }

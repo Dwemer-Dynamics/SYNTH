@@ -111,10 +111,13 @@ final class PrivateNarratorLibrary
             $id = $definitionId;
             if ($id === null) {
                 $scope ??= 'narrator';
+                if ($scope === 'object') {
+                    throw new \InvalidArgumentException('Talking objects have been retired in favour of Item NPCs. Create an Item NPC in game or manage Item NPCs under SYNTH NPCs.');
+                }
                 $definitions->lockLibrary();
                 self::requireRoom($definitions, $scope, 1);
                 $id = 'nd-' . bin2hex(random_bytes(16));
-                $definitions->insertDefinition($id, $scope, $scope === 'object' ? $hint : null);
+                $definitions->insertDefinition($id, $scope, null);
             }
             // The definition row lock serializes concurrent edits into one linear revision chain.
             $current = $definitions->lockLiveForRevision($id);
@@ -185,6 +188,9 @@ final class PrivateNarratorLibrary
             try {
                 [$fields, , $scope, $hint, $actionsEnabled, $behaviour] = self::validated($entry);
                 $scope ??= 'narrator';
+                if ($scope === 'object') {
+                    throw new \InvalidArgumentException('Talking objects have been retired in favour of Item NPCs.');
+                }
                 self::requireScopeFields($scope, $hint, $actionsEnabled, $behaviour);
             } catch (\InvalidArgumentException $invalid) {
                 throw new \InvalidArgumentException('Narrator ' . ($index + 1) . ' in this file: ' . $invalid->getMessage());

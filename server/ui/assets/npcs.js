@@ -125,6 +125,7 @@ SynthUi.page('npcs', ctx => {
         recollections: params.get('recollections') === '1' ? '1' : '',
         greeting: params.get('greeting') === '1' ? '1' : '',
         created: params.get('created') === '1' ? '1' : '',
+        object_npc: params.get('object_npc') === '1' ? '1' : '',
         all: params.get('all') === '1' ? '1' : '',
         letter: LETTERS.includes(params.get('letter') ?? '') ? params.get('letter') : '',
         page: /^[1-9][0-9]{0,5}$/.test(params.get('page') ?? '') ? Number(params.get('page')) : 1,
@@ -253,10 +254,10 @@ SynthUi.page('npcs', ctx => {
         filters.elements.favorite.checked = view.favorite === '1';
         filters.elements.locked.checked = view.locked === '1';
         filters.elements.dynamic.checked = view.dynamic === '1';
-        for (const name of ['recollections', 'greeting', 'created']) filters.elements[name].checked = view[name] === '1';
+        for (const name of ['recollections', 'greeting', 'created', 'object_npc']) filters.elements[name].checked = view[name] === '1';
         profilePicker.sync();
         filters.elements.search_all.checked = view.all === '1';
-        clear.hidden = !(view.profile || view.favorite || view.dynamic || view.locked || view.recollections || view.greeting || view.created || view.letter);
+        clear.hidden = !(view.profile || view.favorite || view.dynamic || view.locked || view.recollections || view.greeting || view.created || view.object_npc || view.letter);
         const letter = (label, value) => {
             const active = view.letter === value;
             const button = h('button', {type: 'button', class: 'npcs-letter' + (active ? ' is-active' : ''), 'aria-pressed': active ? 'true' : 'false', text: label});
@@ -303,6 +304,8 @@ SynthUi.page('npcs', ctx => {
             h('span', {class: 'npcs-identity'}, h('span', {class: 'npcs-card-name', text: npc.npc_name}),
                 h('span', {class: 'npcs-id', text: '#' + npc.id})),
             h('span', {class: 'npcs-flags'},
+                isObjectNpc(npc) ? h('span', {class: 'synth-pill is-item', title: 'Item NPC', text: 'Item'}) : null,
+                isPrivateObjectNpc(npc) ? h('span', {class: 'synth-pill is-private', title: 'Private Item NPC: only you hear it', text: 'Private'}) : null,
                 Number(npc.lock_profile) === 1 ? h('span', {class: 'synth-pill is-warning', title: 'The game does not overwrite this NPC', text: 'Locked'}) : null,
                 npc.dynamic_profile === 1 ? h('span', {class: 'synth-pill is-ok', title: 'Dynamic profile on for this NPC', text: 'Dynamic'}) : null),
             h('span', {class: 'npcs-card-row'},
@@ -352,6 +355,7 @@ SynthUi.page('npcs', ctx => {
         if (view.recollections) query.append('npc_own[]', 'recollections');
         if (view.greeting) query.append('npc_own[]', 'auto_greeting');
         if (view.created) query.set('npc_created', '1');
+        if (view.object_npc) query.set('npc_object', '1');
         // Search All Text looks in every text column; unticked, the search matches the start of the name (it then
         // replaces the letter, which filters the same column).
         if (view.q && !view.all) query.delete('q');
@@ -406,7 +410,7 @@ SynthUi.page('npcs', ctx => {
         view.favorite = filters.elements.favorite.checked ? '1' : '';
         view.locked = filters.elements.locked.checked ? '1' : '';
         view.dynamic = filters.elements.dynamic.checked ? '1' : '';
-        for (const name of ['recollections', 'greeting', 'created']) view[name] = filters.elements[name].checked ? '1' : '';
+        for (const name of ['recollections', 'greeting', 'created', 'object_npc']) view[name] = filters.elements[name].checked ? '1' : '';
         view.all = filters.elements.search_all.checked ? '1' : '';
         view.page = 1;
         loadList();
@@ -416,7 +420,7 @@ SynthUi.page('npcs', ctx => {
         if (event.target.name !== 'q' && (event.target.name !== 'search_all' || view.q)) filters.requestSubmit();
     });
     clear.addEventListener('click', () => {
-        Object.assign(view, {profile: '', favorite: '', dynamic: '', locked: '', recollections: '', greeting: '', created: '', letter: '', page: 1});
+        Object.assign(view, {profile: '', favorite: '', dynamic: '', locked: '', recollections: '', greeting: '', created: '', object_npc: '', letter: '', page: 1});
         loadList();
     });
     clear.setAttribute('role', 'button');
@@ -436,7 +440,7 @@ SynthUi.page('npcs', ctx => {
         {key: 'info', icon: '🛠', label: 'Info'},
     ];
     const ITEM_TAB = {key: 'item', icon: '🏺', label: 'Item'};
-    const ITEM_HIDDEN_TABS = new Set(['relationships', 'schedule', 'life']);
+    const ITEM_HIDDEN_TABS = new Set(['relationships', 'schedule', 'tasks', 'life']);
     const ITEM_SETTINGS = [
         {key: 'private', label: 'Private', note: 'Only you hear it. Other NPCs never know it exists.', fallback: false},
         {key: 'talk_while_carried', label: 'Talk while carried', note: 'When off, it only talks while it lies in the world, never from your inventory.', fallback: true},
@@ -670,7 +674,8 @@ SynthUi.page('npcs', ctx => {
 
     const tristate = (name, label, options) => h('select', {name, 'aria-label': label}, ...options.map(([value, text]) => h('option', {value, text})));
     const objectOf = value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
-    const isObjectNpc = record => record?.object_binding != null || objectOf(record?.metadata).object_npc === true;
+    const isObjectNpc = record => record?.is_item_npc === true || record?.object_binding != null || objectOf(record?.metadata).object_npc === true;
+    const isPrivateObjectNpc = record => isObjectNpc(record) && (record?.private_object === true || objectOf(record?.metadata).private === true);
     const itemSettingOn = (metadata, setting) => (setting.fallback ? metadata[setting.key] !== false : metadata[setting.key] === true);
     const switchValue = (record, key) => {
         const own = objectOf(record.extended_data)[key];
