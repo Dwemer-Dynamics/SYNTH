@@ -5,10 +5,10 @@
  * - GET  /api/v1/edit/worldknowledge-updates/world-state
  * - POST /api/v1/edit/worldknowledge-updates/reapply  (X-Synth-Request: edit-api, body {})
  *
- * Renders:
- * - Summary strip: reached/total progress bar, furthest Main Quest milestone, endgame faction, notable deaths count
- * - Commonwealth Factions standing cards (Minutemen, Brotherhood of Steel, Railroad, Institute)
- * - Collapsible World Events cards: Main Quest, Commonwealth Factions, DLC Campaigns, Settlements & Player, Notable Deaths
+ * Renders, as CHIM 4's World State panel:
+ * - a status line: whether a save is loaded, the furthest Main Quest milestone, the endgame faction and notable deaths
+ * - one chip per Commonwealth faction
+ * - World Events, closed: a card per section, reached events with their game day and the text they added
  */
 (() => {
     'use strict';
@@ -28,9 +28,11 @@
 
         const {h, api, status, toast} = SynthUi;
         const url = SynthUi.url.for(root);
+        const {playerText, badge} = WkList;
         const notice = wsCard.querySelector('[data-ws-notice]');
         const summaryHost = wsCard.querySelector('[data-ws-summary]');
         const factionsHost = wsCard.querySelector('[data-ws-factions]');
+        const events = wsCard.querySelector('[data-ws-events]');
         const eventsSummary = wsCard.querySelector('[data-ws-events-summary]');
         const sectionsHost = wsCard.querySelector('[data-ws-sections]');
         const refreshBtn = wsCard.querySelector('[data-ws-refresh]');
@@ -44,14 +46,6 @@
             ? `Day ${Math.floor(gamets / GAME_DAY).toLocaleString()}`
             : '';
 
-        const renderPlayerText = text => {
-            const parts = String(text || '').split('{{player}}');
-            return parts.flatMap((part, i) => i === 0 ? [part] : [
-                h('em', {class: 'wk-ws-player', text: /(^|[.!?])\s*$/.test(parts[i - 1]) ? 'The Sole Survivor' : 'the Sole Survivor'}),
-                part,
-            ]);
-        };
-
         const progressBar = (done, total) => {
             const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
             return h('span', {class: 'wk-ws-bar', 'aria-hidden': 'true'},
@@ -59,115 +53,59 @@
             );
         };
 
+        const eventItem = event => h('li', {class: event.reached ? 'is-reached' : null, title: event.reached || !event.text ? null : String(event.text).replaceAll('{{player}}', 'the Sole Survivor')},
+            h('span', {class: 'wk-ws-dot', 'aria-hidden': 'true'}),
+            h('span', {class: 'wk-ws-label', text: event.label || event.topic || event.rule_id}),
+            event.reached && event.gamets ? h('span', {class: 'wk-ws-day', text: dayLabel(event.gamets)}) : null,
+            event.reached && event.text ? h('p', {}, playerText(event.text)) : null);
+        const eventCard = (id, title, reached, list) => h('article', {class: `wk-ws-card${reached ? ' has-reached' : ''}`, 'data-section-id': id},
+            h('h3', {}, h('span', {text: title}), h('span', {text: `${reached}/${list.length}`})),
+            progressBar(reached, list.length),
+            list.length ? h('ul', {}, list.map(eventItem)) : h('p', {class: 'wk-none', text: 'Nothing tracked yet.'}));
+
         const render = data => {
             const sum = data.summary || {};
             const reached = Number(sum.reached || 0);
             const total = Number(sum.total || 0);
-            const furthest = sum.furthest_main_quest?.label || 'Not started';
-            const endgame = sum.endgame_faction ? (FACTION_LABELS[sum.endgame_faction] || sum.endgame_faction) : 'Undecided';
-            const deathsCount = Number(sum.notable_deaths_count || 0);
+            const fact = (label, value) => h('span', {}, h('span', {class: 'wk-none', text: label + ' '}), value);
+            summaryHost.replaceChildren(...(data.playthrough_id ? [
+                badge('Save loaded', 'on'),
+                fact('Main Quest', sum.furthest_main_quest?.label || 'Not started'),
+                fact('Endgame', sum.endgame_faction ? (FACTION_LABELS[sum.endgame_faction] || sum.endgame_faction) : 'Undecided'),
+                fact('Notable deaths', String(sum.notable_deaths_count || 0)),
+            ] : [h('em', {text: 'No active save. Load a save in the game first.'})]));
+            if (data.playthrough_id) summaryHost.firstChild.title = `Save: ${data.playthrough_id}`;
 
-            summaryHost.replaceChildren(
-                h('div', {class: 'wk-ws-chip'},
-                    h('small', {text: 'Playthrough'}),
-                    h('strong', {class: 'synth-mono', text: data.playthrough_id || 'No active save'})
-                ),
-                h('div', {class: 'wk-ws-chip'},
-                    h('small', {text: 'Main Quest'}),
-                    h('strong', {text: furthest})
-                ),
-                h('div', {class: 'wk-ws-chip'},
-                    h('small', {text: 'Endgame Faction'}),
-                    h('strong', {text: endgame})
-                ),
-                h('div', {class: 'wk-ws-chip'},
-                    h('small', {text: 'Milestones Reached'}),
-                    h('strong', {text: `${reached} / ${total}`}),
-                    progressBar(reached, total)
-                ),
-                h('div', {class: 'wk-ws-chip'},
-                    h('small', {text: 'Notable Deaths'}),
-                    h('strong', {text: String(deathsCount)})
-                )
-            );
-
-            // Faction standing pills
-            const fMap = sum.factions && typeof sum.factions === 'object' ? sum.factions : {};
+            const factions = sum.factions && typeof sum.factions === 'object' ? sum.factions : {};
             factionsHost.replaceChildren(...Object.entries(FACTION_LABELS).map(([key, label]) => {
-                const rawState = String(fMap[key] || 'active');
-                const tone = rawState === 'victorious' ? 'is-ok' : rawState === 'destroyed' ? 'is-danger' : '';
-                return h('div', {class: 'wk-ws-faction ' + tone},
-                    h('span', {class: 'wk-ws-faction-name', text: label}),
-                    h('span', {class: 'synth-pill ' + tone, text: rawState.replace(/_/g, ' ')})
-                );
+                const standing = String(factions[key] || 'active');
+                return h('li', {class: `is-${standing}`}, h('strong', {text: label}), h('span', {text: WkList.words(standing)}));
             }));
 
-            eventsSummary.textContent = `World Events Progress (${reached} / ${total} milestones reached)`;
-
-            const cards = [];
             const sections = Array.isArray(data.sections) ? data.sections : [];
-            for (const sec of sections) {
-                const states = Array.isArray(sec.states) ? sec.states : [];
-                const secReached = Number(sec.reached || 0);
-                const secTotal = Number(sec.total || states.length);
-                cards.push(h('article', {class: 'wk-ws-section-card', 'data-section-id': sec.id},
-                    h('header', {class: 'wk-ws-section-head'},
-                        h('h3', {text: sec.title || sec.id}),
-                        h('span', {class: 'wk-ws-section-count', text: `${secReached} / ${secTotal}`}),
-                        progressBar(secReached, secTotal)
-                    ),
-                    h('ul', {class: 'wk-ws-state-list'}, states.map(st => {
-                        const isReached = !!st.reached;
-                        return h('li', {
-                            class: 'wk-ws-state-item' + (isReached ? ' is-reached' : ' is-unreached'),
-                            title: st.text ? String(st.text).replace(/\{\{player\}\}/g, 'the Sole Survivor') : '',
-                        },
-                            h('div', {class: 'wk-ws-state-row'},
-                                h('span', {class: 'wk-ws-state-dot', 'aria-hidden': 'true'}),
-                                h('strong', {text: st.label || st.rule_id}),
-                                isReached && st.gamets ? h('span', {class: 'wk-ws-day', text: dayLabel(st.gamets)}) : null
-                            ),
-                            isReached && st.text ? h('p', {class: 'wk-ws-state-text'}, ...renderPlayerText(st.text)) : null
-                        );
-                    }))
-                ));
+            const cards = sections.map(section => {
+                const states = Array.isArray(section.states) ? section.states : [];
+                return eventCard(section.id, section.title || section.id, Number(section.reached || 0), states);
+            });
+            // The server may already send notable deaths as a section.
+            if (!sections.some(section => section.id === 'notable_deaths')) {
+                const deaths = Array.isArray(data.notable_deaths) ? data.notable_deaths : [];
+                cards.push(eventCard('notable_deaths', 'Notable Deaths', deaths.filter(death => death.reached).length, deaths));
             }
-
-            // Notable Deaths card (only append if backend sections did not already include notable_deaths)
-            const deaths = Array.isArray(data.notable_deaths) ? data.notable_deaths : [];
-            const reachedDeaths = deaths.filter(d => d.reached);
-            if (!sections.some(sec => sec.id === 'notable_deaths')) cards.push(h('article', {class: 'wk-ws-section-card', 'data-section-id': 'notable_deaths'},
-                h('header', {class: 'wk-ws-section-head'},
-                    h('h3', {text: 'Notable Deaths'}),
-                    h('span', {class: 'wk-ws-section-count', text: `${reachedDeaths.length} / ${deaths.length}`}),
-                    progressBar(reachedDeaths.length, deaths.length)
-                ),
-                deaths.length
-                    ? h('ul', {class: 'wk-ws-state-list'}, deaths.map(d =>
-                        h('li', {class: 'wk-ws-state-item' + (d.reached ? ' is-reached' : ' is-unreached')},
-                            h('div', {class: 'wk-ws-state-row'},
-                                h('span', {class: 'wk-ws-state-dot', 'aria-hidden': 'true'}),
-                                h('strong', {text: d.label || d.topic || d.rule_id}),
-                                d.reached && d.gamets ? h('span', {class: 'wk-ws-day', text: dayLabel(d.gamets)}) : null
-                            ),
-                            d.reached && d.text ? h('p', {class: 'wk-ws-state-text'}, ...renderPlayerText(d.text)) : null
-                        )
-                    ))
-                    : h('p', {class: 'synth-muted', text: 'No notable deaths tracked or recorded yet.'})
-            ));
-
+            events.hidden = false;
+            eventsSummary.replaceChildren(h('span', {text: 'World Events'}), progressBar(reached, total), h('span', {class: 'wk-none', text: `${reached} of ${total} happened`}));
             sectionsHost.replaceChildren(...cards);
+            const version = root.querySelector('[data-rules-version]');
+            if (version) version.textContent = data.rules_version || 'unknown';
         };
 
         const load = async () => {
             refreshBtn.disabled = true;
-            status(notice, 'Loading Fallout 4 world state…');
+            status(notice, 'Loading world state…');
             try {
                 const res = await api.json(url.edit('/worldknowledge-updates/world-state'), {signal});
                 render(res);
-                status(notice, res.playthrough_id
-                    ? `World state loaded for ${res.playthrough_id} (${res.rules_version || 'fallout-4'}).`
-                    : 'No active playthrough found yet; showing unreached Fallout 4 world state milestones.');
+                status(notice, '');
             } catch (err) {
                 if (err?.name === 'AbortError') return;
                 status(notice, err?.message || 'Could not load world state.', 'error');
@@ -178,7 +116,7 @@
 
         reapplyBtn.addEventListener('click', async () => {
             reapplyBtn.disabled = true;
-            status(notice, 'Reapplying dynamic rules against reached playthrough milestones…');
+            status(notice, 'Reapplying rules to this save…');
             try {
                 const res = await api.json(url.edit('/worldknowledge-updates/reapply'), {
                     method: 'POST',
@@ -186,10 +124,10 @@
                     purpose: api.EDIT,
                     signal,
                 });
-                const msg = `Reapplied rules: +${res.added || 0} added, ${res.updated || 0} updated, ${res.removed || 0} removed (${res.total_rule_updates || 0} active rule updates).`;
+                await load();
+                const msg = `Rules reapplied: ${res.added || 0} added, ${res.updated || 0} updated, ${res.removed || 0} removed.`;
                 status(notice, msg);
                 toast(msg);
-                await load();
                 window.dispatchEvent(new CustomEvent('wk:dynamic-changed'));
             } catch (err) {
                 if (err?.name === 'AbortError') return;
