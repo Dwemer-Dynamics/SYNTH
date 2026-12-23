@@ -149,6 +149,7 @@
     .nr-panel { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
+    .narrator-page .synth-page-head .synth-page-head-actions { width: 100%; }
     .narrator-page .nr-save-picker { flex: 1 1 100%; }
     .narrator-page .nr-save-picker select { flex: 1 1 10em; max-width: none; }
     .narrator-page .synth-page-head :is([data-refresh], [data-import], [data-new]) { flex: 1 1 auto; padding-inline: 8px !important; }

@@ -12,7 +12,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'narrator', class: 'settings-page narrator-page', title: 'Narrators'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=wp23-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/narrator.css?v=wp23-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=wp23-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/narrator.css?v=wp23-2">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}
 <span class="nr-save-picker" data-save-picker hidden><label for="nr-save">Save</label><select id="nr-save" data-save></select><strong data-save-name></strong></span>
