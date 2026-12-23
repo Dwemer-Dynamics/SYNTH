@@ -92,6 +92,8 @@ Inspect rows with `php bin/llm-request-log.php list`.
 DECISIONS_ENABLED defaults to on. Off stops model decisions without clearing assignments or changing feature switches.
 CORE_CONNECTOR_DECISION is optional. Actions, combat, quest checks, narrator chorus and group willingness use a usable
 Jev assignment first, then CORE_CONNECTOR_SMALL when no usable dedicated model is available before the call.
+Quest progress, voice targeting and who answers may name their own model (`CORE_CONNECTOR_QUEST_PROGRESS`,
+`CORE_CONNECTOR_SPEECH_TARGET`, `CORE_CONNECTOR_CONVERSATIONS`); an unusable one waits for repair and spends no other model.
 Two-step actions and rumor judging prefer CORE_CONNECTOR_TWO_STEP. Scene classification prefers its own assignment.
 Small uses a supported non-reasoning chat model. Chat choices require a unique winning weight at the requested floor.
 Group members share one request. Failed calls keep the existing fallback without a second charge.

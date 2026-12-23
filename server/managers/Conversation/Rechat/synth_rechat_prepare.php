@@ -45,9 +45,10 @@ function synth_rechat_assert_live_selection($connection, array $event, array $se
 }
 
 // The first continuation inherits its completed origin's pre-profile policy, never the current request's globals.
-function synth_rechat_prepare_continuation($db, array $event): array
+// $pick is the decision model's responder, asked before this lock is taken (NextSpeakerChoice).
+function synth_rechat_prepare_continuation($db, array $event, ?string $pick = null): array
 {
-    return $db->withNativeRequestLock(static function($connection,array $owner) use($db,$event) {
+    return $db->withNativeRequestLock(static function($connection,array $owner) use($db,$event,$pick) {
         if ($owner!==$event) throw new LogicException('rechat_prepare_owner_changed');
         // Validate before cached choices, policy reads or reservation can bypass the candidate loader.
         if (in_array('dialogue.rechat.scene',$event['capabilities'] ?? [],true)
@@ -100,7 +101,7 @@ function synth_rechat_prepare_continuation($db, array $event): array
                     || !is_bool($serverPolicy['private'] ?? null)) throw new InvalidArgumentException('rechat_policy_invalid');
                 if (!$serverPolicy['private']) {
                     $candidates=synth_rechat_apply_limits($connection,$db,$event,$proof,synth_rechat_load_candidates($connection,$db,$event),[]);
-                    $plan=synth_rechat_initial_candidate_plan($candidates,$proof,$mode);
+                    $plan=synth_rechat_initial_candidate_plan($candidates,$proof,$mode,$pick);
                     $serverPolicy['mode']=$plan['mode'];
                     $initialTerminal=$plan['terminal_reason'];
                     if ($plan['candidate']!==null) {
@@ -112,7 +113,7 @@ function synth_rechat_prepare_continuation($db, array $event): array
                 } else $serverPolicy['mode']=$mode==='random' ? ['tight','conversational','group'][random_int(0,2)] : $mode;
             }
             $reservation=synth_rechat_reserve_continuation($db,$event,$chain===null ? $serverPolicy : [],$initialTerminal);
-            $selection=synth_rechat_select_responder($db,$event);
+            $selection=synth_rechat_select_responder($db,$event,$pick);
             synth_rechat_assert_live_selection($connection,$event,$selection);
             $receipt=\Synth\Core\DbManager\Dao\RechatSelectionDao::current()->markPrepared($event['session_id'],$event['request_id']);
             if (!$receipt) throw new RuntimeException('rechat_prepare_receipt_failed');

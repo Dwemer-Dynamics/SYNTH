@@ -13,6 +13,7 @@ use Synth\Core\Entities\System\LlmConnector as Models;
 use Synth\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Synth\Drivers\Llm\ModelSlot;
 use Synth\Drivers\Llm\PlayerRewriteDriver;
+use Synth\Managers\DecisionManager\DecisionRoute;
 
 final class SavedConnectorTests
 {
@@ -21,7 +22,8 @@ final class SavedConnectorTests
         'CORE_CONNECTOR_LARGE' => 'Large tasks',
         'CORE_CONNECTOR_CHAT_BACKUP' => 'Backup chat',
         'CORE_CONNECTOR_TWO_STEP' => 'Actions backup',
-        'CORE_CONNECTOR_PLAYER' => 'Player respeech and Auto Chat',
+        'CORE_CONNECTOR_PLAYER' => 'Player respeech',
+        'CORE_CONNECTOR_AUTO_CHAT' => 'Auto Chat',
         'CORE_CONNECTOR_DIARY' => 'Diaries',
         'CORE_CONNECTOR_SUMMARY' => 'Event summaries',
         'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections',
@@ -50,12 +52,14 @@ final class SavedConnectorTests
         }
         foreach (self::CHAT as $key => $label) {
             $value = $settings[$key] ?? '';
-            if (in_array($key, ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
+            if (in_array($key, ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_AUTO_CHAT', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
                 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR'], true)
                 && in_array($value, ['', '0', 0], true)) {
                 $value = ModelSlot::role($key, $settings);
                 if ($value > 0) {
-                    $label .= $key === 'CORE_CONNECTOR_PLAYER' ? ' (Small)' : ($value === (int) ($settings['CORE_CONNECTOR_LARGE'] ?? 0) ? ' (Large)' : ' (Standard)');
+                    $label .= in_array($key, ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_AUTO_CHAT'], true)
+                        ? ($value === (int) ($settings['CORE_CONNECTOR_PLAYER'] ?? 0) ? ' (Reword)' : ' (Small)')
+                        : ($value === (int) ($settings['CORE_CONNECTOR_LARGE'] ?? 0) ? ' (Large)' : ' (Standard)');
                 }
             }
             $this->add($label, 'llm', $value);
@@ -65,6 +69,12 @@ final class SavedConnectorTests
             $this->add('Decisions (Small)', 'choice', $settings['CORE_CONNECTOR_SMALL'] ?? '');
         } else {
             $this->add('Decisions', 'decision', $decision);
+        }
+        // Each decision feature may name a decision model or a chat model of its own.
+        foreach (['CORE_CONNECTOR_QUEST_PROGRESS' => 'Quest progress', 'CORE_CONNECTOR_SPEECH_TARGET' => 'Voice targeting',
+            'CORE_CONNECTOR_CONVERSATIONS' => 'Who answers'] as $key => $label) {
+            $own = $settings[$key] ?? '';
+            $this->add($label, DecisionRoute::dedicated((int) $own) ? 'decision' : 'choice', $own);
         }
         $this->add('Speech input', 'stt', $settings['GLOBAL_STT_CONNECTOR_ID'] ?? '');
         $this->add('PipVision', 'itt', $settings['GLOBAL_ITT_CONNECTOR_ID'] ?? '');

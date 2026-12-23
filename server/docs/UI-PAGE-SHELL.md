@@ -214,7 +214,9 @@ without calling the provider, and `POST /api/v1/tts/cloning/<tab>/check|speakers
 voice per request (edit API write gate and the session token). The batch of missing voices runs one request per voice,
 Cartesia and Inworld with a pause, and stops at a rate limit. Only those buttons reach a provider. Higgs TTS 3 has no
 SYNTH driver, so its tab only says so. Fallback Voices edits each TTS connector's
-`fallback_male` and `fallback_female` metadata through the edit API. `core/config_hub.php?tab=xtts` and
+`fallback_male` and `fallback_female` metadata through the edit API, and the optional race voices `fallback_child_male`,
+`fallback_child_female`, `fallback_ghoul_male`, `fallback_ghoul_female`, `fallback_supermutant`, `fallback_synth` and
+`fallback_robot`, which win over the gender voices when set. `core/config_hub.php?tab=xtts` and
 every `xtts_clone.php?tab=` URL answers 302 to its Studio tab (the classic page is only a redirect since P43b). Pronunciations is `/ui/tts-studio/pronunciations` (`pronunciations.twig`,
 `assets/pronunciations.js`): the rules over `/api/v1/tts/pronunciations` (edit API write gate), with ▶ buttons that speak a
 spelling through the Audition route; `xtts_clone.php?tab=pronunciations` answers 302 there.
