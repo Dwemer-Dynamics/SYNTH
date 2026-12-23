@@ -1319,7 +1319,17 @@ void pump_runtime_impl(bool& dub_checked) {
         const bool observe = session->observed_dialogue_ready();
         const bool dub = session->dubs_enabled();
         const bool choices = synth::core::quest_choices.wanted(now);
-        const auto dialogue_sample = observe || dub || choices ? Vanilla::sample(dub) : Vanilla::Sample{};
+        // Voice My Dialogue Choices: off (the server's answer) reads and mutes nothing.
+        const bool menu_voice = !stop_requested && !session->runtime_paused() &&
+            session->player_menu_voice_wanted(runtime->generation().value(), Vanilla::player_dialogue_open());
+        const auto dialogue_sample = observe || dub || choices || menu_voice ? Vanilla::sample(dub) : Vanilla::Sample{};
+        if (menu_voice) {
+            const bool known = dialogue_sample.status != Vanilla::Status::unavailable;
+            if (session->observe_player_menu_voice(runtime->generation().value(),
+                    known ? std::optional<unsigned>{dialogue_sample.player_info} : std::nullopt, dialogue_sample.player_text,
+                    dialogue_sample.player_goodbye, dialogue_sample.status == Vanilla::Status::present))
+                (void)synth::adapters::FlatSpeechExclusion::silence_player();
+        }
         if (choices) {
             if (stop_requested || session->runtime_paused() || !observe ||
                 !synth::adapters::commonlib::save_context_store.vanilla_dialogue(session_save_epoch).value_or(false))
@@ -2245,6 +2255,8 @@ void pump_runtime_impl(bool& dub_checked) {
                         return false;
                     };
                 }
+                // The chat's PipVision dot no longer claims stored or missing for this place this session.
+                if (*pip_vision_mode == "store_only" && snapshot) session->note_place_capture(*snapshot);
                 (void)session->submit_visual_capture(std::move(snapshot), *pip_vision_mode,
                     pip_vision_retained ? &*pip_vision_retained : nullptr, std::move(frame), crosshair_portrait);
             }

@@ -31,10 +31,15 @@ public:
         bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
+        // The main menu's Info HUD switch: the Status HUD hotkey's flag, offered when that card can be drawn.
+        bool info_hud{};
+        // The chat's PipVision dot for the current place: true stored, false missing, empty unknown.
+        std::optional<bool> place_stored{};
         // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
         bool locations{}, initialize{}, quest_stop{}, custom_location{};
-        // The chat Scene drawer's Narrator tab: the private narrator, and talking to an unselected roster narrator.
-        bool narrator{}, narrator_address{};
+        // The chat Scene drawer's Narrator tab: the private narrator, talking to an unselected roster narrator, and
+        // talking to the whole chorus.
+        bool narrator{}, narrator_address{}, narrator_chorus{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -63,6 +68,8 @@ public:
         std::uint32_t form{};
         std::string name, role;
         bool profile{true};
+        // Game units from the player when the menu opened; the chat shows it in metres as CHIM 4 does.
+        std::uint32_t distance{};
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
     enum class HostAction { none, activate, deactivate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history };
@@ -94,7 +101,7 @@ public:
     // A Custom Location card press, as the page sent it; the host checks the values (features/utilities/CustomLocation.h).
     // types is the comma-joined list of the ticked types; radius 0 keeps the size on update.
     struct PlaceAction { std::string action, name, description, types; Id place{}, radius{}; };
-    // A Narrator tab press: talk, npcs, select, retire, comment, library (read) or save. narrator is a definition id, or
+    // A Narrator tab press: talk, chorus, npcs, select, retire, comment, library (read) or save. narrator is a definition id, or
     // empty for the selected narrator (talk), the first narrator (library) or a new one (save).
     struct NarratorAction {
         Id request{};
@@ -129,7 +136,7 @@ public:
         std::optional<SavedAction> saved{};
         std::optional<LineDelete> line_delete{};
         std::optional<DiaryAction> diary{};
-        bool settings{};
+        bool settings{}, settings_npc{};
         std::optional<VoiceRequest> voice{};
         UtilityAction utility{};
         std::optional<PlaceAction> place{};
@@ -143,6 +150,7 @@ public:
         std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
         std::optional<std::uint32_t> listener{}; // Zero is Auto, otherwise a frozen row.
         Id exchange_confirm{};
+        Id info_hud{};
         Id suggest{}, pair{};
         bool dismiss_suggestions{};
         bool exchange_cancel{}, interact{};
@@ -236,7 +244,8 @@ public:
     [[nodiscard]] std::string open(const Snapshot& now, core::CancellationToken session, std::string token,
                                    std::span<const Row> rows, Permissions allowed, bool server,
                                    std::string location = {}, bool follower = false,
-                                   bool active = true, bool dead = false, std::string mod_version = {}) {
+                                   bool active = true, bool dead = false, std::string mod_version = {},
+                                   std::string race = {}, bool info_hud_visible = false) {
         if (page_.empty() || opening_.serial || !text(token, 4096) || rows.empty() || rows.size() > 16)
             return {};
         std::vector<std::uint32_t> forms;
@@ -244,7 +253,8 @@ public:
         for (const auto& row : rows) {
             if (!text(row.name, 4096)) return {};
             forms.push_back(row.form);
-            targets.emplace_back(Object{{"rid", static_cast<int>(forms.size())}, {"name", row.name}, {"role", row.role}, {"profile", row.profile}});
+            targets.emplace_back(Object{{"rid", static_cast<int>(forms.size())}, {"name", row.name}, {"role", row.role}, {"profile", row.profile},
+                                        {"distance", Id{row.distance}}});
         }
         auto wheel = bridge_.open(now, session, forms);
         if (!wheel) return {};
@@ -256,7 +266,8 @@ public:
         group_ = std::move(targets);
         // The footer shows this as "Mod {version}".
         auto result = message("masterMenuSetState", {{"server", server}, {"modVersion", std::move(mod_version)}, {"capabilities", capabilities()},
-            {"npc", Object{{"name", name_}, {"location", location}, {"managed", true},
+            {"infoHudVisible", allowed_.info_hud && info_hud_visible},
+            {"npc", Object{{"name", name_}, {"race", std::move(race)}, {"location", location}, {"managed", true},
                            {"active", active}, {"dead", dead}, {"follower", follower}}}});
         if (result.empty()) close();
         return result;
@@ -339,6 +350,12 @@ public:
                 event.interact = true;
                 return event;
             }
+            if (allowed_.info_hud && action == "infoHud" && count == 7) {
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.info_hud = request;
+                return event;
+            }
             if (action == "exchangeConfirm" || action == "exchangeCancel") {
                 if (count != 7 || !bridge_.wheel(now, opening_)) return revoke();
                 Event event;
@@ -409,10 +426,14 @@ public:
                 event.place = std::move(place);
                 return event;
             }
-            if (action == "settings" && count == 7 && allowed_.settings) {
+            if (action == "settings" && (count == 7 || count == 8) && allowed_.settings) {
+                // The wheel Profile slot asks Settings to open its NPC in the editor.
+                const auto npc = data->find("npc");
+                if (count == 8 && (!npc || !npc->is_bool() || !npc->as_bool())) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 auto event = revoke();
                 event.settings = true;
+                event.settings_npc = count == 8;
                 return event;
             }
             if (allowed_.background_life && action == "bglRead") {
@@ -514,7 +535,8 @@ public:
             for (std::uint32_t row = 1; row <= group_.size(); ++row)
                 if (!bridge_.refresh(now, opening_, row)) return revoke();
             chat_ = true;
-            auto target = message("chatSetTarget", {{"parent", chat_parent_}, {"name", name_}, {"capabilities", capabilities()}});
+            auto target = message("chatSetTarget", {{"parent", chat_parent_}, {"name", name_}, {"capabilities", capabilities()},
+                {"vision", !allowed_.place_stored ? "unknown" : *allowed_.place_stored ? "stored" : "missing"}});
             auto group = message("chatSetGroup", {{"targets", group_}});
             if (target.empty() || group.empty()) return revoke();
             Event event{{}, {target, group}};
@@ -626,6 +648,8 @@ public:
                 narrator.find_first_not_of("0123456789abcdef", 3) == std::string::npos));
             if ((action == "narratorNpcs" || action == "narratorComment") && count == 7) {
                 press.act = action == "narratorNpcs" ? "npcs" : "comment";
+            } else if (action == "narratorChorus" && count == 7 && allowed_.narrator_chorus) {
+                press.act = "chorus";
             } else if ((action == "narratorTalk" || action == "narratorLibrary") && count == 8 && named) {
                 press.act = action == "narratorTalk" ? "talk" : "library";
                 press.narrator = narrator;
@@ -1042,6 +1066,12 @@ public:
         return message("bglWrite", {{"request", action.request}, {"act", action.act}, {"outcome", std::move(outcome)}});
     }
 
+    // The Info HUD switch's answer: the state after the host flipped it. The menu stays open.
+    [[nodiscard]] std::string info_hud_reply(const Snapshot& now, Bridge::Opening page, Id request, bool visible) {
+        if (!request || page != opening_ || !allowed_.info_hud || chat_ || !bridge_.wheel(now, page)) return {};
+        return message("infoHud", {{"request", request}, {"visible", visible}});
+    }
+
     [[nodiscard]] std::string hud_reply(const Snapshot& now, Bridge::Opening page, Id request,
                                         const char* status, std::optional<config::HudCorners> pair) {
         if (!request || hud_request_ != request || page != opening_ || !allowed_.hud_corners ||
@@ -1129,6 +1159,7 @@ private:
             if (allowed_.quest_stop) result.emplace_back("questStopUtilities");
             if (allowed_.custom_location) result.emplace_back("placeUtilities");
         }
+        if (!chat_ && allowed_.info_hud) result.emplace_back("infoHud");
         if (!chat_ && allowed_.hud_corners) {
             result.emplace_back("contextCorner");
             result.emplace_back("infoHudCorner");
@@ -1155,6 +1186,7 @@ private:
         if (allowed_.send && allowed_.manual_group) result.emplace_back("manualGroup");
         if (allowed_.narrator) result.emplace_back("narrator");
         if (allowed_.narrator && allowed_.narrator_address) result.emplace_back("narratorAddress");
+        if (allowed_.narrator && allowed_.narrator_chorus) result.emplace_back("narratorChorus");
         if (allowed_.suggestions) result.emplace_back("chatSuggest");
         if (allowed_.send) result.emplace_back("send");
         if (allowed_.activate) result.emplace_back("npcActivate");

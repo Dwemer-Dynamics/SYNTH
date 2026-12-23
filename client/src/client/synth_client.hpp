@@ -14,6 +14,7 @@
 #include "protocol/v1_codec.hpp"
 #include "protocol/recent_history.hpp"
 #include "protocol/item_describe_codec.hpp"
+#include "protocol/player_menu_voice_codec.hpp"
 #include "net/notify_wake.hpp"
 #include "features/plugins/PluginActions.h"
 
@@ -259,6 +260,12 @@ public:
         return options_.protocol_version == 2 &&
             std::ranges::find(options_.capabilities, "dialogue.delivery_receipts") != options_.capabilities.end() &&
             std::ranges::find(options_.capabilities, "dialogue.turn_ownership") != options_.capabilities.end();
+    }
+    // The server's Next Conversation Delay and Nearby Talk Volume from this session's accepted init, or none.
+    [[nodiscard]] std::optional<protocol_native::ConversationTuning> conversation_tuning() const noexcept {
+        const auto packed = conversation_tuning_.load(std::memory_order_acquire);
+        if (packed == 0) return std::nullopt;
+        return protocol_native::ConversationTuning{(packed >> 8) & 0x3FFU, packed & 0xFFU};
     }
     [[nodiscard]] bool timed_rechat_ready() const noexcept {
         return timed_rechat_.load() && rechat_scene_ready() && delivery_receipts_ready();
@@ -718,6 +725,7 @@ public:
             vr_wait_negotiated_.store(false, std::memory_order_release);
             native_turn_negotiated_.store(false, std::memory_order_release);
             timed_rechat_.store(false);
+            conversation_tuning_.store(0, std::memory_order_release);
             delivery_receipts_negotiated_.store(false, std::memory_order_release);
             conversation_negotiated_.store(false, std::memory_order_release);
             // A new generation is a load or reconnect: the old conversation never carries over.
@@ -850,6 +858,10 @@ public:
                 std::memory_order_release);
             timed_rechat_.store((supported_init || vr_runtime) && status->rechat_timing &&
                 std::ranges::find(options_.capabilities, "speech.rechat_timing.v1") != options_.capabilities.end());
+            conversation_tuning_.store(framed_init && status->conversation_tuning &&
+                std::ranges::find(options_.capabilities, "dialogue.conversation_tuning.v1") != options_.capabilities.end()
+                ? 0x80000000U | (status->conversation_tuning->delay_seconds << 8) | status->conversation_tuning->volume_percent : 0U,
+                std::memory_order_release);
             conversation_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->conversation && uses_conversation_contract(),
                 std::memory_order_release);
@@ -1883,7 +1895,7 @@ private:
             if ((reader || profile || suggestions || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
                 expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U :
-                    inspection && profileEditorBody(body) ? 8192U : narrator ? narratorLibraryBodyLimit : reader ? 1024U : profile ? 20480U : 4096U) ||
+                    inspection && npcEditorBody(body) ? 32768U : inspection && profileEditorBody(body) ? 8192U : narrator ? narratorLibraryBodyLimit : reader ? 1024U : profile ? 20480U : 4096U) ||
                 (!reader && !profile && !suggestions && route != "dialogue/scene-note"))) return {409, {}};
         }
         if (!reader && !suggestions && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
@@ -2752,6 +2764,43 @@ public:
         }
     }
 
+    // Network worker: one Voice My Dialogue Choices request (POST /api/v1/player/menu-voice) for `generation`. The JSON
+    // outcome, or `voiced` with the WAV body; nullopt when the session moved on, the request failed or the answer was
+    // malformed.
+    [[nodiscard]] std::optional<protocol_native::PlayerMenuVoiceAnswer> player_menu_voice(
+        const protocol_native::PlayerMenuVoiceRequest& request, std::uint64_t generation, const Cancelled& cancelled) {
+        try {
+            std::string body;
+            {
+                std::scoped_lock state_lock{state_mutex_};
+                require_ready();
+                if (generation != generation_) return std::nullopt;
+                body = protocol_native::encode_player_menu_voice(options_.runtime_session_id, generation_, request);
+            }
+            const auto result = transport_.send(HttpRequest{
+                .method = HttpMethod::post,
+                .target = "/api/v1/player/menu-voice",
+                .content_type = "application/json",
+                .body = std::move(body),
+                .timeout_ms = request.probe ? 4'000U : 10'000U,
+                .accept = request.probe ? "application/json" : "audio/wav, application/json",
+                .maximum_response_bytes = request.probe ? 1024U : 8U * 1024U * 1024U,
+            }, [this, &cancelled] { return halted_.load(std::memory_order_acquire) || (cancelled && cancelled()); });
+            if (!result.delivered() || result.response.status != 200) return std::nullopt;
+            const auto& response = result.response;
+            if (!request.probe && response.content_type.starts_with("audio/wav")) {
+                if (response.body.size() <= 44 || !response.body.starts_with("RIFF") || response.body.compare(8, 4, "WAVE") != 0)
+                    return std::nullopt;
+                const auto* first = reinterpret_cast<const std::byte*>(response.body.data());
+                return protocol_native::PlayerMenuVoiceAnswer{"voiced", false,
+                    std::make_shared<const std::vector<std::byte>>(first, first + response.body.size())};
+            }
+            return protocol_native::decode_player_menu_voice_result(response.body);
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+
 private:
     // Immutable speech reads run beside dialogue HTTP and retain one cancellation/deadline budget.
     [[nodiscard]] HttpResult send_speech_request(HttpRequest request, const Cancelled& cancelled,
@@ -3516,6 +3565,7 @@ private:
     std::atomic_bool filler_negotiated_{};
     std::atomic_bool native_turn_negotiated_{}, vr_wait_negotiated_{};
     std::atomic_bool timed_rechat_{};
+    std::atomic<std::uint32_t> conversation_tuning_{}; // 0, or 1 << 31 | delay_seconds << 8 | volume_percent.
     std::atomic_bool delivery_receipts_negotiated_{};
     std::atomic_bool conversation_negotiated_{};
     ConversationContinuity conversation_;
