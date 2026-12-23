@@ -36,5 +36,18 @@ Public methods:
 
 The NPC answers through the normal dialogue turn, and the player's voice never speaks an action line. Any game
 action the turn leads to (including an ordinary player gift request in the text) still passes its own checks and the
-normal action allowlist; this class never moves an item or runs an effect. chevo's planner, composition and
-effect registry (`plan`, `runs`, `receipt`) are not ported.
+normal action allowlist; this class never moves an item or runs an effect.
+
+## Interact recipes
+
+A recipe is a named list of 1 to 5 steps an NPC may accept through the Interact Recipe action
+(`ActionsManager/InteractRecipe`, off by default). The Actions page edits them.
+
+- `InteractCompositions`: the two stock recipes (`synth:mend`, `synth:splint`) with their saved changes, and the ones
+  that may be offered now. A row in `core_interact_composition` holds only what the owner changed.
+- `InteractCompositionEditor`: the reads and writes behind `/api/v1/edit/interact-compositions`. Every write names the
+  revision it was made from; an older one is refused with the current recipe.
+- `InteractEffects`: the two effects the game runs, `heal` (Health) and `restore_limbs` (crippled limbs), 1 to 100 each.
+
+CHIM's stock "Revive focus" recipe is not ported: Fallout 4 has no Magicka, and Action Points do nothing visible for an
+NPC. chevo's planner and its `plan`, `runs` and `receipt` reads are not ported.

@@ -31,10 +31,18 @@ public:
         bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
+        bool character_creator{};
+        // The main menu's Info HUD switch: the Status HUD hotkey's flag, offered when that card can be drawn.
+        bool info_hud{};
+        // The chat's PipVision dot for the current place: true stored, false missing, empty unknown.
+        std::optional<bool> place_stored{};
         // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
         bool locations{}, initialize{}, quest_stop{}, custom_location{};
-        // The chat Scene drawer's Narrator tab: the private narrator, and talking to an unselected roster narrator.
-        bool narrator{}, narrator_address{};
+        // The Item NPC tile and panel (flat object NPCs negotiated).
+        bool item_npc{};
+        // The chat Scene drawer's Narrator tab: the private narrator, talking to an unselected roster narrator, and
+        // talking to the whole chorus.
+        bool narrator{}, narrator_address{}, narrator_chorus{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -48,6 +56,13 @@ public:
         std::optional<bool> vanilla_dialogue{};
         std::optional<std::string> mood{};
         std::string custom_mood{};
+        // The chat's Hypnosis mode and Undo Hypnosis button; absent where in-game Hypnosis does not exist (VR).
+        struct Hypnosis {
+            bool offered{}, undo{}, busy{};
+            std::string reason, undo_name;
+            bool operator==(const Hypnosis&) const = default;
+        };
+        std::optional<Hypnosis> hypnosis{};
         bool operator==(const Controls&) const = default;
     };
     // Picker choices use offered values. The capture switch maps a strict boolean to on/off.
@@ -56,12 +71,20 @@ public:
         std::uint32_t form{};
         std::string name, role;
         bool profile{true};
+        // Game units from the player when the menu opened; the chat shows it in metres as CHIM 4 does.
+        std::uint32_t distance{};
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
     enum class HostAction { none, activate, deactivate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history };
     struct SavedAction {
         std::string action;
         Id request{}, previous{}, count{};
+    };
+    // One shown caption's delete (CHIM 4's per-line delete): its speaker and text, and how many newer shown captions
+    // have the same speaker and text, so the host picks this one of several in the saved history.
+    struct LineDelete {
+        Id request{}, occurrence{};
+        std::string speaker, text;
     };
     // A Diaries book read: role diarists (the list), player, narrator or npc (diarist names a listed row).
     struct DiaryAction {
@@ -72,6 +95,8 @@ public:
     // The Diaries view contract; the page sends and checks the same number.
     static constexpr Id diary_contract = 2;
     struct BglAction { Id request{}, slot{}; std::string direction, roster; };
+    // One Create Character request: the operation and its payload as the JSON text the page sent (the server checks it).
+    struct CreatorAction { Id request{}; std::string operation, payload; };
     // A roster row action: run or remove a displayed slot of the bound roster, or enrol the menu's NPC.
     struct BglWriteAction { Id request{}, slot{}; std::string act, roster; };
     // The Map tab's read of the maps, places and NPC points.
@@ -81,7 +106,9 @@ public:
     // A Custom Location card press, as the page sent it; the host checks the values (features/utilities/CustomLocation.h).
     // types is the comma-joined list of the ticked types; radius 0 keeps the size on update.
     struct PlaceAction { std::string action, name, description, types; Id place{}, radius{}; };
-    // A Narrator tab press: talk, npcs, select, retire, comment, library (read) or save. narrator is a definition id, or
+    // The Item NPC panel's Create NPC: item is the position in the list sent at opening; the host checks the texts.
+    struct ItemNpcAction { Id request{}, item{}; std::string name, bio, voice; bool is_private{}; };
+    // A Narrator tab press: talk, chorus, npcs, select, retire, comment, library (read) or save. narrator is a definition id, or
     // empty for the selected narrator (talk), the first narrator (library) or a new one (save).
     struct NarratorAction {
         Id request{};
@@ -114,21 +141,25 @@ public:
         HostAction host{};
         std::optional<ControlChange> control;
         std::optional<SavedAction> saved{};
+        std::optional<LineDelete> line_delete{};
         std::optional<DiaryAction> diary{};
-        bool settings{};
+        bool settings{}, settings_npc{};
         std::optional<VoiceRequest> voice{};
         UtilityAction utility{};
         std::optional<PlaceAction> place{};
+        std::optional<ItemNpcAction> item_npc{};
         std::optional<BglAction> life{};
         std::optional<BglWriteAction> life_write{};
         std::optional<BglMapAction> life_map{};
         std::optional<HudAction> hud{};
+        std::optional<CreatorAction> creator{};
         std::optional<NarratorAction> narrator{};
         Id group_request{};
         std::optional<std::uint32_t> choose_listener{}; // Zero releases the persistent Talk target.
         std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
         std::optional<std::uint32_t> listener{}; // Zero is Auto, otherwise a frozen row.
         Id exchange_confirm{};
+        Id info_hud{};
         Id suggest{}, pair{};
         bool dismiss_suggestions{};
         bool exchange_cancel{}, interact{};
@@ -218,19 +249,22 @@ public:
         return result;
     }
 
-    // Each row must already be eligible and managed. Row one is the wheel target.
+    // Each row must already be eligible and managed. Row one is the wheel target. No rows opens CHIM 4's full menu with
+    // no NPC: npc is null and the page hides what needs one.
     [[nodiscard]] std::string open(const Snapshot& now, core::CancellationToken session, std::string token,
                                    std::span<const Row> rows, Permissions allowed, bool server,
                                    std::string location = {}, bool follower = false,
-                                   bool active = true, bool dead = false, std::string mod_version = {}) {
-        if (page_.empty() || opening_.serial || !text(token, 4096) || rows.empty() || rows.size() > 16)
+                                   bool active = true, bool dead = false, std::string mod_version = {},
+                                   std::string race = {}, bool info_hud_visible = false) {
+        if (page_.empty() || opening_.serial || !text(token, 4096) || rows.size() > 16)
             return {};
         std::vector<std::uint32_t> forms;
         Array targets;
         for (const auto& row : rows) {
             if (!text(row.name, 4096)) return {};
             forms.push_back(row.form);
-            targets.emplace_back(Object{{"rid", static_cast<int>(forms.size())}, {"name", row.name}, {"role", row.role}, {"profile", row.profile}});
+            targets.emplace_back(Object{{"rid", static_cast<int>(forms.size())}, {"name", row.name}, {"role", row.role}, {"profile", row.profile},
+                                        {"distance", Id{row.distance}}});
         }
         auto wheel = bridge_.open(now, session, forms);
         if (!wheel) return {};
@@ -238,12 +272,19 @@ public:
         token_ = std::move(token);
         allowed_ = allowed;
         if (now.variant() != core::RuntimeVariant::flat) allowed_.hud_corners = false;
-        name_ = rows.front().name;
+        name_ = rows.empty() ? std::string{} : rows.front().name;
         group_ = std::move(targets);
         // The footer shows this as "Mod {version}".
-        auto result = message("masterMenuSetState", {{"server", server}, {"modVersion", std::move(mod_version)}, {"capabilities", capabilities()},
-            {"npc", Object{{"name", name_}, {"location", location}, {"managed", true},
-                           {"active", active}, {"dead", dead}, {"follower", follower}}}});
+        Object state{{"server", server}, {"modVersion", std::move(mod_version)}, {"capabilities", capabilities()},
+            {"infoHudVisible", allowed_.info_hud && info_hud_visible},
+            {"npc", rows.empty() ? Value{nullptr} : Value{Object{{"name", name_}, {"race", std::move(race)}, {"location", location},
+                {"managed", true}, {"active", active}, {"dead", dead}, {"follower", follower}}}}};
+        if (allowed_.item_npc) {
+            Array items;
+            for (const auto& item : item_npc_items_) items.emplace_back(item);
+            state.emplace_back("itemNpc", Object{{"items", std::move(items)}});
+        }
+        auto result = message("masterMenuSetState", std::move(state));
         if (result.empty()) close();
         return result;
     }
@@ -260,6 +301,7 @@ public:
         initialize_sent_.reset();
         quest_stop_sent_.reset();
         place_sent_.reset();
+        item_npc_items_.clear();
         narrator_sent_.reset();
         token_.clear();
         chat_parent_.clear();
@@ -279,8 +321,13 @@ public:
 
     [[nodiscard]] Event command(const Snapshot& now, std::string_view raw) {
         auto data = parse(raw);
+        // Only a Create Character command, or a Narrator tab save in chat, may use the wider limits.
+        if (!data) {
+            data = parse(raw, Wide::creator);
+            if (data && field(*data, "action") != "creator") data.reset();
+        }
         if (!data && allowed_.narrator && chat_) {
-            data = parse(raw, true);
+            data = parse(raw, Wide::narrator_save);
             if (data && field(*data, "action") != "narratorSave") return {};
         }
         if (!data || !opening_.serial || field(*data, "page") != page_ || field(*data, "token") != token_ ||
@@ -304,7 +351,7 @@ public:
         if (!current) return {};
         if (action == "query") {
             if (!chat_ || count != 7 || request < send_ || !allowed_.send) return {};
-            if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            if (!(group_.empty() ? bridge_.refresh(now, opening_) : bridge_.refresh(now, opening_, 1))) return revoke();
             if (request > send_) {
                 if (send_ && decision_.empty()) return {};
                 // Seal the missing send before replying, even if a later panel read overtook it.
@@ -325,6 +372,12 @@ public:
                 event.interact = true;
                 return event;
             }
+            if (allowed_.info_hud && action == "infoHud" && count == 7) {
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.info_hud = request;
+                return event;
+            }
             if (action == "exchangeConfirm" || action == "exchangeCancel") {
                 if (count != 7 || !bridge_.wheel(now, opening_)) return revoke();
                 Event event;
@@ -332,7 +385,8 @@ public:
                 else event.exchange_cancel = true;
                 return event;
             }
-            if (allowed_.hud_corners && (action == "hudCorners" || action == "contextCorner" || action == "infoHudCorner")) {
+            if (allowed_.hud_corners && (action == "hudCorners" || action == "contextCorner" || action == "infoHudCorner" ||
+                                         action == "recentContext")) {
                 HudAction edit{request, {}};
                 if (action == "hudCorners") {
                     if (count != 7) return {};
@@ -343,11 +397,16 @@ public:
                         const auto* id = value ? std::get_if<Id>(&value->storage()) : nullptr;
                         return id && *id == expected;
                     };
+                    const auto* shown = data->find("recentContext");
+                    const auto* flag = shown ? std::get_if<bool>(&shown->storage()) : nullptr;
+                    const bool recent = action == "recentContext";
                     const auto digit = field(*data, "value");
-                    if (count != 10 || hud_request_ || !hud_displayed_ ||
+                    if (count != 11 || hud_request_ || !hud_displayed_ ||
                         !matches("contextCorner", hud_displayed_->context) || !matches("infoHudCorner", hud_displayed_->status) ||
-                        digit.size() != 1 || digit[0] < '0' || digit[0] > '3') return {};
-                    edit.panel = action == "contextCorner" ? ui::HudPanel::context : ui::HudPanel::status;
+                        !flag || *flag != hud_displayed_->recent ||
+                        digit.size() != 1 || digit[0] < '0' || digit[0] > (recent ? '1' : '3')) return {};
+                    edit.panel = recent ? ui::HudPanel::recent :
+                        action == "contextCorner" ? ui::HudPanel::context : ui::HudPanel::status;
                     edit.expected = *hud_displayed_;
                     edit.digit = digit[0];
                 }
@@ -363,6 +422,18 @@ public:
                 const VoiceRequest voice{allowed_.voice_ticket, action == "voiceCancel"};
                 auto event = revoke();
                 event.voice = voice;
+                return event;
+            }
+            if (action == "creator" && count == 9 && allowed_.character_creator) {
+                static constexpr std::string_view operations[] = {"list", "state", "catalog", "generate", "generate_status",
+                                                                  "create", "save", "spawn"};
+                const auto operation = field(*data, "operation");
+                const auto* payload = data->find("payload");
+                if (!payload || !payload->is_string() || payload->as_string().size() > 30000 ||
+                    std::ranges::find(operations, std::string_view{operation}) == std::end(operations)) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.creator = CreatorAction{request, operation, payload->as_string()};
                 return event;
             }
             // The other Utilities cards close the menu like the voice import; the host runs them on the game thread.
@@ -395,10 +466,29 @@ public:
                 event.place = std::move(place);
                 return event;
             }
-            if (action == "settings" && count == 7 && allowed_.settings) {
+            // Item NPC keeps the menu open: the host closes it once the NPC is queued, or answers with itemNpcState.
+            if (action == "itemNpcCreate" && count == 12 && allowed_.item_npc) {
+                const auto* item = data->find("item");
+                const auto* is_private = data->find("private");
+                const auto text = [&](const char* key) { const auto* value = data->find(key); return value && value->is_string(); };
+                if (!item || !std::get_if<Id>(&item->storage()) || !is_private || !is_private->is_bool() ||
+                    !text("name") || !text("bio") || !text("voice")) return {};
+                ItemNpcAction create{request, std::get<Id>(item->storage()), field(*data, "name"), field(*data, "bio"),
+                                     field(*data, "voice"), is_private->as_bool()};
+                if (create.item >= item_npc_items_.size()) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.item_npc = std::move(create);
+                return event;
+            }
+            if (action == "settings" && (count == 7 || count == 8) && allowed_.settings) {
+                // The wheel Profile slot asks Settings to open its NPC in the editor.
+                const auto npc = data->find("npc");
+                if (count == 8 && (!npc || !npc->is_bool() || !npc->as_bool())) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 auto event = revoke();
                 event.settings = true;
+                event.settings_npc = count == 8;
                 return event;
             }
             if (allowed_.background_life && action == "bglRead") {
@@ -500,7 +590,8 @@ public:
             for (std::uint32_t row = 1; row <= group_.size(); ++row)
                 if (!bridge_.refresh(now, opening_, row)) return revoke();
             chat_ = true;
-            auto target = message("chatSetTarget", {{"parent", chat_parent_}, {"name", name_}, {"capabilities", capabilities()}});
+            auto target = message("chatSetTarget", {{"parent", chat_parent_}, {"name", name_}, {"capabilities", capabilities()},
+                {"vision", !allowed_.place_stored ? "unknown" : *allowed_.place_stored ? "stored" : "missing"}});
             auto group = message("chatSetGroup", {{"targets", group_}});
             if (target.empty() || group.empty()) return revoke();
             Event event{{}, {target, group}};
@@ -518,6 +609,21 @@ public:
             if (!bridge_.refresh(now, opening_, 1)) return revoke();
             Event event{};
             event.saved = SavedAction{action, request, previous, selection};
+            return event;
+        }
+        // Under the same edit gate as Delete Events; the host refuses a second delete while one runs.
+        if (action == "lineDelete") {
+            const auto speaker = field(*data, "speaker");
+            const auto text = field(*data, "text");
+            const auto* occurrence = data->find("occurrence");
+            // Every shown caption names its speaker; the host matches it exactly.
+            if (count != 10 || !occurrence || !std::get_if<Id>(&occurrence->storage()) ||
+                number(*data, "occurrence") > 100 || !MenuBridgeCodec::text(speaker, 256) || !MenuBridgeCodec::text(text, 4096))
+                return {};
+            if (!saved_editable()) return {{}, {line_deleted(request, "unavailable")}};
+            if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            Event event{};
+            event.line_delete = LineDelete{request, number(*data, "occurrence"), speaker, text};
             return event;
         }
         // Continue needs the recipient still present. Stop is honoured even when the scene has changed.
@@ -585,6 +691,21 @@ public:
             event.suggest = request;
             return event;
         }
+        // The chat opened with no NPC has no row to name: its line goes to the private narrator, settled like a send.
+        if (action == "narratorSend") {
+            if (!group_.empty() || !allowed_.narrator || !allowed_.send || count != 8 || (send_ && decision_.empty())) return {};
+            Bridge::Command cmd{};
+            cmd.opening = opening_;
+            cmd.request = request;
+            cmd.action = Action::narrator;
+            cmd.text = field(*data, "text");
+            send_ = request;
+            decision_.clear();
+            if (!bridge_.refresh(now, opening_)) return revoke();
+            if (auto ticket = bridge_.begin(now, cmd)) return {std::move(ticket), {}};
+            decision_ = send_result(request, "refused");
+            return {{}, {decision_}};
+        }
         // The Narrator tab never addresses an NPC row; the host checks the private narrator and the menu's session.
         if (allowed_.narrator && action.starts_with("narrator")) {
             NarratorAction press{request};
@@ -597,6 +718,8 @@ public:
                 narrator.find_first_not_of("0123456789abcdef", 3) == std::string::npos));
             if ((action == "narratorNpcs" || action == "narratorComment") && count == 7) {
                 press.act = action == "narratorNpcs" ? "npcs" : "comment";
+            } else if (action == "narratorChorus" && count == 7 && allowed_.narrator_chorus) {
+                press.act = "chorus";
             } else if ((action == "narratorTalk" || action == "narratorLibrary") && count == 8 && named) {
                 press.act = action == "narratorTalk" ? "talk" : "library";
                 press.narrator = narrator;
@@ -718,7 +841,7 @@ public:
     // Call only for a definitive send outcome. A query while unsettled returns pending.
     [[nodiscard]] std::string finish_send(const Snapshot& now, const Bridge::Ticket& ticket, Decision decision) {
         const auto& cmd = ticket.command;
-        if (cmd.action != Action::send ||
+        if ((cmd.action != Action::send && cmd.action != Action::narrator) ||
             bridge_.finish(now, ticket, decision == Decision::accepted) == Bridge::Outcome::drop ||
             cmd.request != send_) return {};
         decision_ = send_result(send_, decision == Decision::accepted ? "accepted" :
@@ -838,6 +961,12 @@ public:
         return message("savedState", {{"request", request}, {"status", status}, {"found", found}});
     }
 
+    // A line delete's one answer: deleted, missing (not in the saved history), kept (earlier_load or referenced),
+    // busy (another delete runs), unconfirmed (posted without an answer) or unavailable.
+    [[nodiscard]] std::string line_deleted(Id request, const char* outcome, std::string_view reason = {}) const {
+        return message("chatLineDeleted", {{"request", request}, {"outcome", outcome}, {"reason", std::string{reason}}});
+    }
+
     // The focused chat mirrors this load's display buffer, including withdrawals and deletion.
     [[nodiscard]] std::string recent_context() {
         if (!chat_) return {};
@@ -858,7 +987,8 @@ public:
 
     [[nodiscard]] std::string line(const Snapshot& now, Bridge::Opening opening, std::string_view token,
                                     std::string speaker, std::string body, bool player) {
-        if (!chat_ || token != token_ || !bridge_.refresh(now, opening, 1)) return {};
+        if (!chat_ || token != token_ ||
+            !(group_.empty() ? bridge_.refresh(now, opening) : bridge_.refresh(now, opening, 1))) return {};
         return message("chatAddLine", {{"context", token_}, {"speaker", speaker}, {"text", body},
                                        {"kind", player ? "player" : "npc"}});
     }
@@ -976,6 +1106,14 @@ public:
     // The next place_state is sent even when unchanged, so a refused press still settles the page.
     void place_resend() noexcept { place_sent_.reset(); }
 
+    // The Item NPC panel's list for the next open(): the names the page shows, in the order the host keeps its choices.
+    void item_npc_items(std::vector<std::string> items) { item_npc_items_ = std::move(items); }
+
+    // Why the Item NPC panel's Create NPC was refused; the menu stays open.
+    [[nodiscard]] std::string item_npc_state(Id request, std::string refusal) const {
+        return message("itemNpcState", {{"request", request}, {"message", std::move(refusal)}});
+    }
+
     [[nodiscard]] std::string menu_scale(std::uint32_t percent) const {
         return message("menuScale", {{"percent", Id(percent)}});
     }
@@ -1007,6 +1145,12 @@ public:
         return message("bglWrite", {{"request", action.request}, {"act", action.act}, {"outcome", std::move(outcome)}});
     }
 
+    // The Info HUD switch's answer: the state after the host flipped it. The menu stays open.
+    [[nodiscard]] std::string info_hud_reply(const Snapshot& now, Bridge::Opening page, Id request, bool visible) {
+        if (!request || page != opening_ || !allowed_.info_hud || chat_ || !bridge_.wheel(now, page)) return {};
+        return message("infoHud", {{"request", request}, {"visible", visible}});
+    }
+
     [[nodiscard]] std::string hud_reply(const Snapshot& now, Bridge::Opening page, Id request,
                                         const char* status, std::optional<config::HudCorners> pair) {
         if (!request || hud_request_ != request || page != opening_ || !allowed_.hud_corners ||
@@ -1015,10 +1159,24 @@ public:
         if (pair) {
             fields.emplace_back("contextCorner", Id{pair->context});
             fields.emplace_back("infoHudCorner", Id{pair->status});
+            fields.emplace_back("recentContext", pair->recent);
         }
         hud_request_ = 0;
         hud_displayed_ = pair;
         return message("hudCorners", std::move(fields));
+    }
+
+    // The server's answer to one Create Character request: its HTTP status and its JSON body (an object, or none).
+    [[nodiscard]] std::string creator_reply(const CreatorAction& action, int status, Value body) const {
+        Object fields{{"request", action.request}, {"status", Id(status > 0 ? status : 0)}, {"body", std::move(body)},
+                      {"version", 1}, {"type", "creatorReply"}, {"page", page_}, {"token", token_},
+                      {"generation", std::to_string(opening_.generation.value())}, {"opening", std::to_string(opening_.serial)}};
+        try {
+            // The catalog has more members than other replies; the page takes at most 128 KiB.
+            return json::write(std::move(fields), {131072, 10, 32768, 2048, 2048});
+        } catch (const json::Error&) {
+            return creator_reply(action, 0, Value{nullptr});
+        }
     }
 
     // Expose list rows and page offsets only. Receipt, save identifiers, actors and entry IDs stay native.
@@ -1071,10 +1229,14 @@ private:
         return id && *id <= core::RuntimeGeneration::maximum_wire_value ? *id : 0;
     }
 
-    // A Narrator tab save carries 14 members and longer text; only that command may use the wider limits.
-    static std::optional<Value> parse(std::string_view raw, bool narrator_save = false) {
+    // A Create Character command carries its payload as one long string; a Narrator tab save carries 14 members and longer
+    // text. Only those commands may use the wider limits.
+    enum class Wide { none, creator, narrator_save };
+    static std::optional<Value> parse(std::string_view raw, Wide wide = Wide::none) {
         try {
-            auto data = narrator_save ? json::parse(raw, {32768, 2, 16384, 1, 14}) : json::parse(raw, {32768, 2, 4096, 1, 13});
+            auto data = wide == Wide::narrator_save ? json::parse(raw, {32768, 2, 16384, 1, 14})
+                      : wide == Wide::creator      ? json::parse(raw, {32768, 2, 32768, 1, 13})
+                                                   : json::parse(raw, {32768, 2, 4096, 1, 13});
             if (number(data, "version") == 1) return data;
         } catch (const json::Error&) {}
         return {};
@@ -1083,6 +1245,7 @@ private:
     Array capabilities() const {
         Array result;
         if (!chat_ && allowed_.background_life) result.emplace_back("backgroundLife");
+        if (!chat_ && allowed_.character_creator) result.emplace_back("characterCreator");
         if (!chat_ && allowed_.player_diary) result.emplace_back("diary.player");
         if (!chat_ && allowed_.narrator_diary) result.emplace_back("diary.narrator");
         if (!chat_ && allowed_.npc_diary) result.emplace_back("diary.npc");
@@ -1094,6 +1257,8 @@ private:
             if (allowed_.quest_stop) result.emplace_back("questStopUtilities");
             if (allowed_.custom_location) result.emplace_back("placeUtilities");
         }
+        if (!chat_ && allowed_.item_npc) result.emplace_back("itemNpc");
+        if (!chat_ && allowed_.info_hud) result.emplace_back("infoHud");
         if (!chat_ && allowed_.hud_corners) {
             result.emplace_back("contextCorner");
             result.emplace_back("infoHudCorner");
@@ -1120,6 +1285,7 @@ private:
         if (allowed_.send && allowed_.manual_group) result.emplace_back("manualGroup");
         if (allowed_.narrator) result.emplace_back("narrator");
         if (allowed_.narrator && allowed_.narrator_address) result.emplace_back("narratorAddress");
+        if (allowed_.narrator && allowed_.narrator_chorus) result.emplace_back("narratorChorus");
         if (allowed_.suggestions) result.emplace_back("chatSuggest");
         if (allowed_.send) result.emplace_back("send");
         if (allowed_.activate) result.emplace_back("npcActivate");
@@ -1128,6 +1294,8 @@ private:
         if (allowed_.continue_speaking) result.emplace_back("chatContinue");
         if (allowed_.halt) result.emplace_back("chatHalt");
         if (allowed_.controls) result.emplace_back("controlSet");
+        // A shown caption's delete uses the same edit gate as Delete Events (saved_editable).
+        if (allowed_.send && allowed_.controls) result.emplace_back("lineDelete");
         if (allowed_.advanced) result.emplace_back("chatAdvanced");
         if (allowed_.read_note) {
             result.emplace_back("standingNoteRead");
@@ -1166,6 +1334,9 @@ private:
         return message("chatSetControls", {{"mode", controls_.mode}, {"model", controls_.model},
             {"vanillaDialogue", controls_.vanilla_dialogue ? Value{*controls_.vanilla_dialogue} : Value{}},
             {"mood", controls_.mood ? Value{*controls_.mood} : Value{}}, {"customMood", controls_.custom_mood},
+            {"hypnosis", controls_.hypnosis ? Value{Object{{"offered", controls_.hypnosis->offered},
+                {"reason", controls_.hypnosis->reason}, {"undo", controls_.hypnosis->undo},
+                {"undoName", controls_.hypnosis->undo_name}, {"busy", controls_.hypnosis->busy}}} : Value{}},
             {"controlRequest", control_request_}, {"status", controls_.status}, {"pending", controls_.pending},
             {"modes", list(controls_.modes)}, {"models", list(controls_.models)}});
     }
@@ -1230,6 +1401,7 @@ private:
     std::optional<utilities::InitializeReadback> initialize_sent_;
     std::optional<utilities::QuestStopReadback> quest_stop_sent_;
     std::optional<utilities::PlaceReadback> place_sent_;
+    std::vector<std::string> item_npc_items_;
     std::optional<NarratorView> narrator_sent_;
     Id voice_revision_{}, hud_request_{};
     std::optional<config::HudCorners> hud_displayed_;

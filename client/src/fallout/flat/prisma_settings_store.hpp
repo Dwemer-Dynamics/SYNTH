@@ -27,6 +27,11 @@ public:
         return config::load(path.parent_path() / "SYNTH.ini", path);
     }
 
+    // The Status tab's Server Address, checked and written the same way as the title page's.
+    [[nodiscard]] ui::AddressSave save_address(std::string_view typed) const {
+        return ui::save_server_address(load().server, typed);
+    }
+
     template<class Live>
     [[nodiscard]] ui::HudSave save_corner(config::HudCorners expected, ui::HudPanel panel,
                                           std::string_view value, Live valid) const {

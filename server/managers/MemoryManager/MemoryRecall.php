@@ -62,9 +62,9 @@ final class MemoryRecall
      * A failed embedding leaves the same scoped search available on text alone.
      *
      * @param array|string $input Automatic turn request or explicit memory query.
-     * @return list<array<string, mixed>> At most one memory, retaining its source and revision.
+     * @return list<array<string, mixed>> At most $limit memories, each retaining its source and revision.
      */
-    public static function search(array|string $input, string $actor, int $timeFloor, bool $useVector, ?string $reply = null): array
+    public static function search(array|string $input, string $actor, int $timeFloor, bool $useVector, ?string $reply = null, int $limit = 1): array
     {
         if (empty(Bootstrap::claimedRequest()) || (Bootstrap::requestEvent()['json']['protocol_version'] ?? null) !== 2
             || !filter_var(Bootstrap::config('FEATURES')['MEMORY_EMBEDDING']['ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
@@ -119,19 +119,19 @@ final class MemoryRecall
         $rows = synth_memory_recall(Bootstrap::db(), $actor, $terms, $timeFloor, $embedding);
 
         synth_protocol_assert_request_active();
-        return self::select($rows, self::gameTime(), $reply !== null);
+        return self::select($rows, self::gameTime(), $reply !== null, $limit);
     }
 
     /**
-     * Both pools are ordered by score. Only a hybrid leader can qualify below its cutoff,
+     * Up to $limit passing matches, best first. Both pools are ordered by score. Only a hybrid leader can qualify below its cutoff,
      * and only before the reply when neither pool contains a passing match.
      *
      * @param list<array<string, mixed>> $rows
      * @return list<array<string, mixed>>
      */
-    private static function select(array $rows, int $now, bool $afterReply): array
+    private static function select(array $rows, int $now, bool $afterReply, int $limit): array
     {
-        $best = null;
+        $passing = [];
         $leader = null;
         $leaderScore = 0.0;
         $runnerUp = 0.0;
@@ -144,10 +144,7 @@ final class MemoryRecall
             $rise = 0.01 * count(array_filter(self::AGE_TIERS, static fn (int $days): bool => $age >= $days));
             $threshold = ($hybrid ? $hybridThreshold : self::TEXT_THRESHOLD) + $rise;
             if ($score >= $threshold) {
-                if ($best === null || $score > (float) $best['recall_score']
-                    || ($score === (float) $best['recall_score'] && $row['gamets_truncated'] > $best['gamets_truncated'])) {
-                    $best = $row;
-                }
+                $passing[] = $row;
             } elseif (!$afterReply && $hybrid) {
                 if ($score > $leaderScore) {
                     $runnerUp = $leaderScore;
@@ -159,8 +156,11 @@ final class MemoryRecall
                 }
             }
         }
-        if ($best !== null) {
-            return [$best];
+        if ($passing !== []) {
+            usort($passing, static fn (array $a, array $b): int => [(float) $b['recall_score'], $b['gamets_truncated']]
+                <=> [(float) $a['recall_score'], $a['gamets_truncated']]);
+
+            return array_slice($passing, 0, max(1, $limit));
         }
         if ($leader !== null && $leaderScore >= $floor && round($leaderScore - $runnerUp, 14) >= self::BEST_MATCH_MARGIN) {
             return [$leader];

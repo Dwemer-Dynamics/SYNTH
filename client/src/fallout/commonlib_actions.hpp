@@ -15,6 +15,7 @@
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
 #include "fallout/flat/flat_npc_action.hpp"
+#include "fallout/flat/flat_interact_recipe.hpp"
 #include "fallout/flat/flat_gift_menu.hpp"
 #endif
 
@@ -673,6 +674,12 @@ struct EquipmentInventory final {
         return VrNpcAction::apply(*actor, request);
 #else
         return FlatNpcAction::apply(*actor, request);
+#endif
+    case runtime::RuntimeActionName::interact_recipe:
+#if defined(SYNTH_WITH_F4SEVR)
+        return {runtime::RuntimeActionStatus::unsupported_runtime, "Interact Recipe requires the flat adapter"};
+#else
+        return FlatInteractRecipe::apply(*actor, request);
 #endif
     case runtime::RuntimeActionName::sheathe_weapon:
         if (actor->IsDead(false) || actor->IsDisabled()) {

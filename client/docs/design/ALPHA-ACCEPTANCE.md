@@ -1,5 +1,14 @@
 # SYNTH open-alpha acceptance
 
+## Flat Item NPC panel
+
+- [ ] Open the launcher aiming at an item beside an NPC. Check the aimed item comes first, then nearby named single items
+  with distances, and no stacks, runtime-created items, talking objects or existing object NPCs.
+- [ ] Create a public and a private Item NPC with a picked and a Random voice. Check the menu closes, the HUD result, the
+  rename and glow, and that each answers when aimed at, held and carried.
+- [ ] Press Create NPC with an empty name, after the item was taken, and twice quickly. Check the panel shows the reason
+  and stays open. With no item near, check the panel says so and Create NPC is disabled.
+
 ## Flat offscreen schedules
 
 Track the unloaded actor, marker, B50 aliases and active B51 across several game minutes. Verify
@@ -308,6 +317,12 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
 ## Dialogue gesture cues and mouth accents
 
 Check all thirteen gesture pairs (including greeting, speaker-relative left, right and back, and toast) with 128 and 256 entries, Exchange enabled, and denied grants. Check valid pairs and mismatches, including an interrupted visible text fallback. Verify exact actor, one idle attempt, natural exit, cooldown, native speech priority and mouth release on cancellation, unload and load. Confirm disabled settings, hidden text, zero intensity and VR stay unaffected. Inspect actual audio and text receipts separately.
+
+- [ ] Flat, save loaded: on Animations, review and import both presets. Each imported idle plays once on a standing human NPC.
+- [ ] Upload a row with a missing plugin, a missing record, a non-IDLE record and a furniture or looping idle. Each is named and
+      nothing is saved. Repeat at the main menu and with the game closed.
+- [ ] Switch a stock cue off with an imported one on, then both off. The imported idle plays, then none.
+- [ ] VR stays unaffected and Batch Upload reports that the running game cannot check animations.
 
 ## Speech polish
 

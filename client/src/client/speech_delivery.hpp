@@ -166,6 +166,14 @@ public:
         if (turn.child_of(session_) && !terminal_.load() && rechat_voice_.idle() && !failed_playback_caption_)
             playback_.start_dub(turn, samples, audio_.voice_volume_percent / 100.0F);
     }
+    // Voice My Dialogue Choices: the server's voice of the player's chosen line, behind any queued speech. No caption
+    // (the game shows its own subtitle), no lip animation and no speech owner.
+    void play_player_menu_line(std::shared_ptr<const std::vector<std::byte>> bytes, std::uint64_t generation,
+                               const core::CancellationToken& turn, std::string id) {
+        if (!bytes || !turn.child_of(session_) || terminal_.load()) return;
+        (void)playback_.enqueue(audio::NativeClip{generation, id, id, id, "player", std::move(bytes),
+                                                  audio_.voice_volume_percent / 100.0F, 0.0F, 0, 0, turn});
+    }
     void interrupt_playback() noexcept { playback_.interrupt(); rechat_voice_.interrupt(); }
     void halt_playback() noexcept { rechat_voice_.halt(); playback_.halt(); }
 
@@ -254,7 +262,7 @@ public:
                 !private_terminal && !admission->actors.empty()) {
                 const auto& speaker = admission->actors.front();
                 gesture = presentation::DialogueCaption::Gesture{speaker.form_id, speaker.origin_plugin, speaker.playthrough_id,
-                    dialogue.gesture->cue, dialogue.gesture->idle_form_id};
+                    dialogue.gesture->cue, dialogue.gesture->plugin, dialogue.gesture->idle_form_id};
             }
             if (combat_bark && !admission->actors.empty())
                 admission->combat_speaker_form_id = admission->actors.front().form_id;

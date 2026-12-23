@@ -138,7 +138,7 @@ final class WorldKnowledgeTopicRouter
      *
      * When a role-specific connector ID is explicitly configured, it must be a decision connector:
      * a saved chat connector is refused and never substituted. When the role setting is unset,
-     * the global dedicated decision connector is inherited if it is a valid decision connector.
+     * the global Decision Model is inherited if it is a valid decision connector.
      */
     public static function resolveDecisionConnectorId(
         mixed $configuredRoleId,

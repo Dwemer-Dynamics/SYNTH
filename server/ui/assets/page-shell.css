@@ -166,7 +166,6 @@ body .synth-page-head .synth-page-head-note {
     min-width: 0;
     margin: 0;
     color: var(--synth-text-muted);
-    font-family: "Monofonto", Arial, sans-serif;
     font-size: 0.84rem;
     line-height: 1.4;
     text-align: left;
@@ -269,7 +268,7 @@ body .tts-studio-tabs .tts-tab-list a { min-height: 60px; box-sizing: border-box
      at CHIM's smaller Control Panel size (control.css), so they get CHIM's page size back here.
    - Add is green (btn-save); Search and Apply are neutral, not the green every submit button gets from the theme.
    - The current page of a pager stays fully visible while disabled, as in CHIM. */
-body .control-view:is(.roleplay-view, .locations-page) :is(button, .button):not(.synth-dialog-close, .record-view, .btn-sm, dialog *, .locations-source-buttons button) {
+body .control-view:is(.roleplay-view, .locations-page) :is(button, .button):not(.synth-dialog-close, .record-view, [data-details], [data-place-change], .btn-sm, dialog *, .locations-source-buttons button) {
     min-height: 36px !important; padding: 6px 14px !important; font-size: 13px !important; font-weight: 600;
 }
 body .locations-page .locations-source-buttons button { min-height: 30px !important; padding: 5px 9px !important; font-size: 12px !important; font-weight: 600; }

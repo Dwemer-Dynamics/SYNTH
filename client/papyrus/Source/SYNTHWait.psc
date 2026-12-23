@@ -698,6 +698,35 @@ Function TravelByFormIds(String ticket, Int mode, Int actorId, Int markerId) Glo
     EndIf
 EndFunction
 
+; Create Character (character.spawn, flat): places one SYNTH.esp Create Character base next to the player. The native side
+; already checked the base, the ticket and a calm game; it names the actor and gives the recipe's items once this answers.
+; disposition 0 neutral, 1 friendly (rank 1 toward the player), 2 hostile (rank -4, then combat). Answers the new actor's
+; FormID, or 0 when nothing was placed.
+Bool Function CurrentCreation(String ticket) Global Native
+Function FinishedCreation(String ticket, Int actorId) Global Native
+
+Function CreateCharacterByFormIds(String ticket, Int baseId, Int disposition) Global
+    Actor player = Game.GetPlayer()
+    ActorBase base = Game.GetForm(baseId) as ActorBase
+    If !base || !player || player.IsInCombat() || !CurrentCreation(ticket)
+        FinishedCreation(ticket, 0)
+        Return
+    EndIf
+    Actor created = player.PlaceAtMe(base, 1, True, False, False) as Actor
+    If !created
+        FinishedCreation(ticket, 0)
+        Return
+    EndIf
+    If disposition == 1
+        created.SetRelationshipRank(player, 1)
+    ElseIf disposition == 2
+        created.SetRelationshipRank(player, -4)
+        created.SetValue(Game.GetAggressionAV(), 1)
+        created.StartCombat(player, False)
+    EndIf
+    FinishedCreation(ticket, created.GetFormID())
+EndFunction
+
 ; Gesture idles (speech.gesture.v1, flat): the native side already checked the speaker is loaded, alive, out of combat,
 ; standing and not in a scene. idleId is a Fallout4.esm IDLE local FormID. No answer is reported back.
 Function GestureByFormIds(Int actorId, Int idleId) Global

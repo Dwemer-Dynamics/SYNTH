@@ -18,6 +18,8 @@
     <script defer src="place_icons.js"></script>
     <script defer src="life_map.js"></script>
     <script defer src="life.js"></script>
+    <link rel="stylesheet" href="character_creator.css">
+    <script defer src="character_creator.js"></script>
     <script defer src="dropdown.js"></script>
     <script defer src="menu.js?group=1&web=1"></script>
 </head>
@@ -108,7 +110,55 @@
                 <label>Info HUD Position<select id="infoHudCorner" disabled></select></label>
             </section>
             <p id="hud-layout-error" role="alert" hidden></p>
+            <!-- Item NPC (CHIM 4 screen 03): one item from the list the plugin sent at opening becomes an NPC. It replaces the
+                 menu's buttons until Back. The voices are the Fallout 4 generic voices the server accepts. -->
+            <section id="object-npc-panel" aria-labelledby="object-npc-title" hidden>
+                <div class="object-npc-toolbar">
+                    <button type="button" id="object-npc-back" data-help="Return to the SYNTH menu">Back</button>
+                    <h2 id="object-npc-title">Item NPC</h2>
+                </div>
+                <label class="object-npc-field" id="object-npc-item-field">Item
+                    <select id="object-npc-item"></select>
+                </label>
+                <p class="object-npc-missing" id="object-npc-missing" hidden>No item nearby can become an NPC. Move closer to one, or hold it, then open the menu again.</p>
+                <label class="object-npc-field">Name
+                    <input id="object-npc-name" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Required">
+                </label>
+                <label class="object-npc-field">Description
+                    <textarea id="object-npc-bio" rows="4" maxlength="1000" spellcheck="true"></textarea>
+                </label>
+                <label class="object-npc-field">Voice
+                    <select id="object-npc-voice">
+                        <option value="">Random</option>
+                        <option value="maleeventoned">Male Even-Toned</option>
+                        <option value="maleboston">Male Boston</option>
+                        <option value="malerough">Male Rough</option>
+                        <option value="maleold">Male Old</option>
+                        <option value="maleyoungeager">Male Young Eager</option>
+                        <option value="malebrute">Male Brute</option>
+                        <option value="femaleeventoned">Female Even-Toned</option>
+                        <option value="femaleboston">Female Boston</option>
+                        <option value="femalerough">Female Rough</option>
+                        <option value="femaleold">Female Old</option>
+                        <option value="femaleyoungeager">Female Young Eager</option>
+                    </select>
+                </label>
+                <label class="object-npc-check"><input id="object-npc-private" type="checkbox"> Private <small>Only you hear it. Other NPCs never know it exists.</small></label>
+                <div class="object-npc-actions">
+                    <button type="button" id="object-npc-create">Create NPC</button>
+                </div>
+                <p class="object-npc-status" id="object-npc-status" role="status" aria-live="polite" hidden></p>
+            </section>
         </div>
+        <section id="creator-panel" hidden aria-labelledby="creator-title">
+            <div class="cc-toolbar">
+                <button type="button" id="creator-back">Back</button>
+                <h2 id="creator-title">Create Character</h2>
+                <select id="creator-list" aria-label="New Or Saved Character"><option value="">New Character</option></select>
+            </div>
+            <p id="creator-message" role="status"></p>
+            <div id="creator-editor"></div>
+        </section>
         <footer class="menu-footer">
             <div id="hover-description" role="status">Choose a shortcut or return to the NPC wheel.</div>
             <button id="target" data-help="Return to the NPC wheel">NPC Wheel · <strong id="target-name"></strong></button>
@@ -374,6 +424,22 @@
                             <select id="chat-mood" aria-label="Mood"></select>
                             <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.2"/><circle cx="9" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10.5" r="1" fill="currentColor" stroke="none"/><path d="M8.6 15.6h6.8"/></svg>
                         </label>
+                        <!-- Special commands: hovering or focusing the ? lists SYNTH's chat commands, as CHIM 4's ? does. -->
+                        <span class="chat-shortcut-wrap">
+                            <span class="chat-shortcut-help" tabindex="0" aria-label="Special Commands" aria-describedby="chat-shortcut-list">?</span>
+                            <span id="chat-shortcut-list" class="chat-shortcut-list" role="tooltip">
+                                <strong>Start a line with</strong>
+                                <span class="chat-shortcut-items">
+                                    <span><kbd>/talk</kbd> talk only, with no actions</span>
+                                    <span><kbd>/diary</kbd> the NPC writes a diary entry (<kbd>/diary player</kbd>, <kbd>/diary narrator</kbd>)</span>
+                                    <span><kbd>/narrator</kbd> narrator commands; <kbd>/narrator wait</kbd> describes a Smart Wait</span>
+                                    <span><kbd>/npc make</kbd> Name | bio: the item you aim at becomes an NPC</span>
+                                    <span><kbd>/place</kbd> Name | description: names the place you stand in</span>
+                                    <span><kbd>/share-note</kbd> shares the note you last read</span>
+                                    <span><kbd>/hypnosis</kbd> rewrites the NPC's profile (<kbd>/hypnosis undo</kbd>)</span>
+                                </span>
+                            </span>
+                        </span>
                         <div id="chat-ai" class="row" hidden>
                             <details open>
                                 <summary id="chat-model-label">Model</summary>
@@ -386,6 +452,7 @@
                             </details>
                         </div>
                         <div id="mood-editor" class="row" role="group" aria-label="Custom mood" hidden>
+                            <span class="mood-editor-title" aria-hidden="true">Custom Mood</span>
                             <input id="mood-draft" aria-label="Custom mood" autocomplete="off" placeholder="e.g. tired but hopeful">
                             <button type="button" id="mood-cancel">Cancel</button>
                             <button type="button" id="mood-use">Use</button>
@@ -402,7 +469,11 @@
                         <button id="reply-refresh">Suggest Replies</button>
                         <output id="reply-status" role="status"></output>
                     </div>
-                    <output id="send-status"></output>
+                    <!-- The status line, with Undo Hypnosis at its right end once a Hypnosis can be undone (CHIM 4). -->
+                    <div id="send-row" class="row">
+                        <output id="send-status"></output>
+                        <button id="chat-hypnosis-undo" type="button" hidden>Undo Hypnosis</button>
+                    </div>
                     <output id="controls-status"></output>
                     <div class="row toolbar">
                         <div id="context-bar" class="row" hidden>
@@ -440,8 +511,8 @@
                             <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release Wait</button>
                         </div>
                         <details class="vision-options">
-                            <summary>PipVision</summary>
-                            <button data-advanced="visionStore" title="Close chat. Store a snapshot of the current location.">Capture Snapshot</button>
+                            <summary>PipVision <span id="vision-dot" class="vision-dot is-unknown" aria-hidden="true"></span><span id="vision-status" class="visually-hidden">Snapshot status unknown for the current location.</span></summary>
+                            <button id="vision-store" data-advanced="visionStore" title="Close chat. Store a snapshot of the current location.">Capture Snapshot</button>
                             <button data-advanced="visionPortrait" title="Close chat. Take a new portrait of the NPC you are talking to.">Update Portrait</button>
                             <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe Scene</button>
                         </details>
@@ -463,6 +534,11 @@
         <h2 id="interact-title">Interact</h2>
         <p class="interact-target"></p>
         <p id="interact-status" role="status"></p>
+        <!-- CHIM 4's result card: the outcome as a heading, then what happened. -->
+        <div id="interact-outcome" role="status" hidden>
+            <strong id="interact-outcome-label"></strong>
+            <p id="interact-outcome-message"></p>
+        </div>
         <div id="interact-fields" hidden>
             <label for="interact-intent" class="interact-describe-label">Describe What You Do</label>
             <textarea id="interact-intent" rows="3" spellcheck="false"
@@ -485,7 +561,7 @@
         <button id="interact-close" autofocus>Cancel</button>
     </dialog>
     <dialog id="exchange-dialog" class="panel" aria-labelledby="exchange-title">
-        <h2 id="exchange-title"></h2>
+        <header><h2 id="exchange-title"></h2><button id="exchange-close" type="button" aria-label="Cancel Exchange" title="Cancel (Esc)">×</button></header>
         <p id="exchange-detail" role="status"></p>
         <button id="exchange-cancel" autofocus>Cancel</button>
         <button id="exchange-confirm">Open Inventory</button>

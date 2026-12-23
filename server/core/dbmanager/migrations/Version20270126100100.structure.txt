@@ -1,0 +1,21 @@
+# Structure of Version20270126100100 (places the player named for every save). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_location_place_shared|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_location_place_shared|description|text|text|YES||
+column|public|core_location_place_shared|map_worldspace_id|integer|int4|NO||
+column|public|core_location_place_shared|map_x|double precision|float8|NO||
+column|public|core_location_place_shared|map_y|double precision|float8|NO||
+column|public|core_location_place_shared|name|text|text|NO||
+column|public|core_location_place_shared|place_id|bigint|int8|NO||
+column|public|core_location_place_shared|radius|double precision|float8|NO|2048|
+column|public|core_location_place_shared|tags|jsonb|jsonb|NO|'[]'::jsonb|
+column|public|core_location_place_shared|updated_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_location_place_shared|core_location_place_shared_description_check|c|t|CHECK (((description IS NULL) OR (length(description) <= 1000)))
+constraint|public|core_location_place_shared|core_location_place_shared_map_fkey|f|t|FOREIGN KEY (map_worldspace_id) REFERENCES core_worldspace(worldspace_id) ON DELETE CASCADE
+constraint|public|core_location_place_shared|core_location_place_shared_name_check|c|t|CHECK ((((length(name) >= 1) AND (length(name) <= 80)) AND (name !~ '[[:cntrl:]]'::text)))
+constraint|public|core_location_place_shared|core_location_place_shared_pkey|p|t|PRIMARY KEY (place_id)
+constraint|public|core_location_place_shared|core_location_place_shared_position_check|c|t|CHECK (((NOT ((map_x = (0)::double precision) AND (map_y = (0)::double precision))) AND (abs(map_x) <= (1000000)::double precision) AND (abs(map_y) <= (1000000)::double precision)))
+constraint|public|core_location_place_shared|core_location_place_shared_radius_check|c|t|CHECK (((radius >= (256)::double precision) AND (radius <= (20000)::double precision)))
+constraint|public|core_location_place_shared|core_location_place_shared_tags_check|c|t|CHECK (((jsonb_typeof(tags) = 'array'::text) AND (jsonb_array_length(tags) <= 12)))
+index|public|core_location_place_shared|core_location_place_shared_name_key|CREATE UNIQUE INDEX core_location_place_shared_name_key ON public.core_location_place_shared USING btree (lower(name))
+index|public|core_location_place_shared|core_location_place_shared_pkey|CREATE UNIQUE INDEX core_location_place_shared_pkey ON public.core_location_place_shared USING btree (place_id)
+table|public|core_location_place_shared|BASE TABLE

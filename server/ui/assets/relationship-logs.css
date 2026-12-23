@@ -26,11 +26,11 @@
 }
 @media (max-width: 600px) {
     .relationship-logs-page .rel-toolbar { gap: 12px; margin-top: 9px; }
-    .relationship-logs-page .rel-history > p:first-child { font-size: 1rem; }
-    .relationship-logs-page .rel-toolbar > * { width: 100%; }
+    .relationship-logs-page .rel-history > p:first-child { font-size: .95em; }
+    .relationship-logs-page .rel-toolbar > .control-filters { width: 100%; }
     .relationship-logs-page .rel-toolbar label { display: grid; gap: 2px; flex: 1 1 100%; }
-    .relationship-logs-page .control-filters label { flex: 1 1 auto; }
-    .relationship-logs-page .rel-toolbar select { width: 100%; min-height: 37px; }
+    .relationship-logs-page .control-filters label { flex: 1 1 100%; }
+    .relationship-logs-page .rel-toolbar select { width: 100%; min-height: 44px; }
     .relationship-logs-page summary { min-height: 35px; }
 }
 .relationship-logs-page .rel-hint { display: none; }

@@ -211,7 +211,6 @@
 .connectors-page .cp-banner { margin: 0 0 12px; }
 .connectors-page .cp-banner[data-kind='alert'] { border-color: rgba(255,184,98,.55); color: #ffb862; }
 .connectors-page .service-icon[hidden] { display: none !important; }
-.connectors-page .tts-sections { margin: 0 0 12px; }
 .connectors-page form:has(> .cw-test:not([hidden])) > .cw-foot { position: static; }
 .connectors-page { --cw-gutter: 16px; --cw-side: 340px; --cw-sticky-top: 12px; }
 .connectors-page .page-shell > .cw-page-head { margin: 0 0 14px; }
@@ -308,7 +307,7 @@
     width: 100%; box-sizing: border-box; margin: 0; background: rgba(26,26,26,.82); color: #eef3ff; border: 1px solid #3a3a3a; border-radius: 6px; padding: 10px 12px; }
 .connectors-page .cw-range input.inline-num { flex: 0 0 96px; width: 96px; }
 .connectors-page .list-filters button { border-color: #565656; background: #3b3b3b; color: var(--synth-text); }
-.connectors-page .connector-list-panel :is(.conn-name, .conn-li .title) { font-family: var(--synth-font-body) !important; text-transform: none; }
+.connectors-page .connector-list-panel :is(.conn-name, .conn-li .title) { font-family: var(--synth-font-body) !important; font-weight: 600 !important; text-transform: none; }
 .connectors-page .cw-actions .danger { border-color: #bd5858; background: var(--synth-danger-dark); color: #fff; }
 .connectors-page .single-action > :is(a, button) { grid-column: 1 / -1; }
 body .connectors-page .list-filters button[type="submit"]:not(.btn-danger) { border-color: #565656 !important; background: #3b3b3b !important; color: var(--synth-text) !important; }
@@ -319,3 +318,6 @@ body .connectors-page .list-filters button[type="submit"]:not(.btn-danger) { bor
 .connectors-musiccfg .cp-note { margin: 0; padding: 6px 10px; border-left: 3px solid var(--synth-accent); border-radius: 0 6px 6px 0; background: var(--synth-surface-2); color: var(--synth-text); font-size: 12px; line-height: 1.45; }
 .connectors-musiccfg .cp-card .conn-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
 .connectors-musiccfg .cp-list.is-pending a.conn-link { opacity: .65; cursor: progress; }
+body .connectors-page .connector-list-panel .conn-name { font-weight: 600 !important; }
+.connectors-musiccfg .cp-card .conn-pills[hidden] { display: none; }
+.connectors-musiccfg .field-block select:disabled { opacity: 1; filter: none; }

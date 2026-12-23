@@ -6,7 +6,8 @@ history. Only lines receipted as delivered (`spoken`, `presented`) count as hear
 a prompt but are never heard.
 
 - `boundContext()` and `conversationRows()` read through `SaveDao`; no SQL here.
-- `created()` validates the `save_created` signal and logs it; nothing is stored until the save schema lands.
+- `created()` validates the `save_created` signal, logs it and records a save point: the game time of the load's newest
+  context. A load without a context records none, and a failed write is logged without failing the signal.
 - `SaveRollback` handles the optional history cleanup described below.
 - `HistoryRead` serves `POST /api/v1/context/history`; each line carries its history event `id`, `speaker` and `deletable`,
   and the answer the target's latest `mood` (`CharacterManager\NpcMood`). `HistoryDelete` serves
@@ -40,7 +41,7 @@ another offer. See [Save rollback](../../../protocol/v2/README.md).
 `ContextCheckpointDao` has no runtime caller. Only an explicit completed v2 context with a frozen history
 frontier, player and placed target qualifies. The server retains the exact receipt identity and versions.
 A second claim on the same anchor or request cannot change the first. There is no backfill or pruning.
-The save notification supplies no context anchor and continues to log and publish its existing hook.
+The save notification supplies no context anchor. It records a save point, logs and publishes its existing hook.
 
 The fingerprint covers every retained point for one playthrough across both lanes. Recheck it in a new
 read committed transaction. The comparison holds a shared table lock until transaction end and rejects

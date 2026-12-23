@@ -12,6 +12,7 @@
  *   request is refused as name_taken.
  * - action look, create, update or remove (the card): place_result with the outcome as its detail and place_state (the place
  *   at the spot afterwards, and how many places the playthrough holds of how many), or place_refused with the reason.
+ * The game names, shows and changes the playthrough's own places only; shared ones are managed on the Locations page.
  * Nothing calls a model.
  */
 declare(strict_types=1);
@@ -112,7 +113,7 @@ final class LocationPlaceWire
             $here = LocationPlaces::update($playthrough, $placeId, $payload, true);
             $outcome = 'updated';
         } else {
-            if (!LocationPlaces::delete($playthrough, $placeId)) return [self::REFUSED, 'not_found'];
+            if (!LocationPlaces::delete($playthrough, $placeId, true)) return [self::REFUSED, 'not_found'];
             // The answer names the place at the spot now, if another one holds it; a failed reading names none.
             $here = LocationPlaces::at($playthrough, $client);
             $here = is_string($here) ? null : $here;
@@ -126,7 +127,7 @@ final class LocationPlaceWire
             'here' => $here === null ? null : ['place_id' => (int) $here['place_id'], 'name' => (string) $here['name'],
                 'tags' => array_values(array_intersect(LocationPlaces::CUSTOM_TAGS, $here['tags'])),
                 'description' => $here['description'], 'radius' => (float) $here['radius']],
-            'count' => count(LocationPlaces::all($playthrough)),
+            'count' => count(array_filter(LocationPlaces::all($playthrough), static fn (array $place): bool => !$place['shared'])),
             'limit' => LocationPlace::MAX_PER_PLAYTHROUGH,
         ]];
     }

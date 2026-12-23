@@ -31,11 +31,11 @@ SynthUi.page('keys', ctx => {
     // Test (OpenRouter and OpenAI only, the providers ui/core/tests/apikey_test.php knows): posts the typed key, or the
     // saved key's id, with the page's session token into the test dialog. Only a press reaches the provider.
     const TESTABLE = ['openrouter', 'openai'];
-    // The Ploofy row holds the global custom key named Ploofy (the shared store has no Ploofy provider).
+    // The Ploofy row holds the global key of provider ploofy (saved by another Dwemer mod), else the custom key named Ploofy
+    // that this page creates.
     const PLOOFY_ORIGIN = 'https://ploofy.ai:443';
-    const rowOf = (item, provider) => provider === 'ploofy'
-        ? item.provider === 'custom_openai' && item.label.trim().toLowerCase() === 'ploofy'
-        : item.provider === provider;
+    const rowOf = (items, provider) => items.find(item => item.provider === provider) || (provider === 'ploofy'
+        ? items.find(item => item.provider === 'custom_openai' && item.label.trim().toLowerCase() === 'ploofy') : undefined);
     const testForm = root.querySelector('[data-key-test-form]');
     const testDialog = root.querySelector('#key-test');
     testDialog.querySelector('.synth-modal-head, .modal-header')?.classList.add('synth-dialog-head');
@@ -77,8 +77,9 @@ SynthUi.page('keys', ctx => {
     const secretInput = (label, placeholder) => h('input', {type: 'password', 'aria-label': label, placeholder, maxlength: 4096,
         autocomplete: 'new-password', spellcheck: 'false', class: 'keys-secret'});
 
-    // One write, then a fresh list. Errors keep the API's own message (fixed text, never a key).
-    const write = async (target, options, done) => {
+    // One write, then a fresh list. Errors keep the API's own message (fixed text, never a key). addTo names the provider
+    // row a new global key is for: the list is read again first, so a key saved elsewhere since is shown, not duplicated.
+    const write = async (target, options, done, addTo = null) => {
         if (busy) return;
         busy = true;
         root.setAttribute('aria-busy', 'true');
@@ -86,6 +87,9 @@ SynthUi.page('keys', ctx => {
         writeError.hidden = true;
         let refusal = null;
         try {
+            if (addTo && rowOf((await readKeys()).items.filter(item => item.store === 'shared'), addTo)) {
+                throw new Error('A key for this provider was already saved elsewhere, so nothing was added. Use Edit to replace it.');
+            }
             await api.json(target, {...options, purpose: api.EDIT, signal});
             toast(done);
         } catch (error) {
@@ -108,7 +112,7 @@ SynthUi.page('keys', ctx => {
     // Reveal shared writes only on request. Cancelling clears the draft and returns keyboard focus.
     const providerPanel = (name, summary, secret, ...buttons) => {
         const action = summary ? 'Edit' : 'Add';
-        const edit = h('button', {type: 'button', text: action, disabled: !storeUp,
+        const edit = h('button', {type: 'button', text: action, disabled: !storeUp, hidden: !storeUp && !summary,
             'aria-label': action + ' ' + name + ' key', 'aria-expanded': 'false'});
         const cancel = h('button', {type: 'button', text: 'Cancel'});
         const controls = h('div', {class: 'keys-controls', hidden: true}, secret, ...buttons, cancel);
@@ -230,7 +234,7 @@ SynthUi.page('keys', ctx => {
             secret.value = '';
             const body = provider === 'ploofy' ? {store: 'shared', label: name, provider: 'custom_openai', origin: PLOOFY_ORIGIN, api_key: key}
                 : {store: 'shared', label: name, provider, api_key: key};
-            write(endpoint, {method: 'POST', body}, name + ' saved.');
+            write(endpoint, {method: 'POST', body}, name + ' saved.', provider);
         });
         return providerPanel(name, null, secret, save,
             TESTABLE.includes(provider) ? testButton(provider, secret, null) : null);
@@ -273,7 +277,7 @@ SynthUi.page('keys', ctx => {
         };
         const listed = item => retain(item, null, () => savedRow(item));
         for (const row of presetRows) {
-            const item = shared.find(candidate => rowOf(candidate, row.dataset.provider) && !used.has(candidate.id));
+            const item = rowOf(shared, row.dataset.provider);
             const slot = row.querySelector('[data-keys-slot]');
             if (item) used.add(item.id);
             slot.replaceChildren(retain(item, row.dataset.provider, () => item
@@ -288,39 +292,45 @@ SynthUi.page('keys', ctx => {
         ctx.status(statusLine, saved + ' key(s) saved: ' + shared.length + ' global, ' + local.length + ' SYNTH-only.');
     };
 
-    // Read 200 rows per page and render only after the last successful read.
+    // Read 200 rows per page and return only a complete list.
+    const readKeys = async () => {
+        const items = [];
+        const seen = new Set();
+        let store, total;
+        for (let offset = 0; ; offset += 200) {
+            const page = await api.json(endpoint + '?limit=200&offset=' + offset, {signal});
+            // Only replace drafts once every slice of the same list is accounted for.
+            if (!Array.isArray(page?.items) || !Number.isSafeInteger(page.total) || page.total < 0 ||
+                page.limit !== 200 || page.offset !== offset || typeof page.store?.available !== 'boolean' ||
+                (offset > 0 && (page.total !== total || page.store.available !== store.available)) ||
+                page.items.length !== Math.min(200, page.total - offset)) {
+                throw new Error('Incomplete key list.');
+            }
+            total = page.total;
+            store = page.store;
+            for (const item of page.items) {
+                const validId = item?.store === 'local'
+                    ? /^[1-9][0-9]{0,9}$/.test(item.key_id) && Number(item.key_id) <= 2147483647
+                    : item?.store === 'shared' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(item.key_id);
+                if (!validId || typeof item.key_id !== 'string' ||
+                    item.id !== item.store + ':' + item.key_id || seen.has(item.id) ||
+                    typeof item.label !== 'string' || typeof item.configured !== 'boolean' ||
+                    typeof item.provider !== 'string' || typeof item.origin !== 'string' ||
+                    !Number.isSafeInteger(item.revision) || item.revision < 0) {
+                    throw new Error('Invalid key list.');
+                }
+                seen.add(item.id);
+                items.push(item);
+            }
+            if (items.length === total) break;
+        }
+        return {items, store};
+    };
+
+    // Render only after the last successful read.
     const load = async () => {
         try {
-            const items = [];
-            const seen = new Set();
-            let store, total;
-            for (let offset = 0; ; offset += 200) {
-                const page = await api.json(endpoint + '?limit=200&offset=' + offset, {signal});
-                // Only replace drafts once every slice of the same list is accounted for.
-                if (!Array.isArray(page?.items) || !Number.isSafeInteger(page.total) || page.total < 0 ||
-                    page.limit !== 200 || page.offset !== offset || typeof page.store?.available !== 'boolean' ||
-                    (offset > 0 && (page.total !== total || page.store.available !== store.available)) ||
-                    page.items.length !== Math.min(200, page.total - offset)) {
-                    throw new Error('Incomplete key list.');
-                }
-                total = page.total;
-                store = page.store;
-                for (const item of page.items) {
-                    const validId = item?.store === 'local'
-                        ? /^[1-9][0-9]{0,9}$/.test(item.key_id) && Number(item.key_id) <= 2147483647
-                        : item?.store === 'shared' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(item.key_id);
-                    if (!validId || typeof item.key_id !== 'string' ||
-                        item.id !== item.store + ':' + item.key_id || seen.has(item.id) ||
-                        typeof item.label !== 'string' || typeof item.configured !== 'boolean' ||
-                        typeof item.provider !== 'string' || typeof item.origin !== 'string' ||
-                        !Number.isSafeInteger(item.revision) || item.revision < 0) {
-                        throw new Error('Invalid key list.');
-                    }
-                    seen.add(item.id);
-                    items.push(item);
-                }
-                if (items.length === total) break;
-            }
+            const {items, store} = await readKeys();
             render(items, store);
             retry.hidden = true;
         } catch (error) {

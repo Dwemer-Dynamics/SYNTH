@@ -314,6 +314,7 @@ body .btn-delete,
 body .delete-button,
 body .remove-button,
 body .btn-trash,
+body button.danger,
 body .advanced-prompts-btn-clear {
     border-color: #bd5858 !important;
     background: var(--synth-danger-dark) !important;

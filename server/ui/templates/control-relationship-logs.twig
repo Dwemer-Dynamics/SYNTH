@@ -6,7 +6,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'relationship-logs', class: 'control-view relationship-logs-page', title: 'Relationship Logs', note: 'How NPC relationships changed, step by step, and why'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/relationship-logs.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/relationship-logs.css?v=wp22-1">{% endblock %}
 {% block page_body %}
 <div class="synth-card rel-history">
 <p class="synth-muted">Changes SYNTH learned from dialogue in this save. Loading an older save shows the history up to that save, unless <a href="{{ ui_base_path }}/configuration?tab=settings&amp;settings_tab=context-knowledge">Never Clear Relationship Data</a> keeps the newer changes.</p>

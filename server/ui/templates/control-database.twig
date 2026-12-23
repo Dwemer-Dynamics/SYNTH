@@ -2,12 +2,13 @@
   Control Panel > Data & Tools > Database (/ui/?section=control&tab=database), in CHIM 4's layout: make or upload a
   backup, the backups kept on this server, restore, maintenance, the game-data reset and the scheduled-backup note. ui/assets/database.js fills it from GET /api/v1/edit/database and acts
   through the POST routes of api/v1/editing/database.php (edit API write gate and the session token data-csrf).
+  The backups a restore made of the database it replaced are listed on their own as the previous databases.
   Delete, restore and reset ask for a typed confirmation in the dialog; restore and reset first show what they will do,
   are refused while a game is live, and make a safety backup. Opening the page never starts a backup or maintenance.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'database', class: 'control-view database-page', title: 'Database', note: 'Back up, restore and maintain the SYNTH database'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/database.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/database.css?v=wp22-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 <div class="synth-card db-card">
@@ -29,6 +30,7 @@
     <h2 id="db-backups-title" class="db-heading">Backups On This Server</h2>
     <p class="db-meta" data-facts></p>
     <details class="db-advanced" data-schema hidden><summary>Schema Version</summary><p class="synth-mono" data-schema-text></p></details>
+    <p class="db-empty" data-empty hidden>No backups yet.</p>
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Backups" data-region hidden>
         <table class="synth-table control-table">
             <caption class="visually-hidden">Backups on this server, newest first</caption>
@@ -36,8 +38,22 @@
             <tbody data-rows></tbody>
         </table>
     </div>
-    <p class="db-meta db-next">Restoring replaces the whole SYNTH database with the backup. A safety backup of the current database is made first. Scheduled backups keep the newest seven; manual and uploaded backups are never pruned.</p>
 </section>
+<section class="db-section" aria-labelledby="db-kept-title">
+    <h2 id="db-kept-title" class="db-heading">Previous Databases Kept After A Restore</h2>
+    <p class="db-empty" data-kept-empty hidden>None.</p>
+    <div data-kept-list hidden>
+        <p class="db-meta" data-kept-note></p>
+        <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Previous databases">
+            <table class="synth-table control-table">
+                <caption class="visually-hidden">Previous databases, newest first</caption>
+                <thead><tr><th scope="col">Made</th><th scope="col">Kind</th><th scope="col">Size</th><th scope="col">Contents</th><th scope="col">Actions</th></tr></thead>
+                <tbody data-kept-rows></tbody>
+            </table>
+        </div>
+    </div>
+</section>
+<p class="db-meta db-next">Restoring replaces the whole SYNTH database with the backup. A safety backup of the current database is made first.</p>
 <section class="db-section db-maintenance" aria-labelledby="db-maintenance-title">
     <h2 id="db-maintenance-title" class="db-heading">Maintenance</h2>
     <p class="db-meta">Checks and tidies the database without touching your data. Nothing runs until you press a button.</p>
@@ -67,4 +83,4 @@
     </form>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/database.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/database.js?v=wp19" defer></script>{% endblock %}

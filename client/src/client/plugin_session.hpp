@@ -16,6 +16,7 @@
 #include "features/settings/McmSettings.h"
 #endif
 #include "features/settings/NativeGlobals.h"
+#include "features/settings/NativeNpcEditor.h"
 #include "features/settings/NativeProfiles.h"
 #include "net/http.hpp"
 #include "features/speech/FillerAdmission.h"
@@ -38,6 +39,7 @@
 #include "client/diary_requests.hpp"
 #include "client/location_catalog_sync.hpp"
 #include "client/item_description_sync.hpp"
+#include "client/player_menu_voice.hpp"
 #include "client/spectator_sync.hpp"
 #include "features/director/DirectorSceneRequest.h"
 #include "client/visual_capture.hpp"
@@ -402,6 +404,7 @@ public:
         network_.shutdown(tasks::ShutdownMode::cancel_pending);
         locations_.shutdown(tasks::ShutdownMode::cancel_pending);
         items_.shutdown(tasks::ShutdownMode::cancel_pending);
+        menu_voice_lane_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.join_jobs();
         control_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.halt_playback();
@@ -417,6 +420,7 @@ public:
         notify_channel_.set_rpc(std::nullopt);
 #endif
         if (token.empty() || !configuration_.server.wake_channel || !configuration_.server.game_rpc) {
+            rpc_spawn_offered_.store(false, std::memory_order_release);
             notify_channel_.set_rpc(std::nullopt);
             return;
         }
@@ -434,6 +438,9 @@ public:
         // The NPC editor's moves and lines (npc.travel, npc.say) are flat only as well.
         transport::NpcTravelStarter travel;
         transport::NpcSayer say;
+        // So is the imported gesture check (gesture.check).
+        transport::GestureChecker gestures;
+        transport::CharacterSpawner spawn;
         if (variant == core::RuntimeVariant::flat) {
             const auto stopping = [this] {
                 return rpc_reads_stopping_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
@@ -443,19 +450,23 @@ public:
             positions = transport::dispatched_positions_reader(dispatcher_, generation, stopping);
             travel = transport::dispatched_npc_travel(dispatcher_, generation, stopping);
             say = transport::dispatched_npc_say(dispatcher_, generation, stopping);
+            gestures = transport::dispatched_gesture_check(dispatcher_, generation, stopping);
+            spawn = transport::dispatched_character_spawn(dispatcher_, generation, stopping);
         }
+        rpc_spawn_offered_.store(static_cast<bool>(spawn), std::memory_order_release);
         notify_channel_.set_rpc(transport::RpcBinding{client_.runtime_session_id(), token,
             transport::game_rpc_methods({client_.client_version(), client_.runtime_variant(), client_.runtime_version()},
                                         {client_.runtime_session_id(), std::move(reader), &game_state_,
                                          [this] { return client_.quest_tracking_ready(); },
                                          variant == core::RuntimeVariant::flat, std::move(positions),
                                          variant == core::RuntimeVariant::flat, std::move(travel), std::move(say),
+                                         std::move(gestures),
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
                                          [this, binding](const json::Value& params, std::chrono::milliseconds deadline) {
                                              return position_snapshot(params, deadline, binding);
                                          },
 #endif
-                                        })
+                                         std::move(spawn)})
                 .handler()});
     }
 
@@ -590,6 +601,7 @@ public:
     // negotiated. A roster narrator other than the selected one needs narrator.roster.v1.
     [[nodiscard]] bool narrator_menu_ready() const { return narrator_.ready() && client_.runtime_variant() == "flat"; }
     [[nodiscard]] bool narrator_address_ready() const { return client_.private_narrator_address_ready(); }
+    [[nodiscard]] bool narrator_chorus_ready() const { return client_.private_narrator_chorus_ready(); }
     [[nodiscard]] PrivateNarrator::View narrator_menu_view() const { return narrator_.view(); }
 
     // Game thread: one Narrator tab press, as the matching `/narrator` command would run it. False when nothing was sent.
@@ -604,6 +616,7 @@ public:
                 return narrator_.set_talking(true);
             return narrator_.talk_named(std::move(snapshot), narrator);
         }
+        if (act == "chorus") return narrator_.talk_chorus(std::move(snapshot));
         if (act == "select") return narrator_.select(std::move(snapshot), narrator);
         if (act == "retire") return narrator_.retire_named(std::move(snapshot), narrator);
         if (act == "comment") {
@@ -614,6 +627,27 @@ public:
             return narrator_.scene(std::move(snapshot));
         }
         return false;
+    }
+
+    // Game thread: a line typed in the menu chat opened with no NPC. It goes only to the private narrator while Talk is
+    // on, through the same route as a typed line to the narrator; a slash command other than `/narrator` needs an NPC.
+    [[nodiscard]] bool submit_narrator_text(Snapshot snapshot, std::string text) {
+        const auto first = text.find_first_not_of(" \t\r\n\v\f");
+        const auto command = PrivateNarrator::parse(text);
+        if (!narrator_menu_ready() || !narrator_.talking() || (first != std::string::npos && text[first] == '/' && !command) ||
+            !snapshot || !PlayerDialogue::text_within_bounds(text) ||
+            terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire)) return false;
+        if (!client_.ready()) {
+            push_notification("SYNTH is still connecting; try your message again when connected");
+            return false;
+        }
+        // The private narrator branch of submit_text, taken directly: there is no NPC fallback if Talk ends meanwhile.
+        const auto view = narrator_.view();
+        if (!command || (command->command == PrivateNarrator::Command::scene && view.available && view.loaded &&
+                         view.state.selected.has_value()))
+            (void)begin_player_turn({}, false, actions::confirm::Interrupt::new_line);
+        mark_activity();
+        return narrator_.handle_text(std::move(snapshot), text);
     }
 
     // The Narrator tab's library read or save: 200 with this request's answer, anything else nothing.
@@ -678,6 +712,42 @@ public:
                 } catch (const std::exception&) {}
                 if (diary_receipt(token) != receipt) return publish(std::nullopt, false);
                 publish(std::move(page), retryable);
+            }) == tasks::SubmitResult::accepted;
+    }
+
+    // Create Character (menu_creator.hpp): offered while this flat session answers game RPC character.spawn.
+    [[nodiscard]] bool character_creator_allowed() const {
+        return rpc_spawn_offered_.load(std::memory_order_acquire) && !terminal_.load() && !halting_.load();
+    }
+
+    // One Create Character request on the network lane, for the opening's acknowledged load. The page's payload must be one
+    // JSON object; the server checks everything else. publish gets the HTTP status (0: not delivered) and body.
+    [[nodiscard]] bool creator_request(std::string ticket, const std::string& operation, const std::string& payload,
+                                       std::function<void(int, std::string)> publish) {
+        const auto token = cancellation_.token();
+        const auto receipt = diary_receipt(token).value_or(SynthClient::ContextReceipt{});
+        if (!receipt || !character_creator_allowed()) return false;
+        std::string body;
+        try {
+            auto parsed = json::parse(payload, {32768, 8, 16384, 128, 64});
+            if (!parsed.is_object()) return false;
+            body = json::write(json::Value{json::Value::Object{{"type", "character.creator"}, {"playthrough_id", receipt->playthrough_id},
+                {"session_id", receipt->session_id}, {"request_id", std::move(ticket)}, {"operation", operation},
+                {"payload", std::move(parsed)}}}, {40960, 10, 16384, 128, 64});
+        } catch (const std::exception&) {
+            return false;
+        }
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{12}, token,
+            [this, body = std::move(body), receipt, token, publish = std::move(publish)](const core::CancellationToken&) {
+                int status = 0;
+                std::string answer;
+                try {
+                    auto [code, text] = client_.post_chat_panel("character/creator", body, receipt, token);
+                    status = code;
+                    answer = std::move(text);
+                } catch (const std::exception&) {}
+                publish(status, std::move(answer));
             }) == tasks::SubmitResult::accepted;
     }
 
@@ -785,6 +855,41 @@ public:
                 argWork->result.store(std::make_shared<const std::string>(std::move(result)));
             };
         if (!argWork->expected.empty()) task = tasks::TaskLanes::track_activity(profileWrites_, std::move(task));
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token, std::move(task)) == tasks::SubmitResult::accepted;
+    }
+
+    // A HUD notice from a game-thread menu, such as the result of an NPC editor move after Settings closed.
+    void notify(std::string argMessage) { push_notification(std::move(argMessage)); }
+
+    // One NPC editor read or save on the profiles route. Saves share the profile write fence.
+    [[nodiscard]] bool readNpcEditor(std::shared_ptr<NativeNpcEditor> argWork, SynthClient::ContextReceipt argReceipt) {
+        const auto token = cancellation_.token();
+        if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
+        const bool save = argWork->editor == "save" || argWork->editor == "relationSave";
+        if (profileWrites_.load() != 0 || (save && globalsWrites_.load() != 0)) return false;
+        tasks::TaskLanes::Task task =
+            [this, argWork, argReceipt, token](const core::CancellationToken&) {
+                std::string result;
+                try {
+                    const json::Value::Object expected{
+                        {"type", std::string{argWork->wireType()}},
+                        {"opening", argWork->opening}, {"request_id", argWork->request},
+                        {"generation", argWork->generation}, {"context_sequence", argReceipt->sequence},
+                        {"session_id", argReceipt->session_id}, {"playthrough_id", argReceipt->playthrough_id},
+                        {"context_request_id", argReceipt->context_request_id}};
+                    auto payload = expected;
+                    const auto fields = argWork->fields();
+                    payload.insert(payload.end(), fields.begin(), fields.end());
+                    const auto [status, body] = client_.post_chat_panel("settings/profiles", json::write(payload), argReceipt, token);
+                    if (status == 200) result = argWork->decode(body, expected);
+                } catch (const std::exception&) {
+                    result.clear();
+                }
+                if (result.empty() || globalsReceipt(token) != argReceipt) result = argWork->unavailable();
+                argWork->result.store(std::make_shared<const std::string>(std::move(result)));
+            };
+        if (save) task = tasks::TaskLanes::track_activity(profileWrites_, std::move(task));
         return network_.try_submit("network", tasks::TaskClass::background,
             tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token, std::move(task)) == tasks::SubmitResult::accepted;
     }
@@ -919,6 +1024,75 @@ public:
                         job->preview = client_.offer_recent(job->receipt, token, job->count, editable);
                     }
                 } catch (...) {}
+                job->done.store(true, std::memory_order_release);
+            }) == tasks::SubmitResult::accepted;
+    }
+
+    // One shown caption's delete (CHIM 4's per-line delete). Captions carry no history ids, so the worker reads this
+    // load's saved history (context/history) and picks the saved line of that exact speaker: a whole line equal to the
+    // caption, newest first, skipping `occurrence` newer equal ones as the page counted them; else, when no whole line
+    // matches, the one saved line holding the caption as a sentence (ChatPanel::sentenceOf). An ambiguous caption is
+    // never guessed. context/history-delete then keeps lines of an earlier load or still referenced.
+    // outcome: deleted, missing, kept (reason earlier_load or referenced), unconfirmed or unavailable.
+    struct LineWork {
+        core::CancellationToken session, child;
+        SynthClient::ContextReceipt receipt;
+        std::string speaker, text;
+        std::uint64_t occurrence{};
+        core::SnapshotClock::time_point deadline;
+        std::string outcome{"unavailable"}, reason;
+        // Set once the delete request is posted: from then on only the answer can say what happened.
+        std::atomic_bool started{}, done{};
+    };
+
+    [[nodiscard]] bool queue_line_delete(std::shared_ptr<LineWork> job) {
+        const auto token = job->child;
+        if (!token.child_of(job->session) || token.is_cancelled() || !job->receipt ||
+            saved_receipt(job->session) != job->receipt) return false;
+        return network_.try_submit("network", tasks::TaskClass::background, job->deadline, token,
+            [this, job, token](const core::CancellationToken&) {
+                const auto current = [&] {
+                    return !token.is_cancelled() && saved_receipt(job->session) == job->receipt &&
+                        core::SnapshotClock::now() < job->deadline;
+                };
+                try {
+                    const auto& playthrough = job->receipt->playthrough_id;
+                    const auto& session = job->receipt->session_id;
+                    const auto [status, body] = current() ? client_.post_chat_panel("context/history",
+                        ChatPanel::encodeHistoryRead(playthrough, session)) : std::pair<int, std::string>{};
+                    const auto history = status == 200 ? ChatPanel::decodeHistory(body, session) : std::nullopt;
+                    const ChatPanel::Line* found{};
+                    if (history) {
+                        job->outcome = "missing";
+                        const auto shown = ChatPanel::spaced(job->text);
+                        std::vector<const ChatPanel::Line*> whole, part;
+                        for (auto line = history->lines.rbegin(); line != history->lines.rend(); ++line) {
+                            if (line->role == "player" || line->speaker != job->speaker) continue;
+                            const auto saved = ChatPanel::spaced(line->text);
+                            if (saved == shown) whole.push_back(&*line);
+                            else if (ChatPanel::sentenceOf(saved, shown)) part.push_back(&*line);
+                        }
+                        if (job->occurrence < whole.size()) found = whole[job->occurrence];
+                        else if (whole.empty() && job->occurrence == 0 && part.size() == 1) found = part.front();
+                    }
+                    if (found && current()) {
+                        job->started.store(true, std::memory_order_release);
+                        const auto [deleted_status, deleted_body] = client_.post_chat_panel("context/history-delete",
+                            ChatPanel::encodeHistoryDelete(playthrough, session, found->id));
+                        const auto kept = deleted_status == 200 ? ChatPanel::decodeDeleted(deleted_body, found->id) : std::nullopt;
+                        if (!kept) job->outcome = "unconfirmed";
+                        else if (*kept == "not_visible" || *kept == "absent") job->outcome = "missing";
+                        else if (!kept->empty()) {
+                            job->outcome = "kept";
+                            job->reason = *kept == "earlier_load" ? "earlier_load" : "referenced";
+                        } else {
+                            job->outcome = "deleted";
+                            ChatPanel::get().removeRecent(token.generation().value(), job->speaker, job->text, job->occurrence);
+                        }
+                    } else if (found) job->outcome = "unavailable";
+                } catch (...) {
+                    job->outcome = job->started.load(std::memory_order_acquire) ? "unconfirmed" : "unavailable";
+                }
                 job->done.store(true, std::memory_order_release);
             }) == tasks::SubmitResult::accepted;
     }
@@ -1568,6 +1742,19 @@ public:
                                const core::RuntimeSnapshot* snapshot = nullptr) {
         return object_npcs_.on_dropped(base_form_id, plugins, candidates, snapshot);
     }
+    // The launcher's Item NPC panel, game thread: the items it offers, and its Create NPC for one of them.
+    [[nodiscard]] std::vector<core::TalkingObjectCandidate> item_npc_choices(const core::RuntimeSnapshot& snapshot) const {
+        return object_npcs_.menu_items(snapshot, talking_object_bindings());
+    }
+    [[nodiscard]] std::string make_item_npc(const Snapshot& snapshot, ObjectNpcs::Command command,
+                                            const core::TalkingObjectIdentity& chosen) {
+        return object_npcs_.make_chosen(snapshot, std::move(command), chosen, talking_object_bindings());
+    }
+    [[nodiscard]] std::vector<protocol_native::NarratorObjectRef> talking_object_bindings() const {
+        std::vector<protocol_native::NarratorObjectRef> talking;
+        for (const auto& bound : narrator_.view().state.objects) talking.push_back(bound.object);
+        return talking;
+    }
 
     // identity.runtime_actors, game thread: when names, retirements or a post-load sync are queued, one network task sends
     // them (at most one submission a second). A failed send puts registrations and the sync back; nothing blocks the frame.
@@ -1594,6 +1781,18 @@ public:
     // Game thread, with the snapshot about to be published: upserts a location the session enters for the first time.
     void note_location_entry(runtime::IFalloutRuntime& runtime, const Snapshot& snapshot) {
         if (snapshot && snapshot->generation() == cancellation_.token().generation()) location_sync_.note_entry(runtime, *snapshot);
+    }
+
+    // Game thread (flat pump): whether Voice My Dialogue Choices needs the dialogue sampler (PlayerMenuVoice).
+    [[nodiscard]] bool player_menu_voice_wanted(std::uint64_t generation, bool dialogue_open) {
+        return generation == cancellation_.token().generation().value() && connection_ready() &&
+            menu_voice_.wanted(generation, dialogue_open, PlayerMenuVoice::Clock::now());
+    }
+
+    // Game thread (flat pump), with the sampler's player line: true while its stock voice must stay muted.
+    [[nodiscard]] bool observe_player_menu_voice(std::uint64_t generation, std::optional<unsigned> player_info,
+                                                 std::string_view text, bool goodbye, bool npc_line) {
+        return menu_voice_.observe(generation, player_info, text, goodbye, npc_line, PlayerMenuVoice::Clock::now());
     }
 
     // Game thread, with a periodic snapshot: reports one item without a known description (ItemDescriptionSync).
@@ -1970,9 +2169,10 @@ public:
         const auto deadline = snapshot->captured_at() + std::chrono::seconds{2};
         if (!activation_.queue_context_trigger("bored", actor, std::move(snapshot),
                                    "ambient exchange stopped", {}, {}, {}, deadline)) {
-            mark_activity(now - std::chrono::seconds{configuration_.behavior.bored_event_seconds});
+            mark_activity(now - activation_.bored_interval());
             return false;
         }
+        nearby_exchange_.store(true, std::memory_order_release);
         return true;
     }
 
@@ -2316,6 +2516,12 @@ public:
         return target;
     }
 
+    // The master menu opened with no NPC binds the same session token a chat target carries.
+    [[nodiscard]] std::optional<core::CancellationToken> menu_session() const {
+        if (terminal_.load(std::memory_order_acquire)) return {};
+        return cancellation_.token();
+    }
+
     [[nodiscard]] bool wheel_npc_active(const core::RuntimeSnapshot& snapshot, const integration::PromptTarget& target) const {
         return activation_.is_active_for_wheel(snapshot, target);
     }
@@ -2493,6 +2699,9 @@ public:
         return queue_text_for_actor(std::move(snapshot),std::move(text),actor);
     }
 
+    // The chat's Hypnosis mode and Undo Hypnosis button (game thread).
+    [[nodiscard]] HypnosisCommand::State hypnosis_state() const { return hypnosis_.state(); }
+
     // Readable notes: ReadableNotes owns admission order, receipts and retries; the host captures each fresh scene.
     bool observe_note_read(core::ReadableNoteGate::Read read) {
         {
@@ -2644,8 +2853,16 @@ public:
 
     // Open mic barge-in duck: NPC voices play at [OpenMic] BargeInDuckPercent while speech over them is
     // being confirmed. The host clears it on frames that skip the open mic pump.
+    // An ambient exchange the player is not in plays at the server's Nearby Talk Volume while the open mic hears them.
     void set_open_mic_duck(bool duck) noexcept {
-        speech_.set_duck(duck ? static_cast<float>(configuration_.audio.barge_in_duck_percent) / 100.0F : 1.0F);
+        if (nearby_exchange_.load(std::memory_order_acquire) && speech_.playback_idle() && requests_.responses() == 0 &&
+            rechat_.try_idle())
+            nearby_exchange_.store(false, std::memory_order_release);
+        auto factor = duck ? static_cast<float>(configuration_.audio.barge_in_duck_percent) / 100.0F : 1.0F;
+        if (const auto tuning = client_.conversation_tuning(); tuning && (duck || player_voice_active()) &&
+            nearby_exchange_.load(std::memory_order_acquire))
+            factor = std::min(factor, static_cast<float>(tuning->volume_percent) / 100.0F);
+        speech_.set_duck(factor);
     }
 
     // Settings-page calibration request ([OpenMic] Calibrate), started on the next open mic pump.
@@ -2885,6 +3102,17 @@ public:
         places_.observe(*snapshot, now);
     }
 
+    // Game thread: the chat's PipVision dot for this snapshot's place (see PlaceVision::stored); empty while the
+    // background place feature is off, since only its init lists the places that have a look.
+    [[nodiscard]] std::optional<bool> place_stored(const core::RuntimeSnapshot& snapshot) {
+        if (snapshot.generation() != cancellation_.token().generation() || !place_vision_ready()) return std::nullopt;
+        if (auto known = client_.take_place_vision_known()) places_.seed(*known);
+        return places_.stored(snapshot);
+    }
+
+    // Game thread: a manual Capture Snapshot taken at this snapshot's place.
+    void note_place_capture(const core::RuntimeSnapshot& snapshot) { places_.note_capture(snapshot); }
+
     // Both background camera users yield to dialogue, recording and foreground captures.
     [[nodiscard]] bool background_camera_idle() const {
         return client_.ready() && !runtime_paused() && !terminal_.load() && !halting_.load() && !composing_.load() &&
@@ -3017,6 +3245,7 @@ private:
         cancel_companion_remark();
         // A walk survives unrelated player input; only an already-started exchange is interrupted.
         social_.interrupt_dialogue();
+        nearby_exchange_.store(false, std::memory_order_release);
         conversation_holds_.clear();
         trace_->record(diagnostics::ConversationStage::turn_admitted,cancellation_.token().generation().value());
         speech_.cancel_filler();
@@ -3269,6 +3498,8 @@ private:
     std::atomic_uint64_t snapshot_epoch_{};
     std::atomic_uint64_t snapshot_binding_{};
 #endif
+    // Whether character.spawn is registered on the bound game RPC channel (Create Character).
+    std::atomic_bool rpc_spawn_offered_{false};
     std::atomic_bool rpc_reads_stopping_{false};
     // Optional wake-up channel (Server.WakeChannel). Declared after client_ so it stops first; it only signals
     // client_.wake_signal() and polling works unchanged without it.
@@ -3298,6 +3529,8 @@ private:
     // Steady-clock tick count of the last pause start; read on resume to extend the bored clock.
     std::atomic<core::SnapshotClock::rep> runtime_paused_since_{};
     std::atomic_bool composing_{};
+    // A bored-trigger ambient exchange is still playing or continuing; cleared once idle or when the player speaks.
+    std::atomic_bool nearby_exchange_{};
     std::atomic_bool halting_{};
     std::atomic_size_t halt_requests_{};
     // Location catalog export and first-entry upserts: one worker of its own, so a slow catalog batch never waits in
@@ -3322,6 +3555,14 @@ private:
     // Automatic item description reports: one worker of their own, one small request at a time.
     tasks::TaskLanes items_{{tasks::LaneConfig{std::string{ItemDescriptionSync::lane}, 2, 0, 1}}, 1};
     ItemDescriptionSync item_descriptions_{{client_, items_, terminal_, cancellation_.token()}};
+    // Voice My Dialogue Choices (flat): its own worker, one small request at a time.
+    tasks::TaskLanes menu_voice_lane_{{tasks::LaneConfig{std::string{PlayerMenuVoice::lane}, 2, 0, 1}}, 1};
+    std::uint64_t menu_voice_lines_{};
+    PlayerMenuVoice menu_voice_{{client_, menu_voice_lane_, terminal_, cancellation_.token(),
+        [this](PlayerMenuVoice::Audio audio, std::uint64_t generation) {
+            speech_.play_player_menu_line(std::move(audio), generation, dialogue_.background_turn(),
+                                          "menu-voice-" + std::to_string(++menu_voice_lines_));
+        }}};
     ConversationHolds conversation_holds_;
     // A86-4: the NPC a player line was sent to, looking at the player until its reply starts. Any thread.
     PlayerAttention attention_;

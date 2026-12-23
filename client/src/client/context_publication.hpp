@@ -393,6 +393,10 @@ public:
             result.push_back("speech.text_origin.v1");
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("action.worn_gear.v1");
+        // Interact Recipe: a described wheel action may restore the NPC's Health or crippled limbs. The server action is off
+        // by default. VR has no described wheel action, so it never lists it.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("action.interact_recipe");
         // Older servers reject the desktop token on VR. Keep this optional after all single-item grants.
         if (vr_equipment_offered && result.size() < capabilities_max)
             result.push_back("action.vr_worn_gear.v1");
@@ -496,6 +500,11 @@ public:
             result.push_back("speech.rechat_actions.v1");
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("dialogue.suggestions.v1");
+        // Imported gesture idles from any plugin (the Animations page's Batch Upload), beside the reviewed ones. Without it
+        // the server sends the reviewed Fallout4.esm gestures only.
+        if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() < capabilities_max &&
+            std::ranges::contains(result, "speech.gesture.v1"))
+            result.push_back("speech.gesture.custom.v1");
         // Fitted mod FormIDs on equipped gear, for the legendary effect in the equipment prompt: sent only after the
         // server's item_effects grant. VR never lists it (its inventory capture reads no instance extra data).
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
@@ -516,6 +525,9 @@ public:
         if (variant == core::RuntimeVariant::flat && paired_menu_routes && result.size() < capabilities_max &&
             std::ranges::contains(result, "menu.known_profiles.v2"))
             result.push_back("menu.known_cards.v3");
+        // Settings > Conversations timing in the init acknowledgement. Last, so a full manifest keeps everything older.
+        if (result.size() < capabilities_max)
+            result.push_back("dialogue.conversation_tuning.v1");
         return result;
     }
 

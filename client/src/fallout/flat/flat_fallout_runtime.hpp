@@ -108,6 +108,35 @@ public:
         assert_game_thread();
         return say_ && say_(request, text);
     }
+    // The imported gesture check (fallout/flat/flat_gesture.hpp). Without it no check is answered.
+    using GestureCheckPump = std::function<std::vector<std::string_view>(std::string_view, std::span<const std::uint32_t>)>;
+    void set_gesture_check_pump(GestureCheckPump check) {
+        assert_game_thread();
+        gesture_check_ = std::move(check);
+    }
+    [[nodiscard]] std::optional<std::vector<std::string_view>> check_gestures(std::string_view plugin,
+                                                                              std::span<const std::uint32_t> local_ids) override {
+        assert_game_thread();
+        return gesture_check_ ? std::optional{gesture_check_(plugin, local_ids)} : std::nullopt;
+    }
+    // Create Character placement (fallout/flat/FlatCharacterSpawn). Without the pumps nothing is placed.
+    using CreationStartPump = std::function<CharacterPlacement::Start(const CharacterPlacement::Request&)>;
+    using CreationFinishPump = std::function<std::optional<CharacterPlacement::Receipt>(const CharacterPlacement::Request&,
+                                                                                        std::uint32_t, bool)>;
+    void set_character_spawn_pumps(CreationStartPump start, CreationFinishPump finish) {
+        assert_game_thread();
+        creation_start_ = std::move(start);
+        creation_finish_ = std::move(finish);
+    }
+    [[nodiscard]] CharacterPlacement::Start start_character_spawn(const CharacterPlacement::Request& request) override {
+        assert_game_thread();
+        return creation_start_ ? creation_start_(request) : CharacterPlacement::Start{0, {}, "failed"};
+    }
+    [[nodiscard]] std::optional<CharacterPlacement::Receipt> finish_character_spawn(const CharacterPlacement::Request& request,
+                                                                                   std::uint32_t actor, bool repeated) override {
+        assert_game_thread();
+        return creation_finish_ ? creation_finish_(request, actor, repeated) : std::nullopt;
+    }
     // Companion orders (fallout/flat/flat_order_action.hpp). Game thread: true only while the pump reports SYNTH.esp's
     // order records and the SYNTHWait natives; the session adds the [Actions] CompanionOrders setting.
     void set_orders_pump(std::function<bool()> ready) {
@@ -122,6 +151,9 @@ private:
     std::function<bool()> orders_;
     TravelPump travel_;
     SayPump say_;
+    GestureCheckPump gesture_check_;
+    CreationStartPump creation_start_;
+    CreationFinishPump creation_finish_;
     PositionsPump position_snapshot_;
     RadioCapturePump radio_capture_;
     RadioActionPump radio_action_;

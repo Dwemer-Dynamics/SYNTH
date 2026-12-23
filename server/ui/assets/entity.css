@@ -18,9 +18,11 @@
     border-bottom: 1px solid var(--synth-border-soft);
     font-size: inherit;
 }
+.entity-page .synth-table td { overflow-wrap: break-word; }
 .entity-page .synth-table th { font-weight: 700; }
 @media (max-width: 360px) {
     .entity-page .synth-card .synth-toolbar { flex-wrap: nowrap; gap: 4px; }
     .entity-page .synth-card .synth-toolbar button { padding-inline: 8px !important; }
     .entity-page [data-entity-range] { min-width: 0; overflow-wrap: anywhere; text-align: center; }
 }
+.entity-page .synth-page-head-title { text-transform: capitalize; }

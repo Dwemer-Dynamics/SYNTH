@@ -11,12 +11,12 @@
     overflow-wrap: anywhere;
 }
 .pron-page .content-section h2 {
-    color: var(--synth-accent);
-    text-align: center;
-    font: normal 1.8em/1.2 serif !important;
-    letter-spacing: .02em;
-    word-spacing: 8px;
-    margin: 0 0 20px;
+    color: var(--synth-text);
+    text-align: left;
+    font: normal 19.5px/1.2 var(--synth-font-title) !important;
+    letter-spacing: .39px;
+    word-spacing: normal;
+    margin: 0 0 12px;
 }
 .pron-page .pron-intro-list { margin: 10px 0 0; padding-left: 20px; color: var(--synth-text-muted); }
 .pron-page .pron-intro-list li { margin-bottom: 6px; }
@@ -89,7 +89,6 @@
 }
 @media (max-width: 900px) {
     .pron-page .content-section { padding: 15px; }
-    .pron-page .content-section h2 { font-size: 1.5em !important; }
     .pron-page .pron-head { display: none; }
     .pron-page .pron-cols { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
     .pron-page .pron-row { padding: 14px 12px; }

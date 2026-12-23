@@ -16,7 +16,7 @@
  * - listLearned(): unified learned rows (knows + fact) for the Learned vs. Rumors toggle.
  * - addRumor(): manual rumor/fact with type (rumor | fact | general | ...), where (everywhere or
  *   region/place tag), text, lifetime_days.
- * - extendRumor(): extends a live rumor by 1..365 game days (once per game day via renew child row).
+ * - extendRumor(): extends a live rumor by 1..365 game days past its expiry (once per game day via renew child row).
  * - suppressRumor() / restoreRumor(): requires validated playthrough, load_key, and 32-hex revision
  *   concurrency guard; applies across the entire happening group.
  */
@@ -48,7 +48,8 @@ final class DynamicWorldKnowledgeRumorAdmin
 
     /**
      * Lists rumors grouped one row per happening, newest first, with reach timeline,
-     * severity badge, judge status, expiry/days remaining, renewal history, and state summary.
+     * severity badge, judge status, expiry/days remaining, renewal history, and state summary. The summary's
+     * "today" counts the rumors made on the save's current game day by source ("manual", else the rumor type).
      *
      * @param list<string> $states Filter by state(s): live, pending, suppressed, expired, lore (empty = all).
      * @return array<string, mixed>
@@ -78,6 +79,7 @@ final class DynamicWorldKnowledgeRumorAdmin
             'suppressed' => 0,
             'expired' => 0,
             'lore' => 0,
+            'today' => [],
         ];
         if ($resolvedPlaythrough === null || $resolvedPlaythrough === '') {
             return [
@@ -116,12 +118,17 @@ final class DynamicWorldKnowledgeRumorAdmin
         $summary = $emptySummary;
         $filtered = [];
         $q = $query !== null ? mb_strtolower(trim($query), 'UTF-8') : '';
+        $dayStart = intdiv($nowGamets, GameplayKnowledge::GAMETS_PER_DAY) * GameplayKnowledge::GAMETS_PER_DAY;
         $stateFilter = array_values(array_intersect(array_map('strtolower', $states), self::STATES));
 
         foreach ($happenings as $item) {
             $summary['total']++;
             if (isset($summary[$item['state']])) {
                 $summary[$item['state']]++;
+            }
+            if ($nowGamets > 0 && $item['gamets'] >= $dayStart) {
+                $madeBy = $item['by_hand'] ? 'manual' : $item['rumor_type'];
+                $summary['today'][$madeBy] = ($summary['today'][$madeBy] ?? 0) + 1;
             }
 
             if ($stateFilter !== [] && !in_array($item['state'], $stateFilter, true)) {
@@ -179,7 +186,7 @@ final class DynamicWorldKnowledgeRumorAdmin
     }
 
     /**
-     * Unified Learned view (knows + fact rows from core_worldknowledge_update) for the Learned vs. Rumors toggle.
+     * Unified Learned view (knows + fact rows from core_worldknowledge_update, or the spread steps when asked for) for the Learned vs. Rumors toggle.
      *
      * @return array<string, mixed>
      */
@@ -192,7 +199,7 @@ final class DynamicWorldKnowledgeRumorAdmin
         ?string $playthroughId = null,
         ?object $db = null
     ): array {
-        $resolvedKind = in_array($kind, ['knows', 'fact'], true) ? $kind : 'learned';
+        $resolvedKind = in_array($kind, ['knows', 'fact', 'spread'], true) ? $kind : 'learned';
 
         return DynamicWorldKnowledgeAdmin::listUpdates(
             $playthroughId,
@@ -319,7 +326,8 @@ final class DynamicWorldKnowledgeRumorAdmin
     }
 
     /**
-     * Extends a live rumor by 1..365 game days from current game time (once per game day).
+     * Extends a live rumor by 1..365 game days past its latest expiry, once per game day and at most 365 game days
+     * after it was made.
      *
      * @param array<string, mixed> $input
      * @return array<string, mixed>
@@ -346,7 +354,8 @@ final class DynamicWorldKnowledgeRumorAdmin
         $row = null;
         if ($sourceTable !== 'fact') {
             $row = $conn->fetchAssociative(
-                "SELECT update_id, playthrough_id, gamets, topic, status, audience_tags, expires_gamets
+                "SELECT update_id, playthrough_id, gamets, topic, status, audience_tags, expires_gamets,
+                        provenance ->> 'happening_key' AS happening_key
                  FROM public.core_worldknowledge_update
                  WHERE update_id = :id AND playthrough_id = :p AND gameplay_kind = 'fact'",
                 ['id' => $id, 'p' => $scope['playthrough_id']]
@@ -360,23 +369,24 @@ final class DynamicWorldKnowledgeRumorAdmin
                 throw EditError::notFound('No live rumor has that id.');
             }
             $now = max($scope['gamets'], (int) $row['gamets']);
+            // Told until: the latest expiry among the happening's rows and their renewals, as the Rumors list shows it.
+            $toldUntil = $conn->fetchOne(
+                "SELECT MAX(t.expires_gamets)
+                 FROM public.core_worldknowledge_update f
+                 JOIN public.core_worldknowledge_update t
+                   ON t.update_id = f.update_id OR (t.parent_update_id = f.update_id AND t.gameplay_kind = 'renew')
+                 WHERE f.playthrough_id = :p AND f.gameplay_kind = 'fact' AND t.status = 'active'
+                   AND (f.update_id = :id OR f.provenance ->> 'happening_key' = NULLIF(CAST(:happening AS text), ''))",
+                ['p' => $scope['playthrough_id'], 'id' => $id, 'happening' => (string) ($row['happening_key'] ?? '')]
+            );
+            $currentExpires = is_numeric($toldUntil) ? (int) $toldUntil : null;
+            if ($currentExpires !== null && $currentExpires < $now) {
+                throw EditError::notFound('This rumor has already expired.');
+            }
             $newExpires = min(
                 (int) $row['gamets'] + self::MAX_DAYS * GameplayKnowledge::GAMETS_PER_DAY,
-                $now + $days * GameplayKnowledge::GAMETS_PER_DAY
+                ($currentExpires ?? $now) + $days * GameplayKnowledge::GAMETS_PER_DAY
             );
-            $currentExpires = $row['expires_gamets'] === null ? null : (int) $row['expires_gamets'];
-            if ($currentExpires !== null && $currentExpires < $now) {
-                // Check whether a prior active renewal keeps it live.
-                $latestRenew = (int) ($conn->fetchOne(
-                    "SELECT COALESCE(MAX(expires_gamets), 0) FROM public.core_worldknowledge_update
-                     WHERE parent_update_id = :id AND gameplay_kind = 'renew' AND status = 'active'",
-                    ['id' => $id]
-                ) ?: 0);
-                if ($latestRenew < $now) {
-                    throw EditError::notFound('This rumor has already expired.');
-                }
-                $currentExpires = max($currentExpires, $latestRenew);
-            }
 
             $todayBucket = intdiv($now, GameplayKnowledge::GAMETS_PER_DAY);
             $alreadyRenewedToday = $conn->fetchOne(
@@ -388,36 +398,34 @@ final class DynamicWorldKnowledgeRumorAdmin
                 throw EditError::conflict('This rumor was already renewed today (game time).', 'renewed_today');
             }
 
-            $extended = $currentExpires === null || $newExpires > $currentExpires;
-            if ($extended) {
-                $conn->executeStatement(
-                    "INSERT INTO public.core_worldknowledge_update
-                        (playthrough_id, gamets, gametm, topic, source, status, provenance,
-                         gameplay_kind, audience_tags, parent_update_id, expires_gamets)
-                     VALUES (:p, :gamets, 0, :topic, 'gameplay', 'active', CAST(:prov AS jsonb),
-                             'renew', :audience, :parent, :expires)",
-                    [
-                        'p' => $scope['playthrough_id'],
-                        'gamets' => $now,
-                        'topic' => (string) $row['topic'],
-                        'prov' => json_encode(['rule' => 'manual_extend', 'days' => $days], JSON_THROW_ON_ERROR),
-                        'audience' => $row['audience_tags'],
-                        'parent' => $id,
-                        'expires' => $newExpires,
-                    ]
-                );
+            if ($currentExpires !== null && $newExpires <= $currentExpires) {
+                throw EditError::conflict('A rumor is told for at most ' . self::MAX_DAYS . ' game days.', 'max_days');
             }
-
-            $effectiveExpires = $extended ? $newExpires : (int) $currentExpires;
+            $conn->executeStatement(
+                "INSERT INTO public.core_worldknowledge_update
+                    (playthrough_id, gamets, gametm, topic, source, status, provenance,
+                     gameplay_kind, audience_tags, parent_update_id, expires_gamets)
+                 VALUES (:p, :gamets, 0, :topic, 'gameplay', 'active', CAST(:prov AS jsonb),
+                         'renew', :audience, :parent, :expires)",
+                [
+                    'p' => $scope['playthrough_id'],
+                    'gamets' => $now,
+                    'topic' => (string) $row['topic'],
+                    'prov' => json_encode(['rule' => 'manual_extend', 'days' => $days], JSON_THROW_ON_ERROR),
+                    'audience' => $row['audience_tags'],
+                    'parent' => $id,
+                    'expires' => $newExpires,
+                ]
+            );
 
             return [
                 'id' => $id,
                 'update_id' => $id,
                 'fact_id' => $id,
                 'source_table' => 'update',
-                'extended' => $extended,
-                'expires_gamets' => $effectiveExpires,
-                'revision' => self::computeRevision('update', $id, (string) $row['status'], $effectiveExpires, $scope['load_key']),
+                'extended' => true,
+                'expires_gamets' => $newExpires,
+                'revision' => self::computeRevision('update', $id, (string) $row['status'], $newExpires, $scope['load_key']),
             ];
         }
 
@@ -798,6 +806,7 @@ final class DynamicWorldKnowledgeRumorAdmin
                 'severity' => $severity,
                 'score' => $score,
                 'judge' => $judge ?? 'pending',
+                'judge_confidence' => null,
                 'source' => $source,
                 'by_hand' => $byHand,
                 'rumor_type' => is_string($prov['rumor_type'] ?? null) ? $prov['rumor_type'] : ($byHand ? self::DEFAULT_TYPE : (string) ($prov['rule'] ?? 'rumor')),
@@ -834,7 +843,7 @@ final class DynamicWorldKnowledgeRumorAdmin
     ): array {
         $rows = $conn->fetchAllAssociative(
             'SELECT id, subject_tag, subject_name, rule, fact_text, audience_tags, spread,
-                    source_key, gamets, severity, score, expires_gamets, judge, renew_key,
+                    source_key, gamets, severity, score, expires_gamets, judge, judge_confidence, renew_key,
                     source, renewed_gamets, suppressed,
                     md5(json_build_array(CAST(:loadKey AS text), id, xmin)::text) AS revision
              FROM public.core_worldknowledge_fact
@@ -936,6 +945,7 @@ final class DynamicWorldKnowledgeRumorAdmin
                 'severity' => $severity,
                 'score' => $row['score'] === null ? null : (int) $row['score'],
                 'judge' => $judge,
+                'judge_confidence' => $row['judge_confidence'] === null ? null : (float) $row['judge_confidence'],
                 'source' => (string) $row['source'],
                 'by_hand' => (string) $row['source'] === 'manual',
                 'rumor_type' => (string) $row['rule'],

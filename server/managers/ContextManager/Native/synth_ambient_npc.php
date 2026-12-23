@@ -100,6 +100,7 @@ function synth_ambient_npc_prepare($db, array $event): ?array
                     && ($state['in_combat'] ?? null)===false;
         }
         if (!$calmPlayer) return null;
+        if (\Synth\Bootstrap::config('CONVERSATIONS_QUIET_SNEAKING') && synth_rechat_player_sneaking($payload)) return null;
         $pair=synth_ambient_npc_pair(synth_rechat_load_candidates($connection,$db,$event),$speaker);
         if ($pair!==null && $pair['profile_token']==='') return null;
         $admitted=synth_ambient_npc_projection($event);

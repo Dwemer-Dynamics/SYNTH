@@ -34,6 +34,8 @@ $synthApiRoutes = [
     'dialogue/suggestions' => [['POST'], 'dialogue/suggestions.php'],
     'dialogue/scene-note' => [['POST'], 'dialogue/scene-note.php'],
     'diary/page' => [['POST'], 'diary/page.php'],
+    // Create Character in the in-game menu (managers/CharacterManager/CharacterCreator).
+    'character/creator' => [['POST'], 'character/creator.php'],
     'settings/favorites' => [['GET', 'POST'], 'settings/favorites.php'],
     ...(is_file(__DIR__ . '/v1/settings/star.php') ? ['settings/star' => [['POST'], 'settings/star.php']] : []),
     'settings/globals' => [['POST'], 'settings/globals.php'],
@@ -56,6 +58,8 @@ $synthApiRoutes = [
     'readables/read' => [['POST'], 'readables/read.php'],
     // Automatic item descriptions: the game reports an item and its text (managers/LibraryManager/AutoItemDescriptions).
     'items/describe' => [['POST'], 'items/describe.php'],
+    // Voice My Dialogue Choices: the flat game's probe and chosen player line (client/player_menu_voice.hpp).
+    'player/menu-voice' => [['POST'], 'player/menu-voice.php'],
     'locations/save' => [['POST'], 'locations/save.php'],
     // The Locations page's catalog reads (P41); one handler answers the list and one location.
     'locations/catalog' => [['GET', 'HEAD'], 'locations/catalog.php'],
@@ -123,6 +127,7 @@ $synthApiRoutes = [
     'roleplay/diaries' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     'roleplay/pipvision' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     'roleplay/looks' => [['GET', 'HEAD'], 'roleplay/reads.php'],
+    'roleplay/perception' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     // The Diary Archive (R13d): the written diaries with their author, playthrough and text filters.
     'roleplay/diary-archive' => [['GET', 'HEAD'], 'roleplay/reads.php'],
     // The diary calendar (R13e): the Fallout days with diary entries, and one day's entries.
@@ -159,10 +164,10 @@ if (preg_match('#^tts/cloning/[a-z]+(?:/[a-z]+)?$#D', $route) === 1) {
     $synthApiRoutes[$route] = [str_contains(substr($route, strlen('tts/cloning/')), '/') ? ['POST'] : ['GET', 'HEAD'], 'tts/cloning.php'];
 }
 
-// The library pages' CSV tools (R13c): downloads (GET) and import, delete all and catalog sync (POST); the handler checks the rest.
+// The library pages' file tools (R13c): downloads and Recently Deleted (GET); import, restore, delete all and catalog sync (POST); the handler checks the rest.
 if (preg_match('#^library/[a-z]+/[a-z.-]+$#D', $route) === 1
     || in_array($route, ['library/npcbio/import/review', 'library/items/import/review'], true)) {
-    $synthApiRoutes[$route] = [str_ends_with($route, '.csv') ? ['GET'] : ['POST'], 'library/files.php'];
+    $synthApiRoutes[$route] = [preg_match('#\.(?:csv|json)$|/removed$#D', $route) === 1 ? ['GET'] : ['POST'], 'library/files.php'];
 }
 
 // The SYNTH NPCs page's admin routes (R13c): gallery pictures, bulk actions and an NPC's picture; R13d added the template
@@ -327,6 +332,18 @@ if ($route === 'edit/database' || str_starts_with($route, 'edit/database/')) {
 // The Action Catalog's read-only views (managers/ActionsManager/ActionCatalog), GET or HEAD only.
 if ($route === 'edit/action-catalog' || preg_match('#^edit/action-catalog/[^/]+$#D', $route) === 1) {
     require __DIR__ . '/v1/editing/action-catalog.php';
+    return;
+}
+
+// The stock Interact recipes (managers/InteractManager/InteractCompositionEditor); own gates.
+if ($route === 'edit/interact-compositions' || str_starts_with($route, 'edit/interact-compositions/')) {
+    require __DIR__ . '/v1/editing/interact-compositions.php';
+    return;
+}
+
+// The Animations page's Enabled switches and imported packs (managers/DialogueManager/GestureCatalog, GesturePack); own gates.
+if ($route === 'edit/gesture-variants/enabled' || $route === 'edit/gesture-variants/packs') {
+    require __DIR__ . '/v1/editing/gesture-variants.php';
     return;
 }
 

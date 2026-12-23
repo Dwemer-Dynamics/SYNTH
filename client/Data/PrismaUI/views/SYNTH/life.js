@@ -627,8 +627,9 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
         tabs.hidden = refresh.hidden = content.hidden = !!home && !home.read;
         if (home) {
             panel.classList.add('home');
-            target.hidden = false;
-            target.textContent = 'Target · ' + home.name;
+            // Opened with no NPC, Home has no target line.
+            target.hidden = !home.name;
+            target.textContent = home.name ? 'Target · ' + home.name : '';
             server.textContent = 'Open Full Dashboard In Browser';
             server.title = 'Close this menu and open Server Home in your browser';
             back.focus();

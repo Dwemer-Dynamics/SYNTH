@@ -28,6 +28,17 @@ require_once dirname(__DIR__, 2) . '/lib/settings.php';
  */
 class ConfigManager
 {
+    /** Conversations settings: lowest and highest value. */
+    private const TALK_RANGES = [
+        'CONVERSATIONS_NEARBY_SIZE' => [0, 6],
+        'CONVERSATIONS_YOUR_SIZE' => [0, 6],
+        'RPG_COMMENTS_NPC_WAIT_SECONDS' => [0, 3600],
+        'RPG_COMMENTS_MIN_GAP_SECONDS' => [10, 600],
+        'RPG_COMMENTS_QUEST_WAIT_SECONDS' => [60, 3600],
+        'COMBAT_BARK_COOLDOWN' => [30, 600],
+        'GROUP_ORDER_LIMIT' => [2, 5],
+    ];
+
     /** Where a value is stored. */
     public const SCOPES = ['general', 'conf', 'player', 'narrator', 'meta'];
 
@@ -337,6 +348,21 @@ class ConfigManager
             || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
             throw new InvalidArgumentException('Choose an existing diary model or None.');
         }
+        if (in_array($key, ['CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_CHAT_BACKUP'], true) && ($normalised < 0 || $normalised > 2147483647
+            || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
+            throw new InvalidArgumentException('Choose an existing model or None.');
+        }
+        if ($key === 'GLOBAL_STT_CONNECTOR_ID' && ($normalised < 0 || $normalised > 2147483647
+            || ($normalised > 0 && \Synth\Core\DbManager\Dao\SttConnectorDao::current()->find($normalised) === null))) {
+            throw new InvalidArgumentException('Choose a saved speech recognition connector or None.');
+        }
+        if ($key === 'GLOBAL_ITT_CONNECTOR_ID' && ($normalised < 0 || $normalised > 2147483647
+            || ($normalised > 0 && \Synth\Core\DbManager\Dao\IttConnectorDao::current()->find($normalised) === null))) {
+            throw new InvalidArgumentException('Choose a saved vision connector or None.');
+        }
+        if ($key === 'CHAT_BACKUP_AFTER_SECONDS' && (!is_int($normalised) || $normalised < 0 || $normalised > 120)) {
+            throw new InvalidArgumentException('Use 0 to 120 seconds before switching to the backup.');
+        }
         if ($key === 'FOLLOWER_PROFILE_ID' && ($normalised < 0 || $normalised > 2147483647
             || ($normalised > 0 && !\Synth\Core\DbManager\Dao\ProfileDao::current()->exists($normalised)))) {
             throw new InvalidArgumentException('Choose an existing profile or None.');
@@ -354,11 +380,29 @@ class ConfigManager
         if ($key === 'MUSIC_DAILY_LIMIT' && (!is_int($normalised) || $normalised < 0 || $normalised > 1000)) {
             throw new InvalidArgumentException('Use 0 to 1000 for the daily song limit.');
         }
+        if ($key === 'CONVERSATIONS_DELAY_SECONDS' && (!is_int($normalised) || $normalised < 0 || $normalised > 900)) {
+            throw new InvalidArgumentException('Use 0 to 900 seconds for the next conversation delay.');
+        }
+        if ($key === 'CONVERSATIONS_NEARBY_VOLUME' && (!is_int($normalised) || $normalised < 1 || $normalised > 60)) {
+            throw new InvalidArgumentException('Use 1 to 60 percent for nearby talk volume.');
+        }
+        $range = self::TALK_RANGES[$key] ?? null;
+        if ($range !== null && (!is_int($normalised) || $normalised < $range[0] || $normalised > $range[1])) {
+            throw new InvalidArgumentException("Use {$range[0]} to {$range[1]}.");
+        }
+        if ($key === 'RPG_COMMENTS_RULES') {
+            \Synth\Managers\ContextManager\EventCommentTuning::parse(strval($normalised));
+        }
         if ($key === 'INTERACT_RATE_PER_MINUTE' && (!is_int($normalised) || $normalised < 1 || $normalised > 30)) {
             throw new InvalidArgumentException('Use 1 to 30 described actions per minute.');
         }
         if ($key === 'MUSIC_PERFORMER' && !in_array($normalised, ['auto', 'allow', 'deny'], true)) {
             throw new InvalidArgumentException('Choose auto, allow or deny for musician capability.');
+        }
+        if ((is_int($normalised) || is_float($normalised))
+            && ((isset($definition['min']) && $normalised < $definition['min'])
+                || (isset($definition['max']) && $normalised > $definition['max']))) {
+            throw new InvalidArgumentException('The value is outside the allowed range.');
         }
         // A plain float cast can round a valid editor value before it reaches storage.
         $stored = $normalised;

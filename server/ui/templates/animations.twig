@@ -1,25 +1,71 @@
 {#
-  Places & Lore > Animations (/ui/configuration?tab=animations), CHIM 4's animations.twig for Fallout 4. It lists only the
+  Places & Lore > Animations (/ui/configuration?tab=animations), CHIM 4's animations.twig for Fallout 4. It lists the
   reviewed Fallout4.esm IDLE records SYNTH can play (managers/DialogueManager/GestureCatalog::rows, through the
-  gestureCatalog loader): one variant per dialogue cue, with the moods that pick it. SYNTH has no imported clips and no
-  per-variant switch, so there are no Batch Upload or Database Management cards; every gesture follows the global
-  Gesture Idles setting (DIALOGUE_GESTURES), shown in CHIM's Enabled switch style, read-only, linking to that setting.
-  ui/assets/animations.js filters the rows in place and reads the setting (GET /api/v1/edit/config/DIALOGUE_GESTURES).
+  gestureCatalog loader), one per dialogue cue, each followed by the clips imported for that cue (core_gesture_clip).
+  The Category title names the moods that pick it. Batch Upload and Database Management import, export and remove one
+  mod's clips (POST /api/v1/edit/gesture-variants/packs, managers/DialogueManager/GesturePack). Each row's Enabled
+  switch is saved at once (ui/assets/animations.js, PATCH /api/v1/edit/gesture-variants/enabled) and a gesture that is off
+  is never sent to the game. Nothing plays at all until the global Gesture Idles setting (DIALOGUE_GESTURES) and the
+  game's own [Speech] Gestures are on, so the note above the table says which one the server still waits on.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'animations', class: 'library-page animations-page', title: 'Animations', note: 'Choose which gestures NPCs can play during conversation'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/animations.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css?v=wp16-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/animations.css?v=wp21-2">{% endblock %}
 {% block page_body %}
 <h2 class="visually-hidden" tabindex="-1">Gesture Catalog</h2>
-{% if gestures is empty %}
+{% if gestures_unavailable|default(false) %}
+<div class="anim-state" role="alert"><p><strong>The gesture catalog cannot be read now.</strong></p><p>Reload the page once the database is available.</p></div>
+{% elseif gestures is empty %}
 <div class="anim-state"><p><strong>The gesture catalog has no rows.</strong></p><p>No gesture variants are stored, so there is nothing to browse.</p></div>
 {% else %}
+{% set packs = gesture_clips|map(c => c.mod)|reduce((all, mod) => mod in all ? all : all|merge([mod]), []) %}
+<div class="item-cards">
+    <details class="synth-card library-card" data-anim-card>
+        <summary><h2>Batch Upload</h2></summary>
+        <p>Review one mod at a time. Stock animations stay unchanged.</p>
+        <p>Keep Fallout 4 running with a save loaded. The game checks that every animation can play before anything is saved. Flat only.</p>
+        <label for="anim-file">Select a CSV file</label>
+        <input type="file" id="anim-file" accept=".csv,text/csv" data-upload>
+        <div class="anim-pack-buttons"><button type="button" data-pack="upload">Upload CSV</button></div>
+        <label for="anim-preset">Or choose a preset</label>
+        <select id="anim-preset" data-preset>
+            {% for preset in gesture_presets %}<option value="{{ preset }}">{{ preset|replace({'.csv': '', '-': ' '}) }}</option>{% endfor %}
+        </select>
+        <div class="anim-pack-buttons">
+            <button type="button" data-pack="preset">Review Preset</button>
+            <button type="button" data-pack="sample">Download Example CSV</button>
+        </div>
+        <div data-pack-review hidden>
+            <p>Existing IDs keep their switches. The game can play every clip listed here.</p>
+            <ol></ol>
+            <div class="anim-pack-buttons">
+                <button type="button" data-pack="import">Import</button>
+                <button type="button" data-pack="cancel">Cancel</button>
+            </div>
+        </div>
+        <p role="status" data-pack-status></p>
+    </details>
+    <details class="synth-card library-card" data-anim-card>
+        <summary><h2>Database Management</h2></summary>
+        {% if packs is empty %}
+        <p>No packs imported. Use Batch Upload to add one.</p>
+        {% else %}
+        <label for="anim-mod">Imported mod</label>
+        <select id="anim-mod" data-mod>{% for mod in packs %}<option>{{ mod }}</option>{% endfor %}</select>
+        <div class="anim-pack-buttons">
+            <button type="button" data-pack="export">Export CSV</button>
+            <button type="button" class="btn-danger" data-pack="remove">Remove Pack</button>
+        </div>
+        {% endif %}
+        <p role="status" data-pack-status></p>
+    </details>
+</div>
 <div class="library-toolbar anim-toolbar">
     <div class="library-filters">
         <div class="library-filter">
             <strong class="library-filter-label" id="anim-category-label">Filter By Category:</strong>
             <div class="library-filter-buttons" role="group" aria-labelledby="anim-category-label" data-anim-categories>
-                <button type="button" aria-pressed="true" data-anim-category="">All categories</button>
+                <button type="button" aria-pressed="true" data-anim-category="">All Categories</button>
                 {% for g in gestures %}<button type="button" aria-pressed="false" data-anim-category="{{ g.cue }}">{{ g.cue|replace({'_': ' '})|title }}</button>{% endfor %}
             </div>
         </div>
@@ -35,35 +81,50 @@
     </div>
     <div class="library-search-row">
         <form class="library-search" role="search" data-anim-search>
-            <input type="search" name="q" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Category, mood or ID" aria-label="Search category, mood, editor ID, plugin or FormID">
+            <input type="search" name="q" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Category, mood, mod or ID" aria-label="Search category, mood, editor ID, plugin or FormID">
             <button type="submit">Search</button>
             <button type="button" data-anim-reset>Clear</button>
         </form>
     </div>
 </div>
-<p class="anim-count" role="status" aria-live="polite" data-anim-count data-total="{{ gestures|length }}"><strong>{{ gestures|length }}</strong> variants · <strong>{{ gestures|length }}</strong> categories · <strong>{{ gestures|length }}</strong> playable</p>
+<p class="anim-note" role="note">{% if gestures_on %}Gesture Idles is on.{% else %}<strong>Gesture Idles is off, so no gesture plays yet.</strong> Turn it on in <a href="{{ ui_base_path }}/configuration?tab=settings#setting-global-DIALOGUE_GESTURES">Settings</a>.{% endif %} The game also needs <code>Gestures=true</code> under <code>[Speech]</code> in its SYNTH settings. Flat only.</p>
+<p class="anim-count" role="status" aria-live="polite" data-anim-count><strong>{{ gestures|length + gesture_clips|length }}</strong> variants · <strong>{{ gestures|length }}</strong> categories · <strong>{{ gestures|merge(gesture_clips)|filter(g => g.enabled)|length }}</strong> playable</p>
+<p class="anim-status" role="status" aria-live="polite" data-anim-toggle-status></p>
 <div class="synth-table-scroll" role="region" aria-label="Gesture variants" tabindex="0">
     <table class="synth-table library-table anim-entries">
         <thead><tr><th scope="col">Variant</th><th scope="col">Category</th><th scope="col">Animation ID</th><th scope="col">Game Record Or Mod</th><th scope="col">Source</th><th scope="col">Enabled</th></tr></thead>
         <tbody>
         {% for g in gestures %}
         {% set label = g.cue|replace({'_': ' '})|title %}
-        <tr data-anim-variant data-source="stock" data-category="{{ g.cue }}" data-search="{{ [label, g.cue, g.editor_id, g.plugin, g.form_id, g.moods|join(' ')]|join('|')|lower }}">
-            <th scope="row"><span class="anim-variant-name">{{ g.editor_id }}</span></th>
-            <td><span class="anim-cue-label">{{ label }}</span>{% if g.moods is not empty %}<span class="anim-sub">Moods: {{ g.moods|join(', ') }}</span>{% endif %}</td>
+        <tr data-anim-variant data-source="{{ g.chosen ? 'manual' : 'stock' }}" data-playable="{{ g.enabled ? '1' : '0' }}" data-category="{{ g.cue }}" data-search="{{ [label, g.cue, g.editor_id, g.plugin, g.form_id, g.moods|join(' ')]|join('|')|lower }}">
+            <th scope="row"><span class="anim-variant-name" id="anim-{{ g.cue }}-name">{{ g.editor_id }}</span></th>
+            <td><span class="anim-cue-label" title="{{ g.moods is empty ? 'Picked by the words of the line' : 'Moods: ' ~ g.moods|join(', ') }}">{{ label }}</span></td>
             <td class="synth-mono">{{ g.cue }}</td>
             <td><span class="synth-mono">{{ g.editor_id }}</span><span class="anim-sub synth-mono">{{ g.plugin }} · {{ g.form_id|replace({'0x': ''}) }}</span></td>
-            <td><span class="synth-pill library-source-stock" title="Shipped with SYNTH">Stock</span></td>
-            <td class="anim-enabled-cell"><a class="anim-toggle" href="{{ ui_base_path }}/configuration?tab=settings#setting-global-DIALOGUE_GESTURES" title="Every gesture follows the global Gesture Idles setting" data-anim-toggle>
+            <td data-anim-source-cell>{% if g.chosen %}<span class="synth-pill library-source-manual" title="Your own Enabled choice">Manual</span><span class="anim-sub">stock is {{ g.enabled ? 'off' : 'on' }}</span>{% else %}<span class="synth-pill library-source-stock" title="Shipped with SYNTH">Stock</span>{% endif %}</td>
+            <td class="anim-enabled-cell"><button type="button" class="anim-toggle" role="switch" aria-checked="{{ g.enabled ? 'true' : 'false' }}" aria-labelledby="anim-{{ g.cue }}-name" data-anim-toggle data-key="{{ g.cue }}">
                 <span class="anim-toggle-track" aria-hidden="true"><span class="anim-toggle-thumb"></span></span>
-                <span class="anim-toggle-text" data-anim-toggle-text>Gesture Idles</span>
-            </a><span class="anim-sub">Gesture Idles · Flat only</span></td>
+                <span class="anim-toggle-text" aria-hidden="true" data-anim-toggle-text>{{ g.enabled ? 'Enabled' : 'Disabled' }}</span>
+            </button></td>
         </tr>
+        {% for c in gesture_clips|filter(c => c.category == g.cue) %}
+        <tr data-anim-variant data-source="custom" data-playable="{{ c.enabled ? '1' : '0' }}" data-category="{{ g.cue }}" data-search="{{ [label, g.cue, c.id, c.name, c.mod, c.animation, c.gender, g.moods|join(' ')]|join('|')|lower }}">
+            <th scope="row"><span class="anim-variant-name" id="anim-c-{{ c.id }}-name">{{ c.name }}</span></th>
+            <td><span class="anim-cue-label" title="{{ g.moods is empty ? 'Picked by the words of the line' : 'Moods: ' ~ g.moods|join(', ') }}">{{ label }}</span></td>
+            <td class="synth-mono">{{ c.id }}</td>
+            <td><span class="synth-mono">{{ c.mod }}</span><span class="anim-sub synth-mono">{{ c.animation }}</span><span class="anim-sub">{{ c.gender|capitalize }} · Custom clip</span></td>
+            <td><span class="synth-pill library-source-custom" title="Added by uploading a file">Custom</span></td>
+            <td class="anim-enabled-cell"><button type="button" class="anim-toggle" role="switch" aria-checked="{{ c.enabled ? 'true' : 'false' }}" aria-labelledby="anim-c-{{ c.id }}-name" data-anim-toggle data-key="custom:{{ c.id }}">
+                <span class="anim-toggle-track" aria-hidden="true"><span class="anim-toggle-thumb"></span></span>
+                <span class="anim-toggle-text" aria-hidden="true" data-anim-toggle-text>{{ c.enabled ? 'Enabled' : 'Disabled' }}</span>
+            </button></td>
+        </tr>
+        {% endfor %}
         {% endfor %}
         </tbody>
     </table>
 </div>
-<div class="anim-state" data-anim-none hidden><p>No variant matches.</p><button type="button" data-anim-reset>Clear Search And Filter</button></div>
+<div class="anim-state" data-anim-none hidden><p data-anim-none-text>No variant matches.</p><button type="button" data-anim-reset>Clear Search And Filter</button></div>
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/animations.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/animations.js?v=wp21-2" defer></script>{% endblock %}

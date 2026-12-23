@@ -235,8 +235,8 @@ struct Action {
 };
 // conversation_id is the request's own id echoed by the server (dialogue.conversation); empty when none.
 struct Start { std::string server_version; std::string conversation_id; };
-// One Fallout4.esm IDLE (local FormID) named by its reviewed cue.
-struct DialogueGesture { std::string cue; std::uint32_t idle_form_id{}; };
+// One IDLE (its plugin and local FormID) named by its cue: a reviewed Fallout4.esm one, or an imported one.
+struct DialogueGesture { std::string cue; std::string plugin; std::uint32_t idle_form_id{}; };
 struct Dialogue {
     Speaker speaker;
     std::string text;
@@ -278,6 +278,8 @@ struct PlaceState { std::string outcome; std::optional<PlaceHere> here; std::uin
 // game should export again and why. A reason is present exactly when an export is needed.
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
 struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
+// Settings > Conversations timing (dialogue.conversation_tuning.v1), carried only by an accepted init.
+struct ConversationTuning { std::uint32_t delay_seconds{}; std::uint32_t volume_percent{}; };
 // One daily routine entry (npc.schedules, beside a context_accepted): sleep or work between two minutes of the game day,
 // at a remembered place's BGSLocation (required for work). A meet entry is one meeting with the player at a place, only
 // on game day once_day. The client applies it (client/npc_schedule.hpp).
@@ -305,6 +307,7 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     // context.vr_reading_text.v1 (VR 1.2.72): book and magazine text, with the reading grant.
     bool vr_reading_text{};
     bool rechat_timing{};
+    std::optional<ConversationTuning> conversation_tuning;
     // protocol.capabilities_max.v1: an accepted init's server takes up to this many capabilities (256), or 0 when unsaid.
     std::uint16_t capabilities_max{};
     // context.nearby_equipment.v1 (flat): the init grant for equipped-only samples of nearby NPCs.
@@ -797,22 +800,30 @@ inline NarratorState narrator_state(const json::Value& value) {
     }
     return out;
 }
+// A plugin file name an imported gesture may come from (response-line.schema.json $defs/gesture).
+[[nodiscard]] inline bool gesture_plugin(std::string_view plugin) noexcept {
+    const auto alnum = [](unsigned char ch) { return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'); };
+    return plugin.size() >= 5 && plugin.size() <= 123 && alnum(static_cast<unsigned char>(plugin.front())) &&
+           std::ranges::all_of(plugin, [&](unsigned char ch) { return alnum(ch) || ch == ' ' || ch == '.' || ch == '_' || ch == '-'; }) &&
+           (plugin.ends_with(".esm") || plugin.ends_with(".esp") || plugin.ends_with(".esl"));
+}
 // speech.gesture.v1: a malformed gesture is refused on its own; the line that carries it is still delivered.
 [[nodiscard]] inline std::optional<DialogueGesture> dialogue_gesture(const json::Value& value) noexcept {
     try {
         closed_object(value, {"cue", "plugin", "form_id"});
         auto cue = text(value, "cue");
+        auto plugin = text(value, "plugin");
         const auto form = text(value, "form_id");
         const auto upper_hex = [](unsigned char ch) { return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F'); };
         if (cue.empty() || cue.size() > 48 || cue.front() < 'a' || cue.front() > 'z' ||
             !std::ranges::all_of(cue, [](unsigned char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_'; }) ||
-            text(value, "plugin") != "Fallout4.esm" || form.size() != 8 || !form.starts_with("0x") ||
+            !gesture_plugin(plugin) || form.size() != 8 || !form.starts_with("0x") ||
             !std::ranges::all_of(std::string_view{form}.substr(2), upper_hex))
             return std::nullopt;
         std::uint32_t idle{};
         std::from_chars(form.data() + 2, form.data() + form.size(), idle, 16);
         if (idle == 0) return std::nullopt;
-        return DialogueGesture{std::move(cue), idle};
+        return DialogueGesture{std::move(cue), std::move(plugin), idle};
     } catch (...) {
         return std::nullopt;
     }
@@ -935,7 +946,7 @@ inline Line decode_line(std::string_view wire) {
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
         closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
                                   "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument", "location_form_id", "location_origin_plugin",
-                                  "pace", "worn"});
+                                  "pace", "worn", "recipe", "revision", "steps"});
         Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                        text(a,"capability"),identity(required(a,"actor")),std::move(target),
                        arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
@@ -971,6 +982,9 @@ inline Line decode_line(std::string_view wire) {
                 worn->as_array().size() < 2 || worn->as_array().size() > 10)
                 throw std::invalid_argument{"invalid worn gear selection"};
         }
+        // Interact Recipe alone carries a recipe; prepare_npc_action checks its closed steps.
+        if (decoded.name != "interact_recipe" && (arguments.find("recipe") || arguments.find("revision") || arguments.find("steps")))
+            throw std::invalid_argument{"recipe arguments on another action"};
         // Set Pace alone carries a pace; the order adapter checks the closed word.
         if (arguments.find("pace") && decoded.name != "set_pace") throw std::invalid_argument{"pace argument on another action"};
         // A plugin action (action.plugin) names only the registered id and its one text argument; no other action may.
@@ -1005,7 +1019,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1240,6 +1254,17 @@ inline Line decode_line(std::string_view wire) {
             if (integer(payload, "capabilities_max") != 256 || !code.starts_with("init_") || !code.ends_with("_accepted"))
                 throw std::invalid_argument{"invalid capabilities_max"};
             std::get<Status>(line.payload).capabilities_max = 256;
+        }
+        if (const auto* tuning = payload.find("conversation_tuning")) {
+            // status.schema.json conversation_tuning: an accepted init only, both whole numbers in range.
+            const auto& code = std::get<Status>(line.payload).code;
+            if (!code.starts_with("init_") || !code.ends_with("_accepted")) throw std::invalid_argument{"invalid conversation_tuning"};
+            closed_object(*tuning, {"delay_seconds", "volume_percent"});
+            const auto delay = integer(*tuning, "delay_seconds");
+            const auto volume = integer(*tuning, "volume_percent");
+            if (delay > 900 || volume < 1 || volume > 60) throw std::invalid_argument{"invalid conversation_tuning"};
+            std::get<Status>(line.payload).conversation_tuning =
+                ConversationTuning{static_cast<std::uint32_t>(delay), static_cast<std::uint32_t>(volume)};
         }
         if (payload.find("agents_deactivate")) {
             const auto& code = std::get<Status>(line.payload).code;

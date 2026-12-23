@@ -44,7 +44,7 @@ function synth_memory_query_diaries($db,string $query,array $parameters): array
     return [];
 }
 // Every direct source must be visible to the current reader/save; never fall back to global summaries.
-function synth_memory_recall($db, string $actor, array $terms, int $timeFloor = 0, ?array $embedding = null, bool $recent = false): array
+function synth_memory_recall($db, string $actor, array $terms, int $timeFloor = 0, ?array $embedding = null, bool $recent = false, int $scenes = 1): array
 {
     if (empty(\Synth\Bootstrap::claimedRequest())) return [];
     $normalized = [];
@@ -57,13 +57,13 @@ function synth_memory_recall($db, string $actor, array $terms, int $timeFloor = 
     }
     if (!$recent && $embedding === null && $normalized === []) return [];
     $vector = $embedding === null ? null : synth_memory_vector_json($embedding);
-    return $db->withNativeRequestLock(static function($connection,array $event) use ($db,$actor,$normalized,$timeFloor,$vector,$recent) {
+    return $db->withNativeRequestLock(static function($connection,array $event) use ($db,$actor,$normalized,$timeFloor,$vector,$recent,$scenes) {
         if ($event !== (\Synth\Bootstrap::requestEvent()['json'] ?? null)) return [];
         $responseRole=synth_protocol_owned_response_role();
         // An empty actor otherwise defaults to the snapshot target, whose summaries are private.
         $rows=[];
         if ($responseRole==='npc' && trim($actor)!=='') {
-            $query = \Synth\Core\DbManager\Dao\MemoryHistorySql::recallQuery(synth_memory_visible_batch_cte($db,$event,$actor),$vector!==null,$recent);
+            $query = \Synth\Core\DbManager\Dao\MemoryHistorySql::recallQuery(synth_memory_visible_batch_cte($db,$event,$actor),$vector!==null,$recent,$scenes);
             $rows = synth_memory_dao_call('Unable to read native memory',
                 static fn() => \Synth\Core\DbManager\Dao\MemorySummaryDao::current($db)->recallCandidates($query,$timeFloor,implode(' | ',$normalized),implode(' & ',$normalized),$vector));
         } elseif ($responseRole!=='narrator' || $recent) {

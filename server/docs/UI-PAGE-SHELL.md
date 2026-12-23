@@ -145,7 +145,8 @@ the read-only `npc-biography-template` and `item-description`); World Knowledge 
 through `/api/v1/edit/worldknowledge-library`. Their Configuration hub tabs answer 302 there. R13c moved the CSV tools onto
 each page's Batch card (`managers/LibraryManager/LibraryCsv`, `/api/v1/library/{kind}/…`): Import CSV, Example CSV, Export
 yours, Delete all of yours (typed words) and, for World Knowledge, Sync stock catalog; the classic `npc_upload.php`,
-`description_upload.php`, `worldknowledge_upload.php` and `worldknowledge_reset.php` were deleted and answer 302 to their page.
+`description_upload.php`, `worldknowledge_upload.php` and `worldknowledge_reset.php` were deleted and answer 302 to their page. Biographies and Descriptions
+also import and export JSON, and `?view=deleted` lists Recently Deleted, whose only row action is Restore (WP20).
 
 World > Places & Lore > Locations (P41) is `/ui/configuration?tab=locations` (`locations.twig`, `assets/locations.js`,
 `assets/locations.css` on top of `control.css`), reading `/api/v1/locations/catalog`. It has no legacy page; its
@@ -306,8 +307,8 @@ R13b also ported the last small World and Control Panel pages and retired their 
   NPCs, the evaluation connector and the types; `current` picks the loaded or newest playthrough). Build preview reaches
   the relationship connector only when pressed.
 - `?section=control&tab=playthrough` (`control-playthroughs.twig`, `assets/playthroughs.js`): the saved playthroughs from the
-  read-only `playthrough-profile` entity. Saving, restoring and switching snapshots stay paused (owner), so the page has
-  no buttons for them.
+  read-only `playthrough-profile` entity, their copies (save, restore, delete, recover) and the timelines an older load left
+  behind, both through `/api/v1/control/timeline`. Save points open in the read-only `save-point` entity.
 
 R13b's fourth part added Narration and the Action Editor's owner-scoped edits:
 

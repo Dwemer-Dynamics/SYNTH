@@ -65,8 +65,7 @@ function cleanResponse($rawResponse)
 
         $ttsKey = $ttsMap[\Synth\Bootstrap::config("TTSFUNCTION")] ?? strtoupper(\Synth\Bootstrap::config("TTSFUNCTION"));
 
-        if (isset(\Synth\Bootstrap::config('TTS')[$ttsKey]["PARALINGUISTIC_TAGS_ENABLED"]) &&
-            (bool)\Synth\Bootstrap::config("TTS")[$ttsKey]["PARALINGUISTIC_TAGS_ENABLED"]) {
+        if (\Synth\Managers\PromptManager\VoicePrompt::soundsOn($ttsKey)) {
             $shouldPreserveTags = true;
 
             // Parse the configurable tag list
@@ -596,6 +595,9 @@ function filterKnownNpcAsteriskTokens($text) {
 function formatPlayerSpeechText($text) {
     if (shouldStripPlayerInputAsterisks()) {
         return stripPlayerAsteriskActions($text);
+    }
+    if (\Synth\Bootstrap::config('READ_PLAYER_ACTIONS_AS_TYPED')) {
+        return trim(preg_replace('/\s+/', ' ', (string)$text));
     }
 
     return trim(preg_replace('/\s+/', ' ', normalizeAsteriskTextForSpeech($text)));

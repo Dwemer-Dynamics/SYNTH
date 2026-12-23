@@ -75,10 +75,11 @@
 .narrator-page .nr-directory article { position: relative; border: 1px solid var(--synth-border); }
 .narrator-page .nr-card-open { position: absolute; inset: 0; opacity: 0; min-height: 0 !important; margin: 0 !important; cursor: pointer; }
 .narrator-page .nr-chips { display: flex; gap: 6px; }
-.narrator-page .nr-chip-builtin { border-color: var(--synth-accent); color: var(--synth-accent); }
 .narrator-page .nr-private-note { margin-top: 0; }
 .nr-builtin-editor .nr-builtin-body { padding: 0 16px 16px; }
 .nr-builtin-editor .nr-editor-bar { margin: 0; }
-.narrator-page .nr-chips .synth-pill { display: inline-block; width: auto; padding: 1px 8px; font-size: .75rem; }
 .narrator-page [data-builtin-rows] article { min-height: 0; }
-.narrator-page .nr-chips .synth-pill { background: transparent !important; border: 1px solid var(--synth-accent) !important; color: var(--synth-accent) !important; }
+/* CHIM's Built-In chip: a rounded pill with a dot. */
+.narrator-page .nr-chips .synth-pill { display: inline-flex; align-items: center; gap: 5px; width: auto; min-width: 0; padding: 1px 8px; border: 1px solid rgba(var(--synth-accent-rgb), .5) !important; border-radius: 999px; background: rgba(var(--synth-accent-rgb), .1) !important; color: var(--synth-accent-bright) !important; font-size: 12px; line-height: 1.5; white-space: nowrap; }
+.narrator-page .nr-chips .synth-pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.narrator-page [data-private-new] { min-height: 36px !important; margin: 0 !important; padding: 6px 14px !important; font-weight: 600; }

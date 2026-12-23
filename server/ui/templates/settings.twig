@@ -12,7 +12,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'settings', class: 'settings-page', title: 'Settings'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings-controls.css?v=wp4-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=wp8-1">
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings-controls.css?v=wp17-2"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=wp22-1">
 <style>
 body .settings-page .st-chance button.st-chance-tick {
     padding: 0 !important;
@@ -34,8 +34,8 @@ body .settings-page .st-chance button.st-chance-tick {
 }
 </style>
 {% endblock %}
-{% block page_attrs %} data-labels="{{ setting_labels|json_encode }}" data-context-options="{{ context_options|json_encode }}"{% endblock %}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-export-globals disabled>Export</button><button type="button" data-import-globals disabled>Import</button><button type="button" data-global-test>Test Global Connectors</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'Global defaults for every NPC. Profiles and NPCs can change some of them', {actions_html: actions}) }}{% endblock %}
+{% block page_attrs %} data-labels="{{ setting_labels|json_encode }}" data-context-options="{{ context_options|json_encode }}" data-local-defaults="{{ local_defaults|json_encode }}" data-comment-events="{{ comment_events|json_encode }}"{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-export-globals disabled>Export</button><button type="button" data-import-globals disabled>Import</button><button type="button" data-global-test>Test Global Connectors</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'Global defaults. Profiles and NPCs can change some of them', {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <div class="st-find" data-find>
@@ -79,4 +79,4 @@ body .settings-page .st-chance button.st-chance-tick {
 {{ ui.toast() }}
 {% endblock %}
 {% block scripts %}
-<script src="{{ ui_base_path }}/assets/settings-controls.js?v=wp4-1" defer></script><script src="{{ ui_base_path }}/assets/lib/connector-tests.js?v=saved-1" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=wp12-1" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/settings-controls.js?v=wp17-2" defer></script><script src="{{ ui_base_path }}/assets/lib/connector-tests.js?v=saved-1" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js?v=wp18-1" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=wp22-1" defer></script>{% endblock %}
