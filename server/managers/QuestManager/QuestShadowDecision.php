@@ -62,7 +62,7 @@ final class QuestShadowDecision
             || $npc === '' || synth_protocol_response_is_narrator() || !self::enabled()) {
             return;
         }
-        $connector = DecisionRoute::connector();
+        $connector = DecisionRoute::connector('CORE_CONNECTOR_QUEST_PROGRESS');
         $reply = trim(implode(' ', array_filter((array) \Synth\Managers\DialogueManager\TurnState::current()->talkedSoFar, 'is_string')));
         if ($connector < 1 || $reply === '' || QuestShadowDecisionLog::exists($turn->db, $playthrough, $requestId)) {
             return;

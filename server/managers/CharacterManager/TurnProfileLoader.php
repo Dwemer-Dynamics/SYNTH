@@ -47,7 +47,6 @@ final class TurnProfileLoader
             ]);
 
             // Initialize OVERRIDES array for all profile types
-        $OVERRIDES["MINIME_T5"] = \Synth\Bootstrap::has('MINIME_T5') ? \Synth\Bootstrap::config("MINIME_T5") : false;
             $OVERRIDES["STTFUNCTION"] = \Synth\Bootstrap::has('STTFUNCTION') ? \Synth\Bootstrap::config("STTFUNCTION") : "";
             $OVERRIDES["TTSFUNCTION_PLAYER"] = \Synth\Bootstrap::has('TTSFUNCTION_PLAYER') ? \Synth\Bootstrap::config("TTSFUNCTION_PLAYER") : "";
             $OVERRIDES["TTSFUNCTION_PLAYER_VOICE"] = \Synth\Bootstrap::has('TTSFUNCTION_PLAYER_VOICE') ? \Synth\Bootstrap::config("TTSFUNCTION_PLAYER_VOICE") : "";
@@ -318,7 +317,6 @@ final class TurnProfileLoader
                 "model" => $currentConnectorData["model"] ?? "",
             ], "info");
 
-        //\Synth\Bootstrap::config("MINIME_T5")=$OVERRIDES["MINIME_T5"];
             \Synth\Bootstrap::set('STTFUNCTION', $OVERRIDES["STTFUNCTION"]);
             \Synth\Bootstrap::set('TTSFUNCTION_PLAYER', $OVERRIDES["TTSFUNCTION_PLAYER"]);
             \Synth\Bootstrap::set('TTSFUNCTION_PLAYER_VOICE', $OVERRIDES["TTSFUNCTION_PLAYER_VOICE"]);

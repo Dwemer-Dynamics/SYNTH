@@ -282,7 +282,15 @@ if (!function_exists('synthPrettySettingLabel')) {
     {
         $customLabels = [
             'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' => 'Short-Term Memory (Compact)',
-            'CORE_CONNECTOR_PLAYER' => 'Reword And Auto Chat Model',
+            'CORE_CONNECTOR_PLAYER' => 'Reword My Lines Model',
+            'CORE_CONNECTOR_AUTO_CHAT' => 'Auto Chat Model',
+            'CORE_CONNECTOR_QUEST_PROGRESS' => 'Quest Progress Model',
+            'SPEECH_TARGET_AI' => 'AI Voice Targeting',
+            'CORE_CONNECTOR_SPEECH_TARGET' => 'Voice Targeting Model',
+            'CORE_CONNECTOR_CONVERSATIONS' => 'Who Answers Model',
+            'ACTIONS_BACKUP_ALWAYS' => 'Always Use Actions Backup',
+            'ACTIONS_SHORT_CHOICES' => 'Shorten Action Choices',
+            'RECHAT_AI_PICKS' => 'AI Picks Who Answers',
             'CORE_CONNECTOR_DIARY' => 'Diary Model',
             'FOLLOWER_PROFILE_ID' => 'Follower profile',
             'CORE_CONNECTOR_SUMMARY' => 'Event Summaries Model',
@@ -352,6 +360,10 @@ if (!function_exists('synthPrettySettingLabel')) {
             'CONVERSATIONS_NEARBY_SIZE' => 'Nearby Conversation Size',
             'CONVERSATIONS_YOUR_SIZE' => 'Your Conversation Size',
             'CONVERSATIONS_QUIET_SNEAKING' => 'Quiet While Sneaking',
+            'CONVERSATIONS_BACKGROUND' => 'Background Conversations',
+            'CONVERSATIONS_REPLIES_AT_ONCE' => 'Concurrent AI Requests',
+            'REPLY_LANGUAGE' => 'Reply Language',
+            'ACTIONS_FAMILY_LINES' => 'One Prompt Line Per Action Group',
             'REPLY_IN_VOICE_LANGUAGE' => 'Match Voice Language',
             'TTS_VOICE_SOUNDS' => 'Voice Sounds',
             'TTS_BUILTIN_PRONUNCIATIONS' => 'Built-In Pronunciations',
@@ -360,6 +372,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'RPG_COMMENTS_RULES' => 'Per-Event Chance And Wait',
             'RPG_COMMENTS_NPC_WAIT_SECONDS' => 'Per-NPC Event Comment Wait',
             'RPG_COMMENTS_MIN_GAP_SECONDS' => 'Gap Between Unprompted Lines',
+            'RPG_COMMENTS_MAX_PER_10_MINUTES' => 'Unprompted Line Limit',
             'RPG_COMMENTS_QUEST_WAIT_SECONDS' => 'Quest Comment Wait',
             'COMBAT_BARK_COOLDOWN' => 'Combat Callout Wait',
             'GROUP_ORDER_LIMIT' => 'Companions Per Group Order',
@@ -449,7 +462,7 @@ if (!function_exists('synthGetOverrideableGeneralSettingCategory')) {
             return 'Prompt';
         }
 
-        if (strpos($flatId, 'JEV_ACTION') === 0 || strpos($flatId, 'TWO_STEP_ACTION') === 0 || in_array($flatId, ['CORE_CONNECTOR_TWO_STEP', 'CHAT_BACKUP_AFTER_SECONDS', 'SINGLE_MODEL_MODE', 'DECISIONS_ENABLED'], true)) return 'Global Connectors';
+        if (strpos($flatId, 'JEV_ACTION') === 0 || strpos($flatId, 'TWO_STEP_ACTION') === 0 || in_array($flatId, ['CORE_CONNECTOR_TWO_STEP', 'CHAT_BACKUP_AFTER_SECONDS', 'SINGLE_MODEL_MODE', 'DECISIONS_ENABLED', 'ACTIONS_BACKUP_ALWAYS', 'ACTIONS_SHORT_CHOICES', 'SPEECH_TARGET_AI'], true)) return 'Global Connectors';
 
         if (strpos($flatId, 'RECHAT') === 0) {
             return 'Rechat';
@@ -546,6 +559,14 @@ if (!function_exists('synthGetGlobalOnlySettingIds')) {
             'CORE_CONNECTOR_LARGE',
             'CORE_CONNECTOR_CHAT_BACKUP',
             'CHAT_BACKUP_AFTER_SECONDS',
+            'CORE_CONNECTOR_AUTO_CHAT',
+            'CORE_CONNECTOR_QUEST_PROGRESS',
+            'SPEECH_TARGET_AI',
+            'CORE_CONNECTOR_SPEECH_TARGET',
+            'CORE_CONNECTOR_CONVERSATIONS',
+            'ACTIONS_BACKUP_ALWAYS',
+            'ACTIONS_SHORT_CHOICES',
+            'RECHAT_AI_PICKS',
             'FOLLOWER_PROFILE_ID',
             'NEVER_CLEAR_RELATIONSHIP_DATA',
             'PROMPT_CONTEXT_OPTIONS',

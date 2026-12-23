@@ -40,6 +40,11 @@ outcome text the NPC is given. It is pure: it reads a copied turn context and th
 The legacy emission, intent, result and follow-up paths call it through thin hooks. The contract, limits and
 what is not proven are in [docs/CONFIRMED-TRADE.md](../../docs/CONFIRMED-TRADE.md).
 
+## One prompt line per action group
+
+`ACTIONS_FAMILY_LINES` (off by default) makes `ActionFamilyLines` list each family of `ActionDefinitions::FAMILIES` on one
+`AVAILABLE ACTION` line of the reply prompt. Names, descriptions and argument notes stay. Plugin actions keep their own line.
+
 ## Action registry and resolver
 
 Every built-in action is declared once, in `ActionDefinitions` (45 `ActionDeclaration`s in nine families: movement,

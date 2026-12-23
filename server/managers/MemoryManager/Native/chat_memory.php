@@ -1349,7 +1349,7 @@ function offerMemory($gameRequest, ?string $reply = null)
         $hasPrimaryCandidate = isset($resFinal[0])
             && is_array($resFinal[0])
             && trim((string)($resFinal[0]['summary'] ?? '')) !== '';
-        if (!$hasPrimaryCandidate && isMinimeT5Enabled()) {
+        if (!$hasPrimaryCandidate && isMinimeEnabled()) {
             \Synth\Bootstrap::set('MEMORY_STRICT_FALLBACK_ATTEMPTED', true);
             $hadBypassSetting = \Synth\Bootstrap::exists('PATCH_BYPASS_MINIME_EXTRACT');
             $previousBypassSetting = \Synth\Bootstrap::config('PATCH_BYPASS_MINIME_EXTRACT') ?? null;
