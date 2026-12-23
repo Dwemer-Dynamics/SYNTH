@@ -19,7 +19,7 @@ SynthUi.page('bgl', ctx => {
     const CELL = 4096;
     const LIMIT = 100;
     const KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move', conversation: 'Conversation',
-        meeting: 'Meeting', work: 'Work', rest: 'Rest'};
+        meeting: 'Meeting', work: 'Work', rest: 'Rest', plan: 'Plan'};
     const STATES = {travel: 'Travelling', stay: 'Kept by Background Life', own: 'Own routine'};
     const STAY_WORDS = {work: 'working at', sell: 'selling at', buy: 'buying at', socialize: 'with others at', rest: 'resting at'};
     const local = value => SynthUi.formatLocalTime(value);
@@ -89,7 +89,7 @@ SynthUi.page('bgl', ctx => {
     const mapName = id => (state.body.maps.find(map => map.id === id) || {}).name || id;
 
     // What Background Life has the NPC do now: its newest done activity of its drive mode, else its own routine.
-    const lastDone = npc => npc.rules?.drive !== 'none' ? (npc.activity || []).find(row => row.status === 'done') : null;
+    const lastDone = npc => npc.rules?.drive !== 'none' ? (npc.activity || []).find(row => row.status === 'done' && row.action !== 'plan') : null;
     const stateOf = npc => {
         const done = lastDone(npc);
         return !done ? 'own' : done.action === 'travel' ? 'travel' : 'stay';

@@ -94,6 +94,12 @@ final class Npc extends AbstractNpc
         return NpcDao::current($db)->namesForPlaythrough($playthroughId, $limit);
     }
 
+    /** The lore access tags (comma-separated) of the characters with this name; '' when there are none. */
+    public static function knowledgeTags(?object $db, string $playthroughId, string $name): string
+    {
+        return NpcDao::current($db)->knowledgeTags($playthroughId, $name);
+    }
+
     /**
      * The characters whose own row or profile sets one of two on/off settings, as stored text.
      *

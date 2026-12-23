@@ -97,9 +97,9 @@ final class WorldKnowledgeGameplay
     }
 
     /** Extends one live fact once per game day; see WorldKnowledgeGameplayDao::extendFact. */
-    public static function extendFact(array $load, int $factId, int $days, int $gamesPerDay, int $windowDays, int $maxDays): array|string|null
+    public static function extendFact(array $load, int $factId, int $days, int $gamesPerDay, int $windowDays): array|string|null
     {
-        return WorldKnowledgeGameplayDao::current(null)->extendFact($load, $factId, $days, $gamesPerDay, $windowDays, $maxDays);
+        return WorldKnowledgeGameplayDao::current(null)->extendFact($load, $factId, $days, $gamesPerDay, $windowDays);
     }
 
     /** Deletes facts long expired; see WorldKnowledgeGameplayDao::retireExpired. */
@@ -139,6 +139,12 @@ final class WorldKnowledgeGameplay
     public static function storeRumorScan(array $load, int $day, int $gamets, \Closure $write, array $factIds = []): bool
     {
         return WorldKnowledgeGameplayDao::current(null)->storeRumorScan($load, $day, $gamets, $write, $factIds);
+    }
+
+    /** Facts play taught about a subject in a span of game time; see WorldKnowledgeGameplayDao::countFacts. */
+    public static function countFacts(?object $db, string $playthroughId, string $subjectTag, int $from, int $to, string $textEnd = ''): int
+    {
+        return WorldKnowledgeGameplayDao::current($db)->countFacts($playthroughId, $subjectTag, $from, $to, $textEnd);
     }
 
     /** Stops telling a registered NPC's death once it is alive again; see WorldKnowledgeGameplayDao::endDeathFacts. */

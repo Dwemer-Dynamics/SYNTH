@@ -66,6 +66,12 @@ final class BglEnrollment
         return BglEnrollmentDao::current($db)->metCandidates($playthroughId, $minLines, $limit);
     }
 
+    /** @return list<string> */
+    public static function movable(?object $db, string $playthroughId, int $minLines): array
+    {
+        return BglEnrollmentDao::current($db)->movable($playthroughId, $minLines);
+    }
+
     /** @return list<array{id: int, form_id: string, plugin: string, name: string}> */
     public static function pickable(?object $db, string $playthroughId, int $limit): array
     {

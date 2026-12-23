@@ -925,7 +925,8 @@ roles lack eligibility. Detail gives queued/disabled counts, never a completion 
 Player batches also count a disabled diary setting. Automatic batches count disabled role policy,
 active cooldown, pending work/result or absent connector; status accepts old and new receipt forms.
 NPC automatic settings inherit profile AUTO_DIARY_ENABLED/AUTO_DIARY_WAIT_ENABLED with explicit
-extended_data overrides. Player requires diary_enabled and auto_diary_enabled, plus
+extended_data overrides, and AUTO_DIARY_NEARBY_ENABLED (no NPC override) for actors the snapshot does not
+mark as teammates; a wait admits at most four of those. Player requires diary_enabled and auto_diary_enabled, plus
 auto_diary_wait_enabled for waiting. Narrator uses auto_diary_enabled for both sleep and waiting,
 without a separate wait/master diary gate. Its missing setting can use NARRATOR_AUTO_DIARY_ENABLED.
 Cooldowns are real seconds: DIARY_COOLDOWN (default30), with NPC profile override only.

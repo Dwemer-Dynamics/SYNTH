@@ -3,9 +3,9 @@
 /**
  * Names the standing consent an automatic NPC diary may use.
  *
- * party_wait covers a finished wait, nearby_sleep a sleep; nearby_wait is reserved
- * for wait diaries of nearby (non-party) NPCs once the client reports them. No scope
- * stands in for another. A grant's digest does not include its scope.
+ * party_wait covers a finished wait of a party member, nearby_wait that of any other NPC near
+ * the player, and nearby_sleep a sleep. No scope stands in for another. A grant's digest does
+ * not include its scope.
  */
 declare(strict_types=1);
 
@@ -22,7 +22,8 @@ enum DiaryConsentScope: string
     {
         return match ($reason) {
             'wait' => self::PartyWait,
-            'sleep' => self::NearbySleep,
+            'nearby_wait' => self::NearbyWait,
+            'sleep', 'nearby_sleep' => self::NearbySleep,
             default => null,
         };
     }
