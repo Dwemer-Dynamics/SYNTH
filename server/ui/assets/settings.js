@@ -34,6 +34,9 @@ const synthSettingsLayout = (() => {
 
     // Tile lists for settings that hold a list: [[stored values], name, help]. A tile that "keeps" its values is ticked while
     // the setting, a list of what NPCs do not remember, holds none of them.
+    const RUMOR_SIZES = ['MINOR', 'NOTABLE', 'MAJOR', 'LEGENDARY'];
+    // Cards of many short rows, shown up to four across as in CHIM.
+    const COMPACT = ['Witnessed Facts', 'Learning From Background Life', 'Rumor Sizes', 'Rumor Scoring'];
     const REACH = {values: ['witnesses', 'region', 'neighbours', 'commonwealth'],
         names: {witnesses: 'Witnesses', region: 'Local Area', neighbours: 'Neighbouring Areas', commonwealth: 'All Of The Commonwealth'}};
     const EVENT_TILES = {keeps: true, more: 'Other Event Types', list: [
@@ -209,7 +212,7 @@ const synthSettingsLayout = (() => {
             ['Letters And Plans', '✉️', [
                 ['Letters', '', [['BGL_LIFE_LETTERS', {help: 'Companions may write to you, at most once every three game days, and NPCs answer the letters you send. Needs Background Life AI. Delivery is flat only.'}],
                     ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72, unit: 'hours', help: 'Game hours a letter travels before it arrives.'}],
-                    ['BGL_LETTERS_PER_DAY', {min: 0, max: 100}],
+                    ['BGL_LETTERS_PER_DAY', {min: 0, max: 100, unit: 'letters'}],
                     ['BGL_LETTER_ROUTES', {more: true, help: 'Your letters take longer when the NPC is far away, up to 72 game hours. Flat only.'}]]],
                 ['NPC Plans', '', ['NPC_ROUTINES_IN_CONVERSATION', 'NPC_ROUTINES_CHANGE_YOURS', ['NPC_ROUTINES_NOTICES', {help: 'Shows a notice in game when an NPC changes a routine. Flat only.'}], 'NPC_MEETINGS_ENABLED']]]],
             // CHIM's live game quest controls are left out: SYNTH never runs the game's own quest lines.
@@ -280,9 +283,9 @@ const synthSettingsLayout = (() => {
                     ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY', {min: 1, max: 5, help: 'Most rumors the daily scan may suggest for one game day.'}],
                     ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_CHARS', {min: 1000, max: 20000, unit: 'characters', more: true}]]],
                 ['Rumor Sizes', 'Days are game days. Reach is how far a rumor of that size travels.', [
-                    ...['MINOR', 'NOTABLE', 'MAJOR', 'LEGENDARY'].flatMap(size => [
-                        ['WORLDKNOWLEDGE_RUMORS_REACH_' + size, {...REACH, help: 'How far a ' + size.toLowerCase() + ' rumor travels.'}],
-                        ['WORLDKNOWLEDGE_RUMOR_LIFETIME_' + size, {min: 1, max: 365, unit: 'days', more: true, help: 'Game days NPCs keep telling a ' + size.toLowerCase() + ' rumor.'}]]),
+                    ...RUMOR_SIZES.map(size => ['WORLDKNOWLEDGE_RUMOR_LIFETIME_' + size,
+                        {min: 1, max: 365, unit: 'days', more: true, help: 'Game days NPCs keep telling a ' + size.toLowerCase() + ' rumor.'}]),
+                    ...RUMOR_SIZES.map(size => ['WORLDKNOWLEDGE_RUMORS_REACH_' + size, {...REACH, help: 'How far a ' + size.toLowerCase() + ' rumor travels.'}]),
                     ['WORLDKNOWLEDGE_RUMORS_LEGENDARY_LORE', {help: 'Legendary rumors stay in the lore for good after people stop telling them.'}],
                     ['WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS', {min: 0, max: 365, unit: 'days', more: true, help: 'Game days after a rumor stops being told before it is deleted. 0 keeps them.'}]]],
                 ['Rumor Scoring', 'Advanced. A happening adds up these points; its score sets its size. The lowest scores must rise from notable to legendary, or the built-in ones are used.', [
@@ -305,7 +308,7 @@ const synthSettingsLayout = (() => {
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_EXTRA_DEATH', 'Points for each extra death in a group of deaths.'],
                     ['WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS', 'Deaths at one place within this many game hours count as one rumor.', 1, 168],
                     ['WORLDKNOWLEDGE_GROUP_DEATHS_MIN', 'Deaths at one place needed to make one group rumor.', 2, 50],
-                ].map(([key, help, min = 0, max = 20]) => [key, {min, max, more: true, help}])]]],
+                ].map(([key, help, min = 0, max = 20]) => [key, {min, max, more: true, help, unit: key.includes('_POINTS_') || key.includes('_THRESHOLD_') ? 'points' : key.endsWith('_HOURS') ? 'hours' : 'count'}])]]],
         ],
     };
     // Old Memory and Lore links open the categories they were merged into.
@@ -406,7 +409,7 @@ const synthSettingsLayout = (() => {
                 .map(item => ({...item, label: labelFor(item.key, labels)}));
         }
     }
-    return {LAYOUT, merged, CONTEXT, VOICE, NPC_VOICE, destinations, labelFor, chances};
+    return {LAYOUT, merged, CONTEXT, VOICE, NPC_VOICE, destinations, labelFor, chances, COMPACT};
 })();
 
 SynthUi.page('settings', ctx => {
@@ -414,7 +417,7 @@ SynthUi.page('settings', ctx => {
     const {root, h, api, status, toast, signal, url, guard} = ctx;
     const $ = selector => root.querySelector(selector);
     const labels = JSON.parse(root.dataset.labels || '{}');
-    const {LAYOUT, merged, CONTEXT, VOICE, NPC_VOICE, destinations, labelFor, chances} = synthSettingsLayout;
+    const {LAYOUT, merged, CONTEXT, VOICE, NPC_VOICE, destinations, labelFor, chances, COMPACT} = synthSettingsLayout;
     const contextOptions = JSON.parse(root.dataset.contextOptions || '{}');
     // What an unset setting uses (the server's local configuration), and each RPG_COMMENTS key's event and built-in wait.
     const localDefaults = JSON.parse(root.dataset.localDefaults || '{}');
@@ -1723,7 +1726,7 @@ SynthUi.page('settings', ctx => {
                     // Elsewhere each group is CHIM's boxed card inside the section.
                     card.append(category === 'global-connectors'
                         ? h('div', {class: 'st-group'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', list, noteNode)
-                        : h('div', {class: 'st-group in-section'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list));
+                        : h('div', {class: 'st-group in-section' + (COMPACT.includes(groupTitle) ? ' is-compact' : '')}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list));
                 }
                 if (category === 'global-connectors' && title === 'Chat') heading.after(h('div', {class: 'st-rows'}, modeHolder), chatModesBox(modeHolder));
                 if (voice) card.append(voice.links);
