@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Synth\Drivers\Tts;
 
+use Synth\Core\DbManager\Connectors\TTSConnector;
+use Synth\Drivers\Llm\Logging\MediaRequestRecorder;
 
 /**
  * Loads a provider driver by its TTS key and registers it as the legacy speech callable.
@@ -45,9 +47,49 @@ final class TtsProviderRegistry
     public static function register(TtsProviderInterface $provider): void
     {
         self::$providers[$provider->key()] = $provider;
-        $callable = static fn($textString, $mood = 'default', $stringforhash = '') => $provider->synthesize($textString, $mood, $stringforhash);
+        $callable = static fn($textString, $mood = 'default', $stringforhash = '') => MediaRequestRecorder::measure(
+            'tts',
+            static fn() => $provider->synthesize($textString, $mood, $stringforhash),
+            static fn(mixed $path, ?\Throwable $error): array => self::logEntry($provider->key(), $textString, $mood, $stringforhash, $path, $error)
+        );
         \Synth\Bootstrap::setAt('SYNTH_TTS_DRIVERS', $provider->key(), $callable);
         \Synth\Bootstrap::set('TTS_IN_USE', $callable);
+    }
+
+    /**
+     * What the media request log keeps of one spoken line: the text, the voice and the size of the audio, never the audio.
+     *
+     * @return array<string, mixed> see MediaRequestRecorder::measure()
+     */
+    private static function logEntry(string $key, mixed $text, mixed $mood, mixed $hash, mixed $path, ?\Throwable $error): array
+    {
+        $connector = new TTSConnector();
+        $settings = \Synth\Bootstrap::config('TTS')[$connector->getProviderKeyFromDriver($key)] ?? [];
+        $settings = is_array($settings) ? $settings : [];
+        $voice = \Synth\Bootstrap::config('PATCH_OVERRIDE_VOICE') ?: ($settings[$connector->getVoiceFieldForDriver($key)] ?? '');
+        $spoken = is_string($path) && $path !== '';
+        // Drivers answer with soundcache/<key>.wav under the server root, or an absolute path for a cached line.
+        $file = $spoken && !str_starts_with($path, '/') ? dirname(__DIR__, 2) . '/' . $path : $path;
+        // Only these two drivers keep the provider's own reason.
+        $reason = ['cartesia' => 'CARTESIA_LAST_ERROR_MESSAGE', 'inworld' => 'INWORLD_LAST_ERROR_MESSAGE'][$key] ?? null;
+        $reason = $reason === null ? '' : trim((string) (\Synth\Bootstrap::config($reason) ?? ''));
+
+        return [
+            'driver' => $key,
+            'model' => (string) ($settings['model'] ?? $settings['model_id'] ?? ''),
+            'connector_id' => (int) (\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_TTS_CONNECTOR_ID') ?? 0),
+            'input_text' => (string) $text,
+            'details' => [
+                'voice' => is_scalar($voice) ? basename((string) $voice) : '',
+                'language' => (string) (\Synth\Bootstrap::config('PATCH_OVERRIDE_TTS_LANGUAGE') ?: ($settings['language'] ?? '')),
+                'mood' => (string) $mood,
+                'cache_key' => md5(trim((string) $hash)),
+                'from_cache' => $spoken ? !MediaRequestRecorder::calledProvider() : null,
+                'audio_bytes' => $spoken ? (@filesize($file) ?: null) : null,
+            ],
+            'error' => $spoken || $error !== null ? null : ($reason ?: 'The provider returned no audio.'),
+            'secrets' => MediaRequestRecorder::secretsIn($settings),
+        ];
     }
 
     /** True when $key names a provider in PROVIDER_DRIVERS. Only an exact key is accepted, never a path. */

@@ -38,6 +38,7 @@ use Synth\Core\Entities\Base\AbstractLlmRequestLog;
 use Synth\Core\Entities\Base\AbstractLocation;
 use Synth\Core\Entities\Base\AbstractLocationMarker;
 use Synth\Core\Entities\Base\AbstractLocationState;
+use Synth\Core\Entities\Base\AbstractMediaRequestLog;
 use Synth\Core\Entities\Base\AbstractMemory;
 use Synth\Core\Entities\Base\AbstractMusicConnector;
 use Synth\Core\Entities\Base\AbstractMessageQueueEntry;
@@ -366,6 +367,12 @@ final class EntityCatalog
             'description' => 'Every request sent to a language model, with its (redacted) request, response and usage.',
             'writable' => false,
             'references' => ['connector_id' => 'llm-connector', 'replay_of_id' => 'llm-request-log'],
+        ],
+        'media-request-log' => [
+            'class' => AbstractMediaRequestLog::class,
+            'label' => 'Media request log',
+            'description' => 'Every request sent to a speech, transcription or vision service, with its (redacted) text, timing and outcome.',
+            'writable' => false,
         ],
     ];
 

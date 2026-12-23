@@ -429,6 +429,12 @@ class sql
         return self::$link;
     }
 
+    // The live connection or null. Never reconnects, so optional work can be skipped instead of ending the process.
+    public function openConnection(): ?\PgSql\Connection
+    {
+        return self::$link instanceof \PgSql\Connection && pg_connection_status(self::$link) === PGSQL_CONNECTION_OK ? self::$link : null;
+    }
+
     public function isTransactionIdle(): bool
     {
         $this->re_connect();

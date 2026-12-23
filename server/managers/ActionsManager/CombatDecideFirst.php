@@ -317,7 +317,7 @@ final class CombatDecideFirst
             if ($line !== null) {
                 $built = self::options($event, $context, $npc);
                 $optionCount = count($built['options']);
-                $connectorId = \Synth\Managers\DecisionManager\DecisionRoute::connector();
+                $connectorId = \Synth\Managers\DecisionManager\DecisionRoute::actionConnector();
                 if ($built['options'] === []) {
                     $reason = 'no_options';
                 } elseif ($decide === null && $connectorId <= 0) {
