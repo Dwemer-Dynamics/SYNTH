@@ -33,6 +33,14 @@ line interrupted without a cancel is. The client never retries a receipt, so the
 displaced. The correlated `EXISTS` is evaluated per candidate row through two unique-index lookups (see the pull request
 for the measured plan).
 
+## Who answers next
+
+`NextSpeakerChoice::pick()` (`RECHAT_AI_PICKS`, off by default) asks the decision model which nearby NPC answers a
+finished line, or whether the exchange ends. The scene is read under the request lock and the model is asked after it is
+released, so the coordinator checks the pick against its own candidates again; a stale pick, a failed call or no usable
+model leaves the choice to `RECHAT_MODE`. The first round's follow-up roll happens after the pick, so with a chance
+below 100 a pick may go unused.
+
 ## Turn rechat preparation
 
 `TurnRechatPreparation::prepare()` runs rechat pre-management for a legacy dialogue turn. A protocol-owned round is

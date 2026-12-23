@@ -165,10 +165,14 @@ and First, Previous, a ten-number window, Next and Last.
 Profile choices show the name followed by its ID for keyboard search. Blank and unavailable labels show the ID alone.
 The NPC editor opens the saved shared profile in a new tab and marks unsaved selections separately.
 View assigned NPCs opens the list filtered by explicit assignment. Inherited defaults do not count.
+The profile filter reads the profiles in pages of 50 by ID when it is opened; a selection on another page stays listed.
+Recollections and Auto Greeting list the NPCs whose own setting is on (`npc_own[]`); Created Here lists the NPCs made with
+Create Character and those added or imported here with no game actor (`npc_created=1`).
 The two profile lists each load 500 rows in different orders. An ID outside the shared editor list stays unavailable.
 An unlisted current profile stays visible as a disabled option. The view and the open NPC (`&npc=<id>` or `&npc=new`) live in
-the address. The editor dialog has chevo's tabs: General (record fields plus the Private thoughts and Dynamic profile
-overrides, stored in `extended_data.PRIVATE_THOUGHTS_ENABLED`, the `dynamic_profile` column and
+the address. The editor dialog has chevo's tabs: General (record fields plus the Private thoughts, Recollections, Auto Greeting and Dynamic profile
+overrides, stored in `extended_data.PRIVATE_THOUGHTS_ENABLED`, `.middle_term_enabled` and `.salutation_after_a_while`, the
+`dynamic_profile` column and
 `metadata.DYNAMIC_PROFILE_FIELDS`), Roleplay, Relationships (the legacy text, and the authored relationships of
 [AUTHORED-RELATIONSHIPS.md](AUTHORED-RELATIONSHIPS.md) for the NPC's actor identity), Background Life (a placeholder
 until the Background Life work), History (the newest save snapshots, read only) and Info.
@@ -214,7 +218,9 @@ without calling the provider, and `POST /api/v1/tts/cloning/<tab>/check|speakers
 voice per request (edit API write gate and the session token). The batch of missing voices runs one request per voice,
 Cartesia and Inworld with a pause, and stops at a rate limit. Only those buttons reach a provider. Higgs TTS 3 has no
 SYNTH driver, so its tab only says so. Fallback Voices edits each TTS connector's
-`fallback_male` and `fallback_female` metadata through the edit API. `core/config_hub.php?tab=xtts` and
+`fallback_male` and `fallback_female` metadata through the edit API, and the optional race voices `fallback_child_male`,
+`fallback_child_female`, `fallback_ghoul_male`, `fallback_ghoul_female`, `fallback_supermutant`, `fallback_synth` and
+`fallback_robot`, which win over the gender voices when set. `core/config_hub.php?tab=xtts` and
 every `xtts_clone.php?tab=` URL answers 302 to its Studio tab (the classic page is only a redirect since P43b). Pronunciations is `/ui/tts-studio/pronunciations` (`pronunciations.twig`,
 `assets/pronunciations.js`): the rules over `/api/v1/tts/pronunciations` (edit API write gate), with ▶ buttons that speak a
 spelling through the Audition route; `xtts_clone.php?tab=pronunciations` answers 302 there.
@@ -312,12 +318,16 @@ R13b also ported the last small World and Control Panel pages and retired their 
 
 R13b's fourth part added Narration and the Action Editor's owner-scoped edits:
 
-- `/ui/configuration?tab=narrator` (`narrator.twig`, `assets/narrator.js`): every narrator setting the classic page had,
+- `/ui/configuration?tab=narration` (`narrator.twig`, `assets/narrator.js`, `assets/narrator-editor.js`): every narrator setting the classic page had,
   over `GET`/`PATCH /api/v1/narrator/settings` (`managers/Narrator/NarratorSettings`, edit API write gate), links to the
   narration prompts in the Prompts Manager, and the narrator actions' switches. R13c added the private narrator library
   (named narrators only the player hears; each save is a new immutable revision, Retire keeps the revisions saves use) over
   `GET`/`POST /api/v1/narrator/private` and `POST /api/v1/narrator/private/{id}/retire` (`managers/Narrator/PrivateNarratorLibrary`,
   edit API write gate and the session token) and deleted `ui/core/narrator_management.php`, which answers 302 to Narration.
+  WP23 gave the page CHIM's layout: one grid of cards (the built-in narrator, private narrators, then talking objects) with
+  letter, profile and state filters, a save picker, bulk actions, Import and Export, and one tabbed editor window
+  (`?narrator_definition=<id>`, `builtin` or `new`; `?playthrough=` picks the save). Chorus ticks and the Chorus card save at
+  once per save; everything else in the window waits for Save.
 - Action Catalog: Details edits an action's prompt name, description, return message and activation
   (`PATCH /api/v1/edit/action-catalog/{code}`, `managers/ActionsManager/ActionOverrides`). By the owner's decision the Action
   Editor is text and activation only: R13c deleted `function_editor.php` (parameters, configuration, custom actions), and its

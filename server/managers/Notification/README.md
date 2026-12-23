@@ -32,7 +32,7 @@ sends nothing, so the client polls exactly as before in every case.
 ## Running it
 
 ```sh
-php bin/notify-server.php                      # plugin port 8091 on 127.0.0.1, publish port 8092 on 127.0.0.1
+php bin/notify-server.php                      # plugin port 8091 on 127.0.0.1, publish port 18095 on 127.0.0.1
 php bin/notify-server.php --host=0.0.0.0       # remote hosting: bind where the remote-hosting guide binds the server
 ```
 
