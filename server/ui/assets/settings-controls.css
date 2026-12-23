@@ -79,7 +79,7 @@ body .sc-control .sc-dual input.sc-track { position: absolute; inset: 0; width: 
 .sc-dual::before { content: ""; position: absolute; inset: 10px 6px; background: var(--synth-accent); }
 .sc-dual input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: white; border: 2px solid var(--synth-accent); pointer-events: auto; }
 .sc-dual input::-moz-range-thumb { pointer-events: auto; }
-body .sc-control input[type=checkbox][role=switch] {
+body :is(.sc-control, .st-rules) input[type=checkbox][role=switch] {
     appearance: none !important;
     display: inline-block;
     width: 38px !important;
@@ -95,7 +95,7 @@ body .sc-control input[type=checkbox][role=switch] {
     flex: none;
     transform: none !important;
 }
-body .sc-control input[type=checkbox][role=switch]::before {
+body :is(.sc-control, .st-rules) input[type=checkbox][role=switch]::before {
     content: "";
     display: block;
     background: #ddd;
@@ -103,8 +103,8 @@ body .sc-control input[type=checkbox][role=switch]::before {
     height: 15px;
     border-radius: 50%;
 }
-body .sc-control input[type=checkbox][role=switch]:checked { background: var(--synth-accent) !important; }
-body .sc-control input[type=checkbox][role=switch]:checked::before { margin-left: auto; background: white; }
+body :is(.sc-control, .st-rules) input[type=checkbox][role=switch]:checked { background: var(--synth-accent) !important; }
+body :is(.sc-control, .st-rules) input[type=checkbox][role=switch]:checked::before { margin-left: auto; background: white; }
 .sc-option { display: grid; gap: 5px; min-width: 0; justify-items: start; align-content: start; }
 .sc-option .sc-control { align-self: center; }
 .sc-option small { font-size: 12px; line-height: 1.35; }

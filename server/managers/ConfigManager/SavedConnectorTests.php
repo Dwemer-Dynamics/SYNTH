@@ -17,19 +17,21 @@ use Synth\Drivers\Llm\PlayerRewriteDriver;
 final class SavedConnectorTests
 {
     private const CHAT = [
-        'CORE_CONNECTOR_SMALL' => 'Small Background',
-        'CORE_CONNECTOR_TWO_STEP' => 'Two-step actions',
+        'CORE_CONNECTOR_SMALL' => 'Small tasks',
+        'CORE_CONNECTOR_LARGE' => 'Large tasks',
+        'CORE_CONNECTOR_CHAT_BACKUP' => 'Backup chat',
+        'CORE_CONNECTOR_TWO_STEP' => 'Actions backup',
         'CORE_CONNECTOR_PLAYER' => 'Player respeech and Auto Chat',
         'CORE_CONNECTOR_DIARY' => 'Diaries',
-        'CORE_CONNECTOR_SUMMARY' => 'Summaries',
+        'CORE_CONNECTOR_SUMMARY' => 'Event summaries',
         'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections',
-        'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene classifier',
-        'CORE_CONNECTOR_PROFILES' => 'Dynamic profile',
+        'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene mood',
+        'CORE_CONNECTOR_PROFILES' => 'Biography',
         'CORE_CONNECTOR_DIRECTOR' => 'Director',
         'RELLLM_CONNECTOR' => 'Relationships',
-        'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'World knowledge',
+        'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Lore lookup',
         'BGL_LIFE_CONNECTOR' => 'Background Life',
-        'QUEST_DRAFTS_CONNECTOR' => 'Quest drafts',
+        'QUEST_DRAFTS_CONNECTOR' => 'Quest writing',
     ];
 
     private string $planRevision;
@@ -48,12 +50,12 @@ final class SavedConnectorTests
         }
         foreach (self::CHAT as $key => $label) {
             $value = $settings[$key] ?? '';
-            if (in_array($key, ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
+            if (in_array($key, ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
                 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR'], true)
                 && in_array($value, ['', '0', 0], true)) {
                 $value = ModelSlot::role($key, $settings);
                 if ($value > 0) {
-                    $label .= ' (Standard)';
+                    $label .= $key === 'CORE_CONNECTOR_PLAYER' ? ' (Small)' : ($value === (int) ($settings['CORE_CONNECTOR_LARGE'] ?? 0) ? ' (Large)' : ' (Standard)');
                 }
             }
             $this->add($label, 'llm', $value);

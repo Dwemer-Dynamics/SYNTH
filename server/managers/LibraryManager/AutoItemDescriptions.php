@@ -3,7 +3,7 @@
 /**
  * Automatic item descriptions (protocol/v2/schemas/item-describe.schema.json). The game reports an item it saw or carries
  * with the item's own text and stats; an item with no description is queued once, and the item-descriptions worker asks
- * the Small Background connector (CORE_CONNECTOR_SMALL) for a short description, stored in the custom layer with origin
+ * the Small Tasks Model (CORE_CONNECTOR_SMALL) for a short description, stored in the custom layer with origin
  * 'auto'. A stock, authored, game or picture description is never replaced, and an authored row (even a blank one) keeps
  * the item out. Off unless ITEM_AUTO_DESCRIPTIONS_ENABLED; model calls are capped by ITEM_AUTO_DESCRIPTIONS_PER_HOUR.
  */
@@ -43,7 +43,7 @@ final class AutoItemDescriptions
         return filter_var(\Synth\Bootstrap::config('ITEM_AUTO_DESCRIPTIONS_ENABLED') ?? false, FILTER_VALIDATE_BOOLEAN);
     }
 
-    /** The Small Background connector, or null when none is set. */
+    /** The Small Tasks Model, or null when none is set. */
     public static function connectorId(): ?int
     {
         $id = (int) (\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_SMALL') ?? 0);

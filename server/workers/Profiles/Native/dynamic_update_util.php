@@ -686,40 +686,14 @@ function processAutoDiary($gameRequest, $eventType) {
         $currentProfileData = isset($currentNpcData['profile_id']) ? $profile->getById($currentNpcData['profile_id']) : [];
         if (!is_array($currentProfileData) || (isset($currentNpcData['profile_id']) && !$currentProfileData)) continue;
         
-        // Check auto_diary_enabled with proper profile inheritance
-        $autoDiaryEnabled = false;
-        $profileMeta = [];
-        
-        // First, get the profile default from metadata
-        try {
-            if (!empty($currentProfileData['metadata'])) {
-                $decodedProfileMeta = json_decode($currentProfileData['metadata'], true);
-                $profileMeta = is_array($decodedProfileMeta) ? $decodedProfileMeta : [];
-                if (is_array($profileMeta) && isset($profileMeta['AUTO_DIARY_ENABLED'])) {
-                    $autoDiaryEnabled = ($profileMeta['AUTO_DIARY_ENABLED'] === '1' || 
-                                        $profileMeta['AUTO_DIARY_ENABLED'] === 1 || 
-                                        $profileMeta['AUTO_DIARY_ENABLED'] === true);
-                }
-            }
-        } catch (Throwable $e) {
-            Logger::debug("AUTO_DIARY: Error reading profile metadata for $npcName: " . $e->getMessage());
-        }
-        
-        // Then, check for NPC-specific override in extended_data
-        if (!empty($currentNpcData['extended_data'])) {
-            $extendedData = json_decode($currentNpcData['extended_data'], true);
-            if (is_array($extendedData) && 
-                array_key_exists('auto_diary_enabled', $extendedData) && 
-                $extendedData['auto_diary_enabled'] !== null && 
-                $extendedData['auto_diary_enabled'] !== '') {
-                // NPC has explicit override
-                $autoDiaryEnabled = !empty($extendedData['auto_diary_enabled']);
-                Logger::debug("AUTO_DIARY: NPC '$npcName' has explicit override: " . ($autoDiaryEnabled ? 'enabled' : 'disabled'));
-            }
-        }
-        
-        if (!$autoDiaryEnabled) {
-            Logger::debug("AUTO_DIARY: NPC '$npcName' does not have auto_diary_enabled (checked both NPC override and profile default), skipping");
+        // The NPC's own choice wins, then its profile, then the global settings.
+        $profileMeta = json_decode($currentProfileData['metadata'] ?? '{}', true);
+        $profileMeta = is_array($profileMeta) ? $profileMeta : [];
+        $extendedData = json_decode($currentNpcData['extended_data'] ?? '{}', true);
+        $diarySwitches = \Synth\Managers\Diary\NpcDiarySettings::switches(is_array($extendedData) ? $extendedData : [], $profileMeta);
+
+        if (!$diarySwitches['auto_diary_enabled']['effective']) {
+            Logger::debug("AUTO_DIARY: NPC '$npcName' does not have auto_diary_enabled (checked NPC, profile and global), skipping");
             continue;
         }
         
@@ -744,37 +718,11 @@ function processAutoDiary($gameRequest, $eventType) {
             }
         }
 
-        // Check AUTO_DIARY_WAIT with profile inheritance
-        $autoDiaryWait = false;
-        
-        // Get profile default for AUTO_DIARY_WAIT
-        try {
-            if (!empty($currentProfileData['metadata'])) {
-                $profileMeta = json_decode($currentProfileData['metadata'], true);
-                if (is_array($profileMeta) && isset($profileMeta['AUTO_DIARY_WAIT_ENABLED'])) {
-                    $autoDiaryWait = ($profileMeta['AUTO_DIARY_WAIT_ENABLED'] === '1' || 
-                                     $profileMeta['AUTO_DIARY_WAIT_ENABLED'] === 1 || 
-                                     $profileMeta['AUTO_DIARY_WAIT_ENABLED'] === true);
-                }
-            }
-        } catch (Throwable $e) {}
-        
-        // Check for NPC override
-        if (!empty($currentNpcData['extended_data'])) {
-            $extendedData = json_decode($currentNpcData['extended_data'], true);
-            if (is_array($extendedData) && 
-                array_key_exists('auto_diary_wait_enabled', $extendedData) && 
-                $extendedData['auto_diary_wait_enabled'] !== null && 
-                $extendedData['auto_diary_wait_enabled'] !== '') {
-                $autoDiaryWait = !empty($extendedData['auto_diary_wait_enabled']);
-            }
-        }
-        
         // Wait candidates already came from the event's party roster.
-        $shouldGenerate = ($eventType === "goodnight") || ($eventType === "waitstart" && $autoDiaryWait);
+        $shouldGenerate = ($eventType === "goodnight") || ($eventType === "waitstart" && $diarySwitches['auto_diary_wait_enabled']['effective']);
         
         Logger::info("AUTO_DIARY: $npcName - eventType=$eventType, autoDiaryWait=" . 
-                    ($autoDiaryWait ? 'true' : 'false') . 
+                    ($diarySwitches['auto_diary_wait_enabled']['effective'] ? 'true' : 'false') . 
                     ", shouldGenerate=" . ($shouldGenerate ? 'true' : 'false'));
 
         if ($shouldGenerate) {
@@ -830,7 +778,7 @@ function processSingleDynamicProfile($npcName, $gameRequest, bool $prepareOnly =
         $profileMetadata = [];
     }
     if (empty($npcDataMetadata["DYNAMIC_PROFILE_FIELDS"])) {
-        $npcData["DYNAMIC_PROFILE_FIELDS"]=$profileMetadata["DYNAMIC_PROFILE_FIELDS"] ?? [];
+        $npcData["DYNAMIC_PROFILE_FIELDS"]=$profileMetadata["DYNAMIC_PROFILE_FIELDS"] ?? null;
     } else
         $npcData["DYNAMIC_PROFILE_FIELDS"]=$npcDataMetadata["DYNAMIC_PROFILE_FIELDS"];
 

@@ -179,7 +179,8 @@ class NpcDao
             lower(COALESCE(n.extended_data->>'middle_term_enabled', '')) IN ('1', 'true', 't', 'yes', 'on')
             OR (
                 NOT jsonb_exists(COALESCE(n.extended_data, '{}'::jsonb), 'middle_term_enabled')
-                AND lower(COALESCE(p.metadata->>'MIDDLE_TERM_MEMORY_ENABLED', '')) IN ('1', 'true', 't', 'yes', 'on')
+                AND lower(COALESCE(p.metadata->>'MIDDLE_TERM_MEMORY_ENABLED',
+                    (SELECT config_value FROM public.core_config_setting WHERE scope = 'general' AND config_key = 'MIDDLE_TERM_MEMORY_ENABLED'), '')) IN ('1', 'true', 't', 'yes', 'on')
             )
         )"
         );
@@ -953,17 +954,36 @@ class NpcDao
         }
     }
 
-    /** Select the latest delivered line first so an ineligible speaker never reveals an older profile. */
-    public function previewSpeaker(array $session): ?array
+    /** NPCs with a delivered line in the loaded game, newest first. @return list<array{id: int, name: string}> */
+    public function previewSpeakers(array $session): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(<<<'SQL'
+            SELECT n.id, left(n.npc_name, 100) AS name
+              FROM (SELECT speaker_identity_id, max(receipt_at) AS last_at FROM public.core_dialogue_utterance
+                     WHERE session_id = ? AND generation = ? AND state IN ('spoken','presented') AND receipt_at IS NOT NULL
+                     GROUP BY speaker_identity_id) u
+              JOIN public.core_npc n ON n.actor_identity_id = u.speaker_identity_id AND n.npc_name <> 'The Narrator'
+             ORDER BY u.last_at DESC, n.id LIMIT 50
+            SQL, [$session['session_id'], $session['active_generation']]);
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'name' => (string) $row['name']], $rows);
+    }
+
+    /**
+     * Select the latest delivered line first so an ineligible speaker never reveals an older profile. $npc picks that NPC's
+     * latest line instead of the newest one of all.
+     */
+    public function previewSpeaker(array $session, ?int $npc = null): ?array
     {
         $plan = CharacterDao::PREVIEW_PLAN;
+        $speaker = $npc === null ? '' : 'AND speaker_identity_id = (SELECT actor_identity_id FROM public.core_npc WHERE id = ?)';
         $row = $this->connection()->fetchAssociative(<<<SQL
             WITH last_line AS (
                 SELECT session_id, generation, request_id, turn_id, speaker_identity_id, context_sequence, receipt_at,
                        prompt_call_id, prompt_plan_sha256
                   FROM public.core_dialogue_utterance
                  WHERE session_id = ? AND generation = ? AND state IN ('spoken','presented')
-                   AND receipt_at IS NOT NULL
+                   AND receipt_at IS NOT NULL $speaker
                  ORDER BY receipt_at DESC, created_at DESC, line_id DESC LIMIT 1
             )
             SELECT n.id, left(n.npc_name, 100) AS name,
@@ -1014,7 +1034,7 @@ class NpcDao
               LEFT JOIN public.core_config_setting setting ON setting.scope = 'general'
                    AND setting.config_key = 'PROMPT_CONTEXT_OPTIONS'
              WHERE NOT EXISTS (SELECT 1 FROM public.core_npc other WHERE other.actor_identity_id = a.id AND other.id <> n.id)
-            SQL, [$session['session_id'], $session['active_generation'], $session['playthrough_id']]);
+            SQL, [$session['session_id'], $session['active_generation'], ...($npc === null ? [] : [$npc]), $session['playthrough_id']]);
 
         return $row === false ? null : $row;
     }

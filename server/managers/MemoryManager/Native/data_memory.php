@@ -114,7 +114,7 @@ function isIndividualMemoryEnabledForNpc($npcName)
     return $enabled;
 }
 
-/** Return the newest completed dialogue summary older than the live context window. */
+/** Return the newest completed dialogue summaries older than the live context window, oldest first. */
 function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
 {
     $npcName = trim((string)$npcName);
@@ -135,8 +135,8 @@ function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
     try {
         if ($native) {
             // The locked history scope selects the responder ID. The label only checks the caller.
-            $rows = synth_memory_recall(\Synth\Bootstrap::db(),$npcName,[],$contextWindowFloor,recent:true);
-            $row = $rows[0] ?? [];
+            $rows = synth_memory_recall(\Synth\Bootstrap::db(),$npcName,[],$contextWindowFloor,recent:true,
+                scenes:(int) (\Synth\Managers\ConfigManager\ConfigManager::shared()->effective('SHORT_TERM_MEMORY_SCENES') ?? 1));
         } else {
             $scopeConditionSql = dataGetMemoryScopeConditionSql($npcName);
             $companionConditionSql = dataGetMemoryCompanionConditionSql(
@@ -144,8 +144,8 @@ function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
                 'companions',
                 'classifier'
             );
-            $row = \Synth\Core\DbManager\Dao\MemoryDao::current(\Synth\Bootstrap::db())->newestDialogueSummaryBefore(
-                $scopeConditionSql, $companionConditionSql, intval($contextWindowFloor));
+            $rows = [\Synth\Core\DbManager\Dao\MemoryDao::current(\Synth\Bootstrap::db())->newestDialogueSummaryBefore(
+                $scopeConditionSql, $companionConditionSql, intval($contextWindowFloor))];
         }
     } catch (SYNTHProtocolCancelled $exception) {
         throw $exception;
@@ -154,14 +154,14 @@ function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
         return [];
     }
 
-    $summary = trim(strval($row['summary'] ?? ''));
-    if ($summary === '') {
-        return [];
+    $messages = [];
+    foreach (array_reverse($rows) as $row) {
+        $summary = trim(strval($row['summary'] ?? ''));
+        if ($summary !== '') {
+            $messages[] = ['role' => 'user', 'content' => "#MEMORY: {$npcName} remembers this recent summary: [{$summary}]"];
+        }
     }
-    return [[
-        'role' => 'user',
-        'content' => "#MEMORY: {$npcName} remembers this recent summary: [{$summary}]",
-    ]];
+    return $messages;
 }
 
 function dataGetMemoryScopeConditionSql($npcName)

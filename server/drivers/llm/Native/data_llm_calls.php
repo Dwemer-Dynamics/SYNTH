@@ -85,37 +85,13 @@ function synth_try_llm_fallback($reason = "unknown") {
     }
 
     $profileData = \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_PROFILE_DATA");
-    $legacyFallbackConnectorId = class_exists('LLMRandomizer')
-        ? LLMRandomizer::getConnectorIdForField($profileData, "llm_fallback_id")
-        : ($profileData["llm_fallback_id"] ?? null);
-
-    $metadata = [];
-    if (!empty($profileData["metadata"])) {
-        $metadata = is_string($profileData["metadata"])
-            ? json_decode($profileData["metadata"], true)
-            : $profileData["metadata"];
-        if (!is_array($metadata)) {
-            $metadata = [];
-        }
-    }
-
-    $fallbackEnabled = array_key_exists("LLM_FALLBACK_ENABLED", $metadata)
-        ? filter_var($metadata["LLM_FALLBACK_ENABLED"], FILTER_VALIDATE_BOOLEAN)
-        : true;
-    if (!$fallbackEnabled) {
+    $fallbackConnectorIds = \Synth\Managers\DialogueManager\BackupChat::chain($profileData);
+    if ($fallbackConnectorIds === null) {
         Logger::info("[FALLBACK] Fallback not available" . Logger::formatContext([
             "reason" => $reason,
             "enabled" => "no",
         ]));
         return null;
-    }
-
-    $fallbackConnectorIds = [];
-    foreach ([$legacyFallbackConnectorId, $metadata["LLM_FALLBACK_2_ID"] ?? null, $metadata["LLM_FALLBACK_3_ID"] ?? null] as $connectorId) {
-        $connectorId = filter_var($connectorId, FILTER_VALIDATE_INT, ["options" => ["min_range" => 1]]);
-        if ($connectorId && !in_array($connectorId, $fallbackConnectorIds, true)) {
-            $fallbackConnectorIds[] = $connectorId;
-        }
     }
 
     $attempted = \Synth\Bootstrap::config("SYNTH_LLM_ATTEMPTED_CONNECTOR_IDS") ?? [];
@@ -408,7 +384,10 @@ function call_llm_internal() {
             "model" => \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_CONNECTOR_DATA")["model"] ?? "",
         ]);
         $turnState->timing?->mark('llm_sent');
+        $firstText = \Synth\Managers\DialogueManager\BackupChat::armCurrent();
         $connectionHandler->open($contextData,$overrideParameters);
+        // The reply's own stream holds the deadline now. No later stream may claim it.
+        \Synth\Drivers\Llm\FirstTextDeadline::take();
         $turnState->timing?->mark('llm_open_returned');
         Logger::phaseEnd("llm_provider_open", [
             "status" => $connectionHandler->primary_handler === false ? "failed" : "ok",
@@ -503,7 +482,10 @@ function call_llm_internal() {
             $connectionHandler->close("failed-stream");
             return false;
         }
-        if (is_string($tmpData) && $tmpData !== '') $turnState->timing?->mark('llm_first_text');
+        if (is_string($tmpData) && $tmpData !== '') {
+            $turnState->timing?->mark('llm_first_text');
+            ($firstText ?? null)?->release();
+        }
         $buffer .= $tmpData;
         $totalBuffer .= $tmpData;
 

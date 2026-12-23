@@ -40,4 +40,29 @@ final class NpcPerceptionDao
 
         return $row === false ? null : $row;
     }
+
+    /**
+     * Each NPC's newest scan in the save being played, or in the last scanned save when no game is running, newest first.
+     *
+     * @return list<array{name: string, scan: string, scanned_at: string}>
+     */
+    public function newest(int $limit): array
+    {
+        return $this->connection()->fetchAllAssociative(
+            "SELECT COALESCE(who.name, p.actor_form_id) AS name, p.scan::text AS scan,
+                    to_char(p.observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS scanned_at
+             FROM public.core_npc_perception p
+             LEFT JOIN LATERAL (
+                SELECT NULLIF(btrim(a.display_name), '') AS name FROM public.core_actor_identity a
+                WHERE a.playthrough_id = p.playthrough_id AND lower(a.origin_plugin) = p.actor_plugin
+                  AND upper(a.full_form_id) = upper(p.actor_form_id)
+                ORDER BY a.last_seen_at DESC LIMIT 1
+             ) who ON true
+             WHERE p.playthrough_id = COALESCE(
+                (SELECT playthrough_id FROM public.core_runtime_session WHERE state = 'active' AND playthrough_id <> ''
+                 ORDER BY updated_at DESC LIMIT 1),
+                (SELECT playthrough_id FROM public.core_npc_perception ORDER BY observed_at DESC LIMIT 1))
+             ORDER BY p.observed_at DESC, p.actor_plugin, p.actor_form_id LIMIT " . max(1, $limit)
+        );
+    }
 }

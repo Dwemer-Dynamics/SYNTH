@@ -16,6 +16,8 @@ final class ModelSlot {
     public const QUEUED = 4;
     public const AMBIENT = 5;
     public const WORKER = 6;
+    // Background writers that use the Large tasks model until they have their own.
+    private const LARGE = ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES'];
 
     private static array $held = [];
     private static array $scope = [];
@@ -58,6 +60,16 @@ final class ModelSlot {
         $value = $saved === null ? Bootstrap::config($name) : ($saved[$name] ?? '');
         if (!in_array($value, [null, '', 0, '0'], true)) {
             return (int) $value;
+        }
+        // Rewrites and Auto Chat are small tasks. They never borrow the Standard model.
+        if ($name === 'CORE_CONNECTOR_PLAYER') {
+            return (int) ($saved === null ? Bootstrap::config('CORE_CONNECTOR_SMALL') : ($saved['CORE_CONNECTOR_SMALL'] ?? 0));
+        }
+        if (in_array($name, self::LARGE, true)) {
+            $large = (int) ($saved === null ? Bootstrap::config('CORE_CONNECTOR_LARGE') : ($saved['CORE_CONNECTOR_LARGE'] ?? 0));
+            if ($large > 0) {
+                return $large;
+            }
         }
         // A saved test can outlive the request's boot-time configuration while queued.
         $enabled = $saved === null ? self::enabled() : filter_var($saved['SINGLE_MODEL_MODE'] ?? false, FILTER_VALIDATE_BOOLEAN);

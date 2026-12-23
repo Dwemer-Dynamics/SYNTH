@@ -1,6 +1,6 @@
 <?php
 
-// Read the last delivered NPC's public profile for Global Settings. Drafts stay in the browser.
+// Read the last delivered NPC's public profile (or ?npc=<id>'s) for Global Settings. Drafts stay in the browser.
 declare(strict_types=1);
 
 use Synth\Core\DbManager\Database;
@@ -18,8 +18,13 @@ if (synthManagementRequestRefusal($_SERVER, 'browser') !== null) {
     synthApiRefuse(403, 'Request not allowed', 'forbidden');
     return;
 }
-if ($_GET !== []) {
-    synthApiRefuse(400, 'No query options allowed.', 'unknown_parameter');
+if (array_diff_key($_GET, ['npc' => 1]) !== []) {
+    synthApiRefuse(400, 'Only npc is allowed.', 'unknown_parameter');
+    return;
+}
+$npc = $_GET['npc'] ?? null;
+if ($npc !== null && (!is_string($npc) || !preg_match('/^[1-9][0-9]{0,9}$/D', $npc))) {
+    synthApiRefuse(400, 'Choose an NPC from the list.', 'invalid_parameter');
     return;
 }
 
@@ -29,7 +34,7 @@ try {
         'load_stt_connector' => false, 'rotate_logs' => false,
     ]);
     Database::boot(\Synth\Bootstrap::db());
-    synthApiSend(200, ['ok' => true, 'preview' => PromptPreview::read()]);
+    synthApiSend(200, ['ok' => true, 'preview' => PromptPreview::read($npc === null ? null : (int) $npc), 'speakers' => PromptPreview::speakers()]);
 } catch (\Throwable) {
     synthApiRefuse(503, 'Preview unavailable.', 'unavailable');
 }

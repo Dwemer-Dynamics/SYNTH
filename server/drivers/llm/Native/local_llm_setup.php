@@ -243,7 +243,7 @@ function synthLocalLlmApplySetup(array $raw): array
             if (synthGetGeneralSettingInt('CORE_CONNECTOR_SMALL', 0) === 0
                 && \Synth\Drivers\Llm\PlayerRewriteDriver::supportsDecisionChat($payload + ($existing ?: []))
                 && !synthSetGeneralSetting('CORE_CONNECTOR_SMALL', $id)) {
-                throw new RuntimeException('Could not select the local Small background model.');
+                throw new RuntimeException('Could not select the local Small Tasks Model.');
             }
             foreach (['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
                 'CORE_CONNECTOR_SCENECLASSIFIER', 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR',

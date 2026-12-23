@@ -249,6 +249,7 @@ function shouldTriggerRPGComment($eventType) {
     if (\Synth\Bootstrap::has('RPG_COMMENTS_CHANCE')) {
         $chance = intval(\Synth\Bootstrap::config("RPG_COMMENTS_CHANCE"));
     }
+    $chance = \Synth\Managers\ContextManager\EventCommentTuning::chance($eventType) ?? $chance;
 
     // Clamp chance to 0-100
     $chance = max(0, min(100, $chance));
