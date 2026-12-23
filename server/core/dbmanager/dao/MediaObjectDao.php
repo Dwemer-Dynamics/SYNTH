@@ -67,6 +67,19 @@ class MediaObjectDao
         ) > 0;
     }
 
+    /** Deletes one image that no capture, pending portrait upload or NPC portrait refers to; true when the row went, so the caller removes the file. */
+    public function dropUnusedImage(string $mediaId): bool
+    {
+        return $this->connection()->executeStatement(
+            "DELETE FROM public.core_media_object m
+              WHERE m.media_id = ? AND m.content_type = ANY (ARRAY['image/jpeg', 'image/png', 'image/webp'])
+                AND NOT EXISTS (SELECT 1 FROM public.core_visual_context v WHERE v.media_id = m.media_id)
+                AND NOT EXISTS (SELECT 1 FROM public.core_portrait_upload p WHERE p.media_id = m.media_id AND p.active = TRUE AND p.expires_at > NOW())
+                AND NOT EXISTS (SELECT 1 FROM public.core_npc n WHERE n.metadata->>'portrait_media_id' = m.media_id)",
+            [$mediaId]
+        ) > 0;
+    }
+
     /** Delivery facts of one media object (content_type, byte_length, sha256, state), or null when it is not registered. @return array<string, mixed>|null */
     public function delivery(string $mediaId): ?array
     {

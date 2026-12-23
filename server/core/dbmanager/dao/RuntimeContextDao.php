@@ -865,6 +865,20 @@ class RuntimeContextDao
         ) !== false;
     }
 
+    /** How far the snapshot's target stood from the player, in game units; null when the snapshot does not say. */
+    public function targetDistance(string $sessionId, int $generation, int $sequence): ?float
+    {
+        $distance = $this->connection()->fetchOne(
+            "SELECT s->>'distance' FROM public.core_runtime_context c
+                CROSS JOIN LATERAL jsonb_array_elements(c.context_payload->'actor_states') s
+              WHERE c.session_id = ? AND c.generation = ? AND c.snapshot_sequence = ? AND s->'actor' = c.context_payload->'target'
+              LIMIT 1",
+            [$sessionId, $generation, $sequence]
+        );
+
+        return is_numeric($distance) ? (float) $distance : null;
+    }
+
     /**
      * The context payload of one snapshot, decoded, whether or not its session is still active (a PipVision capture's
      * context, read for the equipment the game observed). Null when there is none or it is not an object.
