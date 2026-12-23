@@ -48,6 +48,15 @@
         return `rgba(${rgb.join(', ')}, ${+c[3].toFixed(3)})`;
     };
 
+    // Amber hues (hue 25-55 degrees, saturated, bright) would hide the amber warnings, which move to orange-red.
+    // ui/theme_colour.hpp uses the same rule for the native prompts and HUD.
+    const amber = ([r, g, b]) => {
+        const top = Math.max(r, g, b), low = Math.min(r, g, b);
+        if (top < 128 || r !== top || (top - low) * 100 < top * 45) return false;
+        const degrees = 60 * (g - b) / (top - low);
+        return degrees >= 25 && degrees <= 55;
+    };
+
     function apply() {
         const head = document.head;
         if (!head) return;
@@ -67,6 +76,7 @@
                 const value = colour(root.getPropertyValue(name));
                 if (value) lines.push(`${name}: ${tint(value, hue)};`);
             }
+            if (amber(hue)) lines.push('--synth-warn: #ff7a3d;');
         }
         if (game || lines.length) style.textContent = `:root { ${game ? `--synth-hue: ${game}; ` : ''}${lines.join(' ')} }`;
         document.dispatchEvent(new Event('synththeme'));

@@ -953,9 +953,9 @@ inline void __stdcall render_dialogue() {
     static constexpr auto layout = [] {
         const auto& [scenes, safety, timeout, hold, mute, cooldown,
                      combat, allow, cancel, barks, period, comments, orders, pipvision,
-                     hud, subtitles, scale, portraits, notice] = behavior_page;
+                     hud, subtitles, scale, theme, portraits, notice] = behavior_page;
         return std::array{scenes, safety, timeout, hold, mute, cooldown,
-                          hud, subtitles, scale, portraits, notice,
+                          hud, subtitles, scale, theme, portraits, notice,
                           combat, allow, cancel, barks, period, comments, orders, pipvision};
     }();
     draw_page({pages[2].title, layout, pages[2].right_heading});
@@ -1217,7 +1217,8 @@ inline void __stdcall render_chatbox() {
         }
         if (!panel_view.message.empty()) ImGuiMCP::TextWrapped("%s", panel_view.message.c_str());
         if (!published_configuration.load()) {
-            ImGuiMCP::TextColored(ImGuiMCP::ImVec4{1.0f, 0.78f, 0.25f, 1.0f},
+            const auto warn = theme::warn();
+            ImGuiMCP::TextColored(ImGuiMCP::ImVec4{warn[0], warn[1], warn[2], warn[3]},
                                   "SYNTH has not loaded a session yet, so there may be nobody to "
                                   "receive this message.");
         }

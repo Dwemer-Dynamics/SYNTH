@@ -176,7 +176,7 @@ final class BglPage
         $journal = $live['journal'];
         $own = array_filter(NpcSchedule::forNpc(null, $pt, $form, $plugin),
             static fn (array $entry): bool => $entry['activity'] !== NpcSchedule::MEET);
-        $rule = $live['rules'][$form] ?? ['drive' => 'none'];
+        $rule = BglDrive::ruleOf($live['rules'], $form);
         $routine = ($own === [] ? 'Standard schedule' : 'Daily schedule') . ' · ' . ($rule['drive'] !== 'none' ? 'Drive' : 'Observe');
 
         // A driven NPC's newest own activity of the last game day is what it does now; otherwise its running routine.

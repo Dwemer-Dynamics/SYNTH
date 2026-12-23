@@ -89,7 +89,7 @@ final class BglLifeWorker extends RuntimeWorker
             }
             $this->runs++;
             $outcome = $this->life()->run($playthroughId, $due['load'], $due['slot'], $npc,
-                static fn (\Closure $write): bool => (bool) $db->withManagementTransaction(static fn (): bool => $write()));
+                static fn (\Closure $write): bool => (bool) $db->withManagementTransaction(static fn (): bool => $write()), $due['schedule']);
             if ($outcome === 'no_connector') {
                 return 0;
             }
