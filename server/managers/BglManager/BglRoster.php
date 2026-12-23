@@ -136,7 +136,7 @@ final class BglRoster
         $minute = $gamets === null ? null : intdiv(($gamets % $day) * 1440, $day);
         $load = BglLife::load(null, null, $playthroughId);
         $journal = new AdventureJournal();
-        $rules = BglActivity::rules(null, $playthroughId);
+        $rules = BglDrive::rules(null, $playthroughId);
         $npcs = [];
         foreach (BglEnrollment::roster(null, $playthroughId, $withRemoved, self::MAX_LISTED) as $row) {
             $seen = $row['seen_at'] === null ? null : [

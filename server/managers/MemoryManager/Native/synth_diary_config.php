@@ -5,12 +5,13 @@ use Synth\Managers\Diary\DiaryConnector;
 // Match each reference role's automatic switches; manual NPC/Narrator requests bypass automatic policy.
 function synth_diary_resolve_automation(string $role,string $reason,array $character,array $profile,array $environment): array
 {
-    if (!in_array($role,['npc','player','narrator'],true) || !in_array($reason,['manual','sleep','wait'],true)) {
+    if (!in_array($role,['npc','player','narrator'],true) || !in_array($reason,['manual','sleep','wait','nearby_sleep','nearby_wait'],true)) {
         throw new InvalidArgumentException('Invalid diary automation role or reason.');
     }
     $master=$role!=='player' || filter_var($character['diary_enabled'] ?? false,FILTER_VALIDATE_BOOLEAN);
     if ($reason==='manual') return ['enabled'=>$master,'cooldown_seconds'=>0];
     $cooldown=max(0,intval($environment['DIARY_COOLDOWN'] ?? 30));
+    $nearby=true;
     if ($role==='player') {
         $automatic=filter_var($character['auto_diary_enabled'] ?? false,FILTER_VALIDATE_BOOLEAN);
         $wait=filter_var($character['auto_diary_wait_enabled'] ?? false,FILTER_VALIDATE_BOOLEAN);
@@ -24,9 +25,11 @@ function synth_diary_resolve_automation(string $role,string $reason,array $chara
         $switches = \Synth\Managers\Diary\NpcDiarySettings::switches($extended, $metadata);
         $automatic = $switches['auto_diary_enabled']['effective'];
         $wait = $switches['auto_diary_wait_enabled']['effective'];
+        $nearby = $switches['auto_diary_nearby_enabled']['effective'];
         if (array_key_exists('DIARY_COOLDOWN',$metadata)) $cooldown=max(0,intval($metadata['DIARY_COOLDOWN']));
     }
-    return ['enabled'=>$master && $automatic && ($reason==='sleep' || $wait),'cooldown_seconds'=>$cooldown];
+    $allowed=match($reason) { 'sleep'=>true,'wait'=>$wait,default=>$nearby };
+    return ['enabled'=>$master && $automatic && $allowed,'cooldown_seconds'=>$cooldown];
 }
 
 // Resolve role-specific diary policy without loading credentials, mutating globals or invoking a provider.

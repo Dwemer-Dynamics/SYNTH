@@ -8,7 +8,7 @@
  * | Severity  | Reach (default)                               | Lifetime (default) |
  * |-----------|-----------------------------------------------|--------------------|
  * | minor     | witnesses only                                | 2 days             |
- * | notable   | + local settlement / place                    | 7 days             |
+ * | notable   | + local settlement / place, subject's factions | 7 days            |
  * | major     | + wider region / neighbouring areas           | 30 days            |
  * | legendary | + all of the Commonwealth, Far Harbor & Nuka-World | 90 days, then lore |
  *
@@ -381,13 +381,15 @@ final class RumorSeverity
 
     /**
      * Builds the ordered spread steps for a given severity, game time, place, and regions using this table's
-     * configured reach and spread days.
+     * configured reach and spread days. $factions are the subject's, told after faction_days (0: never).
      *
      * @param list<string> $regions
+     * @param list<string> $factions
      * @param array{region_days?: int, faction_days?: int, neighbour_days?: int, common_days?: int}|null $rumorDays
      * @return list<array{after: int, tags: list<string>}>
      */
-    public function spreadFor(string $severity, int $gamets, string $place, array $regions, ?array $rumorDays = null): array
+    public function spreadFor(string $severity, int $gamets, string $place, array $regions, ?array $rumorDays = null,
+        array $factions = []): array
     {
         $reach = $this->reach($severity);
         if ($reach === self::REACH_WITNESSES) {
@@ -402,6 +404,10 @@ final class RumorSeverity
         $spread = [];
         if ($place !== '') {
             $spread[] = ['after' => $gamets + $regionDelay, 'tags' => [$place]];
+        }
+        $factionDays = max(0, (int) $days['faction_days']);
+        if ($factions !== [] && $factionDays > 0) {
+            $spread[] = ['after' => $gamets + $factionDays * $day, 'tags' => array_values(array_unique($factions))];
         }
         if ($reach === self::REACH_NEIGHBOURS && $regions !== []) {
             $spread[] = ['after' => $gamets + $neighbourDelay, 'tags' => array_values(array_unique($regions))];
@@ -427,22 +433,25 @@ final class RumorSeverity
      * @param array{region_days?: int, faction_days?: int, neighbour_days?: int, common_days?: int}|null $rumorDays
      * @return array{severity: string, score: int, spread: list<array{after: int, tags: list<string>}>, expires: ?int}
      */
-    public function rateSeverity(string $severity, int $score, int $gamets, string $place, array $regions, ?array $rumorDays = null): array
+    public function rateSeverity(string $severity, int $score, int $gamets, string $place, array $regions, ?array $rumorDays = null,
+        array $factions = []): array
     {
         $resolved = self::isSeverity($severity) ? $severity : self::MINOR;
 
         return [
             'severity' => $resolved,
             'score' => $score,
-            'spread' => $this->spreadFor($resolved, $gamets, $place, $regions, $rumorDays),
+            'spread' => $this->spreadFor($resolved, $gamets, $place, $regions, $rumorDays, $factions),
             'expires' => $gamets > 0 ? $this->expires($gamets, $resolved) : null,
         ];
     }
 
     /**
      * The score of one happening; $base is a key of POINT_KEYS (preserving exact Fallout 4 defaults when unset).
+     * $famous: a faction leader or public figure is involved (RumorSubject). Nobody saw a scanned rumor, so only a crowd counts there.
      */
-    public static function score(string $base, bool $profiled, bool $follower, bool $settlement, int $witnesses, ?self $table = null): int
+    public static function score(string $base, bool $profiled, bool $follower, bool $settlement, int $witnesses, ?self $table = null,
+        bool $famous = false): int
     {
         $resolved = $table ?? self::load();
         $basePoints = array_key_exists($base, $resolved->points) ? $resolved->points[$base] : 1;
@@ -453,7 +462,9 @@ final class RumorSeverity
                 + ($profiled ? $resolved->points('profiled') : 0)
                 + ($follower ? $resolved->points('follower') : 0)
                 + ($settlement ? $resolved->points('settlement') : 0)
-                + ($witnesses >= $resolved->crowd ? $resolved->points('crowd') : 0)
+                + ($famous ? $resolved->points('famous') : 0)
+                + $resolved->witnessPoints($witnesses)
+                - ($base === 'rumor' && $witnesses >= 1 ? $resolved->points('witnessed') : 0)
         );
     }
 
@@ -477,11 +488,12 @@ final class RumorSeverity
      * @param array{region_days?: int, faction_days?: int, neighbour_days?: int, common_days?: int}|null $rumorDays
      * @return array{severity: string, score: int, spread: list<array{after: int, tags: list<string>}>, expires: ?int}
      */
-    public static function rate(int $score, int $gamets, string $place, array $regions, ?self $table = null, ?array $rumorDays = null): array
+    public static function rate(int $score, int $gamets, string $place, array $regions, ?self $table = null, ?array $rumorDays = null,
+        array $factions = []): array
     {
         $resolved = $table ?? self::load();
 
-        return $resolved->rateSeverity($resolved->fromScore($score), $score, $gamets, $place, $regions, $rumorDays);
+        return $resolved->rateSeverity($resolved->fromScore($score), $score, $gamets, $place, $regions, $rumorDays, $factions);
     }
 
     /** How many game days a rumor of this severity is told (WORLDKNOWLEDGE_RUMOR_LIFETIME_<SEVERITY>, 1 to 365). */
