@@ -50,18 +50,25 @@ final class TurnHistory
                 [$requestId]
             );
             if ($rowid === false || $rowid === null) {
+                \Synth\Bootstrap::unsetPath('SYNTH_HISTORY_REPLY_ACTIONS', [$requestId]);
                 return false;
             }
             $json = json_encode($entry, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
-            return $connection->executeStatement(
+            $updated = $connection->executeStatement(
                 "UPDATE public.core_context_event
                  SET context_metadata = (CASE WHEN jsonb_typeof(context_metadata) = 'object' THEN context_metadata ELSE '{}'::jsonb END)
                      || jsonb_build_object('reply_action', CAST(? AS jsonb))
                  WHERE rowid = ?",
                 [$json, (int) $rowid]
             ) > 0;
+            if (!$updated) {
+                \Synth\Bootstrap::unsetPath('SYNTH_HISTORY_REPLY_ACTIONS', [$requestId]);
+            }
+
+            return $updated;
         } catch (\Throwable) {
+            \Synth\Bootstrap::unsetPath('SYNTH_HISTORY_REPLY_ACTIONS', [$requestId]);
             return false;
         }
     }
@@ -142,24 +149,27 @@ final class TurnHistory
     }
 
     /**
-     * Resolves a Doctrine DBAL Connection from an explicit connection, booted EntityManager, or legacy session.
+     * Resolves a Doctrine DBAL Connection from an explicit connection or legacy session.
+     * An explicit null $db stays strictly in-memory so offline/unit callers never touch a stale booted EntityManager.
      */
     private static function dbalConnection(?object $db): ?\Doctrine\DBAL\Connection
     {
+        if ($db === null) {
+            return null;
+        }
         if ($db instanceof \Doctrine\DBAL\Connection) {
             return $db;
+        }
+        if (class_exists(\Synth\Core\Doctrine\EntityManagerFactory::class)) {
+            try {
+                return \Synth\Core\Doctrine\EntityManagerFactory::forSharedSession($db)->getConnection();
+            } catch (\Throwable) {
+                // Fall through to booted EntityManager if the shared session came from an already-booted runtime.
+            }
         }
         if (class_exists(\Synth\Core\DbManager\Database::class)) {
             try {
                 return \Synth\Core\DbManager\Database::getEntityManager()->getConnection();
-            } catch (\Throwable) {
-                // Not booted yet; try shared session below.
-            }
-        }
-        $session = $db ?? (is_object(\Synth\Bootstrap::db() ?? null) ? \Synth\Bootstrap::db() : null);
-        if ($session !== null && class_exists(\Synth\Core\Doctrine\EntityManagerFactory::class)) {
-            try {
-                return \Synth\Core\Doctrine\EntityManagerFactory::forSharedSession($session)->getConnection();
             } catch (\Throwable) {
                 return null;
             }

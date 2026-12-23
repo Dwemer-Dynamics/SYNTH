@@ -31,8 +31,10 @@ final class TurnRechatPreparation
                     \Synth\Bootstrap::set('PROMPT_HEAD', \Synth\Bootstrap::config('PROMPT_HEAD') . ("\n[This is your final response in this exchange. Conclude your current thought naturally - you are not leaving, just finishing what you were saying for now.]"));
                 }
                 self::injectSealedGroupOrders(
-                    strval($ownedRound['origin_request_id'] ?? $ownedRound['chain_id'] ?? ''),
-                    is_array($ownedRound['selected_identity'] ?? null) ? $ownedRound['selected_identity'] : null
+                    strval($ownedRound['root_request_id'] ?? $ownedRound['origin_request_id'] ?? $ownedRound['chain_id'] ?? ''),
+                    is_array($ownedRound['identity'] ?? null)
+                        ? $ownedRound['identity']
+                        : (is_array($ownedRound['selected_identity'] ?? null) ? $ownedRound['selected_identity'] : null)
                 );
                 if ($ownedRound['role']==='narrator') {
                     $narrationRow=\Synth\Core\DbManager\Dao\PromptDao::current($db)->texts('random_narration_prompt');

@@ -17,6 +17,10 @@ final class PlayerExchange {
      * @return array{target: string, amount: int}|null
      */
     public static function normalizeTakeCapsArguments(array $arguments, ?string $playerName = null): ?array {
+        $allowedKeys = ['item', 'action_item', 'mode', 'target', 'action_target', 'amount'];
+        if (array_diff(array_keys($arguments), $allowedKeys) !== []) {
+            return null;
+        }
         foreach (['item', 'action_item', 'mode'] as $field) {
             if (array_key_exists($field, $arguments)) {
                 $value = $arguments[$field];

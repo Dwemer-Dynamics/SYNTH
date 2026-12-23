@@ -139,13 +139,33 @@ final class GoThroughAction
      * @param array<string, mixed> $source
      * @return list<array{rid: string, name: string, distance: float}>
      */
-    public static function candidates(array $source, string $ownerRid = ''): array
+    public static function candidates(array $source, string $ownerRid = '', ?array $context = null): array
     {
         $raw = $source['payload'][self::TARGETS_KEY]
             ?? $source['payload'][self::ALT_TARGETS_KEY]
             ?? $source[self::TARGETS_KEY]
             ?? $source[self::ALT_TARGETS_KEY]
             ?? null;
+        if (!is_array($raw) && is_array($context)) {
+            $raw = $context['payload'][self::TARGETS_KEY]
+                ?? $context['payload'][self::ALT_TARGETS_KEY]
+                ?? $context[self::TARGETS_KEY]
+                ?? $context[self::ALT_TARGETS_KEY]
+                ?? null;
+        }
+        if (!is_array($raw) && $context === null && function_exists('synth_protocol_current_context')) {
+            $db = \Synth\Bootstrap::db() ?? null;
+            if (is_object($db) && isset($source['session_id'])) {
+                $liveContext = \synth_protocol_current_context($db, $source);
+                if (is_array($liveContext)) {
+                    $raw = $liveContext['payload'][self::TARGETS_KEY]
+                        ?? $liveContext['payload'][self::ALT_TARGETS_KEY]
+                        ?? $liveContext[self::TARGETS_KEY]
+                        ?? $liveContext[self::ALT_TARGETS_KEY]
+                        ?? null;
+                }
+            }
+        }
         if (!is_array($raw) || !array_is_list($raw) || $raw === [] || count($raw) > self::MAX_TARGETS) {
             return [];
         }

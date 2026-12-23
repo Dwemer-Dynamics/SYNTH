@@ -30,7 +30,7 @@ final class RechatSelectionDao
     public function preparedForOwner(string $sessionId, string $requestId, int $generation, int $contextSequence, string $turnId, string $runtimeVariant): ?array
     {
         return $this->rowOrNull("SELECT s.*,d.status,d.parent_request_id,d.parent_line_id,d.parent_response_sha256,
-                d.round_number,d.chain_id,c.budget,c.policy,c.terminal_reason AS chain_terminal
+                d.round_number,d.chain_id,c.root_request_id,c.budget,c.policy,c.terminal_reason AS chain_terminal
             FROM public.core_rechat_selection s JOIN public.core_rechat_continuation d USING(session_id,request_id)
             JOIN public.core_rechat_chain c ON c.id=d.chain_id AND c.session_id=d.session_id
             WHERE s.session_id=:p1 AND s.request_id=:p2 AND s.prepared_at IS NOT NULL

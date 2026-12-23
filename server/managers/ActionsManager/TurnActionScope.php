@@ -63,6 +63,15 @@ final class TurnActionScope
      */
     public static function inQuestScene(array $event, array $context = []): bool
     {
+        if ($context === [] && function_exists('synth_protocol_current_context')) {
+            $db = \Synth\Bootstrap::db() ?? null;
+            if (is_object($db) && isset($event['session_id'])) {
+                $liveContext = \synth_protocol_current_context($db, $event);
+                if (is_array($liveContext)) {
+                    $context = $liveContext;
+                }
+            }
+        }
         if (($event['payload']['in_quest_scene'] ?? null) === true
             || ($event['payload']['quest_scene_active'] ?? null) === true
             || ($context['payload']['world']['quest_scene_active'] ?? null) === true) {

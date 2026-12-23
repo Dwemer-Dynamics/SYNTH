@@ -1084,6 +1084,7 @@ function buildFunctionExecutionContextFromResponse($parsedResponse)
     }
     $parameterValue = $parsedResponse["target"] ?? "";
     $missingRequired = [];
+    $rejected = false;
 
     if (in_array($functionCodeName,['WaitHere','ReleaseWait','OpenInventory','FollowPlayer','StopFollowing','TakeASeat'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
         // Preserve every raw non-speech field; empty placeholders ("", "none", "null", "n/a") are not wait arguments.
@@ -1098,6 +1099,7 @@ function buildFunctionExecutionContextFromResponse($parsedResponse)
         $parameterValue = '';
         if (!\Synth\Managers\ActionsManager\CombatDecideFirst::acceptsSurrenderArguments(is_array($parsedResponse) ? $parsedResponse : [])) {
             $missingRequired = ['target'];
+            $rejected = true;
         }
     } elseif (in_array($functionCodeName,['Barter','GiveItemTo','GiveCapsTo','TakeCapsFromPlayer','TakeItemFromPlayer'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
         // Keep action fields separate from speech before strict transfer validation.
@@ -1145,6 +1147,7 @@ function buildFunctionExecutionContextFromResponse($parsedResponse)
         "parameter_value" => $parameterValue,
         "parameter_string" => buildFunctionExecutionParameter($functionCodeName, $parameterValue),
         "missing_required" => $missingRequired,
+        "rejected" => $rejected,
         "has_required_parameters" => functionDefinitionHasRequiredParameters($functionDef),
         "parameter_is_empty" => functionExecutionParameterValueIsEmpty($parameterValue),
     ];
@@ -1169,6 +1172,11 @@ function queueFunctionExecutionCommand(&$commandBuffer, &$alreadySent, $executio
     $missingRequired = $executionContext["missing_required"] ?? [];
     if (count($missingRequired) > 0) {
         Logger::warn("{$connectorName}: Missing required parameter(s) for " . strval($executionContext["function_code_name"] ?? $actionName) . ": " . implode(", ", $missingRequired));
+    }
+
+    if (!empty($executionContext["rejected"])) {
+        Logger::warn("{$connectorName}: Rejected invalid argument(s) for " . strval($executionContext["function_code_name"] ?? $actionName));
+        return false;
     }
 
     if (!empty($executionContext["has_required_parameters"]) && !empty($executionContext["parameter_is_empty"])) {
