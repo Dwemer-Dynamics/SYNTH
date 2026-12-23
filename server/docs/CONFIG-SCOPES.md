@@ -99,11 +99,24 @@ not frozen until Phase B.
 | `context.history` | `CONTEXT_HISTORY` | int 1-500 | 50 | G P N |
 | `context.history_diary` | `CONTEXT_HISTORY_DIARY` | int 0-500 (0 = use `context.history`) | 100 | G P |
 | `context.history_dynamic_profile` | `CONTEXT_HISTORY_DYNAMIC_PROFILE` | int 0-500 | 50 | G P |
+| `context.bridging_memories` | `BRIDGING_MEMORIES` | int 0-10 | 1 | G |
+| `context.npc_perception_remember` | `NPC_PERCEPTION_REMEMBER` | bool | false | G |
+| `biography.dynamic.min_events` | `DYNAMIC_PROFILE_MIN_EVENTS` | int 0-1000 | 0 (none needed) | G |
+| `biography.dynamic.min_update_events` | `DYNAMIC_PROFILE_SKIP_BELOW_EVENTS` | int 0-1000 | 0 (off) | G |
+| `biography.dynamic.max_tokens` | `DYNAMIC_PROFILE_MAX_TOKENS` | int 0-32000 | 0 (no limit) | G |
+| `biography.dynamic.interval_hours` | `DYNAMIC_PROFILE_INTERVAL_HOURS` | int 0-8760 game hours | 0 (no wait) | G |
 | `context.history_clean_focus` | `CLEAN_CONTEXT_FOCUS_CHAT_HISTORY` | int 0-500 | 25 | G |
 | `context.compact_npc_history` | `COMPACT_NPC_CONTEXT_HISTORY` | bool | true | G |
 | `context.short_term_memory_in_compact` | `SHORT_TERM_MEMORY_IN_COMPACT_CHAT` | bool | true | G |
 | `context.timestamps` | `PROMPT_TIMESTAMP` | bool | false | G |
+| `context.first_meeting_exchanges` | `FIRST_MEETING_EXCHANGES` | int 0-50 (0 = off) | 0 | G |
+| `context.game_start_date` | `GAME_START_DATE` | date (YYYY-MM-DD) | 2287-10-23 | G |
+| `context.location_beside_metres` | `LOCATION_BESIDE_METRES` | int 0-1000 (0 = always give the distance) | 0 | G |
 | `context.event_type_filter` | `EVENT_TYPE_FILTER` | list | `[]` | G |
+| `context.small_gameplay_events` | `SMALL_GAMEPLAY_EVENTS` | bool | `true` | G |
+| `context.player_consume_repeat_seconds` | `PLAYER_CONSUME_REPEAT_SECONDS` | int 0-3600 | `30` | G |
+| `context.harvest_repeat_seconds` | `HARVEST_REPEAT_SECONDS` | int 0-3600 | `0` | G |
+| `context.pickup_min_caps` | `PICKUP_MIN_CAPS` | int 0-100000 | `0` | G |
 | `context.hide_ambient_combat` | `HIDE_AMBIENT_COMBAT` | bool | false | G |
 | `context.location_blacklist` | `LOCATION_BLACKLIST` | list | `[Glowing Sea, Mass Fusion Building]` | G |
 | `context.item_blacklist` | `ITEM_BLACKLIST` | list | `[]` | G |
@@ -158,6 +171,7 @@ not frozen until Phase B.
 | `worldknowledge.extractor.fallback` / `.timeout_ms` | `WORLDKNOWLEDGE_EXTRACTOR_*` | bool / int 100-30000 | false / 1500 | G |
 | `relationship.enabled` | `RELATIONSHIP_SYSTEM_ENABLED` | bool | false | G P N |
 | `relationship.never_clear_data` | `NEVER_CLEAR_RELATIONSHIP_DATA` | bool | false | G (global-only today) |
+| `timeline.kept_branches` | `SAVED_TIMELINES_KEPT` | int 0–100, 0 = keep all | 0 | G |
 | `power_awareness.enabled` | `POWER_AWARENESS_ENABLED` | bool | false | G P N |
 | `scene_classifier.enabled` | `SCENE_CLASSIFIER_ENABLED` | bool | true | G |
 | `actions.jev.enabled` / `.timeout_ms` / `.min_confidence` | `JEV_ACTIONS_ENABLED`, `JEV_ACTION_TIMEOUT_MS`, `JEV_ACTION_MIN_CONFIDENCE` | bool / int / float 0-1 | false / 350 / 0.8 | G |

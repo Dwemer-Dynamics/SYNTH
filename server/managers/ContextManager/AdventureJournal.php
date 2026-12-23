@@ -24,7 +24,7 @@ final class AdventureJournal
 
     public function __construct(?string $falloutStartDate = null)
     {
-        $value = trim((string) ($falloutStartDate ?? \Synth\Bootstrap::config('fallout_start_date') ?? ''));
+        $value = trim((string) ($falloutStartDate ?? GameStartDate::value()));
         $utc = new DateTimeZone('UTC');
         $start = preg_match('/\A\d{1,4}-\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{1,2}(?::\d{1,2})?)?\z/', $value) === 1
             ? DateTimeImmutable::createFromFormat('!Y-n-j G:i:s', self::withSeconds($value), $utc) : false;

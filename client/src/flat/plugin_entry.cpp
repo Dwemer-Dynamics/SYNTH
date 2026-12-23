@@ -33,6 +33,7 @@
 #include "fallout/flat/flat_magazine_events.hpp"
 #include "fallout/flat/flat_speech_challenge_events.hpp"
 #include "fallout/flat/flat_location_catalog.hpp"
+#include "fallout/flat/flat_discovery_events.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/musician_performance.hpp"
@@ -1463,13 +1464,15 @@ void pump_runtime_impl(bool& dub_checked) {
             synth::adapters::FlatPerkEvents::reset();
             synth::adapters::FlatMagazineEvents::reset();
             synth::adapters::FlatSpeechChallengeEvents::reset();
+            synth::adapters::FlatDiscoveryEvents::reset();
             synth::ModEvents::get().open(0);
             if (!dropped.empty()) process_object_npc_drops(dropped, now);
         } else {
             const bool crimes=session->configuration().behavior.crime_events;
             if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
             // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
-            auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes,session->configuration().behavior.pickup_min_value);
+            auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes,
+                std::max(session->configuration().behavior.pickup_min_value,session->pickup_min_caps()));
             if (!polled.dropped_items.empty()) process_object_npc_drops(polled.dropped_items, now);
             // Small deeds only after the server's detail_events grant (settlement work and gathering after detail_events_v2,
             // addiction after detail_events_v3, survival illness after illness_events): an older server refuses the whole
@@ -1496,6 +1499,10 @@ void pump_runtime_impl(bool& dub_checked) {
             if (session->speech_events_ready() && session->configuration().behavior.detail_events)
                 synth::adapters::FlatSpeechChallengeEvents::poll(now,polled.events);
             else synth::adapters::FlatSpeechChallengeEvents::reset();
+            // Discovered places only after the server's discovery_events grant; [RpgEvents] DetailEvents covers them.
+            if (session->discovery_events_ready() && session->configuration().behavior.detail_events)
+                synth::adapters::FlatDiscoveryEvents::poll(now,polled.events);
+            else synth::adapters::FlatDiscoveryEvents::reset();
             // Other mods' context events ride in the same batch, after the game's own, within the batch limit.
             auto& mod_events=synth::ModEvents::get();
             mod_events.open(runtime->generation().value());
@@ -2507,6 +2514,7 @@ void apply_lifecycle(LifecycleAction action) {
         synth::adapters::FlatPerkEvents::reset();
         synth::adapters::FlatMagazineEvents::reset();
         synth::adapters::FlatSpeechChallengeEvents::reset();
+        synth::adapters::FlatDiscoveryEvents::reset();
         synth::adapters::FlatReadableNotes::invalidate();
         synth::NpcTravel::get().reset();
         synth::CharacterPlacement::get().reset();
@@ -2668,6 +2676,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         synth::adapters::FlatPerkEvents::reset();
         synth::adapters::FlatMagazineEvents::reset();
         synth::adapters::FlatSpeechChallengeEvents::reset();
+        synth::adapters::FlatDiscoveryEvents::reset();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
     case F4SE::MessagingInterface::kPostLoadGame: {
@@ -2700,6 +2709,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         synth::adapters::FlatPerkEvents::reset();
         synth::adapters::FlatMagazineEvents::reset();
         synth::adapters::FlatSpeechChallengeEvents::reset();
+        synth::adapters::FlatDiscoveryEvents::reset();
         synth::HeadTracking::get().forgetAll();
         synth::NpcTravel::get().reset();
         synth::CharacterPlacement::get().reset();
