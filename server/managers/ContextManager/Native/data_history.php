@@ -1335,8 +1335,11 @@ function DataSpeechJournal($topic,$limit=50)
     }
 
     $data = [];
+    $moved = \Synth\Managers\ContextManager\GameStartDate::changed();
 
     foreach ($results as $row) {
+        // The SQL date counts from the stock start.
+        if ($moved && floatval($row['gamets'] ?? 0) > 0) $row['fallout_date'] = convert_gamets2fallout_date($row['gamets']);
         $data[] = $row;
     }
 

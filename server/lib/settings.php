@@ -413,6 +413,8 @@ if (!function_exists('synthPrettySettingLabel')) {
             'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS' => 'Memory Summaries',
             'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL' => 'Time Per Summary',
             'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_MIN_EVENTS' => 'Events Per Summary',
+            'FIRST_MEETING_EXCHANGES' => 'First-Meeting Length',
+            'GAME_START_DATE' => 'Game Start Date',
             'PROMPT_TIMESTAMP' => 'History Time Labels',
             'PROMPT_TIMESTAMP_EXACT' => 'Exact Dates In Labels',
             'COMPACT_NPC_CONTEXT_HISTORY' => 'History Style',
@@ -426,6 +428,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'SAVE_ROLLBACK_PROMPT_DAYS' => 'Ask On Loads Older Than',
             'NEVER_CLEAR_RELATIONSHIP_DATA' => 'Keep Relationships On Reload',
             'LOCATION_VICINITY' => 'Name The Current Place',
+            'LOCATION_BESIDE_METRES' => 'Near Distance',
             'LOCATION_NEAR_METRES' => 'Surroundings Distance',
             'NPC_PERCEPTION_ENABLED' => 'NPC Sight',
             'NPC_PERCEPTION_MAX_AGE_SECONDS' => 'Sight Stays Current For',
@@ -817,6 +820,31 @@ if (!function_exists('synthGetPromptContextOptionCatalog')) {
                     'label' => '<time>',
                     'description' => 'The in-game time of day.',
                 ],
+                'interior' => [
+                    'label' => '<interior>',
+                    'description' => 'Whether you are inside or outside.',
+                    'default_enabled' => false,
+                ],
+                'place' => [
+                    'label' => '<place>',
+                    'description' => 'What kind of place it is, and what it belongs to.',
+                    'default_enabled' => false,
+                ],
+                'nearby_places' => [
+                    'label' => '<nearby_places>',
+                    'description' => 'The discovered places nearest to you.',
+                    'default_enabled' => false,
+                ],
+                'named_place' => [
+                    'label' => '<named_place>',
+                    'description' => 'The place you named that you are standing in.',
+                    'default_enabled' => false,
+                ],
+                'location_about' => [
+                    'label' => '<location_about>',
+                    'description' => 'Your own description of this location.',
+                    'default_enabled' => false,
+                ],
             ],
             'enabled_character_subsections' => [
                 'basic_summary' => [
@@ -961,6 +989,36 @@ if (!function_exists('synthGetPromptContextOptionCatalog')) {
                 'drunk' => [
                     'label' => '<drunk>',
                     'description' => 'That the NPC is drunk, and how it shows.',
+                ],
+            ],
+            'enabled_added_sections' => [
+                'first_meeting' => [
+                    'label' => '<first_meeting>',
+                    'description' => 'That the NPC has barely talked with you. Needs First-Meeting Length.',
+                ],
+                'nearby_audience_observation' => [
+                    'label' => '<nearby_audience_observation>',
+                    'description' => 'Who the game saw near you when you spoke.',
+                ],
+                'nearby_actor_states' => [
+                    'label' => '<nearby_actor_states>',
+                    'description' => 'The health, activity and belongings of people nearby.',
+                ],
+                'nearby_public_profiles' => [
+                    'label' => '<nearby_public_profiles>',
+                    'description' => 'What everyone knows about saved NPCs nearby.',
+                ],
+                'world_state' => [
+                    'label' => '<world_state>',
+                    'description' => 'The scene details the game sent with your line.',
+                ],
+                'current_observed_equipment' => [
+                    'label' => '<current_observed_equipment>',
+                    'description' => 'What you and the NPC wear and hold right now.',
+                ],
+                'character_form_context' => [
+                    'label' => '<character_form_context>',
+                    'description' => 'How characters who cannot talk normally, or hide who they are, should answer.',
                 ],
             ],
             'enabled_nearby_actor_subsections' => [

@@ -259,6 +259,16 @@ CTE (`NpcRecentHistory::notesForReader`) and `TurnPromptBuilder` adds them to th
 Only native turns read them; notes from another save or a rolled-back branch never appear. A note added after the last
 published context appears from the next turn.
 
+## FirstMeeting
+
+`<first_meeting>` tells an NPC that has answered you fewer than `FIRST_MEETING_EXCHANGES` times (0-50, 0 = off) to treat you as someone
+new. An exchange is a request the NPC answered to you aloud, counted through the loaded save's history ancestry. Player turns only.
+
+## GameStartDate
+
+`GAME_START_DATE` moves the date that game time counts from, in prompts, diaries, first-met memories and the Adventure journal. The SQL
+date functions still count from 2287-10-23, so their readers work the date out again when the setting is changed.
+
 ## Spectator
 
 `Spectator` holds the request-time checks for the global `general / player.spectator` policy (Version20261222130000,
