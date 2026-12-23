@@ -94,6 +94,16 @@ final class Npc extends AbstractNpc
         return NpcDao::current($db)->namesForPlaythrough($playthroughId, $limit);
     }
 
+    /**
+     * The characters whose own row or profile sets one of two on/off settings, as stored text.
+     *
+     * @return list<array{npc_name: string, learns: ?string, tracked: ?string}>
+     */
+    public static function learningSwitches(?object $db, string $playthroughId, string $learnsKey, string $trackedKey): array
+    {
+        return NpcDao::current($db)->learningSwitches($playthroughId, $learnsKey, $trackedKey);
+    }
+
     /** Only one character linked to the observed identity can own a death or return. */
     public static function registeredEventActor(object $db, string $playthrough, array $actor): ?int {
         if (($actor['playthrough_id'] ?? null) !== $playthrough || strtoupper($actor['form_id']) === '0X00000014') {

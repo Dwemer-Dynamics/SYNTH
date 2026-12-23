@@ -69,6 +69,7 @@ use Synth\Core\DbManager\Dao\ItemDescriptionCustomDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionRequestDao;
 use Synth\Core\DbManager\Dao\IttConnectorDao;
+use Synth\Core\DbManager\Dao\LibraryRemovedDao;
 use Synth\Core\DbManager\Dao\LlmConnectorDao;
 use Synth\Core\DbManager\Dao\LlmRequestLogDao;
 use Synth\Core\DbManager\Dao\LocationCatalogStateDao;
@@ -219,6 +220,7 @@ final class Database
         NpcBiographyTemplateCustomDao::class,
         NpcBiographyGenerationDao::class,
         ItemDescriptionRequestDao::class,
+        LibraryRemovedDao::class,
         ReadableDao::class,
         NpcProfileRuleDao::class,
         NpcProfileRevisionDao::class,

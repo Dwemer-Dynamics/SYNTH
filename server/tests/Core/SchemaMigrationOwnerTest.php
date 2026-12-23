@@ -8,7 +8,7 @@ require_once dirname(__DIR__).'/Fixtures/DatabaseTestCase.php';
 // schema, and concurrent, transactional or killed runs stay consistent.
 final class SchemaMigrationOwnerTest extends DatabaseTestCase
 {
-    /** @var list<string> Strictly pinned list of all 99 shipped schema migrations in sorted order. */
+    /** @var list<string> Strictly pinned list of all 103 shipped schema migrations in sorted order. */
     private const SHIPPED_VERSIONS = [
         'Synth\\Migrations\\Version20261117000000',
         'Synth\\Migrations\\Version20261117100000',
@@ -107,6 +107,10 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         'Synth\\Migrations\\Version20270125100100',
         'Synth\\Migrations\\Version20270125110000',
         'Synth\\Migrations\\Version20270125120000',
+        'Synth\\Migrations\\Version20270125120100',
+        'Synth\\Migrations\\Version20270125120200',
+        'Synth\\Migrations\\Version20270126100000',
+        'Synth\\Migrations\\Version20270126100100',
         'Synth\\Migrations\\Version20270127100000',
         'Synth\\Migrations\\Version20270127100100',
     ];
@@ -329,7 +333,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     {
         $result = $this->bootstrap();
         self::assertSame(0, $result['exit'], $result['output']);
-        self::assertCount(99, self::SHIPPED_VERSIONS);
+        self::assertCount(103, self::SHIPPED_VERSIONS);
         self::assertSame('Synth\\Migrations\\Version20270127100100', self::latestShippedVersion());
         self::assertStringContainsString('schema migrations recorded: '.count(self::SHIPPED_VERSIONS).' (latest '.self::latestShippedVersion().')', $result['output']);
         self::assertSame(self::SHIPPED_VERSIONS, array_keys($this->recorded()));

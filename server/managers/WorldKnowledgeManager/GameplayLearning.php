@@ -6,11 +6,12 @@
  * and read by GameplayKnowledge. No model or network call; only registered NPCs (core_npc) learn, never the player.
  *
  * - Introductions (talk, party): when an NPC answers the player, it and each companion in the party have met (basic).
- *   Meeting on PARTY_DAYS different game days makes it advanced. Two companions travelling together count as party.
+ *   Meeting on enough different game days (WORLDKNOWLEDGE_GAMEPLAY_KNOWS_TALK_DAYS or _PARTY_DAYS, 3) makes it advanced.
+ *   Two companions travelling together count as party.
  * - Overheard names (heard_of): a registered NPC named in the player's line is heard of by the answering NPC and the
  *   party; named in the answer, by the party; named in an overheard vanilla line (context.observed_dialogue), by its
  *   granted witnesses; named in a book, magazine or terminal the player read, by the companions present. At most
- *   HEARD_PER_LINE names a line (a reading counts as one).
+ *   HEARD_PER_LINE names a line, and WORLDKNOWLEDGE_GAMEPLAY_BOOKS_TOPICS_PER_BOOK (3) a reading.
  * - Quest milestones (quest): when the game reports a quest started that has reviewed participants
  *   (data/fallout_quest_knowledge_rules.json), its participants have met.
  * - World events (crime, downed): a witnessed crime (context.world_events crime_witnessed) is a fact about the player
@@ -30,7 +31,7 @@
  *   nothing). When WORLDKNOWLEDGE_GROUP_DEATHS_MIN (3) deaths happened there within WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS
  *   (24) game hours, the place gets one fact, "{{player}} killed <n> people at <place>." when the player killed every one,
  *   else "<n> people were killed at <place>.", for the audience present and the companions, spread from the place (base
- *   group 2, plus RumorSeverity::EXTRA_DEATH for each death past the first). A death without a place or game time is not
+ *   group 2, plus the Extra Death points for each death past the first). A death without a place or game time is not
  *   counted.
  * - Returns from the dead (context.actor_events kind resurrected): a registered NPC alive again ends its death facts
  *   learned before, so they are no longer told, spread or renewed. A later death adds a new fact.
@@ -56,6 +57,10 @@
  *   generation, so a kill undone by a reload is never told once game time passes it again (rewind()). Later contexts of
  *   one generation never rewind: they arrive out of game-time order. A retried world event adds no second fact.
  *
+ * Settings (WorldKnowledgeGameplaySettings) switch producers off: Knows every acquaintance, Followers party changes, Deaths
+ * downed NPCs and every death fact, one switch a crime, and Rumors the spread of any fact past its audience. An NPC that does
+ * not learn (GameplayLearners) is never a reader, and nothing is recorded about one that may not be learned about.
+ *
  * The context-admission producers run inside admission's transaction, so every value is checked against the table
  * constraints before it is written. Nothing is recorded while WORLDKNOWLEDGE_GAMEPLAY is off.
  */
@@ -79,7 +84,6 @@ require_once dirname(__DIR__) . '/ExtensionManager/Native/game_plugins.php';
 
 final class GameplayLearning
 {
-    public const PARTY_DAYS = 3;
     public const HEARD_PER_LINE = 3;
     /** How far apart in game time (one game hour) a player kill and a witnessed murder may be and still be one event. */
     public const MURDER_PAIR_GAMETS = 416_666; // GAMETS_PER_DAY / 24
@@ -134,11 +138,12 @@ final class GameplayLearning
                     $companions[$tag] = self::name($name);
                 }
             }
+            $who = GameplayLearners::load($db, $playthrough);
             $day = intdiv(max(0, $gamets), GameplayKnowledge::GAMETS_PER_DAY);
             $inParty = isset($companions[$speakerTag]);
             foreach ($companions as $tag => $name) {
                 if ($tag !== $speakerTag) {
-                    self::meet($db, $playthrough, $gamets, $day, $inParty ? 'party' : 'talk', [$speakerTag, self::name($speaker)], [$tag, $name]);
+                    self::meet($db, $who, $playthrough, $gamets, $day, $inParty ? 'party' : 'talk', [$speakerTag, self::name($speaker)], [$tag, $name]);
                 }
             }
             $listeners = $companions;
@@ -185,6 +190,10 @@ final class GameplayLearning
         if (!is_string($payload['playthrough_id'] ?? null) || !GameplayKnowledge::enabled()) {
             return;
         }
+        $names = WorldKnowledgeGameplaySettings::load()->bookTopics;
+        if ($names === 0) {
+            return;
+        }
         $playerTag = GameplayKnowledge::tag(strval($payload['player']['display_name'] ?? ''));
         $companions = [];
         foreach ((array) ($payload['actor_states'] ?? []) as $state) {
@@ -194,7 +203,7 @@ final class GameplayLearning
             }
         }
         self::hear($db, $payload['playthrough_id'], self::gamets($payload), $title . '. ' . $text, $companions,
-            strval($payload['player']['display_name'] ?? ''));
+            strval($payload['player']['display_name'] ?? ''), $names);
     }
 
     /**
@@ -216,6 +225,7 @@ final class GameplayLearning
         $gamets = self::gamets($payload);
         $day = GameplayKnowledge::GAMETS_PER_DAY;
         [$at, $place, $regions, $playerTag, $present] = self::scene($payload);
+        $who = GameplayLearners::load($db, $playthrough);
         $registered = null;
         $settlement = null;
         $companions = null;
@@ -225,6 +235,9 @@ final class GameplayLearning
                 continue;
             }
             if ($world['kind'] === 'crime_witnessed') {
+                if (!($who->settings->crimes[$world['crime']] ?? true)) {
+                    continue;
+                }
                 $witnesses = [];
                 foreach ($world['witnesses'] as $form) {
                     $tag = GameplayKnowledge::tag($form['display_name']);
@@ -233,19 +246,19 @@ final class GameplayLearning
                     }
                 }
                 $settlement ??= self::inSettlement($db, $payload);
-                $rating = RumorSeverity::rate(RumorSeverity::score(in_array($world['crime'], ['murder', 'assault'], true)
+                $rating = $who->rate(RumorSeverity::score(in_array($world['crime'], ['murder', 'assault'], true)
                     ? $world['crime'] : 'crime', false, false, $settlement, count(array_unique($witnesses))), $gamets, $place, $regions);
                 // A player kill already held as a death fact becomes this witnessed murder, with the higher rating.
                 if ($world['crime'] === 'murder' && $gamets > 0 && WorldKnowledgeGameplay::foldMurder($db, $playthrough, 'death',
                     ' by ' . GameplayKnowledge::PLAYER . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
-                    $gamets + self::MURDER_PAIR_GAMETS, null, null, null, array_slice(array_values(array_unique($witnesses)), 0, 16),
+                    $gamets + self::MURDER_PAIR_GAMETS, null, null, null, array_slice($who->readers(array_values(array_unique($witnesses))), 0, 16),
                     $rating['spread'], $rating)) {
                     continue;
                 }
                 $what = ['murder' => 'committing murder', 'assault' => 'attacking someone', 'theft' => 'stealing',
                     'pickpocket' => 'picking someone\'s pocket'][$world['crime']];
                 // A murder never renews: the witnessed murder names no victim, so two murders at a place are not one.
-                self::fact($db, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'crime',
+                self::fact($db, $who, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'crime',
                     GameplayKnowledge::PLAYER . ' was seen ' . $what . $at . '.', $witnesses, $rating['spread'], $key, $gamets, $rating,
                     $world['crime'] === 'murder' || $place === '' ? null : 'crime:' . $world['crime'] . ':' . $place);
             } elseif ($world['kind'] === 'downed') {
@@ -253,10 +266,10 @@ final class GameplayLearning
                 $tag = GameplayKnowledge::tag($name);
                 $registered ??= array_map(static fn (string $npc): string => GameplayKnowledge::tag($npc),
                     Npc::namesForPlaythrough($db, $playthrough, 2000));
-                if ($tag === '' || $tag === $playerTag || !in_array($tag, $registered, true)) {
+                if ($tag === '' || $tag === $playerTag || !$who->settings->deaths || !$who->tracked($tag) || !in_array($tag, $registered, true)) {
                     continue;
                 }
-                self::fact($db, $playthrough, $tag, $name, 'downed', $name . ' was badly hurt' . $at . '.',
+                self::fact($db, $who, $playthrough, $tag, $name, 'downed', $name . ' was badly hurt' . $at . '.',
                     array_values(array_unique(array_merge([$tag], $present))),
                     $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]], $key, $gamets, null,
                     'downed:' . $tag . ':' . $place);
@@ -270,9 +283,9 @@ final class GameplayLearning
                 $companions ??= self::companions($payload, $playerTag);
                 $audience = array_values(array_unique(array_merge($present, $companions)));
                 $settlement ??= self::inSettlement($db, $payload);
-                $rating = RumorSeverity::rate(RumorSeverity::score('cleared', true, false, $settlement, count($audience)),
+                $rating = $who->rate(RumorSeverity::score('cleared', true, false, $settlement, count($audience)),
                     $gamets, $whereTag, $regions);
-                self::fact($db, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'happening', GameplayKnowledge::PLAYER
+                self::fact($db, $who, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'happening', GameplayKnowledge::PLAYER
                     . ($companions === [] ? '' : ' and party') . ' cleared ' . $where . '.', $audience, $rating['spread'], $key,
                     $gamets, $rating, 'cleared:' . $whereTag);
             }
@@ -323,9 +336,14 @@ final class GameplayLearning
         $registered = null;
         $companions = null;
         $tallied = null;
+        $who = null;
         foreach ((array) ($batch['events'] ?? []) as $index => $record) {
             $kind = is_array($record) ? ($record['kind'] ?? '') : '';
             if ($kind !== 'death' && $kind !== 'resurrected') {
+                continue;
+            }
+            $who ??= GameplayLearners::load($db, $playthrough);
+            if ($kind === 'death' && !$who->settings->deaths) {
                 continue;
             }
             // Every death but the player's at a known place and game time counts toward a group of deaths there.
@@ -371,11 +389,14 @@ final class GameplayLearning
                 $companions ??= self::companions($payload, $playerTag);
                 $audience = array_values(array_unique(array_merge($present, $companions)));
                 $settlement ??= self::inSettlement($db, $payload);
-                $rating = RumorSeverity::rate(RumorSeverity::score('feat', true, false, $settlement, count($audience)),
+                $rating = $who->rate(RumorSeverity::score('feat', true, false, $settlement, count($audience)),
                     $gamets, $place, $regions);
-                self::fact($db, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'happening', GameplayKnowledge::PLAYER . ' killed '
+                self::fact($db, $who, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'happening', GameplayKnowledge::PLAYER . ' killed '
                     . ($legendary ? 'a legendary ' . $foe . $at : $foe . ', a far stronger foe' . ($at === '' ? '' : ',' . $at)) . '.',
                     $audience, $rating['spread'], $key, $gamets, $rating, $place === '' ? null : 'feat:' . $victimTag . ':' . $place);
+                continue;
+            }
+            if (!$who->tracked($victimTag)) {
                 continue;
             }
             $byPlayer = strtoupper(strval($record['other_actor']['form_id'] ?? '')) === '0X00000014';
@@ -395,7 +416,7 @@ final class GameplayLearning
                 : $victim . ' was killed' . ($weapon !== '' ? ' with ' . $weapon : '') . ' by ' . $killer . $at . '.';
             // The victim is a registered NPC, so it scores as a profiled subject.
             $settlement ??= self::inSettlement($db, $payload);
-            $rating = RumorSeverity::rate(RumorSeverity::score('death', true, isset($followers[$victimTag]),
+            $rating = $who->rate(RumorSeverity::score('death', true, isset($followers[$victimTag]),
                 $settlement, count(array_diff(array_unique($present), [$victimTag]))), $gamets, $place, $regions);
             // The identity prefix survives either murder fold. Legacy name keys never match a new death.
             $renewKey = 'actor-death:' . $owner . ':' . ($byPlayer ? 'player' : ($killerTag === '' ? 'none' : $killerTag));
@@ -403,7 +424,7 @@ final class GameplayLearning
             if ($byPlayer && $gamets > 0 && WorldKnowledgeGameplay::foldMurder($db, $playthrough, 'crime',
                 GameplayKnowledge::PLAYER . ' was seen committing murder' . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
                 $gamets + self::MURDER_PAIR_GAMETS, $victimTag, mb_substr($victim, 0, 120, 'UTF-8'), mb_substr($text, 0, 300, 'UTF-8'),
-                array_slice(array_values(array_unique(array_merge($audience, $present))), 0, 16), $rating['spread'], $rating, $renewKey)) {
+                array_slice($who->readers(array_values(array_unique(array_merge($audience, $present)))), 0, 16), $rating['spread'], $rating, $renewKey)) {
                 continue;
             }
             $key = 'death:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
@@ -411,25 +432,24 @@ final class GameplayLearning
             if (strlen($key) > 200) {
                 continue;
             }
-            self::fact($db, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $rating['spread'],
+            self::fact($db, $who, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $rating['spread'],
                 $key, $gamets, $rating, $renewKey);
         }
         if ($tallied === null) {
             return;
         }
         // Enough deaths at this place within the group window: one happening about the place, renewed by later deaths.
-        $from = max(1, $gamets - intdiv(self::setting('WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS', 24, 1, 168)
-            * GameplayKnowledge::GAMETS_PER_DAY, 24));
+        $from = max(1, $gamets - intdiv($who->settings->groupWindowHours * GameplayKnowledge::GAMETS_PER_DAY, 24));
         $deaths = WorldKnowledgeDeathTallyDao::current($db)->countSince($playthrough, $place, $from, $gamets, self::GROUP_MAX_DEATHS);
-        if ($deaths['count'] < self::setting('WORLDKNOWLEDGE_GROUP_DEATHS_MIN', 3, 2, 50)) {
+        if ($deaths['count'] < $who->settings->groupMinDeaths) {
             return;
         }
         $companions ??= self::companions($payload, $playerTag);
         $audience = array_values(array_unique(array_merge($present, $companions)));
         $settlement ??= self::inSettlement($db, $payload);
-        $rating = RumorSeverity::rate(RumorSeverity::score('group', false, false, $settlement, count($audience))
-            + ($deaths['count'] - 1) * RumorSeverity::EXTRA_DEATH, $gamets, $place, $regions);
-        self::fact($db, $playthrough, $place, substr($at, 4), 'happening', ($deaths['by_player']
+        $rating = $who->rate(RumorSeverity::score('group', false, false, $settlement, count($audience))
+            + ($deaths['count'] - 1) * $who->settings->severity->points('extra_death'), $gamets, $place, $regions);
+        self::fact($db, $who, $playthrough, $place, substr($at, 4), 'happening', ($deaths['by_player']
             ? GameplayKnowledge::PLAYER . ' killed ' . $deaths['count'] . ' people' : $deaths['count'] . ' people were killed') . $at . '.',
             $audience, $rating['spread'], 'group:' . $tallied, $gamets, $rating, 'group:' . $place, null, $from);
     }
@@ -449,6 +469,10 @@ final class GameplayLearning
         if (!is_string($playthrough) || $playthrough === '' || !GameplayKnowledge::enabled()) {
             return;
         }
+        $who = GameplayLearners::load($db, $playthrough);
+        if (!$who->settings->followers) {
+            return;
+        }
         $gamets = self::gamets($payload);
         [, $place, , $playerTag] = self::scene($payload);
         $companions = [];
@@ -465,13 +489,13 @@ final class GameplayLearning
             foreach ((array) ($transition[$field] ?? []) as $member) {
                 $name = self::name(strval($member['display_name'] ?? ''));
                 $tag = GameplayKnowledge::tag($name);
-                if ($tag === '' || $tag === $playerTag || !in_array($tag, $registered, true)) {
+                if ($tag === '' || $tag === $playerTag || !$who->tracked($tag) || !in_array($tag, $registered, true)) {
                     continue;
                 }
                 $key = 'party:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
                     . strval($transition['event_id'] ?? '') . ':' . strval($member['form_id'] ?? '');
                 if (strlen($key) <= 200) {
-                    self::fact($db, $playthrough, $tag, $name, 'party', $name . $verb . GameplayKnowledge::PLAYER . '.',
+                    self::fact($db, $who, $playthrough, $tag, $name, 'party', $name . $verb . GameplayKnowledge::PLAYER . '.',
                         array_merge([$tag], $companions), $spread, $key, $gamets, null, 'party:' . $tag . ':' . $field,
                         'party:' . $tag . ':' . ($field === 'joined' ? 'left' : 'joined'));
                 }
@@ -525,6 +549,10 @@ final class GameplayLearning
         if ($started === []) {
             return;
         }
+        $who = GameplayLearners::load($db, $playthrough);
+        if (!$who->settings->knows) {
+            return;
+        }
         $gamets = self::gamets($event['payload']);
         try {
             $quests = \synthQuestAccessCatalogue()['quests'];
@@ -545,7 +573,7 @@ final class GameplayLearning
             }
             foreach ($people as $subject => $name) {
                 foreach (array_keys($people) as $reader) {
-                    if ($reader !== $subject) {
+                    if ($reader !== $subject && $who->tracked((string) $subject) && $who->learns((string) $reader)) {
                         WorldKnowledgeGameplay::addAcquaintance($db, $playthrough, $subject, $name, $reader, 'basic', 'quest', $gamets);
                     }
                 }
@@ -566,7 +594,11 @@ final class GameplayLearning
             return;
         }
         try {
-            self::meet($db, $playthrough, $gamets, intdiv($gamets, GameplayKnowledge::GAMETS_PER_DAY), 'talk',
+            $who = GameplayLearners::load($db, $playthrough);
+            if (!$who->settings->bgl || !$who->settings->bglCounts) {
+                return;
+            }
+            self::meet($db, $who, $playthrough, $gamets, intdiv($gamets, GameplayKnowledge::GAMETS_PER_DAY), 'talk',
                 [$leftTag, self::name($left)], [$rightTag, self::name($right)]);
         } catch (Throwable $exception) {
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'GameplayLearning', 'Nothing learned from the meeting (' . $exception::class . ').');
@@ -584,11 +616,16 @@ final class GameplayLearning
     public static function rumor(string $playthrough, string $subject, string $subjectName, string $text, array $audience,
         string $place, array $regions, string $sourceKey, int $gamets): void
     {
-        $profiled = $subject === self::PLAYER_TAG || in_array($subject, array_map(static fn (string $npc): string
+        $who = GameplayLearners::load(null, $playthrough);
+        $registered = in_array($subject, array_map(static fn (string $npc): string
             => GameplayKnowledge::tag($npc), Npc::namesForPlaythrough(null, $playthrough, 2000)), true);
-        $rating = RumorSeverity::rate(RumorSeverity::score('rumor', $profiled, false, false, count(array_unique($audience))),
+        if ($registered && !$who->tracked($subject)) {
+            return;
+        }
+        $profiled = $subject === self::PLAYER_TAG || $registered;
+        $rating = $who->rate(RumorSeverity::score('rumor', $profiled, false, false, count(array_unique($audience))),
             $gamets, $place, $regions);
-        self::fact(null, $playthrough, $subject, self::name($subjectName), 'rumor', $text, $audience, $rating['spread'], $sourceKey,
+        self::fact(null, $who, $playthrough, $subject, self::name($subjectName), 'rumor', $text, $audience, $rating['spread'], $sourceKey,
             $gamets, $rating);
     }
 
@@ -603,35 +640,48 @@ final class GameplayLearning
         return $place !== null && (LocationTags::isRegion($place['tags']) || LocationTags::isRegion($place['region_tags']));
     }
 
-    // Both NPCs met on game day $day; PARTY_DAYS different days make it advanced, both ways.
-    private static function meet(?object $db, string $playthrough, int $gamets, int $day, string $rule, array $left, array $right): void
+    // Both NPCs met on game day $day; enough different days of the rule (party or talk) make it advanced, both ways.
+    private static function meet(?object $db, GameplayLearners $who, string $playthrough, int $gamets, int $day, string $rule, array $left, array $right): void
     {
+        if (!$who->settings->knows) {
+            return;
+        }
+        $needed = $rule === 'party' ? $who->settings->partyDays : $who->settings->talkDays;
         foreach ([[$left, $right], [$right, $left]] as [[$subject, $subjectName], [$reader]]) {
-            if ($subjectName === '') {
+            if ($subjectName === '' || !$who->tracked($subject) || !$who->learns($reader)) {
                 continue;
             }
             $days = WorldKnowledgeGameplay::countMeeting($db, $playthrough, $subject, $subjectName, $reader, $rule, $gamets, $day);
-            if ($days >= self::PARTY_DAYS) {
+            if ($days >= $needed) {
                 WorldKnowledgeGameplay::addAcquaintance($db, $playthrough, $subject, $subjectName, $reader, 'advanced', $rule, $gamets);
             }
         }
     }
 
     // The registered NPCs a line names become heard of (basic) for each listener tag.
-    private static function hear(?object $db, string $playthrough, int $gamets, string $line, array $listeners, string $playerName): void
+    private static function hear(?object $db, string $playthrough, int $gamets, string $line, array $listeners, string $playerName,
+        int $limit = self::HEARD_PER_LINE): void
     {
         if ($listeners === [] || trim($line) === '') {
             return;
         }
+        $names = GameplayKnowledge::mentioned($db, $playthrough, mb_strcut($line, 0, self::MAX_LINE_BYTES, 'UTF-8'), $limit);
+        if ($names === []) {
+            return;
+        }
+        $who = GameplayLearners::load($db, $playthrough);
+        if (!$who->settings->knows) {
+            return;
+        }
         $playerTag = GameplayKnowledge::tag($playerName);
-        foreach (GameplayKnowledge::mentioned($db, $playthrough, mb_strcut($line, 0, self::MAX_LINE_BYTES, 'UTF-8'), self::HEARD_PER_LINE) as $name) {
+        foreach ($names as $name) {
             $subject = GameplayKnowledge::tag($name);
             $name = self::name($name);
-            if ($subject === '' || $subject === $playerTag || $name === '') {
+            if ($subject === '' || $subject === $playerTag || $name === '' || !$who->tracked($subject)) {
                 continue;
             }
             foreach (array_keys($listeners) as $reader) {
-                if ($reader !== $subject) {
+                if ($reader !== $subject && $who->learns((string) $reader)) {
                     WorldKnowledgeGameplay::addAcquaintance($db, $playthrough, $subject, $name, $reader, 'basic', 'heard_of', $gamets);
                 }
             }
@@ -641,11 +691,12 @@ final class GameplayLearning
     // A fact with a valid audience, within the table's bounds; skipped when nobody can read it. $rating is its severity, or null.
     // With a $renewKey, a live fact of that key is renewed instead (unless a fact of the $supersededBy key is newer); with
     // $heldSince too, no fact is added while one of that key learned from that game time on is held, told or not.
-    private static function fact(?object $db, string $playthrough, string $subject, string $subjectName, string $rule, string $text,
+    private static function fact(?object $db, GameplayLearners $who, string $playthrough, string $subject, string $subjectName, string $rule, string $text,
         array $audience, array $spread, string $sourceKey, int $gamets, ?array $rating = null, ?string $renewKey = null,
         ?string $supersededBy = null, ?int $heldSince = null): void
     {
-        $audience = array_slice(array_values(array_unique($audience)), 0, 16);
+        $audience = array_slice($who->readers(array_values(array_unique($audience))), 0, 16);
+        $spread = $who->settings->rumors ? $spread : [];
         if ($audience === [] || $subjectName === '') {
             return;
         }
@@ -725,6 +776,7 @@ final class GameplayLearning
         return match (true) {
             is_array($result) => ['fact_id' => $factId] + $result,
             $result === 'renewed_today' => throw EditError::conflict('This rumor was already renewed today (game time).', 'renewed_today'),
+            $result === 'max_days' => throw EditError::conflict('A rumor is told for at most ' . self::MAX_MANUAL_DAYS . ' game days.', 'max_days'),
             $result === 'not_live' => throw EditError::notFound('No rumor told now has that id.'),
             default => throw EditError::conflict('The loaded game changed. Refresh and try again.', 'load_changed'),
         };
@@ -808,18 +860,6 @@ final class GameplayLearning
         $name = trim(preg_replace('/\s+/u', ' ', preg_replace('/[\p{C}<>{}]+/u', ' ', $name) ?? '') ?? '');
 
         return mb_substr($name, 0, 60, 'UTF-8');
-    }
-
-    /** An integer setting within $min to $max; $default when it is unset or unreadable. */
-    private static function setting(string $key, int $default, int $min, int $max): int
-    {
-        try {
-            $value = \Synth\Managers\ConfigManager\ConfigManager::shared()->effective($key);
-        } catch (Throwable) {
-            $value = null;
-        }
-
-        return max($min, min($max, is_int($value) ? $value : (is_numeric($value) ? (int) $value : $default)));
     }
 
     /** The captured game time of a context payload; 0 when it has none. */

@@ -561,7 +561,7 @@ final class RumorJudgeWorker extends RuntimeWorker
     }
 
     /**
-     * Persists judged verdicts (judge, severity, expires_gamets, suppressed, spread, spread_tags) inside a single
+     * Persists judged verdicts (judge, judge_confidence, severity, expires_gamets, suppressed, spread, spread_tags) inside a single
      * load-fenced transaction. Returns the number of updated rows, or null if the active load changed.
      *
      * @param array{session_id: string, generation: int, playthrough_id: string, gamets: int, worldspace?: string, load_key?: string} $load
@@ -624,6 +624,7 @@ final class RumorJudgeWorker extends RuntimeWorker
                     $judged += $connection->executeStatement(
                         'UPDATE public.core_worldknowledge_fact
                             SET judge = ?,
+                                judge_confidence = ?,
                                 severity = ?,
                                 expires_gamets = ?,
                                 suppressed = CAST(? AS boolean),
@@ -635,6 +636,7 @@ final class RumorJudgeWorker extends RuntimeWorker
                             AND judge IS NULL',
                         [
                             $verdict['judge'],
+                            $verdict['confidence'],
                             $verdict['severity'],
                             $expiresGamets,
                             $suppressed ? 'true' : 'false',

@@ -228,6 +228,12 @@ body .settings-page button.st-more-toggle[aria-expanded="true"] { color: var(--s
     .settings-page .st-row > .st-row-error { grid-area: error; }
     .settings-page .st-row > :is(select, input, textarea, .st-pick-field, .st-cx-current) { grid-area: control; }
 }
+@media (min-width: 761px) {
+    .settings-page .st-panel .st-group.is-compact .st-rows { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+    .settings-page .st-panel .st-group.is-compact .st-row, .settings-page .st-panel[data-category] .st-group.is-compact .st-row:has(> [data-favorite]) {
+        grid-column: auto; grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "control" "help" "error"; align-content: start;
+    }
+}
 .settings-page .st-row .sc-control { width: auto; }
 .settings-page .st-row :is(select, input[type=text], input[type=url]) { min-height: 32px; padding: 4px 8px; font-size: 13px; }
 /* Jump To bar: CHIM's chips with section icons. */

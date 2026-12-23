@@ -241,12 +241,12 @@ SynthUi.page('questgen', ctx => {
         $('[data-draft-panel]').hidden = !draftsReady;
         $('[data-draft-note]').hidden = draftsReady;
         $('[data-draft-note]').textContent = body.drafts_enabled === true
-            ? 'Choose a JSON chat connector (AI Quest Drafts Connector or Summaries) to generate drafts.'
-            : 'AI drafting is off (AI Quest Drafts, in Global Settings). You can still write quests.';
+            ? 'Choose a JSON chat connector (Quest Writing Model or Summaries) to generate drafts.'
+            : 'AI drafting is off (AI Writes New Quests, in Settings, World & Lore). You can still write quests.';
         activationFingerprint = body.activation_fingerprint;
         stopAll.title = activationFingerprint ? 'Verify the loaded game before confirming.' : 'No active AI quests in this playthrough.';
 
-        $('[data-switches]').textContent = 'Conversation progress ' + (body.progression_enabled ? 'on' : 'off (AI Quest Progression)')
+        $('[data-switches]').textContent = 'Conversation progress ' + (body.progression_enabled ? 'on' : 'off (Advance Quests From Dialogue)')
             + ' · rewards ' + (body.rewards_enabled ? 'on' : 'off (AI Quest Rewards)') + ', in Global Settings.';
         $('[data-editor]').hidden = $('[data-aside]').hidden = false;
         status(line, '');
@@ -393,8 +393,8 @@ Type STOP ALL to confirm.`);
     });
 
     const DRAFT_ERRORS = {
-        creation_disabled: 'Quest drafts are off. Turn on AI Quest Drafts in Global Settings.',
-        no_connector: 'Quest drafts need a JSON chat connector. Choose AI Quest Drafts Connector or Summaries.',
+        creation_disabled: 'Quest drafts are off. Turn on AI Writes New Quests in Settings, World & Lore.',
+        no_connector: 'Quest drafts need a JSON chat connector. Choose Quest Writing Model or Summaries.',
         generation_in_progress: 'Another draft is being written. Try again in a moment.',
         invalid_generated_definition: 'The model did not write a usable quest. Try again or reword the idea.',
     };

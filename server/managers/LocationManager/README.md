@@ -32,11 +32,14 @@ and map position, cleared/discovered state per playthrough). Design: [`docs/LOCA
   row per location that no export touches; `PATCH` needs the `revision` it read (409 `stale`), a name equal to the game's is
   stored as none, and "Use game values" writes the row empty, so the revision only grows. Routes:
   `api/v1/editing/location-overrides.php`. Background Life still uses the game's names for now.
-- `LocationPlaces`: places the player named (`core_location_place`, design section 9). Checks the name (1 to 80 characters,
+- `LocationPlaces`: places the player named for one playthrough (`core_location_place`) or for every one
+  (`core_location_place_shared`) (design section 9). Checks the name (1 to 80 characters,
   no control characters), radius (256 to 20000 game units, default 2048) and description (at most 1000 characters). `here()`
   asks the running flat game bound to the playthrough where the player is (`BglTracker::player`, one call, never stored) and
-  refuses `no_game`, `no_position`, `interior`, `name_taken` or `limit` (64 per playthrough); `update()` needs the
-  `updated_at` it read. A place belongs to the playthrough, not to a save. Routes: `api/v1/editing/location-places.php`.
+  refuses `no_game`, `no_position`, `interior`, `name_taken`, `limit` (64 per playthrough) or
+  `shared_limit` (64); `update()` needs the
+  `updated_at` it read and shares a place with `shared: true`, one way. An unshared place belongs to the
+  playthrough, not to a save. Routes: `api/v1/editing/location-places.php`.
 - `LocationPlaceWire`: the in-game chat's `/place <name> | <description>` (wire event `place_name`). It rides `rpc.game` (the
   v2 capability list is full) and is granted as `place_names` in the init status together with the RPC token. It checks the
   session is active at the event's generation, calls `LocationPlaces::here()` for the session's playthrough with that
@@ -47,7 +50,7 @@ and map position, cleared/discovered state per playthrough). Design: [`docs/LOCA
   with no revision) or `remove`. It is granted as `place_editor` beside `place_names`. The answer is `place_result` (detail:
   the outcome) with `place_state` {outcome, here, count, limit}, or `place_refused` (also `not_found`). Types are
   `LocationPlaces::CUSTOM_TAGS` (home, camp, settlement, city, bar, shop, farm, landmark), stored in `core_location_place.tags`
-  and named in the prompt's named-place line.
+  and named in the prompt's named-place line. The game shows, counts and changes the playthrough's own places only.
 
 Limit: the context carries no exact player position, so the "player is at" test uses the nearby line's anchor: the current
 place's catalog position, or outdoors the nearest observed actor within 2000 units. With no actor that close outdoors, the

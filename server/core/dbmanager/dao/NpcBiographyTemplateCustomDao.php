@@ -1,6 +1,6 @@
 <?php
 
-// Reads and writes core_npc_biography_template_custom: reads by key, and the upsert, truncate and export the NPC biography page uses.
+// Reads and writes core_npc_biography_template_custom: reads by key, and the upserts and the export the NPC biography page uses.
 
 declare(strict_types=1);
 
@@ -51,12 +51,6 @@ final class NpcBiographyTemplateCustomDao
         );
     }
 
-    /** Empties the custom templates table and resets its identity (TRUNCATE ... RESTART IDENTITY CASCADE). Throws on a database error. */
-    public function truncate(): void
-    {
-        $this->connection()->executeStatement('TRUNCATE TABLE public.core_npc_biography_template_custom RESTART IDENTITY CASCADE');
-    }
-
     /** Every custom template for the CSV export, ordered by npc_name. @return list<array<string, mixed>> */
     public function exportRows(): array
     {
@@ -82,7 +76,8 @@ final class NpcBiographyTemplateCustomDao
         if (!isset($row['npc_name'])) {
             return false;
         }
-        $updates = [];
+        // An upload shows as Custom, also when it replaces a biography typed on the page.
+        $updates = ["origin = 'import'"];
         foreach (array_keys($row) as $column) {
             $updates[] = $column.' = EXCLUDED.'.$column;
         }

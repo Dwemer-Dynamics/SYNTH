@@ -88,7 +88,8 @@ without a biography template still reads the articles of its home and faction. P
 **Producers** (`GameplayLearning`, no model or network call; only registered NPCs, never the player):
 
 - **Introductions.** After an NPC answers the player (legacy v2 pipeline, `TurnPostRequest`), it and each companion
-  have met (`talk`, or `party` when the speaker is a companion too). Meeting on 3 different game days makes it advanced.
+  have met (`talk`, or `party` when the speaker is a companion too). Meeting on `WORLDKNOWLEDGE_GAMEPLAY_KNOWS_TALK_DAYS`
+  or `_PARTY_DAYS` (3) different game days makes it advanced.
 - **Overheard names.** A registered NPC named in the player's line is heard of by the answering NPC and the party; in
   the answer, by the party; in an overheard vanilla line (`context.observed_dialogue`), by its granted witnesses; in
   the title or text of a newly recorded reading (book, magazine, holotape title or terminal), by the companions present
@@ -214,6 +215,9 @@ bytes. The legacy v2 turn adds it in
 Rows learned after the loaded game time are ignored, so loading an earlier save hides them.
 
 **Setting.** `WORLDKNOWLEDGE_GAMEPLAY` (global, on): records and reads the layer; needs World Knowledge on.
+The other `WORLDKNOWLEDGE_GAMEPLAY_*` switches (`WorldKnowledgeGameplaySettings`) turn single producers off, for the
+worker and for `GameplayLearning` alike. `_NPC_LEARNS` and `_NPC_TRACKED` resolve NPC, then profile, then global.
+`WORLDKNOWLEDGE_RUMORS_ENABLED` off keeps every new fact with the audience that saw it.
 `WORLDKNOWLEDGE_RUMOR_SCANNER` (global, off) adds the rumors of the day: one model call per game day with talk.
 `WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR`, `_NOTABLE`, `_MAJOR` and `_LEGENDARY` (global, 2, 7, 30, 90 game days) set how
 long rumors are told. `WORLDKNOWLEDGE_RUMOR_JUDGE` (global, off) adds the rumor judge: one model call per 8 new rumors.
