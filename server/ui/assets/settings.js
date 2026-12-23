@@ -233,8 +233,10 @@ const synthSettingsLayout = (() => {
                 ['QUEST_AUTHORED_NOTICES', {help: 'Shows a notice in game when an AI quest starts, moves on or ends. Flat only.'}], 'QUEST_COMPANION_MEMORY',
                 ['QUEST_DRAFTS_ENABLED', {help: 'The AI drafts new quests for you to review. Uses your quest writing model, one call per click.'}],
                 ['QUEST_SHADOW_DECIDE_ENABLED', {more: true}]]]]],
-            // CHIM's reach, effects-per-action and NPC reaction rows are left out: SYNTH's Interact has no planner or Narrator step.
             ['Interact', '✋', [['Interact Option', '', ['INTERACT_ENABLED', 'INTERACT_FREETEXT',
+                ['INTERACT_MAX_RANGE', {min: 0, max: 8192, unit: 'game units', more: true, help: "How far away an NPC may be for Interact to work. 0 uses the dialogue wheel's own reach."}],
+                ['INTERACT_MAX_STEPS', {min: 1, max: 5, more: true, help: 'Most effects one Interact recipe may have. A recipe with more is not offered to the NPC.'}],
+                ['INTERACT_NPC_REACTION', {help: 'The NPC answers the action you describe. Off, the NPC only remembers it, and Interact recipes do not run.'}],
                 ['INTERACT_RATE_PER_MINUTE', {min: 1, max: 30, more: true}]]]]],
             ['Drunk NPCs', '🍺', [['', 'Hours on this card are game hours.', [
                 ['NPC_DRUNK_ENABLED', {help: 'NPCs who drink too much alcohol talk and act drunk for a while.'}],
@@ -243,7 +245,7 @@ const synthSettingsLayout = (() => {
                 ['NPC_DRUNK_DURATION_HOURS', {min: 1, max: 24, unit: 'hours', help: 'Game hours an NPC stays drunk after its last drink.'}],
                 ['NPC_DRUNK_VOICE', {help: 'Drunk NPCs speak slower, with a swaying voice. Needs a voice service that supports audio filters.'}],
                 ['NPC_DRUNK_STUMBLE', {help: 'Drunk NPCs near you sometimes sway on their feet. Also needs Stumbles under Speech in SYNTH.ini. Flat only.'}]]]]],
-            // CHIM's background NPC looks, gallery limits, portrait and item pictures are left out: SYNTH's game captures only the place.
+            // CHIM's item pictures are left out: Fallout 4 has no verified way to draw one item alone.
             ['Vision', '👁️', [
                 ['Background Vision', 'Limits and refresh times on this card are real hours, not game hours.', [
                     ['VISION_BACKGROUND_PLACES', {help: 'Describes each new place you settle in from one picture without the HUD. One vision call per place. Flat only.'}],
@@ -252,7 +254,12 @@ const synthSettingsLayout = (() => {
                     ['VISION_PLACES_PER_SESSION', {min: 0, max: 500, help: 'Most NPCs and places described in one game session. 0 is no limit.'}],
                     ['VISION_NPC_REFRESH_HOURS', {min: 0, max: 720, unit: 'hours', help: "Real hours before an NPC's look is described again. 0 describes it once. Locked looks and your own text are kept."}],
                     ['VISION_PLACE_REFRESH_HOURS', {min: 0, max: 720, unit: 'hours', help: 'Real hours before a place is described again. 0 describes it once. Locked places and your own text are kept.'}]]],
-                ['PipVision', '', [['ACTION_USE_PIPVISION', {help: 'NPCs can look at your screen when you ask them to. Each look is one vision call. Flat only.'}]]]]],
+                ['PipVision', '', [['ACTION_USE_PIPVISION', {help: 'NPCs can look at your screen when you ask them to. Each look is one vision call. Flat only.'}],
+                    ['PIPVISION_KEEP_PICTURES', {help: 'Saves each PipVision picture in the gallery. Off, a new picture is deleted once it was described. Its description and any NPC portrait made from it stay.'}],
+                    ['PIPVISION_GALLERY_MAX_MB', {min: 0, max: 102400, unit: 'MB', more: true, help: 'Disk space the gallery may use, in megabytes. 0 is no limit. New pictures are not saved once it is full. A lower limit never deletes pictures you already have.'}]]],
+                ['Portrait Appearance', '', [
+                    ['PORTRAIT_APPEARANCE_MODE', {names: {off: 'Off', created: 'Created Characters', all: 'Every NPC'}, help: 'Writes an NPC\'s appearance from its game portrait when it has none. One vision call per NPC. Written appearances are never replaced.'}],
+                    ['PORTRAIT_APPEARANCE_PER_HOUR', {min: 1, max: 120, more: true, help: 'Most portrait appearances per real hour. NPCs over the limit wait for a new portrait.'}]]]]],
             ['World Knowledge', '📖', [['', '', [['WORLDKNOWLEDGE_INFINIUM', {help: 'NPCs use Commonwealth lore articles they would know when they reply.'}],
                 ['WORLDKNOWLEDGE_UPDATES_ENABLED', {help: 'Lore articles gain what this playthrough changed, such as finished quests.'}],
                 ['WORLDKNOWLEDGE_CUSTOM', {more: true}], ['WORLDKNOWLEDGE_EXTRACTOR_FALLBACK', {more: true}],
@@ -351,7 +358,9 @@ const synthSettingsLayout = (() => {
             RECHAT_P: 'Follow-Up Chance', RECHAT_H: 'Follow-Up Rounds', GROUP_ORDER_COMMANDS: 'Group Orders',
             GROUP_ORDER_WILLINGNESS: 'Companions May Refuse Group Orders', ENFORCE_STRICT_RECHAT_RESPONSE: 'Answer The Last Speaker', RECHAT_ALLOW_ACTIONS: 'Actions In Follow-Ups',
             VISION_BACKGROUND_PLACES: 'Background Place Pictures', VISION_BACKGROUND_NPCS: 'Background NPC Pictures', RELATIONSHIPS_UPDATE_CHANCE: 'Relationship Update Chance',
-            ACTION_USE_PIPVISION: 'NPCs Look Through PipVision', WORLDKNOWLEDGE_GAMEPLAY: 'NPCs Learn From Play',
+            PIPVISION_KEEP_PICTURES: 'Save PipVision Pictures', PIPVISION_GALLERY_MAX_MB: 'Gallery Size Limit',
+            PORTRAIT_APPEARANCE_MODE: 'Describe NPC Looks From Portraits', PORTRAIT_APPEARANCE_PER_HOUR: 'Portrait Appearances Per Hour',
+            ACTION_USE_PIPVISION: 'Allow PipVision', WORLDKNOWLEDGE_GAMEPLAY: 'NPCs Learn From Play',
             WORLDKNOWLEDGE_RUMOR_SCANNER: 'Daily Rumor Scan', WORLDKNOWLEDGE_RUMOR_JUDGE: 'Judge New Rumors',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR: 'Minor: Days Told', WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE: 'Notable: Days Told',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR: 'Major: Days Told', WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY: 'Legendary: Days Told',
@@ -365,6 +374,7 @@ const synthSettingsLayout = (() => {
             MUSIC_MEMORIES: 'Use Memories In Songs', MUSIC_CACHE: 'Reuse Musician Songs',
             MUSIC_COOLDOWN: 'Wait Between Songs', MUSIC_DAILY_LIMIT: 'New Songs Per Day',
             INTERACT_ENABLED: 'Interact Option', INTERACT_FREETEXT: 'Describe Your Own Actions', INTERACT_RATE_PER_MINUTE: 'Described Actions Per Minute',
+            INTERACT_MAX_RANGE: 'Interact Reach', INTERACT_MAX_STEPS: 'Most Effects Per Action', INTERACT_NPC_REACTION: 'NPC Reactions',
             BGL_AUTO_ENROLL: 'Add NPCs You Know To Background Life', BGL_AUTO_ENROLL_MIN_LINES: 'Lines Before An NPC Is Added',
             BGL_LIFE_PERIOD_HOURS: 'Time Between Runs', BGL_LIFE_CALLS_PER_HOUR: 'AI Requests Per Hour', BGL_ENCOUNTERS: 'NPCs Meet Each Other',
             BGL_CONVERSATIONS: 'NPCs Talk To Each Other', BGL_CONVERSATIONS_PER_DAY: 'NPC Talks Per Day', BGL_DRIVE: 'Allow Drive Control',
