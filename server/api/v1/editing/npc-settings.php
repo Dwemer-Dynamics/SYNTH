@@ -7,9 +7,13 @@ declare(strict_types=1);
  * chevo's /edit/npc/{id}/settings read. Writes stay on the generic PATCH /edit/npc/{id} (dynamic_profile, metadata and
  * extended_data); this route only explains the values those overrides replace.
  *
- * Answer: {ok, npc_id, settings: {private_thoughts, dynamic_profile, dynamic_profile_fields, diary_overrides}, relationships}.
+ * Answer: {ok, npc_id, settings: {private_thoughts, recollections, auto_greeting, dynamic_profile, dynamic_profile_fields,
+ * diary_overrides}, relationships}.
  * - private_thoughts: ConfigManager::explain(PRIVATE_THOUGHTS_ENABLED) for the NPC's extended_data and its profile's
  *   metadata (PrivateThoughts::enabledFor reads the same), plus `inherited`: the value without the NPC override.
+ * - recollections: synth_middleterm_enabled()'s order: the NPC's middle_term_enabled, then the profile's
+ *   MIDDLE_TERM_MEMORY_ENABLED, then the global one. auto_greeting: synthResolveAutoGreetingEnabled()'s order: the NPC's
+ *   salutation_after_a_while, then the profile's SALUTATION_AFTER_A_WHILE, then off. Both carry `inherited` too.
  * - dynamic_profile and dynamic_profile_fields: the dynamic profile worker's own order (workers/Profiles/Native/
  *   dynamic_update_util.php): the NPC's dynamic_profile column, then the profile's DYNAMIC_PROFILE_ENABLED, then the
  *   global DYNAMIC_PROFILE; the NPC's metadata DYNAMIC_PROFILE_FIELDS, then the profile's.
@@ -77,6 +81,16 @@ if (!isset($route, $method)) {
         $thoughts = $config->explain($thoughtKey, $profileMetadata, array_key_exists($thoughtKey, $own) && $own[$thoughtKey] !== '' ? [$thoughtKey => $own[$thoughtKey]] : null);
         $inherited = $config->explain($thoughtKey, $profileMetadata);
 
+        $inheritedRecollections = isset($profileMetadata['MIDDLE_TERM_MEMORY_ENABLED'])
+            ? ['value' => $on($profileMetadata['MIDDLE_TERM_MEMORY_ENABLED']), 'source' => 'profile']
+            : ['value' => $on($config->effective('MIDDLE_TERM_MEMORY_ENABLED')), 'source' => 'global'];
+        $recollections = array_key_exists('middle_term_enabled', $own)
+            ? ['value' => $on($own['middle_term_enabled']), 'source' => 'npc'] : $inheritedRecollections;
+        $inheritedGreeting = isset($profileMetadata['SALUTATION_AFTER_A_WHILE'])
+            ? ['value' => $on($profileMetadata['SALUTATION_AFTER_A_WHILE']), 'source' => 'profile'] : ['value' => false, 'source' => 'default'];
+        $greeting = !in_array($own['salutation_after_a_while'] ?? null, [null, ''], true)
+            ? ['value' => $on($own['salutation_after_a_while']), 'source' => 'npc'] : $inheritedGreeting;
+
         if ($npc['dynamic_profile'] !== null) {
             $dynamic = ['value' => (bool) $npc['dynamic_profile'], 'source' => 'npc'];
         } elseif (($profileMetadata['DYNAMIC_PROFILE_ENABLED'] ?? null) == 1) {
@@ -110,6 +124,8 @@ if (!isset($route, $method)) {
             'diary_overrides' => $npc['diary_overrides'],
             'private_thoughts' => ['value' => $on($thoughts['value']), 'source' => $thoughts['source'],
                 'inherited' => ['value' => $on($inherited['value']), 'source' => $inherited['source']]],
+            'recollections' => $recollections + ['inherited' => $inheritedRecollections],
+            'auto_greeting' => $greeting + ['inherited' => $inheritedGreeting],
             'dynamic_profile' => $dynamic,
             'dynamic_profile_fields' => ['value' => array_values(array_filter((array) $fields['value'], 'is_string')), 'source' => $fields['source']],
         ],

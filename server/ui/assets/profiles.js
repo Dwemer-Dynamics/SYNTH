@@ -34,6 +34,7 @@ SynthUi.page('profiles', ctx => {
         ['Profiles & Memories', [
             ['DYNAMIC_PROFILE_ENABLED', 'Dynamic Profile', 'Let gameplay evolve the profiles of NPCs using this profile.'],
             ['MIDDLE_TERM_MEMORY_ENABLED', 'Recollections', 'Summarizes recent conversations for each NPC. How many summaries an update needs is in Global Settings. An NPC’s own setting overrides this profile.'],
+            ['SALUTATION_AFTER_A_WHILE', 'Auto Greeting', 'NPCs greet you when you meet again at least one game day after you last spoke. An NPC’s own setting overrides this profile.'],
         ]],
         ['Diary', [
             ['AUTO_DIARY_ENABLED', 'Auto Diary', 'Allows automatic diaries for nearby NPCs when the player sleeps. NPC settings can override these defaults. Approve each destination separately in NPC Info.'],
