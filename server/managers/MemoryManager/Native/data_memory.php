@@ -238,59 +238,11 @@ function DataSearchMemory($rawstring,$npcfilter,$timeThreshold=0) {
         $kwStringAny=implode(" | ",$rawstring);
         $kwStringAll=implode(" & ",$rawstring);
 
-    } else if (isMinimeT5Enabled()) {
-        // MiniMe keyword extraction
-        Logger::info("Using minime-t5 context");
-        $TEST_TEXT = synthNormalizeMemorySearchInput($rawstring);
-
-        $keywords=minimeExtract($TEST_TEXT);
-        $reponse=json_decode($keywords,true);
-
-        //print_r($reponse);
-
-        if (isset($reponse["is_memory_recall"]) && $reponse["is_memory_recall"]=="No") {
+    } else if (isMinimeEnabled()) {
+        // MiniMe v2 only says whether the line asks to recall; the keywords come from the text below.
+        if (minimeDetectMemory(synthNormalizeMemorySearchInput($rawstring)) === false) {
             return "";
-        } else  if (isset($reponse["is_memory_recall"])) {
-
-            if (isset($reponse["version"]) && $reponse["version"]==2) {
-                $altKeywords=explode(" ",lastNames(15,["inputtext"]));
-                $altKeywords=[];
-                $keywords=explode(" ",strtr($reponse["generated_tags"],["remember"=>"","Remember"=>""]));
-                $kwStringAny=implode(" | ",$keywords);
-                $kwStringAll=implode(" & ",$keywords);
-                $result = array_unique($keywords);
-            } else {
-                $altKeywords=explode(" ",lastNames(15,["inputtext"]));
-                $altKeywords=[];
-                $keywords=explode("|",strtr($reponse["generated_tags"],["remember"=>"","Remember"=>""]));
-                array_merge($keywords,$altKeywords);
-                $kw=[];
-
-                foreach ($keywords as $tag) {
-                    if (strlen($tag)<4)
-                        continue;
-
-
-                    $lkwPre="";
-                    foreach (explode(" ",$tag) as $stag) {
-                        $lkwPre.=ucfirst($stag);
-                    }
-
-                    //$lkw=hashtagify($tag);
-                    $lkw="#$lkwPre";
-
-                    if ($lkw) {
-                        $kw=array_merge($kw,explode(" ",$lkw));
-                    }
-                }
-                $result = array_unique($kw);
-
-                $kwStringAny=implode(" | ",$result);
-                $kwStringAll=implode(" & ",$result);
-            }
-            Logger::debug("CONTEXT SEARCH KEYWORDS FROM MINIME: ".print_r($result,true));
         }
-
     }
 
     if (empty($kwStringAll)) {
@@ -369,70 +321,16 @@ function DataSearchMemoryByVector($rawstring,$npcfilter,$useContextKw=false,$tim
             $kwStringAny=implode(" ",$rawstring);
             $kwStringAll=implode(" ",$rawstring);
 
-        } else if (isMinimeT5Enabled()) {
-            // MiniMe keyword extraction
-            Logger::info("Using minime-t5 context");
-            error_log("[DataSearchMemoryByVector] Using minime-t5 context");
+        } else if (isMinimeEnabled()) {
             $TEST_TEXT = synthNormalizeMemorySearchInput($rawstring);
-
-            error_log("[DataSearchMemoryByVector start] minimeExtract : " . (microtime(true) - $localStartTime) . " seconds");
             $TEST_TEXT = preg_replace('/[(),;:!?."\'-]/', ' ', $TEST_TEXT);
             $TEST_TEXT = preg_replace('/\s+/', ' ', trim($TEST_TEXT));
 
-            if (\Synth\Bootstrap::has('PATCH_BYPASS_MINIME_EXTRACT') && \Synth\Bootstrap::config("PATCH_BYPASS_MINIME_EXTRACT")) {
-                error_log("[DataSearchMemoryByVector ] PATCH_BYPASS_MINIME_EXTRACT");
-                $keywords=json_encode(["is_memory_recall"=>"Yes"]);
-            } else {
-                $keywords=minimeExtract($TEST_TEXT,true);// Only to check if memory is needed
-            }
-
-            error_log("[DataSearchMemoryByVector end] minimeExtract : " . (microtime(true) - $localStartTime) . " seconds");
-            $reponse=json_decode($keywords,true);
-
-            error_log("[DataSearchMemoryByVector end] minimeExtract : " .print_r($reponse,true));
-
-
-            if (isset($reponse["is_memory_recall"]) && $reponse["is_memory_recall"]=="No") {
+            // MiniMe v2 /memory-trigger decides whether memory is needed, unless the caller already asked for a search.
+            $bypass = \Synth\Bootstrap::has('PATCH_BYPASS_MINIME_EXTRACT') && \Synth\Bootstrap::config("PATCH_BYPASS_MINIME_EXTRACT");
+            if (!$bypass && minimeDetectMemory($TEST_TEXT) === false) {
                 return null;
-
-            }/* else  if (isset($reponse["is_memory_recall"])) {
-
-                if (isset($reponse["version"]) && $reponse["version"]==2) {
-                    $altKeywords=explode(" ",lastNames(15,["inputtext"]));
-                    $altKeywords=[];
-                    $keywords=explode(" ",strtr($reponse["generated_tags"],["remember"=>"","Remember"=>""]));
-                    $result = array_unique($keywords);
-
-                } else {
-                    $altKeywords=explode(" ",lastNames(15,["inputtext"]));
-                    $altKeywords=[];
-                    $keywords=explode("|",strtr($reponse["generated_tags"],["remember"=>"","Remember"=>""]));
-                    array_merge($keywords,$altKeywords);
-                    $kw=[];
-
-                    foreach ($keywords as $tag) {
-                        if (strlen($tag)<4)
-                            continue;
-
-
-                        $lkwPre="";
-                        foreach (explode(" ",$tag) as $stag) {
-                            $lkwPre.=ucfirst($stag);
-                        }
-
-                        //$lkw=hashtagify($tag);
-                        $lkw="$lkwPre";
-
-                        if ($lkw) {
-                            $kw=array_merge($kw,explode(" ",$lkw));
-                        }
-                    }
-                    $result = array_unique($kw);
-
-
-                }
-                Logger::debug("CONTEXT SEARCH KEYWORDS FROM MINIME: ".print_r($result,true));
-            }*/
+            }
 
         } else {
             error_log("[DataSearchMemoryByVector] Minime disabled; using dumb context fallback.");

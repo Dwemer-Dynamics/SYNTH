@@ -268,7 +268,7 @@ function synth_jev_prepare_actions($db, array $event, ?string $transcript = null
         $body = is_array($actor) ? synth_jev_action_request($event, $transcript, $actor, $state) : null;
         if ($body !== null) {
             if ($connectorLoader === null && $transport === null) {
-                $service = DecisionRoute::choice(DecisionRoute::connector(), $threshold);
+                $service = DecisionRoute::choice(DecisionRoute::actionConnector(), $threshold);
                 $result = $service->choose(synth_jev_action_question($body, $budget, $threshold),
                     $start + $budget * 1_000_000);
                 synth_protocol_assert_request_active();
