@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Synth\Drivers\Stt;
 
+use Synth\Drivers\Llm\Logging\MediaRequestRecorder;
 use Synth\Drivers\Stt\Drivers\AzureDriver;
 use Synth\Drivers\Stt\Drivers\DeepgramDriver;
 use Synth\Drivers\Stt\Drivers\GeminiDriver;
@@ -67,14 +68,32 @@ final class SttWrapper
     }
 
     /**
-     * Returns the recording's words, trimmed.
+     * Returns the recording's words, trimmed, and logs the request (never the recording).
      *
      * @param array<string,mixed> $config
      * @throws SttException When the provider is not configured or fails.
      */
     public static function transcribe(string $driver, array $config, SttRequest $request): SttResult
     {
-        return self::create($driver, $config)->transcribe($request);
+        $name = strtolower(trim($driver));
+        $call = static fn (): SttResult => self::create($driver, $config)->transcribe($request);
+        // "none" sends nothing, and without the class loader there is no request log.
+        if ($name === NoneDriver::NAME || !class_exists(MediaRequestRecorder::class)) {
+            return $call();
+        }
+
+        return MediaRequestRecorder::measure('stt', $call, static fn (mixed $result, ?\Throwable $error): array => [
+            'driver' => $name,
+            'model' => (string) ($config['model'] ?? ''),
+            'connector_id' => (int) (\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_STT_CONNECTOR_ID') ?? 0),
+            'output_text' => $result?->text,
+            'details' => [
+                'language' => (string) ($config['language'] ?? ''),
+                'audio_bytes' => @filesize($request->audioPath) ?: null,
+                'stage' => $error instanceof SttException ? ($error->diagnostic()['stage'] ?? null) : null,
+            ],
+            'secrets' => MediaRequestRecorder::secretsIn($config),
+        ]);
     }
 
     /**

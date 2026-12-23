@@ -17,7 +17,7 @@ final class DatabaseAdminDao
     private const LOCK_KEY = 7_302_118_442;
 
     /** Diagnostic and queue tables a reset clears only when asked. */
-    public const LOG_TABLES = ['core_llm_request_log', 'core_message_queue'];
+    public const LOG_TABLES = ['core_llm_request_log', 'core_media_request_log', 'core_message_queue'];
 
     /** The database this connection is on. */
     public function currentDatabase(): string
