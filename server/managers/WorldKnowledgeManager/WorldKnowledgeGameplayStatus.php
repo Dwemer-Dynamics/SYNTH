@@ -146,7 +146,7 @@ final class WorldKnowledgeGameplayStatus
             ['p' => $playthroughId]
         );
         $spread = (int) $conn->fetchOne(
-            "SELECT COUNT(*) FROM public.core_worldknowledge_update WHERE playthrough_id = :p AND gameplay_kind = 'spread' AND status = 'active'",
+            "SELECT COUNT(*) FROM public.core_worldknowledge_update WHERE playthrough_id = :p AND gameplay_kind = 'spread' AND source = 'gameplay'",
             ['p' => $playthroughId]
         );
         $ruleUpdates = (int) $conn->fetchOne(

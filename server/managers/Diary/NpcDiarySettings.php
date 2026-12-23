@@ -26,6 +26,9 @@ final class NpcDiarySettings {
                 'effective' => $inherit ? $inherited : $enabled,
             ];
         }
+        // No own choice per NPC: its permission row already decides that.
+        $nearby = in_array($metadata['AUTO_DIARY_NEARBY_ENABLED'] ?? ConfigManager::shared()->effective('AUTO_DIARY_NEARBY_ENABLED'), ['1', 1, true], true);
+        $settings['auto_diary_nearby_enabled'] = ['override' => 'inherit', 'inherited' => $nearby, 'effective' => $nearby];
 
         return $settings;
     }
