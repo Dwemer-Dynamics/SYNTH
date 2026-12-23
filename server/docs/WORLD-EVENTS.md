@@ -28,6 +28,11 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
 - Who may recall it: the player, the context's audience and every actor or witness the events name.
 - Idempotency: the same `event_id` in the same session, generation and playthrough with the same content is a no-op;
   different content is a conflict (HTTP 409) that rolls the admission back. The lookup reaches back 256 contexts.
+- `SMALL_GAMEPLAY_EVENTS` (on by default) is the master switch: off, no world event and no chem or food line is stored, so
+  nothing comments on or learns from one. `WORLD_EVENTS_IGNORED` drops single kinds.
+- `HARVEST_REPEAT_SECONDS` (0 by default, real seconds): a plant told this recently is left out of the next
+  `items_harvested` line, and the line is skipped when nothing new is left. The row keeps the whole `input_event`, so a
+  retry still matches, and `told_items` holds the shorter list.
 - Prompt sentences (names are untrusted game text: quotes become typographic, the people separator and line or bidi
   controls are removed):
   - `<Player> was seen stealing by <Witness> and <Witness>.` (also murder, attacking someone, picking someone's pocket)
@@ -64,6 +69,11 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
     `context.world_events.speech.v1` (granted as `status.speech_events: true`; otherwise refused with HTTP 422):
     `<Player> persuaded <NPC>.` or `<Player> failed to persuade <NPC>.` (`actor` is the NPC, `outcome` is `succeeded` or
     `failed`). Quickstart's Simple prompt size ticks it in `WORLD_EVENTS_IGNORED`.
+  - A place the player discovered on the map, only from a client that listed `context.world_events.discovery.v1`
+    (granted as `status.discovery_events: true`; otherwise refused with HTTP 422): `<Player> discovered <Location>.`
+- `PICKUP_MIN_CAPS` (0 by default) goes to a flat client that listed `context.pickup_minimum.v1` as
+  `status.pickup_min_caps` in the init acknowledgement. The client drops pickups whose stack is worth less, because the
+  server never sees a price. Its own `[RpgEvents] PickupMinValue` still counts: the higher of the two wins.
 
 A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up`, `furniture_used`,
 `location_cleared`, `terminal_hacked`, `lock_picked`, `items_crafted`, `settlement_built`, `items_harvested`,

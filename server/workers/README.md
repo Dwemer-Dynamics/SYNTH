@@ -53,6 +53,7 @@ later), so the contracts survive that change unchanged.
 | `character-generate` | `CharacterGenerate/CharacterGenerateWorker` | native: the in-game Create Character menu's AI drafts (`managers/CharacterManager/CharacterCreator`, one LLM call per draft on the profile connector), first in the general lane and woken by `WorkerWake`; a draft waits behind a run already in progress, and a busy model puts it back |
 | `automations` | `Automations/AutomationsWorker` | native: checks the armed triggers and moves the running scripts of the loaded save (`managers/AutomationManager`), no LLM; one pass a second while a game answers and something is armed or running, otherwise it ends at once |
 | `automation-models` | `Automations/AutomationModelsWorker` | native: answers what a script asks a model (`decide`, `ask`, improvised lines; `managers/AutomationManager/ScriptModels`, one LLM call per question), woken by `WorkerWake` |
+| `timeline-prune` | `TimelinePrune/TimelinePruneWorker` | native: deletes the oldest unanswered timelines past `SAVED_TIMELINES_KEPT` per playthrough through the save rollback's deletion, no LLM; every 10 minutes, off at 0 (the default) |
 | `player2health` | `Player2/Player2HealthWorker` | manager task `player2health`, via `workers/Legacy/task_dispatch.php` |
 | `extension-events` | `ExtensionEvents/ExtensionEventsWorker` | native: drains `ExtensionManager`'s `FileEventQueue` (no database) |
 | `tts` | `Speech/SpeechWorker` | `workers/Speech/tts_dispatch.php --loop --max-seconds=N` (one dispatch window per run) |

@@ -554,6 +554,11 @@ public:
         // Settings > NPC Voice silent game lines (flat), same place and reason.
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("dialogue.silent_lines.v1");
+        // A place the player discovered (location_discovered, after the server's discovery_events grant) and the server's
+        // Record Pickups Worth At Least. Only for a server that took 256 capabilities; VR never lists them.
+        if (variant == core::RuntimeVariant::flat && world_events_available && capabilities_max >= 256 &&
+            result.size() + 2 <= capabilities_max)
+            result.insert(result.end(), {"context.world_events.discovery.v1", "context.pickup_minimum.v1"});
         return result;
     }
 

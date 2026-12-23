@@ -34,6 +34,27 @@ final class ProfileHistoryDao
                 ORDER BY history_event_id DESC LIMIT $limit");
     }
 
+    /**
+     * What happened to $cte's reader since its profile revision $prior (null: ever): its new history events, counted up to
+     * $most, whether a recollection was written, and the game time of that revision (null without one).
+     *
+     * @return array{events: int, recollected: bool, revised_at: ?int}
+     */
+    public function sinceRevision(string $cte, ?int $prior, int $most): array
+    {
+        $after=$prior ?? 0;
+        $row=$this->db->fetchOne($cte." SELECT
+            (SELECT count(*) FROM (SELECT 1 FROM native_history WHERE history_event_id>$after AND type<>'profile_result' LIMIT $most) n) AS events,
+            (SELECT count(*) FROM (SELECT 1 FROM native_history_scopes s JOIN public.core_history_event h ON h.session_id=s.session_id
+                AND h.generation=s.generation AND h.playthrough_id=s.playthrough_id AND h.id<=s.cutoff AND h.id>$after
+                JOIN public.core_middleterm_result r ON r.history_event_id=h.id
+                JOIN public.core_middleterm_input i ON i.id=r.input_id AND i.actor_identity_id=s.reader_identity_id LIMIT 1) r) AS recollections,
+            (SELECT event_payload->>'gamets' FROM public.core_history_event WHERE id=$after) AS revised_at");
+        if (!$row) throw new \RuntimeException('Unable to read history since the last profile update.');
+        return ['events'=>(int) $row['events'],'recollected'=>(int) $row['recollections']>0,
+            'revised_at'=>$row['revised_at']===null ? null : (int) $row['revised_at']];
+    }
+
     /** Locks core_config_setting in share mode on the caller's locked connection, so narrator rows cannot be inserted meanwhile. */
     public static function lockNarratorBaseline($connection): bool
     {
