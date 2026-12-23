@@ -345,6 +345,19 @@ Check a new or changed page at 1920px and 390px wide (`tools/ui-browser-check.mj
 the header sits 10% from each side on desktop, and nothing scrolls sideways on a
 phone.
 
+## Navbar art (2026-12-22)
+
+The top bar's background is `ui/assets/navbar-panorama.jpg`, set in `ui/assets/top-nav.css`. It joins ten oil-painted
+Fallout 4 scenes into one looping strip, 128 px tall and drawn at 64 px, that pans at about 19 px a second. Its scenes
+and reference sources are listed in `ui/assets/navbar-panorama.md`.
+
+- The navbar background shows no people. Its art may show landscapes, buildings, airships and creatures such as
+  deathclaws, brahmin and mirelurks, but no humans, ghouls, super mutants, synths, humanoid robots, power armour,
+  statues or other humanoid figures, however small.
+- Navbar art is drawn from real reference pictures of the game (screenshots, official concept art, game assets),
+  never invented from a text prompt alone. A creature must look like Fallout 4's version. List the reference sources
+  next to the art file.
+
 ## Voice Library selection
 
 Selecting a sample updates the voice fragment. Refresh restores a unique match and

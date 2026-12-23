@@ -24,35 +24,15 @@ body #title-text {
  font-weight: normal !important;
 }
 
-/* Scroll the native 2170px-wide scene continuously left, like the other mods.
-   Move exactly one full image width so the animation reset keeps the same tile position. */
+/* The bar's painted background and its animation are in ui/assets/top-nav.css. */
 .synth-navbar-wrapper {
  position: fixed;
  top: 0;
  left: 0;
  right: 0;
  z-index: 1030;
- background-color: var(--synth-surface-3, #1d1d1d);
- background-image:
-  linear-gradient(180deg, rgba(0, 0, 0, 0.15) 0%, rgba(0, 0, 0, 0.35) 100%),
-  url('../images/synth-navbar-banner-seamless.png');
- background-size: 100% 100%, 2170px auto;
- background-repeat: no-repeat, repeat-x;
- background-position: 0 0, 0px 50%;
- animation: synthNavbarBannerPan 120s linear infinite;
  font-family: 'Monofonto', Arial, sans-serif;
  font-synthesis: none;
-}
-
-@keyframes synthNavbarBannerPan {
- from { background-position: 0 0, 0px 50%; }
- to { background-position: 0 0, -2170px 50%; }
-}
-
-@media (prefers-reduced-motion: reduce) {
- .synth-navbar-wrapper {
-  animation: none;
- }
 }
 
 .synth-navbar {

@@ -15,6 +15,35 @@
     background: transparent !important;
     font: 400 16px/1 var(--synth-font-body);
 }
+/* The bar's background: a painted panorama of ten Commonwealth scenes (navbar-panorama.jpg, sources in
+   navbar-panorama.md) that pans slowly and loops without a seam. It shows no people (see docs/UI-PAGE-SHELL.md). The
+   file is 128px tall for sharp HiDPI screens and drawn at the bar's 64px, so one loop is half its pixel width.
+   Adapted from CHIM_4 server/ui/assets/top-nav.css @ 2882e51ea (PR #715). */
+.synth-navbar-wrapper { background: #111 url('navbar-panorama.jpg') repeat-x 0 center / auto 64px; animation: synth-panorama 244s linear infinite; }
+@keyframes synth-panorama { to { background-position-x: -4645px; } }
+@media (prefers-reduced-motion: reduce) { .synth-navbar-wrapper { animation: none; } }
+/* A dark glow round the words and a soft black blur behind each clickable keep the bar readable over bright scenes.
+   The Assistant keeps its green glow outside the black one. */
+.synth-navbar-wrapper .synth-top-nav > * { text-shadow: 0 0 4px #000, 0 0 8px #000, 0 0 12px #000; }
+.synth-navbar-wrapper .synth-top-assistant-link { text-shadow: 0 0 4px #000, 0 0 8px #000, 0 0 12px #000, 0 0 10px rgba(var(--synth-accent-rgb), 0.55); }
+.synth-navbar-wrapper .synth-top-assistant-link:hover,
+.synth-navbar-wrapper .synth-top-assistant[open] > .synth-top-assistant-link { text-shadow: 0 0 4px #000, 0 0 8px #000, 0 0 12px #000, 0 0 14px rgba(var(--synth-accent-rgb), 0.8); }
+.synth-navbar-wrapper .synth-top-link,
+.synth-navbar-wrapper .synth-top-brand,
+.synth-navbar-wrapper .synth-top-assistant-link { position: relative; isolation: isolate; }
+.synth-navbar-wrapper .synth-top-link::before,
+.synth-navbar-wrapper .synth-top-brand::before,
+.synth-navbar-wrapper .synth-top-assistant-link::before {
+    content: '';
+    position: absolute;
+    inset: 14px 0;
+    z-index: -1;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.6);
+    filter: blur(8px);
+    pointer-events: none;
+}
+.synth-navbar-wrapper .synth-top-panel { text-shadow: none; }
 .synth-top-brand { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; border-radius: 6px; text-decoration: none; }
 .synth-top-brand img {
     display: block;
