@@ -6,15 +6,15 @@ Commonwealth joined into one looping strip, 128 px tall (drawn at 64 px). It sho
 
 ## Scenes, left to right
 
-1. Red Rocket truck stop at dawn in thinning mist
+1. Red Rocket truck stop at dawn: the rocket on its splayed legs, the Concord water tower behind
 2. The Glowing Sea at noon in a radstorm: a buried airliner tail in black ash
-3. The Prydwen over Boston Airport at sunset
+3. The Prydwen moored to the Brotherhood docking tower at Boston Airport at sunset
 4. A deathclaw on a shale ridge at the edge of the Glowing Sea in slanting rain
-5. The USS Constitution stranded on a Charlestown rooftop at golden hour
+5. The USS Constitution lodged in a ruined Charlestown brick building at golden hour
 6. The Boston waterfront at midnight: the Mass Fusion building above the harbour
 7. Abernathy farm on an autumn morning: a two-headed brahmin in its pen
-8. Kingsport Lighthouse in blue-hour sea fog
-9. Diamond City's stadium gate at dusk after rain
+8. Kingsport Lighthouse and its clapboard keeper's house in blue-hour sea fog
+9. Diamond City's stadium gate at dusk, across a cobbled plaza between ruined brick buildings
 10. The Castle by moonlight: a mirelurk queen in the tidal shallows
 
 ## Reference pictures
