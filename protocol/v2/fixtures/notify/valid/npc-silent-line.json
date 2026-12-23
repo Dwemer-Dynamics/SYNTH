@@ -1,0 +1,9 @@
+{
+  "schema": "synth.npc_voice.silent_line.v1",
+  "session_id": "session-1",
+  "generation": 3,
+  "form_id": "0x0001A4D7",
+  "origin_plugin": "Fallout4.esm",
+  "playthrough_id": "playthrough-1",
+  "text": "Keep your eyes open out there."
+}
