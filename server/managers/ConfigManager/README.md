@@ -100,11 +100,12 @@ empty strings. Sort for display only after reading the first 500 by ascending ID
 ## Common favorites
 
 The dashboard reads and changes one star at a time through settings/favorites. The ordered
-meta row ui.favorite_settings contains IDs only. Missing uses 16 page shortcuts. Empty stays
+meta row ui.favorite_settings contains IDs only. Missing uses CHIM 4's default stars. Empty stays
 empty. Unknown stored IDs keep their places and count against the 60-entry and 3840-byte limits.
 Reload on conflict. Save All and presets do not write this preference.
 FavoriteSettings::PAGE_ROWS names the starred rows that save elsewhere: the Narrator's stage-direction fields and the
-default profile's NPC Voice. settings.js starKey() makes the same IDs.
+default profile's NPC Voice. settings.js starKey() makes the same IDs. The PLAYER_ rows are edited on the Player page, so
+Common links to them.
 
 FavoriteSettings::flat projects the eight switch positions. Its revision includes hidden entries.
 Only call setFlat after verifying native edit authority and locking the session and switches in
