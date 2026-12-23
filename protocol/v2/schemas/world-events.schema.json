@@ -37,7 +37,7 @@
         "kind": {"enum": ["crime_witnessed", "fast_travel", "furniture_used", "item_picked_up", "container_exchange", "downed",
           "mod_event", "lock_picked", "terminal_hacked", "items_crafted", "location_cleared", "settlement_built",
           "items_harvested", "player_addicted", "object_activated", "player_perk_gained", "player_illness",
-          "player_magazine_read", "player_speech_challenge"]},
+          "player_magazine_read", "player_speech_challenge", "location_discovered"]},
         "age_ms": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
         "actor": {"$ref": "#/$defs/named_form"},
         "object": {"$ref": "#/$defs/named_form"},
@@ -133,7 +133,7 @@
           }
         },
         {
-          "if": {"properties": {"kind": {"enum": ["location_cleared", "player_addicted", "object_activated", "player_illness", "player_magazine_read"]}}},
+          "if": {"properties": {"kind": {"enum": ["location_cleared", "location_discovered", "player_addicted", "object_activated", "player_illness", "player_magazine_read"]}}},
           "then": {
             "required": ["object"],
             "properties": {"actor": false, "count": false, "given": false, "taken": false, "truncated": false, "crime": false,

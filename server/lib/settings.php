@@ -398,6 +398,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'PLAYER_CONSUME_REPEAT_SECONDS' => 'Same Chem Or Food Counts Once Within',
             'HARVEST_REPEAT_SECONDS' => 'Same Plant Counts Once Within',
             'WORLD_EVENTS_IGNORED' => 'Small Gameplay Events',
+            'PICKUP_MIN_CAPS' => 'Record Pickups Worth At Least',
             'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY' => 'Focus Chat Context',
             'CONTEXT_HISTORY_MAX_TOKENS' => 'History Size Cap',
             'GLOBAL_STT_CONNECTOR_ID' => 'Speech Recognition',
