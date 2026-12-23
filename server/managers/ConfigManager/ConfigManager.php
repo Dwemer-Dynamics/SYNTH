@@ -348,7 +348,8 @@ class ConfigManager
             || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
             throw new InvalidArgumentException('Choose an existing diary model or None.');
         }
-        if (in_array($key, ['CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_CHAT_BACKUP'], true) && ($normalised < 0 || $normalised > 2147483647
+        if (in_array($key, ['CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_CHAT_BACKUP', 'CORE_CONNECTOR_AUTO_CHAT', 'CORE_CONNECTOR_QUEST_PROGRESS',
+            'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS'], true) && ($normalised < 0 || $normalised > 2147483647
             || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
             throw new InvalidArgumentException('Choose an existing model or None.');
         }

@@ -282,7 +282,15 @@ if (!function_exists('synthPrettySettingLabel')) {
     {
         $customLabels = [
             'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' => 'Short-Term Memory (Compact)',
-            'CORE_CONNECTOR_PLAYER' => 'Reword And Auto Chat Model',
+            'CORE_CONNECTOR_PLAYER' => 'Reword My Lines Model',
+            'CORE_CONNECTOR_AUTO_CHAT' => 'Auto Chat Model',
+            'CORE_CONNECTOR_QUEST_PROGRESS' => 'Quest Progress Model',
+            'SPEECH_TARGET_AI' => 'AI Voice Targeting',
+            'CORE_CONNECTOR_SPEECH_TARGET' => 'Voice Targeting Model',
+            'CORE_CONNECTOR_CONVERSATIONS' => 'Who Answers Model',
+            'ACTIONS_BACKUP_ALWAYS' => 'Always Use Actions Backup',
+            'ACTIONS_SHORT_CHOICES' => 'Shorten Action Choices',
+            'RECHAT_AI_PICKS' => 'AI Picks Who Answers',
             'CORE_CONNECTOR_DIARY' => 'Diary Model',
             'FOLLOWER_PROFILE_ID' => 'Follower profile',
             'CORE_CONNECTOR_SUMMARY' => 'Event Summaries Model',
@@ -448,7 +456,7 @@ if (!function_exists('synthGetOverrideableGeneralSettingCategory')) {
             return 'Prompt';
         }
 
-        if (strpos($flatId, 'JEV_ACTION') === 0 || strpos($flatId, 'TWO_STEP_ACTION') === 0 || in_array($flatId, ['CORE_CONNECTOR_TWO_STEP', 'CHAT_BACKUP_AFTER_SECONDS', 'SINGLE_MODEL_MODE', 'DECISIONS_ENABLED'], true)) return 'Global Connectors';
+        if (strpos($flatId, 'JEV_ACTION') === 0 || strpos($flatId, 'TWO_STEP_ACTION') === 0 || in_array($flatId, ['CORE_CONNECTOR_TWO_STEP', 'CHAT_BACKUP_AFTER_SECONDS', 'SINGLE_MODEL_MODE', 'DECISIONS_ENABLED', 'ACTIONS_BACKUP_ALWAYS', 'ACTIONS_SHORT_CHOICES', 'SPEECH_TARGET_AI'], true)) return 'Global Connectors';
 
         if (strpos($flatId, 'RECHAT') === 0) {
             return 'Rechat';
@@ -545,6 +553,14 @@ if (!function_exists('synthGetGlobalOnlySettingIds')) {
             'CORE_CONNECTOR_LARGE',
             'CORE_CONNECTOR_CHAT_BACKUP',
             'CHAT_BACKUP_AFTER_SECONDS',
+            'CORE_CONNECTOR_AUTO_CHAT',
+            'CORE_CONNECTOR_QUEST_PROGRESS',
+            'SPEECH_TARGET_AI',
+            'CORE_CONNECTOR_SPEECH_TARGET',
+            'CORE_CONNECTOR_CONVERSATIONS',
+            'ACTIONS_BACKUP_ALWAYS',
+            'ACTIONS_SHORT_CHOICES',
+            'RECHAT_AI_PICKS',
             'FOLLOWER_PROFILE_ID',
             'NEVER_CLEAR_RELATIONSHIP_DATA',
             'PROMPT_CONTEXT_OPTIONS',
