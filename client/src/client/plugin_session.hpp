@@ -2495,6 +2495,12 @@ public:
         return target;
     }
 
+    // The master menu opened with no NPC binds the same session token a chat target carries.
+    [[nodiscard]] std::optional<core::CancellationToken> menu_session() const {
+        if (terminal_.load(std::memory_order_acquire)) return {};
+        return cancellation_.token();
+    }
+
     [[nodiscard]] bool wheel_npc_active(const core::RuntimeSnapshot& snapshot, const integration::PromptTarget& target) const {
         return activation_.is_active_for_wheel(snapshot, target);
     }

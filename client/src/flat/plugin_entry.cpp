@@ -1714,8 +1714,10 @@ void pump_runtime_impl(bool& dub_checked) {
             menu_mode || regular_dialogue_blocked || synth::ui::MenuFramework::input_captured() ||
             synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open() ||
             controls.everyone || controls.pending_audience == "everyone" || !session->connection_ready(),
+            // Form zero is the menu opened with no NPC: it needs only the scene and save.
             [](std::uint32_t form) {
-                return runtime->capture_actor_snapshot(synth::core::SnapshotClock::now(), form);
+                return form ? runtime->capture_actor_snapshot(synth::core::SnapshotClock::now(), form)
+                    : runtime->capture_snapshot(synth::core::SnapshotClock::now());
             },
             [](flat_menu::Snapshot scene, const flat_menu::Target& recipient, std::string text, bool suggested) {
                 const auto current = session->control_state();
@@ -1729,7 +1731,8 @@ void pump_runtime_impl(bool& dub_checked) {
                 return session->submit_text(std::move(scene), std::move(text), &draft, nullptr, suggested);
             },
             [](std::uint32_t argForm) {
-                return runtime->capture_background_actor_snapshot(synth::core::SnapshotClock::now(), argForm);
+                return argForm ? runtime->capture_background_actor_snapshot(synth::core::SnapshotClock::now(), argForm)
+                    : runtime->capture_snapshot(synth::core::SnapshotClock::now(), synth::runtime::RuntimeCapturePurpose::background);
             });
         if (session.get() != menu_owner || runtime->generation() != menu_generation) return;
         if (was_open && !flat_menu::active())
@@ -2024,7 +2027,15 @@ void pump_runtime_impl(bool& dub_checked) {
             auto nearby = target && !untargeted ? session->prepare_chat_targets(snapshot) : std::vector<flat_menu::Target>{};
             const bool target_deactivated = target && snapshot && session->actor_deactivated(*snapshot, *target);
             if (!target && !untargeted) {
-                present_notification("SYNTH: no eligible NPC within conversation range");
+                // CHIM 4 opens its full menu with nobody targeted. The notice stays for when the menu cannot open.
+                const auto menu_session = session->menu_session();
+                if (snapshot && menu_session && !menu_mode && !controls.everyone && controls.pending_audience != "everyone" &&
+                    session->connection_ready() && !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() &&
+                    flat_menu::open_untargeted(*snapshot, *menu_session)) {
+                    hand_input_to_menu();
+                } else {
+                    present_notification("SYNTH: no eligible NPC within conversation range");
+                }
             } else if (!untargeted && !menu_mode && !controls.everyone && controls.pending_audience != "everyone" &&
                        session->connection_ready() && !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() &&
                        flat_menu::open(*snapshot, *target, nearby,
