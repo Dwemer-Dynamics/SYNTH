@@ -23,6 +23,10 @@ final class EditorNotes
         if (!function_exists('synth_npc_native_request') || !synth_npc_native_request() || synth_protocol_response_is_narrator()) {
             return '';
         }
+        // Switched off in Events NPCs Learn About: the notes stay stored and come back with it.
+        if (HistorySources::hides(HistorySources::EDITOR_NOTE)) {
+            return '';
+        }
         // Only the NPC that speaks, as PrivateThoughts checks: never another responder, the player's voice or a narrator.
         $role = \Synth\Bootstrap::config('SYNTH_SPEECH_ROLE');
         $actor = trim((string) (\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
