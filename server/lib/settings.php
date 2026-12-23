@@ -386,6 +386,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'VISUAL_CONTEXT_PROMPT_MAX_CHARS' => 'PipVision Prompt Limit',
             'PIPVISION_IMAGE_QUALITY' => 'PipVision Image Quality',
             'VISION_BACKGROUND_PLACES' => 'Background Place Descriptions',
+            'VISION_BACKGROUND_NPCS' => 'Background NPC Descriptions',
             'PIPVISION_REQUEST_TIMEOUT_SECONDS' => 'PipVision Request Timeout',
             'PLAYER_CONSUME_HISTORY' => 'Companions Notice Chems and Food',
             'NOTABLE_KILL_RACES' => 'Notable Kill Races',

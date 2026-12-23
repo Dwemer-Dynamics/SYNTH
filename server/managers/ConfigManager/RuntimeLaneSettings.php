@@ -14,7 +14,7 @@ final class RuntimeLaneSettings
     public const VR_UNAVAILABLE = [
         'NPC_HYPNOSIS_ENABLED', 'ACTION_USE_PIPVISION', 'NPC_PERCEPTION_ENABLED',
         'NPC_DRUNK_ENABLED', 'NPC_DRUNK_DRINKS', 'NPC_DRUNK_WINDOW_HOURS', 'NPC_DRUNK_DURATION_HOURS',
-        'NPC_DRUNK_VOICE', 'NPC_DRUNK_STUMBLE', 'RPG_COMMENTS_QUEST_CHANCE',
+        'NPC_DRUNK_VOICE', 'NPC_DRUNK_STUMBLE', 'RPG_COMMENTS_QUEST_CHANCE', 'VISION_BACKGROUND_NPCS', 'VISION_NPC_REFRESH_HOURS',
     ];
 
     /** @return array{runtime_lane: ?string, vr_unavailable: list<string>} The connected lane; null when unknown. */

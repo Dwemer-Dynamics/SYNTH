@@ -15,6 +15,9 @@ namespace synth {
         // Game thread. Nothing when the NPC is not a loaded, enabled actor in the player's area, or the playthrough
         // identity is not ready.
         [[nodiscard]] static std::optional<NpcPerception::Scan> scan(std::uint32_t argFormId);
+
+        // Game thread. Whether nothing solid stands between the player's head and this loaded NPC's, one ray.
+        [[nodiscard]] static bool playerSees(std::uint32_t argFormId);
     };
 
 }

@@ -2116,7 +2116,8 @@ void pump_runtime_impl(bool& dub_checked) {
                                      !chat_composing() && desktop_input.current();
         if (manual_vision || !background_view) {
             session->cancel_auto_portrait();
-            if (pip_vision_pending && pip_vision_pending->automatic) drop_pip_vision_capture();
+            if (pip_vision_pending && (pip_vision_pending->automatic || pip_vision_pending->mode == "npc_describe"))
+                drop_pip_vision_capture();
         }
         bool automatic_portrait = false;
         std::optional<std::string> pip_vision_mode;
@@ -2235,6 +2236,12 @@ void pump_runtime_impl(bool& dub_checked) {
             } else {
                 pip_vision_mode = "place_describe";
             }
+        } else if (!pip_vision_pending && background_view && !manual_vision &&
+                   session->npc_capture_due(now, synth::FlatPerceptionScan::playerSees)) {
+            // A background NPC look hides the HUD the same way. Without that it is skipped: the HUD would cover the NPC.
+            if (pip_vision_presentation.begin(true, 0))
+                pip_vision_pending = PendingPipVision{"npc_describe", std::nullopt, session.get(),
+                    runtime->generation().value(), 2, now + std::chrono::seconds{2}};
         }
         if (!pip_vision_mode && !pip_vision_pending && background_view && !manual_vision && session->portrait_due(now)) {
             // Only the guarded flat presentation adapter can hide the HUD for an automatic photo.
@@ -2265,6 +2272,8 @@ void pump_runtime_impl(bool& dub_checked) {
             // The pixels are frozen inside submit, so the screen is restored right after it.
             if (automatic_portrait) {
                 session->capture_auto_portrait(std::move(snapshot), synth::adapters::FlatCapturePresentation::game_window);
+            } else if (*pip_vision_mode == "npc_describe") {
+                session->capture_npc_look(std::move(snapshot));
             } else {
                 // A delayed camera retry must still point at the original recipient.
                 if (camera_retry && (!snapshot || !pip_vision_retained ||
@@ -2333,6 +2342,7 @@ void pump_runtime_impl(bool& dub_checked) {
             session->note_location_entry(*runtime, snapshot);
             if (periodic && !manual) session->note_item_descriptions(*runtime, snapshot);
             session->observe_place(snapshot, now);
+            if (periodic && !manual) session->observe_npc_vision(snapshot, now);
             if (periodic && !manual && background_view && !manual_vision && !pip_vision_pending && !pip_vision_mode)
                 session->observe_portraits(snapshot, now);
             session->observe_companion_encounter(snapshot);

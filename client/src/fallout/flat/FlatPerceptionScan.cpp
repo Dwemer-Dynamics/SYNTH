@@ -235,4 +235,14 @@ namespace synth {
         return result;
     }
 
+    bool FlatPerceptionScan::playerSees(std::uint32_t argFormId) {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* npc = RE::TESForm::GetFormByID<RE::Actor>(argFormId);
+        if (!player || !npc || npc == player || npc->IsDead(false) || npc->IsDisabled() || npc->IsDeleted() || !npc->Get3D())
+            return false;
+        auto* cell = player->GetParentCell();
+        return cell && cell->GetbhkWorld() && sameArea(cell, npc->GetParentCell()) &&
+               commonlib::hearing_ray_clear(*cell, *player, *npc);
+    }
+
 }

@@ -70,9 +70,9 @@ if (!function_exists('synthVisualContextStore')) {
             'turn_id' => synthVisualContextText($record['turn_id'] ?? '', 128),
             'generation' => $nullableInt($record['generation'] ?? null),
             'runtime_variant' => in_array($record['runtime_variant'] ?? '', ['flat', 'vr'], true) ? $record['runtime_variant'] : 'flat',
-            // A Use PipVision capture (action_describe) or a background place look (place_describe) is stored as the describe
-            // it is; its request keeps the real mode and the action id.
-            'interaction_mode' => in_array($record['interaction_mode'] ?? '', ['action_describe', 'place_describe'], true) ? 'describe'
+            // A Use PipVision capture (action_describe) or a background place or NPC look (place_describe, npc_describe) is
+            // stored as the describe it is; its request keeps the real mode and the action id.
+            'interaction_mode' => in_array($record['interaction_mode'] ?? '', ['action_describe', 'place_describe', 'npc_describe'], true) ? 'describe'
                 : (in_array($record['interaction_mode'] ?? '', ['store_only', 'describe', 'npc_portrait'], true)
                 ? $record['interaction_mode'] : 'store_only'),
             'actor_identity_id' => $nullableInt($record['actor_identity_id'] ?? null),

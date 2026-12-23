@@ -578,6 +578,17 @@ Both settings are off by default and only act on Fallout 4 1.11.240. No gameplay
 
 Off on both sides by default. No gameplay or deployment proof.
 
+## Background NPC looks
+
+- [ ] Flat in game with the server's `VISION_BACKGROUND_NPCS` on: stand still for 10 seconds facing an NPC without a look
+  nearby. The HUD blinks off for one picture and the NPC's look appears on the PipVision Looks page; nobody speaks about it.
+- [ ] The picture shows that NPC, not a wall or a bystander, in first and third person.
+- [ ] The same NPC is not sent again in that session, and two pictures are at least two minutes apart.
+- [ ] No picture is taken in a menu, in combat, while recording or while an NPC talks. A PipVision key press wins.
+- [ ] VR: builds, and never lists `vision.npc_background.v1`.
+
+Off by default on the server. No gameplay or deployment proof.
+
 ## Event comment speakers
 
 - [x] Off game: `candidates` and `world_reaction` schema, fixtures and golden bytes; a line from an NPC that was not

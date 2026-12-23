@@ -366,6 +366,22 @@ that already have a look (described, authored or locked), newest first, at most 
 compares its trimmed, lowercased location key with the list and captures none of them; a status without the list
 leaves every place due as before. A place described after the init still captures once and is answered `place_known`.
 
+## Background NPC looks (2026-12-23)
+
+`vision.npc_background.v1` is an optional flat-only capability, listed only while the player leaves `[PipVision]
+BackgroundNpcs` on, last in the guarded tail and only once the server advertised `capabilities_max` 256. An accepted flat
+v2 init carries `npc_vision: true` only while the server's `VISION_BACKGROUND_NPCS` is on. The game then posts a v2
+visual capture with `interaction_mode` `npc_describe` and the NPC as `subject`, at most once per NPC per session (once
+more after its first reply, when it has a stored character) and once every two minutes, while the player stands still
+with that NPC in view. The server answers `ok: true` with `code`
+`npc_unknown`, `npc_known` or `npc_limit` without a provider call; otherwise it describes the NPC and keeps the text as
+its look, or answers `npc_unseen` when the picture does not show it. No reaction follows. Refusals are
+`capability_not_negotiated` and `npc_vision_disabled`. VR never advertises the capability.
+
+Beside `npc_vision` the status may carry `npc_vision_known`: the lowercase `playthrough_id|origin_plugin|form_id`
+keys of the NPCs that already have a look, newest first, at most 512 keys of at most 300 bytes. The game captures none
+of them.
+
 ## Take Held Item (2026-12-19)
 
 `action.take_held_item` is an optional flat-only capability. The client lists it in the guarded tail after
