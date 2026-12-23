@@ -294,6 +294,25 @@ class NpcDao
     }
 
     /**
+     * The character Create Character placed as $formId (eight upper-case hex digits) in this playthrough while no runtime actor
+     * speaks as it yet, or null (core_character_creation, CharacterManager/CharacterCreator). On this DAO's session, so a runtime
+     * registration links the placed actor to the created profile in its own transaction.
+     */
+    public function placedCreatedCharacter(string $playthroughId, string $formId): ?int
+    {
+        $id = $this->connection()->fetchOne(
+            'SELECT c.character_id FROM public.core_character_creation c
+             WHERE c.playthrough_id = ? AND upper(c.bound_rid) = ?
+               AND NOT EXISTS (SELECT 1 FROM public.core_npc_runtime_actor r
+                               WHERE r.playthrough_id = c.playthrough_id AND r.character_id = c.character_id)
+             ORDER BY c.character_id DESC LIMIT 1',
+            [$playthroughId, '0X' . strtoupper($formId)]
+        );
+
+        return $id === false || $id === null ? null : (int) $id;
+    }
+
+    /**
      * Creates the character of a playthrough-scoped (runtime) actor and returns its id. The legacy name index allows one
      * unbound character per name, so a second actor of the same name gets its form id appended until the identity redesign
      * replaces that index; the display name lives on core_npc_runtime_actor.

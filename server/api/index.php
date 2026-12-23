@@ -81,6 +81,7 @@ $synthApiBodyLimits = [
     'context/history-delete' => 1024,        // a history.delete request: at most 50 ids
     'context/history-recent-delete' => 2048,
     'diary/page' => 1024,
+    'character/creator' => 65536,           // a character.creator request: one creator form or recipe
     'bgl/page' => 1024,
     'bgl/action' => 1024,
     'bgl/map' => 1024,
@@ -146,7 +147,7 @@ if (in_array($route, ['settings/star', 'player/portrait'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }
-if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'bgl/page', 'bgl/action', 'bgl/map', 'narrator/native', 'settings/globals', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
+if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'character/creator', 'bgl/page', 'bgl/action', 'bgl/map', 'narrator/native', 'settings/globals', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }
