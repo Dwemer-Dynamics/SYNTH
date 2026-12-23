@@ -67,7 +67,7 @@ function synth_autochat_pair_history(array $rows, string $targetName): array
 }
 
 // One player rewrite call for the claimed owner's exact bound player and target. Every read is scoped: the claimed
-// snapshot, that snapshot's saved-ancestry pair history with this target, the configured CORE_CONNECTOR_PLAYER row
+// snapshot, that snapshot's saved-ancestry pair history with this target, the Auto Chat model row
 // and the server's own player profile; never a latest-name row. Throws on any failure; nothing is retried.
 function synth_autochat_rewrite($db, array $event, ?string $transcript): array
 {
@@ -110,7 +110,7 @@ function synth_autochat_rewrite($db, array $event, ?string $transcript): array
         // An unreadable table reads as no player settings, as the legacy read did.
     }
     $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
-    $connectorId = \Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PLAYER');
+    $connectorId = \Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_AUTO_CHAT');
     $connector = $connectorId > 0 ? $connectors->getById($connectorId) : null;
     if (!is_array($connector)) throw new DomainException('provider_unsupported');
     // The existing HTTP_TIMEOUT reaches the driver only as this call's transient config; no new setting.

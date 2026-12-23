@@ -16,7 +16,7 @@
 #}
 {% extends 'layouts/tts-studio.twig' %}
 {% set page = {key: 'tts-studio', class: 'tts-studio-page', title: 'TTS Studio', note: 'Voice samples, fallback voices, filler lines and pronunciations for every TTS service'} %}
-{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-studio.css?v=wp22-1">{% endblock %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-studio.css?v=wp26-1">{% endblock %}
 {% block page_attrs %} data-studio-tab="{{ studio_tab }}" data-driver="{{ studio_item.driver|default('') }}" data-provider-label="{{ studio_item.label }}" data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -65,7 +65,7 @@
 {% elseif studio_tab == 'fallbacks' %}
 <section class="synth-card tts-section" aria-labelledby="tts-fallback-title">
     <h2 class="tts-section-title" id="tts-fallback-title">Fallback Voices</h2>
-    <p class="synth-muted">The voice each TTS connector speaks for an NPC with no saved voice, or when the provider rejects that voice. Leave a field blank to use the built-in voice (<code>maleadult02</code>, <code>femaleadult02</code>).</p>
+    <p class="synth-muted">The voice each TTS connector speaks for an NPC with no saved voice, or when the provider rejects that voice. Leave a field blank to use the built-in voice (<code>maleadult02</code>, <code>femaleadult02</code>). Under By Race, a voice for ghouls, children, super mutants, synths or robots wins over the gender voice.</p>
     <div class="tts-fallbacks" data-fallbacks>Loading connectors…</div>
 </section>
 {% else %}
@@ -178,4 +178,4 @@
 </template>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/tts-studio.js?v=library-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/tts-studio.js?v=wp26-1" defer></script>{% endblock %}

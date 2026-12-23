@@ -8,13 +8,13 @@
  *
  * 1. gap: an unprompted line (event comment, post-combat remark, bored line) was
  *    spoken within the gap (MIN_GAP_SECONDS unless a setting changes it);
- * 2. budget: MAX_PER_10_MINUTES unprompted lines were spoken in the last 10 minutes;
+ * 2. budget: MAX_PER_10_MINUTES unprompted lines (unless a setting changes it) were spoken in the last 10 minutes;
  * 3. cooldown: this event was commented on within its wait (the catalog cooldown by default);
  * 4. disabled: no candidate has the event in its RPG_COMMENTS list, or a party
  *    event was offered no follower;
  * 5. npc_cooldown: every candidate left commented on an event within the NPC's wait (NPC_COOLDOWN_SECONDS by default).
  *
- * EventCommentTuning reads the settings behind the gap and both waits.
+ * EventCommentTuning reads the settings behind the gap, the budget and both waits.
  *
  * The candidates left are scored: a follower +3, the speaker of the last
  * unprompted line -2, -1 per 1000 units of distance (at most -2), +0.5 when it
@@ -83,7 +83,8 @@ final class EventCommentSpeaker
         if ($history !== [] && $within($history[0], EventCommentTuning::gap())) {
             return $none(self::GAP);
         }
-        if (count(array_filter($history, static fn (array $line): bool => $within($line, self::BUDGET_WINDOW_SECONDS))) >= self::MAX_PER_10_MINUTES) {
+        $budget = EventCommentTuning::maxPerTenMinutes();
+        if ($budget > 0 && count(array_filter($history, static fn (array $line): bool => $within($line, self::BUDGET_WINDOW_SECONDS))) >= $budget) {
             return $none(self::BUDGET);
         }
         $comments = array_values(array_filter($history, static fn (array $line): bool => $line['event'] !== null));

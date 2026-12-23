@@ -6,7 +6,7 @@ namespace Synth\Managers\PromptManager;
 
 use Synth\Bootstrap;
 
-/** What the NPC's voice asks of its reply: the sounds it can make and the language it speaks. */
+/** The sounds an NPC's voice can make and the language it replies in. */
 final class VoicePrompt
 {
     private const LANGUAGES = [
@@ -43,10 +43,17 @@ final class VoicePrompt
         return $prompt === '' ? '' : "\n\n<paralinguistic_tags>\n" . $prompt . "\n</paralinguistic_tags>";
     }
 
-    /** With REPLY_IN_VOICE_LANGUAGE, the line that asks for the voice's own language, or '' when the voice names none. */
+    /**
+     * The line that names the reply's language, or ''. REPLY_LANGUAGE wins; on auto, REPLY_IN_VOICE_LANGUAGE asks for the
+     * voice's own language when the voice names one.
+     */
     public static function language(string $ttsKey): string
     {
-        if (!Bootstrap::config('REPLY_IN_VOICE_LANGUAGE')) {
+        $chosen = self::LANGUAGES[strval(Bootstrap::config('REPLY_LANGUAGE') ?? '')] ?? null;
+        if ($chosen !== null) {
+            return "\n\n<reply_language>\nSpeak only {$chosen}, whatever language you are spoken to in. Keep names as they are.\n</reply_language>";
+        }
+        if ($ttsKey === '' || !Bootstrap::config('REPLY_IN_VOICE_LANGUAGE')) {
             return '';
         }
         $voice = self::voice($ttsKey);
