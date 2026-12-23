@@ -11,6 +11,7 @@
  *   - for an unsafe method (anything but GET, HEAD and OPTIONS), the session form token of synthManagementCsrfToken(),
  *     sent as the csrf_token form field or the X-CSRF-Token header, so legacy and Slim pages share one session and
  *     one token.
+ * The in-game server page's first, cross-site iframe load of a page is let through with a frame-ancestors policy.
  * It runs outside routing, so an unknown path or a wrong method is refused before it can say whether a route exists.
  */
 declare(strict_types=1);
@@ -41,15 +42,19 @@ final class ManagementGuardMiddleware implements MiddlewareInterface
         $method = strtoupper($request->getMethod());
         $server['REQUEST_METHOD'] = $method;
 
-        $refusal = synthManagementRequestRefusal($server, 'browser', false);
+        $refusal = synthManagementRequestRefusal($server, 'browser', false, null, true);
         if ($refusal !== null) {
             return $this->refuse($refusal)->withHeader('Vary', 'Host, Origin, Referer, Sec-Fetch-Site');
         }
         if (!in_array($method, self::SAFE_METHODS, true) && !synthManagementCsrfValid($this->submittedToken($request))) {
             return $this->refuse(self::EXPIRED);
         }
+        $response = $handler->handle($request);
 
-        return $handler->handle($request);
+        // The in-game server page may frame this page; other web sites may not (see synthManagementInGameFrame).
+        return synthManagementInGameFrame($server)
+            ? $response->withHeader('Content-Security-Policy', SYNTH_IN_GAME_FRAME_POLICY)
+            : $response;
     }
 
     private function submittedToken(ServerRequestInterface $request): ?string
