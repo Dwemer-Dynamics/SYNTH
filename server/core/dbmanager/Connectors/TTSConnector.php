@@ -435,10 +435,39 @@ class TTSConnector
         return is_scalar($value) ? trim(strval($value)) : $default;
     }
 
+    /**
+     * The connector's fallback voice for the NPC's race ('' when none is set or the race has none). Children come first, so
+     * a ghoul child gets the child voice. Fallout 4 race names and editor IDs both match.
+     */
+    private function getFallbackVoiceForRace($connectorData, string $race, string $gender): string
+    {
+        $race = strtolower(preg_replace('/[^A-Za-z0-9]/', '', $race) ?? '');
+        $group = match (true) {
+            str_contains($race, 'child') => 'child',
+            str_contains($race, 'feral') => '',
+            str_contains($race, 'ghoul') => 'ghoul',
+            str_contains($race, 'supermutant') => 'supermutant',
+            str_contains($race, 'synth') => 'synth',
+            preg_match('/handy|nanny|gutsy|protectron|assaultron|sentrybot|eyebot|robot|robobrain/', $race) === 1 => 'robot',
+            default => '',
+        };
+        if ($group === '') {
+            return '';
+        }
+        if (in_array($group, ['child', 'ghoul'], true)) {
+            $group .= $this->isFemaleGender($gender) ? '_female' : '_male';
+        }
+        $metadata = $this->decodeMetadata(is_array($connectorData) ? ($connectorData['metadata'] ?? '{}') : '{}');
+
+        return $this->resolveFallbackVoiceMetadata($metadata['fallback_' . $group] ?? null, '');
+    }
+
     public function resolveNpcVoiceForConnector(array $currentNpcData, $connectorData = null): array
     {
         $originalVoice = trim(strval($currentNpcData['voiceid'] ?? ''));
-        $fallbackVoice = $this->getFallbackVoiceForGender($connectorData, $currentNpcData['gender'] ?? '');
+        $gender = strval($currentNpcData['gender'] ?? '');
+        $fallbackVoice = $this->getFallbackVoiceForRace($connectorData, strval($currentNpcData['race'] ?? ''), $gender)
+            ?: $this->getFallbackVoiceForGender($connectorData, $gender);
         $resolvedVoice = $originalVoice !== '' ? $originalVoice : $fallbackVoice;
 
         return [

@@ -16,7 +16,7 @@ use Synth\Managers\MemoryManager\MiniMe\MiniMeClient;
 
 final class Quickstart
 {
-    public const MINIME_URL = 'http://127.0.0.1:8082/';
+    public const MINIME_URL = 'http://127.0.0.1:8092/';
     /** Form field prefix => the label a new key gets (the API Keys page's presets). */
     public const KEYS = ['openrouter' => 'OpenRouter', 'nanogpt' => 'Nano-GPT', 'deepgram' => 'Deepgram'];
     private const TTS_CHOICES = ['omnivoice', 'pockettts', 'chatterbox', 'xtts-fastapi', 'inworld'];

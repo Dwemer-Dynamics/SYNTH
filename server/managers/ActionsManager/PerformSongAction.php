@@ -115,7 +115,7 @@ final class PerformSongAction
             $decision = $chooser
                 ?? (self::$decisionChooserFactory !== null
                     ? (self::$decisionChooserFactory)()
-                    : DecisionRoute::choice(DecisionRoute::connector()));
+                    : DecisionRoute::choice(DecisionRoute::actionConnector()));
 
             $answer = $decision->choose(new ChoiceQuestion(
                 purpose: 'dialogue.song_request',

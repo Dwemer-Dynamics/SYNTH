@@ -34,6 +34,8 @@ class ConfigManager
         'CONVERSATIONS_YOUR_SIZE' => [0, 6],
         'RPG_COMMENTS_NPC_WAIT_SECONDS' => [0, 3600],
         'RPG_COMMENTS_MIN_GAP_SECONDS' => [10, 600],
+        'RPG_COMMENTS_MAX_PER_10_MINUTES' => [0, 60],
+        'CONVERSATIONS_REPLIES_AT_ONCE' => [1, 2],
         'RPG_COMMENTS_QUEST_WAIT_SECONDS' => [60, 3600],
         'COMBAT_BARK_COOLDOWN' => [30, 600],
         'GROUP_ORDER_LIMIT' => [2, 5],
@@ -348,7 +350,8 @@ class ConfigManager
             || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
             throw new InvalidArgumentException('Choose an existing diary model or None.');
         }
-        if (in_array($key, ['CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_CHAT_BACKUP'], true) && ($normalised < 0 || $normalised > 2147483647
+        if (in_array($key, ['CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_CHAT_BACKUP', 'CORE_CONNECTOR_AUTO_CHAT', 'CORE_CONNECTOR_QUEST_PROGRESS',
+            'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS'], true) && ($normalised < 0 || $normalised > 2147483647
             || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
             throw new InvalidArgumentException('Choose an existing model or None.');
         }

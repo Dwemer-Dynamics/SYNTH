@@ -2649,7 +2649,8 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
     if (synth_protocol_owns_rechat($wireEvent)) {
         if (!$db || !method_exists($db,'withNativeRequestLock')) throw new RuntimeException('owned_rechat_requires_claim');
         require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_prepare.php';
-        try {$ownedPreparation=synth_rechat_prepare_continuation($db,$wireEvent);}
+        try {$ownedPreparation=synth_rechat_prepare_continuation($db,$wireEvent,
+            \Synth\Managers\Conversation\NextSpeakerChoice::pick($db,$wireEvent));}
         catch (SYNTHRechatWaitForReceipt $error) {
             $stopReason='wait_for_receipt';
             return false;

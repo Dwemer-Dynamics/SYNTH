@@ -26,7 +26,7 @@ final class NarratorDefinitionRevisionDao
     }
 
     /** Appends a revision to a definition and returns its revision id. Runs inside the caller's transaction. */
-    public function insertRevision(string $definitionId, ?int $priorRevisionId, string $name, string $personality, string $background, string $style, string $voice, ?int $profileId, ?bool $actionsEnabled = null): int
+    public function insertRevision(string $definitionId, ?int $priorRevisionId, string $name, string $personality, string $background, string $style, string $voice, ?int $profileId, ?bool $actionsEnabled = null, ?string $behaviourJson = null): int
     {
         // Keep the explicit profile through publication of this immutable revision.
         $connection = $this->connection();
@@ -36,15 +36,18 @@ final class NarratorDefinitionRevisionDao
             throw new \InvalidArgumentException('Choose an existing profile or leave it on the default narrator profile.');
         }
 
-        // Older editors omit the switch. Inherit the locked predecessor so an edit cannot undo a refusal.
+        // Older editors omit the switch and the behaviour. Inherit the locked predecessor so an edit cannot undo them.
         return (int) $connection->fetchOne(
             'INSERT INTO public.core_narrator_definition_revision
-                (definition_id,prior_revision_id,name,personality,background,style,voice,profile_id,narrator_actions_enabled)
+                (definition_id,prior_revision_id,name,personality,background,style,voice,profile_id,narrator_actions_enabled,behaviour)
                 VALUES(?,?,?,?,?,?,?,?,COALESCE(CAST(? AS boolean),
                     (SELECT narrator_actions_enabled FROM public.core_narrator_definition_revision
-                     WHERE definition_id=? AND revision_id=?),true)) RETURNING revision_id',
+                     WHERE definition_id=? AND revision_id=?),true),COALESCE(CAST(? AS jsonb),
+                    (SELECT behaviour FROM public.core_narrator_definition_revision
+                     WHERE definition_id=? AND revision_id=?),\'{}\'::jsonb)) RETURNING revision_id',
             [$definitionId, $priorRevisionId, $name, $personality, $background, $style, $voice, $profileId,
-                $actionsEnabled === null ? null : ($actionsEnabled ? 'true' : 'false'), $definitionId, $priorRevisionId]
+                $actionsEnabled === null ? null : ($actionsEnabled ? 'true' : 'false'), $definitionId, $priorRevisionId,
+                $behaviourJson, $definitionId, $priorRevisionId]
         );
     }
 
