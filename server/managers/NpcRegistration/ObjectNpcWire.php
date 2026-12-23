@@ -18,6 +18,8 @@ declare(strict_types=1);
 
 namespace Synth\Managers\NpcRegistration;
 
+require_once dirname(__DIR__) . '/ListenerManager/Native/synth_ingress.php';
+
 use DomainException;
 use Synth\Core\DbManager\Dao\NpcActorDao;
 use Synth\Core\DbManager\Dao\NpcDao;

@@ -61,7 +61,7 @@ final class NpcBiographyGenerationDao
                           AND h.event_payload->>'type' = 'chat'
                           AND COALESCE(h.event_payload->>'delivery_state', '') IN ('emitted', 'spoken', 'presented')
                         LIMIT :lines) heard) counted
-              WHERE COALESCE(n.lock_profile, 0) <> 1 AND n.object_binding IS NULL AND n.npc_name <> 'The Narrator' AND " . self::BLANK . "
+              WHERE COALESCE(n.lock_profile, 0) <> 1 AND n.object_binding IS NULL AND COALESCE(n.metadata->>'object_npc', '') <> 'true' AND n.npc_name <> 'The Narrator' AND " . self::BLANK . "
                 AND NOT EXISTS (SELECT 1 FROM synth.combined_bio_templates t WHERE t.npc_name = n.npc_name)
                 AND (g.next_attempt_at IS NULL OR g.next_attempt_at <= now())
                 AND counted.total >= :lines

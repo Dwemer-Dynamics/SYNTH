@@ -59,6 +59,8 @@ abstract class DatabaseTestCase extends TestCase
 
     public static function tearDownAfterClass(): void
     {
+        \Synth\Managers\ConfigManager\ConfigManager::reset();
+        \Synth\Core\DbManager\Database::reset();
         self::tearDownDB();
     }
 
@@ -96,6 +98,7 @@ abstract class DatabaseTestCase extends TestCase
         unset($_GET["data"], $_GET["DATA"], $_SERVER["QUERY_STRING"]);
         // The runtime configuration lives in the ConfigManager projection, not in $GLOBALS: start each test without it.
         \Synth\Managers\ConfigManager\RuntimeConfig::reset();
+        \Synth\Managers\ConfigManager\ConfigManager::reset();
         $this->tearDownConfFile();
     }
 

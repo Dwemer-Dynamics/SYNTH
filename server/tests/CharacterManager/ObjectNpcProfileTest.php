@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Synth\Tests\CharacterManager;
 
 require_once dirname(__DIR__) . '/Fixtures/DatabaseTestCase.php';
+require_once dirname(__DIR__, 2) . '/managers/ListenerManager/Native/synth_ingress.php';
 
 use DatabaseTestCase;
 use Doctrine\DBAL\DriverManager;
@@ -56,6 +57,7 @@ final class ObjectNpcProfileTest extends DatabaseTestCase
     public function tearDown(): void
     {
         Database::reset();
+        \Synth\Managers\ConfigManager\ConfigManager::reset();
         parent::tearDown();
     }
 

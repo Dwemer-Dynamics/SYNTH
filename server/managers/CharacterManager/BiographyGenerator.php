@@ -109,7 +109,7 @@ final class BiographyGenerator
             $subject['locked'] && !$isObject => self::LOCKED,
             !$subject['has_actor'] => self::NO_ACTOR,
             $isObject ? (bool) ($subject['object_complete'] ?? false) : $subject['has_biography'] => self::HAS_BIOGRAPHY,
-            $subject['has_template'] => self::TEMPLATE_AVAILABLE,
+            !$isObject && $subject['has_template'] => self::TEMPLATE_AVAILABLE,
             default => null,
         };
         if ($refusal !== null) {

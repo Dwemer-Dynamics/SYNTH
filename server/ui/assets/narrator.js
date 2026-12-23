@@ -375,12 +375,13 @@ SynthUi.page('narrator', ctx => {
         const list = data?.format === 'synth-narrators' && data.version === 1 && Array.isArray(data.narrators) ? data.narrators : [];
         if (!list.length || list.some(entry => entry === null || typeof entry !== 'object')) throw new Error('This file is not a narrator export.');
         if (list.some(entry => typeof entry.name !== 'string' || !entry.name.trim())) throw new Error('A narrator in this file has no name.');
+        if (list.some(entry => entry.scope === 'object')) throw new Error('Talking objects have been retired in favour of Item NPCs.');
         if (list.length === 1) {
             // One narrator opens as a draft to review. Nothing is stored until it is created.
             const [entry] = list;
-            const text = Object.fromEntries(['name', 'voice', 'personality', 'background', 'style', 'object_hint'].map(key => [key, typeof entry[key] === 'string' ? entry[key] : '']));
+            const text = Object.fromEntries(['name', 'voice', 'personality', 'background', 'style'].map(key => [key, typeof entry[key] === 'string' ? entry[key] : '']));
             const found = library.profiles.filter(profile => profile.label === entry.profile);
-            navigate('new', {...text, scope: entry.scope === 'object' ? 'object' : 'narrator', profile_id: found.length === 1 ? found[0].id : null,
+            navigate('new', {...text, scope: 'narrator', profile_id: found.length === 1 ? found[0].id : null,
                 narrator_actions_enabled: entry.narrator_actions_enabled !== false, behaviour: entry.behaviour && typeof entry.behaviour === 'object' ? entry.behaviour : {}},
             'Check this narrator, then create it.' + (entry.profile && found.length !== 1 ? ' This server has no single profile called ' + entry.profile + ', so Server Default is chosen.' : ''));
             return;
