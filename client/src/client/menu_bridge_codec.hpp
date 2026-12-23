@@ -351,7 +351,7 @@ public:
         if (!current) return {};
         if (action == "query") {
             if (!chat_ || count != 7 || request < send_ || !allowed_.send) return {};
-            if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            if (!(group_.empty() ? bridge_.refresh(now, opening_) : bridge_.refresh(now, opening_, 1))) return revoke();
             if (request > send_) {
                 if (send_ && decision_.empty()) return {};
                 // Seal the missing send before replying, even if a later panel read overtook it.
@@ -691,6 +691,21 @@ public:
             event.suggest = request;
             return event;
         }
+        // The chat opened with no NPC has no row to name: its line goes to the private narrator, settled like a send.
+        if (action == "narratorSend") {
+            if (!group_.empty() || !allowed_.narrator || !allowed_.send || count != 8 || (send_ && decision_.empty())) return {};
+            Bridge::Command cmd{};
+            cmd.opening = opening_;
+            cmd.request = request;
+            cmd.action = Action::narrator;
+            cmd.text = field(*data, "text");
+            send_ = request;
+            decision_.clear();
+            if (!bridge_.refresh(now, opening_)) return revoke();
+            if (auto ticket = bridge_.begin(now, cmd)) return {std::move(ticket), {}};
+            decision_ = send_result(request, "refused");
+            return {{}, {decision_}};
+        }
         // The Narrator tab never addresses an NPC row; the host checks the private narrator and the menu's session.
         if (allowed_.narrator && action.starts_with("narrator")) {
             NarratorAction press{request};
@@ -826,7 +841,7 @@ public:
     // Call only for a definitive send outcome. A query while unsettled returns pending.
     [[nodiscard]] std::string finish_send(const Snapshot& now, const Bridge::Ticket& ticket, Decision decision) {
         const auto& cmd = ticket.command;
-        if (cmd.action != Action::send ||
+        if ((cmd.action != Action::send && cmd.action != Action::narrator) ||
             bridge_.finish(now, ticket, decision == Decision::accepted) == Bridge::Outcome::drop ||
             cmd.request != send_) return {};
         decision_ = send_result(send_, decision == Decision::accepted ? "accepted" :

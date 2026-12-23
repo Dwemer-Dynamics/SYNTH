@@ -625,6 +625,15 @@ public:
         return false;
     }
 
+    // Game thread: a line typed in the menu chat opened with no NPC. It goes only to the private narrator while Talk is
+    // on, through the same route as a typed line to the narrator; a slash command other than `/narrator` needs an NPC.
+    [[nodiscard]] bool submit_narrator_text(Snapshot snapshot, std::string text) {
+        const auto first = text.find_first_not_of(" \t\r\n\v\f");
+        if (!narrator_menu_ready() || !narrator_.talking() ||
+            (first != std::string::npos && text[first] == '/' && !PrivateNarrator::parse(text))) return false;
+        return submit_text(std::move(snapshot), std::move(text));
+    }
+
     // The Narrator tab's library read or save: 200 with this request's answer, anything else nothing.
     bool narrator_library(NarratorLibraryRequest request, const std::shared_ptr<const void>& opening, core::CancellationToken child,
                           std::function<void(std::optional<NarratorLibraryAnswer>)> publish) {
