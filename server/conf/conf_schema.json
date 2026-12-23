@@ -881,6 +881,15 @@
  "VISUAL_CONTEXT_PROMPT_MAX_CHARS": {"type":"integer","default":1800,"userlvl":"basic","scope":"global","description":"Maximum PipVision description characters injected into a prompt."},
  "PIPVISION_IMAGE_QUALITY": {"type":"integer","default":88,"userlvl":"pro","scope":"global","description":"JPEG quality used when SYNTH Server stores PipVision screenshots. Range: 45-95."},
  "PIPVISION_REQUEST_TIMEOUT_SECONDS": {"type":"integer","default":60,"userlvl":"pro","scope":"global","description":"Maximum time allowed for the PipVision image model request. Range: 10-180 seconds."},
+ "MUSIC_CONNECTOR_ID": {"type":"foreign:core_music_connector:id:label","default":0,"min":0,"userlvl":"basic","scope":"global","description":"Active saved music preset ID. 0 disables music performances.","_title":"Music connector"},
+ "MUSIC_RESTRICT": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Only detected musicians sing unless overridden on the profile or NPC.","_title":"Only musicians sing"},
+ "MUSIC_PERFORMER": {"type":"select","values":["auto","allow","deny"],"default":"auto","userlvl":"basic","description":"Override musician eligibility for this profile or NPC (auto follows Only musicians sing, allow always permits singing, deny never sings).","_title":"Musician capability"},
+ "MUSIC_SINGING_VOICE": {"type":"string","default":"","userlvl":"basic","description":"ElevenLabs singing voice ID for this NPC. Blank keeps the original singer; auto uses the NPC's saved ElevenLabs speech voice.","_title":"ElevenLabs singing voice"},
+ "MUSIC_AUTONOMOUS": {"type":"boolean","default":false,"userlvl":"basic","scope":"global","description":"Allow songs during Rechat (when Rechat actions are enabled) and idle local reprises.","_title":"Autonomous performances"},
+ "MUSIC_MEMORIES": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Pass the NPC's spoken introduction and public details to the song verse writer.","_title":"Use spoken intro in lyrics"},
+ "MUSIC_CACHE": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Reuse a saved song for the same performer, playthrough, connector options, and singing voice.","_title":"Reuse saved songs"},
+ "MUSIC_COOLDOWN": {"type":"integer","default":300,"min":0,"max":86400,"userlvl":"basic","scope":"global","description":"Minimum seconds between new generated songs by the same performer in a playthrough.","_title":"Performer cooldown (seconds)"},
+ "MUSIC_DAILY_LIMIT": {"type":"integer","default":5,"min":0,"max":1000,"userlvl":"basic","scope":"global","description":"Maximum new song attempts per UTC day across the server. 0 allows cached playback only; failed attempts still count.","_title":"Daily song limit"},
  "STT": {
  "_title":"Speech-to-Text Service",
  "WHISPER": {
