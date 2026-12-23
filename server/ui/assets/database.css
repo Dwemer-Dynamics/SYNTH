@@ -45,3 +45,9 @@
 .database-page [data-facts] code { padding: 1px 5px; border-radius: 4px; background: var(--synth-surface-3); color: var(--synth-text); }
 .database-page .db-kind { padding: 1px 8px; border: 1px solid var(--synth-accent-border); border-radius: 999px; background: transparent !important; color: var(--synth-accent-bright) !important; font-size: 11px; font-weight: 700; text-transform: uppercase; }
 .database-page .db-scheduled { margin-top: 16px; font-size: .9em; }
+
+/* The previous databases a restore kept. */
+.database-page [data-kept-list] table { min-width: 640px; font-size: 13px; }
+.database-page .db-empty { margin: 0; color: var(--synth-text-muted); font-size: .95em; }
+.database-page [data-kept-note] { margin: 0 0 8px; }
+.database-page .db-protected { margin-left: 4px; }

@@ -1,6 +1,7 @@
 /**
  * Database (templates/control-database.twig): the backups from GET /api/v1/edit/database, and the page's actions on the
  * POST routes of api/v1/editing/database.php, each with the session token (data-csrf) and X-Synth-Request: edit-api.
+ * The safety backups a restore made (kind pre-restore) fill Previous Databases Kept After A Restore; the rest fill the list.
  * Download asks for a single-use token, then navigates to it. Delete, restore and reset open one dialog that shows what
  * will happen and enables Confirm only when the typed word matches; restore and reset send only their preview token.
  */
@@ -49,26 +50,32 @@ SynthUi.page('database', ctx => {
             + 'the game is closed or has been quiet for ' + minutes + ' minutes.' : '';
     };
 
+    const protectButton = backup => h('button', {type: 'button', 'data-protect': backup.id, 'aria-pressed': backup.protected ? 'true' : 'false',
+        text: backup.protected ? 'Unprotect' : 'Protect'});
+    const deleteButton = backup => h('button', {type: 'button', class: 'btn-danger', 'data-delete': backup.id, text: 'Delete…',
+        ...(backup.protected ? {disabled: '', title: 'Unprotect this backup before deleting it.'} : {})});
     const row = backup => {
         if (!backup.readable) {
             return h('tr', {}, h('td', {class: 'synth-mono', text: backup.id}), h('td', {colspan: '3', text: 'The manifest of this backup cannot be read.'}),
-                h('td', {}, h('button', {type: 'button', class: 'btn-danger', 'data-delete': backup.id, text: 'Delete…'})));
+                h('td', {class: 'db-actions'}, protectButton(backup), deleteButton(backup)));
         }
         const counts = Object.entries(backup.row_counts || {}).map(([table, count]) => table.replace(/^core_/, '') + ' ' + number(count)).join(', ');
         return h('tr', {},
             h('td', {class: 'control-nowrap'}, h('time', {class: 'control-time', datetime: backup.created_at || '', title: backup.created_at || '', text: when(backup.created_at)})),
-            h('td', {}, h('span', {class: 'synth-pill db-kind', text: kindLabel[backup.kind] || backup.kind}), backup.label ? h('div', {text: backup.label}) : ''),
+            h('td', {}, h('span', {class: 'synth-pill db-kind', text: kindLabel[backup.kind] || backup.kind}),
+                backup.protected ? h('span', {class: 'synth-pill db-kind db-protected', text: 'Protected'}) : '', backup.label ? h('div', {text: backup.label}) : ''),
             h('td', {class: 'control-nowrap', text: size(Number(backup.bytes) || 0)}),
             h('td', {class: 'db-counts'}, counts || '', backup.request_logs_included ? '' : h('div', {text: 'No request logs'}),
                 h('details', {class: 'db-advanced'}, h('summary', {text: 'Backup ID'}), h('span', {class: 'synth-mono', text: backup.id}),
                     backup.schema_version ? h('div', {class: 'synth-mono', text: 'Schema ' + String(backup.schema_version).replace(/^Version/, '')}) : '')),
             h('td', {class: 'db-actions'},
-                h('button', {type: 'button', 'data-download': backup.id, text: 'Download'}),
                 h('button', {type: 'button', 'data-restore': backup.id, text: 'Restore…'}),
-                h('button', {type: 'button', class: 'btn-danger', 'data-delete': backup.id, text: 'Delete…'})));
+                h('button', {type: 'button', 'data-download': backup.id, text: 'Download'}),
+                protectButton(backup), deleteButton(backup)));
     };
 
-    const load = async () => {
+    // keepStatus leaves the message of an action that just failed on the page.
+    const load = async (keepStatus = false) => {
         try {
             const data = await api.json(url.edit('/database'), {signal});
             const reasons = {
@@ -83,17 +90,24 @@ SynthUi.page('database', ctx => {
             createButton.disabled = !data.ready || busy;
             const facts = root.querySelector('[data-facts]');
             facts.replaceChildren('Folder: ', h('code', {text: data.directory}), ' Scheduled backups keep the newest ' + (data.keep_scheduled ?? 7)
-                + '; safety backups the newest ' + data.keep_safety + ' of each kind; manual and uploaded backups are never pruned.');
+                + '; safety backups the newest ' + data.keep_safety + ' of each kind; manual, uploaded and protected backups are never pruned.');
             const schema = root.querySelector('[data-schema]');
             schema.hidden = !data.schema_version;
             root.querySelector('[data-schema-text]').textContent = 'Database ' + data.database + ', schema ' + String(data.schema_version || '').replace(/^Version/, '')
                 + (data.newest_migration && data.newest_migration !== data.schema_version ? ' (this server ships ' + String(data.newest_migration).replace(/^Version/, '') + ')' : '');
             uploadButton.disabled = !data.ready || busy || !upload.elements.file.files.length;
             showLive(data.live_sessions || [], data.live_session_minutes);
-            const backups = Array.isArray(data.backups) ? data.backups : [];
+            const every = Array.isArray(data.backups) ? data.backups : [];
+            const kept = every.filter(backup => backup.id.includes('-pre-restore-'));
+            const backups = every.filter(backup => !kept.includes(backup));
+            root.querySelector('[data-kept-rows]').replaceChildren(...kept.map(row));
+            root.querySelector('[data-kept-list]').hidden = kept.length === 0;
+            root.querySelector('[data-kept-empty]').hidden = kept.length !== 0;
+            root.querySelector('[data-kept-note]').textContent = 'Each is a backup of the whole database as it was just before a restore. The newest '
+                + data.keep_safety + ' are kept; protect one to keep it until you delete it.';
             root.querySelector('[data-rows]').replaceChildren(...backups.map(row));
             root.querySelector('[data-region]').hidden = backups.length === 0;
-            status(line, backups.length ? '' : data.ready ? 'No backups yet. Press Back Up Now to make the first one.' : '');
+            if (!keepStatus) status(line, backups.length ? '' : data.ready ? 'No backups yet. Press Back Up Now to make the first one.' : '');
         } catch (error) {
             if (error?.name !== 'AbortError') status(line, error.message || 'The backups could not be read.', 'error');
         }
@@ -111,7 +125,7 @@ SynthUi.page('database', ctx => {
             if (error?.name === 'AbortError') return;
             status(line, error.message || 'The request failed.', 'error');
             busy = false;
-            await load();
+            await load(true);
             return;
         }
         busy = false;
@@ -127,7 +141,7 @@ SynthUi.page('database', ctx => {
             toast('Backup made: ' + answer.backup.id);
         });
     });
-    root.querySelector('[data-refresh]').addEventListener('click', load);
+    root.querySelector('[data-refresh]').addEventListener('click', () => load());
     // Upload: the .dump file a Download made, sent as the raw body with the session token; the server verifies it.
     upload.elements.file.addEventListener('change', () => { uploadButton.disabled = busy || !upload.elements.file.files.length; });
     upload.addEventListener('submit', event => {
@@ -181,7 +195,7 @@ SynthUi.page('database', ctx => {
     const sessionsWarning = sessions => (sessions && sessions.length
         ? [h('p', {class: 'synth-callout is-warning', text: 'A game session is in progress (' + sessionText(sessions) + '). This will be refused until the game is closed.'})] : []);
 
-    root.querySelector('[data-rows]').addEventListener('click', async event => {
+    const rowClick = async event => {
         const button = event.target.closest('button');
         if (!button || busy) return;
         if (button.dataset.download) {
@@ -191,6 +205,13 @@ SynthUi.page('database', ctx => {
             } catch (error) {
                 if (error?.name !== 'AbortError') status(line, error.message || 'The download could not start.', 'error');
             }
+        } else if (button.dataset.protect) {
+            const id = button.dataset.protect;
+            const protect = button.getAttribute('aria-pressed') !== 'true';
+            run(protect ? 'Protecting the backup…' : 'Removing the protection…', async () => {
+                await post('/backups/' + encodeURIComponent(id) + '/protect', {protected: protect});
+                toast(protect ? 'Backup protected. It is never pruned and cannot be deleted.' : 'Backup unprotected.');
+            });
         } else if (button.dataset.delete) {
             const id = button.dataset.delete;
             openDialog({title: 'Delete this backup?', label: 'Delete Backup', word: id,
@@ -213,14 +234,18 @@ SynthUi.page('database', ctx => {
                         ...(preview.restorable ? sessionsWarning(preview.live_sessions) : [h('p', {class: 'synth-callout is-error', text: preview.why_not})])],
                     action: preview.restorable ? () => run('Restoring… Keep this page open; this can take several minutes.', async () => {
                         const answer = await post('/restore', {preview_token: preview.preview_token, confirm: 'RESTORE'});
-                        toast('Backup restored. Safety backup: ' + answer.safety_backup_id);
-                        if (answer.migration_message) status(line, answer.migration_message, 'error');
+                        if (answer.migration_message) {
+                            throw new Error(answer.migration_message + ' The database from before the restore is kept as ' + answer.safety_backup_id + '.');
+                        }
+                        toast('Backup restored. The previous database is kept as ' + answer.safety_backup_id);
                     }) : null});
             } catch (error) {
                 if (error?.name !== 'AbortError') status(line, error.message || 'The restore preview failed.', 'error');
             }
         }
-    });
+    };
+    root.querySelector('[data-rows]').addEventListener('click', rowClick);
+    root.querySelector('[data-kept-rows]').addEventListener('click', rowClick);
 
     root.querySelector('[data-reset]').addEventListener('click', async () => {
         if (busy) return;
