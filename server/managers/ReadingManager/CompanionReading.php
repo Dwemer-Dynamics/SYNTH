@@ -394,11 +394,11 @@ final class CompanionReading
      * @param list<string> $lines
      * @return list<string>
      */
-    public static function passage(array $lines, int $from): array
+    public static function passage(array $lines, int $from, int $most = self::MAX_LINES): array
     {
         $passage = [];
         $length = 0;
-        for ($i = $from; $i < count($lines) && count($passage) < self::MAX_LINES; $i++) {
+        for ($i = $from; $i < count($lines) && count($passage) < $most; $i++) {
             if ($passage !== [] && $length + mb_strlen($lines[$i]) > self::PASSAGE_CHARS) {
                 break;
             }

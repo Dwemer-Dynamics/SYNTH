@@ -949,6 +949,23 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         $knownPlaces = \Synth\Managers\VisualContext\VisionLooks::knownPlaceKeys();
         if ($knownPlaces !== null) $statusPayload['place_vision_known'] = $knownPlaces;
     }
+    // Background NPC looks (vision.npc_background.v1): the same rule, while VISION_BACKGROUND_NPCS is on.
+    if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+        && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && in_array(\Synth\Managers\VisualContext\VisionLooks::NPC_CAPABILITY, $event['capabilities'] ?? [], true)
+        && \Synth\Managers\VisualContext\VisionLooks::backgroundNpcsEnabled()) {
+        $statusPayload['npc_vision'] = true;
+        // The NPCs that already have a look, each keyed with its playthrough; none when the read failed.
+        $knownNpcs = \Synth\Managers\VisualContext\VisionLooks::knownNpcKeys();
+        if ($knownNpcs !== null) $statusPayload['npc_vision_known'] = $knownNpcs;
+    }
+    // NPC view pictures (vision.npc_view.v1): the same rule, while NPC_VIEW_PICTURE_MODE is shared.
+    if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+        && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && in_array(\Synth\Managers\VisualContext\NpcView::CAPABILITY, $event['capabilities'] ?? [], true)
+        && \Synth\Managers\VisualContext\NpcView::enabled()) {
+        $statusPayload['npc_view'] = true;
+    }
     // The terminal answer to a voice turn whose transcript opened with another offered candidate's name.
     if ($status === 'speech_retarget' && is_array($detail['retarget'] ?? null)) $statusPayload['retarget'] = $detail['retarget'];
     // The Custom Location card's answer: the place at the player's spot and the playthrough's count (LocationPlaceWire).
@@ -966,6 +983,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($deliveryReceipts) $statusPayload['delivery_receipts'] = true;
     if (str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && ($tuning = \Synth\Managers\Conversation\ConversationManager::tuningGrant($event)) !== null) $statusPayload['conversation_tuning'] = $tuning;
+    if (str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && ($timing = \Synth\Managers\Conversation\SpeechTiming::grant($event)) !== null) $statusPayload['speech_timing'] = $timing;
     if ($status === 'init_accepted' && \Synth\Managers\Conversation\ConversationManager::initGranted($event)) $statusPayload['conversation'] = true;
     if ($actorStats) $statusPayload['actor_stats'] = true;
     if ($actorCondition) $statusPayload['actor_condition'] = true;
