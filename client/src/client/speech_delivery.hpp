@@ -11,6 +11,7 @@
 #include "client/wire_identity.hpp"
 #include "client/synth_client.hpp"
 #include "features/speech/FillerAdmission.h"
+#include "features/speech/LineTiming.h"
 #include "core/config.hpp"
 #include "core/conversation_trace.hpp"
 #include "media_fetch/media_fetch.hpp"
@@ -173,6 +174,24 @@ public:
         if (!bytes || !turn.child_of(session_) || terminal_.load()) return;
         (void)playback_.enqueue(audio::NativeClip{generation, id, id, id, "player", std::move(bytes),
                                                   audio_.voice_volume_percent / 100.0F, 0.0F, 0, 0, turn});
+    }
+    // Voice Silent Game Lines: the server's voice of a game line without one. Its NPC owns the clip, so it moves the
+    // mouth and is heard from where the NPC stands. No caption; the game shows its own subtitle.
+    [[nodiscard]] bool play_silent_line(std::shared_ptr<const std::vector<std::byte>> bytes, const core::DialogueLine& line,
+                                        std::uint64_t generation, const core::CancellationToken& turn, const std::string& id) {
+        if (!bytes || !turn.child_of(session_) || terminal_.load()) return false;
+        const auto& speaker = line.speaker;
+        const float volume = audio_.voice_volume_percent / 100.0F;
+        std::array<char, 11> form{};
+        std::snprintf(form.data(), form.size(), "0x%08X", speaker.form_id);
+        audio::NativeClip clip{generation, id, id, id, form.data(), std::move(bytes), volume, 0.0F,
+                               audio_.pre_clip_ms, audio_.post_clip_ms, turn};
+        clip.speech_owner = runtime::RuntimeSpeechOwner{generation, id, id, id,
+            {speaker.form_id, speaker.origin_plugin, speaker.playthrough_id}, turn};
+        clip.speech_owner->game_line = true;
+        if (audio_.spatial_playback) clip.spatial = speech_spatial_settings(volume);
+        clip.hold = mouth_busy_hold(speaker.form_id, generation);
+        return playback_.enqueue(std::move(clip));
     }
     void interrupt_playback() noexcept { playback_.interrupt(); rechat_voice_.interrupt(); }
     void halt_playback() noexcept { rechat_voice_.halt(); playback_.halt(); }
@@ -339,15 +358,25 @@ public:
         playback_.set_game_mix(mixing_ ? gain * 0.5F : gain, menu_open, audio_.muffle);
         rechat_voice_.set_game_mix(gain, menu_open, audio_.muffle);
         MouthBusy::get().open(generation);
+        const auto timing = client_.speech_timing();
+        line_timing_.configure(timing ? LineTiming::Settings{timing->gap_ms, timing->variation_percent,
+            timing->overlap_chance, timing->overlap_ms, timing->voices} : LineTiming::Settings{});
         captions_.enqueue_failed(failed_playback_caption_);
         if (!failed_playback_caption_ && !playback_.pump(generation,
             [&runtime](const auto& owner, bool discard) { return runtime.set_speech_owner(owner, discard); },
-            &failed_playback_caption_, core::SnapshotClock::now(), !rechat_voice_.idle())) {
+            &failed_playback_caption_, core::SnapshotClock::now(), !rechat_voice_.idle(),
+            !line_timing_.ready(LineTiming::Clock::now()))) {
             notify_(failed_playback_caption_ ? "SYNTH voice playback failed; dialogue remains available as text"
                                              : "SYNTH voice playback failed");
         }
         if (!menu_open) refresh_active_speech_spatial(playback_, primary_pose_, generation, runtime);
-        if (!menu_open && client_.timed_rechat_ready()) playback_.offer_rechat(rechat_voice_, generation);
+        // Settings > Conversations timing: when the last line became audible decides the gap, and each line draws once
+        // whether its reply may start over its end. A reply not offered here waits in the ordinary queue.
+        const auto line = playback_.started_token();
+        line_timing_.heard(0, line, LineTiming::Clock::now());
+        if (!menu_open && client_.timed_rechat_ready() && line_timing_.secondVoice())
+            playback_.offer_rechat(rechat_voice_, generation,
+                line_timing_.ready(LineTiming::Clock::now()) ? line_timing_.overlap(line) : 0);
         if (!rechat_voice_.pump(generation,
             [&runtime](const auto& owner, bool discard) { return runtime.set_rechat_owner(owner, discard); }))
             notify_("SYNTH reply playback failed");
@@ -356,6 +385,7 @@ public:
             const auto [speaker, interrupted] = playback_.commit_rechat(rechat_voice_);
             if (speaker && interrupted) notify_(speaker->speaker + " interrupts " + interrupted->speaker);
         }
+        line_timing_.heard(1, rechat_voice_.started_token(), LineTiming::Clock::now());
         if (playback_.take_hold_skipped() || rechat_voice_.take_hold_skipped()) notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
         // If menu pause is disabled, keep the running mix. Never capture actors in a menu.
         const bool original = playback_.audible_foreground(generation);
@@ -638,6 +668,26 @@ private:
         return std::make_shared<const std::vector<std::byte>>(std::move(bytes));
     }
 
+    [[nodiscard]] audio::SpatialPlaybackSettings speech_spatial_settings(float volume) const {
+        return {volume, audio_.distance_scale,
+                std::max(1.0, static_cast<double>(interior_distance_)),
+                std::max(1.0, static_cast<double>(exterior_distance_)),
+                audio_.interior_dropoff_percent / 100.0,
+                audio_.exterior_dropoff_percent / 100.0,
+                audio_.invert_heading};
+    }
+
+    // Another mod holds this NPC's mouth (an animation scene): the clip waits at the head of the playback queue,
+    // never on the worker, so voice preparation for later lines continues. Playback is one ordered queue, so
+    // clips behind it (any speaker) wait too, at most until the mark is MouthBusyWaitSeconds old.
+    [[nodiscard]] std::function<audio::PlaybackHold()> mouth_busy_hold(std::uint32_t form_id, std::uint64_t generation) const {
+        return [form_id, generation, wait = std::chrono::seconds{audio_.mouth_busy_wait_seconds}] {
+            const auto since = MouthBusy::get().marked_since(form_id, generation);
+            if (!since) return audio::PlaybackHold::none;
+            return MouthBusy::Clock::now() - *since < wait ? audio::PlaybackHold::wait : audio::PlaybackHold::skip;
+        };
+    }
+
     void enqueue_prepared_speech(const protocol_native::Line& line,
                                 const protocol_native::Dialogue& dialogue,
                                 RechatPrefetch::MediaBytes shared,
@@ -679,13 +729,7 @@ private:
                 line.generation, line.request_id, line.turn_id, dialogue.speech->utterance_id,
                 {source->form_id(), source->origin_plugin(), source->playthrough_id()}, cancellation};
             if (source && source->form_id() != 0x14 && audio_.spatial_playback) {
-                spatial_settings = audio::SpatialPlaybackSettings{
-                    volume, audio_.distance_scale,
-                    std::max(1.0, static_cast<double>(interior_distance_)),
-                    std::max(1.0, static_cast<double>(exterior_distance_)),
-                    audio_.interior_dropoff_percent / 100.0,
-                    audio_.exterior_dropoff_percent / 100.0,
-                    audio_.invert_heading};
+                spatial_settings = speech_spatial_settings(volume);
             }
             const auto* listener = snapshot->effective_listener_pose(core::SnapshotClock::now());
             if (source != nullptr && listener != nullptr && audio_.spatial_playback) {
@@ -735,16 +779,8 @@ private:
             captions_.enqueue(caption);
             return;
         }
-        // Another mod holds this NPC's mouth (an animation scene): the clip waits at the head of the playback queue,
-        // never on this worker, so voice preparation for later lines continues. Playback is one ordered queue, so
-        // clips behind it (any speaker) wait too, at most until the mark is MouthBusyWaitSeconds old.
         std::function<audio::PlaybackHold()> hold;
-        if (speech_owner) hold = [form_id = speech_owner->speaker.form_id, generation = line.generation,
-                                  wait = std::chrono::seconds{audio_.mouth_busy_wait_seconds}] {
-            const auto since = MouthBusy::get().marked_since(form_id, generation);
-            if (!since) return audio::PlaybackHold::none;
-            return MouthBusy::Clock::now() - *since < wait ? audio::PlaybackHold::wait : audio::PlaybackHold::skip;
-        };
+        if (speech_owner) hold = mouth_busy_hold(speech_owner->speaker.form_id, line.generation);
         // A missed overlap window returns to the serial receipt barrier, including a pause during recapture.
         std::function<audio::PlaybackHold()> parent_receipt;
         if (timed_parent && timed_parent->prepare_rechat) {
@@ -828,6 +864,7 @@ private:
     std::atomic_size_t speech_jobs_{};
     std::shared_ptr<SpeechReceiptOutbox> speech_receipts_{std::make_shared<SpeechReceiptOutbox>()};
     audio::NativeAudioPlayback playback_;
+    LineTiming line_timing_; // Game thread only.
     audio::NativeAudioPlayback rechat_voice_{1}; // Borrower must retire before playback_ releases XAudio2.
     std::mutex filler_mutex_;
     std::atomic<std::shared_ptr<FillerAdmission>> filler_{};

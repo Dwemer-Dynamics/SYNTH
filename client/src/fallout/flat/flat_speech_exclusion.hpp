@@ -54,6 +54,7 @@ public:
             forget(true);
             return false;
         }
+        if (owner->game_line) return true;
         // The audited helper returns the exact current dialogue handle at index 0.
         // Index 1 is not established as dialogue and is deliberately untouched.
         const auto* native = dialogue_handle()(actor->currentProcess, 0);
@@ -191,7 +192,7 @@ private:
 
     // When a line ends, its speaker (and listener, if muted) keep silent for the restore delay.
     static void hold_after_line(const runtime::RuntimeSpeechOwner& owner) {
-        if (hold_.restoreDelay().count() <= 0 || owner.cancellation.is_cancelled()) return;
+        if (hold_.restoreDelay().count() <= 0 || owner.cancellation.is_cancelled() || owner.game_line) return;
         const auto until = core::SnapshotClock::now() + hold_.restoreDelay();
         hold_.hold(owner.speaker, until);
         if (hold_.holdsListener() && owner.listener) hold_.hold(*owner.listener, until);
