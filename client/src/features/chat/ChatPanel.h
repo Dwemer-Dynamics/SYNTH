@@ -114,6 +114,15 @@ namespace synth {
         void addRecent(std::uint64_t argGeneration, bool argVanilla, std::string_view argSpeaker,
                        std::string_view argText, core::CancellationToken argOwner = {}) noexcept;
         void clearRecent(std::uint64_t argGeneration);
+        // A deleted history line: takes out of argGeneration's display buffer the shown caption the player pressed, the
+        // newest non-vanilla caption of argSpeaker with argText after skipping argOccurrence newer equal ones.
+        void removeRecent(std::uint64_t argGeneration, std::string_view argSpeaker, std::string_view argText,
+                          std::uint64_t argOccurrence);
+        // argText trimmed, with each run of white space as one space: how captions and saved lines are compared.
+        [[nodiscard]] static std::string spaced(std::string_view argText);
+        // Whether argPart (spaced) is one or more whole sentences of argLine (spaced): it starts the line or follows a
+        // sentence end and a space, and it ends the line or ends a sentence before a space.
+        [[nodiscard]] static bool sentenceOf(std::string_view argLine, std::string_view argPart);
         [[nodiscard]] Recent recent(std::uint64_t argGeneration = 0) const;
         std::atomic_bool showVanilla{false};  // Display only, shared by the render and game threads.
 
