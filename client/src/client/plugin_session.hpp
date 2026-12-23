@@ -38,6 +38,7 @@
 #include "client/diary_requests.hpp"
 #include "client/location_catalog_sync.hpp"
 #include "client/item_description_sync.hpp"
+#include "client/player_menu_voice.hpp"
 #include "client/spectator_sync.hpp"
 #include "features/director/DirectorSceneRequest.h"
 #include "client/visual_capture.hpp"
@@ -402,6 +403,7 @@ public:
         network_.shutdown(tasks::ShutdownMode::cancel_pending);
         locations_.shutdown(tasks::ShutdownMode::cancel_pending);
         items_.shutdown(tasks::ShutdownMode::cancel_pending);
+        menu_voice_lane_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.join_jobs();
         control_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.halt_playback();
@@ -1594,6 +1596,18 @@ public:
     // Game thread, with the snapshot about to be published: upserts a location the session enters for the first time.
     void note_location_entry(runtime::IFalloutRuntime& runtime, const Snapshot& snapshot) {
         if (snapshot && snapshot->generation() == cancellation_.token().generation()) location_sync_.note_entry(runtime, *snapshot);
+    }
+
+    // Game thread (flat pump): whether Voice My Dialogue Choices needs the dialogue sampler (PlayerMenuVoice).
+    [[nodiscard]] bool player_menu_voice_wanted(std::uint64_t generation, bool dialogue_open) {
+        return generation == cancellation_.token().generation().value() && connection_ready() &&
+            menu_voice_.wanted(generation, dialogue_open, PlayerMenuVoice::Clock::now());
+    }
+
+    // Game thread (flat pump), with the sampler's player line: true while its stock voice must stay muted.
+    [[nodiscard]] bool observe_player_menu_voice(std::uint64_t generation, std::optional<unsigned> player_info,
+                                                 std::string_view text, bool goodbye, bool npc_line) {
+        return menu_voice_.observe(generation, player_info, text, goodbye, npc_line, PlayerMenuVoice::Clock::now());
     }
 
     // Game thread, with a periodic snapshot: reports one item without a known description (ItemDescriptionSync).
@@ -3334,6 +3348,14 @@ private:
     // Automatic item description reports: one worker of their own, one small request at a time.
     tasks::TaskLanes items_{{tasks::LaneConfig{std::string{ItemDescriptionSync::lane}, 2, 0, 1}}, 1};
     ItemDescriptionSync item_descriptions_{{client_, items_, terminal_, cancellation_.token()}};
+    // Voice My Dialogue Choices (flat): its own worker, one small request at a time.
+    tasks::TaskLanes menu_voice_lane_{{tasks::LaneConfig{std::string{PlayerMenuVoice::lane}, 2, 0, 1}}, 1};
+    std::uint64_t menu_voice_lines_{};
+    PlayerMenuVoice menu_voice_{{client_, menu_voice_lane_, terminal_, cancellation_.token(),
+        [this](PlayerMenuVoice::Audio audio, std::uint64_t generation) {
+            speech_.play_player_menu_line(std::move(audio), generation, dialogue_.background_turn(),
+                                          "menu-voice-" + std::to_string(++menu_voice_lines_));
+        }}};
     ConversationHolds conversation_holds_;
     // A86-4: the NPC a player line was sent to, looking at the player until its reply starts. Any thread.
     PlayerAttention attention_;

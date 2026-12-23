@@ -827,6 +827,9 @@
  "TTSFUNCTION_PLAYER_VOICE_ID": {"type":"integer","userlvl":"pro","scope":"global","description":"Speaker ID to select a voice from multi-voice model."},
  "TTSFUNCTION_PLAYER_LANGUAGE": {"type":"string","userlvl":"basic","scope":"global","description":"Overrides the TTS language for the player character."},
  "PLAYER_RESPEECH":{"type":"boolean","description":"Allows the AI to rewrite player speech with Chat Assist & Creation modes.","scope":"global"},
+ "PLAYER_TTS":{"type":"boolean","default":false,"description":"Speaks your own lines with your Voice Service. Off shows them as text only.","scope":"global"},
+ "PLAYER_MENU_VOICE":{"type":"boolean","default":false,"description":"Speaks the dialogue choice you pick in Fallout 4's dialogue menu with your voice instead of the stock voice. Needs Speak My Lines and a Voice Service.","scope":"global"},
+ "PLAYER_MENU_VOICE_SKIP_GOODBYE":{"type":"boolean","default":true,"description":"Goodbye choices keep the stock voice when Voice My Dialogue Choices is on.","scope":"global"},
  "STTFUNCTION": {
  "type":"select","values":["deepgram","parakeet","whisper","localwhisper","gemini","azure","inworld","none"],"description":"Speech-to-Text service options. Transcribes your voice to text.",
  "_title":"Speech-to-Text Service","scope":"global"

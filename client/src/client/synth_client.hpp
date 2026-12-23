@@ -14,6 +14,7 @@
 #include "protocol/v1_codec.hpp"
 #include "protocol/recent_history.hpp"
 #include "protocol/item_describe_codec.hpp"
+#include "protocol/player_menu_voice_codec.hpp"
 #include "net/notify_wake.hpp"
 #include "features/plugins/PluginActions.h"
 
@@ -2758,6 +2759,43 @@ public:
             }, [this, &cancelled] { return halted_.load(std::memory_order_acquire) || (cancelled && cancelled()); });
             if (!result.delivered() || result.response.status != 200) return std::nullopt;
             return protocol_native::decode_item_describe_result(result.response.body);
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+
+    // Network worker: one Voice My Dialogue Choices request (POST /api/v1/player/menu-voice) for `generation`. The JSON
+    // outcome, or `voiced` with the WAV body; nullopt when the session moved on, the request failed or the answer was
+    // malformed.
+    [[nodiscard]] std::optional<protocol_native::PlayerMenuVoiceAnswer> player_menu_voice(
+        const protocol_native::PlayerMenuVoiceRequest& request, std::uint64_t generation, const Cancelled& cancelled) {
+        try {
+            std::string body;
+            {
+                std::scoped_lock state_lock{state_mutex_};
+                require_ready();
+                if (generation != generation_) return std::nullopt;
+                body = protocol_native::encode_player_menu_voice(options_.runtime_session_id, generation_, request);
+            }
+            const auto result = transport_.send(HttpRequest{
+                .method = HttpMethod::post,
+                .target = "/api/v1/player/menu-voice",
+                .content_type = "application/json",
+                .body = std::move(body),
+                .timeout_ms = request.probe ? 4'000U : 10'000U,
+                .accept = request.probe ? "application/json" : "audio/wav, application/json",
+                .maximum_response_bytes = request.probe ? 1024U : 8U * 1024U * 1024U,
+            }, [this, &cancelled] { return halted_.load(std::memory_order_acquire) || (cancelled && cancelled()); });
+            if (!result.delivered() || result.response.status != 200) return std::nullopt;
+            const auto& response = result.response;
+            if (!request.probe && response.content_type.starts_with("audio/wav")) {
+                if (response.body.size() <= 44 || !response.body.starts_with("RIFF") || response.body.compare(8, 4, "WAVE") != 0)
+                    return std::nullopt;
+                const auto* first = reinterpret_cast<const std::byte*>(response.body.data());
+                return protocol_native::PlayerMenuVoiceAnswer{"voiced", false,
+                    std::make_shared<const std::vector<std::byte>>(first, first + response.body.size())};
+            }
+            return protocol_native::decode_player_menu_voice_result(response.body);
         } catch (const std::exception&) {
             return std::nullopt;
         }
