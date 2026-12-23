@@ -39,17 +39,24 @@ const synthSettingsLayout = (() => {
     const COMPACT = ['Witnessed Facts', 'Learning From Background Life', 'Rumor Sizes', 'Rumor Scoring'];
     const REACH = {values: ['witnesses', 'region', 'neighbours', 'commonwealth'],
         names: {witnesses: 'Witnesses', region: 'Local Area', neighbours: 'Neighbouring Areas', commonwealth: 'All Of The Commonwealth'}};
-    const EVENT_TILES = {keeps: true, more: 'Other Event Types', list: [
+    // `splits` opens an older, wider value into the tiles that replaced it (HistorySources).
+    const EVENT_TILES = {keeps: true, more: 'Other Event Types', splits: {infoaction: ['npc_action', 'player_action', 'waiting']}, list: [
         [['backgroundchat'], 'Background Speech', 'NPCs hear background lines spoken near them.'],
         [['reading_event'], 'Books You Read', 'NPCs who saw you read a book know about it.'],
         [['quest_events', 'quest_observation'], 'Quest Progress', 'Followers who were with you know your quest objectives and results.'],
         [['player_event'], 'Party, Levels And Fights', 'NPCs know when someone joins or leaves you, you level up or a fight ends.'],
-        [['infoaction'], 'Actions And Waiting', 'NPCs know what others near them did, and when you waited or slept.'],
+        [['npc_action'], 'NPC Actions', 'NPCs near them and your party know what NPCs did.'],
+        [['player_action'], 'Your Actions', 'NPCs near you and your party know what you did.'],
+        [['travel'], 'Places You Travel', 'Your party knows where you have been.'],
+        [['waiting'], 'Waiting And Sleeping', 'NPCs know when you skipped time.'],
+        [['bgl_thought'], 'Background Life Thoughts', 'NPCs remember thoughts they had while you were away.'],
+        [['bgl_talk'], 'Background Life Talks', 'NPCs remember what they talked about with others while you were away.'],
+        [['editor_note'], 'Notes From The Editor', 'NPCs know the notes you gave them in their history.'],
         [['actor_equipment'], 'Gear Changes', 'NPCs notice when you or others change clothes or weapons.'],
         [['visual_result'], 'PipVision Pictures', 'NPCs remember what a PipVision picture showed.'],
     ]};
     const SMALL_EVENT_TILES = {keeps: true, list: [
-        [['fast_travel'], 'Places You Travel', 'Your party knows where you have been.'],
+        [['fast_travel'], 'Fast Travel', 'Your fast travels are recorded.'],
         [['location_cleared'], 'Places You Clear', 'NPCs know which places you and your party cleared.'],
         [['crime_witnessed'], 'Crimes They See', 'Witnesses remember a theft, an attack or a murder.'],
         [['downed'], 'People Going Down', 'NPCs notice when someone falls badly hurt.'],
@@ -1039,6 +1046,7 @@ SynthUi.page('settings', ctx => {
         const boxes = tiles.list.map(() => h('input', {type: 'checkbox', disabled}));
         const raw = tiles.more ? h('input', {type: 'text', disabled, 'aria-label': tiles.more}) : null;
         let initial = '', list = [];
+        const parse = value => [...new Set(listOf(value).flatMap(entry => tiles.splits?.[entry.toLowerCase()] ?? [entry]))];
         const paint = () => {
             const have = new Set(list.map(value => value.toLowerCase()));
             tiles.list.forEach(([values], index) => {
@@ -1051,7 +1059,7 @@ SynthUi.page('settings', ctx => {
         };
         const show = () => {
             // An undone change gives back the saved text, not a reformatted one.
-            const before = listOf(initial);
+            const before = parse(initial);
             if (raw) raw.value = before.length === list.length && list.every(value => before.includes(value)) ? initial : list.join(', ');
         };
         boxes.forEach((box, index) => box.addEventListener('change', () => {
@@ -1060,11 +1068,11 @@ SynthUi.page('settings', ctx => {
             list = box.checked === !tiles.keeps ? [...rest, ...values] : rest;
             show();
         }));
-        raw?.addEventListener('input', () => { list = listOf(raw.value); paint(); });
+        raw?.addEventListener('input', () => { list = parse(raw.value); paint(); });
         const write = value => {
             if (text) {
                 initial = String(value ?? '');
-                list = listOf(initial);
+                list = parse(initial);
                 if (raw) raw.value = initial;
             } else {
                 let saved = value;
@@ -1078,7 +1086,7 @@ SynthUi.page('settings', ctx => {
                 h('label', {class: 'st-context-option', title: values.join(', ')}, boxes[index], h('code', {text: name}), h('span', {class: 'st-help', text: help})))));
         const made = {control, read, write, wide: true};
         if (raw) {
-            const typed = value => { raw.value = value; list = listOf(value); paint(); };
+            const typed = value => { raw.value = value; list = parse(value); paint(); };
             control.append(h('details', {class: 'st-tiles-more'}, h('summary', {text: tiles.more}),
                 h('div', {class: 'st-pick-field'}, raw, pickButton(key, {read, write: typed}))));
         }

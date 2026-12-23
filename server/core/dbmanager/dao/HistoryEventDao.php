@@ -495,6 +495,25 @@ class HistoryEventDao
     }
 
     /**
+     * Which of these history rows hold the narrator's account of a Smart Wait (PrivateNarratorDao); at most 512 ids are read.
+     *
+     * @param array<int, mixed> $ids
+     * @return list<int>
+     */
+    public function smartWaitIds(array $ids): array
+    {
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0))), 0, 512);
+        if ($ids === []) {
+            return [];
+        }
+
+        return array_map('intval', $this->connection()->fetchFirstColumn(
+            "SELECT id FROM public.core_history_event
+             WHERE id IN (" . implode(',', $ids) . ") AND event_payload->>'synth_smart_wait_source' = 'smart_wait'"
+        ));
+    }
+
+    /**
      * The party document (as JSON text) of the world event with this event id, recorded in this session and playthrough at or
      * after $minSequence; null when none.
      */

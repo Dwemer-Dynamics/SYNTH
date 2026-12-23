@@ -13,6 +13,13 @@ Neutral and omission leave the prompt unchanged. Only STANDARD, WHISPER, CLOSE a
 The selected description stays in the canonical request for retries. Only the current user prompt
 receives the tone cue. Speech, dialogue history and quest evidence use the original words.
 
+## History sources
+
+`EVENT_TYPE_FILTER` lists event types and history sources left out of prompts. `HistorySources` names the sources a type
+alone does not tell: `npc_action`, `player_action`, `travel`, `waiting`, `bgl_thought`, `bgl_talk` and `editor_note`.
+A hidden source only leaves the prompt; its rows stay stored and return when it is switched back on. The older value
+`infoaction` still hides every action and wait row; the settings page opens it into the three tiles that replaced it.
+
 ## Actor condition
 
 Turn context helpers beside it.

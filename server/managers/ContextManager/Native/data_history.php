@@ -573,19 +573,9 @@ function buildHistoricContext($actor, $lastNelements = -10,$sqlfilter="") {
         $speechRoutes=synth_history_speech_routes($db,$nativeEvent,$actor,$results);
     }
 
-    // Filter blacklisted event types
-    if (\Synth\Bootstrap::has('EVENT_TYPE_FILTER') && !empty(\Synth\Bootstrap::config('EVENT_TYPE_FILTER'))) {
-        $blacklistedEventTypes = array_map('trim', explode(',', strtolower(\Synth\Bootstrap::config("EVENT_TYPE_FILTER"))));
-        $results = array_filter($results, function($row) use ($blacklistedEventTypes) {
-            $eventType = strtolower($row["type"] ?? '');
-            foreach ($blacklistedEventTypes as $blacklistedType) {
-                if (!empty($blacklistedType) && $eventType === $blacklistedType) {
-                    return false;
-                }
-            }
-            return true;
-        });
-    }
+    // Leave out the event types and history sources the player switched off.
+    $results = \Synth\Managers\ContextManager\HistorySources::visible($db, $results,
+        \Synth\Managers\ContextManager\HistorySources::parse(strval(\Synth\Bootstrap::config('EVENT_TYPE_FILTER') ?? '')));
 
     $results = array_filter($results, function ($row) {
         return !synthShouldExcludeEventFromPromptContext($row);
