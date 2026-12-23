@@ -543,7 +543,26 @@ function buildWorldPrompt($gamets = 0)
     // The older lookups run only when the latest world_context payload has no location or weather.
     $fallbackLocation = trim($world->location()) === '' ? trim(DataLastKnownLocationHuman(false, false)) : '';
     $fallbackWeather = $world->weather() === '' ? trim(DataLastKnownWeatherHuman()) : '';
-    return $world->promptBlock($fallbackLocation, $fallbackWeather);
+    return $world->promptBlock($fallbackLocation, $fallbackWeather, synthWorldPlaceDetails());
+}
+
+// The place details picked in Prompt Sections > World Details, by tag. All are off until picked.
+function synthWorldPlaceDetails(): array
+{
+    $picked = array_filter(['interior' => '', 'place' => 'place', 'nearby_places' => 'near', 'named_place' => 'named', 'location_about' => 'about'],
+        static fn (string $tag): bool => synthPromptContextOptionEnabled('enabled_world_details', $tag), ARRAY_FILTER_USE_KEY);
+    $db = \Synth\Bootstrap::db();
+    $snapshot = $picked === [] || !is_object($db) ? null : synth_protocol_prompt_snapshot($db);
+    if ($snapshot === null) return [];
+    $details = [];
+    if (isset($picked['interior']) && is_bool($snapshot['world']['interior'] ?? null)) {
+        $details['interior'] = $snapshot['world']['interior'] ? 'inside' : 'outside';
+    }
+    unset($picked['interior']);
+    if ($picked === [] || !\Synth\Managers\LocationManager\LocationVicinity::enabled($db)) return $details;
+    $lines = \Synth\Managers\LocationManager\LocationVicinity::lines($snapshot, $db);
+    foreach ($picked as $tag => $line) $details[$tag] = (string) ($lines[$line] ?? '');
+    return $details;
 }
 
 function DataLastKnownWeatherHuman()

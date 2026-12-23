@@ -20,6 +20,35 @@ final class TimelineBranchDao {
      * @return array{rows: list<array<string, mixed>>, more: bool}
      */
     public function hidden(): array {
+        [$rows, $loads] = $this->lines(false);
+        foreach ($rows as &$row) {
+            unset($row['line']);
+        }
+        unset($row);
+        return ['rows' => array_slice($rows, 0, self::MAX_ROWS), 'more' => count($rows) > self::MAX_ROWS || $loads >= self::MAX_LOADS];
+    }
+
+    /**
+     * The lines past the newest $keep of each playthrough and mode, oldest first. A line the player answered Keep for, even in
+     * part, or that has a history bookmark (deleted copies can be recovered) is neither counted nor returned.
+     *
+     * @return list<array{id: string, playthrough_id: string, runtime_variant: string, through: int, parts: list<array{s: string, g: int, event: int}>}>
+     */
+    public function surplus(int $keep): array {
+        $kept = $surplus = [];
+        foreach ($this->lines(true)[0] as $row) {
+            $save = $row['runtime_variant'] . ' ' . $row['playthrough_id'];
+            if ($row['line']['answered'] || $row['bookmark'] !== null || ($kept[$save] = ($kept[$save] ?? 0) + 1) <= $keep) {
+                continue;
+            }
+            $surplus[] = ['id' => $row['id'], 'playthrough_id' => $row['playthrough_id'], 'runtime_variant' => $row['runtime_variant'],
+                'through' => $row['line']['through'], 'parts' => $row['line']['parts']];
+        }
+        return array_reverse($surplus);
+    }
+
+    /** Every abandoned line of play, newest first, with what a deletion needs under "line"; and how many loads were read. */
+    private function lines(bool $deletedBookmarks): array {
         $loads = $this->loads();
         $cuts = $this->visible($loads);
         $groups = [];
@@ -30,20 +59,24 @@ final class TimelineBranchDao {
             }
         }
         $held = $this->held(array_merge(...array_values($groups)), $loads, $cuts);
-        $bookmarks = $this->bookmarks();
+        $bookmarks = $this->bookmarks($deletedBookmarks);
         $kept = $this->connection()->fetchAllKeyValue("SELECT config_key, config_value FROM public.core_config_setting
             WHERE scope = 'save_rollback' AND config_value ~ '^[0-9]{1,16}$'");
         $rows = [];
         foreach ($groups as $root => $members) {
             $row = $this->describe($members, $loads, $cuts, $held, $bookmarks);
             if ($row !== null) {
-                $row['kept'] = $row['through'] <= (int) ($kept[$row['playthrough_id']] ?? 0);
-                unset($row['through']);
+                $watermark = (int) ($kept[$row['playthrough_id']] ?? 0);
+                $row['kept'] = $row['through'] <= $watermark;
+                $row['line'] = ['through' => $row['through'], 'answered' => $row['since'] <= $watermark,
+                    'parts' => array_map(static fn (string $key): array => ['s' => $loads[$key]['session_id'],
+                        'g' => (int) $loads[$key]['generation'], 'event' => $cuts[$key]['event'] ?? 0], $members)];
+                unset($row['through'], $row['since']);
                 $rows[] = ['id' => (string) $root] + $row;
             }
         }
         usort($rows, static fn (array $a, array $b): int => $b['made'] <=> $a['made']);
-        return ['rows' => array_slice($rows, 0, self::MAX_ROWS), 'more' => count($rows) > self::MAX_ROWS || count($loads) >= self::MAX_LOADS];
+        return [$rows, count($loads)];
     }
 
     /** Every load with its first context, and the saved context it continued from when that one is still stored. */
@@ -137,9 +170,9 @@ final class TimelineBranchDao {
             'event' => $cuts[$key]['event'] ?? 0, 'sequence' => $cuts[$key]['sequence'] ?? 0,
         ], $keys), JSON_THROW_ON_ERROR);
         return $this->connection()->fetchAllAssociativeIndexed(<<<'SQL'
-            SELECT part.key, h.events, h.through, h.ticks, m.memories
+            SELECT part.key, h.events, h.since, h.through, h.ticks, m.memories
             FROM jsonb_to_recordset(CAST(? AS jsonb)) AS part(key text, s text, g bigint, event bigint, sequence bigint)
-            CROSS JOIN LATERAL (SELECT count(*) AS events, max(id) AS through,
+            CROSS JOIN LATERAL (SELECT count(*) AS events, min(id) AS since, max(id) AS through,
                     max(CASE WHEN event_payload->>'gamets' ~ '^[0-9]{1,18}$' THEN (event_payload->>'gamets')::bigint END) AS ticks
                 FROM public.core_history_event WHERE session_id = part.s AND generation = part.g AND id > part.event) h
             CROSS JOIN LATERAL (SELECT count(*) AS memories FROM public.core_memory_batch b
@@ -148,23 +181,28 @@ final class TimelineBranchDao {
             SQL, [$parts]);
     }
 
-    /** History bookmarks still in the list, newest first. Switching to a line of play goes through one of these. */
-    private function bookmarks(): array {
+    /**
+     * History bookmarks still in the list, or with $deleted also those in Recovery, newest first. Switching to a line of play
+     * goes through one of these.
+     */
+    private function bookmarks(bool $deleted): array {
         return $this->connection()->fetchAllAssociative(<<<'SQL'
             SELECT archive_id, label, (selected_save IS NOT NULL)::int AS selected, (state_copy#>>'{head,context_sequence}')::bigint AS sequence,
                 concat(state_copy#>>'{head,session_id}', '/', state_copy#>>'{head,generation}') AS load
             FROM public.core_timeline_archive
-            WHERE deleted_at IS NULL AND jsonb_exists(state_copy, 'head') ORDER BY created_at DESC, archive_id
-            SQL);
+            WHERE (CAST(? AS boolean) OR deleted_at IS NULL) AND jsonb_exists(state_copy, 'head') ORDER BY created_at DESC, archive_id
+            SQL, [$deleted ? 'true' : 'false']);
     }
 
     private function describe(array $members, array $loads, array $cuts, array $held, array $bookmarks): ?array {
         $events = $memories = $through = $ticks = 0;
+        $since = PHP_INT_MAX;
         $ended = '';
         foreach ($members as $key) {
             $events += (int) $held[$key]['events'];
             $memories += (int) $held[$key]['memories'];
             $through = max($through, (int) $held[$key]['through']);
+            $since = min($since, (int) ($held[$key]['since'] ?? PHP_INT_MAX));
             $ticks = max($ticks, (int) $held[$key]['ticks']);
             $ended = max($ended, (string) $loads[$key]['ended']);
         }
@@ -192,7 +230,7 @@ final class TimelineBranchDao {
             'made' => $left['began'] ?? $ended,
             'days' => $ticks > 0 && $left !== null && $left['ticks'] !== null && $ticks > (int) $left['ticks']
                 ? round(($ticks - (int) $left['ticks']) / self::DAY_TICKS, 1) : null,
-            'events' => $events, 'memories' => $memories, 'through' => $through,
+            'events' => $events, 'memories' => $memories, 'through' => $through, 'since' => $since,
             'bookmark' => $own === [] ? null : ['id' => $own[0]['archive_id'], 'label' => $own[0]['label']], 'selected' => array_sum(array_column($own, 'selected')) > 0,
         ];
     }

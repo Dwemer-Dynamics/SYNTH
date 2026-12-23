@@ -277,6 +277,10 @@ replaces it, and falls back to it when the catalog has nothing.
    bounded, never as instructions, never written to NPC memory, profiles or the world-knowledge store, and never used to add an
    audience or witnesses (the same rule as the ancestry line). The whole addition is capped at a few hundred bytes.
 
+Ordinary turns can carry the same lines inside `<world>`: `place`, `nearby_places`, `named_place` and `location_about`, plus
+`interior`. They are picked in Prompt Sections > World Details and are off by default. `LOCATION_BESIDE_METRES` names a place that close
+as "right here", and the places in `LOCATION_BLACKLIST` are left out of the nearby line.
+
 ## 6. Phases
 
 1. **This document** (DRAFT SynthServer PR).
