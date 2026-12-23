@@ -1,0 +1,1 @@
+{"schema":"synth.rpc.v1","type":"request","id":22,"method":"bgl.travel","params":{"playthrough_id":"playthrough-7f3a","session_id":"session:flat:7f3a","request_id":"bgl-travel-1","errand_generation":4,"form_id":"0x0001A4E6","origin_plugin":"Fallout4.esm","location_form_id":"0x0001F2B5","location_origin_plugin":"Fallout4.esm"},"deadline_ms":6000}

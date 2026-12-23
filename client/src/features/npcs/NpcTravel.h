@@ -3,7 +3,8 @@
 // marker. The game thread checks the NPC and starts one owned SYNTHWait script call with a ticket; the script answers through
 // finished(). This book keeps the one running move and the kept markers (at most MAX_SPOTS NPCs). A load or a new game forgets
 // every marker: the marker references stay in the save they were placed in, so Send back of an NPC moved before that load
-// answers no_return. Plain data only, so it runs in the engine-free tests.
+// answers no_return. Background Life sends an NPC to a discovered place through the same book (bgl.travel, PLACE), which keeps
+// no marker. Plain data only, so it runs in the engine-free tests.
 
 #pragma once
 
@@ -27,7 +28,7 @@ namespace synth {
         // A script call that has not answered after this long no longer holds back the next move.
         static constexpr auto STALE_AFTER = std::chrono::seconds(30);
 
-        enum class Action { VISIT, TELEPORT, RETURN };
+        enum class Action { VISIT, TELEPORT, RETURN, PLACE };
         // How a move ended: BLOCKED, the NPC or the player could not be moved now; NO_RETURN, no marker is kept for this NPC
         // (or it is gone); FULL, MAX_SPOTS NPCs already have one.
         enum class Outcome { DONE, BLOCKED, NO_RETURN, FULL };
@@ -43,6 +44,8 @@ namespace synth {
             std::string   playthroughId;
             Action        action = Action::VISIT;
             std::uint64_t expectedGeneration = 0;  // Zero only for legacy editor calls.
+            std::uint32_t locationForm = 0;        // PLACE only: the Location to move to and the plugin that defines it.
+            std::string   locationPlugin;
         };
 
         // What the game thread answered: a final outcome, or the ticket of the script call that is still running.

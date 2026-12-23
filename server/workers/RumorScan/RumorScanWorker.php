@@ -35,6 +35,7 @@ use Synth\Managers\PromptManager\PromptControls;
 use Synth\Managers\WorldKnowledgeManager\GameplayKnowledge;
 use Synth\Managers\WorldKnowledgeManager\GameplayLearning;
 use Synth\Managers\WorldKnowledgeManager\RumorSeverity;
+use Synth\Managers\WorldKnowledgeManager\RumorSubject;
 use Synth\Managers\WorldKnowledgeManager\WorldKnowledgeGameplaySettings;
 use Synth\Workers\RuntimeWorker;
 use Throwable;
@@ -144,15 +145,19 @@ final class RumorScanWorker extends RuntimeWorker
                         }
                         continue;
                     }
-                    $profiled = $proposal['subject_tag'] === GameplayLearning::PLAYER_TAG
-                        || isset($registered[$proposal['subject_tag']]);
+                    $isNpc = $proposal['subject_tag'] !== GameplayLearning::PLAYER_TAG && isset($registered[$proposal['subject_tag']]);
+                    $profiled = $isNpc || $proposal['subject_tag'] === GameplayLearning::PLAYER_TAG;
+                    $about = $isNpc
+                        ? RumorSubject::npc(null, $load['playthrough_id'], $proposal['subject_tag'], $proposal['subject_name'])
+                        : ['famous' => false, 'factions' => []];
                     $score = RumorSeverity::score(
                         'rumor',
                         $profiled,
                         false,
                         false,
                         count(array_unique($proposal['audience'])),
-                        $settings->severity
+                        $settings->severity,
+                        $about['famous']
                     );
                     $chosenSeverity = $proposal['severity'] !== null && RumorSeverity::isSeverity($proposal['severity'])
                         ? $proposal['severity']
@@ -163,7 +168,8 @@ final class RumorScanWorker extends RuntimeWorker
                         $day['gamets'],
                         $proposal['place'],
                         $proposal['regions'],
-                        $settings->rumorDays
+                        $settings->rumorDays,
+                        $about['factions']
                     );
                     $spread = self::capSpreadTags($rating['spread']);
                     $renewKey = $proposal['place'] !== ''

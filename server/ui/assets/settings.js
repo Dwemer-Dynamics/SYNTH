@@ -86,7 +86,7 @@ const synthSettingsLayout = (() => {
     ]};
 
     // CHIM 4's sections, in CHIM's order: [category, [[section, icon, [[group title or '', note, [setting or
-    // [setting, {min, max, values, unit, choices, more}]]]]]]]. A section is one card with its Jump To chip; its groups are
+    // [setting, {min, max, values, unit, choices, more, confirm}]]]]]]]. A section is one card with its Jump To chip; its groups are
     // subheadings. `more: true` keeps a setting behind the section's More Settings button. `choices: [off, on]` shows a switch
     // as CHIM's two segments with those words. `under: key` folds a setting into Use A Different Model For… below that row.
     // `help` replaces the server's description. `tags`, `rules` and `control: 'chance'` pick a special editor (controlFor).
@@ -217,7 +217,7 @@ const synthSettingsLayout = (() => {
                 ['First Biographies', '', ['BIOGRAPHY_AUTOFILL_ENABLED', ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}]]],
                 ['NPC Diaries', ['The writing prompt is in the ', ['Prompts Manager', '/configuration', {tab: 'prompts'}], '. Allow each NPC on the ',
                     ['NPCs', '/configuration', {tab: 'npcs'}], ' page. A ', ['profile', '/configuration', {tab: 'profiles'}], ' can choose for itself. Your own diary is on the ',
-                    ['Player', '/configuration', {tab: 'player'}], ' page.'], ['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED',
+                    ['Player', '/configuration', {tab: 'player'}], ' page.'], ['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED', 'AUTO_DIARY_NEARBY_ENABLED',
                     ['DIARY_COOLDOWN', {unit: 'seconds'}], ['CONTEXT_HISTORY_DIARY', {max: 200, unit: 'events'}]]]]],
         ],
         'world': [
@@ -225,6 +225,9 @@ const synthSettingsLayout = (() => {
                 ['', 'Times on this card are game hours. Position reads and the request limit use real time.', [['BGL_ENABLED', {help: 'Keeps a list of NPCs that live their own day and tracks where they are. No AI requests. Flat only. Off keeps the list and pauses it.'}],
                     ['BGL_AUTO_ENROLL', {help: 'Companions and NPCs you talk to often are added automatically. An NPC you removed is not added back.'}],
                     'BGL_MAP_REVEAL_ALL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200, unit: 'replies', help: 'Replies an NPC gives you in this playthrough before it is added. Companions are added at once.'}],
+                    ['BGL_AUTO_DRIVE', {help: 'Experimental. SYNTH can send NPCs it added to places you have discovered, while you are elsewhere. This can break quests and other mods that move NPCs. Each NPC\'s own setting wins. Needs Allow Drive Control. Flat only.',
+                        confirm: 'Let SYNTH move added NPCs?\n\nSYNTH can move NPCs and interrupt other mods. NPCs may leave the places you expect. Make a separate save before you turn this on.'}],
+                    ['BGL_AUTO_DRIVE_MIN_LINES', {min: 3, max: 200, unit: 'replies', help: 'Replies an NPC gives you before SYNTH may move it. It must also be added first.'}],
                     ['BGL_LIFE_ENABLED', {help: 'Listed NPCs think, write diaries and choose what to do while you are elsewhere. Each request is a model call. Off pauses it.'}],
                     ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72, presets: [2, 25, 48, 72], unit: 'hours', help: 'Game hours between two runs of a Standard NPC. Daily NPCs run once a game day.'}],
                     ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120, help: 'Most Background Life model calls per real hour, all playthroughs together.'}],
@@ -235,11 +238,15 @@ const synthSettingsLayout = (() => {
                     ['BGL_TRACK_MINUTES', {min: 1, max: 60, unit: 'minutes', more: true, help: 'Real minutes between two position reads of one NPC while the game runs.'}],
                     ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10, more: true, help: 'Most talks between Background Life NPCs in one game day.'}],
                     ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, unit: 'NPCs', more: true, help: 'Most NPCs that think in one run. The others wait for the next.'}]]],
-                // CHIM 4's bgl.schedule, bgl.control, bgl.relation, bgl.economy and bgl.job; SYNTH has no Real economy, job item or home field.
+                // CHIM 4's bgl.schedule, bgl.control, bgl.relation, bgl.economy, bgl.job, bgl.job_item and bgl.home; SYNTH's economy has no Real mode yet.
                 ['Background Life NPC Defaults', 'Defaults for every Background Life NPC; an NPC can set its own.', ['BGL_NPC_SCHEDULE',
                     'BGL_NPC_CONTROL', 'BGL_NPC_RELATION', ['BGL_ECONOMY', {choices: ['Off', 'Simulate'], help: 'Off: no trading. Simulate: NPCs set to Drive work and trade caps off screen. Nothing changes in your game. Needs Allow Drive Control.'}],
-                    ['BGL_NPC_JOB', {help: 'The job an NPC works at. It sets what a work shift earns. Needs Allow Drive Control and Economy.'}]]],
-                ['Background Life Trade', '', [['BGL_CAPS_MAX', {min: 100, max: 20000, unit: 'caps', more: true}],
+                    ['BGL_NPC_JOB', {help: 'The job an NPC works at. It sets what a work shift earns. Needs Allow Drive Control and Economy.'}],
+                    ['BGL_NPC_JOB_ITEM', {help: 'What a farmer or scavenger brings back. Caps: the shift earns caps instead.'}],
+                    ['BGL_NPC_HOME', {help: 'Where an NPC set to Drive calls home, by place name. An NPC with its own sleeping place uses that.'}],
+                    ['BGL_MAX_AWAKE_HOURS', {min: 0, max: 72, unit: 'hours', help: 'Game hours an NPC set to Drive may stay awake. After that it only rests or goes home. 0 is no limit.'}]]],
+                ['Background Life Trade', '', [['BGL_SALE_PRICE', {more: true, help: 'Share of an item\'s worth an NPC gets when selling. 0.5 is half.'}],
+                    ['BGL_PURCHASE_PRICE', {more: true, help: 'Times an item\'s worth an NPC pays when buying from a merchant.'}], ['BGL_CAPS_MAX', {min: 100, max: 20000, unit: 'caps', more: true}],
                     ['BGL_TRADES_PER_DAY', {min: 1, max: 10, more: true, help: 'Most work shifts, sales and purchases one NPC may make in a game day.'}],
                     ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000, unit: 'caps', more: true, help: 'Most caps one sale or purchase may be worth. Bigger ones are refused.'}],
                     ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000, unit: 'caps', more: true, help: 'Most caps of sales and purchases one NPC may make in 24 game hours.'}],
@@ -250,8 +257,9 @@ const synthSettingsLayout = (() => {
                     ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72, unit: 'hours', help: 'Game hours a letter travels before it arrives.'}],
                     ['BGL_LETTERS_PER_DAY', {min: 0, max: 100, unit: 'letters'}],
                     ['BGL_LETTER_ROUTES', {more: true, help: 'Your letters take longer when the NPC is far away, up to 72 game hours. Flat only.'}]]],
-                ['NPC Plans', '', ['NPC_ROUTINES_IN_CONVERSATION', 'NPC_ROUTINES_CHANGE_YOURS', ['NPC_ROUTINES_NOTICES', {help: 'Shows a notice in game when an NPC changes a routine. Flat only.'}], 'NPC_MEETINGS_ENABLED']]]],
-            // CHIM's live game quest controls are left out: SYNTH never runs the game's own quest lines.
+                ['NPC Plans', '', ['NPC_ROUTINES_IN_CONVERSATION',
+                    ['NPC_ROUTINES_BACKGROUND', {help: 'NPCs set to Drive may change their own sleep and work hours while you are away. Uses the same model call.'}], 'NPC_ROUTINES_CHANGE_YOURS', ['NPC_ROUTINES_NOTICES', {help: 'Shows a notice in game when an NPC changes a routine. Flat only.'}], 'NPC_MEETINGS_ENABLED']]]],
+            // CHIM's Live mode and its three rows are left out: no safe way to run a game quest line in Fallout 4 is known.
             ['Quests', '🗺️', [['', ['AI quests. The quests themselves are on the ', ['AI Quests', '/', {section: 'roleplay', tab: 'questgen'}], ' page.'], [
                 ['QUEST_AUTHORED_ENABLED', {help: 'Runs the AI quests you activated. Off pauses them; nothing is deleted.'}],
                 ['QUEST_AUTHORED_PROGRESSION_ENABLED', {help: 'Conversation moves an active AI quest to its next step. One decision call for each reply that could count.'}],
@@ -259,7 +267,7 @@ const synthSettingsLayout = (() => {
                 ['QUEST_AUTHORED_REWARDS_ENABLED', {help: 'NPCs hand over the caps or item a finished step promises, from their own inventory.'}],
                 ['QUEST_AUTHORED_NOTICES', {help: 'Shows a notice in game when an AI quest starts, moves on or ends. Flat only.'}], 'QUEST_COMPANION_MEMORY',
                 ['QUEST_DRAFTS_ENABLED', {help: 'The AI drafts new quests for you to review. Uses your quest writing model, one call per click.'}],
-                ['QUEST_SHADOW_DECIDE_ENABLED', {more: true}]]]]],
+                ['QUEST_SHADOW_DECIDE_ENABLED', {choices: ['Off', 'Watch only'], help: 'Watch only logs which game quest a conversation moved on. SYNTH never runs game quest lines. One decision call per answer.'}]]]]],
             ['Interact', '✋', [['Interact Option', '', ['INTERACT_ENABLED', 'INTERACT_FREETEXT',
                 ['INTERACT_MAX_RANGE', {min: 0, max: 8192, unit: 'game units', more: true, help: "How far away an NPC may be for Interact to work. 0 uses the dialogue wheel's own reach."}],
                 ['INTERACT_MAX_STEPS', {min: 1, max: 5, more: true, help: 'Most effects one Interact recipe may have. A recipe with more is not offered to the NPC.'}],
@@ -298,6 +306,7 @@ const synthSettingsLayout = (() => {
                     ['WORLDKNOWLEDGE_GAMEPLAY_NPC_TRACKED', {help: 'Default for NPCs without their own setting: others can learn about them.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_LORE_ENABLED', {help: 'Listeners learn places and lore named in conversation.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_LORE_PER_LINE', {min: 0, max: 10, more: true, help: 'Most places or lore listeners learn from one line. 0 turns it off.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_PLACES_DISCOVERED', {help: 'Your companions and the people there learn that you found a place, and word reaches the local area.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_BOOKS_ENABLED', {help: 'Companions learn places, people and lore from what you read.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_BOOKS_TOPICS_PER_BOOK', {min: 0, max: 10, more: true, help: 'Most topics companions learn from one book, magazine or terminal. 0 turns it off.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_FOLLOWERS_ENABLED', {help: 'A companion joining or leaving your party is recorded and spreads.'}]]],
@@ -305,13 +314,16 @@ const synthSettingsLayout = (() => {
                     ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_ENABLED', {help: "NPCs who talk, travel together or bond learn each other's names."}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_TALK_DAYS', {min: 1, max: 30, unit: 'days', more: true, help: 'Game days two NPCs must talk before they know each other well.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_PARTY_DAYS', {min: 1, max: 30, unit: 'days', more: true, help: 'Game days two NPCs must spend in your party before they know each other well.'}],
-                    ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY', {min: 1, max: 100, more: true, help: 'How strong a liking or dislike must be before two NPCs know each other well.'}]]],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY', {min: 1, max: 100, more: true, help: 'How strong a liking or dislike must be before two NPCs know each other well.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_MAX_NAMES', {min: 8, max: 256, more: true, help: 'Most names play may add to one level of one lore article.'}]]],
                 ['Witnessed Facts', '', [
                     ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_DEATHS', {help: 'A death becomes a fact known first to the killer and those who saw it.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_MURDER', {help: 'Witnesses remember a murder by you and may spread it.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_ASSAULT', {help: 'Witnesses remember an assault by you and may spread it.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_THEFT', {help: 'Witnesses remember a theft by you and may spread it.'}],
-                    ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_PICKPOCKET', {help: 'Witnesses remember pickpocketing by you and may spread it.'}]]],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_PICKPOCKET', {help: 'Witnesses remember pickpocketing by you and may spread it.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_PLACE_ARTICLES', {help: 'A death is also recorded on the place where it happened.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_MAX_PER_DAY', {min: 1, max: 20, help: 'Most new facts about one person or place in one game day.'}]]],
                 ['Learning From Background Life', '', [
                     ['WORLDKNOWLEDGE_GAMEPLAY_BGL_ENABLED', {help: 'Master switch: Background Life meetings, fights and letters teach NPCs. The switches below pick which.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_BGL_COUNTS', {help: 'Background Life conversations between NPCs count as talking together.'}],
@@ -321,6 +333,7 @@ const synthSettingsLayout = (() => {
                 ['', '', [
                     ['WORLDKNOWLEDGE_RUMORS_ENABLED', {help: 'News spreads beyond the witnesses over game days. Off keeps it with those who saw it.'}],
                     ['WORLDKNOWLEDGE_RUMORS_REGION_DAYS', {min: 0, max: 30, unit: 'days', more: true, help: 'Game days before news reaches the area where it happened.'}],
+                    ['WORLDKNOWLEDGE_RUMORS_FACTION_DAYS', {min: 0, max: 30, unit: 'days', more: true, help: 'Game days before news reaches the factions of the person it is about. 0 means never.'}],
                     ['WORLDKNOWLEDGE_RUMORS_NEIGHBOUR_DAYS', {min: 0, max: 60, unit: 'days', more: true, help: 'Game days before bigger news reaches the neighbouring areas.'}],
                     ['WORLDKNOWLEDGE_RUMORS_COMMON_DAYS', {min: 0, max: 90, unit: 'days', more: true, help: 'Game days before the biggest news reaches everyone. 0 means never.'}],
                     ['WORLDKNOWLEDGE_RUMOR_JUDGE', {help: 'The decision model checks each new rumor: would people spread it, and how big is it? Off: rumors spread by their score alone.'}],
@@ -341,12 +354,15 @@ const synthSettingsLayout = (() => {
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_MURDER', 'Points for a murder by you. A murder always scores at least 6 in total.'],
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_CRIME', 'Points for a theft or pickpocketing.'],
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_ASSAULT', 'Points for an assault.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_FIGHT', 'Points for a fight between Background Life NPCs.'],
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_CLEARED', 'Points for clearing a place of enemies.'],
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_FEAT', 'Points for a remarkable kill, such as a legendary or much stronger enemy.'],
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_RUMOR', 'Points for a rumor from the daily scan.'],
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_PROFILED', 'Extra points when it is about an NPC on your NPCs page, or you.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_FAMOUS', 'Extra points when it is about someone everyone or a whole faction knows of.'],
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_FOLLOWER', 'Extra points when a companion is involved.'],
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_SETTLEMENT', 'Extra points when it happens in a settlement or city.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_WITNESSED', 'Extra points when anyone saw it.'],
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_CROWD', 'Extra points when a crowd saw it.'],
                     ['WORLDKNOWLEDGE_RUMORS_CROWD_SIZE', 'How many witnesses make a crowd.', 2, 50],
                     ['WORLDKNOWLEDGE_RUMORS_POINTS_GROUP', 'Points for several deaths at one place.'],
@@ -396,16 +412,19 @@ const synthSettingsLayout = (() => {
             CONVERSATIONS_NEARBY_VOLUME: 'Nearby Talk Volume', CONVERSATIONS_INTERRUPT: 'NPCs Interrupt', CONVERSATIONS_TALK_OVER: 'NPCs Talk Over', BORED_EVENT_SERVERSIDE: 'Smart Bored Events', PROMPT_CONTEXT_OPTIONS: 'Prompt Sections',
             QUEST_AUTHORED_PROGRESSION_ENABLED: 'Advance Quests From Dialogue', QUEST_AUTHORED_REWARDS_ENABLED: 'AI Quest Rewards',
             QUEST_AUTHORED_NOTICES: 'AI Quest HUD Notices', QUEST_DRAFTS_ENABLED: 'AI Writes New Quests', QUEST_DRAFTS_CONNECTOR: 'Quest Writing Model',
-            QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Quest Shadow Decisions',
+            QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Game Quest Lines',
             MUSIC_CONNECTOR_ID: 'Musician Music Service', MUSIC_RESTRICT: 'Only Musicians Sing', MUSIC_AUTONOMOUS: 'Autonomous Musician Songs',
             MUSIC_MEMORIES: 'Use Memories In Songs', MUSIC_CACHE: 'Reuse Musician Songs',
             MUSIC_COOLDOWN: 'Wait Between Songs', MUSIC_DAILY_LIMIT: 'New Songs Per Day',
             INTERACT_ENABLED: 'Interact Option', INTERACT_FREETEXT: 'Describe Your Own Actions', INTERACT_RATE_PER_MINUTE: 'Described Actions Per Minute',
             INTERACT_MAX_RANGE: 'Interact Reach', INTERACT_MAX_STEPS: 'Most Effects Per Action', INTERACT_NPC_REACTION: 'NPC Reactions',
             BGL_AUTO_ENROLL: 'Add NPCs You Know To Background Life', BGL_AUTO_ENROLL_MIN_LINES: 'Lines Before An NPC Is Added',
+            BGL_AUTO_DRIVE: 'Let SYNTH Move Added NPCs (Experimental)', BGL_AUTO_DRIVE_MIN_LINES: 'Lines Before SYNTH May Move An NPC',
             BGL_LIFE_PERIOD_HOURS: 'Time Between Runs', BGL_LIFE_CALLS_PER_HOUR: 'AI Requests Per Hour', BGL_ENCOUNTERS: 'NPCs Meet Each Other',
             BGL_CONVERSATIONS: 'NPCs Talk To Each Other', BGL_CONVERSATIONS_PER_DAY: 'NPC Talks Per Day', BGL_DRIVE: 'Allow Drive Control',
             BGL_ROSTER_MAX: 'Most Background Life NPCs', BGL_TRACK_MINUTES: 'Time Between Position Reads', BGL_LIFE_NPCS_PER_RUN: 'NPCs Per Run',
+            BGL_NPC_JOB_ITEM: 'Job Item', BGL_NPC_HOME: 'Home Place', BGL_MAX_AWAKE_HOURS: 'Longest Time Awake', BGL_SALE_PRICE: 'Sale Price',
+            BGL_PURCHASE_PRICE: 'Purchase Price', NPC_ROUTINES_BACKGROUND: 'Plans In Background Life',
             BGL_NPC_JOB: 'Job', BGL_CAPS_MAX: 'Most Caps An NPC Can Hold', BGL_TRADES_PER_DAY: 'Deals Per Day', BGL_TRADE_MAX_CAPS: 'Largest Single Deal',
             BGL_TRADE_BUDGET_CAPS: 'Daily Trade Limit', BGL_SUSPEND_NET_CAPS: 'Daily Caps Change Limit', BGL_LIFE_LETTERS: 'NPC Letters',
             BGL_LETTER_TRAVEL_HOURS: 'Letter Travel Time', BGL_LETTERS_PER_DAY: 'Letters Per Day', BGL_LETTER_ROUTES: 'Distance Slows Letters',
@@ -440,6 +459,10 @@ const synthSettingsLayout = (() => {
             WORLDKNOWLEDGE_RUMORS_POINTS_CROWD: 'Crowd Points', WORLDKNOWLEDGE_RUMORS_CROWD_SIZE: 'Crowd Size',
             WORLDKNOWLEDGE_RUMORS_POINTS_GROUP: 'Group Deaths Points', WORLDKNOWLEDGE_RUMORS_POINTS_EXTRA_DEATH: 'Extra Death Points',
             WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS: 'Group Deaths Window', WORLDKNOWLEDGE_GROUP_DEATHS_MIN: 'Deaths For A Group',
+            WORLDKNOWLEDGE_GAMEPLAY_PLACES_DISCOVERED: 'Record Places You Find', WORLDKNOWLEDGE_GAMEPLAY_KNOWS_MAX_NAMES: 'Names Per Article Level',
+            WORLDKNOWLEDGE_GAMEPLAY_FACTS_PLACE_ARTICLES: 'Record On The Place', WORLDKNOWLEDGE_GAMEPLAY_FACTS_MAX_PER_DAY: 'Facts Per Day',
+            WORLDKNOWLEDGE_RUMORS_FACTION_DAYS: 'To Their Factions', WORLDKNOWLEDGE_RUMORS_POINTS_FIGHT: 'Fight Points',
+            WORLDKNOWLEDGE_RUMORS_POINTS_FAMOUS: 'Famous Person Points', WORLDKNOWLEDGE_RUMORS_POINTS_WITNESSED: 'Witnessed Points',
             WORLDKNOWLEDGE_RUMORS_REACH_MINOR: 'Minor: Reach', WORLDKNOWLEDGE_RUMORS_REACH_NOTABLE: 'Notable: Reach',
             WORLDKNOWLEDGE_RUMORS_REACH_MAJOR: 'Major: Reach', WORLDKNOWLEDGE_RUMORS_REACH_LEGENDARY: 'Legendary: Reach'};
         if (curated[key]) return curated[key];
@@ -1002,6 +1025,7 @@ SynthUi.page('settings', ctx => {
         }
         if (type === 'boolean') {
             const box = h('input', {type: 'checkbox', id, disabled});
+            if (extra.confirm) box.addEventListener('click', event => { if (box.checked && !window.confirm(extra.confirm)) event.preventDefault(); });
             return {control: box, field: box, read: () => box.checked,
                 write: value => { box.checked = value === true || value === 'true' || value === 1 || value === '1'; }};
         }

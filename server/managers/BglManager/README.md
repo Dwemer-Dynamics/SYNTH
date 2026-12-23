@@ -89,7 +89,7 @@ Code:
 - Migrations `Version20261214100000`: `core_bgl_enrollment`, `core_bgl_position`; `Version20261215100000`:
   `core_bgl_run`, `core_bgl_entry`; `Version20261216100000`: `core_bgl_letter_delivery`, `core_bgl_player_letter`; `Version20261217100000`:
   `core_bgl_encounter`; `Version20261218100000`: `core_bgl_npc_rule`, `core_bgl_activity`; `Version20261225100000`:
-  `core_bgl_nav_graph`; `Version20270122100000`: `core_bgl_run.schedule`.
+  `core_bgl_nav_graph`; `Version20270122100000`: `core_bgl_run.schedule`; `Version20270301100000`: the `plan` action.
 
 ## Settings
 
@@ -100,6 +100,8 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_ENABLED` | off | Background Life runs: automatic enrolment and position reads. Off keeps the roster; the page still edits it. |
 | `BGL_AUTO_ENROLL` | off | Automatic enrolment (needs `BGL_ENABLED`). |
 | `BGL_AUTO_ENROLL_MIN_LINES` | 10 (3 to 200) | Delivered replies to the player that make an NPC "met". |
+| `BGL_AUTO_DRIVE` | off | "Let SYNTH move added NPCs" (CHIM 4's `bgl.auto_drive.enabled`, needs `BGL_DRIVE`): drives the NPCs automatic enrolment added and moves them in the game (see Drive mode, "Moving in the game"). |
+| `BGL_AUTO_DRIVE_MIN_LINES` | 15 (3 to 200) | Delivered replies before SYNTH may move an NPC (CHIM 4's `bgl.auto_drive.min_events`); never fewer than `BGL_AUTO_ENROLL_MIN_LINES`. |
 | `BGL_ROSTER_MAX` | 20 (1 to 50) | Most enrolled NPCs per playthrough, automatic and by hand. |
 | `BGL_TRACK_MINUTES` | 5 (1 to 60) | Real minutes between two position reads of one NPC. |
 | `BGL_LIFE_ENABLED` | off | The inner life (needs `BGL_ENABLED`). |
@@ -119,6 +121,10 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_NPC_CONTROL` | `observe` | NPC Defaults › Control (CHIM 4's `bgl.control`): `drive` drives every roster NPC without its own rules (see Drive mode). |
 | `BGL_NPC_RELATION` | `detached` | NPC Defaults › Relation to you (CHIM 4's `bgl.relation`): `companion` treats every roster NPC as a companion. |
 | `BGL_NPC_JOB` | `none` | NPC Defaults › Job: the job of every roster NPC without its own rules (see Drive mode). |
+| `BGL_NPC_JOB_ITEM` | `default` | NPC Defaults › Job item (CHIM 4's `bgl.job_item`): what a farmer's or scavenger's shift brings back; `caps` earns caps. |
+| `BGL_NPC_HOME` | empty | NPC Defaults › Home place (CHIM 4's `bgl.home`): where a driven NPC without its own sleeping place calls home. |
+| `BGL_MAX_AWAKE_HOURS` | 0 (0 to 72) | NPC Defaults › Longest time awake: after that a driven NPC only rests or goes home. 0 is no limit. |
+| `NPC_ROUTINES_BACKGROUND` | off | NPC Plans › Plans in Background Life: a driven NPC may change its own sleep and work hours in a run. |
 | `BGL_ECONOMY` | off | NPC Defaults › Economy (CHIM 4's `bgl.economy`, Off or Simulate): driven NPCs work shifts, sell and buy off screen with caps (needs `BGL_DRIVE`). Never changes the game. |
 
 **NPC Defaults.** CHIM 4's Background Life NPC Defaults card (Settings › World & Lore › Background Life). The five defaults
@@ -128,6 +134,8 @@ applies to every roster NPC, and Relation to every NPC the game has not marked a
 wins, even one with drive `none`. Economy is the existing global switch shown as CHIM's segments; CHIM 4's `real` mode is
 not ported.
 | `BGL_CAPS_MAX` | 2000 (100 to 20000) | Most caps one NPC's off-screen purse holds. |
+| `BGL_SALE_PRICE` | 0.5 (0 to 1) | Share of the goods' worth an NPC gets when it sells. |
+| `BGL_PURCHASE_PRICE` | 1 (1 to 5) | Times the goods' worth an NPC pays a merchant. |
 | `BGL_TRADES_PER_DAY` | 3 (1 to 10) | Most work shifts, sales and purchases of one NPC per game day. |
 | `BGL_TRADE_MAX_CAPS` | 300 (10 to 2000) | Most caps one sale or purchase moves. |
 | `BGL_TRADE_BUDGET_CAPS` | 900 (100 to 20000) | Most caps of sales and purchases one purse takes part in over the last 24 game hours, rolling (three of the largest deals). Shifts do not count. |
@@ -410,11 +418,23 @@ own P17 remembered places, the roster NPCs' and merchants' newest places, at mos
 | `travel` | `place` (a listed place, or a listed person's name) | The NPC went there. |
 | `socialize` | `with` (a listed roster NPC) | The NPC went to see them. |
 | `rest` | | The NPC rested where it is. |
+| `plan` | `activity` (`sleep`, `work`), `from_hour`, `to_hour`, `place` (a remembered place) | The NPC changed its own P17 routine. Offered only with `NPC_ROUTINES_BACKGROUND` on. |
 
 Every action may carry a `reason` (at most 200 characters). An action the run did not offer, or arguments that do not match a
 list, is stored `refused` with a fixed code (`not_offered`, `unknown_place`, `already_there`, `unknown_npc` and the economy's).
 `BglDrive::settle()` checks it inside the run's transaction, and it is stored with the run in `core_bgl_activity` (the run
 id, the load, the place, the other person, the goods and caps moved). No action leaves the NPC as it was.
+
+**Home.** The run and the NPC's prompts name its home: the place of its own P17 sleep routine, else `BGL_NPC_HOME` (empty:
+none). It is always a place the NPC may travel to.
+
+**Longest time awake.** With `BGL_MAX_AWAKE_HOURS` over 0, an NPC that has not rested for that many game hours is offered only
+`rest` and `travel` home; anything else is refused `too_tired`. It counts from the NPC's last `rest` or the end of its P17 sleep
+window, whichever is newer, else from its oldest recorded choice. An NPC without any choice yet is never tired.
+
+**Plans.** A `plan` follows the rules of one made while talking (`NpcTaskActions::scheduleEntry()`): refused `bad_activity`,
+`bad_hours`, `no_place`, `unknown_place`, `same_plan`, `plan_overlap`, and `your_routine` for the player's own entry while
+`NPC_ROUTINES_CHANGE_YOURS` is off. Like those plans, the changed routine stays when an earlier save is loaded.
 
 **Pace.** The run is also told the NPC's own done choices of its last 6 inner-life periods (at most 12 rows, read through
 the load's ancestry, `BglDrive::pace()`): how many of each action, counted once per period, and how many periods have no
@@ -423,10 +443,20 @@ travel choices in a row, with no rest and no period without a record between the
 rest and marks `rest` so. It is a preference: nothing is refused, no run is added or skipped, and a choice says nothing
 about how long the NPC worked, travelled or slept. Observed NPCs (`none`) are not told.
 
-**Fallout 4.** The game does not move an unloaded NPC on the server's word, and SYNTH adds no package for it, so a trip is the
+**Fallout 4.** SYNTH adds no travel package, so a trip is the
 NPC's own story: for its next run (one inner-life period) it is where it went (`BglDrive::tripPlace()`, "went there on their
 own"), and the page and prompts tell it. The game's position reads go on saying where its body is. The P17 routine steers the
 days: a work shift happens only inside the NPC's work window (`off_shift` outside it), at the routine's place.
+
+**Moving in the game.** With `BGL_AUTO_DRIVE` on (off by default), an NPC that automatic enrolment added (reason `companion` or
+`met`) and that gave the player `BGL_AUTO_DRIVE_MIN_LINES` replies is driven without a rule of its own; its own rule wins, `none`
+too. After its run is stored with a done `travel`, `BglTravel` asks the loaded flat game once, with `bgl.travel` (6000 ms), to put
+it at the map marker of that place, when exactly one discovered game location has the name. The game refuses an essential or
+protected NPC, an animal or monster, a companion, one a quest, scene, wait or another SYNTH feature holds, one brought by hand
+from the NPC editor, and any move while the NPC or the marker is loaded. Nothing is retried, and the load's generation is checked,
+so a reload never moves anyone. NPCs added by hand are not moved. The NPC's own packages go on and may take it back; the move is
+in the save like any other. Turning the setting off stops further moves and returns NPCs without a rule to the NPC Defaults
+control; it does not bring anyone back.
 
 **Meetings.** A done visit, and a done deal with an enrolled merchant, is a meeting of the two (`BglDrive::meet()`, after the
 run is stored, through `BglEncounter::record()`: once per pair and 4 game hours, the load's day cap of conversations), so both
@@ -470,10 +500,12 @@ it. The model names goods and a count; the server sets every price.
 | `chems` | 30 | `armor` | 45 |
 | `ammo` | 2 | `clothing` | 15 |
 
-A merchant or the market pays half (rounded down). Merchants sell and buy back: general (food, water, chems, ammo, scrap,
+These are what goods are worth. A merchant sells at that times `BGL_PURCHASE_PRICE` (1 to 5, default 1, rounded up); a
+merchant or the market pays that times `BGL_SALE_PRICE` (0 to 1, default half, rounded down). Merchants sell and buy back: general (food, water, chems, ammo, scrap,
 clothing), weapons (weapons, ammo), armor (armor, clothing), chems (chems, water), food (food, water), clothing (clothing).
 Shifts earn caps (laborer 8–16, guard 12–22, mechanic 15–30, doctor 20–35, bartender 10–25, caravan 15–35) or goods (farmer 2–5
-food, scavenger 3–8 scrap).
+food, scavenger 3–8 scrap). With `BGL_NPC_JOB_ITEM` set, a goods shift brings back about the same worth of those goods, or for
+`caps` what its own goods would sell for.
 
 | Check | Refusal |
 | --- | --- |
