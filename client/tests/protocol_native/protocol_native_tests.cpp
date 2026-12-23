@@ -1,6 +1,6 @@
 #include "protocol/v1_codec.hpp"
 #include "actions/player_confirm.hpp"
-#if defined(_WIN32) || defined(SYNTH_TEST_CAPABILITIES)
+#if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -2055,18 +2055,18 @@ int main(int argc,char** argv){
       core::WorldEvent e_cleared; e_cleared.serial = 6; e_cleared.kind = core::WorldEventKind::location_cleared;
       e_cleared.object = core::WorldForm{0x1F5BE, "Fallout4.esm", "Corvega"};
       if (!rejects([&] {
-        return encode_context(vr_ctx, "save-vr-1", 11, vr_player, std::nullopt, {}, {}, std::nullopt, {}, {}, {},
+        return encode_context(no_detail_ctx, "save-vr-1", 11, vr_player, std::nullopt, {}, {}, std::nullopt, {}, {}, {},
             std::nullopt, "complete", {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
             {{e_cleared, 100}});
-      })) throw std::runtime_error{"flat-only location_cleared accepted on VR"};
+      })) throw std::runtime_error{"ungranted location_cleared accepted on VR"};
 
       const auto init_st = std::get<Status>(decode_line(
           "{\"schema\":\"synth.response.line.v2\",\"protocol_version\":2,\"type\":\"status\",\"line_id\":\"vr:st\","
           "\"request_id\":\"vr:req\",\"turn_id\":\"vr:turn\",\"generation\":3,\"game\":\"fo4\",\"runtime_variant\":\"vr\","
           "\"context_sequence\":0,\"payload\":{\"code\":\"init_accepted\",\"world_events\":true,"
-          "\"activation_events\":true,\"vr_detail_events\":true,\"capabilities_max\":256}}").payload);
-      if (!init_st.vr_detail_events || !init_st.world_events || init_st.capabilities_max != 256)
-        throw std::runtime_error{"vr_detail_events status grant not decoded"};
+          "\"activation_events\":true,\"vr_detail_events\":true,\"vr_quest_reactions\":true,\"capabilities_max\":256}}").payload);
+      if (!init_st.vr_detail_events || !init_st.world_events || !init_st.vr_quest_reactions || init_st.capabilities_max != 256)
+        throw std::runtime_error{"vr_detail_events/vr_quest_reactions status grant not decoded"};
 
       // VR action_describe visual capture with hmd perspective.
       vr_ctx.context_sequence = 4;
@@ -2078,6 +2078,198 @@ int main(int argc,char** argv){
       if (text(vis, "runtime_variant") != "vr" || text(vis, "perspective") != "hmd" ||
           text(vis, "action_id") != "action:vr_pipvision_1")
         throw std::runtime_error{"VR action_describe visual capture encoding mismatch"};
+    }
+  }
+  {
+    // A107-VR2: Deep VR Parity Unlocks (128 vs 256 capability tail discipline, [VRContext] defaults & parsing,
+    // VR terminal/holotape reading, VR illness/addiction/pickup/discovery/cleared world events, VR location catalog,
+    // VR quest_updated reactions & context::tracked_quest_changed, VR npc_hypnosis, VR drunk_until_ticks).
+    using namespace synth;
+#if defined(_WIN32) || defined(SYNTH_TEST_CAPABILITIES)
+    const auto has = [](const std::vector<std::string>& caps, std::string_view token) {
+      return std::ranges::find(caps, token) != caps.end();
+    };
+    const auto unique_caps = [](const std::vector<std::string>& caps) {
+      return std::set<std::string>(caps.begin(), caps.end()).size() == caps.size();
+    };
+    const auto vr2_caps = [](std::size_t limit, bool opt_in = true) {
+      return client::ContextPublication::capabilities(
+          core::RuntimeVariant::vr,
+          /*rest_events*/ true, /*quest_events*/ true, /*actor_events*/ true, /*companion_comments*/ true,
+          /*observed_dialogue*/ false, /*orders*/ true, /*trade_confirmation*/ true, /*reading_events*/ true,
+          /*location_catalog*/ opt_in, /*notify_wake*/ true, /*game_rpc*/ true, /*message_queue*/ true,
+          /*runtime_actors*/ true, /*player_confirm*/ true, /*world_events*/ true, /*readable_notes*/ false,
+          /*plugin_actions*/ true, /*paired_menu_routes*/ true, /*filler_ready*/ true, /*speech_gestures*/ false,
+          /*use_pipvision*/ opt_in, /*name_targeting*/ false, /*background_places*/ false,
+          /*capabilities_max*/ limit, /*drunk_stumbles*/ false,
+          /*vr_equipment*/ true, /*vr_exchange*/ true, /*vr_wait*/ true, /*vr_npc_actions*/ true,
+          /*vr_reading_text*/ true, /*vr_save_rollback*/ true, /*vr_combat_awareness*/ true,
+          /*background_npcs*/ false, /*npc_views*/ false,
+          /*vr_detail_events*/ opt_in, /*vr_frik*/ opt_in, /*vr_bring_npc*/ opt_in,
+          /*vr_drunk_stumble*/ opt_in, /*vr_quest_reactions*/ opt_in, /*vr_hypnosis*/ opt_in,
+          /*vr_pickup_events*/ opt_in, /*vr_discovery_events*/ opt_in);
+    };
+
+    const auto caps_128 = vr2_caps(128, true);
+    if (caps_128.size() > 128 || !unique_caps(caps_128))
+      throw std::runtime_error{"A107-VR2 128-cap manifest overflowed or duplicated"};
+    for (const auto* keep : {"protocol.capabilities_max.v1", "agents.deactivate.v1", "music.performance.v1",
+                             "context.actor_factions"}) {
+      if (!has(caps_128, keep)) throw std::runtime_error{std::string{"A107-VR2 128-cap dropped "} + keep};
+    }
+    for (const auto* tail : {"world.location_catalog", "context.world_events.discovery.v1",
+                             "context.pickup_minimum.v1", "npc.drunk_stumble.v1",
+                             "dialogue.quest_reactions", "npc.hypnosis.v1"}) {
+      if (has(caps_128, tail)) throw std::runtime_error{std::string{"A107-VR2 128-cap prematurely listed "} + tail};
+    }
+
+    const auto caps_256 = vr2_caps(256, true);
+    if (caps_256.size() > 256 || !unique_caps(caps_256))
+      throw std::runtime_error{"A107-VR2 256-cap manifest overflowed or duplicated"};
+    for (const auto* req : {"protocol.capabilities_max.v1", "agents.deactivate.v1", "music.performance.v1",
+                            "context.actor_factions", "world.location_catalog", "context.world_events.discovery.v1",
+                            "context.pickup_minimum.v1", "npc.drunk_stumble.v1",
+                            "dialogue.quest_reactions", "npc.hypnosis.v1"}) {
+      if (!has(caps_256, req)) throw std::runtime_error{std::string{"A107-VR2 256-cap missing "} + req};
+    }
+    for (const auto* flat_only : {"note.read.v1", "context.world_events.detail.v1", "context.world_events.detail.v3",
+                                  "context.world_events.illness.v1", "context.quest_tracking",
+                                  "speech.gesture.v1", "vision.npc_background.v1"}) {
+      if (has(caps_256, flat_only)) throw std::runtime_error{std::string{"A107-VR2 256-cap leaked flat token "} + flat_only};
+    }
+
+    const auto caps_256_off = vr2_caps(256, false);
+    for (const auto* gated : {"world.location_catalog", "context.world_events.discovery.v1",
+                              "context.pickup_minimum.v1", "npc.drunk_stumble.v1",
+                              "dialogue.quest_reactions", "npc.hypnosis.v1"}) {
+      if (has(caps_256_off, gated)) throw std::runtime_error{std::string{"A107-VR2 opt-in leaked when off: "} + gated};
+    }
+#endif
+
+    // Every new [VRContext] switch defaults OFF and parses cleanly.
+    const config::Config defaults{};
+    if (defaults.vr_context.perception_scan || defaults.vr_context.location_catalog ||
+        defaults.vr_context.drunk_stumble || defaults.vr_context.quest_reactions ||
+        defaults.vr_context.hypnosis)
+      throw std::runtime_error{"A107-VR2 [VRContext] switches must default false"};
+    const auto parsed = config::parse(
+        "[VRContext]\nPerceptionScan=true\nLocationCatalog=true\nDrunkStumble=true\n"
+        "QuestReactions=true\nHypnosis=true\n");
+    if (!parsed.vr_context.perception_scan || !parsed.vr_context.location_catalog ||
+        !parsed.vr_context.drunk_stumble || !parsed.vr_context.quest_reactions ||
+        !parsed.vr_context.hypnosis)
+      throw std::runtime_error{"A107-VR2 [VRContext] switches failed to parse true"};
+
+    // VR quest reaction change detection (vr_journal.v2 active == true && active_objectives >= 1 on stage transition).
+    {
+      core::QuestSnapshot q1{0x1CC2A, "Fallout4.esm", "Out of Time", "MQ102", 10, 1, {}, "partial", std::nullopt,
+          core::VrQuestJournal{true, {{10, "displayed"}}}};
+      core::QuestSnapshot q2 = q1;
+      q2.current_stage = 20;
+      q2.vr_journal = core::VrQuestJournal{true, {{20, "displayed"}}};
+      const context::QuestObservation prev_obs{core::RuntimeVariant::vr, core::RuntimeGeneration::initial(),
+          "save-vr-1", "partial", {q1}};
+      const context::QuestObservation next_obs{core::RuntimeVariant::vr, core::RuntimeGeneration::initial(),
+          "save-vr-1", "partial", {q2}};
+      if (!context::tracked_quest_changed(prev_obs, next_obs))
+        throw std::runtime_error{"VR stage transition with active vr_journal was not detected"};
+      if (context::tracked_quest_changed(prev_obs, prev_obs))
+        throw std::runtime_error{"VR unchanged stage falsely triggered quest change"};
+      auto q2_inactive = q2;
+      q2_inactive.vr_journal->active = false;
+      const context::QuestObservation inactive_obs{core::RuntimeVariant::vr, core::RuntimeGeneration::initial(),
+          "save-vr-1", "partial", {q2_inactive}};
+      if (context::tracked_quest_changed(prev_obs, inactive_obs))
+        throw std::runtime_error{"VR inactive vr_journal falsely triggered quest change"};
+    }
+
+    // VR codec round-trips for all A107-VR2 wire shapes.
+    {
+      using namespace synth::protocol_native;
+      const auto rejects = [](auto&& fn) {
+        try { (void)fn(); return false; } catch (const std::invalid_argument&) { return true; }
+      };
+      const Identity vr_player{"0x00000014", "Fallout4.esm", "save-vr-2", "Sole Survivor"};
+      const Identity piper{"0x00002F1F", "Fallout4.esm", "save-vr-2", "Piper"};
+
+      // 1) VR terminal & holotape reading events under context.vr_reading_text.v1.
+      EventContext read_ctx{"session-vr-read", "req-vr-read", "turn-vr-read", "vr", "0.1.0", "1.2.72", 3,
+          {"context.vr_reading_text.v1"}, 2, 0};
+      core::ReadingEvent term_read;
+      term_read.serial = 10; term_read.kind = core::ReadingKind::terminal;
+      term_read.form_id = 0x6DE89; term_read.origin_plugin = "Fallout4.esm";
+      term_read.title = "Overseer Log"; term_read.text = "Systems nominal.";
+      const auto enc_term = json::parse(encode_context(read_ctx, "save-vr-2", 1, vr_player, std::nullopt, {}, {},
+          std::nullopt, {}, {}, {}, std::nullopt, "complete", {}, {}, {}, std::nullopt, std::nullopt, std::nullopt,
+          std::nullopt, NativeReadingEvent{term_read, 120}));
+      if (text(required(required(enc_term, "payload"), "reading_event"), "kind") != "terminal")
+        throw std::runtime_error{"VR terminal reading failed to encode"};
+      core::ReadingEvent holo_read;
+      holo_read.serial = 11; holo_read.kind = core::ReadingKind::holotape;
+      holo_read.form_id = 0x22B5B; holo_read.origin_plugin = "Fallout4.esm";
+      holo_read.title = "Hi Honey!";
+      const auto enc_holo = json::parse(encode_context(read_ctx, "save-vr-2", 2, vr_player, std::nullopt, {}, {},
+          std::nullopt, {}, {}, {}, std::nullopt, "complete", {}, {}, {}, std::nullopt, std::nullopt, std::nullopt,
+          std::nullopt, NativeReadingEvent{holo_read, 150}));
+      if (text(required(required(enc_holo, "payload"), "reading_event"), "kind") != "holotape")
+        throw std::runtime_error{"VR holotape reading failed to encode"};
+
+      // 2) VR illness, addiction, pickup, discovery, cleared world events.
+      EventContext we_ctx{"session-vr-we", "req-vr-we", "turn-vr-we", "vr", "0.1.0", "1.2.72", 3,
+          {"context.world_events", "context.world_events.vr.v1", "context.world_events.activation.v1",
+           "context.world_events.vr_detail.v1", "context.world_events.discovery.v1"}, 2, 0};
+      core::WorldEvent e_ill; e_ill.serial = 21; e_ill.kind = core::WorldEventKind::player_illness;
+      e_ill.object = core::WorldForm{0x8B4, "Fallout4.esm", "Infection"};
+      core::WorldEvent e_add; e_add.serial = 22; e_add.kind = core::WorldEventKind::player_addicted;
+      e_add.object = core::WorldForm{0x366C0, "Fallout4.esm", "Jet Addiction"};
+      core::WorldEvent e_pick; e_pick.serial = 23; e_pick.kind = core::WorldEventKind::item_picked_up;
+      e_pick.object = core::WorldForm{0x23736, "Fallout4.esm", "Stimpak"}; e_pick.count = 2;
+      core::WorldEvent e_disc; e_disc.serial = 24; e_disc.kind = core::WorldEventKind::location_discovered;
+      e_disc.object = core::WorldForm{0x1F228, "Fallout4.esm", "Sanctuary Hills"};
+      core::WorldEvent e_clr; e_clr.serial = 25; e_clr.kind = core::WorldEventKind::location_cleared;
+      e_clr.object = core::WorldForm{0x1F5BE, "Fallout4.esm", "Corvega Assembly Plant"};
+      const auto enc_we = json::parse(encode_context(we_ctx, "save-vr-2", 3, vr_player, std::nullopt, {}, {},
+          std::nullopt, {}, {}, {}, std::nullopt, "complete", {}, {}, {}, std::nullopt, std::nullopt, std::nullopt,
+          std::nullopt, std::nullopt, {{e_ill, 100}, {e_add, 120}, {e_pick, 140}, {e_disc, 160}, {e_clr, 180}}));
+      if (required(required(enc_we, "payload"), "world_events").as_array().size() != 5)
+        throw std::runtime_error{"VR parity world events count mismatch"};
+
+      // Teammate item_picked_up (with actor) must be rejected on VR.
+      auto bad_pick = e_pick;
+      bad_pick.actor = core::WorldForm{0x2F1F, "Fallout4.esm", "Piper"};
+      if (!rejects([&] {
+        return encode_context(we_ctx, "save-vr-2", 4, vr_player, std::nullopt, {}, {}, std::nullopt, {}, {}, {},
+            std::nullopt, "complete", {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+            {{bad_pick, 100}});
+      })) throw std::runtime_error{"VR teammate item_picked_up was not rejected"};
+
+      // 3) VR quest_updated trigger encoding.
+      EventContext qr_ctx{"session-vr-qr", "req-vr-qr", "turn-vr-qr", "vr", "0.1.0", "1.2.72", 3,
+          {"context.vr_quest_stage.v1", "context.vr_journal.v1", "context.vr_journal.v2", "dialogue.quest_reactions"}, 2, 4};
+      const auto enc_qr = json::parse(encode_trigger(qr_ctx, "quest_updated", piper, std::nullopt, std::nullopt,
+          std::nullopt, std::nullopt, std::uint64_t{3}));
+      if (text(required(enc_qr, "payload"), "kind") != "quest_updated")
+        throw std::runtime_error{"VR quest_updated trigger failed to encode"};
+
+      // 4) VR npc_hypnosis apply & undo encoding.
+      EventContext hyp_ctx{"session-vr-hyp", "req-vr-hyp", "turn-vr-hyp", "vr", "0.1.0", "1.2.72", 3,
+          {"dialogue.text", "npc.hypnosis.v1"}, 2, 5};
+      const auto enc_hyp = json::parse(encode_npc_hypnosis(hyp_ctx, piper, "Speak softly.", std::nullopt));
+      if (text(required(enc_hyp, "payload"), "action") != "apply")
+        throw std::runtime_error{"VR npc_hypnosis apply failed to encode"};
+      const auto enc_undo = json::parse(encode_npc_hypnosis(hyp_ctx, piper, {}, NpcHypnosisUndo{9, 9}));
+      if (text(required(enc_undo, "payload"), "action") != "undo")
+        throw std::runtime_error{"VR npc_hypnosis undo failed to encode"};
+
+      // 5) VR drunk_until_ticks dialogue decoding.
+      const auto vr_drunk_line = decode_line(
+          "{\"schema\":\"synth.response.line.v2\",\"protocol_version\":2,\"type\":\"dialogue\",\"line_id\":\"vr:d1\","
+          "\"request_id\":\"vr:r1\",\"turn_id\":\"vr:t1\",\"generation\":3,\"game\":\"fo4\",\"runtime_variant\":\"vr\","
+          "\"context_sequence\":7,\"payload\":{\"speaker\":{\"form_id\":\"0x00002F1F\",\"origin_plugin\":\"Fallout4.esm\","
+          "\"playthrough_id\":\"save-vr-2\",\"display_name\":\"Piper\"},\"text\":\"Whoa there.\","
+          "\"drunk_until_ticks\":1500000}}");
+      if (std::get<Dialogue>(vr_drunk_line.payload).drunk_until_ticks != 1500000ULL)
+        throw std::runtime_error{"VR dialogue drunk_until_ticks not decoded"};
     }
   }
   std::cout<<"protocol native tests passed\n"; return 0;

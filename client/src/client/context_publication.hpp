@@ -156,7 +156,12 @@ public:
                                                              bool npc_views = false,
                                                              bool vr_detail_events = false,
                                                              bool vr_frik = false,
-                                                             bool vr_bring_npc = false) {
+                                                             bool vr_bring_npc = false,
+                                                             bool vr_drunk_stumble = false,
+                                                             bool vr_quest_reactions = false,
+                                                             bool vr_hypnosis = false,
+                                                             bool vr_pickup_events = false,
+                                                             bool vr_discovery_events = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -562,8 +567,8 @@ public:
         if (variant == core::RuntimeVariant::flat && world_events_available && capabilities_max >= 256 &&
             result.size() + 2 <= capabilities_max)
             result.insert(result.end(), {"context.world_events.discovery.v1", "context.pickup_minimum.v1"});
-        // VR 256-capability tail (A107-VR1): appended only once the server advertised capabilities_max >= 256 so a
-        // saturated 128-cap first-launch VR init never drops protocol.capabilities_max.v1, agents.deactivate.v1,
+        // VR 256-capability tail (A107-VR1 + A107-VR2): appended only once the server advertised capabilities_max >= 256
+        // so a saturated 128-cap first-launch VR init never drops protocol.capabilities_max.v1, agents.deactivate.v1,
         // music.performance.v1 or context.actor_factions.
         if (variant == core::RuntimeVariant::vr && capabilities_max >= 256) {
             if (vr_detail_events && world_events_available &&
@@ -578,6 +583,24 @@ public:
                 result.push_back("action.use_pipvision");
             if (vr_bring_npc && player_confirm_available && result.size() < capabilities_max)
                 result.push_back("action.bring_npc");
+            if (location_catalog_available && result.size() < capabilities_max)
+                result.push_back("world.location_catalog");
+            if (vr_discovery_events && world_events_available &&
+                std::ranges::contains(result, "context.world_events.vr.v1") &&
+                result.size() < capabilities_max)
+                result.push_back("context.world_events.discovery.v1");
+            if (vr_pickup_events && vr_detail_events && world_events_available &&
+                std::ranges::contains(result, "context.world_events.vr_detail.v1") &&
+                result.size() < capabilities_max)
+                result.push_back("context.pickup_minimum.v1");
+            if (vr_drunk_stumble && result.size() < capabilities_max)
+                result.push_back("npc.drunk_stumble.v1");
+            if (vr_quest_reactions && quest_events_available &&
+                std::ranges::contains(result, "context.vr_journal.v2") &&
+                result.size() < capabilities_max)
+                result.push_back("dialogue.quest_reactions");
+            if (vr_hypnosis && player_confirm_available && result.size() < capabilities_max)
+                result.push_back("npc.hypnosis.v1");
         }
         return result;
     }

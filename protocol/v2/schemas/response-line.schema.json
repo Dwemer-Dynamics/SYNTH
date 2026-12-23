@@ -155,11 +155,15 @@
           "const": true
         },
         "vr_reading_text": {
-          "$comment": "context.vr_reading_text.v1: a VR 1.2.72 init with the reading grant may send book and magazine text",
+          "$comment": "context.vr_reading_text.v1: a VR 1.2.72 init with the reading grant may send book, magazine, terminal and terminal holotape text",
           "const": true
         },
         "vr_detail_events": {
-          "$comment": "context.world_events.vr_detail.v1: a VR 1.2.72 init with the VR world-event grant may send lock_picked, terminal_hacked, items_crafted, settlement_built and player_perk_gained",
+          "$comment": "context.world_events.vr_detail.v1: a VR 1.2.72 init with the VR world-event grant may send lock_picked, terminal_hacked, items_crafted, settlement_built, player_perk_gained, player_illness, player_addicted, item_picked_up and location_cleared",
+          "const": true
+        },
+        "vr_quest_reactions": {
+          "$comment": "dialogue.quest_reactions: a VR 1.2.72 init with vr_journal_v2 may send quest_updated reactions",
           "const": true
         },
         "actor_resurrections": {
@@ -814,21 +818,12 @@
       }
     },
     {
-      "$comment": "Only flat dialogue carries a gesture or drunk expiry",
+      "$comment": "Only flat dialogue carries a gesture idle",
       "if": {
         "properties": {
           "payload": {
-            "anyOf": [
-              {
-                "required": [
-                  "gesture"
-                ]
-              },
-              {
-                "required": [
-                  "drunk_until_ticks"
-                ]
-              }
+            "required": [
+              "gesture"
             ]
           }
         },
@@ -843,6 +838,34 @@
           },
           "runtime_variant": {
             "const": "flat"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "Flat and VR dialogue may carry a drunk expiry (npc.drunk_stumble.v1)",
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "drunk_until_ticks"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "const": "dialogue"
+          },
+          "runtime_variant": {
+            "enum": [
+              "flat",
+              "vr"
+            ]
           }
         }
       }

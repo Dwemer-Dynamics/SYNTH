@@ -1,8 +1,26 @@
 <?php
 
-// Compare observed tracked objectives, never raw stages or enumeration order.
-function synthQuestReactionChanges(array $previous, array $current): array
+// Compare observed tracked objectives (flat) or vr_journal.v2 stage transitions (VR).
+function synthQuestReactionChanges(array $previous, array $current, bool $vr = false): array
 {
+    if ($vr) {
+        if (($previous['active_quests_observation'] ?? '') !== 'partial'
+            || ($current['active_quests_observation'] ?? '') !== 'partial') return [];
+        $before = [];
+        foreach (array_slice($previous['active_quests'] ?? [], 0, 16) as $quest) {
+            $before[strtolower($quest['origin_plugin'].'|'.$quest['form_id'])] = $quest;
+        }
+        $changed = [];
+        foreach (array_slice($current['active_quests'] ?? [], 0, 16) as $quest) {
+            if (($quest['vr_journal']['active'] ?? null) !== true || ($quest['active_objectives'] ?? 0) < 1) continue;
+            $old = $before[strtolower($quest['origin_plugin'].'|'.$quest['form_id'])] ?? null;
+            if ($old !== null && ($old['current_stage'] ?? null) !== ($quest['current_stage'] ?? null)) {
+                $changed[] = $quest;
+            }
+        }
+        usort($changed, static fn ($a, $b) => strtolower($a['origin_plugin'].'|'.$a['form_id']) <=> strtolower($b['origin_plugin'].'|'.$b['form_id']));
+        return $changed;
+    }
     foreach ([$previous,$current] as $journal) {
         if (!in_array($journal['active_quests_observation'] ?? '',['complete','partial'],true)) return [];
     }
@@ -35,9 +53,11 @@ function synthBindQuestReaction($db, array $event, array $context): ?array
 {
     $previousSequence=$event['payload']['previous_context_sequence'] ?? 0;
     $target=$context['target'];$player=$context['player'];$payload=$context['payload'];
-    if (($event['protocol_version'] ?? 1)!==2 || ($event['runtime_variant'] ?? '')!=='flat'
-        || !in_array('dialogue.quest_reactions',$event['capabilities'] ?? [],true)
-        || !in_array('context.quest_tracking',$event['capabilities'] ?? [],true)
+    $flatQuest = ($event['runtime_variant'] ?? '') === 'flat'
+        && in_array('dialogue.quest_reactions', $event['capabilities'] ?? [], true)
+        && in_array('context.quest_tracking', $event['capabilities'] ?? [], true);
+    $vrQuest = \Synth\Managers\QuestManager\VrQuestStage::admitsReactions($event);
+    if (($event['protocol_version'] ?? 1)!==2 || (!$flatQuest && !$vrQuest)
         || !is_int($previousSequence) || $previousSequence<1 || $previousSequence>=$event['context_sequence']
         || $target['playthrough_id']!==$player['playthrough_id']
         || $event['payload']['actor']['playthrough_id']!==$target['playthrough_id']) {
@@ -50,7 +70,7 @@ function synthBindQuestReaction($db, array $event, array $context): ?array
     catch (Throwable $failure) { throw new RuntimeException('quest_reaction_context_read_failed', 0, $failure); }
     if ($previousPayload===null) return null;
     $previous=json_decode($previousPayload,true,flags:JSON_THROW_ON_ERROR);
-    $changes=synthQuestReactionChanges($previous,$payload);
+    $changes=synthQuestReactionChanges($previous,$payload,$vrQuest);
     if (!$changes) return null;
     require_once __DIR__.'/quest_knowledge.php';
     $knowledge=synthQuestKnowledgeView($db,$event,$context,$target);

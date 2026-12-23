@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <utility>
 
 namespace synth::adapters {
@@ -16,11 +17,13 @@ void VrDetailEvents::check_mappings() {
     // 1368313 Actor::GetPerkRank, 711558 TESDataHandler::GetSingleton, 594991 LocksPicked::GetEventSource,
     // 425579 TerminalHacked::GetEventSource, 1320496 ItemCrafted::RegisterSink, 1054567 ItemCrafted::UnregisterSink,
     // 849008 Workshop::RegisterForItemPlaced, 1135470 TESObjectREFR::GetCurrentLocation,
-    // plus player (303410), UI & menu map lock (548587, 578487), form map & lock (422985, 691815), plugin getter (1376557),
-    // and TESFullName::GetSparseFullNameMap (226372).
-    constexpr std::array<std::uint64_t, 15> ids{
+    // 1444952 Calendar::GetSingleton, 242538 TESContainerChangedEvent::GetEventSource,
+    // 885783 TESValueForm::GetFormValue, plus player (303410), UI & menu map lock (548587, 578487),
+    // form map & lock (422985, 691815, 1573164), plugin getter (1376557), and TESFullName sparse map (226372).
+    constexpr std::array<std::uint64_t, 19> ids{
         1368313u, 711558u, 594991u, 425579u, 1320496u, 1054567u, 849008u, 1135470u,
-        303410u, 548587u, 578487u, 422985u, 691815u, 1376557u, 226372u};
+        1444952u, 242538u, 885783u,
+        303410u, 548587u, 578487u, 422985u, 691815u, 1573164u, 1376557u, 226372u};
     const bool ok = std::ranges::all_of(ids, [&](std::uint64_t id) {
         return std::ranges::any_of(mappings, [id](const auto& entry) { return entry.id == id && entry.offset != 0; });
     });
@@ -36,17 +39,19 @@ bool VrDetailEvents::install() {
     }
     auto* locks = RE::LocksPicked::GetEventSource();
     auto* terminals = RE::TerminalHacked::GetEventSource();
-    if (!locks || !terminals) {
+    auto* containers = RE::TESContainerChangedEvent::GetEventSource();
+    if (!locks || !terminals || !containers) {
         core::vr_native_context::detail_events.store(false, std::memory_order_release);
         return false;
     }
     locks->RegisterSink(&lock_sink_);
     terminals->RegisterSink(&terminal_sink_);
+    containers->RegisterSink(&container_sink_);
     RE::ItemCrafted::RegisterSink(&craft_sink_);
     RE::Workshop::RegisterForItemPlaced(&placed_sink_);
     installed_ = true;
     core::vr_native_context::detail_events.store(true, std::memory_order_release);
-    spdlog::info("SYNTHVR detail events: lock, terminal, crafting, workshop and perk observers installed");
+    spdlog::info("SYNTHVR detail events: lock, terminal, crafting, workshop, perk, affliction and pickup observers installed");
     return true;
 }
 
@@ -63,6 +68,13 @@ void VrDetailEvents::reset() noexcept {
     perk_settled_ = false;
     perk_have_baseline_ = false;
     level_up_open_ = false;
+    affliction_settled_ = false;
+    affliction_have_baseline_ = false;
+    affliction_next_poll_ = {};
+    active_affliction_effects_.clear();
+    addicted_hours_.clear();
+    ill_hours_.clear();
+    recent_pickups_.clear();
 }
 
 void VrDetailEvents::record(const Raw& entry) noexcept {
@@ -98,7 +110,16 @@ RE::BSEventNotifyControl VrDetailEvents::PlacedSink::ProcessEvent(
     return RE::BSEventNotifyControl::kContinue;
 }
 
-void VrDetailEvents::poll(Clock::time_point now, std::vector<core::WorldEvent>& out) {
+RE::BSEventNotifyControl VrDetailEvents::ContainerSink::ProcessEvent(
+    const RE::TESContainerChangedEvent& event, RE::BSTEventSource<RE::TESContainerChangedEvent>*) {
+    if (event.itemCount > 0 && event.baseObjectFormID != 0 && event.oldContainerFormID == 0 &&
+        event.newContainerFormID == 0x14u && event.referenceFormID != 0) {
+        owner_.record({RawKind::pickup, event.baseObjectFormID, static_cast<std::uint32_t>(event.itemCount)});
+    }
+    return RE::BSEventNotifyControl::kContinue;
+}
+
+void VrDetailEvents::poll(Clock::time_point now, std::vector<core::WorldEvent>& out, std::uint32_t pickup_min_value) {
     auto* ui = RE::UI::GetSingleton();
     auto* player = RE::PlayerCharacter::GetSingleton();
     if (!installed_ || !ui || !player) return;
@@ -114,6 +135,7 @@ void VrDetailEvents::poll(Clock::time_point now, std::vector<core::WorldEvent>& 
     const bool workshop_open = ui->GetMenuOpen(RE::BSFixedString{"WorkshopMenu"});
     const bool building = workshop_open || workshop_open_;
     workshop_open_ = workshop_open;
+    std::map<std::uint32_t, std::uint64_t> pickups;
 
     for (std::size_t i = 0; i < count; ++i) {
         const auto& entry = raw[i];
@@ -137,7 +159,7 @@ void VrDetailEvents::poll(Clock::time_point now, std::vector<core::WorldEvent>& 
                 if (craft_.station != entry.first) flush_craft(now, out);
                 craft_.station = entry.first;
                 craft_.at = now;
-                craft_.items[item->GetFormID()] += std::max<std::uint32_t>(recipe->data.numConstructed, 1u);
+                craft_.items[item->GetFormID()] += (std::max)<std::uint32_t>(recipe->data.numConstructed, 1u);
                 break;
             }
             case RawKind::placed: {
@@ -146,11 +168,15 @@ void VrDetailEvents::poll(Clock::time_point now, std::vector<core::WorldEvent>& 
                 build_.workshop = entry.first;
                 build_.at = now;
                 auto& placed = build_.items[entry.second];
-                placed = std::min(placed + 1u, core::world_count_limit);
+                placed = (std::min)(placed + 1u, core::world_count_limit);
                 break;
             }
+            case RawKind::pickup:
+                pickups[entry.first] += entry.second;
+                break;
         }
     }
+    for (const auto& [base, picked] : pickups) emit_pickup(base, picked, pickup_min_value, now, out);
     if (!workshop_open && build_.workshop != 0 && now >= build_.at && now - build_.at >= craft_quiet)
         flush_build(now, out);
     const bool crafting = ui->GetMenuOpen(RE::BSFixedString{"ExamineMenu"}) ||
@@ -160,6 +186,93 @@ void VrDetailEvents::poll(Clock::time_point now, std::vector<core::WorldEvent>& 
     if (!crafting && craft_.station != 0 && now >= craft_.at && now - craft_.at >= craft_quiet)
         flush_craft(now, out);
     poll_perks(*ui, *player, now, out);
+    poll_afflictions(*ui, *player, now, out);
+}
+
+void VrDetailEvents::emit_pickup(std::uint32_t base, std::uint64_t count, std::uint32_t min_value,
+                                 Clock::time_point now, std::vector<core::WorldEvent>& out) {
+    if (count == 0) return;
+    auto* object = RE::TESForm::GetFormByID<RE::TESBoundObject>(base);
+    if (!object) return;
+    if (min_value > 0 && !object->Is(RE::ENUM_FORM_ID::kKEYM) && !object->Is(RE::ENUM_FORM_ID::kNOTE)) {
+        const auto raw_value = std::bit_cast<std::int32_t>(RE::TESValueForm::GetFormValue(object, nullptr));
+        if (raw_value > 0 && static_cast<std::uint64_t>(raw_value) * count < min_value) return;
+    }
+    if (recent_pickups_.size() > 128) recent_pickups_.clear();
+    auto& last = recent_pickups_[base];
+    if (last != Clock::time_point{} && now >= last && now - last < pickup_window) return;
+    last = now;
+    auto item = named(*object, RE::TESFullName::GetFullName(*object, true));
+    if (!item) return;
+    auto event = base_event(core::WorldEventKind::item_picked_up, now);
+    event.object = std::move(item);
+    event.count = static_cast<std::uint32_t>((std::min)<std::uint64_t>(count, core::world_count_limit));
+    keep(std::move(event), out);
+}
+
+void VrDetailEvents::poll_afflictions(RE::UI& ui, RE::PlayerCharacter& player, Clock::time_point now,
+                                      std::vector<core::WorldEvent>& out) {
+    if (!affliction_settled_ || ui.GetMenuOpen(RE::BSFixedString{"LoadingMenu"})) {
+        affliction_settled_ = true;
+        affliction_have_baseline_ = false;
+        affliction_next_poll_ = now + affliction_settle;
+        active_affliction_effects_.clear();
+        return;
+    }
+    if (now < affliction_next_poll_) return;
+    affliction_next_poll_ = now + affliction_interval;
+
+    auto* effect_list = player.GetActiveEffectList();
+    if (!effect_list) return;
+    const auto& illness_map = illnesses();
+    const auto& addiction_map = addictions();
+
+    std::set<std::uint32_t> current;
+    for (const auto& active : effect_list->data) {
+        if (!active || !active->effect || !active->effect->effectSetting) continue;
+        if (active->flags.any(RE::ActiveEffect::Flags::kInactive, RE::ActiveEffect::Flags::kDispelled,
+                              RE::ActiveEffect::Flags::kWornOff, RE::ActiveEffect::Flags::kRemovedEffects))
+            continue;
+        const auto id = active->effect->effectSetting->GetFormID();
+        if (illness_map.contains(id) || addiction_map.contains(id)) current.insert(id);
+    }
+
+    if (!affliction_have_baseline_) {
+        active_affliction_effects_ = std::move(current);
+        affliction_have_baseline_ = true;
+        return;
+    }
+
+    const auto* calendar = RE::Calendar::GetSingleton();
+    const double hours = calendar ? static_cast<double>(calendar->GetHoursPassed()) : 0.0;
+    for (const auto id : current) {
+        if (active_affliction_effects_.contains(id)) continue;
+        if (const auto found_ill = illness_map.find(id); found_ill != illness_map.end()) {
+            const auto* item = RE::TESForm::GetFormByID<RE::AlchemyItem>(found_ill->second);
+            if (!item) continue;
+            if (const auto last = ill_hours_.find(found_ill->second);
+                last != ill_hours_.end() && hours >= last->second && hours - last->second < illness_quiet_hours)
+                continue;
+            ill_hours_[found_ill->second] = hours;
+            auto event = base_event(core::WorldEventKind::player_illness, now);
+            event.object = named(*item, RE::TESFullName::GetFullName(*item, true));
+            keep(std::move(event), out);
+        } else if (const auto found_add = addiction_map.find(id); found_add != addiction_map.end()) {
+            const auto* spell = RE::TESForm::GetFormByID<RE::SpellItem>(found_add->second.spell);
+            const auto* item = RE::TESForm::GetFormByID<RE::AlchemyItem>(found_add->second.item);
+            if (!spell) continue;
+            if (const auto last = addicted_hours_.find(found_add->second.spell);
+                last != addicted_hours_.end() && hours >= last->second && hours - last->second < addiction_quiet_hours)
+                continue;
+            addicted_hours_[found_add->second.spell] = hours;
+            std::string_view name = item ? std::string_view{item->data.addictionName} : std::string_view{};
+            if (core::bound_reading_title(name).empty()) name = RE::TESFullName::GetFullName(*spell, true);
+            auto event = base_event(core::WorldEventKind::player_addicted, now);
+            event.object = named(*spell, name);
+            keep(std::move(event), out);
+        }
+    }
+    active_affliction_effects_ = std::move(current);
 }
 
 void VrDetailEvents::poll_perks(RE::UI& ui, RE::PlayerCharacter& player, Clock::time_point now,
@@ -191,7 +304,7 @@ void VrDetailEvents::poll_perks(RE::UI& ui, RE::PlayerCharacter& player, Clock::
             event.kind = core::WorldEventKind::player_perk_gained;
             event.object = named(*held, RE::TESFullName::GetFullName(*held, true));
             if (!event.object) event.object = named(*held, RE::TESFullName::GetFullName(*head, true));
-            event.rank = std::min(rank, core::world_rank_limit);
+            event.rank = (std::min)(rank, core::world_rank_limit);
             event.observed_at = now;
             event.serial = 1;
             if (!event.valid()) continue;
@@ -218,6 +331,43 @@ const std::vector<RE::BGSPerk*>& VrDetailEvents::perk_heads() {
         if (perk && perk->data.playable && !perk->data.hidden && !later.contains(perk)) heads_.push_back(perk);
     spdlog::info("SYNTHVR detail events: {} perk rank chains mapped", heads_.size());
     return heads_;
+}
+
+const std::map<std::uint32_t, VrDetailEvents::Addiction>& VrDetailEvents::addictions() {
+    if (addictions_built_) return addictions_;
+    addictions_built_ = true;
+    auto* handler = RE::TESDataHandler::GetSingleton();
+    if (!handler) return addictions_;
+    for (const auto* item : handler->GetFormArray<RE::AlchemyItem>()) {
+        const auto* spell = item ? item->data.addictionItem : nullptr;
+        if (!spell) continue;
+        for (const auto* effect : spell->listOfEffects)
+            if (effect && effect->effectSetting)
+                addictions_.try_emplace(effect->effectSetting->GetFormID(), Addiction{spell->GetFormID(), item->GetFormID()});
+    }
+    spdlog::info("SYNTHVR detail events: {} addiction effects mapped", addictions_.size());
+    return addictions_;
+}
+
+const std::map<std::uint32_t, std::uint32_t>& VrDetailEvents::illnesses() {
+    if (illnesses_built_) return illnesses_;
+    illnesses_built_ = true;
+    auto* handler = RE::TESDataHandler::GetSingleton();
+    if (!handler) return illnesses_;
+    std::set<std::uint32_t> shared;
+    for (const auto* item : handler->GetFormArray<RE::AlchemyItem>()) {
+        if (!item) continue;
+        const bool disease = item->HasKeywordString("HC_EffectType_Disease");
+        for (const auto* effect : item->listOfEffects) {
+            if (!effect || !effect->effectSetting) continue;
+            const auto id = effect->effectSetting->GetFormID();
+            if (disease) illnesses_.try_emplace(id, item->GetFormID());
+            else shared.insert(id);
+        }
+    }
+    for (const auto id : shared) illnesses_.erase(id);
+    spdlog::info("SYNTHVR detail events: {} illness effects mapped", illnesses_.size());
+    return illnesses_;
 }
 
 std::pair<std::uint32_t, RE::BGSPerk*> VrDetailEvents::chain_rank(RE::PlayerCharacter& player, RE::BGSPerk& head) {
@@ -265,7 +415,7 @@ void VrDetailEvents::add_stacks(const std::map<std::uint32_t, std::uint32_t>& it
             event.truncated = true;
             continue;
         }
-        event.items.push_back({std::move(*form), std::min(count, core::world_count_limit)});
+        event.items.push_back({std::move(*form), (std::min)(count, core::world_count_limit)});
     }
 }
 

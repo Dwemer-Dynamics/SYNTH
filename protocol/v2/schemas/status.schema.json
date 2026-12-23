@@ -451,7 +451,7 @@
       "type": "boolean"
     },
     "vr_detail_events": {
-      "$comment": "context.world_events.vr_detail.v1 (VR 1.2.72): lock_picked, terminal_hacked, items_crafted, settlement_built and player_perk_gained world events",
+      "$comment": "context.world_events.vr_detail.v1 (VR 1.2.72): lock_picked, terminal_hacked, items_crafted, settlement_built, player_perk_gained, player_illness, player_addicted, item_picked_up and location_cleared world events",
       "const": true
     },
     "detail_events_v2": {
@@ -473,6 +473,10 @@
     },
     "vr_journal_v2": {
       "type": "boolean"
+    },
+    "vr_quest_reactions": {
+      "$comment": "dialogue.quest_reactions (VR 1.2.72): quest_updated reactions backed by context.vr_journal.v2 stage transitions",
+      "const": true
     },
     "activation_events": {
       "$comment": "context.world_events.activation.v1 (flat): object_activated world events",
@@ -499,11 +503,11 @@
       "type": "boolean"
     },
     "discovery_events": {
-      "$comment": "context.world_events.discovery.v1 (flat): location_discovered world events",
+      "$comment": "context.world_events.discovery.v1 (flat and VR 1.2.72): location_discovered world events",
       "type": "boolean"
     },
     "pickup_min_caps": {
-      "$comment": "context.pickup_minimum.v1 (flat): the lowest total value a recorded pickup may have; 0 records every pickup",
+      "$comment": "context.pickup_minimum.v1 (flat and VR 1.2.72): the lowest total value a recorded pickup may have; 0 records every pickup",
       "type": "integer",
       "minimum": 0,
       "maximum": 100000

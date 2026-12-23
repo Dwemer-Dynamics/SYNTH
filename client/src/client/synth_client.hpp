@@ -381,9 +381,11 @@ public:
     [[nodiscard]] bool readable_notes_ready() const noexcept {
         return readable_notes_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
-    // In-game Hypnosis (npc.hypnosis.v1): flat v2 only, granted by an init acknowledgement that carried npc_hypnosis.
+    // In-game Hypnosis (npc.hypnosis.v1): flat or VR 1.2.72 v2, granted by an init acknowledgement carrying npc_hypnosis.
     [[nodiscard]] bool uses_npc_hypnosis_contract() const noexcept {
-        return options_.protocol_version == 2 && options_.runtime_variant == "flat" &&
+        return options_.protocol_version == 2 &&
+            (options_.runtime_variant == "flat" ||
+             (options_.runtime_variant == "vr" && options_.runtime_version == "1.2.72")) &&
             std::ranges::find(options_.capabilities, "npc.hypnosis.v1") != options_.capabilities.end();
     }
     [[nodiscard]] bool npc_hypnosis_ready() const noexcept {
@@ -950,7 +952,7 @@ public:
             readable_notes_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->readable_notes && uses_readable_notes_contract(),
                 std::memory_order_release);
-            npc_hypnosis_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            npc_hypnosis_negotiated_.store((supported_init || vr_init) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->npc_hypnosis && uses_npc_hypnosis_contract(),
                 std::memory_order_release);
             speech_gestures_negotiated_.store(supported_init && status->code.starts_with("init_") &&
@@ -1137,11 +1139,11 @@ public:
                 std::ranges::find(options_.capabilities,"message.outbox")!=options_.capabilities.end(),
                 std::memory_order_release);
             // Game RPC needs the channel and its own listing; a token is kept only when the server granted both.
-            if (options_.rpc_game_changed) options_.rpc_game_changed(supported_init && status->code.starts_with("init_") &&
+            if (options_.rpc_game_changed) options_.rpc_game_changed((supported_init || vr_init) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && std::ranges::find(options_.capabilities,"rpc.game")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"notify.wake")!=options_.capabilities.end() ? status->rpc_game_token : std::string{});
             // Only a server that runs the channel acknowledges it, and only to a client that opted in and listed it.
-            set_notify_wake_port(supported_init && status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
+            set_notify_wake_port((supported_init || vr_init) && status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
                 std::ranges::find(options_.capabilities,"notify.wake")!=options_.capabilities.end() ? status->notify_wake_port : 0);
             location_ancestry_negotiated_.store((supported_init || vr_init) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->location_ancestry &&
@@ -1153,7 +1155,7 @@ public:
                 std::ranges::find(options_.capabilities,"dialogue.turn_ownership")!=options_.capabilities.end(),std::memory_order_release);
             player_confirm_negotiated_.store((supported_init || vr_runtime) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->player_confirm && uses_player_confirm_contract(), std::memory_order_release);
-            const bool catalog_granted = supported_init && status->code.starts_with("init_") &&
+            const bool catalog_granted = (supported_init || vr_init) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->location_catalog &&
                 std::ranges::find(options_.capabilities,"world.location_catalog")!=options_.capabilities.end();
             location_catalog_negotiated_.store(catalog_granted,std::memory_order_release);
@@ -1228,9 +1230,14 @@ public:
                 (action_inventory_support || inventory_support || actor_support || status->code == "init_quest_tracking_accepted" || status->code == "init_quest_events_tracking_accepted" || status->code == "init_quest_reactions_accepted" || status->code == "init_player_events_accepted" || status->code == "init_player_reactions_accepted") &&
                 std::ranges::find(options_.capabilities, "context.quest_tracking") != options_.capabilities.end(),
                 std::memory_order_release);
-            quest_reactions_negotiated_.store(supported_init && (action_inventory_support || inventory_support || actor_support || status->code == "init_quest_reactions_accepted" || status->code == "init_player_events_accepted" || status->code == "init_player_reactions_accepted") &&
+            const bool vr_quest_reactions = vr_quests && status->vr_journal && status->vr_journal_v2 &&
+                status->vr_quest_reactions &&
+                std::ranges::find(options_.capabilities, "context.vr_journal.v2") != options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities, "dialogue.quest_reactions") != options_.capabilities.end();
+            quest_reactions_negotiated_.store(vr_quest_reactions ||
+                (supported_init && (action_inventory_support || inventory_support || actor_support || status->code == "init_quest_reactions_accepted" || status->code == "init_player_events_accepted" || status->code == "init_player_reactions_accepted") &&
                 quest_tracking_negotiated_.load(std::memory_order_acquire) &&
-                std::ranges::find(options_.capabilities, "dialogue.quest_reactions") != options_.capabilities.end(),
+                std::ranges::find(options_.capabilities, "dialogue.quest_reactions") != options_.capabilities.end()),
                 std::memory_order_release);
             player_events_negotiated_.store(vr_player || (supported_init && (action_inventory_support || inventory_support || actor_support || status->code == "init_player_events_accepted" || status->code == "init_player_reactions_accepted") &&
                 std::ranges::find(options_.capabilities, "context.player_events") != options_.capabilities.end()),

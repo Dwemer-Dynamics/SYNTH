@@ -677,12 +677,16 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             player = payload["player"]
             base_allowed = {"context.world_events.vr.v1", "context.world_events.activation.v1"}
             detail_cap = "context.world_events.vr_detail.v1"
-            vr_detail_kinds = {"lock_picked", "terminal_hacked", "items_crafted", "settlement_built", "player_perk_gained"}
+            discovery_cap = "context.world_events.discovery.v1"
+            vr_detail_kinds = {
+                "lock_picked", "terminal_hacked", "items_crafted", "settlement_built",
+                "player_perk_gained", "player_illness", "player_addicted", "item_picked_up", "location_cleared",
+            }
             extensions = {cap for cap in caps if cap.startswith("context.world_events.")}
             vr_detail = detail_cap in extensions
-            pair = "context.world_events" in caps and (
-                extensions == base_allowed or extensions == (base_allowed | {detail_cap})
-            )
+            vr_discovery = discovery_cap in extensions
+            optional_vr = {detail_cap, discovery_cap}
+            pair = "context.world_events" in caps and base_allowed.issubset(extensions) and extensions.issubset(base_allowed | optional_vr)
             if (extensions and not pair) or (not rest and not pair):
                 raise ValidationError(f"{path}: incomplete VR world offer")
             if not rest and (value.get("runtime_version") != "1.2.72" or player["form_id"] != "0x00000014"
@@ -691,13 +695,22 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             seen_bases = set()
             for event in ([] if rest else rows):
                 kind = event["kind"]
-                if kind in vr_detail_kinds:
-                    if not vr_detail:
-                        raise ValidationError(f"{path}: VR detail world event requires context.world_events.vr_detail.v1")
+                if kind in vr_detail_kinds and (vr_detail or (kind == "location_cleared" and vr_discovery)):
                     obj = event.get("object")
                     if obj is not None and obj["form_id"].lower().startswith("0xff"):
                         raise ValidationError(f"{path}: VR detail world event object must not be 0xFF")
+                    if kind == "item_picked_up" and "actor" in event:
+                        raise ValidationError(f"{path}: VR item_picked_up must be a player pickup without actor")
                     continue
+                if kind == "location_discovered":
+                    if not vr_discovery:
+                        raise ValidationError(f"{path}: VR location_discovered requires context.world_events.discovery.v1")
+                    obj = event.get("object")
+                    if obj is None or obj["form_id"].lower().startswith("0xff"):
+                        raise ValidationError(f"{path}: VR location_discovered object must not be 0xFF")
+                    continue
+                if kind in vr_detail_kinds:
+                    raise ValidationError(f"{path}: VR detail world event requires context.world_events.vr_detail.v1")
                 if (kind not in ("furniture_used", "object_activated")
                         or event["object"]["form_id"].lower().startswith("0xff")
                         or event["object"]["form_id"].lower() in seen_bases
