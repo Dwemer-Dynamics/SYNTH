@@ -16,7 +16,8 @@ final class NpcDiarySettings {
     public static function switches(array $extended, array $metadata): array {
         $settings = [];
         foreach (['auto_diary_enabled', 'auto_diary_wait_enabled'] as $key) {
-            $inherited = in_array($metadata[strtoupper($key)] ?? ConfigManager::shared()->effective(strtoupper($key)), ['1', 1, true], true);
+            $upper = strtoupper($key);
+            $inherited = in_array($metadata[$upper] ?? self::globalDefault($upper), ['1', 1, true], true);
             // Null and exactly the empty string inherit. Even whitespace is an explicit choice.
             $inherit = !isset($extended[$key]) || $extended[$key] === '';
             $enabled = !empty($extended[$key]);
@@ -27,10 +28,19 @@ final class NpcDiarySettings {
             ];
         }
         // No own choice per NPC: its permission row already decides that.
-        $nearby = in_array($metadata['AUTO_DIARY_NEARBY_ENABLED'] ?? ConfigManager::shared()->effective('AUTO_DIARY_NEARBY_ENABLED'), ['1', 1, true], true);
+        $nearby = in_array($metadata['AUTO_DIARY_NEARBY_ENABLED'] ?? self::globalDefault('AUTO_DIARY_NEARBY_ENABLED'), ['1', 1, true], true);
         $settings['auto_diary_nearby_enabled'] = ['override' => 'inherit', 'inherited' => $nearby, 'effective' => $nearby];
 
         return $settings;
+    }
+
+    /** Fall back to the declared setting default when no DB session is booted (offline unit tests). */
+    private static function globalDefault(string $key): mixed {
+        try {
+            return ConfigManager::shared()->effective($key);
+        } catch (\RuntimeException) {
+            return ConfigManager::declaredDefinitions()[$key]['default'] ?? false;
+        }
     }
 
     /** Keep decoded inputs internal to the settings route. Only diary_overrides is public diary data. */
