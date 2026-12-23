@@ -776,10 +776,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 tok && tok->is_string() && tok->as_string() == token &&
                 op && op->is_string() && op->as_string() == std::to_string(previous.serial) &&
                 gen && gen->is_string() && gen->as_string() == std::to_string(previous.generation.value()) &&
-                req && req->is_unsigned()) {
-                const auto req_id = req->as_unsigned();
+                req && std::holds_alternative<std::uint64_t>(req->storage())) {
+                const auto req_id = req->as_uint64();
                 const auto* obj_field = parsed.find("object");
-                const std::uint64_t obj_idx = (obj_field && obj_field->is_unsigned()) ? obj_field->as_unsigned() : 0ULL;
+                const std::uint64_t obj_idx =
+                    (obj_field && std::holds_alternative<std::uint64_t>(obj_field->storage()))
+                        ? obj_field->as_uint64()
+                        : 0ULL;
                 if (act->as_string() == "objectTalk" && obj_idx <= objectChoices.size()) {
                     const Target* chosen = obj_idx ? &objectChoices[static_cast<std::size_t>(obj_idx - 1)] : nullptr;
                     if (owner->choose_listener(*scene, chosen)) {
