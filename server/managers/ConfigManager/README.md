@@ -8,7 +8,7 @@ over queued tools, ambient captures and repeatable work. A busy slot never selec
 existing timeout. A dispatched diary with an unknown outcome stops until reviewed. Relationships retain their retry cap.
 
 Unassigned summaries, recollections, profile generation and Director tasks can use Standard. This can incur provider
-charges. Check saved assignments before enabling it. Dedicated Decisions and Small Background retain their own routing
+charges. Check saved assignments before enabling it. Decision Model and Small Tasks Model retain their own routing
 and feature switches. PipVision still requires a vision connector. Unnamed vision endpoints have no shared model identity.
 
 ## Runtime lane
@@ -54,6 +54,11 @@ every other column stay on the web NPC editor.
 picker lists the playthrough's non-player characters, eight a page. A pair save is the web editor's PUT:
 the same validation, compare-and-set revision and private notes left as stored. Schedules are read-only;
 edits stay on the web. Actions run in the game after Settings closes, as the web editor's moves do.
+
+## In-game NPC editor History
+
+The History tab pages the NPC's events (`NpcRecentHistory`) and adds editor notes through `NpcEditorEvent`, owner only.
+The type filter only filters the loaded page, as in CHIM 4. Deleting a note stays on the web.
 
 ## Follower profile
 

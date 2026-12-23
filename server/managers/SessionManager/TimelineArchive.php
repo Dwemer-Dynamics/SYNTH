@@ -12,10 +12,14 @@ final class TimelineArchive {
     // Consume the previous review under the browser session lock, even on a refused confirmation.
     public static function consumeReview(array &$session, string $action, mixed $confirm): ?array {
         $review = $session['timeline_review'] ?? null;
-        if (in_array($action, ['review', 'state', 'branch', 'history', 'commit'], true)) {
+        if (in_array($action, ['review', 'state', 'branch', 'history', 'delete', 'commit'], true)) {
             unset($session['timeline_review']);
         }
-        $prefix = ($review['state'] ?? false) && $review['snapshot'] !== null ? 'RESTORE ' : 'SAVE ';
+        $prefix = match (true) {
+            $review['delete'] ?? false => 'DELETE ',
+            ($review['state'] ?? false) && $review['snapshot'] !== null => 'RESTORE ',
+            default => 'SAVE ',
+        };
         if ($action !== 'commit' || !$review || time() >= $review['expires'] || $confirm !== $prefix . $review['id']) {
             return null;
         }
@@ -24,14 +28,32 @@ final class TimelineArchive {
 
     // Only a review can create a destination. A commit uses the stored source and digest.
     public static function process(array $body, ?array $review, array &$session): ?array {
-        if (in_array($body['action'], ['list', 'catalogue'], true)) {
-            $rows = PlaythroughProfile::timelines($body['after'], $body['action'] === 'catalogue');
+        if (in_array($body['action'], ['list', 'catalogue', 'deleted'], true)) {
+            $rows = PlaythroughProfile::timelines($body['after'], $body['action'] !== 'list', $body['action'] === 'deleted');
             return ['rows' => array_slice($rows, 0, 50), 'more' => count($rows) > 50];
         }
         if ($body['action'] === 'read') {
             return ['entries' => PlaythroughProfile::timelineEntries($body['archive'], $body['offset'])];
         }
+        if ($body['action'] === 'timelines') {
+            return PlaythroughProfile::otherTimelines();
+        }
+        if ($body['action'] === 'recover') {
+            return PlaythroughProfile::timelineRecover($body['archive']);
+        }
+        if ($body['action'] === 'delete') {
+            $result = PlaythroughProfile::timelineRemove($body['archives'], null);
+            if ($result !== null) {
+                $session['timeline_review'] = ['id' => $result['id'], 'digest' => $result['digest'],
+                    'archives' => $body['archives'], 'delete' => true, 'expires' => time() + 300];
+                unset($result['digest']);
+            }
+            return $result;
+        }
         if ($body['action'] === 'commit' && $review !== null) {
+            if ($review['delete'] ?? false) {
+                return PlaythroughProfile::timelineRemove($review['archives'], $review);
+            }
             if ($review['history'] ?? false) {
                 return PlaythroughProfile::timelineHistory($review['source'], $review['snapshot'], $review['label'], $review);
             }

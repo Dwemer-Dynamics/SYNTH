@@ -110,7 +110,7 @@ function synth_autochat_rewrite($db, array $event, ?string $transcript): array
         // An unreadable table reads as no player settings, as the legacy read did.
     }
     $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
-    $connectorId = intval(\Synth\Bootstrap::config('CORE_CONNECTOR_PLAYER') ?? 0);
+    $connectorId = \Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PLAYER');
     $connector = $connectorId > 0 ? $connectors->getById($connectorId) : null;
     if (!is_array($connector)) throw new DomainException('provider_unsupported');
     // The existing HTTP_TIMEOUT reaches the driver only as this call's transient config; no new setting.

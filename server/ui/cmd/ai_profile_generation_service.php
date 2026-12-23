@@ -337,7 +337,7 @@ function aiProfileGenerate(array $options): array
     if (isset($options['connector_id']) && trim((string)$options['connector_id']) !== '') {
         $connectorId = intval($options['connector_id']);
     } else {
-        $connectorId = intval(\Synth\Bootstrap::config('CORE_CONNECTOR_PROFILES') ?? 0);
+        $connectorId = \Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PROFILES');
     }
     $currentConnectorData = $connector->getById($connectorId);
     if (!$currentConnectorData) {

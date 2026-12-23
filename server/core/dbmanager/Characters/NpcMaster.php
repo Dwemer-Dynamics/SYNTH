@@ -1029,6 +1029,7 @@ class NpcMaster
             'REMOVE_ASTERISKS_FROM_NPC_OUTPUT',
             'INLINE_NARRATION_MODE',
             'REMOVE_PLAYER_AUTOCHAT_ASTERISKS',
+            'READ_PLAYER_ACTIONS_AS_TYPED',
             'PRESERVE_ASTERISKS_IN_CONTEXT'
         ];
         if (is_array($metadata)) {

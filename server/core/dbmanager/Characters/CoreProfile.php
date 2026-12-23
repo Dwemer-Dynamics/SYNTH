@@ -14,10 +14,7 @@ class CoreProfile
             'RECHAT_H' => '4',
             'RECHAT_P' => '100',
             'RECHAT_ALLOW_ACTIONS' => true,
-            'RPG_COMMENTS' => ['levelup', 'combat_end', 'lockpick', 'sleep', 'location_changed', 'quest_updated'],
-            'RPG_COMMENTS_CHANCE' => 20,
             'LLM_FALLBACK_ENABLED' => true,
-            'COMBAT_BARK_COOLDOWN' => 30,
             'DIARY_PROMPT' => "Please write a short summary of #PLAYER_NAME# and #SYNTH_NAME#'s recent dialogues and events into #SYNTH_NAME#'s diary. WRITE AS IF YOU WERE #SYNTH_NAME#. Start the diary entry with the current date and time.",
             'LATEST_DIARY_CONTEXT_ENABLED' => false,
             'SALUTATION_AFTER_A_WHILE' => false,
@@ -311,6 +308,7 @@ class CoreProfile
             'REMOVE_ASTERISKS_FROM_NPC_OUTPUT',
             'INLINE_NARRATION_MODE',
             'REMOVE_PLAYER_AUTOCHAT_ASTERISKS',
+            'READ_PLAYER_ACTIONS_AS_TYPED',
             'PRESERVE_ASTERISKS_IN_CONTEXT'
         ];
         if (is_array($metadata)) {

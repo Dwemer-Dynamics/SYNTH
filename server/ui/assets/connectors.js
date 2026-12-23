@@ -265,15 +265,15 @@ SynthUi.page('connectors', ctx => {
         if (checkReadiness) loadReadiness(records.map(record => record.id));
     };
 
-    // The connector in use, which a service opens first: TTS the default profile's voice, ITT the global setting. The edit
-    // API does not expose the speech input setting, so STT opens its lowest ID.
+    // The connector in use, which a service opens first: TTS the default profile's voice, STT and
+    // ITT the global setting.
     const loadInUse = async () => {
         try {
             if (tab === 'ttscfg') {
                 const page = await api.json(url.edit('/profile') + '?limit=500', {signal});
                 inUse = new Set((page.items || []).filter(profile => profile.id === 1).map(profile => profile.tts_connector_id).filter(Boolean));
-            } else if (tab === 'ittcfg') {
-                const answer = await api.json(url.edit('/config/GLOBAL_ITT_CONNECTOR_ID'), {signal});
+            } else if (tab === 'sttcfg' || tab === 'ittcfg') {
+                const answer = await api.json(url.edit('/config/' + (tab === 'sttcfg' ? 'GLOBAL_STT_CONNECTOR_ID' : 'GLOBAL_ITT_CONNECTOR_ID')), {signal});
                 inUse = new Set([Number(answer.item?.value)].filter(id => Number.isSafeInteger(id) && id > 0));
             }
         } catch (error) {

@@ -141,6 +141,7 @@
             <button class="npc-editor-tab" type="button" role="tab" data-tab="info" aria-controls="npc-tab-info" aria-selected="false">Details</button>
             <button class="npc-editor-tab" type="button" role="tab" data-tab="actions" aria-controls="npc-tab-actions" aria-selected="false">Actions</button>
             <button class="npc-editor-tab" type="button" role="tab" data-tab="schedules" aria-controls="npc-tab-schedules" aria-selected="false">Schedules</button>
+            <button class="npc-editor-tab" type="button" role="tab" data-tab="history" aria-controls="npc-tab-history" aria-selected="false">History</button>
         </nav>
         <div class="npc-editor-content">
             <p id="npc-editor-loading" role="status">Loading NPC...</p>
@@ -193,6 +194,34 @@
                 </div>
                 <div id="schedules-list"></div>
                 <p class="npc-editor-note">Manage Background Life from the SYNTH menu.</p>
+            </section>
+            <section id="npc-tab-history" class="npc-editor-panel" role="tabpanel" hidden>
+                <div class="history-inject">
+                    <label class="npc-field">
+                        <span>Tell This NPC Something</span>
+                        <textarea id="history-text" rows="3" maxlength="4000" placeholder="News, a letter or a rumour this NPC should know."></textarea>
+                    </label>
+                    <button id="history-add" class="button" type="button" title="This NPC learns it now and remembers it.">Add Event</button>
+                </div>
+                <p id="history-note" class="npc-editor-note" role="status"></p>
+                <label class="npc-field history-filter">
+                    <span>Event Type</span>
+                    <select id="history-type">
+                        <option value="">All Types</option>
+                        <option value="dialogue">Dialogue</option>
+                        <option value="player.action">Player Action</option>
+                        <option value="npc.action">NPC Action</option>
+                        <option value="time.skip">Time Skip</option>
+                        <option value="editor.event">Editor Note</option>
+                        <option value="other">Other</option>
+                    </select>
+                </label>
+                <div id="history-list"></div>
+                <div class="relation-paging" id="history-paging">
+                    <button id="history-newer" class="button secondary compact" type="button">Newer</button>
+                    <span id="history-page"></span>
+                    <button id="history-older" class="button secondary compact" type="button">Older</button>
+                </div>
             </section>
         </div>
         <footer class="npc-editor-actions">

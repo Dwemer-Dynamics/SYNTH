@@ -113,6 +113,8 @@ the NPC's `RPG_COMMENTS` list (and a follower for a party event), and a 90-secon
 scored (follower +3, last unprompted speaker -2, up to -2 for distance, +0.5 for line of sight). History is the
 session's triggers that produced a dialogue line (`ProtocolEventDao::unpromptedLinesSince`), so a declined or failed
 request never counts; a `core_config_setting` gap claim stops two concurrent requests both speaking.
+`EventCommentTuning` lets the Conversations settings change the gap, the per-NPC wait and each event's wait and chance
+(`RPG_COMMENTS_MIN_GAP_SECONDS`, `RPG_COMMENTS_NPC_WAIT_SECONDS`, `RPG_COMMENTS_QUEST_WAIT_SECONDS`, `RPG_COMMENTS_RULES`).
 
 EventCommentChance checks the active prompt once before the gap claim. RPG_COMMENTS_COMPANION_CHANCE
 applies to bound companion combat, RPG_COMMENTS_QUEST_CHANCE to bound quest updates. Both inherit RPG_COMMENTS_CHANCE
@@ -234,6 +236,14 @@ The ordinary dialogue pipeline supplies its session, generation and exact contex
 Without a matching active capture only global rolemaster notes are visible. Version20261220120720 creates
 `core_player_scene_note` keyed by playthrough. Old unscoped `player_scenenote` director rows stay in place and are never
 assigned to a player, rendered in prompts or cleared by a legacy rollback.
+
+## EditorNotes
+
+The NPC editor's History > Add Event tells one NPC a private note (`NpcEditorEvent`, stored by `NpcEditorEventDao` in
+`core_npc_editor_memory`). `EditorNotes::promptBlock` reads the speaking NPC's ten newest notes through the native history
+CTE (`NpcRecentHistory::notesForReader`) and `TurnPromptBuilder` adds them to the character block as things it learned.
+Only native turns read them; notes from another save or a rolled-back branch never appear. A note added after the last
+published context appears from the next turn.
 
 ## Spectator
 

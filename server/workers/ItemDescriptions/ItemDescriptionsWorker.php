@@ -3,7 +3,7 @@
 /**
  * Writes the automatic descriptions of items the game reported without one (managers/LibraryManager/AutoItemDescriptions).
  *
- * One item per unit, one model call on the Small Background connector, with no transaction open while the model is asked.
+ * One item per unit, one model call on the Small Tasks Model, with no transaction open while the model is asked.
  * The claim is committed first and counts against ITEM_AUTO_DESCRIPTIONS_PER_HOUR, so an item reaches the provider at most
  * once per claim. A failed item waits a day before the game may queue it again. Nothing runs while
  * ITEM_AUTO_DESCRIPTIONS_ENABLED is off or no connector is set, and nothing is pending while the hourly cap is spent.
