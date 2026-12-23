@@ -513,6 +513,10 @@ public:
     [[nodiscard]] bool detail_events_ready() const noexcept {
         return detail_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
     }
+    // VR detail world events (lock picked, terminal hacked, items crafted, settlement built, perk gained).
+    [[nodiscard]] bool vr_detail_events_ready() const noexcept {
+        return vr_detail_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
+    }
     // Settlement work and gathering (settlement_built, items_harvested): world events plus the detail_events_v2 grant.
     [[nodiscard]] bool detail_events_v2_ready() const noexcept {
         return detail_events_v2_negotiated_.load(std::memory_order_acquire) && world_events_ready();
@@ -815,6 +819,7 @@ public:
             reading_events_negotiated_.store(false, std::memory_order_release);
             vr_reading_text_negotiated_.store(false, std::memory_order_release);
             world_events_negotiated_.store(false, std::memory_order_release);
+            vr_detail_events_negotiated_.store(false, std::memory_order_release);
             detail_events_negotiated_.store(false, std::memory_order_release);
             detail_events_v2_negotiated_.store(false, std::memory_order_release);
             detail_events_v3_negotiated_.store(false, std::memory_order_release);
@@ -1076,6 +1081,10 @@ public:
             // Older servers refuse an unknown kind for the whole list, so the small deeds wait for their own grant.
             detail_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->detail_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.detail.v1")!=options_.capabilities.end(),
+                std::memory_order_release);
+            vr_detail_events_negotiated_.store(vr_world && world_events_negotiated_.load(std::memory_order_acquire) &&
+                status->vr_detail_events &&
+                std::ranges::find(options_.capabilities, "context.world_events.vr_detail.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             detail_events_v2_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->detail_events_v2 &&
                 std::ranges::find(options_.capabilities,"context.world_events.detail.v2")!=options_.capabilities.end(),
@@ -2460,10 +2469,11 @@ public:
             if (interaction_mode == "npc_view" && (!subject || !npc_view_negotiated_.load(std::memory_order_acquire))) {
                 throw std::invalid_argument{"npc_view requires the npc_view grant and a subject"};
             }
-            // Use PipVision names its action, on a v2 flat session only; no other mode names one.
+            // Use PipVision names its action on a v2 flat or VR session; no other mode names one.
             if ((interaction_mode == "action_describe") != !action_id.empty() ||
-                (!action_id.empty() && (!subject || options_.protocol_version != 2 || options_.runtime_variant != "flat"))) {
-                throw std::invalid_argument{"action_describe requires a flat v2 subject and its action id"};
+                (!action_id.empty() && (!subject || options_.protocol_version != 2 ||
+                    (options_.runtime_variant != "flat" && options_.runtime_variant != "vr")))) {
+                throw std::invalid_argument{"action_describe requires a v2 subject and its action id"};
             }
             if ((options_.runtime_variant == "vr" && perspective != "hmd") ||
                 (options_.runtime_variant == "flat" && perspective != "first_person" &&
@@ -3576,6 +3586,7 @@ private:
     std::atomic_bool reading_events_negotiated_{};
     std::atomic_bool vr_reading_text_negotiated_{};
     std::atomic_bool world_events_negotiated_{};
+    std::atomic_bool vr_detail_events_negotiated_{};
     std::atomic_bool detail_events_negotiated_{};
     std::atomic_bool detail_events_v2_negotiated_{};
     std::atomic_bool detail_events_v3_negotiated_{};

@@ -3,6 +3,8 @@
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/fallout_runtime.hpp"
 #include "fallout/flat/flat_order_action.hpp"
+#include "features/npcs/NpcTravel.h"
+#include <spdlog/spdlog.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -12,13 +14,15 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <vector>
 
 namespace synth::adapters::commonlib {
 
-// VR Come Closer, Move To, Surrender, Return Home, Make Follower, Pick Up Item and Go To Place: the same owned SYNTHWait
-// Papyrus calls as FlatNpcAction, shipped in the VR controller script. Sleep needs a bed scan the VR engine headers do not
-// offer and Take Held Item needs the held item, so both stay flat-only. One action is in flight at a time; the VM sees
-// only a random ticket and form IDs, and success is reported only for game state read back afterwards.
+// VR Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item, Go To Place and Bring NPC:
+// the owned SYNTHWait Papyrus calls shipped in the VR controller script. Sleep scans cell->references under
+// cell->spinLock using TESFurniture::markersArray (kLayAnimation = 0x2) and verifies Actor::DoGetSitSleepState().
+// Take Held Item still stays flat-only. One action is in flight at a time; the VM sees only a random ticket and form
+// IDs, and success is reported only for game state read back afterwards.
 class VrNpcAction final {
     using Status = runtime::RuntimeActionStatus;
     using Name = runtime::RuntimeActionName;
@@ -28,10 +32,21 @@ class VrNpcAction final {
     inline static std::optional<Job> job_;
     inline static bool mapped_{};
     inline static std::atomic_bool bound_{};
+    inline static std::atomic_bool travel_bound_{};
+    // A furniture marker whose allowed animations include lying down marks a bed.
+    static constexpr std::uint32_t kLayAnimation = 0x2;
+    static constexpr double kBedRadius = 2048.0;
     // Within this many units of a place's marker the NPC is at the place and is not sent again.
     static constexpr double kPlaceRadius = 1024.0;
     // Move To reaches only an NPC this close to the mover, as the client checked in the captured scene.
     static constexpr double kMoveToRadius = 1024.0;
+
+    static bool current_travel(std::monostate, std::string_view ticket) {
+        return NpcTravel::get().current(ticket);
+    }
+    static void finished_travel(std::monostate, std::string_view ticket, std::int32_t code, std::int32_t marker) {
+        NpcTravel::get().finished(ticket, code, std::bit_cast<std::uint32_t>(marker));
+    }
 
     static bool current(std::monostate, std::string_view ticket) {
         std::scoped_lock lock{mutex_};
@@ -53,6 +68,57 @@ class VrNpcAction final {
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     }
     static bool teammate(const RE::Actor& actor) { return (actor.niFlags.flags & (1u << 26)) != 0; }
+    static bool sleeping(RE::Actor& actor) {
+        const auto state = actor.DoGetSitSleepState();
+        return state == RE::SIT_SLEEP_STATE::kWantToSleep || state == RE::SIT_SLEEP_STATE::kWaitingForSleepAnim ||
+            state == RE::SIT_SLEEP_STATE::kIsSleeping;
+    }
+    // Nearest enabled bed in the NPC's cell via cell->references under cell->spinLock.
+    static RE::TESObjectREFR* nearest_bed(RE::Actor& actor) {
+        auto* cell = actor.GetParentCell();
+        if (!cell) return nullptr;
+        std::vector<RE::NiPointer<RE::TESObjectREFR>> refs;
+        {
+            const TrySpinLock lock{cell->spinLock};
+            if (!lock.owns_lock()) return nullptr;
+            refs.reserve(std::min<std::size_t>(cell->references.size(), maximum_cell_references));
+            std::size_t inspected{};
+            for (const auto& ref : cell->references) {
+                if (inspected++ == maximum_cell_references) break;
+                if (ref != nullptr) refs.push_back(ref);
+            }
+        }
+        RE::TESObjectREFR* best{};
+        double best_distance{};
+        for (const auto& ref : refs) {
+            if (!ref || ref->IsDeleted() || ref->IsDisabled() || ref->GetParentCell() != cell) continue;
+            auto* base = ref->GetObjectReference();
+            auto* furniture = base ? base->As<RE::TESFurniture>() : nullptr;
+            if (!furniture) continue;
+            bool bed = false;
+            for (const auto& marker : furniture->markersArray)
+                bed = bed || (marker.allowedAnimations & kLayAnimation) != 0;
+            if (!bed) continue;
+            const auto gap = distance(actor, *ref);
+            if (std::isfinite(gap) && gap <= kBedRadius && (!best || gap < best_distance)) {
+                best = ref.get();
+                best_distance = gap;
+            }
+        }
+        return best;
+    }
+    static bool travel_held(RE::Actor& actor) {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || actor.IsInCombat() || actor.GetHostileToActor(player) || teammate(actor) ||
+            (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0 ||
+            FlatOrderAction::wait_observation(actor.GetFormID()).value_or(false))
+            return true;
+        if (const auto& extra = actor.extraList) {
+            const TryReadLock lock{extra->extraRWLock};
+            if (!lock.owns_lock() || extra->extraData.HasType(RE::ExtraAliasInstanceArray::TYPE)) return true;
+        }
+        return false;
+    }
     static RE::TESObjectREFR* home_marker(RE::Actor& actor) {
         auto* location = actor.GetEditorLocation();
         if (!location) return nullptr;
@@ -118,6 +184,9 @@ class VrNpcAction final {
         case Name::go_to_place:
             if (arrived(actor, request)) return "the NPC is at the place";
             return "the NPC set off for the place; arrival is not observed";
+        case Name::sleep:
+            if (sleeping(actor)) return "the NPC is lying down in a bed";
+            return std::nullopt;
         case Name::make_follower:
             if (teammate(actor)) return "the NPC is now the player's companion";
             return std::nullopt;
@@ -142,15 +211,61 @@ public:
         bool ok = vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait", "CurrentNpcAction", current, false));
         ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait", "FinishedNpcAction", finished, false));
         bound_ = ok;
+        bool travel_ok = vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait", "CurrentTravel", current_travel, false));
+        travel_ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait", "FinishedTravel", finished_travel, false));
+        travel_bound_ = travel_ok;
         return ok;
     }
     static bool ready() { return mapped_ && bound_; }
+    static bool travel_ready() { return mapped_ && travel_bound_; }
     static void retire() {
         std::scoped_lock lock{mutex_};
         job_.reset();
+        NpcTravel::get().reset();
+    }
+    // Game thread: player-confirmed Bring NPC (action.bring_npc) via SYNTHWait.TravelByFormIds.
+    static std::optional<NpcTravel::Start> start_travel(const NpcTravel::Request& request) {
+        using Outcome = NpcTravel::Outcome;
+        using Action = NpcTravel::Action;
+        if (!travel_ready() || request.action == Action::PLACE) return std::nullopt;
+        try {
+            if (request.playthroughId != playthrough_id()) return std::nullopt;
+        } catch (...) {
+            return std::nullopt;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* actor = RE::TESForm::GetFormByID<RE::Actor>(request.formId);
+        const auto fold = [](unsigned char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; };
+        if (!actor || actor->IsDeleted() || actor == player ||
+            !std::ranges::equal(origin_plugin(*actor), request.originPlugin,
+                                [&](unsigned char a, unsigned char b) { return fold(a) == fold(b); }))
+            return std::nullopt;
+        const auto blocked = NpcTravel::Start{Outcome::BLOCKED, {}};
+        if (!player || menu_mode_active() || !player->GetParentCell() || player->IsInCombat() ||
+            actor->IsDisabled() || actor->IsDead(false) || !actor->GetParentCell())
+            return blocked;
+        auto& book = NpcTravel::get();
+        const auto npc = actor->GetFormID();
+        const auto marker = book.marker(npc);
+        if (request.action != Action::VISIT && travel_held(*actor)) return blocked;
+        if (request.action == Action::RETURN && marker == 0) return NpcTravel::Start{Outcome::NO_RETURN, {}};
+        if (request.action == Action::TELEPORT && book.full(npc)) return NpcTravel::Start{Outcome::FULL, {}};
+        auto ticket = book.begin(npc, request.action);
+        if (!ticket) return blocked;
+        auto* game = RE::GameVM::GetSingleton();
+        const auto vm = game ? game->GetVM() : nullptr;
+        const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
+        const std::int32_t mode = request.action == Action::VISIT ? 0 : request.action == Action::TELEPORT ? 1 : 2;
+        if (!vm || !vm->DispatchStaticCall("SYNTHWait", "TravelByFormIds", callback, *ticket, mode,
+                                           std::bit_cast<std::int32_t>(npc), std::bit_cast<std::int32_t>(marker))) {
+            book.finished(*ticket, NpcTravel::SCRIPT_BLOCKED, 0);
+            return blocked;
+        }
+        spdlog::info("SYNTHVR NPC move: travel {} queued for {:08X}", mode, npc);
+        return NpcTravel::Start{std::nullopt, std::move(*ticket)};
     }
     static runtime::RuntimeActionResult apply(RE::Actor& actor, const runtime::RuntimeActionRequest& request) {
-        if (request.name == Name::sleep || request.name == Name::take_held_item)
+        if (request.name == Name::take_held_item)
             return {Status::unsupported_runtime, "this NPC action requires the flat adapter"};
         if (!ready()) return {Status::unavailable, "the VR NPC action adapter is unavailable"};
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -228,6 +343,13 @@ public:
             }
             // The same owned walk as Return Home: success is setting off.
             function = "ReturnHomeByFormIds"; object = marker->GetFormID();
+            break;
+        }
+        case Name::sleep: {
+            if (sleeping(actor)) return {Status::succeeded, "the NPC is already lying down in a bed"};
+            auto* bed = nearest_bed(actor);
+            if (!bed) return {Status::unavailable, "there is no reachable bed in the NPC's cell"};
+            function = "SleepByFormIds"; object = bed->GetFormID();
             break;
         }
         case Name::make_follower:

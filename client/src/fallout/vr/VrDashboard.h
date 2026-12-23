@@ -31,7 +31,8 @@ public:
     };
 
     [[nodiscard]] Result sample(std::uint32_t argKeyboard, bool argKeyDown, std::uint32_t argButton,
-                                Clock::time_point argNow, client::PluginSession* argSession = nullptr);
+                                Clock::time_point argNow, client::PluginSession* argSession = nullptr,
+                                bool argSuppressed = false);
     // Capture may reenter the runtime. The entry point validates ownership before returning here.
     Result captured(client::PluginSession& session, client::PluginSession::Snapshot scene, std::string paste);
     [[nodiscard]] bool wantsPaste() const noexcept { return phase_ == Phase::paste; }

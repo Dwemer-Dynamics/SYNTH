@@ -310,8 +310,9 @@ server keeps it as evidence that the NPC came. The server decides the meeting af
 `go_to_place` (`action.go_to_place`, flat and VR) is an ordinary v1 action whose `arguments` are exactly `location` (the NPC's
 name for the place), `location_form_id` and `location_origin_plugin`, filled by the server from the NPC's remembered
 place. The result is the ordinary action result. VR 1.2.72 lists `action.come_closer`, `action.move_to`,
-`action.surrender`, `action.return_home`, `action.make_follower`, `action.pickup_item` and `action.go_to_place` together,
-only once its adapter is ready; `action.sleep` stays flat-only and the server refuses a VR event that lists it. Design: `client/docs/design/NPC-TASKS.md`; server:
+`action.surrender`, `action.return_home`, `action.make_follower`, `action.pickup_item` and `action.go_to_place` together
+once its adapter is ready, and adds `action.sleep` in the `capabilities_max >= 256` tail (using a cell bed scan and VR
+`SYNTHWait.pex` `SleepByFormIds`). Design: `client/docs/design/NPC-TASKS.md`; server:
 `server/managers/NpcTaskManager/README.md`.
 
 ## Readable paper notes (2026-12-10)
@@ -355,15 +356,16 @@ On the server a shared revision is also kept as a `note` readable, so its recipi
 can read it aloud on request like a terminal entry; that adds nothing to the wire.
 ## Use PipVision (2026-12-18)
 
-`action.use_pipvision` is an optional flat-only capability, listed only while the player sets `[Actions] UsePipVision`
+`action.use_pipvision` is an optional capability on flat and VR `1.2.72` (VR lists it in the `capabilities_max >= 256`
+tail), listed only while the player sets `[Actions] UsePipVision`
 (beside the always-listed `visual_context.describe`). The server offers it only on owned player text or audio, while `ACTION_USE_PIPVISION` is on and
 a PipVision connector is set; the action is `use_pipvision` with empty arguments and no target. The game then freezes
-one frame and posts a v2 visual capture with `interaction_mode` `action_describe`, the action's actor as `subject` and
+one frame and posts a v2 visual capture with `interaction_mode` `action_describe` (perspective `hmd` on VR), the action's actor as `subject` and
 `action_id` naming the action. The server claims that issued action once, before the provider call; a second capture,
 another actor or another load is refused. After the capture is described the game sends the action result
 (`succeeded`, detail `applied`), then one `external_reaction` bound to the capture, so the NPC answers about the
 picture without replacing the player's turn. Busy, missing or changed actors are `rejected` with detail
-`refused: ...`. VR never advertises the capability.
+`refused: ...`.
 
 ## Background place looks (2026-12-19)
 
@@ -1768,6 +1770,13 @@ without the token VR readings stay title-only magazines. Notes, holotapes and te
 stay flat only. A VR client lists session.save_rollback only for [VRContext]
 SaveRollback; save_rollback then follows the flat rules unchanged.
 
+VR 1.2.72 clients may also offer context.world_events.vr_detail.v1 ([VRContext] DetailEvents,
+in the capabilities_max >= 256 tail) beside context.world_events, context.world_events.vr.v1
+and context.world_events.activation.v1. An init_accepted status carrying both world_events and
+vr_detail_events: true lets VR send lock_picked, terminal_hacked, items_crafted,
+settlement_built and player_perk_gained world events. VR 1.2.72 clients may also advertise
+runtime.frik (in the capabilities_max >= 256 tail) when FRIK API v2 is enabled and loaded.
+
 Native quest batches (optional v2 flat capability context.quest_events): a context may
 carry quest_events with one batch_id and 1-32 ordered scalar transitions. Repeated
 identical records are meaningful and are not collapsed. Stage retains its original
@@ -1988,9 +1997,9 @@ turn carry one player-confirmed `action` line after its `narrator_reply`: `spawn
 `teleport_actor` or `bring_npc`, exactly as in "Player-confirmed actions" below. The client queues it for the confirm box once the
 reply has played; its `action_result` binds to that narrator turn's `turn_id` and `context_sequence`, records the
 receipt and gets no follow-up line. `teleport_actor` is the player's fast travel to a discovered map marker outside combat.
-`bring_npc` (capability `action.bring_npc`, flat only, listed last in the manifest) brings one registered NPC the
+`bring_npc` (capability `action.bring_npc`, flat and VR `1.2.72` in the `capabilities_max >= 256` tail) brings one registered NPC the
 player named to the player: `target` is that NPC (never the Sole Survivor), `arguments` holds only `target_name`, and
-the game runs the NPC editor's Bring here (`npc.travel` teleport) after Yes. The NPC need not be in the captured scene.
+the game runs the NPC move (`TravelByFormIds`) after Yes. The NPC need not be in the captured scene.
 
 `narrator.offers.v1` is the light web pairing. With the grant, `narrator_state` carries `offer` (`offer_id` and the
 offered `definition_id`, `revision_id`, `display_name`) while the Narration page's update for this playthrough waits
@@ -2007,7 +2016,7 @@ The server's action registry (`managers/ActionsManager`) declares which actions 
 
 **Capability.** `action.player_confirm` is flat, or VR `1.2.72` (asked in the VR approval flow), and requires
 `dialogue.turn_ownership`. Only an init whose status carries `player_confirm: true` grants it; older acknowledgements
-never do. VR does not list `action.bring_npc`. Each action still needs its own
+never do. VR `1.2.72` also offers `action.bring_npc` in its `capabilities_max >= 256` tail once its travel script bindings are ready. Each action still needs its own
 capability (`action.spawn_caps` and so on). A game without the grant is never sent one of these actions: the server
 refuses it before sending and keeps a `refused` / `confirm_unavailable` receipt for the narrator's next turn. On v1
 the six actions are never sent.

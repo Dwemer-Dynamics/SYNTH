@@ -51,15 +51,17 @@ final class UsePipVision
     }
 
     /**
-     * Whether this request may list or publish the action: owned flat player text or audio in an ordinary mode, a game
-     * that advertised the action and describe captures, the switch on and a connector set.
+     * Whether this request may list or publish the action: owned flat or VR 1.2.72 player text or audio in an ordinary
+     * mode, a game that advertised the action and describe captures, the switch on and a connector set.
      *
      * @param array<string, mixed> $event
      */
     public static function offered(array $event): bool
     {
+        $lane = ($event['runtime_variant'] ?? '') === 'flat'
+            || (($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72');
         return ($event['protocol_version'] ?? 1) === 2
-            && ($event['runtime_variant'] ?? '') === 'flat'
+            && $lane
             && in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)
             && in_array($event['payload']['control']['mode'] ?? 'STANDARD', ['STANDARD', 'WHISPER', 'CLOSE', 'SHOUT'], true)
             && count(array_diff(['dialogue.turn_ownership', 'visual_context.describe', self::CAPABILITY], $event['capabilities'] ?? [])) === 0

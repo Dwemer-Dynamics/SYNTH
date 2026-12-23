@@ -248,6 +248,7 @@ struct VrContextConfig {
     bool reading_text{};   // Book and magazine text read from the opened book's form.
     bool save_rollback{};  // The Keep or Delete question in the game's message box after loading an older save.
     bool combat_awareness{};  // Combat contacts, enemy awareness and Attack from mapped native IDs.
+    bool detail_events{};  // Lock, terminal hack, crafting, settlement building and perks from mapped native IDs.
 };
 
 // Flat passive overlays. Invalid display preferences fall back independently.
@@ -769,6 +770,8 @@ inline void apply(Config& config,
         config.vr_frik.enabled = parse_bool(value, qualified);
     else if (section == "VRContext" && key == "CombatAwareness")
         config.vr_context.combat_awareness = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "DetailEvents")
+        config.vr_context.detail_events = parse_bool(value, qualified);
     else if (section == "VRContext" && key == "ReadingText")
         config.vr_context.reading_text = parse_bool(value, qualified);
     else if (section == "VRContext" && key == "SaveRollback")
