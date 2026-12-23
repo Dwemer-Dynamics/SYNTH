@@ -516,6 +516,9 @@ public:
         if (variant == core::RuntimeVariant::flat && paired_menu_routes && result.size() < capabilities_max &&
             std::ranges::contains(result, "menu.known_profiles.v2"))
             result.push_back("menu.known_cards.v3");
+        // Settings > Conversations timing in the init acknowledgement. Last, so a full manifest keeps everything older.
+        if (result.size() < capabilities_max)
+            result.push_back("dialogue.conversation_tuning.v1");
         return result;
     }
 

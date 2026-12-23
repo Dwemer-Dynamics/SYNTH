@@ -4,7 +4,7 @@
  * list again) and the recorded package installations (GET ui/api/plugin_packages.php?action=inventory, read-only: a
  * record cannot show which plugin is running). Talk Awareness opens its settings inline in its card
  * (GET/POST /api/v1/extensions/talk-awareness/settings); the settings editor never switches a plugin. Scan Server Folder
- * reads the extensions folder again. The Plugin Browser lists GitHub repositories tagged synth-plugin (?action=browser).
+ * reads the extensions folder again. The Plugin Browser lists GitHub repositories tagged dwemer-synth-plugin (?action=browser).
  */
 SynthUi.page('server-plugins', ctx => {
     'use strict';

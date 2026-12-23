@@ -140,7 +140,7 @@ SynthUi.page('server-logs', ctx => {
             </div>
             <div class="slv-mix" role="group" aria-label="Logs in the merged view" data-mix hidden></div>
             <details class="slv-more">
-                <summary>More filters</summary>
+                <summary>More Filters</summary>
                 <div class="slv-more-body">
                     <label class="slv-field"><span>Component</span><input type="text" name="component" maxlength="32" spellcheck="false" autocomplete="off" placeholder="e.g. dialogue" aria-describedby="slv-component-help"></label>
                     <label class="slv-field"><span>Match</span><select name="mode"><option value="text">Message, event or ID text</option><option value="id">Exact request ID</option></select></label>
