@@ -38,6 +38,7 @@ unchanged and the client does not call these routes yet.
 | `readables/read` | POST | `main.php` | `context` with `payload.reading_event` |
 | `npc/add` | POST | `GameEndpoints\GameData` (the former `gamedata.php`) | `actor_profile` |
 | `npc/view` | POST | `CharacterManager\NpcViewRead` (read-only, over the NPC DAOs) | `npc.view.read`; body limit 1 KiB |
+| `npc/silent-line` | POST | `api/v1/npc/silent-line.php` (`Conversation\SilentLineVoice`) | none; the active session and generation (409 otherwise). `synth.npc_voice.silent_line.v1` answers 200 `audio/wav`, or `disabled`, `skipped` or `failed` (`synth.npc_voice.silent_line.result.v1`). On needs SILENT_LINES_VOICE; body limit 4 KiB |
 | `plugins/manifest` | POST | `GameEndpoints\GameData` | `loaded_plugins` |
 | `speech/transcribe` | POST | `GameEndpoints\Transcription` (the former `stt.php`) | multipart, validated by the endpoint |
 | `vision/describe` | POST | `GameEndpoints\VisualCapture` (the `itt.php` endpoint) | JSON, validated by the endpoint |
