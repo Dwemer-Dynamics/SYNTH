@@ -1,6 +1,9 @@
 #include "protocol/v1_codec.hpp"
 #include "actions/player_confirm.hpp"
 #if defined(_WIN32) || defined(SYNTH_TEST_CAPABILITIES)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "client/context_publication.hpp"
 #endif
 #include "client/npc_action.hpp"
