@@ -1335,7 +1335,11 @@ void pump_runtime_impl(bool& dub_checked) {
         // Voice My Dialogue Choices: off (the server's answer) reads and mutes nothing.
         const bool menu_voice = !stop_requested && !session->runtime_paused() &&
             session->player_menu_voice_wanted(runtime->generation().value(), Vanilla::player_dialogue_open());
-        const auto dialogue_sample = observe || dub || choices || menu_voice ? Vanilla::sample(dub) : Vanilla::Sample{};
+        // Voice Silent Game Lines: off (the server's answer) looks up no files and holds no presses.
+        const bool silent_lines = !stop_requested && !session->runtime_paused() &&
+            session->silent_lines_wanted(runtime->generation().value());
+        const auto dialogue_sample = observe || dub || choices || menu_voice || silent_lines ?
+            Vanilla::sample(dub, silent_lines) : Vanilla::Sample{};
         if (menu_voice) {
             const bool known = dialogue_sample.status != Vanilla::Status::unavailable;
             if (session->observe_player_menu_voice(runtime->generation().value(),
@@ -1356,6 +1360,9 @@ void pump_runtime_impl(bool& dub_checked) {
                 dialogue_sample.dub_voice, !stop_requested && !session->runtime_paused() && !menu_mode);
             dub_checked = true;
         }
+        synth::adapters::FlatSilentLines::hold_choice(silent_lines && session->observe_silent_line(runtime->generation().value(),
+            {dialogue_sample.status == Vanilla::Status::present ? &dialogue_sample.line : nullptr, dialogue_sample.silent,
+             Vanilla::player_dialogue_open(), dialogue_sample.player_info}), synth::adapters::FlatSilentLines::Clock::now());
         if (!observe) {
             vanilla_dialogue_tracker.invalidate();vanilla_dialogue_session=nullptr;
         } else {

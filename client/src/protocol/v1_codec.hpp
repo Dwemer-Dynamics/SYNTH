@@ -300,6 +300,20 @@ struct SpeechTiming {
     }
 };
 
+// Settings > NPC Voice silent game lines (dialogue.silent_lines.v1), carried only by an accepted init while they are on.
+struct SilentLines {
+    bool scenes{}, hold_choice{};
+    std::uint32_t wait_ms{};
+    // One word for an atomic, never zero for a real value.
+    [[nodiscard]] std::uint32_t pack() const noexcept {
+        return 1U << 31U | wait_ms << 2U | (hold_choice ? 2U : 0U) | (scenes ? 1U : 0U);
+    }
+    [[nodiscard]] static std::optional<SilentLines> unpack(std::uint32_t packed) noexcept {
+        if (packed == 0) return std::nullopt;
+        return SilentLines{(packed & 1U) != 0, (packed & 2U) != 0, packed >> 2U & 0x1FFFU};
+    }
+};
+
 // Settings > Conversations open mic rows (audio.open_mic_settings.v1), carried only by an accepted init. No `enabled`, and
 // zero for end_delay_ms or sensitivity, keep the game's own [OpenMic] setting.
 struct OpenMicSettings {
@@ -351,6 +365,7 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     std::optional<ConversationTuning> conversation_tuning;
     std::optional<SpeechTiming> speech_timing;
     std::optional<OpenMicSettings> open_mic;
+    std::optional<SilentLines> silent_lines;
     // protocol.capabilities_max.v1: an accepted init's server takes up to this many capabilities (256), or 0 when unsaid.
     std::uint16_t capabilities_max{};
     // context.nearby_equipment.v1 (flat): the init grant for equipped-only samples of nearby NPCs.
@@ -1062,7 +1077,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1339,6 +1354,16 @@ inline Line decode_line(std::string_view wire) {
                 mic->find("sensitivity") ? ranged("sensitivity", 100, 10000) : 0U, ranged("per_minute", 0, 60)};
             if (mic->find("enabled")) result.enabled = boolean(*mic, "enabled");
             std::get<Status>(line.payload).open_mic = result;
+        }
+        if (const auto* lines = payload.find("silent_lines")) {
+            // status.schema.json silent_lines: an accepted init only.
+            const auto& code = std::get<Status>(line.payload).code;
+            closed_object(*lines, {"scenes", "wait_ms", "hold_choice"});
+            const auto wait = integer(*lines, "wait_ms");
+            if (!code.starts_with("init_") || !code.ends_with("_accepted") || wait < 0 || wait > 5000)
+                throw std::invalid_argument{"invalid silent_lines"};
+            std::get<Status>(line.payload).silent_lines = SilentLines{boolean(*lines, "scenes"), boolean(*lines, "hold_choice"),
+                static_cast<std::uint32_t>(wait)};
         }
         if (payload.find("agents_deactivate")) {
             const auto& code = std::get<Status>(line.payload).code;

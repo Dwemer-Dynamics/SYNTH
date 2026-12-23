@@ -55,6 +55,8 @@ $synthApiRoutes = [
     'plugins/manifest' => [['POST'], 'plugins/manifest.php'],
     'npc/add' => [['POST'], 'npc/add.php'],
     'npc/view' => [['POST'], 'npc/view.php'],
+    // Voice Silent Game Lines: one game line without a voice file, spoken by its NPC (client/silent_line_voice.hpp).
+    'npc/silent-line' => [['POST'], 'npc/silent-line.php'],
     'readables/read' => [['POST'], 'readables/read.php'],
     // Automatic item descriptions: the game reports an item and its text (managers/LibraryManager/AutoItemDescriptions).
     'items/describe' => [['POST'], 'items/describe.php'],
