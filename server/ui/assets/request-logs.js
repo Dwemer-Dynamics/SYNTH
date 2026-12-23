@@ -1,10 +1,10 @@
 /**
- * Request Logs (templates/control-request-logs.twig): one page of core_llm_request_log from the read-only edit API
- * (GET /api/v1/edit/llm-request-log), newest first, filtered by purpose, status, text and request ID. The filters,
+ * Request Logs (templates/control-request-logs.twig): one page of the log chosen in the Log select, newest first, from
+ * the read-only edit API: language-model requests from /api/v1/edit/llm-request-log, speech, transcription and vision
+ * requests from /api/v1/edit/media-request-log. Filtered by purpose (models only), status, text and request ID. The filters,
  * page and open record live in the address, so a reload or a shared link shows the same view. A row's Details dialog
  * reads that record afresh and explains it: outcome, timing, tokens and error first, then the recorded request or
  * result payload. Nothing is sent or replayed.
- * The Log select is CHIM 4's; SYNTH stores language-model requests only, so the other logs say nothing is recorded.
  */
 SynthUi.page('request-logs', ctx => {
     'use strict';
@@ -18,8 +18,15 @@ SynthUi.page('request-logs', ctx => {
     const dialog = root.querySelector('[data-dialog]');
     const STATUSES = ['completed', 'failed', 'running', 'cancelled'];
     const LIMITS = [100, 200];
-    // CHIM 4's Log select. SYNTH records language-model requests only; the other logs have no store yet.
     const LOGS = {'': 'Language model', tts: 'Speech (TTS)', stt: 'Transcription (STT)', vision: 'Vision'};
+    // The media log stores a driver's settings name; these are the names the voice, transcription and vision pages show.
+    const DRIVERS = {
+        '11labs': 'ElevenLabs', azure: 'Azure', cartesia: 'Cartesia', chatterbox: 'Chatterbox', custom: 'Custom', deepgram: 'Deepgram',
+        gemini: 'Gemini', google_openai: 'Google OpenAI', inworld: 'Inworld', koboldcpp: 'KoboldCPP', kokoro: 'Kokoro', llamacpp: 'llama.cpp',
+        localwhisper: 'Local Whisper', melotts: 'MeloTTS', mimic3: 'Mimic3', omnivoice: 'OmniVoice', openai: 'OpenAI', openrouter: 'OpenRouter',
+        parakeet: 'Parakeet', 'piper-tts': 'Piper TTS', pockettts: 'PocketTTS', whisper: 'Whisper', 'xtts-fastapi': 'XTTS',
+        xvasynth: 'xVASynth', zonos_gradio: 'Zonos',
+    };
     const empty = root.querySelector('[data-empty]');
 
     const params = new URLSearchParams(window.location.search);
@@ -35,18 +42,24 @@ SynthUi.page('request-logs', ctx => {
         limit: LIMITS.includes(whole('limit', 0)) ? whole('limit', 0) : 100,
         offset: whole('offset', 0),
     };
+    const recordPath = state.log ? '/media-request-log' : '/llm-request-log';
     const filtered = Boolean(state.purpose || state.status || state.q || state.request);
     const pageUrl = (changes = {}) => url.ui('/', {section: 'control', tab: 'requests', ...state, limit: state.limit, offset: '', ...changes});
 
     form.elements.log.value = state.log;
     form.elements.status.value = state.status;
     root.querySelector('[data-purpose-field]').hidden = Boolean(state.log);
+    region.setAttribute('aria-label', LOGS[state.log] + ' request logs');
+    if (state.log) {
+        form.elements.q.placeholder = 'Model, driver, text or error';
+        root.querySelector('[data-measure]').replaceWith(h('th', {scope: 'col', text: 'Duration'}));
+    }
     // Another log opens at once, keeping the filters typed so far.
     form.elements.log.addEventListener('change', () => form.requestSubmit());
     form.elements.q.value = state.q;
     form.elements.request.value = state.request;
     const clear = root.querySelector('[data-clear]');
-    clear.href = url.ui('/', {section: 'control', tab: 'requests'});
+    clear.href = pageUrl({purpose: '', status: '', q: '', request: ''});
     clear.hidden = !filtered;
     form.addEventListener('submit', event => {
         event.preventDefault();
@@ -103,7 +116,10 @@ SynthUi.page('request-logs', ctx => {
     let selectedId = null;
     let shown = params.get('payload') === 'result' ? 'result' : 'request';
     let opener = null;
-    const payloadOf = (item, kind) => kind === 'request'
+    const mediaPayload = (item, kind) => kind === 'request'
+        ? {created_at: item.created_at, kind: item.kind, input_text: item.input_text, details: item.details, correlation_id: item.correlation_id}
+        : {created_at: item.created_at, status: item.status, output_text: item.output_text, duration_ms: item.duration_ms, error_message: item.error_message};
+    const payloadOf = (item, kind) => state.log ? mediaPayload(item, kind) : kind === 'request'
         ? {call_kind: item.call_kind, purpose: item.purpose, correlation_id: item.correlation_id, replay_of_id: item.replay_of_id,
             request: item.request, request_body: item.request_body, request_truncated: item.request_truncated}
         : {status: item.status, http_status: item.http_status, response_content: item.response_content,
@@ -115,7 +131,23 @@ SynthUi.page('request-logs', ctx => {
         if (item.status === 'cancelled') return 'The request was cancelled before the model finished.';
         return 'The request has not reported an end yet.';
     };
-    const summary = item => [
+    const explainMedia = item => {
+        const http = item.details?.http_status;
+        if (item.status === 'failed') return 'The request failed' + (item.details?.error_class ? ' (' + item.details.error_class + ')' : '') + (http ? ' with HTTP ' + http : '') + '.';
+        return (item.details?.from_cache ? 'The line was already in the speech cache' : 'The service answered') + (http ? ' (HTTP ' + http + ')' : '') + '.';
+    };
+    const connector = item => (DRIVERS[item.driver] ?? item.driver) + (item.connector_id ? ' #' + item.connector_id : '');
+    const summary = item => (state.log ? [
+        ['Outcome', explainMedia(item)],
+        ['Status', pill(item.status)],
+        ['Time', h('time', {class: 'control-time', datetime: String(item.created_at ?? ''), title: String(item.created_at ?? ''), text: time(item.created_at)})],
+        ['Connector / Model', [connector(item), item.model].filter(Boolean).join(' · ')],
+        ['Type', LOGS[item.kind] ?? item.kind],
+        ['Duration', duration(item.duration_ms) || '—'],
+        ['Log ID', '#' + item.id],
+        ['Request ID', item.correlation_id || '—'],
+        ['Error', item.error_message || '—'],
+    ] : [
         ['Outcome', explain(item)],
         ['Status', pill(item.status)],
         ['Time', h('time', {class: 'control-time', datetime: String(item.created_at ?? ''), title: String(item.created_at ?? ''), text: time(item.created_at) + (item.finished_at ? ' → ' + time(item.finished_at) : '')})],
@@ -126,7 +158,7 @@ SynthUi.page('request-logs', ctx => {
         ['Log ID', '#' + item.id],
         ['Request ID', item.correlation_id || '—'],
         ['Error', item.error_message || '—'],
-    ].map(([label, value]) => h('div', {}, h('dt', {text: label}), h('dd', {}, value)));
+    ]).map(([label, value]) => h('div', {}, h('dt', {text: label}), h('dd', {}, value)));
     const show = kind => {
         shown = kind;
         dialog.querySelectorAll('button[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
@@ -146,7 +178,7 @@ SynthUi.page('request-logs', ctx => {
         remember(id);
         if (!dialog.open) dialog.showModal();
         try {
-            const item = (await api.json(url.edit('/llm-request-log/' + Number(id)), {signal})).item;
+            const item = (await api.json(url.edit(recordPath + '/' + Number(id)), {signal})).item;
             if (sequence !== reading) return;
             if (Number(item?.id) !== Number(id)) throw new Error('The returned record does not match this row.');
             record = item;
@@ -180,9 +212,9 @@ SynthUi.page('request-logs', ctx => {
         rows.replaceChildren(...list.items.map(item => h('tr', {'data-record': item.id},
             h('td', {class: 'synth-mono', text: String(item.id)}),
             h('td', {}, h('time', {class: 'control-time', datetime: String(item.created_at ?? ''), title: String(item.created_at ?? '') + ' · Log #' + item.id, text: time(item.created_at)})),
-            h('td', {}, h('div', {text: item.driver}), h('div', {class: 'synth-mono synth-muted', text: item.model})),
+            h('td', {}, h('div', {text: state.log ? connector(item) : item.driver}), h('div', {class: 'synth-mono synth-muted', text: item.model})),
             h('td', {}, pill(item.status)),
-            h('td', {class: 'synth-mono', text: tokens(item)}),
+            h('td', {class: 'synth-mono', text: state.log ? Number(item.duration_ms) + ' ms' : tokens(item)}),
             view(item.id, 'request'),
             view(item.id, 'result'),
             h('td', {class: 'control-error', text: item.error_message ?? ''}))));
@@ -190,13 +222,16 @@ SynthUi.page('request-logs', ctx => {
             shown = button.dataset.view;
             open(button.dataset.open, button);
         }));
+        // As in CHIM 4, the Error column shows only when a row on the page has one.
+        const failures = list.items.some(item => item.error_message);
+        region.querySelectorAll('col:last-child, th:last-child, td:last-child').forEach(cell => { cell.hidden = !failures; });
         region.hidden = list.items.length === 0;
         const pages = Math.max(1, Math.ceil(list.total / state.limit));
         line.hidden = list.items.length === 0;
         status(line, `Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}${list.total === 1 ? 'record' : 'records'}.${pages > 1 ? ` Page ${Math.floor(state.offset / state.limit) + 1} / ${pages}.` : ''}`);
         empty.hidden = list.items.length !== 0;
         empty.textContent = state.offset > 0 ? 'No records on this page. Use Previous to return.'
-            : filtered ? 'No request logs match these filters.' : 'No language-model request logs yet.';
+            : filtered ? 'No request logs match these filters.' : state.log ? `No ${LOGS[state.log].toLowerCase()} logs yet.` : 'No language-model request logs yet.';
         const previous = pager.querySelector('[data-previous]');
         const next = pager.querySelector('[data-next]');
         previous.hidden = state.offset === 0;
@@ -206,19 +241,14 @@ SynthUi.page('request-logs', ctx => {
     };
 
     const load = async () => {
-        if (state.log) {
-            line.hidden = true;
-            empty.hidden = false;
-            empty.textContent = `SYNTH does not record ${LOGS[state.log].toLowerCase()} requests yet. Only language-model requests are logged.`;
-            return;
-        }
         const query = new URLSearchParams({limit: String(state.limit), offset: String(state.offset), order: '-id'});
+        if (state.log) query.set('filter[kind]', state.log);
         if (state.status) query.set('filter[status]', state.status);
         if (state.purpose) query.set('filter[purpose]', state.purpose);
         if (state.request) query.set('filter[correlation_id]', state.request);
         if (state.q) query.set('q', state.q);
         try {
-            const list = await api.json(url.edit('/llm-request-log?' + query), {signal});
+            const list = await api.json(url.edit(recordPath + '?' + query), {signal});
             if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Request logs could not be read.');
             render(list);
         } catch (error) {
@@ -226,7 +256,7 @@ SynthUi.page('request-logs', ctx => {
         }
     };
 
-    loadPurposes();
+    if (!state.log) loadPurposes();
     load().then(() => { if (validId(params.get('record'))) open(params.get('record')); });
     return () => { reading++; };
 });

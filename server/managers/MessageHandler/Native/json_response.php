@@ -231,6 +231,8 @@ require_once dirname(__DIR__, 3) . '/lib/autoload.php';
             \Synth\Bootstrap::set('PROMPT_ACTIONS_LIST', "\n<available_actions_list>\n");
             \Synth\Bootstrap::set('PROMPT_ACTIONS_LIST', \Synth\Bootstrap::config('PROMPT_ACTIONS_LIST') . (\Synth\Bootstrap::config("COMMAND_PROMPT_FUNCTIONS")));
             
+            $actionRowsStart = strlen(\Synth\Bootstrap::config('PROMPT_ACTIONS_LIST'));
+            $actionRows = [];
             foreach (\Synth\Bootstrap::config("FUNCTIONS") as $index => $function) {
                 if (!$function) {
                     continue;
@@ -252,6 +254,7 @@ require_once dirname(__DIR__, 3) . '/lib/autoload.php';
                     : strval($function["description"] ?? '');
 
                 \Synth\Bootstrap::append('FUNC_LIST', $function["name"]);
+                $actionRowStart = strlen(\Synth\Bootstrap::config('PROMPT_ACTIONS_LIST'));
                 if ($fname == "Attack") {
                     \Synth\Bootstrap::set('PROMPT_ACTIONS_LIST', \Synth\Bootstrap::config('PROMPT_ACTIONS_LIST') . ("\nAVAILABLE ACTION: {$function["name"]} ({$actionDescription})"));
                     $attackTargets=\Synth\Bootstrap::config("FUNCTION_PARM_INSPECT");
@@ -288,6 +291,11 @@ AVAILABLE ACTION: {$function["name"]} ({$actionDescription}). Put the player in 
                 } else {
                     \Synth\Bootstrap::set('PROMPT_ACTIONS_LIST', \Synth\Bootstrap::config('PROMPT_ACTIONS_LIST') . ("\nAVAILABLE ACTION: {$function["name"]} ({$actionDescription})"));
                 }
+                $actionRows[] = [strval($fname), substr(\Synth\Bootstrap::config('PROMPT_ACTIONS_LIST'), $actionRowStart)];
+            }
+            if (\Synth\Bootstrap::config('ACTIONS_FAMILY_LINES')) {
+                \Synth\Bootstrap::set('PROMPT_ACTIONS_LIST', substr(\Synth\Bootstrap::config('PROMPT_ACTIONS_LIST'), 0, $actionRowsStart)
+                    . \Synth\Managers\ActionsManager\ActionFamilyLines::fold($actionRows));
             }
             
             $jevPolicy = synth_jev_action_policy();

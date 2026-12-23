@@ -1,741 +1,528 @@
 /**
- * Narration (templates/narrator.twig). GET /api/v1/narrator/settings gives every field; changes are drafts until Save All,
- * which sends one PATCH /api/v1/narrator/settings with the changed fields ({purpose: SynthUi.api.EDIT}); the server checks
- * them all before writing any. Profiles come from the edit API for the profile choice. Narrator actions are the catalog's
- * actions offered to the narrator, switched with PATCH /api/v1/edit/action-catalog/{code}?scope=narrator. Leaving with
- * unsaved changes asks first. Private narrators (R13c) come from GET /api/v1/narrator/private; Create or Save Revision and
- * Retire post to it with the session token (data-csrf).
+ * The Narrators page (templates/narrator.twig): the narrator cards, their filters, the save picker, bulk actions, import and
+ * export. assets/narrator-editor.js owns the editor window. GET /api/v1/narrator/private gives the library, each save's
+ * roster, chorus and open offers; GET /api/v1/narrator/settings gives the built-in narrator.
+ *
+ * A save's roster changes only in game. This page changes who is in the chorus (POST /narrator/private/conversation) and
+ * offers a switch or a newer revision (POST /narrator/private/{id}/offer), which the player accepts in game.
  */
 SynthUi.page('narrator', ctx => {
     'use strict';
     const {root, h, api, status, toast, signal, url, guard} = ctx;
     const $ = selector => root.querySelector(selector);
     const line = $('[data-status]');
-    const panels = $('[data-panels]');
-    const saveAll = $('[data-save-all]');
-    const discard = $('[data-discard]');
+    const picker = $('[data-save]');
+    const file = $('[data-import-file]');
+    const cards = $('[data-cards]');
+    const objectCards = $('[data-object-cards]');
+    const MAX_CHORUS = 16;
+    const MAX_FILE = 1048576;
 
-    // [card title, note, [[field, label, extra]]]; extra: {min, max} for numbers, {long: true} for text areas.
-    // Stage directions and asterisk handling are edited in Settings > Conversations, as in CHIM 4.
-    const LAYOUT = [
-        ['Narrator', 'Whether the narrator speaks, under which name and voice, and with which profile’s connectors.', [
-            ['enabled', 'Narrator talks'], ['roleplay_name', 'Roleplay name'], ['voiceid', 'Voice ID'], ['profile_id', 'Profile'],
-            ['hide_from_context', 'Hide narrator lines from NPC context']]],
-        ['When it speaks', 'Welcome lines, random comments, boredom, quest and note comments, and Smart Wait (/narrator wait in game). Private narrators speak them for the narrator selected in the save. Cooldowns are in minutes.', [
-            ['welcome_enabled', 'Welcome'], ['welcome_cooldown', 'Welcome cooldown', {min: 1, max: 1440}],
-            ['random_enabled', 'Random narration'], ['random_chance', 'Random chance (%)', {min: 1, max: 100}], ['random_cooldown', 'Random cooldown', {min: 0, max: 10}],
-            ['bored_enabled', 'Bored comments'], ['bored_chance', 'Bored chance (%)', {min: 1, max: 100}],
-            ['quest_comment_enabled', 'Quest comments'], ['quest_comment_chance', 'Quest comment chance (%)', {min: 1, max: 100}],
-            ['quest_comment_cooldown', 'Quest comment cooldown', {min: 1, max: 60}],
-            ['readable_enabled', 'Note comments'], ['readable_cooldown', 'Note comment cooldown', {min: 1, max: 60}],
-            ['smart_wait_enabled', 'Smart Wait (tells a described wait; one model call per wait)']]],
-        ['Diary', 'The narrator’s own diary.', [['diary_enabled', 'Diary'], ['auto_diary_enabled', 'Auto diary'], ['only_diary_access', 'Only diary access']]],
-        ['Character', 'Who the narrator is. Dynamic profile lets play update the ticked fields.', [
-            ['core', 'Core', {long: true}], ['background', 'Background', {long: true}], ['personality', 'Personality', {long: true}],
-            ['speechstyle', 'Speech style', {long: true}], ['goals', 'Goals', {long: true}], ['worldknowledge', 'World knowledge tags'],
-            ['prompt_head', 'Prompt head', {long: true}], ['dynamic_profile', 'Dynamic profile'], ['dynamic_profile_fields', 'Dynamic profile fields']]],
-    ];
-    const PROMPTS = [
-        ['narrator_welcome_prompt', 'Welcome'], ['random_narration_prompt', 'Random narration'], ['narrator_bored_prompt', 'Bored'],
-        ['quest_comment_prompt', 'Quest comment'], ['player_speech_style_prompt', 'Player speech style'],
-        ['inline_narration_prompt_narrator', 'Inline narration (narrator)'], ['dialogue_line_inline_response_narrator', 'Inline response (narrator)'],
-        ['inline_narration_prompt_npc', 'Inline narration (NPC)'], ['dialogue_line_inline_response_npc', 'Inline response (NPC)'],
-    ];
-    const INLINE_LABELS = {disabled: 'Off', narrator: 'Narrator voices it', npc: 'The NPC voices it', text_only: 'Text only'};
-    const rows = [];
-    let saved = {};
-    let busy = false;
+    let shared = {};
+    let profiles = [];
+    let dynamicFields = [];
+    let library = {ready: false, narrators: [], retired: [], profiles: [], rosters: [], offers: {}};
+    let playthrough = new URLSearchParams(location.search).get('playthrough') || '';
+    let letter = '';
+    let query = '';
+    let everywhere = false;
+    let shown = [];
+    let version = 0;
+    let started = false;
+    let working = false;
+    let lastKey = null; // The card control used last; a redraw gives focus back to it.
+    const picked = new Set();
 
-    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-    const changes = () => Object.fromEntries(rows.filter(row => !same(row.read(), saved[row.field])).map(row => [row.field, row.read()]));
-    const refresh = () => {
-        const count = Object.keys(changes()).length;
-        saveAll.disabled = busy || count === 0;
-        discard.disabled = busy || count === 0;
-        saveAll.textContent = count ? `Save All (${count})` : 'Save All';
+    const post = (path, body) => api.json(url.root('/narrator/private' + path),
+        {method: 'POST', purpose: api.EDIT, body: {...body, csrf_token: root.dataset.csrf || ''}, signal});
+    const on = (node, type, run) => { node.addEventListener(type, run); return node; };
+
+    // ---- Records ------------------------------------------------------------------------------------------------------
+
+    const builtIn = () => ({builtIn: true, definition_id: 'builtin', name: String(shared.roleplay_name ?? '').trim() || 'The Narrator',
+        voice: String(shared.voiceid ?? '').trim(), profile_id: Number(shared.profile_id) || null, personality: shared.personality ?? '',
+        background: shared.background ?? '', style: shared.speechstyle ?? '', behaviour: {prompt_head: shared.prompt_head ?? '', goals: shared.goals ?? ''}});
+    const items = () => [builtIn(), ...library.narrators, ...library.retired.map(item => ({...item, retired: true}))];
+    // Only one record with a well-formed ID can be addressed by the write routes.
+    const find = id => {
+        const found = items().filter(item => item.definition_id === id);
+        return found.length === 1 && (found[0].builtIn || /^nd-[0-9a-f]{32}$/.test(id)) ? found[0] : null;
     };
-    const guestDrafts = new Map();
-    const release = guard(() => Object.keys(changes()).length > 0 || guestDrafts.size > 0 || privateBusy || privateDirty());
-
-    const control = (field, value, extra, meta) => {
-        const id = 'nr-' + field;
-        if (typeof value === 'boolean') {
-            const box = h('input', {type: 'checkbox', id});
-            return {node: h('label', {class: 'st-switch'}, box, h('span', {text: 'On'})), read: () => box.checked, write: v => { box.checked = v === true; }};
-        }
-        if (field === 'inline_narration_mode' || field === 'profile_id') {
-            const choices = field === 'profile_id' ? meta.profiles.map(item => [String(item.id), item.label || 'Profile #' + item.id])
-                : meta.inline_modes.map(mode => [mode, INLINE_LABELS[mode] ?? mode]);
-            const select = h('select', {id}, ...choices.map(([v, text]) => h('option', {value: v, text})));
-            return {node: select, read: () => (field === 'profile_id' ? Number(select.value) : select.value), write: v => {
-                if (![...select.options].some(option => option.value === String(v))) select.append(h('option', {value: String(v), text: '#' + v + ' (missing)'}));
-                select.value = String(v);
-            }};
-        }
-        if (field === 'dynamic_profile_fields') {
-            const boxes = meta.dynamic_fields.map(name => h('input', {type: 'checkbox', value: name}));
-            return {node: h('div', {class: 'st-context', id}, ...boxes.map(box => h('label', {class: 'st-context-option'}, box, ' ', box.value))),
-                read: () => boxes.filter(box => box.checked).map(box => box.value), write: v => { boxes.forEach(box => { box.checked = v.includes(box.value); }); }, wide: true};
-        }
-        if (typeof value === 'number') {
-            const input = h('input', {type: 'number', id, step: '1', min: extra.min, max: extra.max});
-            return {node: input, read: () => (input.value.trim() === '' ? null : Number(input.value)), write: v => { input.value = String(v); }};
-        }
-        const input = extra.long ? h('textarea', {id, rows: 4}) : h('input', {type: 'text', id, maxlength: field === 'roleplay_name' ? 64 : 20000});
-        return {node: input, read: () => input.value, write: v => { input.value = v ?? ''; }, wide: extra.long};
+    const profileLabel = item => {
+        if (item.profile_id === null) return 'Server Default';
+        const profile = (item.builtIn ? profiles : library.profiles).find(entry => entry.id === item.profile_id);
+        return profile ? profile.label || 'Profile ' + profile.id : 'Profile ' + item.profile_id + ' (unavailable)';
     };
+    const link = item => url.ui('/configuration', {tab: 'narration', narrator_definition: item.definition_id}) + '#private-narrators';
 
-    const render = (settings, meta) => {
-        saved = settings;
-        for (const [title, note, fields] of LAYOUT) {
-            const list = h('div', {class: 'st-rows'});
-            for (const [field, label, extra = {}] of fields) {
-                if (!(field in settings)) continue;
-                const made = control(field, settings[field], extra, meta);
-                made.write(settings[field]);
-                const node = h('div', {class: 'st-row' + (made.wide ? ' is-wide' : '')}, h('div', {class: 'st-row-head'}, h('label', {for: 'nr-' + field, class: 'st-label', text: label})), made.node);
-                rows.push({field, read: made.read, write: made.write, node});
-                list.append(node);
-            }
-            panels.append(h('section', {class: 'synth-card st-card'}, h('h2', {text: title}), h('p', {class: 'synth-muted st-note', text: note}), list));
-        }
-        panels.addEventListener('input', refresh);
-        panels.addEventListener('change', refresh);
-        refresh();
+    // ---- The chosen save ------------------------------------------------------------------------------------------------
+
+    const roster = () => library.rosters.find(row => row.playthrough_id === playthrough) ?? library.rosters[0] ?? null;
+    // Offers and the chorus need the exact save state the game reported.
+    const bound = row => !!row?.playthrough_id && Number.isSafeInteger(row.state_id) && row.state_id > 0;
+    const saveName = row => {
+        const name = row.player || row.playthrough_id;
+        return library.rosters.filter(other => (other.player || other.playthrough_id) === name).length > 1 ? name + ' (' + row.playthrough_id + ')' : name;
     };
-
-    saveAll.addEventListener('click', async () => {
-        const body = changes();
-        if (busy || !Object.keys(body).length) return;
-        if (Object.values(body).some(value => value === null)) { status(line, 'Fill in every number before saving.', 'error'); return; }
-        const submitted = rows.map(row => row.read());
-        busy = true;
-        refresh();
-        status(line, 'Saving…');
-        try {
-            const answer = await api.json(url.root('/narrator/settings'), {method: 'PATCH', body, purpose: api.EDIT, signal});
-            saved = answer.settings;
-            // Keep edits made while the request was in flight, including fields absent from this PATCH.
-            rows.forEach((row, i) => { if (same(row.read(), submitted[i])) row.write(saved[row.field]); });
-            status(line, '');
-            toast('Narration saved. The narrator uses it from its next line.');
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            status(line, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
-        } finally {
-            busy = false;
-            refresh();
-        }
-    });
-    discard.addEventListener('click', () => { rows.forEach(row => row.write(saved[row.field])); status(line, ''); refresh(); });
-
-    // Narration prompts: links into the Prompts Manager.
-    $('[data-prompt-links]').replaceChildren(...PROMPTS.map(([key, label]) => h('li', {},
-        h('a', {href: url.ui('/configuration', {tab: 'prompts', prompt: key}), text: label}), ' ', h('code', {class: 'synth-muted', text: key}))));
-    $('[data-prompts]').hidden = false;
-
-    // Narrator actions: the catalog's actions offered to the narrator, with a switch each.
-    const actionRows = $('[data-action-rows]');
-    const actionStatus = $('[data-actions-status]');
-    // Each row owns its pending intent. A reread for one switch cannot replace another pending row.
-    // The private turn accepts only these catalog entries, even when other narrator modes have more.
-    const privateCodes = new Set(['SpawnCaps', 'SpawnItem', 'TeleportActor', 'BringNpc']);
-    const refreshActionNote = () => {
-        $('[data-private-actions-off]').hidden = !!actionRows.querySelector('[data-private-enabled]');
-    };
-    const actionRow = action => {
-        const code = action.code;
-        const label = h('td');
-        const badge = h('span');
-        const button = h('button', {type: 'button', class: 'btn-sm'});
-        const note = h('div', {role: 'status'});
-        const row = h('tr', {}, label, h('td', {class: 'synth-mono', text: code}), h('td', {}, badge), h('td', {}, button, note));
-        let wanted = !action.activated;
-        let checkOnly = false;
-        const valid = item => item?.code === code && typeof item.activated === 'boolean' && typeof item.prompt_name === 'string'
-            && typeof item.offers?.narrator === 'boolean'
-            && (!Object.hasOwn(item, 'revision') || (typeof item.revision === 'string' && /^[a-f0-9]{64}$/.test(item.revision)));
-        const show = () => {
-            row.toggleAttribute('data-private-enabled', privateCodes.has(code) && action.activated);
-            refreshActionNote();
-            label.textContent = action.prompt_name || code;
-            badge.className = 'synth-pill' + (action.activated ? ' is-ok' : '');
-            badge.textContent = action.activated ? 'On' : 'Off';
-            button.textContent = wanted ? 'Switch On' : 'Switch Off';
+    // Where a narrator stands in the chosen save, and what this page can do about it.
+    const standing = item => {
+        const row = roster();
+        if (item.builtIn) return {text: row?.selected ? 'Shared settings' : 'Lead Voice', lead: !row?.selected};
+        if (item.scope === 'object') return {text: 'Talking object'};
+        const applied = row?.applied.find(entry => entry.definition_id === item.definition_id)?.revision_id ?? 0;
+        const lead = !!applied && row.selected === item.definition_id;
+        const members = row?.conversation?.included ?? [];
+        const joined = !!applied && !lead && members.includes(item.definition_id);
+        const waiting = bound(row) ? library.offers[row.state_id] : null;
+        const pending = waiting?.definition_id === item.definition_id ? (waiting.switch ? 'Switch' : 'Revision ' + waiting.revision_id) + ' waiting in game' : '';
+        const free = !!applied && bound(row) && !item.retired;
+        let note = '';
+        if (pending) note = pending + '. Use /narrator accept or /narrator decline.';
+        else if (!applied) note = 'In game, use /narrator select ' + item.name + ' to add this narrator.';
+        else if (!bound(row)) note = 'Load this save in game once, then press Refresh to change it here.';
+        else if (waiting) note = 'Another offer is waiting in game. Answer it before sending one from here.';
+        else if (item.revision_id > applied) note = 'This save still uses revision ' + applied + '.';
+        return {
+            applied, lead, joined, pending, note,
+            text: lead ? 'Lead Voice' : joined ? 'In the chorus' : applied ? 'In this save' : 'Not in this save',
+            canJoin: free && !lead && !!row.conversation && (joined || members.length < MAX_CHORUS),
+            canLead: free && !lead && !waiting,
+            newer: free && !waiting && item.revision_id > applied,
         };
-        show();
-        button.addEventListener('click', async () => {
-            if (button.disabled || signal.aborted) return;
-            button.disabled = true;
-            let reason = '';
+    };
+
+    // Chorus writes run one after another, because each needs the revision the previous one returned.
+    let queue = Promise.resolve();
+    const writeGroup = async (key, change) => {
+        const row = library.rosters.find(entry => entry.playthrough_id === key);
+        if (!bound(row) || !row.conversation) return 'This save cannot be changed here yet.';
+        const now = row.conversation;
+        const leave = change.leave ?? [];
+        const included = change.clear ? [] : [...new Set([...(now.included ?? []), ...(change.join ?? [])])].filter(id => !leave.includes(id));
+        if (included.length > MAX_CHORUS) return 'A chorus holds ' + MAX_CHORUS + ' narrators. Take some out first.';
+        const next = {included, chance: change.chance ?? now.chance ?? 15, limit: change.limit ?? now.limit ?? 2, automatic: change.automatic ?? now.automatic ?? 'lead'};
+        try {
+            const answer = await post('/conversation', {...next, playthrough_id: row.playthrough_id, state_id: row.state_id, revision: now.revision});
+            // A refresh may have replaced the rosters meanwhile.
+            const current = library.rosters.find(entry => entry.playthrough_id === key && entry.state_id === row.state_id);
+            if (current) current.conversation = {...next, revision: answer.revision};
+            return '';
+        } catch (error) {
+            if (signal.aborted) return '';
+            if (error.unknown || error.status === 409) await load();
+            return error.unknown ? 'The server did not confirm the change. The page shows what is saved now.' : error.message;
+        }
+    };
+    const saveGroup = change => {
+        const key = roster()?.playthrough_id;
+        const result = queue.then(() => writeGroup(key, change)).then(problem => {
+            if (signal.aborted) return '';
+            status(line, problem ? 'Not saved: ' + problem : '', problem ? 'error' : 'status');
+            draw();
+            editor.follow();
+            return problem;
+        });
+        queue = result.catch(() => {});
+        return result;
+    };
+    const offer = async (item, revision, change) => {
+        const row = roster();
+        try {
+            await post('/' + encodeURIComponent(item.definition_id) + '/offer',
+                {playthrough_id: row.playthrough_id, state_id: row.state_id, revision_id: revision, switch: change});
+            if (signal.aborted) return;
+            toast('Sent. Use /narrator accept or /narrator decline in game.');
+            await load();
+        } catch (error) {
+            if (signal.aborted) return;
+            const problem = (error.unknown ? 'The server did not confirm the offer.' : error.message) + ' Refresh the page before trying again.';
+            status(line, problem, 'error');
+            if (editor.item()) editor.note(problem);
+            draw();
+        }
+    };
+
+    // ---- Cards ------------------------------------------------------------------------------------------------------------
+
+    const shows = key => $(`[data-show="${key}"]`).checked;
+    const matches = item => {
+        const at = standing(item);
+        const profile = $('[data-profile-filter]').value;
+        if (!!item.retired !== shows('retired')) return false;
+        if (letter && !item.name.trim().toUpperCase().startsWith(letter)) return false;
+        if (profile && String(item.profile_id ?? 'default') !== profile) return false;
+        if (shows('lead') && !at.lead) return false;
+        if (shows('chorus') && !at.joined && !(at.lead && !item.builtIn)) return false;
+        if (shows('builtin') && !item.builtIn) return false;
+        if (shows('created') && item.builtIn) return false;
+        if (shows('voice') && !item.voice) return false;
+        if (!query) return true;
+        const text = everywhere ? [item.name, item.definition_id, item.voice, profileLabel(item), item.personality, item.background, item.style, item.object_hint,
+            item.behaviour?.prompt_head, item.behaviour?.goals].join('\n') : item.name;
+        return text.toLowerCase().includes(query);
+    };
+    const selectable = item => !item.builtIn && !item.retired && find(item.definition_id) !== null;
+    const CONTROLS = '.nr-foot, .nr-pick, a, button, input, label, select';
+    const card = item => {
+        const id = item.definition_id;
+        const at = standing(item);
+        const opens = find(id) !== null;
+        const open = event => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            event.preventDefault();
+            navigate(id);
+        };
+        const opener = (attrs, text) => on(h('a', {href: link(item), ...attrs}, text), 'click', open);
+        const field = (label, value) => h('div', {}, h('span', {class: 'synth-muted', text: label + ': '}), value);
+        const button = (key, text, title, label, revision, change) => on(h('button', {type: 'button', class: 'btn-sm', text, title, 'data-key': key + id, 'aria-label': label}), 'click', event => {
+            event.currentTarget.disabled = true;
+            offer(item, revision, change);
+        });
+        let pick = null;
+        if (selectable(item)) {
+            pick = h('input', {type: 'checkbox', 'data-key': 'pick-' + id, 'aria-label': 'Select ' + item.name});
+            pick.checked = picked.has(id);
+            on(pick, 'change', () => {
+                if (pick.checked) picked.add(id);
+                else picked.delete(id);
+                draw();
+            });
+        }
+        const foot = h('div', {class: 'nr-foot'});
+        const state = (text, muted = true, title = null) => foot.append(h('span', {class: 'nr-state' + (muted ? ' is-muted' : ''), text, title}));
+        if (item.retired) state('Retired');
+        else if (at.lead) state('Lead Voice', false);
+        else if (item.builtIn) state('Shared settings');
+        else if (item.scope === 'object') state('Revision ' + item.revision_id);
+        else if (!at.applied) state('Not in this save', true, 'In game, use /narrator select ' + item.name);
+        else {
+            const box = h('input', {type: 'checkbox', disabled: !at.canJoin, 'data-key': 'join-' + id});
+            box.checked = at.joined;
+            on(box, 'change', () => { box.disabled = true; saveGroup({[box.checked ? 'join' : 'leave']: [id]}); });
+            foot.append(h('label', {class: 'nr-state', title: at.canJoin ? null : at.note}, box, ' In the chorus'));
+            if (at.canLead) foot.append(button('lead-', 'Make active', 'Asks in game. Answer with /narrator accept', 'Make ' + item.name + ' the lead voice', at.applied, true));
+        }
+        if (at.newer) {
+            foot.append(button('send-', 'Send rev ' + item.revision_id, 'This save uses revision ' + at.applied + '. Answer with /narrator accept',
+                'Send revision ' + item.revision_id + ' of ' + item.name + ' to the game', item.revision_id, false));
+        }
+        if (opens) foot.append(opener({class: 'button btn-sm', 'data-key': 'edit-' + id, 'aria-label': (item.retired ? 'View ' : 'Edit ') + item.name}, item.retired ? 'View' : 'Edit'));
+        const node = h('article', {class: 'nr-card' + (at.lead ? ' is-active' : '') + (picked.has(id) ? ' is-picked' : '') + (item.retired ? ' is-retired' : '') + (opens ? ' is-openable' : '')},
+            pick ? h('label', {class: 'nr-pick'}, pick) : null,
+            h('h3', {}, opens ? opener({'data-key': 'name-' + id}, item.name) : item.name), h('div', {class: 'nr-divider'}),
+            h('div', {class: 'nr-body'},
+                h('div', {class: 'nr-fields'}, field('Profile', profileLabel(item)), field('Voice', item.voice || 'Connector default'),
+                    item.scope === 'object' ? field('Object', item.object_hint || 'Any') : field('Status', [at.text, at.pending].filter(Boolean).join(' · ')),
+                    item.builtIn ? h('div', {}, h('span', {class: 'synth-pill nr-chip', title: 'Comes with SYNTH', text: 'Built-In'})) : null,
+                    h('div', {class: 'nr-excerpt synth-muted', text: String(item.personality).trim() || String(item.style).trim()})),
+                h('span', {class: 'nr-portrait', 'aria-hidden': 'true', text: SynthUi.narratorInitial(item.name)})),
+            foot);
+        if (opens) {
+            // A press on a control that is released outside it can send the click to the card.
+            let onControl = false;
+            node.addEventListener('pointerdown', event => { if (event.isPrimary) onControl = !!event.target.closest(CONTROLS); }, true);
+            on(node, 'click', event => {
+                if (event.defaultPrevented || onControl || event.target.closest(CONTROLS) || window.getSelection()?.toString()) return;
+                open(event);
+            });
+        }
+        return node;
+    };
+
+    const chosen = () => library.narrators.filter(item => picked.has(item.definition_id));
+    // Redraws everything that depends on the library, the save, the filters or the selection.
+    const draw = () => {
+        picked.forEach(id => { if (!library.narrators.some(item => item.definition_id === id)) picked.delete(id); });
+        const all = items();
+        const rank = item => (standing(item).lead ? 0 : item.builtIn ? 1 : 2);
+        shown = all.filter(matches).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+        const objects = shown.filter(item => item.scope === 'object');
+        cards.replaceChildren(...shown.filter(item => item.scope !== 'object').map(card));
+        objectCards.replaceChildren(...objects.map(card));
+        $('[data-objects]').hidden = objects.length === 0;
+        $('[data-none]').hidden = shown.length > 0;
+        const total = all.filter(item => !!item.retired === shows('retired')).length;
+        $('[data-count]').replaceChildren('Showing ', h('strong', {text: String(shown.length)}), ' of ', h('strong', {text: String(total)}), total === 1 ? ' narrator' : ' narrators',
+            library.ready && !library.rosters.length ? '. No save uses private narrators yet. Add one in game with /narrator select.' : '');
+
+        const selection = chosen();
+        $('[data-bulk]').hidden = selection.length === 0;
+        $('[data-count]').hidden = selection.length > 0;
+        $('[data-bulk-count]').textContent = selection.length + ' selected';
+        $('[data-bulk-join]').disabled = working || !selection.some(item => standing(item).canJoin && !standing(item).joined);
+        $('[data-bulk-leave]').disabled = working || !selection.some(item => standing(item).canJoin && standing(item).joined);
+        $('[data-bulk-retire]').disabled = working;
+        const listed = shown.filter(selectable);
+        $('[data-select-all]').textContent = listed.length > 0 && listed.every(item => picked.has(item.definition_id)) ? 'Clear selection' : 'Select all shown';
+        $('[data-select-all]').disabled = listed.length === 0;
+
+        if (lastKey && !editor.item() && document.activeElement === document.body) {
+            const again = key => root.querySelector(`[data-key="${CSS.escape(key)}"]:not(:disabled)`);
+            (again(lastKey) ?? again(lastKey.replace(/^[a-z]+-/, 'edit-')) ?? $('#nr-library-title')).focus({preventScroll: true});
+        }
+    };
+    // The toolbar parts that come from the library: the save picker, the profile choices and the Retired pill.
+    const drawTools = () => {
+        const row = roster();
+        const many = library.rosters.length > 1;
+        const played = entry => 'last played ' + SynthUi.formatLocalTime(entry.updated_at);
+        $('[data-save-picker]').hidden = !row;
+        picker.hidden = !many;
+        $('[data-save-name]').hidden = many;
+        if (row) {
+            picker.replaceChildren(...library.rosters.map(entry => h('option', {value: entry.playthrough_id, text: saveName(entry) + ' · ' + played(entry)})));
+            picker.value = row.playthrough_id;
+            $('[data-save-name]').textContent = saveName(row);
+            $('[data-save-name]').title = 'Save ' + row.playthrough_id + ', ' + played(row);
+        }
+        const choice = $('[data-profile-filter]');
+        const before = choice.value;
+        const used = new Map(items().map(item => [String(item.profile_id ?? 'default'), profileLabel(item)]));
+        choice.replaceChildren(h('option', {value: '', text: 'All Profiles'}), ...[...used].sort((a, b) => a[1].localeCompare(b[1])).map(([value, text]) => h('option', {value, text})));
+        choice.value = used.has(before) ? before : '';
+        const retired = $('[data-show="retired"]');
+        retired.parentElement.hidden = library.retired.length === 0;
+        if (!library.retired.length) retired.checked = false;
+        retired.nextElementSibling.textContent = 'Retired (' + library.retired.length + ')';
+    };
+
+    // Reads the library again. Only the newest read is shown.
+    const load = async () => {
+        const mine = ++version;
+        try {
+            const answer = await api.json(url.root('/narrator/private'), {signal});
+            if (signal.aborted || mine !== version) return;
+            library = answer;
+        } catch (error) {
+            if (signal.aborted || mine !== version) return;
+            status(line, error.message || 'The private narrators could not be read.', 'error');
+            if (!started) { drawTools(); draw(); }
+            return;
+        }
+        $('[data-new]').disabled = $('[data-import]').disabled = !library.ready;
+        drawTools();
+        draw();
+        if (!library.ready) status(line, 'Private narrator tables are not installed yet. Run the database update, then reload this page.');
+        else if (!started) status(line, '');
+        const open = editor.item();
+        if (open && !open.isNew && !open.builtIn) editor.sync(find(open.definition_id));
+        editor.follow();
+    };
+
+    // ---- Opening and closing the editor -----------------------------------------------------------------------------------
+
+    const openId = () => (editor.item()?.isNew ? 'new' : editor.item()?.definition_id ?? null);
+    // Puts the open record in the address and keeps the chosen save.
+    const address = (id, replace = false) => {
+        const next = new URL(location.href);
+        if (id) next.searchParams.set('narrator_definition', id);
+        else next.searchParams.delete('narrator_definition');
+        if (next.href !== location.href) history[replace ? 'replaceState' : 'pushState'](history.state, '', next);
+    };
+    const reveal = (target, prefill, note) => {
+        const before = openId();
+        if (target === 'new') {
+            editor.show({name: '', voice: '', personality: '', background: '', style: '', profile_id: null, ...prefill, isNew: true, retired: false, definition_id: null}, {draft: !!prefill, note});
+        } else {
+            editor.show(target ? find(target) : null);
+        }
+        if (!target && before) (root.querySelector(`[data-key="${CSS.escape('edit-' + before)}"]`) ?? $('#nr-library-title')).focus({preventScroll: true});
+    };
+    const mayLeave = () => !editor.busy() && (!editor.dirty() || window.confirm('Discard unsaved narrator changes?'));
+    // target: a definition ID, 'builtin', 'new', or null to close.
+    const navigate = (target, prefill, note) => {
+        if (!mayLeave()) return;
+        address(target);
+        reveal(target, prefill, note);
+    };
+    const requested = () => {
+        const wanted = new URLSearchParams(location.search).getAll('narrator_definition');
+        return wanted.length > 1 ? 'invalid' : wanted[0] || null;
+    };
+    const openRequested = () => {
+        const wanted = requested();
+        const usable = wanted === null || (wanted === 'new' ? library.ready : find(wanted) !== null);
+        reveal(usable ? wanted : null);
+        if (!usable) status(line, 'This narrator link is invalid or unavailable. Choose a narrator or create one.', 'error');
+    };
+    window.addEventListener('popstate', () => {
+        if (!started || requested() === openId()) return;
+        if (mayLeave()) openRequested();
+        else address(openId());
+    }, {signal});
+
+    // ---- Import, export and retire -----------------------------------------------------------------------------------------
+
+    const exportItems = list => {
+        const narrators = list.map(item => ({name: item.name, personality: item.personality, background: item.background, style: item.style, voice: item.voice,
+            profile: library.profiles.find(profile => profile.id === item.profile_id)?.label ?? null,
+            ...(item.scope === 'object' ? {scope: 'object', object_hint: item.object_hint} : {narrator_actions_enabled: item.narrator_actions_enabled, behaviour: {...item.behaviour}})}));
+        const blob = URL.createObjectURL(new Blob([JSON.stringify({format: 'synth-narrators', version: 1, narrators}, null, 2)], {type: 'application/json'}));
+        const name = list.length === 1 ? list[0].name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
+        h('a', {href: blob, download: (name || 'narrators') + '.json'}).click();
+        setTimeout(() => URL.revokeObjectURL(blob), 1000);
+    };
+    const importFile = async source => {
+        if (source.size > MAX_FILE) throw new Error('This file is too large to be a narrator export.');
+        let data = null;
+        try { data = JSON.parse(await source.text()); } catch { /* Reported below. */ }
+        const list = data?.format === 'synth-narrators' && data.version === 1 && Array.isArray(data.narrators) ? data.narrators : [];
+        if (!list.length || list.some(entry => entry === null || typeof entry !== 'object')) throw new Error('This file is not a narrator export.');
+        if (list.some(entry => typeof entry.name !== 'string' || !entry.name.trim())) throw new Error('A narrator in this file has no name.');
+        if (list.length === 1) {
+            // One narrator opens as a draft to review. Nothing is stored until it is created.
+            const [entry] = list;
+            const text = Object.fromEntries(['name', 'voice', 'personality', 'background', 'style', 'object_hint'].map(key => [key, typeof entry[key] === 'string' ? entry[key] : '']));
+            const found = library.profiles.filter(profile => profile.label === entry.profile);
+            navigate('new', {...text, scope: entry.scope === 'object' ? 'object' : 'narrator', profile_id: found.length === 1 ? found[0].id : null,
+                narrator_actions_enabled: entry.narrator_actions_enabled !== false, behaviour: entry.behaviour && typeof entry.behaviour === 'object' ? entry.behaviour : {}},
+            'Check this narrator, then create it.' + (entry.profile && found.length !== 1 ? ' This server has no single profile called ' + entry.profile + ', so Server Default is chosen.' : ''));
+            return;
+        }
+        const names = list.slice(0, 8).map(entry => entry.name.trim()).join(', ') + (list.length > 8 ? ' and ' + (list.length - 8) + ' more' : '');
+        if (!window.confirm('Create ' + list.length + ' narrators from this file?\n\n' + names)) return;
+        const answer = await post('/import', {file: data});
+        if (signal.aborted) return;
+        toast('Created ' + answer.created.length + ' narrators.');
+        await load();
+        if (answer.unmatched.length) status(line, 'No matching profile on this server for ' + answer.unmatched.join(', ') + '. They use Server Default.');
+    };
+    // Retires one after another, and names each narrator that was refused.
+    const retire = async list => {
+        if (working || !list.length) return;
+        const one = list.length === 1;
+        if (!window.confirm((one ? 'Retire ' + list[0].name + '?' : 'Retire ' + list.length + ' narrators?\n\n' + list.map(item => item.name).join(', '))
+            + '\n\nIt is hidden here and cannot join another save. Older saves keep the revision they already use.')) return;
+        working = true;
+        draw();
+        const failed = [];
+        for (const item of list) {
             try {
-                let current;
-                if (!checkOnly && valid(action)) {
-                    status(note, 'Saving…');
-                    const body = {activated: wanted, expected_revision: action.revision};
-                    try {
-                        const reply = await api.json(url.edit('/action-catalog/' + encodeURIComponent(code)) + '?scope=narrator',
-                            {method: 'PATCH', body, purpose: api.EDIT, signal});
-                        if (signal.aborted) return;
-                        if (reply.ok === true && reply.code === code && valid(reply.action)
-                            && reply.action.revision && reply.activated === reply.action.activated) current = reply.action;
-                    } catch (error) {
-                        if (signal.aborted) return;
-                        if (!error.unknown) reason = error.code === 'stale_revision'
-                            ? 'Another edit was saved first.' : error.message;
-                    }
-                }
-                if (!current) {
-                    status(note, 'Checking current state…');
-                    const latest = await api.json(url.edit('/action-catalog'), {signal});
-                    if (signal.aborted) return;
-                    current = [...latest.actions, ...latest.custom].find(item => item.code === code);
-                    if (current && !valid(current)) throw new Error();
-                }
-                if (!current?.offers.narrator) {
-                    row.remove();
-                    refreshActionNote();
-                    status(actionStatus, code + ' is no longer offered to the narrator.');
-                    return;
-                }
-                action = current;
-                checkOnly = false;
-                if (action.activated === wanted) {
-                    wanted = !action.activated;
-                    show();
-                    status(note, '');
-                    toast(code + (action.activated ? ' is on.' : ' is off.'));
-                } else {
-                    show();
-                    button.textContent = wanted ? 'Retry Switch On' : 'Retry Switch Off';
-                    status(note, (reason || 'Change not confirmed.') + (wanted ? ' Currently off. Requested on.' : ' Currently on. Requested off.')
-                        + (action.revision ? '' : ' This server cannot check for concurrent edits.'), 'error');
-                }
+                await post('/' + encodeURIComponent(item.definition_id) + '/retire', {expected_revision: item.revision_id});
+                if (openId() === item.definition_id) { address(null); reveal(null); }
             } catch (error) {
                 if (signal.aborted) return;
-                checkOnly = true;
-                button.textContent = 'Check Current State';
-                status(note, 'Could not verify the switch.' + (wanted ? ' Requested on.' : ' Requested off.'), 'error');
-            } finally {
-                button.disabled = false;
+                failed.push(item.name + ': ' + (error.unknown ? 'the server did not confirm it' : error.message));
             }
-        });
-        return row;
-    };
-    const loadActions = async () => {
-        try {
-            const catalog = await api.json(url.edit('/action-catalog'), {signal});
-            if (signal.aborted) return;
-            const actions = [...(catalog.actions ?? []), ...(catalog.custom ?? [])].filter(action => action.offers?.narrator);
-            status(actionStatus, actions.length ? '' : 'No action is offered to the narrator.');
-            actionRows.replaceChildren(...actions.map(actionRow));
-            refreshActionNote();
-            $('[data-actions]').hidden = false;
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            $('[data-actions]').hidden = false;
-            actionStatus.closest('.nr-shared').open = true;
-            status(actionStatus, error.message || 'The narrator actions could not be read.', 'error');
+        }
+        working = false;
+        await load();
+        if (signal.aborted) return;
+        if (!editor.item() && document.activeElement === document.body) $('#nr-library-title').focus({preventScroll: true});
+        if (list.length > failed.length) toast(one ? 'Retired ' + list[0].name + '.' : 'Retired ' + (list.length - failed.length) + ' narrators.');
+        if (failed.length) {
+            status(line, 'Not retired: ' + failed.join('; '), 'error');
+            if (editor.item()) editor.note('Not retired: ' + failed.join('; '));
         }
     };
 
-    // Private narrators: the library of named narrators only the player hears. Each save is a new immutable revision.
-    const privateCard = $('[data-private]');
-    const privateStatus = $('[data-private-status]');
-    const privateRows = $('[data-private-rows]');
-    const privateForm = $('[data-private-form]');
-    const privateSave = $('[data-private-save]');
-    const privateCancel = $('[data-private-cancel]');
-    const PRIVATE_FIELDS = ['name', 'voice', 'personality', 'background', 'style'];
-    const search = $('[data-private-search]');
-    const recordStatus = $('[data-record-status]');
-    const newRecord = $('[data-private-new]');
-    const requested = new URLSearchParams(location.search).getAll('narrator_definition');
-    let editingId = '';
-    let editingRevision;
-    let privateBusy = false;
-    let libraryReady = false;
-    let baseline;
-    const objectRows = $('[data-object-rows]');
-    const objectHint = $('[data-object-hint]');
-    const privateValues = () => [...PRIVATE_FIELDS, 'profile_id', 'scope', 'object_hint'].map(field => privateForm.elements[field].value)
-        .concat(privateForm.elements.narrator_actions_enabled.checked);
-    // A talking object (scope "object") is bound in game instead of selected, and its hint describes the thing it speaks from.
-    const showScope = () => {
-        objectHint.hidden = privateForm.elements.scope.value !== 'object';
-        $('[data-private-actions]').hidden = !objectHint.hidden;
-    };
-    privateForm.elements.scope.addEventListener('change', showScope);
-    const privateDirty = () => baseline && !same(baseline, privateValues());
-    const recordUrl = id => url.ui('/configuration', {tab: 'narration', narrator_definition: id}) + '#private-narrators';
-    const filterDirectory = () => {
-        const term = search.value.trim().toLowerCase();
-        let count = 0;
-        for (const card of [...privateRows.children, ...objectRows.children]) {
-            card.hidden = !card.dataset.search.includes(term);
-            if (!card.hidden) count++;
-            const link = card.querySelector('a');
-            if (link) {
-                if (card.dataset.id === editingId) link.setAttribute('aria-current', 'true');
-                else link.removeAttribute('aria-current');
-            }
-        }
-        $('[data-private-count]').textContent = count ? count + ' of ' + (privateRows.childElementCount + objectRows.childElementCount) : 'No matching narrators';
-    };
-    search.addEventListener('input', filterDirectory);
-    // Fragment history can restore an older definition URL while the same editor stays mounted.
-    window.addEventListener('popstate', () => {
-        if (!baseline) return;
-        const current = new URL(location.href);
-        if (editingId) current.searchParams.set('narrator_definition', editingId);
-        else current.searchParams.delete('narrator_definition');
-        if (current.href !== location.href) history.replaceState(history.state, '', current);
-    }, {signal});
-    const privatePost = (path, body) => api.json(url.root('/narrator/private' + path),
-        {method: 'POST', purpose: api.EDIT, body: {...body, csrf_token: root.dataset.csrf || ''}, signal});
-    const chooseProfile = value => {
-        const select = privateForm.elements.profile_id;
-        if (value && ![...select.options].some(option => option.value === value)) {
-            select.append(h('option', {value, text: 'Profile ' + value + ' (unavailable)', disabled: true}));
-        }
-        select.value = value;
-    };
-    const editor = $('.nr-editor');
-    const heading = $('[data-private-form-title]');
-    const buttons = privateSave.parentElement;
-    const saveError = h('p', {class: 'synth-status', role: 'alert', tabindex: '-1'});
-    const bar = h('div', {class: 'nr-editor-bar'});
-    // Keep keyboard focus between the wrapped actions and the bottom of the dialog.
-    editor.addEventListener('focusin', ({target}) => {
-        if (bar.contains(target)) return;
-        const field = target.getBoundingClientRect();
-        const bounds = editor.getBoundingClientRect();
-        const top = Math.max(bounds.top, bar.getBoundingClientRect().bottom) + 8;
-        const bottom = bounds.bottom - 8;
-        if (field.top < top) editor.scrollTop -= top - field.top;
-        else if (field.bottom > bottom) editor.scrollTop += Math.min(field.bottom - bottom, field.top - top);
+    // ---- Controls --------------------------------------------------------------------------------------------------------------
+
+    const editor = SynthUi.narratorEditor(ctx, {
+        get profiles() { return profiles; },
+        get dynamicFields() { return dynamicFields; },
+        library: () => library, shared: () => shared, roster, saveName, standing, canEditSave: () => bound(roster()) && !!roster().conversation,
+        post, saveGroup, offer, link, navigate, exportItems, retire,
+        saved: async id => { address(id, true); await load(); },
+        sharedSaved: settings => {
+            shared = settings;
+            drawTools();
+            draw();
+            editor.show(builtIn(), {keep: true});
+        },
     });
-    editor.addEventListener('cancel', event => {
-        event.preventDefault();
-        navigate(null);
+
+    document.addEventListener('pointerdown', () => { lastKey = null; }, {signal, capture: true});
+    on(root, 'focusin', event => { lastKey = event.target.dataset.key ?? null; });
+    on($('[data-new]'), 'click', () => navigate('new'));
+    on($('[data-refresh]'), 'click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        status(line, '');
+        await load();
+        button.disabled = false;
+        if (document.activeElement === document.body) button.focus();
     });
-    // narrator: a record to edit, 'new' for an empty editor (New Narrator), or null for no editor.
-    const editPrivate = target => {
-        const creating = target === 'new';
-        const narrator = creating ? null : target;
-        status(recordStatus, '');
-        editingRevision = narrator?.revision_id;
-        editingId = narrator ? narrator.definition_id : '';
-        PRIVATE_FIELDS.forEach(field => { privateForm.elements[field].value = narrator ? narrator[field] : ''; });
-        chooseProfile(narrator?.profile_id == null ? '' : String(narrator.profile_id));
-        privateForm.elements.scope.value = narrator?.scope === 'object' ? 'object' : 'narrator';
-        privateForm.elements.scope.disabled = !!narrator;
-        privateForm.elements.narrator_actions_enabled.checked = narrator?.narrator_actions_enabled ?? true;
-        privateForm.elements.object_hint.value = narrator?.object_hint ?? '';
-        showScope();
-        heading.textContent = narrator ? 'Edit ' + narrator.name + ' (new revision)' : 'New Private Narrator';
-        privateSave.textContent = narrator ? 'Save Revision' : 'Create Narrator';
-        privateCancel.hidden = !narrator;
-        $('[data-private-id]').textContent = editingId;
-        $('[data-private-id]').hidden = !editingId;
-        baseline = privateValues();
-        privateForm.hidden = privateSave.disabled = !libraryReady;
-        filterDirectory();
-        // Keep one form and one revision baseline. As CHIM, every narrator, new or named, is edited in the editor window.
-        if (narrator || creating) {
-            status(saveError, '');
-            buttons.prepend(privateCancel);
-            bar.append(heading, buttons, recordStatus, privateStatus, saveError);
-            privateForm.prepend(bar);
-            editor.append(privateForm);
-            editor.showModal();
-            heading.focus();
-        } else if (editor.open) {
-            editor.close();
-            privateForm.prepend(heading);
-            buttons.append(privateCancel);
-            privateForm.append(buttons);
-            $('[data-private-list]').before(recordStatus);
-            $('[data-private-list]').before(privateStatus);
-            bar.remove();
-            editor.after(privateForm);
-            $('#nr-private-title').focus();
-        }
-        if (!narrator && !creating) privateForm.hidden = true;
-    };
-    // Moving between definitions never changes a save's selection or drops other dashboard drafts.
-    const navigate = narrator => {
-        if (privateBusy) return;
-        if (narrator && narrator !== 'new' && narrator.definition_id === editingId && narrator.revision_id === editingRevision) {
-            privateForm.elements.name.focus();
-            return;
-        }
-        if (privateDirty() && !window.confirm('Discard unsaved private narrator edits?')) return;
-        history.replaceState(history.state, '', recordUrl(narrator === 'new' ? undefined : narrator?.definition_id));
-        editPrivate(narrator);
-    };
-    const checkpoint = roster => JSON.stringify([roster.playthrough_id, roster.state_id]);
-    const choices = new Map();
-    const rosterStatus = $('[data-roster-status]');
-    let loadVersion = 0;
-    // Each playthrough saves guest choices separately from revision offers and shared narration settings.
-    const guestControls = (roster, available) => {
-        const key = checkpoint(roster);
-        const prefs = roster.conversation;
-        const draft = guestDrafts.get(key) ?? prefs;
-        const summary = h('summary', {text: 'Conversation guests'});
-        const details = h('details', {}, summary);
-        details.open = guestDrafts.has(key);
-        const form = h('form', {class: 'nr-private-form'});
-        const boxes = available.filter(item => item.definition_id !== roster.selected).map(item => {
-            const box = h('input', {type: 'checkbox', value: item.definition_id});
-            box.checked = (draft.included ?? []).includes(item.definition_id);
-            return {box, label: h('label', {class: 'st-context-option'}, box, ' ', item.name)};
-        });
-        if (!boxes.length && !draft.included?.length && !guestDrafts.has(key)) return null;
-        const chance = h('input', {type: 'number', min: 0, max: 100, step: 1});
-        chance.required = true;
-        chance.value = draft.chance ?? 15;
-        const limit = h('select', {}, h('option', {value: '1', text: '1'}), h('option', {value: '2', text: '2'}), h('option', {value: '3', text: '3'}));
-        limit.value = draft.limit ?? 2;
-        // Who makes the chorus's automatic comments; the decision model is asked only while chorus decisions are on.
-        const automatic = h('select', {}, h('option', {value: 'lead', text: 'Lead voice only'}), h('option', {value: 'decide', text: 'Decision model picks'}));
-        automatic.value = draft.automatic === 'decide' ? 'decide' : 'lead';
-        const save = h('button', {type: 'submit', class: 'btn-save', text: 'Save Guests'});
-        const message = h('p', {class: 'synth-status', role: 'status'});
-        const clear = h('button', {type: 'button', class: 'btn-sm', text: 'Clear All'});
-        const reset = h('button', {type: 'button', class: 'btn-sm', text: 'Reload Guests'});
-        reset.addEventListener('click', () => {
-            if (guestDrafts.has(key) && !window.confirm('Discard these guest edits and reload the saved choices?')) return;
-            fields.disabled = true;
-            loadPrivate(key).finally(() => { fields.disabled = false; });
-        });
-        const fields = h('fieldset', {}, h('legend', {text: 'Invited narrators'}),
-            h('div', {class: 'nr-private-actions'}, ...boxes.map(item => item.label)),
-            h('div', {class: 'nr-private-grid'}, h('label', {}, 'Chance (%)', chance), h('label', {}, 'Max Replies', limit), h('label', {}, 'Automatic Comments', automatic)), h('div', {class: 'nr-private-actions'}, save, clear, reset));
-        form.append(fields, message);
-        // A different save can have a smaller roster. Preserve guests absent here unless explicitly cleared.
-        let hidden = (draft.included ?? []).filter(id => !boxes.some(item => item.box.value === id));
-        const values = () => ({revision: draft.revision, chance: chance.value, limit: Number(limit.value), automatic: automatic.value,
-            included: [...hidden, ...boxes.filter(item => item.box.checked).map(item => item.box.value)]});
-        const showCount = () => {
-            summary.textContent = 'Conversation Guests (' + boxes.filter(item => item.box.checked).length + ' here'
-                + (hidden.length ? ', ' + hidden.length + ' inactive' : '') + ')';
-        };
-        showCount();
-        if (draft.revision !== prefs.revision || hidden.some(id => !prefs.included?.includes(id))) {
-            save.disabled = true;
-            status(message, 'Guest choices changed. Reload guests to discard these edits and see the saved choices.', 'error');
-        }
-        form.addEventListener('input', () => { guestDrafts.set(key, values()); showCount(); });
-        clear.addEventListener('click', () => {
-            hidden = [];
-            boxes.forEach(item => { item.box.checked = false; });
-            guestDrafts.set(key, values());
-            showCount();
-        });
-        form.addEventListener('submit', async event => {
-            event.preventDefault();
-            if (save.disabled || fields.disabled) return;
-            const body = values();
-            if (body.included.length > 16) { status(message, 'Clear inactive guests before adding more.', 'error'); return; }
-            fields.disabled = true;
-            try {
-                const result = await privatePost('/conversation', {...body, chance: Number(body.chance),
-                    state_id: roster.state_id, playthrough_id: roster.playthrough_id});
-                if (!form.isConnected) return;
-                draft.revision = result.revision;
-                guestDrafts.delete(key);
-                status(message, 'Guest settings saved.');
-            } catch (error) {
-                if (error?.name === 'AbortError') return;
-                save.disabled = error.status === 409 || error.unknown;
-                status(message, save.disabled ? 'Save unconfirmed. Reload guests to check the current save and choices.' : error.message, 'error');
-            } finally {
-                fields.disabled = false;
-            }
-        });
-        details.append(form);
-        return details;
-    };
-    const loadPrivate = async discardKey => {
-        const version = ++loadVersion;
-        let library;
+    on($('[data-import]'), 'click', () => file.click());
+    on(file, 'change', async () => {
+        const [source] = file.files;
+        file.value = '';
+        if (!source || working) return;
+        working = $('[data-import]').disabled = true;
+        status(line, '');
         try {
-            library = await api.json(url.root('/narrator/private'), {signal});
-            if (signal.aborted || version !== loadVersion) return;
+            await importFile(source);
         } catch (error) {
-            if (signal.aborted || version !== loadVersion || error?.name === 'AbortError') return;
-            privateCard.hidden = false;
-            status(privateStatus, error.message || 'The private narrators could not be read.', 'error');
-            return;
-        }
-        privateCard.hidden = false;
-        libraryReady = library.ready;
-        if (!libraryReady) {
-            newRecord.disabled = true;
-            $('[data-roster-list]').hidden = $('[data-private-list]').hidden = true;
-            privateForm.hidden = !editor.open;
-            privateSave.disabled = true;
-            status(privateStatus, 'Private narrator tables are not installed yet. Run the database update, then reload this page.');
-            return;
-        }
-        const labels = new Map(library.profiles.map(item => [item.id, item.label || 'Profile ' + item.id]));
-        const select = privateForm.elements.profile_id;
-        const chosen = select.value;
-        select.replaceChildren(h('option', {value: '', text: 'Server Default'}),
-            ...library.profiles.map(item => h('option', {value: String(item.id), text: labels.get(item.id)})));
-        chooseProfile(chosen);
-        newRecord.disabled = false;
-        status(privateStatus, '');
-        $('[data-private-list]').hidden = library.narrators.length === 0;
-        // Only a unique private definition can be addressed by the library write routes.
-        const editable = item => typeof item.definition_id === 'string' && /^nd-[0-9a-f]{32}$/.test(item.definition_id) && !item.builtIn && !item.built_in
-            && library.narrators.filter(other => other.definition_id === item.definition_id).length === 1;
-        const cards = library.narrators.map(narrator => {
-            const id = narrator.definition_id;
-            const profile = narrator.profile_id === null ? 'Server Default'
-                : (labels.get(narrator.profile_id) ?? 'Profile ' + narrator.profile_id + ' (unavailable)');
-            const voice = narrator.voice || 'Profile default';
-            const edit = h('a', {class: 'button btn-sm', href: recordUrl(id), text: 'Edit', 'aria-label': 'Edit ' + narrator.name});
-            edit.addEventListener('click', event => {
-                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
-                event.preventDefault();
-                navigate(narrator);
-            });
-            const retire = h('button', {type: 'button', class: 'btn-sm', text: 'Retire', 'aria-label': 'Retire ' + narrator.name});
-            retire.addEventListener('click', async () => {
-                if (privateBusy) return;
-                if (editingId === id && privateDirty()) {
-                    status(recordStatus, 'Save or cancel your edits before retiring this narrator.', 'error');
-                    return;
-                }
-                if (!window.confirm('Retire ' + narrator.name + '? Saves that already use it keep their revision.')) return;
-                privateBusy = privateForm.inert = retire.disabled = true;
-                try {
-                    await privatePost('/' + encodeURIComponent(narrator.definition_id) + '/retire', {expected_revision: narrator.revision_id});
-                    if (editingId === id) {
-                        history.replaceState(history.state, '', recordUrl());
-                        editPrivate(null);
-                    }
-                    toast('Narrator retired. Saves that already use it keep their revision.');
-                    await loadPrivate();
-                } catch (error) {
-                    if (error?.name === 'AbortError') return;
-                    retire.disabled = false;
-                    status(privateStatus, error.message || 'The narrator could not be retired.', 'error');
-                } finally {
-                    privateBusy = privateForm.inert = false;
-                }
-            });
-            const revisions = h('details', {}, h('summary', {}, 'Revision ' + narrator.revision_id, ' ', h('span', {class: 'synth-muted', text: '(' + narrator.revisions + ' total)'})),
-                h('small', {class: 'synth-muted', text: id}),
-                h('ul', {class: 'nr-private-history synth-muted'}, ...narrator.history.map(item => h('li', {text: item.revision_id + ' · ' + item.name + ' · ' + item.created_at}))));
-            const openable = editable(narrator);
-            const card = h('article', {'data-id': id, 'data-search': [narrator.name, id, profile, voice].join(' ').toLowerCase()},
-                h('h3', {text: narrator.name}),
-                h('div', {class: 'nr-divider'}),
-                h('div', {class: 'nr-body'},
-                    h('div', {class: 'nr-fields'},
-                        h('div', {}, h('span', {class: 'synth-muted', text: 'Profile: '}), profile),
-                        h('div', {}, h('span', {class: 'synth-muted', text: 'Voice: '}), voice),
-                        narrator.scope === 'object' && narrator.object_hint
-                            ? h('div', {}, h('span', {class: 'synth-muted', text: 'Object: '}), narrator.object_hint) : null,
-                        h('div', {class: 'nr-excerpt synth-muted', text: narrator.personality?.trim() || narrator.style?.trim() || ''})),
-                    h('span', {class: 'nr-portrait', 'aria-hidden': 'true', text: Array.from(narrator.name.trim())[0]?.toUpperCase() || '?'})),
-                h('div', {class: 'nr-private-actions nr-foot'}, revisions, openable ? [edit, retire] : null));
-            if (openable) {
-                card.classList.add('nr-openable');
-                const controls = '.nr-foot, details, summary, a, button, input, label, select, textarea, [contenteditable]';
-                // A press on a control and release outside it can send the click to the card.
-                let startedOnControl = false;
-                card.addEventListener('pointerdown', event => {
-                    if (event.isPrimary) startedOnControl = !!event.target.closest(controls);
-                }, true);
-                card.addEventListener('click', event => {
-                    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                    if (startedOnControl || event.target.closest(controls)) return;
-                    if (window.getSelection()?.toString()) return;
-                    navigate(narrator);
-                });
-            }
-            return card;
-        });
-        // Talking objects are listed apart from the narrators and are never offered as a save's narrator.
-        privateRows.replaceChildren(...cards.filter((card, index) => library.narrators[index].scope !== 'object'));
-        objectRows.replaceChildren(...cards.filter((card, index) => library.narrators[index].scope === 'object'));
-        document.querySelectorAll('[data-object-heading]').forEach(node => { node.hidden = objectRows.childElementCount === 0; });
-        filterDirectory();
-        if (!baseline) {
-            const match = requested.length === 1 && library.narrators.find(item => item.definition_id === requested[0] && editable(item));
-            if (!requested.length || match) editPrivate(match || null);
-            else {
-                status(recordStatus, 'This narrator link is invalid or unavailable. Choose a narrator or create one.', 'error');
-                recordStatus.scrollIntoView({block: 'center'});
-            }
-        } else {
-            privateForm.hidden = !editor.open;
-            const stale = editingId && !library.narrators.some(item => item.definition_id === editingId
-                && item.revision_id === editingRevision && editable(item));
-            privateSave.disabled = !!stale;
-            status(recordStatus, stale ? 'This narrator changed or is unavailable. Your draft is preserved. Reopen a current record or cancel.' : '', stale ? 'error' : 'status');
-        }
-        // A save's roster changes only in game. "Send to game" offers a newer library revision; the player accepts it there.
-        const rosters = library.rosters ?? [];
-        const latest = new Map(library.narrators.filter(narrator => narrator.scope !== 'object')
-            .map(narrator => [narrator.definition_id, narrator.revision_id]));
-        const objectIds = new Set(library.narrators.filter(narrator => narrator.scope === 'object').map(narrator => narrator.definition_id));
-        const offers = library.offers ?? {};
-        if (discardKey) guestDrafts.delete(discardKey);
-        const parked = [...guestDrafts.keys()].filter(key => !rosters.some(row => checkpoint(row) === key));
-        status(rosterStatus, parked.length ? 'Guest edits for another checkpoint are held until you return to it.' : '');
-        $('[data-discard-parked]').hidden = !parked.length;
-        $('[data-discard-parked]').onclick = () => {
-            parked.forEach(key => guestDrafts.delete(key));
-            status(rosterStatus, '');
-            $('[data-discard-parked]').hidden = true;
-        };
-        $('[data-roster-empty]').hidden = rosters.length !== 0;
-        $('[data-roster-list]').hidden = rosters.length === 0;
-        $('[data-roster-rows]').replaceChildren(...rosters.map(roster => {
-            const key = checkpoint(roster);
-            const bound = roster.playthrough_id && Number.isSafeInteger(roster.state_id) && roster.state_id > 0;
-            const waiting = bound && offers[roster.state_id];
-            const available = roster.applied.filter(item => latest.has(item.definition_id));
-            const actions = h('div', {class: 'nr-private-actions'});
-            const message = h('p', {class: 'synth-status', role: 'status'});
-            const offer = async (id, revision, changeSelection) => {
-                const buttons = cell.querySelectorAll(':scope > .nr-private-actions > :is(button, select), .nr-roster button');
-                buttons.forEach(button => { button.disabled = true; });
-                try {
-                    await privatePost('/' + encodeURIComponent(id) + '/offer', {playthrough_id: roster.playthrough_id,
-                        state_id: roster.state_id, revision_id: revision, switch: changeSelection});
-                    choices.delete(key);
-                    toast('Sent. Use /narrator accept or /narrator decline in game.');
-                    await loadPrivate();
-                } catch (error) {
-                    if (error?.name === 'AbortError') return;
-                    status(message, (error.message || 'Offer unconfirmed.') + ' Refresh rosters before trying again.', 'error');
-                }
-            };
-            if (bound && available.length && !waiting) {
-                const choice = h('select', {'aria-label': 'Narrator for ' + roster.playthrough_id},
-                    h('option', {value: '', text: 'Choose narrator'}),
-                    ...available.map(item => h('option', {value: item.definition_id, text: item.name + ' (rev ' + item.revision_id + ')'})));
-                const requested = choices.get(key) ?? roster.selected;
-                choice.value = available.some(item => item.definition_id === requested) ? requested : '';
-                const change = h('button', {type: 'button', class: 'btn-sm', text: 'Request Switch'});
-                const refreshChoice = () => { change.disabled = !choice.value || choice.value === roster.selected; };
-                choice.addEventListener('change', () => { choices.set(key, choice.value); refreshChoice(); });
-                refreshChoice();
-                change.addEventListener('click', () => offer(choice.value,
-                    available.find(item => item.definition_id === choice.value).revision_id, true));
-                actions.append(choice, change);
-            }
-            if (Object.values(offers).some(item => item.playthrough_id === roster.playthrough_id && item !== waiting))
-                actions.append(h('span', {class: 'synth-muted', text: 'Another save has a pending offer.'}));
-            const items = roster.applied.map(item => {
-                const label = item.name + ' (rev ' + item.revision_id + ')' + (item.definition_id === roster.selected ? ', selected' : '')
-                    + (objectIds.has(item.definition_id) ? ', talking object' : '');
-                const newest = latest.get(item.definition_id);
-                if (waiting?.definition_id === item.definition_id) return h('li', {}, label, ' ', h('strong', {
-                    text: (waiting.switch ? 'Switch' : 'Revision ' + waiting.revision_id) + ' waiting in game'}));
-                if (!bound || waiting || newest === undefined || newest <= item.revision_id) return h('li', {text: label});
-                const send = h('button', {type: 'button', class: 'btn-sm', text: 'Send rev ' + newest + ' to game',
-                    'aria-label': 'Send revision ' + newest + ' of ' + item.name + ' to ' + roster.playthrough_id});
-                send.addEventListener('click', () => offer(item.definition_id, newest, false));
-                return h('li', {}, label, ' ', send);
-            });
-            const cell = h('div', {}, actions, message, items.length === 0 ? h('span', {class: 'synth-muted', text: 'None'}) : h('ul', {class: 'nr-roster'}, ...items));
-            if (!bound) status(message, 'Refresh rosters after the game reports a checkpoint.');
-            const guests = bound && roster.conversation && guestControls(roster, available);
-            if (guests) cell.append(guests);
-            return h('section', {class: 'nr-checkpoint'},
-                h('div', {class: 'nr-private-actions'}, h('strong', {text: roster.playthrough_id}),
-                    h('span', {class: 'synth-muted', text: 'Last played ' + roster.updated_at})), cell);
-        }));
-    };
-    $('[data-refresh-rosters]').addEventListener('click', () => loadPrivate());
-    privateCancel.addEventListener('click', () => navigate(null));
-    newRecord.addEventListener('click', () => navigate('new'));
-    privateForm.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (privateBusy || privateForm.hidden || privateSave.disabled) return;
-        const feedback = editor.open ? saveError : privateStatus;
-        status(feedback, '');
-        if (!privateForm.elements.name.value.trim()) { status(feedback, 'A narrator needs a name.', 'error'); return; }
-        if (privateForm.elements.profile_id.selectedOptions[0]?.disabled) {
-            status(feedback, 'Choose an available profile or Server default.', 'error');
-            return;
-        }
-        const body = Object.fromEntries(PRIVATE_FIELDS.map(field => [field, privateForm.elements[field].value]));
-        body.profile_id = privateForm.elements.profile_id.value === '' ? null : Number(privateForm.elements.profile_id.value);
-        // The scope is chosen once, on Create; only a talking object sends its hint.
-        if (!editingId) body.scope = privateForm.elements.scope.value;
-        if (privateForm.elements.scope.value === 'object') body.object_hint = privateForm.elements.object_hint.value;
-        else body.narrator_actions_enabled = privateForm.elements.narrator_actions_enabled.checked;
-        if (editingId) {
-            body.definition_id = editingId;
-            body.expected_revision = editingRevision;
-        }
-        privateBusy = privateForm.inert = true;
-        try {
-            const answer = await privatePost('', body);
-            if (signal.aborted) return;
-            toast('Saved ' + body.name.trim() + ' as revision ' + answer.revision_id + (privateForm.elements.scope.value === 'object'
-                ? '. Bind it to an object in game with /narrator object bind.' : '. Select it in game to apply it.'));
-            history.replaceState(history.state, '', recordUrl());
-            editPrivate(null);
-            await loadPrivate();
-        } catch (error) {
-            if (signal.aborted || error?.name === 'AbortError') return;
-            status(feedback, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
+            if (!signal.aborted) status(line, error.unknown ? 'The server did not confirm the import. Press Refresh to see what was created.' : error.message, 'error');
         } finally {
-            privateBusy = privateForm.inert = false;
-            if (!signal.aborted && editor.open && saveError.textContent) saveError.focus();
+            working = $('[data-import]').disabled = false;
+            draw();
         }
     });
-
-    // The built-in narrator's card, first in the directory as on CHIM; it opens the shared settings in their own window.
-    const builtinEditor = $('[data-builtin-editor]');
-    const builtinCard = (settings, profileList) => {
-        const profile = profileList.find(item => String(item.id) === String(settings.profile_id ?? ''));
-        const name = String(settings.roleplay_name || '').trim() || 'The Narrator';
-        const open = h('button', {type: 'button', class: 'nr-card-open', 'aria-label': 'Edit ' + name});
-        const card = h('article', {class: 'nr-openable'},
-            h('h3', {text: name}),
-            h('div', {class: 'nr-divider'}),
-            h('div', {class: 'nr-body'},
-                h('div', {class: 'nr-fields'},
-                    h('div', {}, h('span', {class: 'synth-muted', text: 'Profile: '}), profile ? (profile.name || 'Profile ' + profile.id) : 'Global'),
-                    h('div', {}, h('span', {class: 'synth-muted', text: 'Voice: '}), String(settings.voiceid || '').trim() || 'Not set'),
-                    h('div', {class: 'nr-excerpt synth-muted', text: 'The lead voice the player hears: when it speaks, who it is and how narration text is handled.'}))),
-            h('div', {class: 'nr-chips'}, h('span', {class: 'synth-pill nr-chip-builtin', title: 'Ships with SYNTH.', text: 'Built-In'})),
-            open);
-        const show = () => { builtinEditor.showModal(); builtinEditor.querySelector('#nr-builtin-title').focus(); };
-        card.addEventListener('click', show);
-        $('[data-builtin-rows]').replaceChildren(card);
+    on(picker, 'change', () => {
+        playthrough = picker.value;
+        const next = new URL(location.href);
+        next.searchParams.set('playthrough', playthrough);
+        history.replaceState(history.state, '', next);
+        draw();
+    });
+    root.querySelectorAll('[data-letter]').forEach((button, i, buttons) => on(button, 'click', () => {
+        letter = button.dataset.letter;
+        buttons.forEach(other => other.setAttribute('aria-pressed', String(other === button)));
+        draw();
+    }));
+    on($('.nr-pills'), 'change', draw);
+    const search = () => {
+        query = $('[data-search]').value.trim().toLowerCase();
+        everywhere = $('[data-search-all]').checked;
+        draw();
     };
-    // Closing keeps the drafts; Save All and Discard stay in the window's bar.
-    $('[data-builtin-close]').addEventListener('click', () => builtinEditor.close());
+    on($('[data-search-form]'), 'submit', event => { event.preventDefault(); search(); });
+    on($('[data-search-all]'), 'change', search);
+    // The box's own clear button shows everything again.
+    on($('[data-search]'), 'search', search);
+    on($('[data-select-all]'), 'click', () => {
+        const ids = shown.filter(selectable).map(item => item.definition_id);
+        const every = ids.every(id => picked.has(id));
+        ids.forEach(id => { if (every) picked.delete(id); else picked.add(id); });
+        draw();
+    });
+    on($('[data-bulk-clear]'), 'click', () => { picked.clear(); draw(); $('[data-select-all]').focus(); });
+    on($('[data-bulk-export]'), 'click', () => exportItems(chosen()));
+    on($('[data-bulk-retire]'), 'click', () => retire(chosen()));
+    for (const key of ['join', 'leave']) {
+        on($(`[data-bulk-${key}]`), 'click', async () => {
+            const ids = chosen().filter(item => standing(item).canJoin && standing(item).joined === (key === 'leave')).map(item => item.definition_id);
+            working = true;
+            draw();
+            const problem = await saveGroup({[key]: ids});
+            working = false;
+            if (signal.aborted) return;
+            draw();
+            if (document.activeElement === document.body) (root.querySelector('[data-bulk] button:not(:disabled)') ?? $('[data-select-all]')).focus();
+            if (!problem) toast(ids.length + (ids.length === 1 ? ' narrator ' : ' narrators ') + (key === 'join' ? 'joined' : 'left') + ' the chorus.');
+        });
+    }
 
     (async () => {
-        let answer, profiles;
         try {
-            [answer, profiles] = await Promise.all([
+            const [settings, list] = await Promise.all([
                 api.json(url.root('/narrator/settings'), {signal}),
                 api.json(url.edit('/profile') + '?limit=500&order=id', {signal}),
             ]);
+            shared = settings.settings;
+            dynamicFields = settings.dynamic_fields ?? [];
+            profiles = list.items ?? [];
         } catch (error) {
             if (error?.name !== 'AbortError') status(line, error.message || 'The narrator could not be read.', 'error');
             return;
         }
-        status(line, '');
-        render(answer.settings, {profiles: profiles.items ?? [], inline_modes: answer.inline_modes ?? [], dynamic_fields: answer.dynamic_fields ?? []});
-        builtinCard(answer.settings, profiles.items ?? []);
-        loadActions();
-        loadPrivate();
+        $('[data-library]').hidden = false;
+        await load();
+        if (signal.aborted) return;
+        started = true;
+        openRequested();
     })();
 
-    return release;
+    return guard(() => editor.dirty() || editor.busy() || working);
 });

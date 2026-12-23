@@ -142,12 +142,19 @@ function synth_rechat_load_candidates($connection, $db, array $event): array
 }
 
 // Share the exact first-candidate/terminal decision between profile-policy derivation and publication.
-function synth_rechat_candidate_plan(array $candidates, array $proof, string $mode, array $history): array
+// $pick is NextSpeakerChoice's answer: one nearby actor key, or empty to end the exchange. A stale pick is ignored.
+function synth_rechat_candidate_plan(array $candidates, array $proof, string $mode, array $history, ?string $pick = null): array
 {
     $speakerAvailable=false;
     foreach ($candidates as $candidate) {
         if (synth_rechat_actor_key($candidate['identity'])===synth_rechat_actor_key($proof['speaker'])
             && synth_rechat_candidate_available($candidate)) $speakerAvailable=true;
+    }
+    if ($speakerAvailable && $pick!==null) {
+        if ($pick==='') return ['candidate'=>null,'terminal_reason'=>'no_candidate'];
+        foreach (synth_rechat_rank_candidates($candidates,$proof,'group',$history) as $candidate) {
+            if (synth_rechat_actor_key($candidate['identity'])===$pick) return ['candidate'=>$candidate,'terminal_reason'=>null];
+        }
     }
     $ranked=$speakerAvailable ? synth_rechat_rank_candidates($candidates,$proof,$mode,$history) : [];
     return ['candidate'=>$ranked[0] ?? null,'terminal_reason'=>$ranked ? null : ($speakerAvailable ? 'no_candidate' : 'ineligible')];
@@ -155,17 +162,17 @@ function synth_rechat_candidate_plan(array $candidates, array $proof, string $mo
 
 // Random variety must not select a dead-end tight mode when an eligible captured NPC can reply.
 // Explicit tight mode keeps its original addressing restriction; round/probability controls stay separate.
-function synth_rechat_initial_candidate_plan(array $candidates, array $proof, string $mode): array
+function synth_rechat_initial_candidate_plan(array $candidates, array $proof, string $mode, ?string $pick = null): array
 {
     // A completed song is a one-shot performance. Only the verified server line can end the chain here.
     if (($proof['request']['payload']['kind'] ?? '') === 'bored'
         && ($proof['line']['line_id'] ?? null) === $proof['request']['request_id'].':'.\Synth\Managers\DialogueManager\SongLibrary::AMBIENT_SUFFIX) {
         return ['mode' => $mode === 'random' ? 'tight' : $mode, 'candidate' => null, 'terminal_reason' => 'ineligible'];
     }
-    if ($mode!=='random') return ['mode'=>$mode]+synth_rechat_candidate_plan($candidates,$proof,$mode,[]);
+    if ($mode!=='random') return ['mode'=>$mode]+synth_rechat_candidate_plan($candidates,$proof,$mode,[],$pick);
     $plans=[];$available=[];
     foreach (['tight','conversational','group'] as $resolved) {
-        $plan=['mode'=>$resolved]+synth_rechat_candidate_plan($candidates,$proof,$resolved,[]);
+        $plan=['mode'=>$resolved]+synth_rechat_candidate_plan($candidates,$proof,$resolved,[],$pick);
         $plans[]=$plan;
         if ($plan['candidate']!==null) $available[]=$plan;
     }
@@ -197,9 +204,9 @@ function synth_rechat_apply_limits($connection, $db, array $event, array $proof,
 }
 
 // Persist one responder per reserved request, before any profile globals, connector or speech work.
-function synth_rechat_select_responder($db, array $event): array
+function synth_rechat_select_responder($db, array $event, ?string $pick = null): array
 {
-    return $db->withNativeRequestLock(static function($connection,array $owner) use($db,$event) {
+    return $db->withNativeRequestLock(static function($connection,array $owner) use($db,$event,$pick) {
         if ($owner!==$event) throw new LogicException('rechat_selection_owner_changed');
         if (!\Synth\Core\DbManager\Dao\SavepointDao::open($connection,'synth_rechat_selection')) throw new RuntimeException('rechat_selection_savepoint_failed');
         try {
@@ -226,7 +233,7 @@ function synth_rechat_select_responder($db, array $event): array
                     foreach ($history as &$entry) $entry['identity']=$entry['identity']===null ? null : json_decode($entry['identity'],true,flags:JSON_THROW_ON_ERROR);
                     unset($entry);
                     $candidates=synth_rechat_apply_limits($connection,$db,$event,$proof,$candidates,$history);
-                    $plan=synth_rechat_candidate_plan($candidates,$proof,$reservation['mode'],$history);
+                    $plan=synth_rechat_candidate_plan($candidates,$proof,$reservation['mode'],$history,$pick);
                     $terminal=$plan['terminal_reason'];
                     if ($plan['candidate']!==null) {
                         $candidate=$plan['candidate']; $role='npc'; $terminal=null;

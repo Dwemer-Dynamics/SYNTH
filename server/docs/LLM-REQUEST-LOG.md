@@ -45,10 +45,27 @@ Refused, with nothing sent: a request with no recorded provider body or one cut 
 
 Request Logs' **Compare** (dialogue rows) does the same from the dashboard: the player picks a connector (label, driver and model are shown before sending), one click sends one replay (`POST /api/v1/edit/llm-request-log/{id}/replay`), and the original and its replays are shown side by side (`GET .../comparison`). The answer is only a log row: it is never queued for the game, voiced, or written to history, events or memory.
 
+## Speech, transcription and vision
+
+`public.core_media_request_log` holds one row per finished media request. Request Logs shows it through the Log select (`log=tts`, `stt` or `vision`), from the read-only edit API (`GET /api/v1/edit/media-request-log`).
+
+| Kind | Logged by | `input_text` | `output_text` | `details` |
+| --- | --- | --- | --- | --- |
+| `tts` | `TtsProviderRegistry::register` (every speech driver) | The spoken line | None | `voice`, `language`, `mood`, `cache_key`, `from_cache`, `audio_bytes` |
+| `stt` | `SttWrapper::transcribe` | None | The transcript | `language`, `audio_bytes`, `stage` (where it failed) |
+| `vision` | `IttWrapper::describe` | The instruction with its hints | The description | `image_bytes` |
+
+Each row also has the driver, model, connector id, `correlation_id`, `created_at` (when it ended), `duration_ms`, `status` (`completed` or `failed`), `error_message`, and `http_status` and `error_class` in `details`.
+
+- **Never stored:** audio, images, headers, URLs and keys. Text goes through `LlmRequestSanitizer` with the connector's own keys, and is cut at 16 KiB. Long encoded data in an error message is removed.
+- **Never in the way of a voice line** (`MediaRequestRecorder`): the row is written after the provider answered, and the result or exception is passed on unchanged. A write waits at most 200 ms for a lock and 500 ms in all, never reconnects, and uses a savepoint inside an open transaction. After a storage error, that process does not log media requests for a minute.
+- **Not logged:** a line cancelled while it was made, and an image refused because the model was busy.
+- The switch and retention are the settings above; `prune` and the periodic log trim cover both tables. A backup made without request logs leaves out both.
+
 ## Files in `log/`
 
 The per-request files (`context_sent_to_llm.log`, `context_sent_to_llm_fast.log`, `output_from_llm.log`, `output_from_llm_fast.log`, `debugStream.log`) are **kept**. The database log does not replace them: they hold the raw streamed lines and the Server Logs page and the log trim read them. The database log adds structure, redaction, replay and retention; the files stay the unredacted debugging trail.
 
 ## Schema
 
-Migration `Version20261120100000` (with its structure file in `schema-manifest.json`). The entity is `AbstractLlmRequestLog` / `LlmRequestLog` and the DAO is `LlmRequestLogDao` (`start`, `finish`, `find`, `recent`, `prune`).
+Migration `Version20261120100000` (with its structure file in `schema-manifest.json`). The entity is `AbstractLlmRequestLog` / `LlmRequestLog` and the DAO is `LlmRequestLogDao` (`start`, `finish`, `find`, `recent`, `prune`). The media log is migration `Version20270225100000`, entity `AbstractMediaRequestLog` and DAO `MediaRequestLogDao`.

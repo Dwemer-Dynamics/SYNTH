@@ -570,6 +570,22 @@ class NpcDao
             WHERE id = ? AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object')", [$override, $id]) > 0;
     }
 
+    /**
+     * Sets one of the NPC's own switches, Recollections (middle_term_enabled) or Auto Greeting (salutation_after_a_while), or
+     * removes it (null) so its profile decides again. Everything else in extended_data stays.
+     */
+    public function setOwnSwitch(int $id, string $key, ?bool $enabled): bool
+    {
+        if (!in_array($key, ['middle_term_enabled', 'salutation_after_a_while'], true)) {
+            throw new \InvalidArgumentException('Unknown NPC switch.');
+        }
+        $override = $enabled === null ? '{}' : json_encode([$key => $enabled], JSON_THROW_ON_ERROR);
+
+        return $this->connection()->executeStatement("UPDATE public.core_npc SET extended_data =
+                (COALESCE(extended_data, '{}'::jsonb) - ?::text) || ?::jsonb
+            WHERE id = ? AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object')", [$key, $override, $id]) > 0;
+    }
+
     /** Replace only relationships under the recorded edit's row lock. Keep sibling JSON numbers out of PHP. */
     public function setRelationshipSeed(int $id, array $seed): bool
     {

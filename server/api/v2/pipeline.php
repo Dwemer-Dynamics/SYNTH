@@ -46,7 +46,7 @@ synthRuntimeBootstrap($path, [
 require_once($path . "workers/Player2/Native/player2_health.php");
 require_once($path . "managers/ServerStatus/Native/auditing.php");
 require_once($path . "drivers/llm/Native/model_dynmodel.php");
-require_once($path . "drivers/llm/Native/minimet5_service.php");
+require_once($path . "drivers/llm/Native/minime_service.php");
 require_once($path . "lib/data_functions.php");
 require_once($path . "lib/chat_helper_functions.php");
 require_once($path . "drivers/llm/Native/lazy_xml.php");
