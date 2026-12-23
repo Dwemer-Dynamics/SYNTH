@@ -12,7 +12,7 @@ Commonwealth joined into one looping strip, 128 px tall (drawn at 64 px). It sho
 4. A deathclaw on a shale ridge at the edge of the Glowing Sea in slanting rain
 5. The USS Constitution lodged in a ruined Charlestown brick building at golden hour
 6. The Boston waterfront at midnight: the Mass Fusion building above the harbour
-7. Abernathy farm on an autumn morning: a two-headed brahmin in its pen
+7. Abernathy farm on an autumn morning: a small two-headed brahmin grazing by the pen
 8. Kingsport Lighthouse and its clapboard keeper's house in blue-hour sea fog
 9. Diamond City's stadium gate at dusk, across a cobbled plaza between ruined brick buildings
 10. The Castle by moonlight: a mirelurk queen in the tidal shallows
