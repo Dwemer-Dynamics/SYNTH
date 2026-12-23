@@ -28,6 +28,11 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
 - Who may recall it: the player, the context's audience and every actor or witness the events name.
 - Idempotency: the same `event_id` in the same session, generation and playthrough with the same content is a no-op;
   different content is a conflict (HTTP 409) that rolls the admission back. The lookup reaches back 256 contexts.
+- `SMALL_GAMEPLAY_EVENTS` (on by default) is the master switch: off, no world event and no chem or food line is stored, so
+  nothing comments on or learns from one. `WORLD_EVENTS_IGNORED` drops single kinds.
+- `HARVEST_REPEAT_SECONDS` (0 by default, real seconds): a plant told this recently is left out of the next
+  `items_harvested` line, and the line is skipped when nothing new is left. The row keeps the whole `input_event`, so a
+  retry still matches, and `told_items` holds the shorter list.
 - Prompt sentences (names are untrusted game text: quotes become typographic, the people separator and line or bidi
   controls are removed):
   - `<Player> was seen stealing by <Witness> and <Witness>.` (also murder, attacking someone, picking someone's pocket)
