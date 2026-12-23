@@ -60,11 +60,11 @@
     <div class="nr-directory" data-cards></div>
     <p class="synth-muted" data-none hidden>No narrators match these filters.</p>
     <div data-objects hidden>
-        <h3>Talking Objects</h3>
-        <p class="synth-muted st-note">A talking object is never the lead voice. In game, look at a terminal, radio or other object and use <code>/narrator object bind</code>, then <code>/narrator object talk</code>. Each binding belongs to the save and never changes. Every turn is one model and voice request.</p>
+        <h3>Legacy Talking Objects (Retired)</h3>
+        <p class="synth-muted st-note">Narrator talking objects have been retired in favour of unified Item NPCs. Existing entries below are read-only and may be retired here; create new talking items or world objects in game with <strong>Item NPC</strong> or <code>/npc make</code> and manage them under <a href="{{ ui_base_path }}/configuration?tab=npc&amp;object_npc=1">SYNTH NPCs</a>.</p>
         <div class="nr-directory" data-object-cards></div>
     </div>
-    <p class="synth-muted">The lead voice and the narrators in the chorus share recent private conversation with their AI providers. Each chorus reply is one extra model and voice request. A switch or a new revision sent from here waits ten minutes for <code>/narrator accept</code> or <code>/narrator decline</code> in game.</p>
+    <p class="synth-muted">The lead voice and the narrators in the chorus share recent private conversation with their AI providers. Each chorus reply is one extra model and voice request. A switch or a new revision sent from here waits ten minutes for <code>/narrator accept</code> or <code>/narrator decline</code> in game. Talking items and world objects are now created as <a href="{{ ui_base_path }}/configuration?tab=npc&amp;object_npc=1">Item NPCs</a> (including private mode).</p>
 </section>
 <dialog class="nr-editor" closedby="closerequest" aria-labelledby="nr-editor-title" data-editor>
     <form method="dialog" novalidate data-editor-form>

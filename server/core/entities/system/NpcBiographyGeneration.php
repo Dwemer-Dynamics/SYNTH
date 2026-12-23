@@ -17,6 +17,8 @@ final class NpcBiographyGeneration extends AbstractNpcBiographyGeneration
 
     /** The core_npc columns a first biography writes. */
     public const FIELDS = NpcBiographyGenerationDao::FIELDS;
+    /** The core_npc columns an Item NPC profile autofill fills into blank slots. */
+    public const OBJECT_FIELDS = NpcBiographyGenerationDao::OBJECT_FIELDS;
 
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractNpcBiographyGeneration $mapped): self
@@ -40,6 +42,22 @@ final class NpcBiographyGeneration extends AbstractNpcBiographyGeneration
     public static function findAutofillCandidates(int $minLines, int $limit): array
     {
         return NpcBiographyGenerationDao::current()->autofillCandidates($minLines, $limit);
+    }
+
+    /**
+     * Newly registered Item NPCs waiting for their automatic profile fill, lowest id first.
+     *
+     * @return list<array{npc_id: int, name: string, lines: int}>
+     */
+    public static function findPendingObjects(int $limit): array
+    {
+        return NpcBiographyGenerationDao::current()->pendingObjects($limit);
+    }
+
+    /** Stops scheduling an Item NPC whose profile request ended in a terminal refusal. */
+    public static function retireObject(int $npcId): void
+    {
+        NpcBiographyGenerationDao::current()->retireObject($npcId);
     }
 
     /**
