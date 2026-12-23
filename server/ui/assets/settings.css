@@ -5,7 +5,7 @@
 */
 .settings-page :where(input, select, textarea), .profiles-page :where(input, select, textarea), .prompts-page :where(input, select, textarea) { box-sizing: border-box; max-width: none; }
 
-.settings-page .st-panel[hidden], .settings-page [data-status]:empty { display: none !important; }
+.settings-page :is(.st-panel, .st-section, .st-group, .st-jump-chip)[hidden], .settings-page [data-status]:empty { display: none !important; }
 
 .settings-page .st-row:focus-within { outline: 2px solid var(--synth-accent); outline-offset: -2px; }
 .st-find {
