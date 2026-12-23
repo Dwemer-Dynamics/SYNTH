@@ -77,8 +77,8 @@ bool same_plugin_name(std::string_view left, std::string_view right) noexcept {
 RE::BGSLocation* lookup_vr_location(const core::PluginForm& form, const std::vector<core::LoadedPlugin>& plugins) {
     for (const auto& plugin : plugins) {
         if (plugin.light || !same_plugin_name(plugin.name, form.origin_plugin)) continue;
-        if (!plugin.compile_index) continue;
-        const std::uint32_t runtime_id = (static_cast<std::uint32_t>(*plugin.compile_index) << 24) |
+        if (plugin.compile_index >= 0xFEu) continue;
+        const std::uint32_t runtime_id = (static_cast<std::uint32_t>(plugin.compile_index) << 24) |
                                          (form.local_form_id & 0x00FFFFFFu);
         return RE::TESForm::GetFormByID<RE::BGSLocation>(runtime_id);
     }
@@ -159,10 +159,10 @@ void VrLocationCatalog::check_mappings() {
     // Verified VR Address Library v1.14.0 IDs:
     // 711558 TESDataHandler, 422985/691815/1573164 TESForm map/lock, 1376557 TESForm::GetFile,
     // 548587/578487 UI & menu map lock, 303410 PlayerCharacter, 1135470 TESObjectREFR::GetCurrentLocation,
-    // 1204430/507142 BSFixedString, 226372 TESFullName sparse map.
-    constexpr std::array<std::uint64_t, 12> ids{
+    // 1204430/507142 BSFixedString, 226372 TESFullName sparse map, 967277 BSPointerHandleManagerInterface::GetSmartPointer.
+    constexpr std::array<std::uint64_t, 13> ids{
         711558u, 422985u, 691815u, 1573164u, 1376557u, 548587u, 578487u, 303410u, 1135470u,
-        1204430u, 507142u, 226372u};
+        1204430u, 507142u, 226372u, 967277u};
     const bool ok = std::ranges::all_of(ids, [&](std::uint64_t id) {
         return std::ranges::any_of(mappings, [id](const auto& entry) { return entry.id == id && entry.offset != 0; });
     });
@@ -318,7 +318,7 @@ void VrLocationCatalog::read_diff(Clock::time_point now, bool discovery_granted,
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!handler || !player) return;
         std::vector<const RE::BGSLocation*> newly_cleared;
-        for (const auto* location : handler->GetFormArray<RE::BGSLocation>()) {
+        for (auto* location : handler->GetFormArray<RE::BGSLocation>()) {
             const auto* name = location ? location->GetFullName() : nullptr;
             if (!name || *name == '\0' || location->IsCreated() || location->IsDeleted() || !location->cleared) continue;
             if (!cleared_.insert(location->GetFormID()).second) continue;

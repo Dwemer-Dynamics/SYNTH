@@ -19,11 +19,13 @@ void VrDetailEvents::check_mappings() {
     // 849008 Workshop::RegisterForItemPlaced, 1135470 TESObjectREFR::GetCurrentLocation,
     // 1444952 Calendar::GetSingleton, 242538 TESContainerChangedEvent::GetEventSource,
     // 885783 TESValueForm::GetFormValue, plus player (303410), UI & menu map lock (548587, 578487),
-    // form map & lock (422985, 691815, 1573164), plugin getter (1376557), and TESFullName sparse map (226372).
-    constexpr std::array<std::uint64_t, 19> ids{
+    // form map & lock (422985, 691815, 1573164), plugin getter (1376557), TESFullName sparse map (226372),
+    // pointer handle smart-pointer (967277), and BSStringPool (507142, 1204430).
+    constexpr std::array<std::uint64_t, 22> ids{
         1368313u, 711558u, 594991u, 425579u, 1320496u, 1054567u, 849008u, 1135470u,
         1444952u, 242538u, 885783u,
-        303410u, 548587u, 578487u, 422985u, 691815u, 1573164u, 1376557u, 226372u};
+        303410u, 548587u, 578487u, 422985u, 691815u, 1573164u, 1376557u, 226372u,
+        967277u, 507142u, 1204430u};
     const bool ok = std::ranges::all_of(ids, [&](std::uint64_t id) {
         return std::ranges::any_of(mappings, [id](const auto& entry) { return entry.id == id && entry.offset != 0; });
     });
@@ -159,7 +161,7 @@ void VrDetailEvents::poll(Clock::time_point now, std::vector<core::WorldEvent>& 
                 if (craft_.station != entry.first) flush_craft(now, out);
                 craft_.station = entry.first;
                 craft_.at = now;
-                craft_.items[item->GetFormID()] += (std::max)<std::uint32_t>(recipe->data.numConstructed, 1u);
+                craft_.items[item->GetFormID()] += (std::max)(static_cast<std::uint32_t>(recipe->data.numConstructed), 1u);
                 break;
             }
             case RawKind::placed: {
@@ -206,7 +208,7 @@ void VrDetailEvents::emit_pickup(std::uint32_t base, std::uint64_t count, std::u
     if (!item) return;
     auto event = base_event(core::WorldEventKind::item_picked_up, now);
     event.object = std::move(item);
-    event.count = static_cast<std::uint32_t>((std::min)<std::uint64_t>(count, core::world_count_limit));
+    event.count = static_cast<std::uint32_t>((std::min)(count, static_cast<std::uint64_t>(core::world_count_limit)));
     keep(std::move(event), out);
 }
 

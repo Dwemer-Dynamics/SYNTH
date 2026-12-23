@@ -96,10 +96,12 @@ void VrPerceptionScan::check_mappings() {
     // 1148686 Actor::GetHostileToActor, 1326073 TESObjectCELL::GetbhkWorld, 526783 bhkPickData ctor,
     // 747470 bhkPickData::SetStartEnd, 547249 bhkWorld::PickObject, 1181584 bhkPickData::HasHit,
     // 476687 bhkPickData::GetHitFraction, 863406 bhkPickData::GetNiAVObject,
-    // 930785 TESObjectREFR::GetLock, 782953 REFR_LOCK::GetLockLevel.
-    constexpr std::array<std::uint64_t, 18> ids{
+    // 930785 TESObjectREFR::GetLock, 782953 REFR_LOCK::GetLockLevel,
+    // 967277 BSPointerHandleManagerInterface::GetSmartPointer, 267930 BSSpinLock::try_lock.
+    constexpr std::array<std::uint64_t, 20> ids{
         303410u, 422985u, 691815u, 1573164u, 1376557u, 1212056u, 1569706u, 589441u, 1148686u,
-        1326073u, 526783u, 747470u, 547249u, 1181584u, 476687u, 863406u, 930785u, 782953u};
+        1326073u, 526783u, 747470u, 547249u, 1181584u, 476687u, 863406u, 930785u, 782953u,
+        967277u, 267930u};
     const bool ok = std::ranges::all_of(ids, [&](std::uint64_t id) {
         return std::ranges::any_of(mappings, [id](const auto& entry) { return entry.id == id && entry.offset != 0; });
     });
@@ -206,7 +208,7 @@ std::optional<NpcPerception::Scan> VrPerceptionScan::scan(std::uint32_t argFormI
         if (!lock.owns_lock()) {
             result.partial = true;
         } else {
-            references.reserve((std::min)<std::size_t>(cell->references.size(), NpcPerception::MAX_REFERENCES));
+            references.reserve((std::min)(static_cast<std::size_t>(cell->references.size()), NpcPerception::MAX_REFERENCES));
             for (const auto& reference : cell->references) {
                 if (references.size() == NpcPerception::MAX_REFERENCES) {
                     result.partial = true;

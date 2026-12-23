@@ -118,9 +118,9 @@ void VrDrunkStumble::check_mappings() {
     // Verified VR Address Library v1.14.0 IDs:
     // 1223707 Actor::CanUseIdle, 1446774 AIProcess::SetupSpecialIdle, 1162965 AIProcess::GetOccupiedFurniture,
     // 1176757 PowerArmor::ActorInPowerArmor, plus PlayerCharacter (303410), TESForm map/lock (422985, 691815,
-    // 1573164), TESForm::GetFile (1376557), Calendar (1444952).
-    constexpr std::array<std::uint64_t, 10> ids{
-        1223707u, 1446774u, 1162965u, 1176757u, 303410u, 422985u, 691815u, 1573164u, 1376557u, 1444952u};
+    // 1573164), TESForm::GetFile (1376557), Calendar (1444952), UI::GetSingleton (548587).
+    constexpr std::array<std::uint64_t, 11> ids{
+        1223707u, 1446774u, 1162965u, 1176757u, 303410u, 422985u, 691815u, 1573164u, 1376557u, 1444952u, 548587u};
     const bool ok = std::ranges::all_of(ids, [&](std::uint64_t id) {
         return std::ranges::any_of(mappings, [id](const auto& entry) { return entry.id == id && entry.offset != 0; });
     });
