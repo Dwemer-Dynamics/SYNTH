@@ -36,10 +36,16 @@ final class Npc extends AbstractNpc
         return NameLookup::search('npc', $query);
     }
 
-    /** Only the last delivered speaker and the public fields needed by Global Settings. */
-    public static function previewSpeaker(array $session): ?array
+    /** The last delivered speaker, or $npc's own last line, with only the public fields needed by Global Settings. */
+    public static function previewSpeaker(array $session, ?int $npc = null): ?array
     {
-        return NpcDao::current()->previewSpeaker($session);
+        return NpcDao::current()->previewSpeaker($session, $npc);
+    }
+
+    /** NPCs who spoke in the loaded game, for the Prompt Preview picker. @return list<array{id: int, name: string}> */
+    public static function previewSpeakers(array $session): array
+    {
+        return NpcDao::current()->previewSpeakers($session);
     }
 
     /** @return array{form_id: string, origin_plugin: string, name: string}|null */

@@ -1,0 +1,31 @@
+column|public|core_character_creation|bound_rid|text|text|YES||
+column|public|core_character_creation|bound_session|text|text|YES||
+column|public|core_character_creation|character_id|integer|int4|NO||
+column|public|core_character_creation|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_character_creation|creation_key|uuid|uuid|YES||
+column|public|core_character_creation|playthrough_id|text|text|NO||
+column|public|core_character_creation|recipe|jsonb|jsonb|NO||
+column|public|core_character_creation|requested_session|text|text|YES||
+column|public|core_character_creation|revision|integer|int4|NO|1|
+column|public|core_character_creation|spawn_name|text|text|YES||
+column|public|core_character_generate_job|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_character_generate_job|error|text|text|YES||
+column|public|core_character_generate_job|job_id|uuid|uuid|NO||
+column|public|core_character_generate_job|playthrough_id|text|text|NO||
+column|public|core_character_generate_job|request|jsonb|jsonb|NO||
+column|public|core_character_generate_job|result|jsonb|jsonb|YES||
+column|public|core_character_generate_job|session_id|text|text|NO||
+column|public|core_character_generate_job|state|text|text|NO|'pending'::text|
+column|public|core_character_generate_job|updated_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_character_creation|core_character_creation_character_id_fkey|f|t|FOREIGN KEY (character_id) REFERENCES core_npc(id) ON DELETE CASCADE
+constraint|public|core_character_creation|core_character_creation_pkey|p|t|PRIMARY KEY (character_id)
+constraint|public|core_character_creation|core_character_creation_recipe_check|c|t|CHECK ((jsonb_typeof(recipe) = 'object'::text))
+constraint|public|core_character_generate_job|core_character_generate_job_pkey|p|t|PRIMARY KEY (job_id)
+constraint|public|core_character_generate_job|core_character_generate_job_request_check|c|t|CHECK ((jsonb_typeof(request) = 'object'::text))
+constraint|public|core_character_generate_job|core_character_generate_job_state_check|c|t|CHECK ((state = ANY (ARRAY['pending'::text, 'running'::text, 'done'::text, 'failed'::text])))
+index|public|core_character_creation|core_character_creation_pkey|CREATE UNIQUE INDEX core_character_creation_pkey ON public.core_character_creation USING btree (character_id)
+index|public|core_character_creation|core_character_creation_playthrough_idx|CREATE INDEX core_character_creation_playthrough_idx ON public.core_character_creation USING btree (playthrough_id, character_id DESC)
+index|public|core_character_generate_job|core_character_generate_job_pending_idx|CREATE INDEX core_character_generate_job_pending_idx ON public.core_character_generate_job USING btree (created_at) WHERE (state = 'pending'::text)
+index|public|core_character_generate_job|core_character_generate_job_pkey|CREATE UNIQUE INDEX core_character_generate_job_pkey ON public.core_character_generate_job USING btree (job_id)
+table|public|core_character_creation|BASE TABLE
+table|public|core_character_generate_job|BASE TABLE

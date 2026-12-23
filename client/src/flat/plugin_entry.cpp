@@ -63,6 +63,7 @@
 #include "fallout/native_fault_recorder.hpp"
 #include "fallout/flat/FlatLookAt.h"
 #include "fallout/flat/FlatActorPositions.h"
+#include "fallout/flat/FlatCharacterSpawn.h"
 #include "fallout/flat/FlatNpcTravel.h"
 #include "fallout/flat/FlatPerceptionScan.h"
 #include "ui/menu_framework_ui.hpp"
@@ -391,6 +392,8 @@ void bind_runtime_to_game_thread() {
                             std::bit_cast<std::int32_t>(actor->GetFormID()), text) == SYNTH_EXTERNAL_ACCEPTED;
     });
     runtime->set_gesture_check_pump(synth::adapters::commonlib::FlatGesture::check);
+    // Create Character (character.spawn): SYNTHWait places the SYNTH.esp base, then the actor is named and given its items.
+    runtime->set_character_spawn_pumps(synth::FlatCharacterSpawn::start, synth::FlatCharacterSpawn::finish);
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     runtime->set_position_snapshot_pump(synth::FlatActorPositions::snapshot);
 #endif
@@ -2455,6 +2458,7 @@ void apply_lifecycle(LifecycleAction action) {
         synth::adapters::FlatSpeechChallengeEvents::reset();
         synth::adapters::FlatReadableNotes::invalidate();
         synth::NpcTravel::get().reset();
+        synth::CharacterPlacement::get().reset();
         synth::adapters::NativeFaultRecorder::phase("shutdown: runtime");
         try {
             synth::ui::MenuFramework::publish({});
@@ -2603,6 +2607,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         drop_pip_vision_capture();
         synth::HeadTracking::get().forgetAll();
         synth::NpcTravel::get().reset();
+        synth::CharacterPlacement::get().reset();
         synth::core::object_npc_store().clear();
         synth::adapters::commonlib::save_context_store.begin_load();
         // A load moves time and the player; the fast-travel sample must not compare across it.
@@ -2646,6 +2651,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         synth::adapters::FlatSpeechChallengeEvents::reset();
         synth::HeadTracking::get().forgetAll();
         synth::NpcTravel::get().reset();
+        synth::CharacterPlacement::get().reset();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
         try {
             identity = synth::adapters::commonlib::save_context_store.start_new_game(

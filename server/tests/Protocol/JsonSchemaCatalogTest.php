@@ -770,7 +770,7 @@ final class JsonSchemaCatalogTest extends TestCase
             $this->assertFalse($resolve('npc','wait',['extended_data'=>json_encode(['auto_diary_wait_enabled'=>$off])],$profile)['enabled']);
         }
         $this->assertTrue($resolve('npc','wait',['extended_data'=>'{"auto_diary_enabled":true,"auto_diary_wait_enabled":true}'])['enabled']);
-        $this->assertFalse($resolve('npc','wait',[],['metadata'=>'{"AUTO_DIARY_ENABLED":true}'])['enabled']);
+        $this->assertTrue($resolve('npc','wait',[],['metadata'=>'{"AUTO_DIARY_ENABLED":true}'])['enabled']);
         $this->assertSame(30,$resolve('narrator','sleep')['cooldown_seconds']);
         $this->assertSame(0,$resolve('npc','sleep',[],['metadata'=>'{"DIARY_COOLDOWN":-1}'])['cooldown_seconds']);
         $this->assertSame(81,$resolve('player','sleep',$player,[],['DIARY_COOLDOWN'=>81])['cooldown_seconds']);

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
+use Synth\Managers\ConfigManager\ConfigManager;
+
 /** Finds, keeps or deletes the history recorded after a loaded save. */
 final class HistoryRollbackDao
 {
@@ -18,6 +20,7 @@ final class HistoryRollbackDao
 
     /** Rounds of the reference closure; the schema's longest reference chain is far shorter. */
     private const MAX_ROUNDS = 32;
+    private const GAMETS_PER_DAY = 10_000_000;
 
     /** Pin the load and its actual saved context, even when a Keep masks a change in the anchor's frontier. */
     private function lockAnchor(string $sessionId, int $generation, string $playthroughId, string $runtimeVariant): ?array
@@ -82,6 +85,27 @@ final class HistoryRollbackDao
               FROM selected", $parameters);
 
         return ['events' => (int) $row['events'], 'through' => (int) $row['through'], 'ids_sha256' => (string) $row['ids_sha256']];
+    }
+
+    /**
+     * Whether the newest later event is under SAVE_ROLLBACK_PROMPT_DAYS game days past the loaded save, so the load does not
+     * ask. An event without a game time always asks.
+     */
+    private function tooRecentToAsk(string $sessionId, int $generation, string $playthroughId, string $runtimeVariant, array $anchor): bool
+    {
+        $days = (int) (ConfigManager::shared()->effective('SAVE_ROLLBACK_PROMPT_DAYS') ?? 0);
+        if ($days < 1) return false;
+        $gamets = static fn (string $row): string => "CASE WHEN {$row}.event_payload->>'gamets' ~ '^[0-9]{1,16}$' THEN ({$row}.event_payload->>'gamets')::bigint END";
+        $span = $this->connection()->fetchOne(
+            "SELECT max({$gamets('h')}) - (SELECT {$gamets('saved')} FROM public.core_history_event saved WHERE saved.id = :saved)
+               FROM public.core_history_event h
+               JOIN public.core_runtime_session s ON s.session_id = h.session_id AND s.runtime_variant = :variant
+              WHERE h.playthrough_id = :playthrough AND h.id > :frontier AND NOT (h.session_id = :session AND h.generation = :generation)",
+            ['saved' => (int) json_decode($anchor['anchor'], true, 4, JSON_THROW_ON_ERROR)[4], 'variant' => $runtimeVariant,
+                'playthrough' => $playthroughId, 'frontier' => $anchor['frontier'], 'session' => $sessionId, 'generation' => $generation]
+        );
+
+        return is_numeric($span) && (int) $span < $days * self::GAMETS_PER_DAY;
     }
 
     /** Raises the playthrough's Keep watermark to $through; a lower value never replaces a higher one. */
@@ -314,6 +338,9 @@ final class HistoryRollbackDao
             }
             if ($decision === 'check') {
                 if (!$sameGeneration) {
+                    if ($this->tooRecentToAsk($sessionId, $generation, $playthroughId, $runtimeVariant, $anchor)) {
+                        return ['status' => 'no_later_history'];
+                    }
                     $value = ['generation' => $generation, 'owner' => $owner, 'selection' => $selection];
                     $connection->executeStatement(
                         "INSERT INTO public.core_config_setting (scope, config_key, config_value, updated_at)

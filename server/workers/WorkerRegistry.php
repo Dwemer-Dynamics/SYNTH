@@ -12,6 +12,7 @@ use Synth\Workers\BiographyAutofill\BiographyAutofillWorker;
 use Synth\Workers\BglLetters\BglLettersWorker;
 use Synth\Workers\BglLife\BglLifeWorker;
 use Synth\Workers\BglTrack\BglTrackWorker;
+use Synth\Workers\CharacterGenerate\CharacterGenerateWorker;
 use Synth\Workers\ExtensionEvents\ExtensionEventsWorker;
 use Synth\Workers\ItemDescriptions\ItemDescriptionsWorker;
 use Synth\Workers\Memory\MemoryWorker;
@@ -52,6 +53,7 @@ final class WorkerRegistry
         RumorScanWorker::NAME => RumorScanWorker::class,
         RumorJudgeWorker::NAME => RumorJudgeWorker::class,
         ItemDescriptionsWorker::NAME => ItemDescriptionsWorker::class,
+        CharacterGenerateWorker::NAME => CharacterGenerateWorker::class,
         // The former name of memory-context, in no lane; kept so older launch scripts still work.
         MemoryWorker::NAME => MemoryWorker::class,
     ];
@@ -62,6 +64,8 @@ final class WorkerRegistry
     // The memory chain comes first: diaries and summaries, their copies and embeddings, then the digests that read them.
     public const LANES = [
         'general' => [
+            // The in-game Create Character menu waits for its drafts, so they go first.
+            CharacterGenerateWorker::NAME,
             WaitDiaryWorker::NAME,
             MemoryContextWorker::NAME,
             MemorySourcesWorker::NAME,

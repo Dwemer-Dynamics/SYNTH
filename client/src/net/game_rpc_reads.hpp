@@ -4,6 +4,7 @@
 #include "core/quest_choices.hpp"
 #include "features/bgl/BglLetterInbox.h"
 #include "features/bgl/BglPositions.h"
+#include "features/npcs/CharacterPlacement.h"
 #include "features/npcs/NpcTravel.h"
 #include "features/vision/NpcPerception.h"
 #include "protocol/json.hpp"
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -244,6 +246,40 @@ using GestureChecker = std::function<std::pair<GameReadStatus, std::optional<std
                 return fallout.check_gestures(plugin, local_ids);
             });
     };
+}
+
+// Create Character (character.spawn; flat only): the game-thread step that starts a placement, and the one that names the
+// placed actor and gives its items.
+struct CharacterSpawner final {
+    std::function<std::pair<GameReadStatus, CharacterPlacement::Start>(CharacterPlacement::Request, std::chrono::milliseconds)> start;
+    std::function<std::pair<GameReadStatus, std::optional<CharacterPlacement::Receipt>>(CharacterPlacement::Request, std::uint32_t, bool,
+                                                                                        std::chrono::milliseconds)> finish;
+    [[nodiscard]] explicit operator bool() const noexcept { return start && finish; }
+};
+
+[[nodiscard]] inline CharacterSpawner dispatched_character_spawn(runtime::GameThreadDispatcher& dispatcher,
+                                                                 std::function<core::RuntimeGeneration()> generation,
+                                                                 std::function<bool()> stopping) {
+    CharacterSpawner spawner;
+    spawner.start = [&dispatcher, generation, stopping](CharacterPlacement::Request request, std::chrono::milliseconds deadline) {
+        // A start the game thread reaches after this thread stopped waiting places no one: the server was told busy.
+        const auto until = std::chrono::steady_clock::now() + deadline - std::min(std::chrono::milliseconds{50}, deadline / 10);
+        auto [status, start] = game_rpc_detail::run_on_game_thread<std::optional<CharacterPlacement::Start>>(
+            dispatcher, generation(), stopping, deadline, [request = std::move(request), until](runtime::IFalloutRuntime& fallout) {
+                if (std::chrono::steady_clock::now() >= until) return std::optional<CharacterPlacement::Start>{};
+                return std::optional<CharacterPlacement::Start>{fallout.start_character_spawn(request)};
+            });
+        return std::pair{status, start.value_or(CharacterPlacement::Start{0, {}, "failed"})};
+    };
+    spawner.finish = [&dispatcher, generation, stopping](CharacterPlacement::Request request, std::uint32_t actor, bool repeated,
+                                                         std::chrono::milliseconds deadline) {
+        return game_rpc_detail::run_on_game_thread<std::optional<CharacterPlacement::Receipt>>(
+            dispatcher, generation(), stopping, deadline,
+            [request = std::move(request), actor, repeated](runtime::IFalloutRuntime& fallout) {
+                return fallout.finish_character_spawn(request, actor, repeated);
+            });
+    };
+    return spawner;
 }
 
 namespace game_rpc_detail {
@@ -570,6 +606,7 @@ struct GameRpcReads final {
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     RpcMethodTable::Method snapshot{};
 #endif
+    CharacterSpawner spawn{};                // Empty: character.spawn is not offered (flat only; VR places no one).
 };
 
 namespace game_rpc_detail {
@@ -617,6 +654,65 @@ namespace game_rpc_detail {
     if (!form_id || *form_id == 0x14 || (*form_id >> 24) == 0xFF) return std::nullopt;
     return NpcTravel::Request{*form_id, plugin->as_string(), playthrough->as_string(),
                               NpcTravel::Action::VISIT, expected ? expected->as_uint64() : 0};
+}
+
+// A character.spawn request (protocol v2 $defs/params/character.spawn): exactly the eight keys, for this session.
+[[nodiscard]] inline std::optional<CharacterPlacement::Request> character_spawn_request(const json::Value& params, std::string_view session) {
+    if (!params.is_object() || params.as_object().size() != 8 ||
+        !only_keys(params, {"playthrough_id", "session_id", "request_id", "creation_key", "name", "allow_new", "character", "items"}))
+        return std::nullopt;
+    const auto text = [&params](const char* key, std::size_t most) -> const std::string* {
+        const auto* value = params.find(key);
+        return value && value->is_string() && !value->as_string().empty() && value->as_string().size() <= most ? &value->as_string()
+                                                                                                                : nullptr;
+    };
+    const auto local = [](std::string_view hex) -> std::optional<std::uint32_t> {
+        std::uint32_t value{};
+        const auto [end, error] = std::from_chars(hex.data(), hex.data() + hex.size(), value, 16);
+        if (hex.size() != 6 || error != std::errc{} || end != hex.data() + hex.size() || !value) return std::nullopt;
+        return value;
+    };
+    const auto* playthrough = text("playthrough_id", 128);
+    const auto* session_id = text("session_id", 128);
+    const auto* request = text("request_id", 36);
+    const auto* key = text("creation_key", 36);
+    const auto* name = text("name", 960);  // 240 characters of UTF-8
+    const auto* allow = params.find("allow_new");
+    const auto* character = params.find("character");
+    const auto* items = params.find("items");
+    if (!playthrough || !session_id || *session_id != session || !request || request->size() != 36 || !key || key->size() != 36 ||
+        !name || name->find_first_of(std::string_view{"\0\r\n\t", 4}) != std::string::npos || !allow || !allow->is_bool() ||
+        !character || !character->is_object() || character->as_object().size() != 5 || !items || !items->is_array() ||
+        items->as_array().size() > CharacterPlacement::MAX_ITEMS)
+        return std::nullopt;
+    const auto word = [character](const char* member) -> std::string {
+        const auto* value = character->find(member);
+        return value && value->is_string() ? value->as_string() : std::string{};
+    };
+    const auto face = local(word("face"));
+    const auto race = word("race"), sex = word("sex"), protection = word("protection"), disposition = word("disposition");
+    if (!face || (race != "human" && race != "ghoul") || (sex != "male" && sex != "female") ||
+        (protection != "normal" && protection != "protected" && protection != "essential") ||
+        (disposition != "neutral" && disposition != "friendly" && disposition != "hostile"))
+        return std::nullopt;
+    CharacterPlacement::Request result{*playthrough, *request, *key, *name, allow->as_bool(), *face, sex == "female", race == "ghoul",
+        protection == "protected" ? CharacterPlacement::Protection::PROTECTED
+        : protection == "essential" ? CharacterPlacement::Protection::ESSENTIAL : CharacterPlacement::Protection::NORMAL,
+        disposition == "friendly" ? CharacterPlacement::Disposition::FRIENDLY
+        : disposition == "hostile" ? CharacterPlacement::Disposition::HOSTILE : CharacterPlacement::Disposition::NEUTRAL, {}};
+    for (const auto& row : items->as_array()) {
+        if (!row.is_object() || row.as_object().size() != 3) return std::nullopt;
+        const auto* id = row.find("id");
+        const auto* count = row.find("count");
+        const auto* equip = row.find("equip");
+        const auto item = id && id->is_string() ? local(id->as_string()) : std::nullopt;
+        if (!item || !count || !std::holds_alternative<std::uint64_t>(count->storage()) || count->as_uint64() < 1 ||
+            count->as_uint64() > 1'000'000 || !equip || !equip->is_bool() ||
+            std::ranges::any_of(result.items, [&](const CharacterPlacement::Item& seen) { return seen.local == *item; }))
+            return std::nullopt;
+        result.items.push_back({*item, static_cast<std::uint32_t>(count->as_uint64()), equip->as_bool()});
+    }
+    return result;
 }
 
 // The echoed ids of an NPC editor request, to which the result adds its own members.
@@ -924,6 +1020,39 @@ namespace game_rpc_detail {
                                                       {"state", std::string{(*states)[index]}}});
             return RpcResult::success(json::Value{json::Value::Object{{"session_id", session_id->as_string()},
                 {"request_id", request->as_string()}, {"plugin", plugin->as_string()}, {"states", std::move(rows)}}});
+        });
+    }
+    if (reads.spawn) {
+        // Create Character: only a spawn the open in-game menu forwarded (its one-use ticket) may place anyone. The game thread
+        // checks the request and starts the placement script, this thread waits for the script's answer, then the game thread
+        // names the actor and gives its items. A placement that has not answered is `failed`: it may still happen, and a retry
+        // with the same creation key then answers that actor. `invalid_params` means nothing was placed.
+        table.add("character.spawn", [spawn = reads.spawn, session = reads.session_id](const json::Value& params,
+                                                                                     std::chrono::milliseconds deadline) {
+            const auto until = std::chrono::steady_clock::now() + deadline - std::min(std::chrono::milliseconds{50}, deadline / 10);
+            auto request = character_spawn_request(params, session);
+            if (!request || !CharacterPlacement::get().consume(request->requestId)) return RpcResult::failure("invalid_params");
+            const auto [status, start] = spawn.start(*request, deadline);
+            if (status != GameReadStatus::ok) return read_failure(status);
+            if (!start.error.empty()) return RpcResult::failure(start.error);
+            std::uint32_t actor = start.existing;
+            const bool repeated = actor != 0;
+            while (!actor && std::chrono::steady_clock::now() < until) {
+                const auto answer = CharacterPlacement::get().result(start.ticket);
+                if (answer && !*answer) return RpcResult::failure("failed");
+                if (answer) actor = *answer;
+                else std::this_thread::sleep_for(std::chrono::milliseconds{10});
+            }
+            if (!actor) return RpcResult::failure("failed");
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
+            const auto [finished, receipt] = spawn.finish(*request, actor, repeated, std::max(left, std::chrono::milliseconds{100}));
+            if (finished != GameReadStatus::ok || !receipt) return RpcResult::failure("failed");
+            json::Value::Object result;
+            for (const auto* key : {"playthrough_id", "session_id", "request_id", "creation_key"}) result.emplace_back(key, *params.find(key));
+            result.emplace_back("rid", hex_form(receipt->actor));
+            result.emplace_back("complete", receipt->complete);
+            result.emplace_back("repeated", repeated);
+            return RpcResult::success(json::Value{std::move(result)});
         });
     }
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1

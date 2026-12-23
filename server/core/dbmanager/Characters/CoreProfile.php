@@ -7,23 +7,15 @@ class CoreProfile
     private $table     = "core_profiles";
     private $lastError = '';
 
+    /** The diary switches, diary cooldown and dynamic profile fields are left out, so a new profile follows the global settings. */
     public static function defaultMetadata(): array
     {
         return [
             'RECHAT_H' => '4',
             'RECHAT_P' => '100',
             'RECHAT_ALLOW_ACTIONS' => true,
-            'DYNAMIC_PROFILE_FIELDS' => [
-                'personality',
-                'speechstyle',
-                'goals',
-            ],
             'LLM_FALLBACK_ENABLED' => true,
             'DIARY_PROMPT' => "Please write a short summary of #PLAYER_NAME# and #SYNTH_NAME#'s recent dialogues and events into #SYNTH_NAME#'s diary. WRITE AS IF YOU WERE #SYNTH_NAME#. Start the diary entry with the current date and time.",
-            'DIARY_COOLDOWN' => 120,
-            'CONTEXT_HISTORY_DIARY' => 100,
-            'AUTO_DIARY_ENABLED' => false,
-            'AUTO_DIARY_WAIT_ENABLED' => true,
             'LATEST_DIARY_CONTEXT_ENABLED' => false,
             'SALUTATION_AFTER_A_WHILE' => false,
         ];

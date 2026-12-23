@@ -21,6 +21,7 @@
 #include "fallout/flat/flat_social_visit.hpp"
 #include "fallout/commonlib_radio_probe_api.hpp"
 #include "fallout/flat/FlatLookAt.h"
+#include "fallout/flat/FlatCharacterSpawn.h"
 #include "fallout/flat/FlatNpcTravel.h"
 #endif
 
@@ -91,6 +92,7 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
     bound &= RadioProbeAPI::bind(*vm);
     bound &= synth::FlatLookAt::bind(*vm);
     bound &= synth::FlatNpcTravel::bind(*vm);
+    bound &= synth::FlatCharacterSpawn::bind(*vm);
 #endif
 #if defined(SYNTH_WITH_F4SEVR)
     (void)bindVrObserver(*vm);

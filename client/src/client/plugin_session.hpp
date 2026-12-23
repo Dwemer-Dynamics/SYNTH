@@ -420,6 +420,7 @@ public:
         notify_channel_.set_rpc(std::nullopt);
 #endif
         if (token.empty() || !configuration_.server.wake_channel || !configuration_.server.game_rpc) {
+            rpc_spawn_offered_.store(false, std::memory_order_release);
             notify_channel_.set_rpc(std::nullopt);
             return;
         }
@@ -439,6 +440,7 @@ public:
         transport::NpcSayer say;
         // So is the imported gesture check (gesture.check).
         transport::GestureChecker gestures;
+        transport::CharacterSpawner spawn;
         if (variant == core::RuntimeVariant::flat) {
             const auto stopping = [this] {
                 return rpc_reads_stopping_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
@@ -449,7 +451,9 @@ public:
             travel = transport::dispatched_npc_travel(dispatcher_, generation, stopping);
             say = transport::dispatched_npc_say(dispatcher_, generation, stopping);
             gestures = transport::dispatched_gesture_check(dispatcher_, generation, stopping);
+            spawn = transport::dispatched_character_spawn(dispatcher_, generation, stopping);
         }
+        rpc_spawn_offered_.store(static_cast<bool>(spawn), std::memory_order_release);
         notify_channel_.set_rpc(transport::RpcBinding{client_.runtime_session_id(), token,
             transport::game_rpc_methods({client_.client_version(), client_.runtime_variant(), client_.runtime_version()},
                                         {client_.runtime_session_id(), std::move(reader), &game_state_,
@@ -462,7 +466,7 @@ public:
                                              return position_snapshot(params, deadline, binding);
                                          },
 #endif
-                                        })
+                                         std::move(spawn)})
                 .handler()});
     }
 
@@ -687,6 +691,42 @@ public:
                 } catch (const std::exception&) {}
                 if (diary_receipt(token) != receipt) return publish(std::nullopt, false);
                 publish(std::move(page), retryable);
+            }) == tasks::SubmitResult::accepted;
+    }
+
+    // Create Character (menu_creator.hpp): offered while this flat session answers game RPC character.spawn.
+    [[nodiscard]] bool character_creator_allowed() const {
+        return rpc_spawn_offered_.load(std::memory_order_acquire) && !terminal_.load() && !halting_.load();
+    }
+
+    // One Create Character request on the network lane, for the opening's acknowledged load. The page's payload must be one
+    // JSON object; the server checks everything else. publish gets the HTTP status (0: not delivered) and body.
+    [[nodiscard]] bool creator_request(std::string ticket, const std::string& operation, const std::string& payload,
+                                       std::function<void(int, std::string)> publish) {
+        const auto token = cancellation_.token();
+        const auto receipt = diary_receipt(token).value_or(SynthClient::ContextReceipt{});
+        if (!receipt || !character_creator_allowed()) return false;
+        std::string body;
+        try {
+            auto parsed = json::parse(payload, {32768, 8, 16384, 128, 64});
+            if (!parsed.is_object()) return false;
+            body = json::write(json::Value{json::Value::Object{{"type", "character.creator"}, {"playthrough_id", receipt->playthrough_id},
+                {"session_id", receipt->session_id}, {"request_id", std::move(ticket)}, {"operation", operation},
+                {"payload", std::move(parsed)}}}, {40960, 10, 16384, 128, 64});
+        } catch (const std::exception&) {
+            return false;
+        }
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{12}, token,
+            [this, body = std::move(body), receipt, token, publish = std::move(publish)](const core::CancellationToken&) {
+                int status = 0;
+                std::string answer;
+                try {
+                    auto [code, text] = client_.post_chat_panel("character/creator", body, receipt, token);
+                    status = code;
+                    answer = std::move(text);
+                } catch (const std::exception&) {}
+                publish(status, std::move(answer));
             }) == tasks::SubmitResult::accepted;
     }
 
@@ -3431,6 +3471,8 @@ private:
     std::atomic_uint64_t snapshot_epoch_{};
     std::atomic_uint64_t snapshot_binding_{};
 #endif
+    // Whether character.spawn is registered on the bound game RPC channel (Create Character).
+    std::atomic_bool rpc_spawn_offered_{false};
     std::atomic_bool rpc_reads_stopping_{false};
     // Optional wake-up channel (Server.WakeChannel). Declared after client_ so it stops first; it only signals
     // client_.wake_signal() and polling works unchanged without it.

@@ -755,7 +755,8 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   connection. One RPC connection is bound per session; a newer one replaces the older.
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
   `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`,
-  `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`, `npc.travel`, `npc.say`, `gesture.check`. A client
+  `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`, `npc.travel`, `npc.say`,
+  `gesture.check`, `character.spawn`. A client
   answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
   `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
   `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
@@ -769,7 +770,7 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   exact echo. The dispatcher uses that generation or rejects the call. Older clients reject the extra key.
   `gesture.check` takes exactly `session_id`, `request_id`, `plugin` (as in a line's `gesture`) and `form_ids` (1 to 32
   local FormIDs, `0x` and six uppercase hex digits), so a request stays within the client's 1024-byte receive limit.
-  The snapshot parameters are defined below. The others take none.
+  The snapshot parameters are defined below. `character.spawn` is defined below. The others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
 
@@ -849,6 +850,15 @@ Results (`$defs/result`, each a closed object):
   that plugin on the human behaviour graph, started by one of the reviewed one-shot events, with no parent idle, no
   conditions and a third-person human clip. Otherwise `plugin_missing`, `record_missing`, `not_idle` or `not_playable`.
   It reads records only and plays nothing. Another session is `invalid_params`.
+- `character.spawn` (Create Character, 2026-12-21; flat only, VR never lists it): exactly `playthrough_id`, `session_id`,
+  `request_id` (the UUID ticket the open in-game menu minted), `creation_key` (UUID, one per created character),
+  `name` (1 to 240 characters), `allow_new`, `character` (`face`: a Fallout4.esm face donor's six hex digits, `race`
+  `human` or `ghoul`, `sex`, `protection` `normal`, `protected` or `essential`, `disposition` `neutral`, `friendly` or
+  `hostile`) and `items` (at most 64 distinct Fallout4.esm item ids with `count` and `equip`). The client places the
+  character once per `creation_key`: a retry answers with the same actor, and `allow_new: false` never places another.
+  The result echoes the four ids and adds `rid` (the placed reference, `0x` and eight hex digits), `complete` (every
+  placement step verified) and `repeated` (an earlier placement answered). Only a spawn the open in-game menu forwarded
+  may place anyone: `request_id` must be its unused ticket, else `invalid_params`, which also means nothing was placed.
 - For an optional vendor chest sample, `actors.positions` additionally requires `session_id`, `merchant_generation`
   (active positive generation), `request_id` and at most two distinct stable NPCs. Echo all identifiers.
   A loaded living NPC may have `merchant_stacks` with one to six rows of `name` (up to 96 UTF-8 bytes),
