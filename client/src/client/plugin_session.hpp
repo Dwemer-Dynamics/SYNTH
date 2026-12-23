@@ -174,9 +174,15 @@ public:
     using Snapshot = std::shared_ptr<const core::RuntimeSnapshot>;
     using ActorEnricher = ObservedEventDelivery::ActorEnricher;
 
+    using PerformerRoleProbe = RechatContinuation::PerformerRoleProbe;
+
     // Installed on the game thread when the coordinator-created session is adopted.
     void set_actor_enricher(ActorEnricher enrich) { observations_.set_actor_enricher(std::move(enrich)); }
     void set_object_npc_created_hook(ObjectNpcs::CreatedHook hook) { object_npcs_.set_created_hook(std::move(hook)); }
+    void set_performer_role_probe(PerformerRoleProbe probe) {
+        performer_role_probe_ = probe;
+        rechat_.set_performer_role_probe(std::move(probe));
+    }
 
     PluginSession(config::Config configuration,
                   core::RuntimeVariant variant,
@@ -268,7 +274,8 @@ public:
                          if (!client_.delivery_receipts_ready()) return;
                          if (const auto possible = possible_input_history_generation(outcome))
                              context_.note_possible_input_history(*possible, cancellation_.token());
-                     }}},
+                     },
+                     [this](const protocol_native::Identity& target) { return probe_performer_role(target); }}},
           speech_{configuration_, {client_, network_, cancellation_.token(), terminal_, trace_,
                                    [this](std::string message) { push_notification(std::move(message)); },
                                    // Invoked only by network-lane receipt drains, which the destructor joins first.
@@ -2211,9 +2218,10 @@ public:
             [&](const auto& actor) { return !activation_.is_deactivated(actor) && !conversation_on_cooldown(identity(actor), now); });
         if (!pair || !activation_.claim_bored(now)) return false;
         const auto actor = identity(*pair->speaker);
+        auto performer_role = probe_performer_role_for_form(pair->speaker->form_id());
         const auto deadline = snapshot->captured_at() + std::chrono::seconds{2};
         if (!activation_.queue_context_trigger("bored", actor, std::move(snapshot),
-                                   "ambient exchange stopped", {}, {}, {}, deadline)) {
+                                   "ambient exchange stopped", {}, {}, {}, deadline, std::nullopt, {}, std::move(performer_role))) {
             mark_activity(now - activation_.bored_interval());
             return false;
         }
@@ -2452,8 +2460,7 @@ public:
             dialogue_.mark_private_object_capture(voice->turn, true);
         // An object NPC is an item: there is no actor to capture (npc.object.v1).
         if (voice->target && !voice->object_npc && !enrich_selected_actor(snapshot, target)) return false;
-        const auto deadline = tasks::TaskLanes::Clock::now() +
-                              std::chrono::milliseconds{request_timeout_ms() * 2ULL};
+        const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
         if (current && !current()) return false;
         {
@@ -2825,8 +2832,7 @@ private:
         // An object NPC is an item: there is no actor to capture (npc.object.v1).
         if (controls.mode != "NARRATOR" && controls.mode != "INJECTION_LOG" && !object_npc && !enrich_selected_actor(snapshot, target))
             return false;
-        const auto deadline = tasks::TaskLanes::Clock::now() +
-                              std::chrono::milliseconds{request_timeout_ms() * 2ULL};
+        const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
         const auto owner = begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line);
         if (private_object) dialogue_.mark_private_object_capture(owner, true);
@@ -3614,6 +3620,21 @@ private:
         return observations_.enrich_selected_actor(snapshot, selected);
     }
 
+    // Game thread (music.performance.v1): probe live performer_role without touching actors on workers.
+    [[nodiscard]] std::optional<std::string> probe_performer_role_for_form(std::uint32_t form_id) const {
+        if (!performer_role_probe_ || !client_.uses_music_performance_contract() || form_id == 0 || form_id == 0x14)
+            return std::nullopt;
+        return performer_role_probe_(form_id);
+    }
+
+    [[nodiscard]] std::optional<std::string> probe_performer_role(const protocol_native::Identity& actor) const {
+        if (actor.form_id.size() != 10 || !actor.form_id.starts_with("0x")) return std::nullopt;
+        std::uint32_t form{};
+        const auto parsed = std::from_chars(actor.form_id.data() + 2, actor.form_id.data() + actor.form_id.size(), form, 16);
+        if (parsed.ec != std::errc{} || parsed.ptr != actor.form_id.data() + actor.form_id.size()) return std::nullopt;
+        return probe_performer_role_for_form(form);
+    }
+
     runtime::GameThreadDispatcher& dispatcher_;
     const core::RuntimeVariant filler_variant_;
     config::Config configuration_;
@@ -3838,6 +3859,7 @@ private:
     // joins the network lane first, so no task or counter guard outlives it.
     VisualCapture vision_;
     // Game thread: the locations this session has tried for a background place look.
+    PerformerRoleProbe performer_role_probe_;
     PlaceVision places_;
     // Game thread: the NPCs this session has tried for a background look.
     NpcVision npcs_;
