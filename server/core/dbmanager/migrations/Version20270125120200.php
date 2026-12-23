@@ -8,7 +8,7 @@ namespace Synth\Migrations;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
-final class Version20270124100200 extends AbstractMigration
+final class Version20270125120200 extends AbstractMigration
 {
     public function getDescription(): string
     {

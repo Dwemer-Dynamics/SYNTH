@@ -2051,6 +2051,14 @@ answers `available`, up to 32 `entries` (activity sleep, work or meet, `from` an
 null, `once`) and `meetings`. Go To NPC, Bring Here and Send Back never reach the server: the host closes
 Settings and runs the flat NPC move itself.
 
+### Flat NPC editor History
+
+The same marked route and schema carry the History tab. `settings.npc.history.v1` sends `offset` (a multiple of 25).
+`settings.npc.history.add.v1` sends `text` (a note of 1 to 4000 characters) and answers saved or refused with a message.
+Both answer `available`, `total`, `offset` and up to 25 `events`, newest first: `id`, `type` (dialogue, player.action,
+npc.action, time.skip, editor.event or other), `time` (the Fallout date and time, or null), `text` and `recipients` (an
+editor note's recipient count, else null). An added note is private to the NPC, which remembers it on later turns.
+
 ### Flat chat narrator library
 
 POST `narrator/native`. The [schema](schemas/narrator-library.schema.json) reuses the eight flat publication

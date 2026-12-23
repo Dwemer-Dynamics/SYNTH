@@ -2,18 +2,19 @@
   Control Panel > Data & Tools > Manage Saves (/ui/?section=control&tab=storage), in CHIM 4's sections: Make A Copy, Saves,
   Copies, Recovery, Other Timelines and Delete A Save. Saves are the playthrough profiles (edit API playthrough-profile);
   copies are SYNTH's inactive timeline archives (/api/v1/control/timeline). As in CHIM, a section with nothing in it shows
-  only its empty line: no saves hides the copy form, no copies hides the restore picker. SYNTH has no recovery list or kept
-  rollback timelines, and those sections say so. There is no save-point entity, so only Browse Saves is linked. An inactive runtime playthrough's AI data can be deleted after a typed confirmation and a verified safety
+  only its empty line: no saves hides the copy form, no copies hides their table. A deleted copy moves to Recovery and can be
+  put back. Browse Save Points lists when the game was saved (entity save-point). Other Timelines is worked out from the save anchors: history an older load left behind stays stored, and a history
+  bookmark in it can switch a save back to it. An inactive runtime playthrough's AI data can be deleted after a typed confirmation and a verified safety
   backup (POST api/v1/control/playthrough-delete with the session token data-csrf). ui/assets/playthroughs.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'playthroughs', class: 'control-view playthroughs-page', title: 'Manage Saves', note: 'Copy and restore saves, manage kept timelines and delete old saves'} %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css?v=wp7"><link rel="stylesheet" href="{{ ui_base_path }}/assets/playthroughs.css?v=wp7">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css?v=wp7"><link rel="stylesheet" href="{{ ui_base_path }}/assets/playthroughs.css?v=wp19">{% endblock %}
 {% block page_body %}
 <div class="synth-card playthroughs-panel" data-timeline>
-<p class="pt-copy-intro">Make a named copy of a save and restore it later, while you are not playing that save. Copies are kept as inactive archives on this server.</p>
-<p class="control-related pt-copy-related"><a href="{{ ui_base_path }}/entity/playthrough-profile">Browse Saves</a></p>
+<p class="pt-copy-intro">Make a named copy of a save and restore it later, while you are not playing that save. Deleted copies move to Recovery.</p>
+<p class="control-related pt-copy-related"><a href="{{ ui_base_path }}/entity/playthrough-profile">Browse Saves</a> <a href="{{ ui_base_path }}/entity/save-point">Browse Save Points</a></p>
 <div class="synth-card-grid control-stats" data-stats hidden></div>
 <div class="pt-copy-refresh-row"><button type="button" data-saves-refresh>Refresh</button></div>
 
@@ -42,6 +43,8 @@
         <p>History bookmark: load a stamped save, wait for an acknowledged context and halt. A bookmark copies location flags, named map places, Background Life rules, remembered NPC places, schedules, commitments, errand scripts, quest progress, native memory batches, runtime actors, sampled positions, faction observations, acquaintances, facts, rumors and death tallies. Its dialogue history ends at the acknowledged context.</p>
         <p>NPC profiles, authored relationships, authored quest definitions and memory removal controls stay shared. Copies cannot start a session or change a Fallout 4 save.</p>
     </details>
+    </div>
+    <div data-work>
     <div class="synth-toolbar" data-review hidden>
         <label data-verify hidden>Type RESTORE to confirm this change <input data-word autocomplete="off"></label>
         <button type="button" data-save>Save to new inactive archive</button>
@@ -71,27 +74,54 @@
 <section class="pt-copy-section" aria-labelledby="pt-copies-title">
     <h2 id="pt-copies-title" class="pt-copy-heading">Copies</h2>
     <p class="pt-copy-empty" data-copies-empty hidden>No copies yet.</p>
-    <div data-copies-form>
-    <p class="pt-copy-intro">To restore, choose the same save under Make A Copy and a copy here. Enter a name there for the undo copy. Restore replaces the copied sets, including rows added since the copy; it never changes history, schedules or game saves. Restore a bookmark, then load that same save.</p>
-    <div class="impact-picker">
-        <label>Copy<select data-archive></select></label>
+    <div data-copies-form hidden>
+    <p class="pt-copy-intro">Restore replaces the copied sets, including rows added since the copy, and keeps an undo copy first. The undo copy takes the name entered under Make A Copy, or “Before” and this copy's name. It never changes stored history or game saves. After restoring a history bookmark, load that same save.</p>
+    <p class="pt-copy-intro">Delete one copy from its row, or tick up to 50 and use Delete Selected. You review the exact copies before anything moves, and deleted copies can be recovered below.</p>
+    <div class="pt-copy-actions pt-copy-bulk">
+        <span data-picked role="status">No copies selected (up to 50).</span>
+        <button type="button" class="btn-danger" data-remove-picked disabled>Delete Selected…</button>
+        <button type="button" data-clear-picked disabled>Clear Selection</button>
+    </div>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Copies">
+        <table class="synth-table control-table">
+            <thead><tr><th scope="col" class="pt-copy-tick"><input type="checkbox" data-pick-all aria-label="Select the newest 50 copies"></th><th scope="col">Name</th><th scope="col">Original Save</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
+            <tbody data-copies></tbody>
+        </table>
+    </div>
+    </div>
+    <div class="pt-copy-pager">
         <button type="button" data-refresh>Refresh</button>
         <button type="button" data-more hidden>Load more</button>
-        <button type="button" data-copy disabled>Review transcript copy</button>
-        <button type="button" data-restore disabled>Review restore</button>
     </div>
-    </div>
+    <div data-work-copies></div>
 </section>
 
 <section class="pt-copy-section" aria-labelledby="pt-recovery-title">
     <h2 id="pt-recovery-title" class="pt-copy-heading">Recovery</h2>
-    <p class="pt-copy-empty">This server did not report deleted copies, so none can be recovered from here.</p>
+    <p class="pt-copy-intro">Deleted copies stay here on the server. Recover puts the exact copy back in the Copies list.</p>
+    <p class="pt-copy-empty" data-recovery-empty role="status">Loading deleted copies…</p>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Deleted copies" data-recovery-region hidden>
+        <table class="synth-table control-table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Original Save</th><th scope="col">Created</th><th scope="col">Deleted</th><th scope="col">Recover</th></tr></thead>
+            <tbody data-recovery></tbody>
+        </table>
+    </div>
+    <div class="pt-copy-pager" data-recovery-pager hidden><button type="button" data-recovery-more>Load more</button></div>
+    <p class="synth-status" role="status" data-recovery-status></p>
 </section>
 
 <section class="pt-copy-section" aria-labelledby="pt-timelines-title">
     <h2 id="pt-timelines-title" class="pt-copy-heading">Other Timelines</h2>
-    <p class="pt-copy-intro">SYNTH does not keep rollbacks as other timelines yet. Use Make A Copy to keep a save's history before loading an older save.</p>
-    <p class="pt-copy-empty">No other timelines.</p>
+    <p class="pt-copy-intro">When you load an older save, what happened after that save is kept here as another timeline instead of being deleted. NPCs only know the timeline you loaded. Load a later save from a kept timeline and SYNTH puts it back, or switch to its history bookmark. To delete a timeline for good, answer Delete when the game asks after loading the older save.</p>
+    <p class="pt-copy-empty" data-branches-empty role="status">Loading timelines…</p>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Other timelines" data-branches-region hidden>
+        <table class="synth-table control-table">
+            <thead><tr><th scope="col">Made</th><th scope="col">Save</th><th scope="col">Went Back</th><th scope="col">Holds</th><th scope="col">Status</th><th scope="col">Answer</th></tr></thead>
+            <tbody data-branches></tbody>
+        </table>
+    </div>
+    <p class="synth-status" role="status" data-branches-status></p>
+    <div data-work-branches></div>
 </section>
 
 <section class="pt-copy-section" data-impact aria-labelledby="impact-title">
@@ -122,7 +152,19 @@
         <div class="synth-toolbar playthrough-dialog-actions synth-dialog-foot"><button type="button" data-delete-cancel>Cancel</button><button type="submit" class="btn-danger" data-delete-ok disabled>Delete Save</button></div>
     </form>
 </dialog>
+<dialog class="playthrough-dialog" data-remove-dialog aria-labelledby="remove-dialog-title">
+    <form method="dialog" data-remove-form>
+        <div class="synth-dialog-head">
+            <h2 id="remove-dialog-title" class="synth-keep-case">Delete copies?</h2>
+            <button type="button" class="synth-dialog-close" data-remove-close aria-label="Close">×</button>
+        </div>
+        <p data-remove-text></p>
+        <ul class="pt-copy-list" data-remove-list></ul>
+        <p class="synth-status" role="status" data-remove-status></p>
+        <div class="synth-toolbar playthrough-dialog-actions synth-dialog-foot"><button type="button" data-remove-cancel>Cancel</button><button type="submit" class="btn-danger" data-remove-ok disabled>Delete</button></div>
+    </form>
+</dialog>
 {% endblock %}
 {% block scripts %}
 <script src="{{ ui_base_path }}/assets/save-pages.js?v=saves-1" defer></script>
-<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-10" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-11" defer></script>{% endblock %}

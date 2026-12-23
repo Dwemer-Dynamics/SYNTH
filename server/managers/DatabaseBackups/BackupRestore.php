@@ -94,7 +94,7 @@ final class BackupRestore
                 throw new RuntimeException('The backup file does not match its checksum; it was not restored.');
             }
             $safety = (new BackupRunner($this->settings, $this->store))->runLocked('pre-restore', 'Before restoring ' . $id, true);
-            $this->store->prune('pre-restore', BackupStore::KEEP_SAFETY);
+            $this->store->prune('pre-restore', BackupStore::KEEP_SAFETY, $id);
             $this->apply($dump, $safety['id']);
         } finally {
             flock($lock, LOCK_UN);
@@ -118,8 +118,9 @@ final class BackupRestore
             $listing = PgTools::execute([PgTools::program('pg_restore'), '--list', $dump], 'pg_restore --list', [], true);
             $kept = [];
             foreach (preg_split('/\R/', $listing) ?: [] as $line) {
-                // The database already has its schemas and extensions; restoring them needs rights the install lacks.
-                if (preg_match('/\A\d+;\s+\d+\s+\d+\s+(?:COMMENT\s+-\s+)?(SCHEMA|EXTENSION)\s+-\s+(\S+)/', $line, $entry) === 1
+                // The database already has its schemas and extensions; restoring them, or their
+                // comments (listed as "COMMENT - EXTENSION name"), needs rights the install lacks.
+                if (preg_match('/\A\d+;\s+\d+\s+\d+\s+(?:COMMENT\s+-\s+)?(SCHEMA|EXTENSION)\s+(?:-\s+)?(\S+)/', $line, $entry) === 1
                     && ($entry[1] === 'EXTENSION' || in_array($entry[2], $schemas, true))) {
                     continue;
                 }
@@ -130,9 +131,10 @@ final class BackupRestore
                 '--file=' . $work . '/restore.sql', $dump], 'pg_restore');
             $quoted = "ARRAY['" . implode("', '", array_map(static fn (string $name): string => str_replace("'", "''", $name), $schemas)) . "']::text[]";
             PgTools::writeFile($work . '/prelude.sql', str_replace(':schemas', $quoted, self::PRELUDE));
+            // Without the warning level, the prelude's DROP notices fill the captured message and hide the real error.
             PgTools::execute(array_merge([PgTools::program('psql'), '--no-psqlrc', '--quiet', '--set=ON_ERROR_STOP=1', '--single-transaction',
                 '--file=' . $work . '/prelude.sql', '--file=' . $work . '/restore.sql'], PgTools::connection($this->settings)),
-                'psql restore', ['PGPASSWORD' => $this->settings['password'], 'PGOPTIONS' => '-c lock_timeout=' . self::LOCK_TIMEOUT]);
+                'psql restore', ['PGPASSWORD' => $this->settings['password'], 'PGOPTIONS' => '-c client_min_messages=warning -c lock_timeout=' . self::LOCK_TIMEOUT]);
         } catch (\Throwable $error) {
             throw new RuntimeException('The restore was rolled back and the database is unchanged. The safety backup '
                 . $safetyId . ' was kept. ' . $error->getMessage(), 0, $error);

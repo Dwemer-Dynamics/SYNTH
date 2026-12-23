@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The Database page's actions on the install's own database: backups (make, list, download, delete), restore,
+ * The Database page's actions on the install's own database: backups (make, list, download, protect, delete), restore,
  * maintenance (size report, VACUUM ANALYZE) and the game-data reset.
  *
  * Safety rules, enforced here so every caller gets them:
@@ -10,6 +10,8 @@
  * - Restore, reset and delete need a typed confirmation, checked by the API handler before they reach this class.
  * - Restore and reset are refused while a game session is live (active and heard from within LIVE_SESSION_MINUTES),
  *   and each first makes a verified safety backup; nothing is changed when that backup fails.
+ * - A protected backup is never pruned and never deleted. Delete and protect take the backup folder's lock, so neither
+ *   can touch a backup while a restore is reading it.
  * - Backups made for another database (two installs sharing a folder) are never restored here.
  */
 declare(strict_types=1);
@@ -87,13 +89,29 @@ final class DatabaseBackups
         return BackupManifest::publicFields($manifest);
     }
 
-    /** Deletes one backup. */
+    /** Deletes one backup; a protected one is refused. */
     public function delete(string $id): void
     {
         $this->requireReady();
-        if (!$this->store->delete($id)) {
-            throw new DatabaseRefused(404, 'not_found', 'That backup no longer exists.');
-        }
+        $this->locked(function () use ($id): void {
+            if ($this->store->isProtected($id)) {
+                throw new DatabaseRefused(409, 'protected', 'This backup is protected. Unprotect it before deleting it.');
+            }
+            if (!$this->store->delete($id)) {
+                throw new DatabaseRefused(404, 'not_found', 'That backup no longer exists.');
+            }
+        });
+    }
+
+    /** Protects one backup from pruning and deletion, or lifts that. */
+    public function protect(string $id, bool $protected): void
+    {
+        $this->requireReady();
+        $this->locked(function () use ($id, $protected): void {
+            if (!$this->store->protect($id, $protected)) {
+                throw new DatabaseRefused(404, 'not_found', 'That backup no longer exists.');
+            }
+        });
     }
 
     /** The dump file a download streams, or a refusal. */
@@ -194,6 +212,21 @@ final class DatabaseBackups
         $this->store->prune($kind, BackupStore::KEEP_SAFETY);
 
         return $safety;
+    }
+
+    /** Runs a change to one stored backup under the folder's lock, or refuses while a backup or restore holds it. */
+    private function locked(\Closure $work): void
+    {
+        $lock = $this->store->lockHandle();
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB)) {
+                throw new BackupBusy('Another backup or restore is running.');
+            }
+            $work();
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
     }
 
     private function mismatch(): bool

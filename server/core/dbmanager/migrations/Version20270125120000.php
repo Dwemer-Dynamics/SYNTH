@@ -11,7 +11,7 @@ use Doctrine\Migrations\AbstractMigration;
 // profile that only repeats the old defaults drops the key, so it follows the global setting; one that differs from the new
 // fallback stores its choice, so nothing changes for it. A saved Common list also gains the Chat Mode card, which used to
 // be fixed there. Data only.
-final class Version20270124100000 extends AbstractMigration
+final class Version20270125120000 extends AbstractMigration
 {
     public function getDescription(): string
     {
