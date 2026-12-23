@@ -10,6 +10,7 @@
 #include "client/menu_panels.hpp"
 #include "features/settings/NpcDirectory.h"
 #include "features/settings/KnownNpcBridge.h"
+#include "features/settings/NativeNpcEditor.h"
 #include "client/menu_diary.hpp"
 #include "features/bgl/MenuLife.h"
 #include "features/narrator/MenuNarrator.h"
@@ -48,6 +49,7 @@ client::NpcDirectory<client::SynthClient::ContextReceipt> npcDirectory;
 client::SynthClient::KnownGrant wheelKnownGrant;
 constexpr std::string_view webPrefix = R"({"type":"settings.web.v1",)";
 constexpr std::string_view knownPrefix = R"({"type":"settings.known.v1",)";
+constexpr std::string_view npcEditorPrefix = R"({"type":"settings.npc.v1",)";
 
 // Carry the wheel's exact authority across view creation. Only the first snapshot may bind it.
 struct KnownSettings {
@@ -161,6 +163,12 @@ std::shared_ptr<client::NativeProfiles> profileInspection, profileBase;
 client::SynthClient::ContextReceipt profileInspectionReader, profileBaseOwner;
 std::uint64_t profileInspectionRequest{};
 Clock::time_point profileInspectionDeadline{};
+// The NPC editor's pending operation and its last answered read, which a save binds to.
+std::shared_ptr<client::NativeNpcEditor> npcEditorWork, npcEditorBase;
+client::SynthClient::ContextReceipt npcEditorReader, npcEditorBaseOwner;
+std::uint64_t npcEditorRequest{};
+Clock::time_point npcEditorDeadline{};
+bool settings_open_npc{};
 Clock::time_point settings_timeout{};
 bool settings_inbox{}, edit_queued{}; // protected by gate
 PrismaView settings_dom{};
@@ -238,16 +246,17 @@ void enqueue(PrismaView dom, const char* text, bool settings = false) noexcept {
     std::scoped_lock lock{gate};
     if (!receiving || overflow) return;
     if (!dom && settings != settings_inbox) return;
-    const auto limit = settings ? mcm::Bridge::maximum_command : std::size_t{32768};
-    const auto size = text ? strnlen(text, limit + 1) : 0;
+    const auto size = text ? strnlen(text, std::size_t{32769}) : 0;
     if (settings && !size) return;
     if (dom && settings_dom && dom != settings_dom) return;
     if (dom && dom == settings_dom) mcm::revoke(); // a second DOM retires any live editor
     // Panel reads share the bounded FIFO. A base revision marks a draft save.
     // The pump still validates the complete command before dispatch.
     const std::string_view command{text ? text : "", size};
-    const bool panelRead = (command.starts_with(R"({"type":"settings.profiles.v1",)") &&
-        command.find(R"(,"base":)") == std::string_view::npos) ||
+    // Only NPC editor saves may carry roleplay texts past the ordinary settings command limit.
+    const auto limit = settings && !command.starts_with(npcEditorPrefix) ? mcm::Bridge::maximum_command : std::size_t{32768};
+    const bool panelRead = ((command.starts_with(R"({"type":"settings.profiles.v1",)") ||
+        command.starts_with(npcEditorPrefix)) && command.find(R"(,"base":)") == std::string_view::npos) ||
         command.starts_with(R"({"type":"settings.npcs.v1",)") ||
         command.starts_with(knownPrefix) || command.starts_with(webPrefix) ||
         (command.starts_with(R"({"type":"settings.globals.v1",)") && command.find(R"(,"base":)") == std::string_view::npos);
@@ -748,6 +757,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (epoch != serial || session.is_cancelled() || !foreground() || !available() || captures_input()) return true;
         settings_session = session;
         utilities_return = std::move(back);
+        // The wheel Profile slot opens the menu target in the NPC editor. It needs the captured group.
+        settings_open_npc = event.settings_npc && directory.active();
         npcDirectory = std::move(directory);
         if (knownOwner) {
             knownSettings.receipt = std::move(knownOwner);
@@ -1213,6 +1224,12 @@ void close() noexcept {
         profileBase.reset();
         profileBaseOwner.reset();
         profileInspectionRequest = 0;
+        npcEditorWork.reset();
+        npcEditorBase.reset();
+        npcEditorReader.reset();
+        npcEditorBaseOwner.reset();
+        npcEditorRequest = 0;
+        settings_open_npc = false;
         settings_timeout = {};
     }
     if (startup_generation && startup_probe) startup_probe->request_stop();
@@ -1475,6 +1492,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         const auto editor = commonView.lock();
         if (!utilities_return || settings_timeout != Clock::time_point{} ||
             (editor && editor->bridge.busy()) || (profileInspection && !profileInspection->expected.empty()) ||
+            (npcEditorWork && npcEditorWork->editor == "save") ||
             !mcm::leave_for_utilities(page, settings_revision, event.command)) return true;
         auto back = std::move(*utilities_return);
         close();
@@ -1505,7 +1523,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         if (event.command.starts_with(webPrefix)) {
             // A reopened page may not have visited Globals yet. Check the retained session draft.
             const auto editor = argOwner.commonEditor().lock();
-            if (!settings_revision || settings_timeout != Clock::time_point{} || (editor && editor->bridge.blocksWeb()) || profileInspection ||
+            if (!settings_revision || settings_timeout != Clock::time_point{} || (editor && editor->bridge.blocksWeb()) || profileInspection || npcEditorWork ||
                 !sampleReady().value_or(false) || !foreground() || !available() || !views.IsValid(view) ||
                 !views.HasFocus(view) || !mcm::ready_for_web(page)) return true;
             using Page = client::PluginSession::DashboardPage;
@@ -1553,6 +1571,47 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                     }
                 }
             }
+            return true;
+        }
+        if (event.command.starts_with(npcEditorPrefix)) {
+            if (!settings_revision) return false;
+            auto work = std::make_shared<client::NativeNpcEditor>();
+            work->opening = page.opening;
+            work->generation = page.generation;
+            work->request = npcEditorRequest + 1;
+            const auto receipt = argOwner.globalsReceipt(*settings_session);
+            // Ignore duplicates without retiring a newer request or consuming its sequence.
+            if (!work->accept(event.command, npcEditorBase.get())) return true;
+            bool valid = work->editor == "save" ? receipt == npcEditorBaseOwner : false;
+            // A read names a listed NPC. Resolve it to the placement the web handoff would open.
+            if (work->editor == "read" && receipt) {
+                if (knownSettings.receipt && knownSettings.bridge && knownBound.value_or(false) &&
+                    knownSettings.receipt->playthrough_id == receipt->playthrough_id &&
+                    work->target == "known:" + std::to_string(knownSettings.bridge->displayedRequest())) {
+                    if (const auto item = knownSettings.bridge->editor()) {
+                        work->actor = "local-" + item->local;
+                        work->plugin = item->plugin;
+                        valid = true;
+                    }
+                } else if (work->target.starts_with("group:")) {
+                    const auto& group = npcDirectory.editors(argOwner.diary_receipt(*settings_session));
+                    for (std::size_t i = 0; i < group.size(); ++i) {
+                        if (work->target != "group:" + std::to_string(npcDirectory.displayedRequest()) + ":" + std::to_string(i) ||
+                            group[i].playthrough_id != receipt->playthrough_id) continue;
+                        work->actor = group[i].form_id;
+                        work->plugin = group[i].origin_plugin;
+                        valid = true;
+                    }
+                }
+            }
+            npcEditorBase.reset();
+            npcEditorBaseOwner.reset();
+            npcEditorRequest = work->request;
+            npcEditorWork = work;
+            npcEditorReader = receipt;
+            npcEditorDeadline = now + std::chrono::seconds{9};
+            if (!valid || !npcEditorReader || !argOwner.readNpcEditor(work, npcEditorReader))
+                work->result.store(std::make_shared<const std::string>(work->unavailable()));
             return true;
         }
         if (event.command.starts_with(R"({"type":"settings.profiles.v1",)")) {
@@ -1623,12 +1682,33 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                 return true;
             }
         }
+        if (npcEditorWork) {
+            auto answer = npcEditorWork->result.load();
+            if (now >= npcEditorDeadline || (answer && (!npcEditorReader || argOwner.globalsReceipt(*settings_session) != npcEditorReader)))
+                answer = std::make_shared<const std::string>(npcEditorWork->unavailable());
+            if (answer) {
+                if (*answer != npcEditorWork->unavailable()) {
+                    npcEditorBase = npcEditorWork;
+                    npcEditorBaseOwner = npcEditorReader;
+                }
+                npcEditorWork.reset();
+                npcEditorReader.reset();
+                interop.InteropCall(view, mcm::Bridge::receiver, answer->c_str());
+                return true;
+            }
+        }
         if (expected_echo.empty()) {
             if (auto reply = mcm::take(page)) {
                 settings_timeout = {};
                 if (reply->empty()) return mcm::live() == page; // ignore malformed or replayed events
                 if (!settings_revision && reply->ends_with('}') && reply->size() + 11 <= 65536)
                     reply->insert(reply->size() - 1, R"(,"web":true)");
+                // This host answers settings.npc.v1. Older views ignore the flag.
+                if (!settings_revision && reply->ends_with('}') && reply->size() + 17 <= 65536)
+                    reply->insert(reply->size() - 1, R"(,"npcEditor":true)");
+                if (!settings_revision && std::exchange(settings_open_npc, false) && reply->ends_with('}') &&
+                    reply->size() + 15 <= 65536)
+                    reply->insert(reply->size() - 1, R"(,"openNpc":true)");
                 if (!settings_revision && knownSettings.receipt && !pumpKnown({}, &*reply)) return false;
                 ++settings_revision;
                 next_probe = now;

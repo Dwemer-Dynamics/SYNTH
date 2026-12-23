@@ -16,6 +16,11 @@ inline constexpr bool profileEditNegotiated = false;
     return argBody.starts_with(R"({"type":"settings.profile.)");
 }
 
+// The flat NPC editor's bodies name their type first. Only they get the NPC editor marker and the 32 KiB limit.
+[[nodiscard]] inline bool npcEditorBody(std::string_view argBody) noexcept {
+    return argBody.starts_with(R"({"type":"settings.npc.)");
+}
+
 // The chat Narrator tab's library bodies (POST /api/v1/narrator/native). A save carries four text fields, so it may reach
 // 48 KiB; only a save gets the edit API marker.
 inline constexpr std::size_t narratorLibraryBodyLimit = 49152;

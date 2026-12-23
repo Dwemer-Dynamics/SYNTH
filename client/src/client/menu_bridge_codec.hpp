@@ -122,7 +122,7 @@ public:
         std::optional<ControlChange> control;
         std::optional<SavedAction> saved{};
         std::optional<DiaryAction> diary{};
-        bool settings{};
+        bool settings{}, settings_npc{};
         std::optional<VoiceRequest> voice{};
         UtilityAction utility{};
         std::optional<PlaceAction> place{};
@@ -412,10 +412,14 @@ public:
                 event.place = std::move(place);
                 return event;
             }
-            if (action == "settings" && count == 7 && allowed_.settings) {
+            if (action == "settings" && (count == 7 || count == 8) && allowed_.settings) {
+                // The wheel Profile slot asks Settings to open its NPC in the editor.
+                const auto npc = data->find("npc");
+                if (count == 8 && (!npc || !npc->is_bool() || !npc->as_bool())) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 auto event = revoke();
                 event.settings = true;
+                event.settings_npc = count == 8;
                 return event;
             }
             if (allowed_.background_life && action == "bglRead") {
