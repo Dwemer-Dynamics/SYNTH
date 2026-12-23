@@ -8,9 +8,10 @@
  * (`actor.perception`, flat only; protocol/v2/README.md). The read is bound to the request's game-read budget and at most
  * MAX_TIMEOUT_MS. Every answer is checked against the closed shape and cleaned here, then stored as the NPC's newest scan
  * (core_npc_perception). When the live read fails, the stored scan is used while it is from the same session and at most
- * NPC_PERCEPTION_MAX_AGE_SECONDS old. Any failure shows nothing, so dialogue goes on without the section. Nothing is
- * written to history or memory. What a picture of the NPC's view showed (VisualContext/NpcView) is added while it is as
- * fresh as a stored scan. The PipVision page lists the stored scans (stored()), which asks the game for nothing.
+ * NPC_PERCEPTION_MAX_AGE_SECONDS old. Any failure shows nothing, so dialogue goes on without the section. With
+ * NPC_PERCEPTION_REMEMBER on, NotableSights keeps bodies and enemies of a live scan as private notes. What a picture of the
+ * NPC's view showed (VisualContext/NpcView) is added while it is as fresh as a stored scan. The PipVision page lists the
+ * stored scans (stored()), which asks the game for nothing.
  */
 declare(strict_types=1);
 
@@ -41,7 +42,7 @@ final class NpcPerception
     /** At most this many NPCs on the PipVision page. */
     public const MAX_LISTED = 100;
     /** Fallout 4 game units per metre, for the distances the prompt shows. */
-    private const UNITS_PER_METRE = 70.0;
+    public const UNITS_PER_METRE = 70.0;
 
     private const KINDS = ['person', 'creature', 'item', 'container', 'door', 'furniture', 'terminal', 'activator'];
     private const BEARINGS = ['ahead' => 'ahead', 'ahead_left' => 'ahead to your left', 'ahead_right' => 'ahead to your right',
@@ -370,6 +371,7 @@ final class NpcPerception
             if ($scan !== null) {
                 $dao->store($identity['playthrough_id'], $identity['form_id'], $identity['origin_plugin'], $sessionId,
                     json_encode($scan, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+                NotableSights::remember($db ?? \Synth\Bootstrap::db(), $identity, $scan);
             } else {
                 $row = $dao->recent($identity['playthrough_id'], $identity['form_id'], $identity['origin_plugin'], $sessionId, $maxAge);
                 $stored = $row === null ? null : json_decode($row['scan'], true);
@@ -378,6 +380,8 @@ final class NpcPerception
             }
             // The picture may show the player, whom a Spectator turn leaves out.
             $view = $spectating ? '' : NpcView::recent($db, $identity, $sessionId, $generation, $maxAge);
+        } catch (\SYNTHProtocolCancelled $cancelled) {
+            throw $cancelled;
         } catch (Throwable $exception) {
             if (class_exists(\Synth\Lib\Logger::class)) {
                 \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'NpcPerception', 'The perception scan was not stored or read (' . $exception::class . ').');

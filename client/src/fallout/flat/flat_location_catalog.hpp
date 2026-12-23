@@ -97,6 +97,17 @@ public:
         return result;
     }
 
+    // The save's discovery of one map marker, unset when the reference carries no map marker data. MapMarkerData keeps its
+    // flags private at +0x10 (CommonLibF4 asserts the 0x18-byte layout); bit 1 is "can travel to", which the game sets when
+    // the marker is discovered.
+    [[nodiscard]] static std::optional<bool> marker_discovered(RE::TESObjectREFR* reference) {
+        const auto* extra = reference && reference->extraList ? reference->extraList->GetByType<RE::ExtraMapMarker>() : nullptr;
+        const auto* data = extra ? extra->mapMarkerData : nullptr;
+        if (data == nullptr) return std::nullopt;
+        constexpr std::uint8_t can_travel_to = 0x02;
+        return (reinterpret_cast<const std::uint8_t*>(data)[0x10] & can_travel_to) != 0;
+    }
+
 private:
     struct State final {
         std::vector<core::LoadedPlugin> plugins;
@@ -185,14 +196,9 @@ private:
     }
 
     // The save's discovery of a map marker: true once any of the location's map markers can be travelled to, false when
-    // every one read cannot, unset when no marker carries map marker data. MapMarkerData keeps its flags private at +0x10
-    // (CommonLibF4 asserts the 0x18-byte layout); bit 1 is "can travel to", which the game sets when the marker is discovered.
+    // every one read cannot, unset when no marker carries map marker data.
     static void note_discovered(std::optional<bool>& discovered, RE::TESObjectREFR* reference) {
-        const auto* extra = reference && reference->extraList ? reference->extraList->GetByType<RE::ExtraMapMarker>() : nullptr;
-        const auto* data = extra ? extra->mapMarkerData : nullptr;
-        if (data == nullptr) return;
-        constexpr std::uint8_t can_travel_to = 0x02;
-        discovered = discovered.value_or(false) || (reinterpret_cast<const std::uint8_t*>(data)[0x10] & can_travel_to) != 0;
+        if (const auto marker = marker_discovered(reference)) discovered = discovered.value_or(false) || *marker;
     }
 
     static void append_marker(std::vector<core::CatalogMarker>& markers, core::CatalogMarkerType type, RE::TESObjectREFR* reference,

@@ -17,6 +17,7 @@
     "retarget": {"properties": {"code": {"const": "speech_retarget"}}},
     "isolated_render": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "conversation_tuning": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
+    "pickup_min_caps": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "speech_timing": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "open_mic": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "silent_lines": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
@@ -492,6 +493,16 @@
     "speech_events": {
       "$comment": "context.world_events.speech.v1 (flat): player_speech_challenge world events",
       "type": "boolean"
+    },
+    "discovery_events": {
+      "$comment": "context.world_events.discovery.v1 (flat): location_discovered world events",
+      "type": "boolean"
+    },
+    "pickup_min_caps": {
+      "$comment": "context.pickup_minimum.v1 (flat): the lowest total value a recorded pickup may have; 0 records every pickup",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
     },
     "event_comments": {
       "type": "boolean"

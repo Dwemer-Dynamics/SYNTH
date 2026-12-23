@@ -143,7 +143,7 @@ function convert_dow_gregorian2dow_fallout($s_dow_name_gregorian = "") {
 }
 
 function fallout_calendar_timestamp($dateString = null) {
-    $value = trim((string)($dateString ?? (\Synth\Bootstrap::config("fallout_start_date") ?? '2287-10-23 00:00:00')));
+    $value = trim((string)($dateString ?? \Synth\Managers\ContextManager\GameStartDate::value()));
     if (preg_match('/^(\d{1,4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/', $value, $matches) !== 1) {
         $value = '2287-10-23 00:00:00';
         preg_match('/^(\d{1,4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{1,2}):(\d{1,2})$/', $value, $matches);
@@ -205,7 +205,7 @@ function convert_gamets2seconds($gamets) {
 
 function convert_gamets2gregorian_date($gamets) {
     $sRes = "";
-    $gregorian_start_timestamp = fallout_calendar_timestamp('2287-10-23 00:00:00');
+    $gregorian_start_timestamp = fallout_calendar_timestamp(\Synth\Managers\ContextManager\GameStartDate::value());
     $f_gamets = floatval($gamets);
     if ($f_gamets > 0.0) {
         $f_seconds = floatval($gamets) * 0.00864;
@@ -219,7 +219,7 @@ function convert_gamets2gregorian_date($gamets) {
 function convert_gamets2fallout_long_date($gamets) {
     $s_result = "";
 
-    $s_fallout_start_date = \Synth\Bootstrap::config("fallout_start_date") ?? '2287-10-23 00:00:00';
+    $s_fallout_start_date = \Synth\Managers\ContextManager\GameStartDate::value();
     $fallout_start_timestamp = fallout_calendar_timestamp($s_fallout_start_date);
 
     $f_gamets = floatval($gamets);
@@ -249,7 +249,7 @@ function convert_gamets2fallout_long_date($gamets) {
 function convert_gamets2fallout_long_date2($gamets) {
     $s_result = "";
 
-    $s_fallout_start_date = \Synth\Bootstrap::config("fallout_start_date") ?? '2287-10-23 00:00:00';
+    $s_fallout_start_date = \Synth\Managers\ContextManager\GameStartDate::value();
     $fallout_start_timestamp = fallout_calendar_timestamp($s_fallout_start_date);
 
     $f_gamets = floatval($gamets);
@@ -281,7 +281,7 @@ function convert_gamets2fallout_long_date2($gamets) {
 function convert_gamets2fallout_long_date_no_time($gamets) {
     $s_result = "";
 
-    $s_fallout_start_date = \Synth\Bootstrap::config("fallout_start_date") ?? '2287-10-23 00:00:00';
+    $s_fallout_start_date = \Synth\Managers\ContextManager\GameStartDate::value();
     $fallout_start_timestamp = fallout_calendar_timestamp($s_fallout_start_date);
 
     $f_gamets = floatval($gamets);
@@ -307,7 +307,7 @@ function convert_gamets2fallout_long_date_no_time($gamets) {
 function convert_gamets2fallout_date($gamets) {
     $sRes = "";
 
-    $s_fallout_start_date = \Synth\Bootstrap::config("fallout_start_date") ?? '2287-10-23 00:00:00';
+    $s_fallout_start_date = \Synth\Managers\ContextManager\GameStartDate::value();
     $fallout_start_timestamp = fallout_calendar_timestamp($s_fallout_start_date);
 
     $f_gamets = floatval($gamets);
@@ -325,7 +325,7 @@ function convert_gamets2fallout_date($gamets) {
 //----------------------------------------------------------------------------
 
 function gamets2timestamp($gamets) {
-    $s_fallout_start_date = \Synth\Bootstrap::config("fallout_start_date") ?? '2287-10-23 00:00:00';
+    $s_fallout_start_date = \Synth\Managers\ContextManager\GameStartDate::value();
     $fallout_start_timestamp = fallout_calendar_timestamp($s_fallout_start_date);
     $f_seconds = floatval($gamets) * 0.00864;
     $ts_time = $fallout_start_timestamp + intval($f_seconds );
@@ -374,7 +374,7 @@ function gamets2seconds_between($gamets_start, $gamets_end) {
 
 
 function gamets2str_format_date($gamets, $dt_format = 'Y-m-d H:i:s') {
-    $s_fallout_start_date = \Synth\Bootstrap::config("fallout_start_date") ?? '2287-10-23 00:00:00';
+    $s_fallout_start_date = \Synth\Managers\ContextManager\GameStartDate::value();
     $fallout_start_timestamp = fallout_calendar_timestamp($s_fallout_start_date);
     $f_seconds = floatval($gamets) * 0.00864;
     $ts_time = $fallout_start_timestamp + intval($f_seconds );
@@ -383,7 +383,7 @@ function gamets2str_format_date($gamets, $dt_format = 'Y-m-d H:i:s') {
 
 
 function gamets2str_format_gregorian_date($gamets, $dt_format = 'Y-m-d H:i:s') {
-    $gregorian_start_timestamp = fallout_calendar_timestamp('2287-10-23 00:00:00');
+    $gregorian_start_timestamp = fallout_calendar_timestamp(\Synth\Managers\ContextManager\GameStartDate::value());
     $f_gamets = floatval($gamets);
     $f_seconds = $f_gamets * 0.00864;
     $ts_time = $gregorian_start_timestamp + intval($f_seconds);
@@ -392,7 +392,7 @@ function gamets2str_format_gregorian_date($gamets, $dt_format = 'Y-m-d H:i:s') {
 
 
 function gamets2str_dow_gregorian($gamets) {
-    $s_fallout_start_date = \Synth\Bootstrap::config("fallout_start_date") ?? '2287-10-23 00:00:00';
+    $s_fallout_start_date = \Synth\Managers\ContextManager\GameStartDate::value();
     $fallout_start_timestamp = fallout_calendar_timestamp($s_fallout_start_date);
     $f_seconds = floatval($gamets) * 0.00864;
     $ts_time = $fallout_start_timestamp + intval($f_seconds);
@@ -403,7 +403,7 @@ function gamets2str_dow_gregorian($gamets) {
 
 
 function gamets2str_dow_fallout($gamets) {
-    $s_fallout_start_date = \Synth\Bootstrap::config("fallout_start_date") ?? '2287-10-23 00:00:00';
+    $s_fallout_start_date = \Synth\Managers\ContextManager\GameStartDate::value();
     $fallout_start_timestamp = fallout_calendar_timestamp($s_fallout_start_date);
     $f_seconds = floatval($gamets) * 0.00864;
     $ts_time = $fallout_start_timestamp + intval($f_seconds);
@@ -753,6 +753,13 @@ function DataLastKnownGameTS_record() {
                 $arr_result["fallout_hours"] = intval($lastLoc[0]["fallout_hours"]);
                 $arr_result["fallout_time"] = floatval($lastLoc[0]["fallout_time"]);
                 $arr_result["fallout_gregorian_date"] = $lastLoc[0]["fallout_gregorian_date"];
+                if (\Synth\Managers\ContextManager\GameStartDate::changed()) {
+                    // The SQL dates above count from the stock start.
+                    $arr_result["fallout_date"] = convert_gamets2fallout_date($f_gamets);
+                    $arr_result["fallout_long_date"] = convert_gamets2fallout_long_date($f_gamets);
+                    $arr_result["fallout_long_date2"] = convert_gamets2fallout_long_date2($f_gamets);
+                    $arr_result["fallout_gregorian_date"] = convert_gamets2gregorian_date($f_gamets);
+                }
                 $arr_result["rowid"] = $lastLoc[0]["rowid"];
                 //error_log(" dbg DataLastKnownGameTS_record: " . print_r($arr_result,true));
             }
