@@ -185,7 +185,7 @@ void test_settings_catalog_matches_configuration() {
             }
         }
     }
-    CHECK(interactive == 64);
+    CHECK(interactive == 65);
 
     const auto* head_voice = find_setting("Audio", "HeadVoiceVolume");
     CHECK(head_voice != nullptr && std::string_view{head_voice->label} == "Narrator & Player Volume");

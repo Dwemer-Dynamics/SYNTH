@@ -354,6 +354,9 @@ class ConfigManager
         if ($key === 'MUSIC_DAILY_LIMIT' && (!is_int($normalised) || $normalised < 0 || $normalised > 1000)) {
             throw new InvalidArgumentException('Use 0 to 1000 for the daily song limit.');
         }
+        if ($key === 'INTERACT_RATE_PER_MINUTE' && (!is_int($normalised) || $normalised < 1 || $normalised > 30)) {
+            throw new InvalidArgumentException('Use 1 to 30 described actions per minute.');
+        }
         if ($key === 'MUSIC_PERFORMER' && !in_array($normalised, ['auto', 'allow', 'deny'], true)) {
             throw new InvalidArgumentException('Choose auto, allow or deny for musician capability.');
         }

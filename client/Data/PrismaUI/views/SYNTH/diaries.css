@@ -399,7 +399,7 @@
 #synth-diaries-panel .diaries-author-meta { color: var(--muted); }
 
 /* ---- Fallout 4 HUD skin: square near-black book, one hue, filled highlight on the focused row. ---- */
-#synth-diaries-panel { font-family: var(--fo-font); color: var(--text); background: var(--panel-bg); border-radius: 0; box-shadow: 0 10px 42px #0009; }
+#synth-diaries-panel { font-family: var(--fo-font); color: var(--text); background: var(--panel-bg); border-radius: 0; box-shadow: 0 10px 42px rgba(var(--synth-shade), .6); }
 #synth-diaries-panel .panel-header { position: relative; background: var(--surface-raised); border-bottom: 0; }
 #synth-diaries-panel .panel-header::after {
     content: '';
@@ -458,7 +458,7 @@
     overflow: hidden;
     border-radius: 5.5px;
     border: 1px solid var(--frame);
-    background: #04180c;
+    background: var(--synth-portrait);
 }
 #synth-diaries-panel .diaries-author .list-portrait svg,
 #synth-diaries-panel .diaries-author .list-portrait img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

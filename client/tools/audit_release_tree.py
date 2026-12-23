@@ -19,8 +19,9 @@ from verify_papyrus_pex import verify_bundle  # noqa: E402
 from build_gameplay import verify_plugin
 from build_wait_script import FILES as WAIT_FILES, verify_wait_bundle
 
-MENU_FILES = ("index.html", "menu.css", "master_menu.css", "diaries.css", "diaries.js", "dropdown.js", "life.css", "life.js", "life_map.css", "life_map.js", "place_icons.js", "menu.js", "startup.html", "startup.js",
-              "config_manager.html", "config_manager.css", "config_manager.js")
+MENU_FILES = ("index.html", "menu.css", "master_menu.css", "diaries.css", "diaries.js", "dropdown.js", "life.css", "life.js", "life_map.css", "life_map.js", "place_icons.js", "menu.js", "startup.html", "startup.js", "browser.html", "browser.css", "browser.js",
+              "config_manager.html", "config_manager.css", "config_manager.js",
+              "theme.js", "theme/layout.css", "theme/default.css", "theme/override.css")
 MENU_TARGET = "Data/PrismaUI_F4/views/SYNTH/"
 # Fallout 4 VR has no F4SE Menu Framework, so the VR lane alone ships MCM VR pages.
 VR_MCM_FILES = ("config.json", "settings.ini")

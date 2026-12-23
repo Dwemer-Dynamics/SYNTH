@@ -1,23 +1,25 @@
 #pragma once
 
 // Included only by the two flat prompts after the framework consumer API.
+#include "ui/theme_colour.hpp"
+
 #include <algorithm>
 
 namespace synth::ui::detail {
 
-// Fallout 4 HUD look for the flat prompts: one green hue (Pip-Boy default 26,255,128), near-black panel,
-// square 1px lines. Push before begin_prompt_window and pop after End.
+// Fallout 4 HUD look for the flat prompts: one hue (the Theme Colour, Pip-Boy green by default), near-black
+// panel, square 1px lines. Push before begin_prompt_window and pop after End.
 inline constexpr int prompt_theme_colors = 13;
 inline constexpr int prompt_theme_vars = 4;
 inline void push_prompt_theme() {
-    constexpr float r = 26.0f / 255.0f, g = 1.0f, b = 128.0f / 255.0f;
-    const auto hue = [](float alpha) { return ImGuiMCP::ImVec4{r, g, b, alpha}; };
+    const auto vec = [](std::array<float, 4> c) { return ImGuiMCP::ImVec4{c[0], c[1], c[2], c[3]}; };
+    const auto hue = [&](float alpha) { return vec(theme::colour(alpha)); };
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, hue(1.0f));
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_WindowBg, ImGuiMCP::ImVec4{0.01f, 0.03f, 0.02f, 0.94f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_WindowBg, vec(theme::shade(0.01f, 0.03f, 0.02f, 0.94f)));
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ChildBg, ImGuiMCP::ImVec4{0.0f, 0.0f, 0.0f, 0.0f});
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Border, hue(0.55f));
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_TitleBg, ImGuiMCP::ImVec4{0.01f, 0.06f, 0.03f, 1.0f});
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_TitleBgActive, ImGuiMCP::ImVec4{0.01f, 0.06f, 0.03f, 1.0f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_TitleBg, vec(theme::shade(0.01f, 0.06f, 0.03f, 1.0f)));
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_TitleBgActive, vec(theme::shade(0.01f, 0.06f, 0.03f, 1.0f)));
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Separator, hue(0.45f));
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Button, hue(0.10f));
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ButtonHovered, hue(0.32f));

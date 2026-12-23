@@ -931,11 +931,11 @@
                 'M12 22s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z'],
             ['browserHome', 'browser-home-button', 'Server Home', 'View the target and Background Life here, or open the full dashboard in your browser.',
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
-            ['serverNarrators', 'narrators-button', 'Narrators', 'Edit narrators in your browser without changing the current speaker.',
+            ['serverNarrators', 'narrators-button', 'Narrators', 'Edit narrators on the server page without changing the current speaker.',
                 'M3 4h18v12H9l-6 5z M7 8h10 M7 12h6'],
-            ['serverPlayer', 'player-button', 'Player', 'Open your character, voice, dialogue and diary in your browser.',
+            ['serverPlayer', 'player-button', 'Player', 'Open your character, voice, dialogue and diary on the server page.',
                 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21a8 7 0 0 1 16 0'],
-            ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins in your web browser.',
+            ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins on the server page.',
                 'M9 2v6 M15 2v6 M6 8h12v4a6 6 0 0 1-12 0z M12 18v4']
         ]) {
             if (!wheelReady || !can(action)) continue;
