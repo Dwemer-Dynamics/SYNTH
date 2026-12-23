@@ -476,10 +476,39 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
     .wk-map-legend, .wk-map-more { position: relative; left: auto; right: auto; top: auto; bottom: auto; max-width: none; border-radius: 0; border-width: 1px 0 0; text-align: left; }
 }
 
-/* WP3: CHIM's NPC list status row (count, pager, Reload NPCs on the right), empty card and Search All Text. */
+/* WP3: NPC list status row (count, pager, Reload NPCs on the right), empty card and Search All Text. */
 .npcs-page .npcs-results strong { color: var(--synth-accent); }
 .npcs-page .npcs-reload { min-height: 36px !important; margin: 0 0 0 auto !important; padding: 4px 14px !important; }
 .npcs-page .npcs-empty { margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--synth-border); border-radius: var(--synth-radius); background: var(--synth-surface-1); }
 .npcs-page .npcs-empty[hidden] { display: none; }
 .npcs-page .npcs-search-scope { display: inline-flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; color: #cfcfcf; font-size: 13px; cursor: pointer; }
 .npcs-page .npcs-search-scope input { margin: 0; }
+
+/* Generate Biography overhaul (#716): concise description, vertical field list, context toggles, inline preview. */
+.npcs-ai-desc { margin: 0 0 12px; color: var(--synth-text-muted); font-size: .9rem; }
+.npcs-ai-options { display: grid; gap: 12px; margin: 10px 0; }
+.npcs-ai-fieldset { margin: 0; padding: 10px 12px; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-2); }
+.npcs-ai-fieldset legend { padding: 0 6px; font-weight: 600; color: var(--synth-accent-bright); font-size: .88rem; }
+.npcs-ai-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.npcs-ai-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px 14px; }
+.npcs-ai-check { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: .9rem; cursor: pointer; }
+.npcs-ai-check input { width: auto; min-height: 0; margin: 0; }
+.npcs-ai-preview { margin: 12px 0; padding: 12px; border: 1px solid var(--synth-accent-border); border-radius: 8px; background: var(--synth-surface-2); display: grid; gap: 10px; }
+.npcs-ai-preview[hidden] { display: none; }
+.npcs-ai-preview h3 { margin: 0; font-size: .95rem; color: var(--synth-accent-bright); }
+.npcs-ai-preview-item { display: grid; gap: 4px; }
+.npcs-ai-preview-item label { font-weight: 600; font-size: .84rem; color: var(--synth-text-muted); }
+.npcs-ai-preview-item textarea { width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; }
+
+/* Home Place searchable location picker. */
+.location-picker { position: relative; width: 100%; }
+.location-picker input { width: 100%; box-sizing: border-box; }
+.location-picker-popup { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-1); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); overflow: hidden; }
+.location-picker-popup[hidden] { display: none; }
+.location-picker-list { list-style: none; margin: 0; padding: 4px 0; max-height: 240px; overflow-y: auto; }
+.location-picker-list[hidden] { display: none; }
+.location-picker-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 12px; cursor: pointer; font-size: .9rem; }
+.location-picker-list li small { color: var(--synth-text-muted); font-size: .8rem; text-align: right; }
+.location-picker-list li:hover, .location-picker-list li.is-active { background: var(--synth-accent-soft); color: var(--synth-text); }
+.location-picker-note { margin: 0; padding: 6px 12px; border-top: 1px solid var(--synth-border-soft); color: var(--synth-text-muted); font-size: .8rem; }
+.location-picker-note[hidden] { display: none; }

@@ -20,7 +20,8 @@ final class PromptControls
         'player_auto_chat_suggestions' => ['Auto Chat suggestions', 128,
             'You are roleplaying as {player} in the Commonwealth. You are speaking to {target}. Offer two distinct, natural responses to the conversation.', []],
         'player_auto_chat' => ['Auto Chat rewrite', null,
-            'You are roleplaying as {player} in Fallout 4. You are currently speaking to {target}.', []],
+            'You are roleplaying as {player} in Fallout 4. You are currently speaking to {target}.',
+            ['player_auto_chat', 'player_auto_chat_continue']],
         'player_respeech' => ['Player re-speech', 4000, 'You are roleplaying as {player}.',
             ['player_respeech_rewrite_prompt', 'player_respeech_output_prompt', 'player_respeech_output_strip_prompt',
                 'player_respeech_rewrite_strip_prompt']],
@@ -58,6 +59,7 @@ final class PromptControls
     // These cues share a dialogue budget or use a closed choice. Never offer a separate token override.
     public const CONTINUE_DIRECTION = 'Keep talking. Carry on from your last line with your next thought, without repeating what you already said.';
     private const FOLLOW_UP_RULE = ' Do not ask follow-up questions.';
+    private const SURROUNDINGS_RULE = ' ' . PromptDefaults::OWNED_RULES['surroundings_reply'];
     private const INSTRUCTIONS = [
         'continue_speaking' => ['Continue Speaking', self::CONTINUE_DIRECTION, ''],
         'continue_dialogue' => ['Non-strict continuation', 'Dialogue turn for {name}. Continue the ongoing discussion. Build on what was just said.', ''],
@@ -65,7 +67,7 @@ final class PromptControls
         'inventory_reply' => ['Check Inventory with default Action Editor wording',
             'Reply with one short in-character line about the inventory result below.', self::FOLLOW_UP_RULE],
         'surroundings_reply' => ['Inspect Surroundings with default Action Editor wording',
-            'Reply with one short in-character observation about the surroundings using the tool result below.', self::FOLLOW_UP_RULE],
+            'Reply with one short in-character observation about the surroundings using the tool result below.', self::SURROUNDINGS_RULE],
         'combat_decision' => ['Combat decision', CombatDecideFirst::FRAME, CombatDecideFirst::RULES],
         'quest_progression' => ['Authored quest progression', AuthoredQuestProgression::FRAME, AuthoredQuestProgression::RULES],
     ];
@@ -97,7 +99,7 @@ final class PromptControls
             'InspectSurroundings' => 'surroundings_reply',
             default => null,
         };
-        if ($id === null || $prompt !== self::INSTRUCTIONS[$id][1] . self::FOLLOW_UP_RULE) {
+        if ($id === null || !in_array($prompt, [self::INSTRUCTIONS[$id][1] . self::FOLLOW_UP_RULE, self::INSTRUCTIONS[$id][1] . self::INSTRUCTIONS[$id][2]], true)) {
             return;
         }
         $config['prompt'] = self::instruction($id);
