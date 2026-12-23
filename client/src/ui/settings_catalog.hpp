@@ -323,6 +323,9 @@ inline constexpr Setting behavior_page[] = {
     {"Menu Scale (%)", "Enlarge the optional flat menu, wheel and chat where space allows. "
      "Applies on settings reload. Set 100 to restore normal size.",
      "Menu", "UiScale", SettingKind::integer, 100, 200, 10},
+    {"Recent Context", "Flat only. Show the latest conversation lines in a corner while you play. "
+     "The SYNTH menu switches it too. Applies live.",
+     "Menu", "RecentContext", SettingKind::toggle},
     {"Theme Colour", "Flat only. Colour of the SYNTH menus, chat, prompts and status HUD. Match Game HUD Colour "
      "reads your HUD colour from Fallout4Prefs.ini when a menu opens. A theme pack's override.css wins over this.",
      "Menu", "ThemeColour", SettingKind::choice, 0, 4, 1, theme_colours},
@@ -398,6 +401,7 @@ inline constexpr std::array<Page, 6> pages{{
     const auto boolean = [](bool value) { return value ? 1.0 : 0.0; };
     if (section == "PipVision" && key == "AutoPortraits") return boolean(configuration.behavior.auto_portraits);
     if (section == "Menu" && key == "UiScale") return configuration.menu_scale;
+    if (section == "Menu" && key == "RecentContext") return boolean(configuration.hud_corners.recent);
     if (section == "Menu" && key == "ThemeColour") return configuration.theme_colour;
     if (section == "Input") {
         if (key == "PushToTalkEnabled") return boolean(configuration.input.push_to_talk_enabled);

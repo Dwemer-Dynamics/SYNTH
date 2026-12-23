@@ -10,6 +10,12 @@ class SaveDao
 {
     public function __construct(private $db) {}
 
+    /** Records the save on the session this request already holds: a native event has no shared one to fall back on. */
+    public function recordSavePoint(string $playthroughId, string $sessionId, int $generation): bool
+    {
+        return SavePointRecordDao::current($this->db)->record($playthroughId, $sessionId, $generation);
+    }
+
     public function snapshot(array $event): ?array
     {
         $context = synth_protocol_original_context($this->db, $event);

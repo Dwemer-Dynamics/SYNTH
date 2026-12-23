@@ -299,6 +299,14 @@ final class TurnPromptBuilder
         if ($privateThoughtsBlock !== "") {
             $privateThoughtsBlock = "\n\n" . $privateThoughtsBlock;
         }
+        // Notes the NPC editor told this NPC (managers/ContextManager/EditorNotes), remembered as things it learned.
+        try {
+            $privateThoughtsBlock .= \Synth\Managers\ContextManager\EditorNotes::promptBlock(\Synth\Bootstrap::db());
+        } catch (\SYNTHProtocolCancelled $cancelled) {
+            throw $cancelled;
+        } catch (\Throwable $notesError) {
+            \Logger::error("[editor-notes] prompt block skipped (" . get_class($notesError) . ")");
+        }
         // An object NPC (NpcRegistration\ObjectNpcWire) is an item, not a body: it hears and talks, and nothing more.
         if (!empty((\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA') ?? [])['object_binding'] ?? null)) {
             $privateThoughtsBlock .= "\n\nYou are an object, not a person or a creature. You cannot move, walk, follow, fight, pick anything up or "

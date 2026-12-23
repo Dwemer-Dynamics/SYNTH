@@ -16,6 +16,8 @@ trait TimelineProgress {
         'quest_witness' => 'r.playthrough_id = ?',
         'ai_quest_activation' => 'r.playthrough_id = ?',
         'ai_quest_progress' => 'r.quest_id IN (SELECT quest_id FROM public.core_ai_quest WHERE playthrough_id = ?)',
+        // Knowledge earned from a milestone is removed with it, so it has to travel with it.
+        'worldknowledge_update' => "r.source = 'rule' AND r.playthrough_id = ?",
     ];
 
     /** Serialize native and management writers. Reject unexpected dependants before any cascading delete. */
@@ -31,6 +33,13 @@ trait TimelineProgress {
             WHERE t.relnamespace = 'public'::regnamespace AND t.relname = ANY(CAST(? AS text[]))
                 AND NOT (t.relname = 'core_npc_task' AND c.conrelid = 'public.core_npc_errand'::regclass
                     AND c.conname = 'core_npc_errand_task_id_fkey')
+                AND NOT (c.conrelid = 'public.core_worldknowledge_update'::regclass
+                    AND c.conname IN ('core_worldknowledge_update_milestone_fk', 'core_worldknowledge_update_parent_fk'))
+            UNION ALL SELECT 1 FROM public.core_worldknowledge_update u JOIN public.core_quest_milestone m ON m.id = u.milestone_id
+                WHERE (m.playthrough_id = ? OR u.playthrough_id = ?)
+                    AND (u.source <> 'rule' OR u.playthrough_id <> m.playthrough_id)
+            UNION ALL SELECT 1 FROM public.core_worldknowledge_update u JOIN public.core_worldknowledge_update p
+                ON p.update_id = u.parent_update_id WHERE p.playthrough_id = ? AND p.source = 'rule'
             UNION ALL SELECT 1 FROM (
                 SELECT npc_form_id, npc_plugin FROM public.core_npc_schedule WHERE playthrough_id = ?
                 UNION SELECT npc_form_id, npc_plugin FROM public.core_npc_task WHERE playthrough_id = ?
@@ -50,7 +59,7 @@ trait TimelineProgress {
                 WHERE b.playthrough_id = ? AND c.snapshot_sequence = b.context_sequence
                     AND (a.playthrough_id <> b.playthrough_id OR c.playthrough_id <> b.playthrough_id OR c.player_identity_id <> ?)
             LIMIT 1
-            SQL, [$names, $source, $source, $source, $player, $source, $player, $source, $source, $source, $player])) {
+            SQL, [$names, $source, $source, $source, $source, $source, $source, $player, $source, $player, $source, $source, $source, $player])) {
             throw new \DomainException('World progress ownership changed.');
         }
         $sets = ['layout' => $db->fetchOne(<<<'SQL'

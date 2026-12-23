@@ -6,7 +6,8 @@
  * - GET  edit/database                       readiness, the database and schema, live game sessions and the backups.
  * - GET  edit/database/size                  database size, the largest tables and the tables with dead rows (statistics only).
  * - POST edit/database/backups               {csrf_token, label, include_request_logs} makes a verified backup: 201 {"backup"}.
- * - POST edit/database/backups/{id}/delete   {csrf_token, confirm: id} deletes one backup.
+ * - POST edit/database/backups/{id}/delete   {csrf_token, confirm: id} deletes one backup; 409 protected while it is protected.
+ * - POST edit/database/backups/{id}/protect  {csrf_token, protected: bool} protects it from pruning and deletion, or lifts that.
  * - POST edit/database/uploads               the raw .dump archive (application/octet-stream, at most 2 GiB) with
  *                                            X-CSRF-Token and an optional X-Backup-Label: 201 {"backup"} of kind uploaded.
  * - POST edit/database/backups/{id}/download-token  {csrf_token} -> {"token"}: single use, 5 minutes, this browser session.
@@ -53,7 +54,7 @@ if (!isset($route, $method)) {
     $path = implode('/', array_slice($parts, 1));
     $id = '';
     $token = '';
-    if (preg_match('#\Abackups/([^/]+)/(delete|download-token|restore-preview)\z#D', $path, $match) === 1 && BackupStore::isId($match[1])) {
+    if (preg_match('#\Abackups/([^/]+)/(delete|protect|download-token|restore-preview)\z#D', $path, $match) === 1 && BackupStore::isId($match[1])) {
         [$id, $kind] = [$match[1], $match[2]];
     } elseif (preg_match('#\Adownload/([0-9a-f]{64})\z#D', $path, $match) === 1) {
         [$token, $kind] = [$match[1], 'download'];
@@ -129,7 +130,7 @@ if (!isset($route, $method)) {
             $body = null;
         }
         $fields = match ($kind) {
-            'create' => ['label', 'include_request_logs'], 'delete' => ['confirm'], 'restore', 'reset' => ['preview_token', 'confirm'],
+            'create' => ['label', 'include_request_logs'], 'delete' => ['confirm'], 'protect' => ['protected'], 'restore', 'reset' => ['preview_token', 'confirm'],
             'reset-preview' => ['include_logs'], default => [],
         };
         if (!is_array($body) || array_is_list($body) && $body !== []
@@ -146,7 +147,7 @@ if (!isset($route, $method)) {
             synthApiRefuse(422, 'Type ' . $typed[$kind] . ' exactly to confirm.', 'confirm_mismatch');
             return;
         }
-        foreach (['include_request_logs', 'include_logs'] as $flag) {
+        foreach (['include_request_logs', 'include_logs', 'protected'] as $flag) {
             if (array_key_exists($flag, $body) && !is_bool($body[$flag])) {
                 synthApiRefuse(422, $flag . ' must be true or false.', 'invalid_value');
                 return;
@@ -254,6 +255,11 @@ if (!isset($route, $method)) {
                 $log('Backup deleted: ' . $id);
                 synthApiSend(200, ['ok' => true, 'id' => $id, 'deleted' => true]);
                 return;
+            case 'protect':
+                $backups->protect($id, $body['protected']);
+                $log('Backup ' . ($body['protected'] ? 'protected: ' : 'unprotected: ') . $id);
+                synthApiSend(200, ['ok' => true, 'id' => $id, 'protected' => $body['protected']]);
+                return;
             case 'restore':
                 $result = $backups->restore((string) $target);
                 $log('Backup restored: ' . $target . ' (safety backup ' . $result['safety_backup_id'] . ')');
@@ -279,8 +285,11 @@ if (!isset($route, $method)) {
         // The message of a failed step names the step and PostgreSQL's reason, never the password; it is logged, and a
         // restore failure says the database is unchanged.
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'database', $kind . ' failed: ' . get_class($error) . ': ' . $error->getMessage());
-        synthApiRefuse(500, $kind === 'restore' && str_starts_with($error->getMessage(), 'The restore was rolled back')
-            ? 'The restore failed and was rolled back; the database is unchanged. See Server Logs.'
-            : 'The ' . $kind . ' request failed. See Server Logs.', 'failed');
+        synthApiRefuse(500, match (true) {
+            $kind !== 'restore' => 'The ' . $kind . ' request failed. See Server Logs.',
+            str_starts_with($error->getMessage(), 'The restore was rolled back')
+                => 'The restore failed and was rolled back; the database is unchanged. See Server Logs.',
+            default => 'The restore did not run; the database is unchanged. See Server Logs.',
+        }, 'failed');
     }
 })($route, $method);

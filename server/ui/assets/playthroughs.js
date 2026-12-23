@@ -5,6 +5,8 @@
  * After a count read, "Delete this playthrough's data…" opens a dialog that needs DELETE and the ID's first 8 characters,
  * then POSTs /api/v1/control/playthrough-delete with the counts' digest (the server refuses changed counts), and shows the
  * rows deleted and the safety backup's name.
+ * Copies, Recovery and Other Timelines come from POST /api/v1/control/timeline. Deleting copies is reviewed on the server and
+ * only moves them to Recovery.
  */
 SynthUi.page('playthroughs', ctx => {
     'use strict';
@@ -51,7 +53,8 @@ SynthUi.page('playthroughs', ctx => {
         "bgl_npc_rule": "Background Life rules",
         "worldknowledge_fact": "World knowledge facts",
         "worldknowledge_acquaintance": "Acquaintances",
-        "plugin_manifest_revision": "Plugin manifests"
+        "plugin_manifest_revision": "Plugin manifests",
+        "save_point": "Save points"
     };
     const panel = root.querySelector('[data-timeline]');
     if (!panel?.querySelector('[data-history]') || !panel.querySelector('[data-branch]')) {
@@ -105,7 +108,7 @@ SynthUi.page('playthroughs', ctx => {
                 }
             } else {
                 if (mode === 'refresh' && data.ids.length) picker.append(h('option', {value: '', text: 'Choose a save'}));
-                picker.append(...data.ids.map(value => h('option', {value, text: value})));
+                picker.append(...data.ids.filter(value => ![...picker.options].some(option => option.value === value)).map(value => h('option', {value, text: value})));
                 picker.value = '';
                 more.hidden = !data.more;
                 status(message, picker.options.length ? (picker.options.length - 1) + ' inactive IDs loaded.' : 'No inactive sessions found.');
@@ -141,11 +144,14 @@ SynthUi.page('playthroughs', ctx => {
 
     const field = key => panel.querySelector('[data-' + key + ']');
     const snapshotButton = field('snapshot');
-    const archive = field('archive');
+    const work = field('work');
+    const makeSection = work.parentElement;
     const name = field('name');
     const feedback = field('status');
     const lines = field('lines');
     const catalogue = new Map();
+    // The copy the review and the reply list are about: a Copies row, or a timeline's bookmark.
+    let chosen = null;
     let reviewed = null;
     let unconfirmed = null;
     let reviewRevision = 0;
@@ -157,11 +163,13 @@ SynthUi.page('playthroughs', ctx => {
     // Keep confirmation unavailable until the selected source finishes loading.
     function updateTimelineButtons() {
         snapshotButton.disabled = !checked || saving || reading;
-        const row = catalogue.get(archive.value);
+        for (const button of panel.querySelectorAll('[data-act]')) button.disabled = saving || reading;
         field('history').disabled = field('branch').disabled = field('state').disabled = !checked || saving || reading;
-        field('restore').disabled = !checked || !['state', 'branch', 'history'].includes(row?.kind) || row.source_scope !== checked.id || saving || reading;
-        field('copy').disabled = row?.kind !== 'transcript' || row.snapshot_id !== null || saving || reading;
     }
+
+    // Show the review, its answer and any replies in the section that asked for them.
+    const showWork = (home = makeSection) => { if (work.parentElement !== home) home.append(work); };
+    const send = body => api.json(url.root('/control/timeline'), {method: 'POST', purpose: api.EDIT, signal, body: {csrf_token: csrf, ...body}});
 
     // A changed name or source invalidates both the visible confirmation and any late preview.
     function resetTimeline() {
@@ -188,9 +196,7 @@ SynthUi.page('playthroughs', ctx => {
         }
         status(feedback, 'Working…');
         try {
-            const data = await api.json(url.root('/control/timeline'), {
-                method: 'POST', purpose: api.EDIT, signal, body: {csrf_token: csrf, ...body}
-            });
+            const data = await send(body);
             if (!ownsReply()) return;
             if (body.action === 'commit') {
                 const keys = expected.history ? ['events', 'oldEvents'] : expected.state ? ['locations', 'rules', 'oldLocations', 'oldRules'] : ['total'];
@@ -205,7 +211,7 @@ SynthUi.page('playthroughs', ctx => {
             if (ownsReply()) {
                 if (body.action === 'commit' && error.unknown !== false) {
                     unconfirmed = body.confirm.split(' ')[1];
-                    status(feedback, 'Change unconfirmed. Use Refresh archives and check for ' + unconfirmed +
+                    status(feedback, 'Change unconfirmed. Use Refresh under Copies and check for ' + unconfirmed +
                         ' before retrying.', 'error');
                 } else {
                     status(feedback, error.message || 'Refresh the archive list and try again.', 'error');
@@ -220,36 +226,95 @@ SynthUi.page('playthroughs', ctx => {
     }
 
     // Copies stay discoverable even when there are no inactive runtime sessions left.
+    const kindName = row => ({history: 'History bookmark', branch: 'Server branch', state: 'State copy'}[row.kind] || 'Transcript') +
+        (!row.snapshot_id ? '' : row.kind === 'transcript' ? ' copy' : ' undo');
+    const time = value => h('time', {class: 'control-time', datetime: value || '', title: value || '', text: formatLocalTime(value)});
+    const saveCell = row => h('td', {}, h('code', {text: row.source_scope}));
+    const nameCell = row => h('td', {}, h('strong', {text: row.label}), h('div', {class: 'synth-muted', text: kindName(row)}));
+    function act(text, label, run, attributes = {}) {
+        const button = h('button', {type: 'button', 'data-act': '', 'aria-label': text + ' ' + label, ...attributes, text});
+        button.addEventListener('click', run);
+        return button;
+    }
+
+    const MAX_PICKED = 50;
+    const picked = new Set();
+    const newest = () => [...catalogue.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    function showPicked() {
+        const total = picked.size;
+        field('picked').textContent = total ? total + ' of up to ' + MAX_PICKED + ' selected.' : 'No copies selected (up to ' + MAX_PICKED + ').';
+        field('remove-picked').textContent = total ? 'Delete ' + total + ' selected ' + (total === 1 ? 'copy' : 'copies') + '…' : 'Delete Selected…';
+        field('remove-picked').disabled = field('clear-picked').disabled = !total;
+        const limit = Math.min(MAX_PICKED, newest().filter(row => !row.in_use).length);
+        field('pick-all').disabled = !limit;
+        field('pick-all').checked = limit > 0 && total >= limit;
+        field('pick-all').indeterminate = total > 0 && total < limit;
+        for (const box of panel.querySelectorAll('[data-pick]')) box.checked = picked.has(box.value);
+    }
+    function showCopies() {
+        field('copies').replaceChildren(...newest().map(row => h('tr', {},
+            h('td', {class: 'pt-copy-tick'}, h('input', {type: 'checkbox', 'data-pick': '', value: row.archive_id, disabled: !!row.in_use, 'aria-label': 'Select ' + row.label})),
+            nameCell(row), saveCell(row), h('td', {}, time(row.created_at)),
+            h('td', {}, h('div', {class: 'pt-copy-row-actions'},
+                row.kind === 'transcript'
+                    ? [act('Read', row.label, () => { chosen = row; lines.replaceChildren(); readArchive(0); }),
+                        row.snapshot_id ? '' : act('Copy', row.label, () => { chosen = row; previewTimeline(true); })]
+                    : act('Restore', row.label, () => openRestore(row, field('work-copies'))),
+                row.in_use ? h('span', {class: 'synth-muted', text: 'In use by its save, so it cannot be deleted now.'})
+                    : act('Delete', row.label, () => openRemove([row]), {class: 'btn-danger'}))))));
+        field('copies-empty').hidden = catalogue.size > 0;
+        field('copies-form').hidden = catalogue.size === 0;
+        showPicked();
+    }
+
+    // A restore needs its save checked as inactive first. That also reads the counts for Delete A Save.
+    async function openRestore(row, home) {
+        if (saving || reading) return;
+        chosen = row;
+        lines.replaceChildren();
+        field('next').hidden = true;
+        showWork(home);
+        if (checked?.id !== row.source_scope) {
+            if (![...picker.options].some(option => option.value === row.source_scope)) {
+                picker.insertBefore(h('option', {value: row.source_scope, text: row.source_scope}), picker.options[1] || null);
+            }
+            picker.value = row.source_scope;
+            const reading = inspect('read');
+            status(feedback, 'Checking that you are not playing this save…');
+            await reading;
+            if (signal.aborted || chosen !== row) return;
+        }
+        if (checked?.id !== row.source_scope) {
+            status(feedback, 'This save cannot be changed now: ' + (message.textContent || 'it could not be checked.'), 'error');
+            return;
+        }
+        previewState(true);
+    }
+
     function listArchives(cursor) {
         resetTimeline();
+        showWork(field('work-copies'));
         requestTimeline({action: 'catalogue', after: cursor}, data => {
             if (!cursor) {
                 catalogue.clear();
-                archive.replaceChildren(h('option', {value: '', text: 'Choose an archive'}));
+                picked.clear();
+                chosen = null;
                 lines.replaceChildren();
                 field('next').hidden = true;
             }
             for (const row of data.rows) {
                 catalogue.set(row.archive_id, row);
                 after = row.archive_id;
-                archive.append(h('option', {value: after, text: [
-                    row.kind === 'history' ? (row.snapshot_id ? 'History undo' : 'History') :
-                    row.kind === 'branch' ? (row.snapshot_id ? 'Branch undo' : 'Branch') :
-                    row.kind === 'state' ? (row.snapshot_id ? 'Undo' : 'State') :
-                        (row.snapshot_id ? 'Transcript copy' : 'Transcript'), row.label, row.source_scope, formatLocalTime(row.created_at), after
-                ].join(' · ')}));
             }
             field('more').hidden = !data.more;
-            // CHIM shows only "No copies yet." until there is a copy to restore.
-            field('copies-empty').hidden = catalogue.size > 0;
-            field('copies-form').hidden = catalogue.size === 0;
+            showCopies();
             resetTimeline();
-            let message = catalogue.size + ' archives loaded.';
+            let message = '';
             if (unconfirmed && catalogue.has(unconfirmed)) {
-                message += ' Found saved archive ' + unconfirmed + '.';
+                message = 'Found saved copy ' + unconfirmed + '.';
                 unconfirmed = null;
             } else if (unconfirmed) {
-                message += ' Save still unconfirmed for ' + unconfirmed + '.';
+                message = 'Save still unconfirmed for ' + unconfirmed + '.';
             }
             status(feedback, message);
         });
@@ -258,15 +323,10 @@ SynthUi.page('playthroughs', ctx => {
     // Render transcript text as text nodes only, with historical lane and version provenance.
     function readArchive(offset) {
         resetTimeline();
-        const row = catalogue.get(archive.value);
-        if (!row || row.kind !== 'transcript') {
-            readRevision++;
-            reading = false;
-            resetTimeline();
-            if (row) status(feedback, (row.kind === 'history' ? 'History bookmark for ' : row.kind === 'branch' ? 'Server branch for ' : 'State copy for ') + row.source_scope + '. Select that inactive runtime ID to review a restore.');
-            return;
-        }
-        requestTimeline({action: 'read', archive: archive.value, offset}, data => {
+        const row = chosen;
+        if (row?.kind !== 'transcript') return;
+        showWork(field('work-copies'));
+        requestTimeline({action: 'read', archive: row.archive_id, offset}, data => {
             for (const raw of data.entries) {
                 const entry = JSON.parse(raw);
                 lines.append(h('li', {text: ['Load ' + entry.load, entry.lane,
@@ -283,10 +343,10 @@ SynthUi.page('playthroughs', ctx => {
     // Bind the displayed review to the source, name and server-generated destination.
     function previewTimeline(copy) {
         resetTimeline();
-        const row = catalogue.get(archive.value);
-        const source = copy ? row.source_scope : checked.id;
-        const snapshot = copy ? archive.value : null;
-        const label = name.value.trim();
+        showWork(copy ? field('work-copies') : makeSection);
+        const source = copy ? chosen.source_scope : checked.id;
+        const snapshot = copy ? chosen.archive_id : null;
+        const label = name.value.trim() || (copy ? [...('Copy of ' + chosen.label)].slice(0, 64).join('') : '');
         if (!label) {
             status(feedback, 'Enter a name first.', 'error');
             name.focus();
@@ -305,16 +365,17 @@ SynthUi.page('playthroughs', ctx => {
     function previewState(restore, branch = false, history = false) {
         resetTimeline();
         const source = checked?.id;
-        const snapshot = restore ? archive.value : null;
-        const label = name.value.trim();
-        if (!source || (restore && catalogue.get(snapshot)?.source_scope !== source)) return;
+        const snapshot = restore ? chosen.archive_id : null;
+        const label = name.value.trim() || (restore ? [...('Before ' + chosen.label)].slice(0, 64).join('') : '');
+        if (!restore) showWork();
+        if (!source || (restore && chosen.source_scope !== source)) return;
         if (!label) {
-            status(feedback, restore ? 'Name the undo copy first.' : 'Enter a name first.', 'error');
+            status(feedback, 'Enter a name first.', 'error');
             name.focus();
             return;
         }
-        if (restore) branch = catalogue.get(snapshot)?.kind === 'branch';
-        if (restore) history = catalogue.get(snapshot)?.kind === 'history';
+        if (restore) branch = chosen.kind === 'branch';
+        if (restore) history = chosen.kind === 'history';
         requestTimeline({...(history ? {worlds: 3} : {}), action: history ? 'history' : branch ? 'branch' : 'state', source, snapshot, label}, data => {
             const counts = history ? [data.events, data.oldEvents] : [data.locations, data.oldLocations, data.rules, data.oldRules];
             if (branch) counts.push(data.places, data.oldPlaces);
@@ -353,21 +414,30 @@ SynthUi.page('playthroughs', ctx => {
     field('history').addEventListener('click', () => previewState(false, false, true));
     field('branch').addEventListener('click', () => previewState(false, true));
     field('state').addEventListener('click', () => previewState(false));
-    field('restore').addEventListener('click', () => previewState(true));
     field('word').addEventListener('input', () => {
         if (reviewed?.restore) field('save').disabled = field('word').value !== 'RESTORE';
     });
     name.addEventListener('input', resetTimeline);
-    archive.addEventListener('change', () => {
-        lines.replaceChildren();
-        field('next').hidden = true;
-        readArchive(0);
+    field('copies').addEventListener('change', event => {
+        const box = event.target;
+        if (!box.matches('[data-pick]')) return;
+        if (box.checked && picked.size >= MAX_PICKED) {
+            status(feedback, 'Up to 50 copies can be deleted at once. Delete or clear some of the selection first.', 'error');
+        } else if (box.checked) picked.add(box.value);
+        else picked.delete(box.value);
+        showPicked();
     });
+    field('pick-all').addEventListener('change', event => {
+        picked.clear();
+        if (event.target.checked) newest().filter(row => !row.in_use).slice(0, MAX_PICKED).forEach(row => picked.add(row.archive_id));
+        showPicked();
+    });
+    field('clear-picked').addEventListener('click', () => { picked.clear(); showPicked(); });
+    field('remove-picked').addEventListener('click', () => openRemove(newest().filter(row => picked.has(row.archive_id))));
     field('next').addEventListener('click', () => readArchive(lines.childElementCount));
-    field('refresh').addEventListener('click', () => listArchives(''));
+    field('refresh').addEventListener('click', () => { listArchives(''); listDeleted(''); listBranches(); });
     field('more').addEventListener('click', () => listArchives(after));
     snapshotButton.addEventListener('click', () => previewTimeline(false));
-    field('copy').addEventListener('click', () => previewTimeline(true));
     field('cancel').addEventListener('click', resetTimeline);
     field('save').addEventListener('click', async () => {
         if (!reviewed || saving) return;
@@ -384,7 +454,7 @@ SynthUi.page('playthroughs', ctx => {
             details.inert = true;
             status(message, 'Restoring server state…');
         }
-        for (const control of [name, archive, field('refresh'), field('more'), field('next')]) control.disabled = true;
+        for (const control of [name, field('refresh'), field('more'), field('next')]) control.disabled = true;
         resetTimeline();
         await requestTimeline({action: 'commit', confirm}, data => {
             if (state) {
@@ -394,10 +464,10 @@ SynthUi.page('playthroughs', ctx => {
                     ? (restore ? 'Restored server branch. Undo copy ' : 'Saved server branch ')
                     : (restore ? 'Restored server state. Undo copy ' : 'Saved state copy ');
                 status(feedback, result + data.id +
-                    '. Refresh archives to browse. Refresh inactive counts before deleting.');
+                    '. Use Refresh under Copies to list it.' + (restore && expected.history ? ' Load that same save to use it.' : ''));
                 return;
             }
-            status(feedback, 'Saved ' + data.total + ' replies in ' + data.id + '. Refresh archives to browse.');
+            status(feedback, 'Saved ' + data.total + ' replies in ' + data.id + '. Use Refresh under Copies to list it.');
         }, expected);
         if (restore) {
             // Retire count requests even when the commit response was lost.
@@ -412,10 +482,135 @@ SynthUi.page('playthroughs', ctx => {
             status(message, 'Refresh inactive IDs to check the new counts.');
         }
         saving = false;
-        for (const control of [name, archive, field('refresh'), field('more'), field('next')]) control.disabled = false;
+        for (const control of [name, field('refresh'), field('more'), field('next')]) control.disabled = false;
         updateTimelineButtons();
     });
+
+    // Deleting asks the server which exact copies would move, then sends that single-use review back.
+    const removal = root.querySelector('[data-remove-dialog]');
+    const removePart = key => removal.querySelector('[data-remove-' + key + ']');
+    let removing = false;
+    let removeReview = null;
+    async function openRemove(rows) {
+        if (!rows.length || saving || reading) return;
+        resetTimeline();
+        const one = rows.length === 1;
+        removeReview = null;
+        removal.querySelector('h2').textContent = one ? 'Delete this copy?' : 'Delete ' + rows.length + ' copies?';
+        removePart('text').textContent = (one ? 'This copy moves' : 'These ' + rows.length + ' copies move') +
+            ' to Recovery on the server. Nothing is permanently removed, and you can recover ' + (one ? 'it' : 'them') + ' from the Recovery list.';
+        removePart('list').replaceChildren(...rows.map(row => h('li', {}, h('strong', {text: row.label}), ' ',
+            h('span', {class: 'synth-muted', text: kindName(row) + ' · ' + row.source_scope + ' · ' + formatLocalTime(row.created_at)}))));
+        removePart('ok').disabled = true;
+        removePart('ok').textContent = one ? 'Delete Copy' : 'Delete ' + rows.length + ' Copies';
+        status(removePart('status'), 'Checking…');
+        removal.showModal();
+        const review = {rows};
+        removeReview = review;
+        try {
+            const data = await send({action: 'delete', archives: rows.map(row => row.archive_id)});
+            if (removeReview !== review) return;
+            if (data.rows?.length !== rows.length || !rows.every(row => data.rows.some(found => found.archive_id === row.archive_id && found.label === row.label))) {
+                throw new Error('The copies changed. Refresh and try again.');
+            }
+            review.id = data.id;
+            removePart('ok').disabled = false;
+            status(removePart('status'), '');
+        } catch (error) {
+            if (removeReview === review && error?.name !== 'AbortError') status(removePart('status'), error.message || 'The copies could not be checked.', 'error');
+        }
+    }
+    const closeRemove = () => { if (!removing) removal.close(); };
+    removePart('cancel').addEventListener('click', closeRemove);
+    removePart('close').addEventListener('click', closeRemove);
+    removal.addEventListener('cancel', event => { if (removing) event.preventDefault(); });
+    removal.addEventListener('close', () => { removeReview = null; });
+    removePart('form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const review = removeReview;
+        if (!review?.id || removing) return;
+        removing = true;
+        removePart('ok').disabled = removePart('cancel').disabled = true;
+        status(removePart('status'), 'Moving to Recovery…');
+        try {
+            const data = await send({action: 'commit', confirm: 'DELETE ' + review.id});
+            if (data.id !== review.id || data.total !== review.rows.length) throw new Error('Unexpected answer. Refresh to see the lists.');
+            removal.close();
+            listArchives('');
+            await listDeleted('');
+            status(field('recovery-status'), review.rows.length === 1 ? 'Copy “' + review.rows[0].label + '” was moved to Recovery.'
+                : review.rows.length + ' copies were moved to Recovery.', 'ok');
+        } catch (error) {
+            // The review is spent either way, so another try starts from a fresh one.
+            if (error?.name !== 'AbortError') status(removePart('status'), (error.message || 'Delete unconfirmed.') + ' Close this and use Refresh to see the lists.', 'error');
+        } finally {
+            removing = false;
+            removePart('cancel').disabled = false;
+        }
+    });
+
+    let deletedAfter = '';
+    async function listDeleted(cursor) {
+        const body = field('recovery');
+        try {
+            const data = await send({action: 'deleted', after: cursor});
+            if (!cursor) body.replaceChildren();
+            for (const row of data.rows) {
+                deletedAfter = row.archive_id;
+                body.append(h('tr', {}, nameCell(row), saveCell(row), h('td', {}, time(row.created_at)), h('td', {}, time(row.deleted_at)),
+                    h('td', {}, act('Recover', row.label, () => recover(row)))));
+            }
+            field('recovery-region').hidden = !body.children.length;
+            field('recovery-empty').hidden = !!body.children.length;
+            field('recovery-empty').textContent = 'No deleted copies.';
+            field('recovery-pager').hidden = !data.more;
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(field('recovery-status'), error.message || 'Deleted copies could not be loaded.', 'error');
+        }
+    }
+    async function recover(row) {
+        if (saving || reading) return;
+        status(field('recovery-status'), 'Recovering…');
+        try {
+            await send({action: 'recover', archive: row.archive_id});
+            listArchives('');
+            await listDeleted('');
+            status(field('recovery-status'), 'Copy “' + row.label + '” was recovered to the Copies list.', 'ok');
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(field('recovery-status'), error.message || 'The copy could not be recovered.', 'error');
+        }
+    }
+    field('recovery-more').addEventListener('click', () => listDeleted(deletedAfter));
+
+    const plural = (count, one, many) => Number(count).toLocaleString() + ' ' + (Number(count) === 1 ? one : many);
+    async function listBranches() {
+        try {
+            const data = await send({action: 'timelines'});
+            field('branches').replaceChildren(...data.rows.map(row => h('tr', {},
+                h('td', {}, time(row.made)),
+                h('td', {}, h('code', {text: row.playthrough_id}), row.playing ? ' (playing now)' : '',
+                    h('div', {class: 'synth-muted', text: row.runtime_variant === 'vr' ? 'VR' : 'Flat'})),
+                h('td', {text: row.days === null ? '—' : plural(row.days, 'in-game day', 'in-game days')}),
+                h('td', {text: plural(row.events, 'event', 'events') + ', ' + plural(row.memories, 'memory', 'memories')}),
+                h('td', {}, h('span', {class: 'synth-pill' + (row.kept ? ' is-ok' : ''), text: row.kept ? 'Kept' : 'Not answered'})),
+                h('td', {}, row.selected ? 'Chosen. Load its save to switch.'
+                    : row.bookmark ? act('Switch…', 'to ' + row.bookmark.label, () => openRestore({archive_id: row.bookmark.id, label: row.bookmark.label,
+                        kind: 'history', snapshot_id: null, source_scope: row.playthrough_id}, field('work-branches')))
+                        : 'Load a later save from it.'))));
+            field('branches-region').hidden = !data.rows.length;
+            field('branches-empty').hidden = !!data.rows.length;
+            field('branches-empty').textContent = 'No other timelines.';
+            status(field('branches-status'), data.more ? 'Showing the newest timelines only.' : '');
+        } catch (error) {
+            if (error?.name !== 'AbortError') {
+                field('branches-empty').textContent = 'Timelines could not be loaded.';
+                status(field('branches-status'), error.message || 'Use Refresh to try again.', 'error');
+            }
+        }
+    }
     listArchives('');
+    listDeleted('');
+    listBranches();
 
     const dialog = root.querySelector('[data-delete-dialog]');
     const confirmInput = dialog.querySelector('[data-delete-confirm]');

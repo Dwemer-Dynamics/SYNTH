@@ -237,6 +237,14 @@ Without a matching active capture only global rolemaster notes are visible. Vers
 `core_player_scene_note` keyed by playthrough. Old unscoped `player_scenenote` director rows stay in place and are never
 assigned to a player, rendered in prompts or cleared by a legacy rollback.
 
+## EditorNotes
+
+The NPC editor's History > Add Event tells one NPC a private note (`NpcEditorEvent`, stored by `NpcEditorEventDao` in
+`core_npc_editor_memory`). `EditorNotes::promptBlock` reads the speaking NPC's ten newest notes through the native history
+CTE (`NpcRecentHistory::notesForReader`) and `TurnPromptBuilder` adds them to the character block as things it learned.
+Only native turns read them; notes from another save or a rolled-back branch never appear. A note added after the last
+published context appears from the next turn.
+
 ## Spectator
 
 `Spectator` holds the request-time checks for the global `general / player.spectator` policy (Version20261222130000,

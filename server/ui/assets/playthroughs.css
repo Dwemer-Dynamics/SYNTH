@@ -60,3 +60,12 @@
 /* WP9: CHIM's section heading size and weight, and its padded empty lines. */
 .playthroughs-page h2.pt-copy-heading { font-size: 1.15em; font-weight: 700 !important; }
 .playthroughs-page .pt-copy-empty { margin: 0 0 10px; padding: 12px 4px; }
+/* WP19: the Copies, Recovery and Other Timelines tables. */
+.playthroughs-page .pt-copy-tick { width: 34px; }
+.playthroughs-page .pt-copy-tick input { margin: 0; }
+.playthroughs-page .pt-copy-bulk { align-items: center; }
+.playthroughs-page .pt-copy-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.playthroughs-page [data-timeline] .synth-table { min-width: 740px; }
+.playthroughs-page [data-branches-region] .synth-table { min-width: 940px; }
+.playthroughs-page .synth-table code { overflow-wrap: anywhere; }
+.playthroughs-page .pt-copy-list { max-height: 14rem; overflow: auto; margin: 8px 0; padding-left: 20px; }

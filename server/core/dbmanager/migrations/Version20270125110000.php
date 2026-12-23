@@ -7,7 +7,7 @@ namespace Synth\Migrations;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
-final class Version20270123100000 extends AbstractMigration
+final class Version20270125110000 extends AbstractMigration
 {
     // The values every profile was seeded with. A profile that still holds one never chose it.
     private const SEEDED = [
