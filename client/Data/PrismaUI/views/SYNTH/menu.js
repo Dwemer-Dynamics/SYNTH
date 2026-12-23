@@ -1025,7 +1025,8 @@
         recipient.classList.toggle('is-nobody', !answering);
         const available = narratorTab.available();
         message.placeholder = answering ? 'Say something to ' + answering + '...' : available === false ?
-            'Nobody nearby can hear you. Look at an NPC and open the chat again.' :
+            'Nobody nearby can hear you. Look at an NPC and open the chat again.' : narratorTab.empty() ?
+            'Nobody nearby can hear you. Create a narrator under Edit Narrators, then Make Active.' :
             'Nobody nearby can hear you. Press Talk on a narrator to speak to it.';
         // A server without the narrator keeps the plain no-target state.
         if (available === false && byId('show-npcs').getAttribute('aria-pressed') !== 'true') showDescription(false);
@@ -3679,6 +3680,8 @@
                 name(state.addressed || state.selected) || 'Narrator',
             // False once the host says the narrator is unavailable; null until it says.
             available: () => state ? state.available : null,
+            // True once the host says this save has no narrator yet.
+            empty: () => !!state?.loaded && !state.roster.length,
             state: receiveState,
             library: data => receiveLibrary(data),
             // Show the tab; the list and Talking rows stay as the host last said.
