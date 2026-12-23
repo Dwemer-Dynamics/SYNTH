@@ -132,7 +132,7 @@ final class TurnInput
             error_log($cleaned_player_dialogue);
             if (strpos($gameRequest[3],"**")===0 || strpos($cleaned_player_dialogue,"**")===0 ) {
                 if (\Synth\Drivers\Llm\ModelSlot::enabled()) {
-                    $player = \Synth\Core\Entities\System\LlmConnector::destination((int) \Synth\Bootstrap::config('CORE_CONNECTOR_PLAYER'));
+                    $player = \Synth\Core\Entities\System\LlmConnector::destination(\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PLAYER'));
                     $reply = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_CONNECTOR_DATA');
                     if (!is_array($reply) || empty($reply['url'])) {
                         $reply = \Synth\Core\Entities\System\LlmConnector::standardDestination();

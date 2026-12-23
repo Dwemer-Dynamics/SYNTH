@@ -252,9 +252,20 @@ body .settings-page .st-jumps button[aria-current] { border-color: var(--synth-a
 .settings-page .st-row.is-choosing > :is(.st-cx-current, .st-cx-choose) { display: none; }
 .settings-page .st-row:has(> .st-cx-native) { position: relative; }
 .settings-page .st-cx-current { min-width: 0; overflow: hidden; color: #e9efff; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.settings-page .st-cx-current::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--synth-accent); vertical-align: middle; }
+.settings-page .st-cx-current:has(> .st-cx-name) { display: flex; align-items: center; gap: 7px; }
+.settings-page .st-cx-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.settings-page .st-cx-via { color: #8d9cb2; font-weight: 500; }
+.settings-page .st-cx-current::after { content: ""; display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--synth-accent); vertical-align: middle; }
 .settings-page .st-cx-current.is-muted { color: #9fb1c9; }
 .settings-page .st-cx-current.is-muted::after { display: none; }
+.settings-page .st-cx-more > summary { display: flex; align-items: center; gap: 10px; padding: 7px 4px 7px 10px; color: #9fb1c9; font-size: 13px; font-weight: 700; cursor: pointer; list-style: none; }
+.settings-page .st-cx-more > summary::-webkit-details-marker { display: none; }
+.settings-page .st-cx-more > summary::before { content: '\25B8'; width: .8em; color: #8d9cb2; }
+.settings-page .st-cx-more[open] > summary::before { content: '\25BE'; }
+.settings-page .st-cx-more > summary:hover { color: #e9efff; }
+.settings-page .st-cx-more > summary:focus-visible { outline: 2px solid rgba(var(--synth-accent-rgb), .7); outline-offset: 2px; border-radius: 6px; }
+.settings-page .st-cx-more-rows { margin: 0 0 4px 14px; padding-left: 8px; border-left: 1px solid rgba(var(--synth-accent-rgb), .25); }
+.settings-page .st-cx-state { color: #f3b37a; font-size: 11px; }
 .settings-page .st-guide-list { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.7; }
 /* Chat Modes editor (Models > Chat). */
 .settings-page .st-modes { margin: 0 0 4px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
@@ -323,4 +334,9 @@ body .settings-page .st-mode-controls input[type=checkbox] { width: auto; min-he
 .settings-page .st-cx-links a { color: var(--synth-accent); font-weight: 600; }
 @media (max-width: 760px) {
     .settings-page [data-category="global-connectors"] .st-row.st-voice-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title action" "control control"; }
+}
+/* On a phone the model name and Choose share the line under their label. */
+@media (max-width: 760px) {
+    .settings-page .st-row:has(> .st-cx-current) { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title title" "control action" "help help" "error error"; }
+    .settings-page .st-row.is-choosing:has(> .st-cx-current) { grid-template-areas: "title title" "control control" "help help" "error error"; }
 }

@@ -141,7 +141,7 @@ try {
 
     $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $candidateConnectorIds = [];
-    foreach (["CORE_CONNECTOR_PLAYER", "CORE_CONNECTOR_PROFILES"] as $key) {
+    foreach (["CORE_CONNECTOR_PLAYER", "CORE_CONNECTOR_PROFILES", "CORE_CONNECTOR_LARGE"] as $key) {
         $id = \Synth\Bootstrap::has($key) ? intval(\Synth\Bootstrap::config($key)) : 0;
         if ($id > 0 && !in_array($id, $candidateConnectorIds, true)) {
             $candidateConnectorIds[] = $id;

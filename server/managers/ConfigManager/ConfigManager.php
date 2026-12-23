@@ -337,6 +337,21 @@ class ConfigManager
             || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
             throw new InvalidArgumentException('Choose an existing diary model or None.');
         }
+        if (in_array($key, ['CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_CHAT_BACKUP'], true) && ($normalised < 0 || $normalised > 2147483647
+            || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
+            throw new InvalidArgumentException('Choose an existing model or None.');
+        }
+        if ($key === 'GLOBAL_STT_CONNECTOR_ID' && ($normalised < 0 || $normalised > 2147483647
+            || ($normalised > 0 && \Synth\Core\DbManager\Dao\SttConnectorDao::current()->find($normalised) === null))) {
+            throw new InvalidArgumentException('Choose a saved speech recognition connector or None.');
+        }
+        if ($key === 'GLOBAL_ITT_CONNECTOR_ID' && ($normalised < 0 || $normalised > 2147483647
+            || ($normalised > 0 && \Synth\Core\DbManager\Dao\IttConnectorDao::current()->find($normalised) === null))) {
+            throw new InvalidArgumentException('Choose a saved vision connector or None.');
+        }
+        if ($key === 'CHAT_BACKUP_AFTER_SECONDS' && (!is_int($normalised) || $normalised < 0 || $normalised > 120)) {
+            throw new InvalidArgumentException('Use 0 to 120 seconds before switching to the backup.');
+        }
         if ($key === 'FOLLOWER_PROFILE_ID' && ($normalised < 0 || $normalised > 2147483647
             || ($normalised > 0 && !\Synth\Core\DbManager\Dao\ProfileDao::current()->exists($normalised)))) {
             throw new InvalidArgumentException('Choose an existing profile or None.');
