@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Synth\Managers\InteractManager;
 
+use Synth\Lib\RuntimeTemp;
+use Synth\Managers\ConfigManager\ConfigManager;
+
 /**
  * A described Interact action from the flat wheel: typed text the player does rather than says, with the
  * chosen inventory item and amount when there is one. It rides on input_text as payload.player_action and on
@@ -51,6 +54,40 @@ final class PlayerAction
             }
         }
         return null;
+    }
+
+    /**
+     * Why the Interact settings turn this described action down now (interact_disabled or rate_limited), or null to
+     * admit it, as CHIM's planner gate: Interact and Describe Your Own Actions must both be on, and at most
+     * INTERACT_RATE_PER_MINUTE described actions are admitted per game session in any 60 seconds. A repeated request id
+     * is not counted twice. A rate file that cannot be opened or locked turns the action down.
+     */
+    public static function refusal(array $event): ?string
+    {
+        if (!self::present($event)) return null;
+        $settings = ConfigManager::shared()->effectiveMany(['INTERACT_ENABLED', 'INTERACT_FREETEXT', 'INTERACT_RATE_PER_MINUTE']);
+        if ($settings['INTERACT_ENABLED'] === false || $settings['INTERACT_FREETEXT'] === false) return 'interact_disabled';
+        $handle = @fopen(RuntimeTemp::path('interact-actions.rate'), 'c+');
+        if ($handle === false) return 'rate_limited';
+        try {
+            if (!flock($handle, LOCK_EX)) return 'rate_limited';
+            $now = time();
+            $seen = json_decode((string) stream_get_contents($handle), true);
+            $seen = array_filter(is_array($seen) ? $seen : [], static fn ($at) => is_int($at) && $at > $now - 60 && $at <= $now);
+            $session = $event['session_id'].'|';
+            if (isset($seen[$session.$event['request_id']])) return null;
+            $recent = count(array_filter(array_keys($seen), static fn ($key) => str_starts_with((string) $key, $session)));
+            if ($recent >= max(1, (int) $settings['INTERACT_RATE_PER_MINUTE'])) return 'rate_limited';
+            $seen[$session.$event['request_id']] = $now;
+            ftruncate($handle, 0);
+            rewind($handle);
+            fwrite($handle, json_encode($seen, JSON_THROW_ON_ERROR));
+            fflush($handle);
+            return null;
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 
     /** The player's line as history keeps it: the action in asterisks and the item it uses ("x<count>" above one).
