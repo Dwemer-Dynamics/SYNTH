@@ -16,6 +16,7 @@ use Synth\Managers\PromptManager\PromptManager;
 use Synth\Managers\SessionManager\SessionManager;
 use Synth\Managers\SpeechManager\SpeechManager;
 use Synth\Managers\WorldKnowledgeManager\WorldKnowledgeManager;
+use Synth\Drivers\Llm\FirstTextDeadline;
 
 require_once dirname(__DIR__, 2).'/core/contracts/dialogue.php';
 require_once dirname(__DIR__, 2).'/core/entities/dialogue.php';
@@ -194,25 +195,30 @@ final class DialogueManager
             $count++;
             $spoken[] = $text;
         };
-        // The profile's backup connectors (LLM_FALLBACK_ENABLED) are tried in order, each once, only while no line has left
+        // The profile's backup connectors (LLM_FALLBACK_ENABLED), then the Backup Chat Model, are tried in order, each once, only while no line has left
         // the server: after a provider failure or an empty reply. Over-limit output is the reply's fault and is not retried.
         // Each attempt starts from the same messages with an empty buffer and is its own request-log entry.
         $connectors = [$character->connector];
         foreach ($character->fallbackConnectors as $backup) if ($this->llm->supports($backup)) $connectors[] = $backup;
         $last = count($connectors) - 1;
+        $backupAfter = $last > 0 ? BackupChat::afterSeconds() : 0;
         foreach ($connectors as $attempt => $connector) {
-            if ($attempt > 0) \Logger::info("[native-turn] Trying the profile's backup dialogue connector {$attempt}; nothing was sent yet.");
+            if ($attempt > 0) \Logger::info("[native-turn] Trying backup dialogue connector {$attempt}; nothing was sent yet.");
             $buffer = ''; $total = 0;
             // Group the provider's opening once, even if an extension drops that line before publication.
             $firstLine = true;
+            $firstText = FirstTextDeadline::arm($attempt < $last ? $backupAfter : 0);
             try {
                 $timing->mark('llm_sent');
                 $callId = null;
                 $plan = $attempt === 0 && !$character->fallbackConnectors ? ($connector['preview_plan'] ?? null) : null;
-                $onText = function (string $delta) use (&$buffer, &$total, &$firstLine, $emit, $timing): void {
+                $onText = function (string $delta) use (&$buffer, &$total, &$firstLine, $emit, $timing, $firstText): void {
                     $this->output->assertActive();
                     $timing->mark('llm_first_update');
-                    if ($delta !== '') $timing->mark('llm_first_text');
+                    if ($delta !== '') {
+                        $timing->mark('llm_first_text');
+                        $firstText->release();
+                    }
                     $total += strlen($delta);
                     if ($total > self::MAX_OUTPUT_BYTES) throw new \LengthException('provider_output_oversized');
                     $buffer .= $delta;
@@ -243,6 +249,8 @@ final class DialogueManager
                 $this->output->fail('provider_failed', in_array($error->getMessage(), self::FAILURES, true)
                     ? $error->getMessage() : 'provider_failed');
                 return;
+            } finally {
+                $firstText->release();
             }
             if ($count > 0) break;
         }
