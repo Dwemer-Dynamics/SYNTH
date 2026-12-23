@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/npc-silent-line.schema.json",
+  "title": "SYNTH Voice Silent Game Lines (POST /api/v1/npc/silent-line): one game line without a voice file, to be spoken with its NPC's own voice",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "session_id",
+    "generation",
+    "form_id",
+    "origin_plugin",
+    "playthrough_id",
+    "text"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.npc_voice.silent_line.v1"
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "form_id": {
+      "$comment": "The speaking reference",
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{8}$"
+    },
+    "origin_plugin": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "playthrough_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "text": {
+      "$comment": "The subtitle, without control characters",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    }
+  }
+}

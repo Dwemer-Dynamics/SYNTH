@@ -231,6 +231,10 @@ def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
         return PROTOCOL / "v2/schemas/player-menu-voice.schema.json"
     if value.get("schema") == "synth.player_voice.menu_line.result.v1":
         return PROTOCOL / "v2/schemas/player-menu-voice-result.schema.json"
+    if value.get("schema") == "synth.npc_voice.silent_line.v1":
+        return PROTOCOL / "v2/schemas/npc-silent-line.schema.json"
+    if value.get("schema") == "synth.npc_voice.silent_line.result.v1":
+        return PROTOCOL / "v2/schemas/npc-silent-line-result.schema.json"
     if value.get("schema") == "synth.visual_context.capture.v2":
         return PROTOCOL / "v2/schemas/visual-context-capture.schema.json"
     if value.get("schema") == "synth.event.v2":
@@ -274,6 +278,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         "synth.item.describe.result.v1",
         "synth.player_voice.menu_line.v1",
         "synth.player_voice.menu_line.result.v1",
+        "synth.npc_voice.silent_line.v1",
+        "synth.npc_voice.silent_line.result.v1",
     }:
         return
     catalog_path = V1 / "schemas/payloads.schema.json"

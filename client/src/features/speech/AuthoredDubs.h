@@ -2,6 +2,7 @@
 
 #include "core/event_witness.hpp"
 
+#include <algorithm>
 #include <filesystem>
 
 namespace synth::client {
@@ -16,6 +17,13 @@ public:
     void load(const std::filesystem::path& argRoot, std::uint64_t argGeneration) noexcept;
 
     [[nodiscard]] bool enabled() const noexcept { return !entries.empty(); }
+    // Whether an author's own recording exists for this line; Voice Silent Game Lines leaves those alone.
+    [[nodiscard]] bool covers(const core::DialogueLine& argLine) const {
+        return std::ranges::any_of(entries, [&](const Entry& entry) {
+            return entry.info == argLine.topic_info_form_id && entry.plugin == argLine.topic_info_plugin &&
+                entry.speaker == argLine.speaker.form_id && entry.speakerPlugin == argLine.speaker.origin_plugin;
+        });
+    }
     enum class Change { stop, keep, start };
     struct Decision { Change change{Change::stop}; const Samples* samples{}; };
 
