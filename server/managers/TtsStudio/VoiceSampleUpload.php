@@ -132,7 +132,7 @@ final class VoiceSampleUpload
             $target = $this->voiceDir . $voice . '.wav';
             $exists = $reason === '' && (is_file($target) || is_link($target));
             if ($exists && !$this->replace) {
-                $reason = 'a sample with this voice id exists. Tick Replace to overwrite it.';
+                $reason = 'a sample with this voice id exists. To replace it, choose it in the Voice Library.';
             }
             if ($reason === '' && ($exists && is_link($target))) {
                 $reason = 'the stored sample is a link and is left alone.';

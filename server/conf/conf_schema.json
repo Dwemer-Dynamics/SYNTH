@@ -881,6 +881,18 @@
  "VISUAL_CONTEXT_PROMPT_MAX_CHARS": {"type":"integer","default":1800,"userlvl":"basic","scope":"global","description":"Maximum PipVision description characters injected into a prompt."},
  "PIPVISION_IMAGE_QUALITY": {"type":"integer","default":88,"userlvl":"pro","scope":"global","description":"JPEG quality used when SYNTH Server stores PipVision screenshots. Range: 45-95."},
  "PIPVISION_REQUEST_TIMEOUT_SECONDS": {"type":"integer","default":60,"userlvl":"pro","scope":"global","description":"Maximum time allowed for the PipVision image model request. Range: 10-180 seconds."},
+ "MUSIC_CONNECTOR_ID": {"type":"foreign:core_music_connector:id:label","default":0,"min":0,"userlvl":"basic","scope":"global","description":"Music service musicians use to sing songs. Off disables songs.","_title":"Musician music service"},
+ "MUSIC_RESTRICT": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Only musician NPCs, such as Magnolia, sing unless an NPC or profile overrides it.","_title":"Only musicians sing"},
+ "MUSIC_PERFORMER": {"type":"select","values":["auto","allow","deny"],"default":"auto","userlvl":"basic","description":"Override musician eligibility for this profile or NPC (auto follows Only musicians sing, allow always permits singing, deny never sings).","_title":"Musician capability"},
+ "MUSIC_SINGING_VOICE": {"type":"string","default":"","userlvl":"basic","description":"ElevenLabs singing voice ID for this NPC. Blank keeps the original singer; auto uses the NPC's saved ElevenLabs speech voice.","_title":"ElevenLabs singing voice"},
+ "MUSIC_AUTONOMOUS": {"type":"boolean","default":false,"userlvl":"basic","scope":"global","description":"Musicians may sing during NPC conversations without being asked. May use paid credits.","_title":"Autonomous musician songs"},
+ "MUSIC_MEMORIES": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Verses can use public details from the musician's introduction, including memories it chose to share.","_title":"Use memories in songs"},
+ "MUSIC_CACHE": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Replays a saved song when the same musician and music service get the same request.","_title":"Reuse musician songs"},
+ "MUSIC_COOLDOWN": {"type":"integer","default":300,"min":0,"max":86400,"userlvl":"basic","scope":"global","description":"Shortest time, in seconds, before the same musician sings a new song.","_title":"Wait between songs"},
+ "MUSIC_DAILY_LIMIT": {"type":"integer","default":5,"min":0,"max":1000,"userlvl":"basic","scope":"global","description":"Most new songs made per day across all saves. 0 replays saved songs only. Failed attempts count.","_title":"New songs per day"},
+ "INTERACT_ENABLED": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Lets you use Interact from the dialogue wheel. Off, the server turns down its actions, Compare and Give.","_title":"Interact"},
+ "INTERACT_FREETEXT": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Type an action in your own words and the NPC reacts to it. Off leaves Compare and Give.","_title":"Describe your own actions"},
+ "INTERACT_RATE_PER_MINUTE": {"type":"integer","default":6,"min":1,"max":30,"userlvl":"basic","scope":"global","description":"Most described actions the server accepts in one minute of a game session.","_title":"Described actions per minute"},
  "STT": {
  "_title":"Speech-to-Text Service",
  "WHISPER": {

@@ -3,7 +3,8 @@
   reviewed Fallout4.esm IDLE records SYNTH can play (managers/DialogueManager/GestureCatalog::rows, through the
   gestureCatalog loader): one variant per dialogue cue, with the moods that pick it. SYNTH has no imported clips and no
   per-variant switch, so there are no Batch Upload or Database Management cards; every gesture follows the global
-  Gesture Idles setting (DIALOGUE_GESTURES). ui/assets/animations.js filters the rows in place.
+  Gesture Idles setting (DIALOGUE_GESTURES), shown in CHIM's Enabled switch style, read-only, linking to that setting.
+  ui/assets/animations.js filters the rows in place and reads the setting (GET /api/v1/edit/config/DIALOGUE_GESTURES).
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'animations', class: 'library-page animations-page', title: 'Animations', note: 'Choose which gestures NPCs can play during conversation'} %}
@@ -53,7 +54,10 @@
             <td class="synth-mono">{{ g.cue }}</td>
             <td><span class="synth-mono">{{ g.editor_id }}</span><span class="anim-sub synth-mono">{{ g.plugin }} · {{ g.form_id|replace({'0x': ''}) }}</span></td>
             <td><span class="synth-pill library-source-stock" title="Shipped with SYNTH">Stock</span></td>
-            <td><a href="{{ ui_base_path }}/configuration?tab=settings#setting-global-DIALOGUE_GESTURES" title="Every gesture follows the global Gesture Idles setting">Gesture Idles</a><span class="anim-sub">Flat only</span></td>
+            <td class="anim-enabled-cell"><a class="anim-toggle" href="{{ ui_base_path }}/configuration?tab=settings#setting-global-DIALOGUE_GESTURES" title="Every gesture follows the global Gesture Idles setting" data-anim-toggle>
+                <span class="anim-toggle-track" aria-hidden="true"><span class="anim-toggle-thumb"></span></span>
+                <span class="anim-toggle-text" data-anim-toggle-text>Gesture Idles</span>
+            </a><span class="anim-sub">Gesture Idles · Flat only</span></td>
         </tr>
         {% endfor %}
         </tbody>

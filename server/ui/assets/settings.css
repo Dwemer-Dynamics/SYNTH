@@ -281,3 +281,46 @@ body .settings-page .st-jumps button[aria-current] { border-color: var(--synth-a
 body .settings-page .st-mode-controls select, body .settings-page .st-mode-name { width: auto; min-height: 30px; height: 30px; padding: 3px 8px; font-size: 13px; }
 body .settings-page .st-mode-controls .st-mode-connector { flex: 1 1 12rem; width: auto; max-width: 26rem; }
 body .settings-page .st-mode-controls input[type=checkbox] { width: auto; min-height: 0; margin: 0; }
+
+/* WP8: CHIM 4's section formatting (settings.css .settings-section there). Section headings at CHIM's size; each group
+   is a boxed card inside its section with a small sans-serif subheading; the Prompt Sections grid is a tile per
+   section under gold legends; Models > Voice, Vision And Music rows link to the connector pages. */
+.settings-page section.st-card > h2 { margin: 0 0 8px; padding-bottom: 8px; font-size: 1.18em; line-height: 1.2; }
+.settings-page section.st-section > .st-group.in-section {
+    margin: 0; padding: 4px 12px 12px; border: 1px solid #404040; border-radius: 8px;
+    background: linear-gradient(180deg, rgba(42, 42, 42, .95), rgba(34, 34, 34, .98));
+}
+.settings-page section.st-section > .st-group.in-section + .st-group.in-section { margin-top: 10px; }
+.settings-page section.st-section > .st-group.in-section > h3.st-group-title { margin: 10px 0 6px; color: #ddd8ce; font: 600 13px/1.3 system-ui, sans-serif; letter-spacing: normal; text-transform: none; }
+.settings-page section.st-section > .st-group.in-section > .st-note { margin: 6px 0 6px; font-size: 13px; }
+.settings-page section.st-section > .st-group.in-section > .st-note:first-child { margin-top: 8px; }
+.settings-page .st-row .st-label { font-size: 13.44px; }
+.settings-page .st-mode-holder { display: contents; }
+/* Prompt Sections: CHIM's tiles. */
+.settings-page .st-context { display: flex; flex-direction: column; gap: 12px; }
+.settings-page .st-context-count { margin: 0; color: var(--synth-text); font-size: 13px; }
+.settings-page fieldset.st-context-group { margin: 0; padding: 10px 12px 12px; border: 1px solid #404040; border-radius: 8px; }
+.settings-page fieldset.st-context-group > legend { margin: 0 0 6px; padding: 0 4px; color: var(--synth-accent); font: 700 14px/1.3 system-ui, sans-serif; }
+.settings-page .st-context-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 8px; }
+.synth-shell-twig .settings-page .st-context-tiles .st-context-option {
+    display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; gap: 2px 10px; margin: 0; padding: 9px 11px;
+    border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(34, 34, 34, .9); font-weight: 400; cursor: pointer;
+}
+.settings-page .st-context-option > input[type=checkbox] { grid-row: span 2; width: 20px; height: 20px; min-height: 0; margin: 1px 0 0; accent-color: var(--synth-accent); }
+.settings-page .st-context-option > code { color: #eee; font: 700 13.44px/1.4 system-ui, sans-serif; background: none !important; border: 0; padding: 0; overflow-wrap: anywhere; }
+.settings-page .st-context-option > code .synth-muted { font-size: 11.5px; font-weight: 400; }
+@media (min-width: 761px) {
+    .settings-page .st-row.is-wide:has(> .st-context) { grid-template-areas: "title" "help" "control" "error"; }
+}
+.settings-page .st-context-option > .st-help { grid-column: 2; font-size: 12px; line-height: 1.45; }
+.settings-page .st-context-option:has(> input:not(:checked)) { border-style: dashed; }
+.settings-page .st-context-option:has(> input:not(:checked)) > code { color: var(--synth-text-muted); text-decoration: line-through; }
+/* Models > Voice, Vision And Music: label · connector in use · link to its page. */
+.settings-page [data-category="global-connectors"] .st-row.st-voice-row { min-height: 42px; grid-template-columns: minmax(8rem, 16.25rem) minmax(0, 1fr) auto; grid-template-areas: "title control action"; }
+.settings-page .st-voice-row > .st-cx-link { grid-area: action; color: var(--synth-accent); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.settings-page .st-voice-row > .st-cx-current::after { display: none; }
+.settings-page .st-cx-links { margin: 8px 0 0; text-align: right; color: var(--synth-text-muted); font-size: 12.5px; }
+.settings-page .st-cx-links a { color: var(--synth-accent); font-weight: 600; }
+@media (max-width: 760px) {
+    .settings-page [data-category="global-connectors"] .st-row.st-voice-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title action" "control control"; }
+}

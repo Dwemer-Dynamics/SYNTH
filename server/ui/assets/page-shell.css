@@ -263,3 +263,29 @@ body .synth-dialog-foot > :first-child:not(button) { margin-right: auto; }
 body .synth-dialog-head, body .synth-dialog-foot { background: transparent !important; box-shadow: none !important; }
 body :is(dialog[open], .modal .modal-content) { border: 1px solid var(--synth-accent) !important; }
 body .tts-studio-tabs .tts-tab-list a { min-height: 60px; box-sizing: border-box; }
+
+/* WP9: CHIM's button sizes and roles on the Roleplay, Places & Lore and library pages.
+   - Page buttons are 36px, 13px, 600 weight. Roleplay pages and Locations reuse the Control Panel view, whose buttons stay
+     at CHIM's smaller Control Panel size (control.css), so they get CHIM's page size back here.
+   - Add is green (btn-save); Search and Apply are neutral, not the green every submit button gets from the theme.
+   - The current page of a pager stays fully visible while disabled, as in CHIM. */
+body .control-view:is(.roleplay-view, .locations-page) :is(button, .button):not(.synth-dialog-close, .record-view, .btn-sm, dialog *, .locations-source-buttons button) {
+    min-height: 36px !important; padding: 6px 14px !important; font-size: 13px !important; font-weight: 600;
+}
+body .locations-page .locations-source-buttons button { min-height: 30px !important; padding: 5px 9px !important; font-size: 12px !important; font-weight: 600; }
+body .synth-page-root:is(.library-page, .npcs-page, .factions-page) :is(button, .button):not(.synth-dialog-close, .btn-sm, .library-refresh, dialog *) { font-weight: 600; }
+body .synth-page-root:is(.library-page, .worldknowledge-page) table td :is(button, .button):not(dialog *) { min-height: 36px !important; padding: 6px 14px !important; font-size: 13px !important; }
+body .synth-page-root form[role="search"] button[type="submit"]:not(.btn-primary, .btn-save, .btn-danger),
+body .synth-page-root.roleplay-view #activity-filters button[type="submit"] {
+    border-color: #565656 !important; background: #3b3b3b !important; color: var(--synth-text) !important;
+}
+body .npcs-page .npcs-pager button { min-height: 36px !important; padding: 6px 14px !important; font-size: 13px !important; font-weight: 600; }
+body .npcs-page .npcs-pager button[aria-current="page"]:disabled { opacity: 1 !important; filter: none !important; }
+
+/* WP9: CHIM's library card headings (Batch Upload, Database Management): the summary at body size, the title a step
+   under the page title, since the SYNTH display face runs wider. */
+body .synth-page-root .library-card > summary { font-size: 16px; }
+body .synth-page-root .library-card > summary h2 { font-size: 19px; }
+
+/* WP9: CHIM's padded empty-state box on Request Logs and Response Queue. */
+body .synth-page-root:is(.request-logs-page, .response-queue-page) .record-empty { padding: 24px 16px; background: var(--synth-surface-1); font-size: 14.4px; }

@@ -21,41 +21,43 @@ $navigation = [
     // Where the DwemerDistro Home link goes (the distro dashboard, outside this application).
     'distro_home' => '/Dwemer-Dashboard/index.php',
 
-    // The Settings group of the /configuration tabs. SYNTH has no separate Global categories page, so this list is that
-    // group; the hub list below uses it as its first group.
+    // The Settings pages of /configuration: the Settings page (its five categories are the `settings` section of the
+    // menus below), then Profiles, Narrators and Player, which are their own pages. As in CHIM 4, the menus show
+    // Profiles under Settings, Narrators under Roleplay's Characters and Player under Roleplay's Playthrough.
     'settings' => [
-        ['key' => 'globals', 'icon' => '🌐', 'label' => 'Global Settings', 'href' => '/configuration?tab=settings', 'route' => true],
+        ['key' => 'globals', 'icon' => '🌐', 'label' => 'Settings', 'href' => '/configuration?tab=settings', 'route' => true],
         ['key' => 'profiles', 'icon' => '🗃️', 'label' => 'Profiles', 'href' => '/configuration?tab=profiles', 'route' => true],
         ['key' => 'npc', 'icon' => '🌟', 'label' => 'SYNTH NPCs', 'href' => '/configuration?tab=npc', 'default' => true, 'route' => true],
-        ['key' => 'player', 'icon' => '👤', 'label' => 'Player', 'href' => '/configuration?tab=player', 'route' => true],
-        ['key' => 'narrator', 'icon' => '🗣️', 'label' => 'Narration', 'href' => '/configuration?tab=narrator', 'route' => true],
+        ['key' => 'player', 'icon' => '🎮', 'label' => 'Player', 'href' => '/configuration?tab=player', 'route' => true],
+        ['key' => 'narration', 'icon' => '🗣️', 'label' => 'Narrators', 'href' => '/configuration?tab=narration', 'route' => true],
     ],
 ];
 
-// The /configuration tabs, in their groups and order (the retired Configuration hub's rows). A tab without `route`
-// opens its classic page.
+// The /configuration tabs, in CHIM 4's hub groups and order. A tab without `route` opens its classic page.
+// Animations and Music are placeholders until their pages are ported.
 $navigation['hub'] = [
-    ['key' => 'settings', 'label' => 'Settings', 'items' => $navigation['settings']],
+    ['key' => 'settings', 'label' => 'Settings', 'items' => [
+        ...$navigation['settings'],
+        ['key' => 'serverplugins', 'icon' => '🧩', 'label' => 'Server Plugins', 'href' => '/configuration?tab=serverplugins', 'route' => true],
+        ['key' => 'automations', 'icon' => '🔁', 'label' => 'Automations', 'href' => '/configuration?tab=automations', 'route' => true],
+    ]],
     ['key' => 'ai-voice', 'label' => 'AI & Voice', 'items' => [
         ['key' => 'llm', 'icon' => '🧠', 'label' => 'LLM', 'href' => '/configuration?tab=llm', 'route' => true],
-        ['key' => 'chatmodes', 'icon' => '🎛️', 'label' => 'Chat Modes', 'href' => '/configuration?tab=chatmodes', 'route' => true],
         ['key' => 'ttscfg', 'icon' => '🔊', 'label' => 'TTS', 'href' => '/configuration?tab=ttscfg', 'route' => true],
-        ['key' => 'xtts', 'icon' => '📢', 'label' => 'TTS Studio', 'href' => '/tts-studio', 'route' => true],
         ['key' => 'sttcfg', 'icon' => '🎤', 'label' => 'STT', 'href' => '/configuration?tab=sttcfg', 'route' => true],
-        ['key' => 'pipvision', 'icon' => '🖼️', 'label' => 'ITT/PipVision', 'href' => '/configuration?tab=pipvision', 'route' => true],
+        ['key' => 'ittcfg', 'icon' => '🖼️', 'label' => 'ITT', 'href' => '/configuration?tab=ittcfg', 'route' => true],
+        ['key' => 'musiccfg', 'icon' => '🎵', 'label' => 'Music', 'href' => '/configuration?tab=musiccfg', 'route' => true],
         ['key' => 'keys', 'icon' => '🔑', 'label' => 'API Keys', 'href' => '/configuration?tab=keys', 'route' => true],
     ]],
     ['key' => 'world-behavior', 'label' => 'World & Behavior', 'items' => [
-        ['key' => 'factions', 'icon' => '⚑', 'label' => 'Factions', 'href' => '/configuration?tab=factions', 'route' => true],
-        ['key' => 'npcbio', 'icon' => '🪪', 'label' => 'NPC Biographies', 'href' => '/configuration?tab=npcbio', 'route' => true],
+        ['key' => 'npcbio', 'icon' => '📇', 'label' => 'NPC Biographies', 'href' => '/configuration?tab=npcbio', 'route' => true],
         ['key' => 'worldknowledge', 'icon' => '📜', 'label' => 'World Knowledge', 'href' => '/configuration?tab=worldknowledge', 'route' => true],
-        ['key' => 'items', 'icon' => '📖', 'label' => 'Descriptions', 'href' => '/configuration?tab=items', 'route' => true],
-        ['key' => 'locations', 'icon' => '📍', 'label' => 'Locations', 'href' => '/configuration?tab=locations', 'route' => true],
-        ['key' => 'actioncatalog', 'icon' => '📋', 'label' => 'Action Catalog', 'href' => '/configuration?tab=actioncatalog', 'route' => true],
+        ['key' => 'items', 'icon' => '📖', 'label' => 'Items', 'href' => '/configuration?tab=items', 'route' => true],
+        ['key' => 'animations', 'icon' => '🎭', 'label' => 'Animations', 'href' => '/configuration?tab=animations', 'route' => true],
+        ['key' => 'actions', 'icon' => '⚔️', 'label' => 'Actions', 'href' => '/configuration?tab=actions', 'route' => true],
         ['key' => 'prompts', 'icon' => '💬', 'label' => 'Prompts Manager', 'href' => '/configuration?tab=prompts', 'route' => true],
-        ['key' => 'automations', 'icon' => '⏱', 'label' => 'Automations', 'href' => '/configuration?tab=automations', 'route' => true],
-        ['key' => 'serverplugins', 'icon' => '🧩', 'label' => 'Server Plugins', 'href' => '/configuration?tab=serverplugins', 'route' => true],
-        ['key' => 'extensions', 'icon' => '🔌', 'label' => 'Extensions', 'href' => '/configuration?tab=extensions', 'route' => true],
+        ['key' => 'locations', 'icon' => '📍', 'label' => 'Locations', 'href' => '/configuration?tab=locations', 'route' => true],
+        ['key' => 'factions', 'icon' => '🛡️', 'label' => 'Factions', 'href' => '/configuration?tab=factions', 'route' => true],
     ]],
 ];
 
@@ -78,17 +80,15 @@ $navigation['studio'] = [
     ]],
 ];
 
-// The Control Panel tabs (/?section=control&tab=), in their groups and order. `page` is a classic page the tab still
-// links to. Database (P44) replaced the DwemerDistro Database Manager link; /database-manager now opens it.
+// The Control Panel tabs (/?section=control&tab=), in CHIM 4's groups and order. The bare Control Panel opens Server Logs.
+// Playthrough World Knowledge is a placeholder until its page is ported.
 $navigation['control'] = [
     ['key' => 'diagnostics', 'label' => 'Diagnostics', 'aria' => 'Diagnostics pages', 'items' => [
         ['key' => 'srvlogs', 'icon' => '🌲', 'label' => 'Server Logs', 'href' => '/?section=control&tab=srvlogs', 'default' => true, 'route' => true],
         ['key' => 'requests', 'icon' => '🔍', 'label' => 'Request Logs', 'href' => '/?section=control&tab=requests', 'route' => true],
-        ['key' => 'health', 'icon' => '❤️', 'label' => 'System Health', 'href' => '/?section=control&tab=health', 'route' => true],
         ['key' => 'worldknowledgeaudit', 'icon' => '📖', 'label' => 'World Knowledge Audit', 'href' => '/?section=control&tab=worldknowledgeaudit', 'route' => true],
         ['key' => 'worldknowledgedynamic', 'icon' => '🌍', 'label' => 'Playthrough World Knowledge', 'href' => '/?section=control&tab=worldknowledgedynamic', 'route' => true],
         ['key' => 'rellogs', 'icon' => '🔗', 'label' => 'Relationship Logs', 'href' => '/?section=control&tab=rellogs', 'route' => true],
-        ['key' => 'relationships', 'icon' => '🤝', 'label' => 'Relationships', 'href' => '/?section=control&tab=relationships', 'route' => true],
     ]],
     ['key' => 'monitoring', 'label' => 'Monitoring', 'aria' => 'Monitoring pages', 'items' => [
         ['key' => 'audit', 'icon' => '📊', 'label' => 'Cost Breakdown', 'href' => '/?section=control&tab=audit', 'route' => true],
@@ -97,84 +97,73 @@ $navigation['control'] = [
     ['key' => 'data-tools', 'label' => 'Data & Tools', 'aria' => 'Data and tools pages', 'items' => [
         ['key' => 'storage', 'icon' => '🗄️', 'label' => 'Manage Saves', 'href' => '/?section=control&tab=storage', 'route' => true],
         ['key' => 'cache', 'icon' => '🎼', 'label' => 'Audio Cache', 'href' => '/?section=control&tab=cache', 'route' => true],
-        ['key' => 'gallery', 'icon' => '🖼️', 'label' => 'Image Gallery', 'href' => '/?section=control&tab=gallery', 'route' => true],
         ['key' => 'database', 'icon' => '💾', 'label' => 'Database', 'href' => '/?section=control&tab=database', 'route' => true],
     ]],
 ];
 
-// The Roleplay tabs (P37: the Slim Roleplay pages, /?section=roleplay&tab=). The diaries tab retains its route group
-// (`menu`), as it always has. Active Quests are listed on the Player page.
+// The Roleplay tabs (/?section=roleplay&tab=), in CHIM 4's groups. Songs is a placeholder until its page is ported.
 $navigation['roleplay'] = [
     ['key' => 'activity-logs', 'label' => 'Activity & Logs', 'aria' => 'Activity and log pages', 'items' => [
-        ['key' => 'eventlog', 'icon' => '📝', 'label' => 'Events', 'href' => '/?section=roleplay&tab=eventlog', 'default' => true, 'route' => true],
+        ['key' => 'events', 'icon' => '📝', 'label' => 'Events', 'href' => '/?section=roleplay&tab=events', 'default' => true, 'route' => true],
         ['key' => 'responselog', 'icon' => '💬', 'label' => 'AI Responses', 'href' => '/?section=roleplay&tab=responselog', 'route' => true],
-        ['key' => 'adventure', 'icon' => '📆', 'label' => 'Adventure Log', 'href' => '/?section=roleplay&tab=adventure', 'route' => true],
     ]],
     ['key' => 'memories-records', 'label' => 'Memories & Records', 'aria' => 'Memory and record pages', 'items' => [
         ['key' => 'memory', 'icon' => '🧠', 'label' => 'Memories', 'href' => '/?section=roleplay&tab=memory', 'route' => true],
         ['key' => 'diaries', 'icon' => '📔', 'label' => 'Diaries', 'href' => '/?section=roleplay&tab=diaries', 'route' => true],
         ['key' => 'bardsongs', 'icon' => '🎵', 'label' => 'Songs', 'href' => '/?section=roleplay&tab=bardsongs', 'route' => true],
-        ['key' => 'pipvision', 'icon' => '👁️', 'label' => 'PipVision', 'href' => '/?section=roleplay&tab=pipvision', 'route' => true],
+        ['key' => 'pipvision', 'icon' => '🖼️', 'label' => 'PipVision', 'href' => '/?section=roleplay&tab=pipvision', 'route' => true],
     ]],
     ['key' => 'world-quests', 'label' => 'World & Quests', 'aria' => 'World and quest pages', 'items' => [
-        ['key' => 'quests', 'icon' => '🎯', 'label' => 'Active Quests', 'href' => '/configuration?tab=player#player-quests'],
+        ['key' => 'backgroundlife', 'icon' => '🗺️', 'label' => 'Background Life', 'href' => '/?section=roleplay&tab=backgroundlife', 'route' => true],
         ['key' => 'questgen', 'icon' => '🧭', 'label' => 'AI Quests', 'href' => '/?section=roleplay&tab=questgen', 'route' => true],
-        ['key' => 'bgl', 'icon' => '🌆', 'label' => 'Background Life', 'href' => '/?section=roleplay&tab=bgl', 'route' => true],
     ]],
 ];
 
-
-// Roleplay, Settings and Control Panel reuse the existing route lists.
-// Keep the internal world key for Roleplay so saved links and route selection stay aligned.
-// `$pick` only regroups their items by key, so each tab keeps one label,
-// icon and href. A key is looked up in the named list only, so the two `pipvision` tabs (ITT and the gallery) never
-// collide.
-$pick = static function (string $list, array $keys) use (&$navigation): array {
+// The menus, as CHIM 4's `chim` sections: each belongs to a top bar menu (`menu`), Roleplay (`world`) or Settings.
+// Control Panel is the third menu, built from `control`. `$pick` only regroups the lists above by key, so each tab
+// keeps one label, icon and href.
+$pick = static function (array $lists, array $keys) use (&$navigation): array {
     $source = [];
-    foreach ($navigation[$list] as $entry) {
-        foreach ($entry['items'] ?? [$entry] as $item) {
-            $source[$item['key']] = $item;
+    foreach ($lists as $list) {
+        foreach ($navigation[$list] as $entry) {
+            foreach ($entry['items'] ?? [$entry] as $item) {
+                $source[$item['key']] = $item;
+            }
         }
     }
     $items = [];
     foreach ($keys as $key) {
         if (!isset($source[$key])) {
-            throw new LogicException('ui/nav.php: a SYNTH menu names an unknown ' . $list . ' tab: ' . $key);
+            throw new LogicException('ui/nav.php: a SYNTH menu names an unknown tab: ' . $key);
         }
         $items[] = $source[$key];
     }
     return $items;
 };
 $navigation['synth'] = [
-    // The dashboard groups Home and the diary destinations with the other Playthrough pages.
+    // Home (also the logo) and Player, the playthrough's own character, open the Playthrough section.
     ['key' => 'playthrough', 'menu' => 'world', 'label' => 'Playthrough', 'items' => array_merge(
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
-        $pick('roleplay', ['eventlog', 'responselog', 'adventure', 'memory', 'diaries', 'bardsongs', 'bgl', 'pipvision', 'quests', 'questgen'])
+        $pick(['settings'], ['player']),
+        $pick(['roleplay'], ['events', 'responselog', 'memory', 'diaries', 'bardsongs', 'backgroundlife', 'pipvision', 'questgen'])
     )],
-    ['key' => 'player', 'menu' => 'world', 'label' => 'Player', 'items' => [
-        ['key' => 'player', 'icon' => '👤', 'label' => 'Character', 'href' => '/configuration?tab=player#player-character'],
-        ['key' => 'player-voice', 'icon' => '🎙️', 'label' => 'Voice', 'href' => '/configuration?tab=player#player-voice'],
-        ['key' => 'player-dialogue', 'icon' => '💬', 'label' => 'Dialogue', 'href' => '/configuration?tab=player#player-dialogue'],
-        ['key' => 'player-diary', 'icon' => '📔', 'label' => 'Diary', 'href' => '/configuration?tab=player#player-diary'],
-    ]],
-    ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => array_merge(
-        $pick('settings', ['npc', 'narrator']),
-        $pick('hub', ['npcbio', 'factions'])
-    )],
-    ['key' => 'places-lore', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick('hub',
-        ['worldknowledge', 'items', 'locations', 'actioncatalog'])],
+    ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => $pick(['settings', 'hub'],
+        ['npc', 'narration', 'npcbio', 'factions'])],
+    ['key' => 'places-lore', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick(['hub'],
+        ['worldknowledge', 'items', 'animations', 'actions', 'locations'])],
+    // The five Global categories of /configuration?tab=settings, which settings.js switches in place
+    // (data-settings-section), then Profiles.
     ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => [
         ['key' => 'common', 'icon' => '⭐', 'label' => 'Common', 'href' => '/configuration?tab=settings&settings_tab=common', 'settings_section' => true],
         ['key' => 'global-connectors', 'icon' => '🔌', 'label' => 'Models', 'href' => '/configuration?tab=settings&settings_tab=global-connectors', 'settings_section' => true],
         ['key' => 'prompt-rechat', 'icon' => '🗨️', 'label' => 'Conversations', 'href' => '/configuration?tab=settings&settings_tab=prompt-rechat', 'settings_section' => true],
         ['key' => 'context-knowledge', 'icon' => '👁️', 'label' => 'Context & Memory', 'href' => '/configuration?tab=settings&settings_tab=context-knowledge', 'settings_section' => true],
         ['key' => 'world', 'icon' => '🌍', 'label' => 'World & Lore', 'href' => '/configuration?tab=settings&settings_tab=world', 'settings_section' => true],
-        ...$pick('settings', ['profiles']),
+        ...$pick(['settings'], ['profiles']),
     ]],
-    ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick('hub',
-        ['llm', 'chatmodes', 'ttscfg', 'xtts', 'sttcfg', 'pipvision', 'keys'])],
-    ['key' => 'tools', 'menu' => 'settings', 'label' => 'Tools', 'items' => $pick('hub',
-        ['prompts', 'automations', 'serverplugins', 'extensions'])],
+    ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick(['hub'],
+        ['llm', 'ttscfg', 'sttcfg', 'ittcfg', 'musiccfg', 'keys'])],
+    ['key' => 'tools', 'menu' => 'settings', 'label' => 'Tools', 'items' => $pick(['hub'], ['prompts', 'serverplugins', 'automations'])],
 ];
 
 // The top bar's menus in bar order (components/top-nav.twig), each with its icon and sections.

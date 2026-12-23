@@ -409,7 +409,8 @@ $turnState->timing?->mark('game_reads');
 if (!empty(\Synth\Bootstrap::config('PROMPTS')[$gameRequest[0]]['extra']['dontuse'])) terminate();
 
 // A scheduled reprise uses the admitted ambient pair and ends before the dialogue model.
-if ($gameRequest[0] === 'bored' && (new \Synth\Managers\DialogueManager\SongLibrary($db))->ambient($turnContext->wireEvent)) {
+if ($gameRequest[0] === 'bored' && ((new \Synth\Managers\DialogueManager\SongLibrary($db))->ambient($turnContext->wireEvent)
+    || \Synth\Managers\ActionsManager\PerformSongAction::boredReprise($db, $turnContext->wireEvent))) {
     \Synth\Managers\DialogueManager\TurnResponse::finishDirectReply();
 }
 

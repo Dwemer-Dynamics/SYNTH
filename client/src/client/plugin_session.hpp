@@ -3,6 +3,7 @@
 #include "client/menu_panels.hpp"
 #include "features/speech/AuthoredDubs.h"
 #include "features/bgl/BglPage.h"
+#include "features/narrator/MenuNarrator.h"
 
 #include "client/actor_state_combat.hpp"
 
@@ -579,6 +580,61 @@ public:
                     const auto request = read.request(*receipt);
                     const auto [status, body] = client_.post_chat_panel("bgl/map", json::write(request), receipt, child);
                     if (status == 200 && !child.is_cancelled()) answer = BglMapAnswer::decode(body, request);
+                } catch (const std::exception&) {}
+                if (diary_receipt(child) != receipt) answer.reset();
+                publish(std::move(answer));
+            }) == tasks::SubmitResult::accepted;
+    }
+
+    // The chat Narrator tab (features/narrator/MenuNarrator.h): offered on the flat menu once the private narrator is
+    // negotiated. A roster narrator other than the selected one needs narrator.roster.v1.
+    [[nodiscard]] bool narrator_menu_ready() const { return narrator_.ready() && client_.runtime_variant() == "flat"; }
+    [[nodiscard]] bool narrator_address_ready() const { return client_.private_narrator_address_ready(); }
+    [[nodiscard]] PrivateNarrator::View narrator_menu_view() const { return narrator_.view(); }
+
+    // Game thread: one Narrator tab press, as the matching `/narrator` command would run it. False when nothing was sent.
+    bool narrator_menu_press(Snapshot snapshot, std::string_view act, const std::string& narrator) {
+        if (!snapshot || !narrator_menu_ready()) return false;
+        mark_activity();
+        if (act == "npcs") return narrator_.set_talking(false);
+        if (act == "talk") {
+            const auto view = narrator_.view();
+            // The selected narrator (or none named) is the ordinary private talk; another one is a roster address.
+            if (narrator.empty() || (view.state.selected && view.state.selected->definition_id == narrator))
+                return narrator_.set_talking(true);
+            return narrator_.talk_named(std::move(snapshot), narrator);
+        }
+        if (act == "select") return narrator_.select(std::move(snapshot), narrator);
+        if (act == "retire") return narrator_.retire_named(std::move(snapshot), narrator);
+        if (act == "comment") {
+            const auto view = narrator_.view();
+            if (!view.loaded || !view.state.selected) return false;
+            // A scene request is a new player turn, as `/narrator scene` is.
+            (void)begin_player_turn({}, false, actions::confirm::Interrupt::new_line);
+            return narrator_.scene(std::move(snapshot));
+        }
+        return false;
+    }
+
+    // The Narrator tab's library read or save: 200 with this request's answer, anything else nothing.
+    bool narrator_library(NarratorLibraryRequest request, const std::shared_ptr<const void>& opening, core::CancellationToken child,
+                          std::function<void(std::optional<NarratorLibraryAnswer>)> publish) {
+        const auto receipt = diary_receipt(child).value_or(SynthClient::ContextReceipt{});
+        if (!receipt || receipt != opening || !narrator_menu_ready() || !child.child_of(cancellation_.token())) return false;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, child,
+            [this, request = std::move(request), receipt, child, publish = std::move(publish)](const core::CancellationToken&) {
+                std::optional<NarratorLibraryAnswer> answer;
+                try {
+                    const auto [status, body] = client_.post_chat_panel("narrator/native", json::write(request.request(*receipt)),
+                                                                        receipt, child);
+                    if (status == 200 && !child.is_cancelled())
+                        answer = NarratorLibraryAnswer::decode(body, request.owner(*receipt), request.save, request.definition);
+                    // A save the server refused before writing, or one that never left the game, is answered as such.
+                    else if (request.save && (status == 400 || status == 403 || status == 409))
+                        answer = NarratorLibraryAnswer{status == 409 ? "not_sent" : "refused",
+                            status == 403 ? "The server allows narrator edits only from this computer." :
+                            status == 400 ? "The server could not take this narrator. Shorten the text and try again." : ""};
                 } catch (const std::exception&) {}
                 if (diary_receipt(child) != receipt) answer.reset();
                 publish(std::move(answer));
