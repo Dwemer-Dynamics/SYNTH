@@ -589,6 +589,17 @@ Off on both sides by default. No gameplay or deployment proof.
 
 Off by default on the server. No gameplay or deployment proof.
 
+## NPC view pictures
+
+- [ ] Flat in game with the server's NPC View Picture on Shared View: talk to a follower, then stand beside them facing the
+  same way within a minute. The HUD blinks off once and the picture appears in the PipVision gallery; nobody speaks about it.
+- [ ] The follower's next reply can use the view ("How it looks from where you stand" in the prompt), and it is gone after
+  Sight Stays Current For.
+- [ ] No picture is taken face to face, through a wall, in a menu, in combat or while an NPC talks.
+- [ ] VR: builds, and never lists `vision.npc_view.v1`.
+
+Off by default on the server. No gameplay or deployment proof.
+
 ## Event comment speakers
 
 - [x] Off game: `candidates` and `world_reaction` schema, fixtures and golden bytes; a line from an NPC that was not

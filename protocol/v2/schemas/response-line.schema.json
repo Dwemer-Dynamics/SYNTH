@@ -155,6 +155,9 @@
         "npc_vision_known": {
           "$ref": "status.schema.json#/properties/npc_vision_known"
         },
+        "npc_view": {
+          "const": true
+        },
         "capabilities_max": {
           "const": 256
         },

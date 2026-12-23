@@ -9,6 +9,7 @@
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -243,6 +244,35 @@ namespace synth {
         auto* cell = player->GetParentCell();
         return cell && cell->GetbhkWorld() && sameArea(cell, npc->GetParentCell()) &&
                commonlib::hearing_ray_clear(*cell, *player, *npc);
+    }
+
+    bool FlatPerceptionScan::sharesView(std::uint32_t argFormId) {
+        // Third person puts the camera behind the player, so the distance leaves room for that.
+        constexpr float NEAR_EYES = 400.0F;
+        constexpr double SAME_WAY = 0.819;  // cos(35 degrees)
+        const auto* camera = RE::PlayerCamera::GetSingleton();
+        auto* npc = RE::TESForm::GetFormByID<RE::Actor>(argFormId);
+        if (!camera || !camera->cameraRoot || !npc || !npc->Get3D()) return false;
+        const auto origin = npc->GetPosition();
+        const auto unknown = std::numeric_limits<float>::quiet_NaN();
+        RE::NiPoint3 start{unknown, unknown, unknown};
+        RE::NiPoint3 look{unknown, unknown, unknown};
+        npc->GetEyeVector(start, look, false);
+        if (!commonlib::point(start).finite() || !commonlib::point(origin).finite() || !commonlib::point(look).finite() ||
+            std::hypot(start.x - origin.x, start.y - origin.y, start.z - origin.z) > 512.0F) return false;
+        const auto level = std::hypot(static_cast<double>(look.x), static_cast<double>(look.y));
+        if (level <= 0.001) return false;
+        try {
+            const auto view = commonlib::pose(camera->cameraRoot->world);
+            const auto& eye = view.position();
+            const auto& forward = view.forward().value();
+            const auto viewLevel = std::hypot(forward.x, forward.y);
+            if (std::hypot(eye.x - start.x, eye.y - start.y, eye.z - start.z) > NEAR_EYES || viewLevel <= 0.001 ||
+                (forward.x * look.x + forward.y * look.y) / (viewLevel * level) < SAME_WAY) return false;
+        } catch (const std::invalid_argument&) {
+            return false;
+        }
+        return playerSees(argFormId);
     }
 
 }

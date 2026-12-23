@@ -15,6 +15,7 @@ final class RuntimeLaneSettings
         'NPC_HYPNOSIS_ENABLED', 'ACTION_USE_PIPVISION', 'NPC_PERCEPTION_ENABLED',
         'NPC_DRUNK_ENABLED', 'NPC_DRUNK_DRINKS', 'NPC_DRUNK_WINDOW_HOURS', 'NPC_DRUNK_DURATION_HOURS',
         'NPC_DRUNK_VOICE', 'NPC_DRUNK_STUMBLE', 'RPG_COMMENTS_QUEST_CHANCE', 'VISION_BACKGROUND_NPCS', 'VISION_NPC_REFRESH_HOURS',
+        'NPC_VIEW_PICTURE_MODE', 'NPC_VIEW_PICTURE_COOLDOWN_MINUTES', 'NPC_VIEW_PICTURES_PER_HOUR',
     ];
 
     /** @return array{runtime_lane: ?string, vr_unavailable: list<string>} The connected lane; null when unknown. */

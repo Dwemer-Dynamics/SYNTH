@@ -959,6 +959,13 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         $knownNpcs = \Synth\Managers\VisualContext\VisionLooks::knownNpcKeys();
         if ($knownNpcs !== null) $statusPayload['npc_vision_known'] = $knownNpcs;
     }
+    // NPC view pictures (vision.npc_view.v1): the same rule, while NPC_VIEW_PICTURE_MODE is shared.
+    if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+        && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && in_array(\Synth\Managers\VisualContext\NpcView::CAPABILITY, $event['capabilities'] ?? [], true)
+        && \Synth\Managers\VisualContext\NpcView::enabled()) {
+        $statusPayload['npc_view'] = true;
+    }
     // The terminal answer to a voice turn whose transcript opened with another offered candidate's name.
     if ($status === 'speech_retarget' && is_array($detail['retarget'] ?? null)) $statusPayload['retarget'] = $detail['retarget'];
     // The Custom Location card's answer: the place at the player's spot and the playthrough's count (LocationPlaceWire).

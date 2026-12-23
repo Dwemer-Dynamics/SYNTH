@@ -382,6 +382,17 @@ Beside `npc_vision` the status may carry `npc_vision_known`: the lowercase `play
 keys of the NPCs that already have a look, newest first, at most 512 keys of at most 300 bytes. The game captures none
 of them.
 
+## NPC view pictures (2026-12-23)
+
+`vision.npc_view.v1` is an optional flat-only capability, listed only while the player leaves `[PipVision] NpcViews` on,
+under the same guard as `vision.npc_background.v1` and after it. An accepted flat v2 init carries `npc_view: true` only while
+the server's `NPC_VIEW_PICTURE_MODE` is `shared` and NPC Perception is on. After an `actor.perception` read of an NPC, the
+game may post one v2 visual capture with `interaction_mode` `npc_view` and that NPC as `subject`: the picture is the player's
+camera, taken only while it stands near the NPC's eyes and looks the same way, so it shows about what the NPC sees. The
+server answers `ok: true` with `code` `npc_unknown`, `view_no_scan`, `view_fresh` or `view_limit` without a provider call;
+otherwise it describes the view and keeps the text beside the NPC's scan, or answers `view_unseen`. No reaction follows.
+Refusals are `capability_not_negotiated` and `npc_view_disabled`. VR never advertises the capability.
+
 ## Take Held Item (2026-12-19)
 
 `action.take_held_item` is an optional flat-only capability. The client lists it in the guarded tail after
