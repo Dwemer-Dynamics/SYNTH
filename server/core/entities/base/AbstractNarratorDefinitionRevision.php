@@ -18,6 +18,10 @@ class AbstractNarratorDefinitionRevision
     #[ORM\Column(type: 'text')]
     protected string $background;
 
+    /** @var array<string, mixed> */
+    #[ORM\Column(type: 'json', options: ['jsonb' => true])]
+    protected array $behaviour;
+
     #[ORM\Column(name: 'created_at', type: PreciseDateTimeType::NAME)]
     protected DateTimeImmutable $createdAt;
 
@@ -54,6 +58,7 @@ class AbstractNarratorDefinitionRevision
     {
         return [
             'background' => $this->background,
+            'behaviour' => $this->behaviour,
             'created_at' => $this->createdAt,
             'definition_id' => $this->definitionId,
             'name' => $this->name,
