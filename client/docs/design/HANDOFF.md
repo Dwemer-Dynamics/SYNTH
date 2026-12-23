@@ -435,6 +435,25 @@ After the init's `place_vision` grant, `PlaceVision` (`client/place_vision.hpp`)
 the flat pump hides the HUD and sends one `place_describe` capture through `VisualCapture`, once per location per
 session. The server describes it only while the place has no look. Nothing is checked in game. See ALPHA-ACCEPTANCE.md.
 
+## Background NPC looks candidate
+
+Flat only: `[PipVision] BackgroundNpcs` (on) lists `vision.npc_background.v1` last in the guarded tail (256 only); the
+server's `VISION_BACKGROUND_NPCS` (off) decides. After the init's `npc_vision` grant, `NpcVision`
+(`client/npc_vision.hpp`) watches the periodic snapshots. Once the player has stood still for 10 s, the nearest calm NPC
+within 600 units and 25 degrees of the view, without a look and not tried this session, is due. One ray
+(`FlatPerceptionScan::playerSees`) rules out a wall, then the flat pump hides the HUD and sends one `npc_describe` capture,
+at most one every 2 minutes and under the same guards as a place. Nothing is checked in game. See ALPHA-ACCEPTANCE.md.
+
+## NPC view pictures candidate
+
+Flat only: `[PipVision] NpcViews` (on) lists `vision.npc_view.v1` after the background looks (256 only); the server's
+`NPC_VIEW_PICTURE_MODE` (off) decides. After the init's `npc_view` grant, an NPC that was just scanned for a reply
+(`actor.perception`) is the candidate for 60 s (`client/npc_view.hpp`). When the camera is idle, stands within 400 units of
+that NPC's eyes and looks the same way within 35 degrees (`FlatPerceptionScan::sharesView`), the flat pump hides the HUD and
+sends one `npc_view` capture. One picture per NPC every 90 s; `view_fresh` or `view_limit` pauses for 5 minutes. The camera is
+never moved. Face to face the two views are opposite, so this is mostly for a follower beside you. Nothing is checked in
+game. See ALPHA-ACCEPTANCE.md.
+
 ## NPC biography and SPECIAL candidate
 
 Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](../../../server/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../../protocol/v2/README.md).
