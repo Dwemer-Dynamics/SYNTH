@@ -1,0 +1,1 @@
+{"type":"settings.npc.history.add.v1","session_id":"flat-1","playthrough_id":"load-1","generation":2,"context_request_id":"context-1","context_sequence":1,"opening":1,"request_id":10,"ok":true,"outcome":"refused","message":"Not added. Talk to this NPC in game first, then try again.","values":{"available":true,"events":[],"total":0,"offset":0}}

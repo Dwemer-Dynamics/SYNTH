@@ -5,7 +5,8 @@ The Control Panel's Database page (`/ui/?section=control&tab=database`), served 
 
 - `DatabaseBackups`: the page's actions and their safety rules (database identity check, live game session check,
   safety backups).
-- `BackupStore` and `BackupManifest`: the backup folder, one subfolder per backup (`database.dump`, `manifest.json`).
+- `BackupStore` and `BackupManifest`: the backup folder, one subfolder per backup (`database.dump`, `manifest.json`, and
+  an empty `protected` file while the backup is protected).
 - `BackupRunner`: one verified `pg_dump` backup.
 - `BackupRestore`: an in-place restore in one `psql --single-transaction` run.
 - `PgTools`: runs the PostgreSQL client programs with fixed arguments and the password in the environment only.
@@ -26,6 +27,11 @@ The Control Panel's Database page (`/ui/?section=control&tab=database`), served 
   dropped, and nothing needs root.
 - Delete, restore and reset need a typed confirmation (the backup id, `RESTORE`, `RESET`); restore and reset also need
   a single-use 15-minute preview token from this browser session, so they act on exactly what was previewed.
+- A protected backup is never pruned, does not count towards the number kept, and cannot be deleted (409 `protected`)
+  until it is unprotected. Delete and protect do not wait: they answer 409 `busy` while a backup or restore runs.
+- "Previous Databases Kept After A Restore" on the page lists the `pre-restore` safety backups. chevo renames the live
+  database and keeps it; SYNTH restores in place and never creates, renames or drops a database, so its previous
+  database is that backup. It is restored, protected and deleted like any other. The newest 5 unprotected ones stay.
 - Every write takes the edit API's write gate (`X-Synth-Request: edit-api`, LocalAccess, host and origin checks) and
   the dashboard session token.
 - Restore and reset are refused while a game session is live: a `core_runtime_session` row that is `active` and was
@@ -68,6 +74,6 @@ from a remaining legacy file.
 
 ## Not here
 
-- Upload of a backup file, protecting a backup from pruning, and scheduled backups (chevo has them).
+- Keeping the previous database as a live database beside the restored one (chevo's root helper does).
 - Playthrough copies and the timeline archive: in SYNTH they are the legacy playthrough snapshots
   (`managers/SaveState/Native/playthrough_snapshot.php`), which stay paused by the owner.

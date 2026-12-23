@@ -2048,6 +2048,29 @@ gender, race, base, refid, the assigned profile label (or null), goals and the t
 revision and fills `npc` and `expected`; the view never sends them. A lost reply never confirms
 a write.
 
+### Flat NPC editor tabs
+
+The same marked route and placement carry the Relationships and Schedules tabs
+([schema](schemas/settings-npc-tabs.schema.json)). `settings.npc.relations.v1` sends `query` (up to 64 bytes)
+and `offset` (a multiple of 8) and answers `self` (the NPC's character id, or null), up to eight `npcs`
+(id and name), `total` and `offset`. `settings.npc.relation.v1` sends `other` (a character id) and `reversed`
+and answers `pair`: source and target (id and name), `stored`, `revision`, `type`, `affinity`,
+`relation_detail`, `custom_info` and `locked`, or null with `refused` when either character is unknown.
+`settings.npc.relation.save.v1` adds `expected` (the shown pair's revision, filled by the host),
+`relation_type`, `affinity`, `relation_detail`, `custom_info` and `locked`; outcomes are saved, conflict or
+refused, each with the current pair. Private notes and signals never travel. `settings.npc.schedules.v1`
+answers `available`, up to 32 `entries` (activity sleep, work or meet, `from` and `to` hours, `place` or
+null, `once`) and `meetings`. Go To NPC, Bring Here and Send Back never reach the server: the host closes
+Settings and runs the flat NPC move itself.
+
+### Flat NPC editor History
+
+The same marked route and schema carry the History tab. `settings.npc.history.v1` sends `offset` (a multiple of 25).
+`settings.npc.history.add.v1` sends `text` (a note of 1 to 4000 characters) and answers saved or refused with a message.
+Both answer `available`, `total`, `offset` and up to 25 `events`, newest first: `id`, `type` (dialogue, player.action,
+npc.action, time.skip, editor.event or other), `time` (the Fallout date and time, or null), `text` and `recipients` (an
+editor note's recipient count, else null). An added note is private to the NPC, which remembers it on later turns.
+
 ### Flat chat narrator library
 
 POST `narrator/native`. The [schema](schemas/narrator-library.schema.json) reuses the eight flat publication

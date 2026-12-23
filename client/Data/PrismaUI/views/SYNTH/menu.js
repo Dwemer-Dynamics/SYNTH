@@ -78,6 +78,10 @@
     let revision = '';
     let writing = false;
     let savingNote = false;
+    // Hypnosis as native last published it ({offered, reason, undo, undoName, busy}, null where it does not exist),
+    // whether the Mode picker has it chosen, and the one caption delete waiting for its answer.
+    let hypnosis = null, hypnosisArmed = false;
+    let lineDeleting = 0, lineDeleteTimer, lineDeleteRow = null;
     // The write lock ends at timeout, but the retry read must still reconcile the original intent.
     let noteIntent = null; // null for a read, empty for Clear, otherwise the expected saved text.
     let noteTimer, profileTimer, haltTimer;
@@ -147,6 +151,9 @@
         byId('save').disabled = note.disabled || note.readOnly;
         byId('clear').disabled = note.disabled || !can('standingNoteClear') || !note.dataset.saved;
         drawer.querySelectorAll('.scene-profile').forEach(button => { button.disabled = busy; });
+        byId('chat-hypnosis-undo').disabled = busy || controlsBusy || groupUnavailable() || !!savedRequest ||
+            !hypnosis?.offered || hypnosis.busy;
+        byId('lines').querySelectorAll('.line-delete').forEach(button => { button.disabled = !!lineDeleting; });
     }
 
     // Compare native counters without losing precision above the safe integer range.
@@ -184,9 +191,22 @@
     const validCorner = value => Number.isInteger(value) && value >= 0 && value <= 3;
     let hudPair, hudPending, hudTimer;
 
+    // The launcher's Recent Context switch (CHIM 4 context-window-button) shows the saved state with an On/Off badge.
+    // It rides the HUD positions read and save, so a stale pair refuses it like a corner change.
+    function showRecentToggle() {
+        const button = byId('context-window-button');
+        if (!button) return;
+        const on = hudPair?.recentContext === true;
+        button.disabled = !hudPair || Boolean(hudPending);
+        button.setAttribute('aria-pressed', String(on));
+        byId('context-window-state').textContent = on ? 'On' : 'Off';
+        button.dataset.help = (on ? 'Hide' : 'Show') + ' Recent Context';
+    }
+
     function retireHud() {
         clearTimeout(hudTimer);
         hudPending = hudPair = null;
+        showRecentToggle();
         if (!hasLayout) return;
         hudLayout.hidden = hudError.hidden = true;
         for (const select of corners) select.disabled = true;
@@ -195,11 +215,14 @@
     // Keep the confirmed pair until the host reconciles both positions.
     function requestHud(action = 'hudCorners', fields = {}, recovery = false, focus = document.activeElement) {
         const ticket = ++request;
-        hudPending = {ticket, action, recovery, focus: corners.includes(focus) && focus};
+        const toggle = byId('context-window-button');
+        hudPending = {ticket, action, recovery, focus: (corners.includes(focus) || (toggle && focus === toggle)) && focus};
         for (const select of corners) select.disabled = true;
+        showRecentToggle();
         hudTimer = setTimeout(() => {
             if (hudPending?.ticket !== ticket) return;
             hudPending = hudPair = null;
+            showRecentToggle();
             hudError.textContent = 'HUD positions unconfirmed. Reopen the menu to check.';
             hudError.hidden = false;
             if (!recovery) requestHud('hudCorners', {}, true, focus);
@@ -227,7 +250,7 @@
     function receiveHud(data) {
         if (!hudPending || data.request !== hudPending.ticket) return;
         const {action, recovery, focus} = hudPending;
-        const {status, contextCorner, infoHudCorner} = data;
+        const {status, contextCorner, infoHudCorner, recentContext} = data;
         if (status === 'unavailable') {
             retireHud();
             hudError.textContent = 'HUD positions unavailable. Reopen the menu to retry.';
@@ -237,10 +260,11 @@
         const read = action === 'hudCorners';
         const success = status === (read ? 'ready' : 'saved');
         if ((!success && (read || !['stale', 'write_failed', 'unconfirmed'].includes(status))) ||
-            !validCorner(contextCorner) || !validCorner(infoHudCorner)) return;
+            !validCorner(contextCorner) || !validCorner(infoHudCorner) || typeof recentContext !== 'boolean') return;
         clearTimeout(hudTimer);
         hudPending = null;
-        hudPair = {contextCorner, infoHudCorner};
+        hudPair = {contextCorner, infoHudCorner, recentContext};
+        showRecentToggle();
         for (const select of corners) {
             select.value = String(hudPair[select.id]);
             select.disabled = false;
@@ -249,7 +273,9 @@
         hudError.hidden = success && !recovery;
         hudError.textContent = recovery ? 'Request timed out. Showing reloaded positions.' :
             'Could not confirm the change. Showing current positions.';
-        if (focus && document.activeElement === document.body && !master.hidden) focus.focus();
+        // A menu redraw replaces the switch; return focus to the new one.
+        const target = focus?.isConnected ? focus : focus?.id && byId(focus.id);
+        if (target && document.activeElement === document.body && !master.hidden) target.focus();
     }
 
     if (hasLayout) for (const select of corners) {
@@ -684,6 +710,8 @@
         }
         byId('quests-stop').disabled = false;
         clearPlace();
+        hideItemNpc();
+        itemNpc.pending = 0;
         life.clear();
         diaries.clear();
         endSaved('', false);
@@ -691,6 +719,12 @@
         byId('saved-tools').hidden = true;
         clearTimeout(controlTimer);
         clearMood();
+        clearTimeout(lineDeleteTimer);
+        lineDeleting = 0;
+        lineDeleteRow = hypnosis = null;
+        hypnosisArmed = false;
+        message.placeholder = 'Say something...';
+        byId('chat-hypnosis-undo').hidden = true;
         controlRequest = 0;
         clearSuggestions(false);
         replyMode = false;
@@ -829,8 +863,90 @@
         if (post(pendingClose)) reset();
     }
 
+    // Item NPC (CHIM 4 screen 03): the panel replaces the menu's buttons until Back. The plugin sends the item list at
+    // opening; Create NPC sends the chosen position, a queued NPC closes the menu, and a refusal comes back as itemNpcState.
+    const itemNpc = {
+        panel: byId('object-npc-panel'), item: byId('object-npc-item'), itemField: byId('object-npc-item-field'),
+        missing: byId('object-npc-missing'), name: byId('object-npc-name'), bio: byId('object-npc-bio'),
+        voice: byId('object-npc-voice'), private: byId('object-npc-private'), create: byId('object-npc-create'),
+        status: byId('object-npc-status'), items: [], pending: 0
+    };
+    const MAX_ITEM_NPC_ITEMS = 24;
+
+    function itemNpcStatus(text) {
+        itemNpc.status.textContent = text;
+        itemNpc.status.hidden = !text;
+    }
+
+    function hideItemNpc() {
+        master.classList.remove('item-npc-open');
+        itemNpc.panel.hidden = true;
+    }
+
+    function showItemNpc() {
+        window.synthDropdown?.close(false);
+        master.classList.add('item-npc-open');
+        itemNpc.panel.hidden = false;
+        showHelp();
+        const any = itemNpc.items.length > 0;
+        itemNpc.itemField.hidden = !any;
+        itemNpc.missing.hidden = any;
+        itemNpc.create.disabled = !any || itemNpc.pending !== 0;
+        (any ? itemNpc.name : byId('object-npc-back')).focus();
+    }
+
+    function fillItemNpc(state) {
+        const items = state?.items;
+        itemNpc.items = Array.isArray(items) && items.length <= MAX_ITEM_NPC_ITEMS && items.every(name => typeof name === 'string')
+            ? items.map(name => name.slice(0, 160)) : [];
+        itemNpc.item.replaceChildren(...itemNpc.items.map((name, index) => {
+            const option = document.createElement('option');
+            option.value = String(index);
+            option.textContent = name;
+            return option;
+        }));
+        itemNpc.name.value = itemNpc.bio.value = itemNpc.voice.value = '';
+        itemNpc.private.checked = false;
+        itemNpc.pending = 0;
+        itemNpcStatus('');
+    }
+
+    function itemNpcState(data) {
+        if (!itemNpc.pending || data.request !== itemNpc.pending || typeof data.message !== 'string') return;
+        itemNpc.pending = 0;
+        itemNpc.create.disabled = itemNpc.items.length === 0;
+        itemNpcStatus(data.message.slice(0, 300));
+        if (!itemNpc.panel.hidden) (itemNpc.create.disabled ? itemNpc.name : itemNpc.create).focus();
+    }
+
+    byId('object-npc-back').onclick = () => {
+        hideItemNpc();
+        byId('object-npc-button')?.focus();
+    };
+    itemNpc.name.oninput = () => itemNpcStatus('');
+    itemNpc.create.onclick = () => {
+        if (!session || session.type !== 'masterMenuSetState' || itemNpc.panel.hidden || destination || disconnected ||
+            pendingClose || itemNpc.pending || !can('itemNpc')) return;
+        const index = Number(itemNpc.item.value);
+        if (!Number.isInteger(index) || index < 0 || index >= itemNpc.items.length) return;
+        const name = itemNpc.name.value.trim();
+        if (!name) {
+            itemNpcStatus('Type a name first.');
+            itemNpc.name.focus();
+            return;
+        }
+        const ticket = ++request;
+        itemNpc.pending = ticket;
+        itemNpc.create.disabled = true;
+        itemNpcStatus('');
+        command('itemNpcCreate', {item: index, name, bio: itemNpc.bio.value.trim(), voice: itemNpc.voice.value,
+            private: itemNpc.private.checked}, ticket);
+    };
+
     function showMenu(data) {
         if (hasLayout && corners.every(select => can(select.id))) requestHud();
+        hideItemNpc();
+        fillItemNpc(can('itemNpc') ? data.itemNpc : null);
         const npc = data.npc;
         wheelNpc = npc || null;
         const wheelReady = npc?.managed === true;
@@ -919,6 +1035,24 @@
             };
             if (slot === settingsSlot) settingsShortcut = shortcut;
             else byId('shortcuts').append(shortcut);
+        }
+        if (wheelReady && can('itemNpc')) {
+            const button = document.createElement('button');
+            button.id = 'object-npc-button';
+            button.className = 'setting-btn';
+            const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            icon.setAttribute('viewBox', '0 0 24 24');
+            icon.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(icon.namespaceURI, 'path');
+            path.setAttribute('d', 'M12 2 2 7v10l10 5 10-5V7z M2 7l10 5 10-5 M12 12v10 M7 4.5l10 5');
+            icon.append(path);
+            button.append(icon, 'Item NPC');
+            button.dataset.help = 'Turn a nearby item into an NPC you can talk to';
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                showItemNpc();
+            };
+            byId('shortcuts').append(button);
         }
         const books = {player: can('diary.player'), narrator: can('diary.narrator'), npc: can('diary.npc')};
         if (wheelReady && (books.player || books.narrator || books.npc)) {
@@ -1012,7 +1146,30 @@
             if (header) headerButtons[action] = button;
             else byId('shortcuts').append(button);
         }
-        // CHIM 4 ends the grid with the display switches. V209's Recent Context switch goes just before Info HUD.
+        // CHIM 4 ends the grid with the display switches: Recent Context, then Info HUD.
+        if (hasLayout && corners.every(select => can(select.id))) {
+            const button = document.createElement('button');
+            button.id = 'context-window-button';
+            button.className = 'setting-btn';
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(svg.namespaceURI, 'path');
+            path.setAttribute('d', 'M3 4h18v16H3z M3 9h18 M7 13h10 M7 16h7');
+            svg.append(path);
+            const label = document.createElement('span');
+            label.textContent = 'Recent Context';
+            const state = document.createElement('span');
+            state.id = 'context-window-state';
+            state.className = 'panel-state';
+            button.append(svg, label, state);
+            button.onclick = () => {
+                if (session !== data || !hudPair || hudPending || master.hidden || destination || disconnected || pendingClose) return;
+                requestHud('recentContext', {value: hudPair.recentContext ? '0' : '1', ...hudPair}, false, button);
+            };
+            byId('shortcuts').append(button);
+            showRecentToggle();
+        }
         if (wheelReady && can('infoHud')) {
             const button = document.createElement('button');
             button.id = 'info-hud-button';
@@ -1385,7 +1542,9 @@
     // Keep pointer help temporary so keyboard navigation restores the focused hint.
     function showHelp(node) {
         byId('hover-description').textContent = node?.closest('[data-help]')?.dataset.help ||
-            document.activeElement?.dataset.help || 'Choose a shortcut or return to the NPC wheel.';
+            document.activeElement?.dataset.help ||
+            // Item NPC shows no default line, as in CHIM 4.
+            (master.classList.contains('item-npc-open') ? '' : 'Choose a shortcut or return to the NPC wheel.');
     }
     master.onmouseover = event => showHelp(event.target);
     master.onmouseleave = () => showHelp();
@@ -1753,6 +1912,59 @@
         }
     };
 
+    // A picker chip's tooltip names its choice; a choice other than the default is marked.
+    function markChip(chip) {
+        const value = chip.selectedOptions[0]?.textContent;
+        chip.title = chip.getAttribute('aria-label') + (value ? ' · ' + value : '');
+        chip.classList.toggle('changed', !!chip.value && chip.value !== 'STANDARD' && chip.value !== 'neutral');
+    }
+
+    // Hypnosis (CHIM 4's chat mode): the next Send rewrites the NPC from one instruction as a `/hypnosis` line. The chat
+    // closes like any sent line and the game asks Allow/Cancel before anything changes. Undo Hypnosis sends
+    // `/hypnosis undo` the same way. Neither is player speech or history.
+    const HYPNOSIS_MAX = 500;
+    // Who the next line addresses: the Talk NPC, the NPC the chat opened on, or in Auto whoever native picks.
+    const hypnosisName = () => directRow === 0 ? 'the NPC' : (directRow && sceneRows[directRow - 1]?.name) || session.name;
+
+    function setHypnosisArmed(armed) {
+        const status = byId('send-status');
+        if (hypnosisArmed && status.textContent.startsWith('Hypnosis: ')) status.textContent = '';
+        hypnosisArmed = armed && !!hypnosis?.offered && !!session;
+        message.placeholder = hypnosisArmed ? 'Describe who ' + hypnosisName() + ' becomes.' : 'Say something...';
+        if (hypnosisArmed) status.textContent = 'Hypnosis: describe who ' + hypnosisName() + ' becomes.';
+    }
+
+    function showHypnosis(value) {
+        hypnosis = value && typeof value === 'object' && typeof value.offered === 'boolean' ? {
+            offered: value.offered, reason: typeof value.reason === 'string' ? value.reason : '',
+            undo: value.undo === true, undoName: typeof value.undoName === 'string' ? value.undoName : '',
+            busy: value.busy === true} : null;
+        if (hypnosisArmed && !hypnosis?.offered) setHypnosisArmed(false);
+        const undo = byId('chat-hypnosis-undo');
+        undo.hidden = !hypnosis?.undo || !can('send');
+        // As in CHIM 4 the status line says who is hypnotised while Undo is offered, unless it says something else.
+        const status = byId('send-status');
+        const said = status.textContent.endsWith(' is hypnotised.');
+        if (!undo.hidden && (!status.textContent || said)) status.textContent = hypnosis.undoName + ' is hypnotised.';
+        else if (undo.hidden && said) status.textContent = '';
+        undo.title = hypnosis?.undo ? 'Put back ' + hypnosis.undoName +
+            "'s core, backstory, occupation, personality, speech style and goals from before the Hypnosis" : '';
+    }
+
+    // The instruction as one line, or a reason it cannot be sent.
+    function hypnosisLine(text) {
+        const instruction = text.replace(/[\x00-\x1f\x7f\p{White_Space}]+/gu, ' ').trim();
+        if (hypnosis?.busy) return {problem: 'Hypnosis is still waiting for the server.'};
+        if ([...instruction].length > HYPNOSIS_MAX) return {problem: 'Keep the instruction under ' + HYPNOSIS_MAX + ' characters.'};
+        if (instruction === 'undo') return {problem: 'Use Undo Hypnosis to put the old profile back.'};
+        return {text: '/hypnosis ' + instruction};
+    }
+
+    byId('chat-hypnosis-undo').onclick = () => {
+        if (!hypnosis?.undo || !hypnosis.offered || hypnosis.busy) return;
+        send(0, '', '/hypnosis undo');
+    };
+
     function showControls(data) {
         const valid = list => Array.isArray(list) && list.length <= 32 &&
             list.every(row => typeof row?.value === 'string' && typeof row.label === 'string');
@@ -1791,15 +2003,36 @@
             groups.get(group).prepend(Object.assign(new Option('Event Inject', 'event-inject'), {title: 'Open the Scene Note all NPCs see'}));
         }
         mode.append(...groups.values());
-        mode.value = data.mode in speech ? '' : data.mode;
+        showHypnosis(data.hypnosis);
+        if (hypnosis) {
+            const option = new Option('Hypnosis', 'hypnosis');
+            option.disabled = !hypnosis.offered;
+            option.title = hypnosis.offered
+                ? "Rewrite the NPC's core, backstory, occupation, personality, speech style and goals from one instruction"
+                : hypnosis.reason;
+            mode.append(option);
+        }
+        const current = data.mode in speech ? '' : data.mode;
+        mode.value = hypnosisArmed ? 'hypnosis' : current;
         mode.onchange = () => {
             if (mode.value === 'event-inject') {
-                mode.value = data.mode in speech ? '' : data.mode;
+                mode.value = hypnosisArmed ? 'hypnosis' : current;
                 showScene(true);
                 showDescription(true);
                 note.focus();
                 return;
             }
+            if (mode.value === 'hypnosis') {
+                setHypnosisArmed(true);
+                if (!hypnosisArmed) mode.value = current;
+                markChip(mode);
+                if (hypnosisArmed) message.focus();
+                return;
+            }
+            // Leaving Hypnosis for the mode already in use changes nothing on the server.
+            const leaving = hypnosisArmed;
+            setHypnosisArmed(false);
+            if (leaving && mode.value === current) return markChip(mode);
             setControl('mode', mode.value || 'STANDARD');
         };
         const model = byId('chat-model');
@@ -1821,11 +2054,7 @@
         const status = busy ? 'Saving...' : typeof data.status === 'string' ? data.status : '';
         if (byId('chat-halt').classList.contains('armed')) haltCovered = status;
         else byId('controls-status').textContent = status;
-        for (const chip of [delivery, mode, mood]) {
-            const value = chip.selectedOptions[0]?.textContent;
-            chip.title = chip.getAttribute('aria-label') + (value ? ' · ' + value : '');
-            chip.classList.toggle('changed', !!chip.value && chip.value !== 'STANDARD' && chip.value !== 'neutral');
-        }
+        for (const chip of [delivery, mode, mood]) markChip(chip);
         // Keep model and vanilla controls available on hosts without an Advanced drawer.
         const host = byId(can('chatAdvanced') ? 'advanced-ai' : 'chat-controls');
         if (byId('chat-ai').parentElement !== host) host.append(byId('chat-ai'));
@@ -2044,6 +2273,11 @@
 
     function selectCount(count) {
         if (phase === 'submitting') return;
+        // One history delete at a time.
+        if (lineDeleting) {
+            byId('saved-result').textContent = lineOutcomes.busy;
+            return;
+        }
         if (disconnected || pendingSend || controlsBusy) return endSaved();
         // Give the warning and both confirmation buttons the full compact workspace.
         if (compactDrawers && options.hidden) {
@@ -2134,8 +2368,89 @@
         }
     }
 
+    // Puts every caption's delete back to its first press; nothing is sent.
+    function disarmLineDeletes() {
+        const status = byId('send-status');
+        if (status.textContent === 'Press × again to delete this line.') status.textContent = '';
+        byId('lines').querySelectorAll('.line-delete.armed').forEach(button => {
+            clearTimeout(button.armTimer);
+            button.classList.remove('armed');
+            button.title = 'Delete this line';
+        });
+    }
+
+    // CHIM 4's per-line delete. The first press arms the line's ×; a second press within four seconds asks native to
+    // delete that line from this game's saved history. Identical newer captions are counted, so native picks this one.
+    function lineDeleteButton(row) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'line-delete';
+        button.textContent = '×';
+        button.title = 'Delete this line';
+        button.setAttribute('aria-label', 'Delete this line');
+        button.disabled = !!lineDeleting;
+        button.onclick = event => {
+            event.stopPropagation();
+            if (button.disabled || lineDeleting) return;
+            if (savedRequest || pendingSend || controlsBusy || disconnected) {
+                byId('send-status').textContent = 'Wait for the current request to finish.';
+                return;
+            }
+            if (!button.classList.contains('armed')) {
+                disarmLineDeletes();
+                button.classList.add('armed');
+                button.title = 'Press × again to delete this line';
+                button.armTimer = setTimeout(disarmLineDeletes, 4000);
+                byId('send-status').textContent = 'Press × again to delete this line.';
+                return;
+            }
+            disarmLineDeletes();
+            let occurrence = 0;
+            for (let next = row.nextElementSibling; next; next = next.nextElementSibling) {
+                if (next.dataset.speaker === row.dataset.speaker && next.dataset.text === row.dataset.text) occurrence++;
+            }
+            lineDeleting = ++request;
+            lineDeleteRow = row;
+            byId('send-status').textContent = 'Deleting line...';
+            syncControls();
+            const asked = lineDeleting;
+            lineDeleteTimer = setTimeout(() => {
+                if (lineDeleting !== asked) return;
+                lineDeleting = 0;
+                byId('send-status').textContent = lineOutcomes.unconfirmed;
+                syncControls();
+            }, 50000);
+            command('lineDelete', {speaker: row.dataset.speaker, text: row.dataset.text, occurrence}, asked);
+        };
+        return button;
+    }
+
+    const lineOutcomes = {
+        deleted: 'Line deleted.',
+        missing: 'That line is not in the saved history.',
+        earlier_load: 'That line belongs to the loaded save, so it stays.',
+        referenced: 'That line could not be deleted: other records use it.',
+        busy: 'The last delete is still waiting for the server.',
+        unconfirmed: 'Delete unconfirmed. Reopen chat to check before trying again.',
+        unavailable: 'Deleting needs the server. Try again.'
+    };
+
+    // Native's one answer to a caption delete; a deleted line leaves the captions.
+    function showLineDeleted(data) {
+        if (!lineDeleting || data.request !== lineDeleting) return;
+        clearTimeout(lineDeleteTimer);
+        lineDeleting = 0;
+        const key = data.outcome === 'kept' ? data.reason : data.outcome;
+        if (data.outcome === 'deleted' && lineDeleteRow?.isConnected) lineDeleteRow.remove();
+        lineDeleteRow = null;
+        byId('send-status').textContent = lineOutcomes[key] || lineOutcomes.unavailable;
+        syncControls();
+    }
+
     // Replace only the local preview. Live lines retain their arrival order and identity.
     function showRecent(data) {
+        // New rows replace the old ones, so an armed × cannot carry over.
+        disarmLineDeletes();
         const list = byId('lines');
         const liveCount = list.querySelectorAll('p:not(.earlier)').length;
         const lines = data.lines;
@@ -2150,6 +2465,12 @@
         const earlier = (room ? lines.slice(-room) : []).map(row => {
             const line = chatLine((row.vanilla ? '[Vanilla] ' : '') + row.speaker, row.text, 'npc');
             line.classList.add('earlier');
+            // Spoken lines can be deleted from the saved history; vanilla dialogue cannot.
+            if (!row.vanilla && can('lineDelete')) {
+                line.dataset.speaker = row.speaker;
+                line.dataset.text = row.text;
+                line.append(lineDeleteButton(line));
+            }
             return line;
         });
         updateCaptions(earlier);
@@ -2207,6 +2528,7 @@
         const names = groupRows.map(id => sceneRows[id - 1].name);
         // As in CHIM 4 the pill names who answers: one NPC, or Auto with the group in its tooltip.
         byId('recipient').textContent = directRow ? sceneRows[directRow - 1].name : 'Auto';
+        if (hypnosisArmed) setHypnosisArmed(true);
         byId('recipient').title = directRow ? sceneRows[directRow - 1].name :
             memberCount !== names.length ? 'Group members: ' + memberCount + ' (some unavailable)' :
             names.length ? 'Group: ' + names.join(', ') : 'Nearest NPC';
@@ -2572,11 +2894,21 @@
         }
     }
 
-    function send(selected = 0, speech = '') {
+    // override is a whole line sent instead of the draft (Undo Hypnosis).
+    function send(selected = 0, speech = '', override = '') {
         if (savedRequest) return;
         if (!session || disconnected || controlsBusy || savingNote || pendingSend || !can('send') ||
-            groupUnavailable() || !(selected ? speech : message.value).trim()) return;
-        if (new TextEncoder().encode(message.value).length > 4096) {
+            groupUnavailable() || !(override || (selected ? speech : message.value)).trim()) return;
+        let text = override || message.value;
+        if (hypnosisArmed && !override && !selected) {
+            const line = hypnosisLine(message.value);
+            if (line.problem) {
+                byId('send-status').textContent = line.problem;
+                return;
+            }
+            text = line.text;
+        }
+        if (new TextEncoder().encode(text).length > 4096) {
             byId('send-status').textContent = 'Message too long. Shorten it and try again.';
             return;
         }
@@ -2589,7 +2921,7 @@
         syncControls();
         if (selected) return command('sendSuggestion', {rid: 1, pair: selected, text: speech}, pendingSend);
         const action = directRow === undefined ? 'send' : directRow ? 'sendDirect' : 'sendAuto';
-        command(action, {rid: directRow || 1, text: message.value}, pendingSend);
+        command(action, {rid: directRow || 1, text}, pendingSend);
     }
 
     function changeNote(clear) {
@@ -2664,6 +2996,7 @@
         if (data.type === 'locationProgress') return locationProgress(data);
         if (data.type === 'questStopState') return questStopState(data);
         if (data.type === 'placeState') return placeState(data);
+        if (data.type === 'itemNpcState') return itemNpcState(data);
         if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'bglWrite') return life.receiveWrite(data);
         if (data.type === 'bglMap') return life.receiveMap(data);
@@ -2714,6 +3047,8 @@
             return showProfile(data);
         case 'savedState':
             return showSaved(data);
+        case 'chatLineDeleted':
+            return showLineDeleted(data);
         case 'chatSuggestions':
             return showSuggestions(data);
         case 'chatSetRecent':

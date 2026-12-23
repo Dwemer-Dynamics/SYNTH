@@ -29,8 +29,8 @@ class SaveState
         return $this->saves->conversationRows($event, $targetName, self::CONTEXT_STATES, $limit);
     }
 
-    // The save signal of the named playthrough, validated; no row is written until the save schema lands, so the
-    // record is the structured log line and the returned summary.
+    // The save signal of the named playthrough, validated, then kept as a save point. A save point that cannot be written
+    // is only logged: the client never retries this signal, and the acknowledgement and the extension event do not need it.
     public function created(array $event): array
     {
         $playthrough = $event['payload']['playthrough_id'] ?? null;
@@ -39,6 +39,11 @@ class SaveState
         $summary = ['playthrough_id' => $playthrough, 'session_id' => strval($event['session_id'] ?? ''),
             'generation' => intval($event['generation'] ?? 0)];
         \Logger::info('[save] created playthrough='.$playthrough.' session='.$summary['session_id'].' generation='.$summary['generation']);
+        try {
+            $this->saves->recordSavePoint($playthrough, $summary['session_id'], $summary['generation']);
+        } catch (\Throwable $error) {
+            \Logger::warn('[save] save_point_not_recorded '.get_class($error));
+        }
         // Extension event (API 1.1 save.created): inline, never throws.
         require_once dirname(__DIR__, 2).'/managers/ExtensionManager/ExtensionManager.php';
         \Synth\Managers\ExtensionManager\ExtensionManager::publish(\Synth\Managers\ExtensionManager\Hooks::SAVE_CREATED, $summary);

@@ -1,0 +1,59 @@
+/* SYNTH Recent Context viewer (recent.html), after CHIM 4 chat.css #chim-chatbox-viewer. Theme tokens come from menu.css. */
+html, body { background: transparent; overflow: hidden; pointer-events: none; }
+/* CHIM 4 geometry: clear of the compass at the top and the subtitle band at the bottom. */
+#recent-viewer {
+    position: fixed;
+    bottom: 19vh;
+    left: 20px;
+    width: min(720px, 36vw);
+    height: min(300px, 32vh);
+}
+#recent-viewer[data-corner^="t"] { top: 10vh; bottom: auto; }
+#recent-viewer[data-corner$="r"] { left: auto; right: 20px; }
+#recent-viewer.appear { animation: recent-in .3s ease; }
+@keyframes recent-in {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+#recent-panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--panel-bg);
+    border: 1px solid var(--frame);
+    box-shadow: 0 10px 40px #0009;
+    overflow: hidden;
+}
+#recent-panel h2 {
+    flex: 0 0 auto;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--wash);
+    color: var(--fo);
+    font-size: .85em;
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+#recent-body { position: relative; display: flex; flex: 1; min-height: 0; }
+/* Older lines fade out under the header, as in CHIM 4. */
+#recent-log { flex: 1; min-height: 0; padding: 9px 14px 11px; overflow: hidden; }
+#recent-log.has-older {
+    -webkit-mask-image: linear-gradient(transparent, black 2.5em);
+    mask-image: linear-gradient(transparent, black 2.5em);
+}
+#recent-log p { padding: 3px 0; color: var(--text); font-size: 1.05em; line-height: 1.42; overflow-wrap: anywhere; }
+#recent-log p.vanilla { font-style: italic; }
+#recent-log strong { margin-right: 7px; color: var(--fo); }
+#recent-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: .9em;
+}
+@media (max-width: 900px) {
+    #recent-viewer { width: min(520px, calc(100vw - 40px)); height: min(240px, 28vh); }
+}

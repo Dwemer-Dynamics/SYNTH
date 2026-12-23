@@ -1,5 +1,14 @@
 # SYNTH open-alpha acceptance
 
+## Flat Item NPC panel
+
+- [ ] Open the launcher aiming at an item beside an NPC. Check the aimed item comes first, then nearby named single items
+  with distances, and no stacks, runtime-created items, talking objects or existing object NPCs.
+- [ ] Create a public and a private Item NPC with a picked and a Random voice. Check the menu closes, the HUD result, the
+  rename and glow, and that each answers when aimed at, held and carried.
+- [ ] Press Create NPC with an empty name, after the item was taken, and twice quickly. Check the panel shows the reason
+  and stays open. With no item near, check the panel says so and Create NPC is disabled.
+
 ## Flat offscreen schedules
 
 Track the unloaded actor, marker, B50 aliases and active B51 across several game minutes. Verify

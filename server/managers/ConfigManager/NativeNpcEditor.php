@@ -30,7 +30,8 @@ final class NativeNpcEditor {
             throw new \InvalidArgumentException();
         }
         $input = json_decode($body, true, 3, JSON_THROW_ON_ERROR);
-        if (!is_array($input) || !in_array($input['type'] ?? null, self::TYPES, true)) {
+        $tab = is_array($input) && in_array($input['type'] ?? null, NativeNpcTabs::TYPES, true);
+        if (!is_array($input) || (!$tab && !in_array($input['type'] ?? null, self::TYPES, true))) {
             throw new \InvalidArgumentException();
         }
         $owner = array_intersect_key($input, array_flip(self::OWNER));
@@ -39,7 +40,8 @@ final class NativeNpcEditor {
         }
         NativeProfiles::parse(json_encode(['type' => 'settings.profiles.v1'] + $owner, JSON_THROW_ON_ERROR));
         $save = $input['type'] === 'settings.npc.save.v1';
-        $allowed = $save ? ['actor', 'plugin', 'npc', 'expected', 'columns'] : ['actor', 'plugin'];
+        $allowed = $tab ? ['actor', 'plugin', ...NativeNpcTabs::fields($input['type'])]
+            : ($save ? ['actor', 'plugin', 'npc', 'expected', 'columns'] : ['actor', 'plugin']);
         $extra = array_diff_key($input, $owner);
         if (array_keys($extra) !== array_intersect(array_keys($extra), $allowed) || count($extra) !== count($allowed)) {
             throw new \InvalidArgumentException();
@@ -51,6 +53,9 @@ final class NativeNpcEditor {
             || str_starts_with($actor, '0xFF') || in_array($actor, ['0x00000000', '0x00000014', 'local-000000'], true)
             || !is_string($plugin) || strlen($plugin) > 255 || !preg_match('~^[^/\\\\\x00-\x1f\x7f]+\.(esm|esp|esl)$~iuD', $plugin)) {
             throw new \InvalidArgumentException();
+        }
+        if ($tab) {
+            return NativeNpcTabs::parse($input);
         }
         if (!$save) {
             return $input;
@@ -83,6 +88,14 @@ final class NativeNpcEditor {
         $id = Npc::editorIdForActor(Bootstrap::db(), $input['playthrough_id'], $input['actor'], $input['plugin'], '');
         if ($id === null || $id < 1) {
             throw new \DomainException();
+        }
+        if (in_array($input['type'], NativeNpcTabs::TYPES, true)) {
+            $reply = array_intersect_key($input, array_flip(self::OWNER)) + NativeNpcTabs::exchange($input, $editor, $id);
+            if (!RuntimeContext::canReadGlobals($input)
+                || strlen(json_encode($reply, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > 524286) {
+                throw new \DomainException();
+            }
+            return $reply;
         }
         $outcome = 'read';
         $message = '';
