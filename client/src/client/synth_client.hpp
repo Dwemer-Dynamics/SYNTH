@@ -146,6 +146,8 @@ struct VisualOutcome final {
     std::string turn_id;
     std::string capture_id;
     std::string detail;
+    // What an accepted capture was answered with when it was not described, such as view_limit.
+    std::string code{};
 };
 
 namespace director { class DirectorSceneRequest; }
@@ -431,6 +433,19 @@ public:
         if (!place_vision_known_pending_.exchange(false, std::memory_order_acq_rel)) return std::nullopt;
         std::scoped_lock state_lock{state_mutex_};
         return std::exchange(place_vision_known_, std::nullopt);
+    }
+    // Background NPC looks (vision.npc_background.v1): the same rules, granted by an init that carried npc_vision.
+    [[nodiscard]] bool npc_vision_ready() const noexcept {
+        return npc_vision_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] std::optional<std::vector<std::string>> take_npc_vision_known() {
+        if (!npc_vision_known_pending_.exchange(false, std::memory_order_acq_rel)) return std::nullopt;
+        std::scoped_lock state_lock{state_mutex_};
+        return std::exchange(npc_vision_known_, std::nullopt);
+    }
+    // NPC view pictures (vision.npc_view.v1): the same rules, granted by an init that carried npc_view.
+    [[nodiscard]] bool npc_view_ready() const noexcept {
+        return npc_view_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
     [[nodiscard]] bool social_tasks_ready() const noexcept {
         return social_tasks_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -764,6 +779,8 @@ public:
             item_effects_negotiated_.store(false, std::memory_order_release);
             isolated_render_negotiated_.store(false, std::memory_order_release);
             place_vision_negotiated_.store(false, std::memory_order_release);
+            npc_vision_negotiated_.store(false, std::memory_order_release);
+            npc_view_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
             enemy_awareness_negotiated_.store(false, std::memory_order_release);
@@ -960,6 +977,18 @@ public:
             place_vision_known_ = place_vision_negotiated_.load(std::memory_order_acquire)
                 ? status->place_vision_known : std::nullopt;
             place_vision_known_pending_.store(place_vision_known_.has_value(), std::memory_order_release);
+            npc_vision_negotiated_.store(supported_init && options_.runtime_variant == "flat" && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->npc_vision &&
+                std::ranges::find(options_.capabilities, "vision.npc_background.v1") != options_.capabilities.end(),
+                std::memory_order_release);
+            // The NPCs that already have a look; the session never picks them.
+            npc_vision_known_ = npc_vision_negotiated_.load(std::memory_order_acquire)
+                ? status->npc_vision_known : std::nullopt;
+            npc_vision_known_pending_.store(npc_vision_known_.has_value(), std::memory_order_release);
+            npc_view_negotiated_.store(supported_init && options_.runtime_variant == "flat" && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->npc_view &&
+                std::ranges::find(options_.capabilities, "vision.npc_view.v1") != options_.capabilities.end(),
+                std::memory_order_release);
             social_tasks_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->social_tasks &&
                 std::ranges::find(options_.capabilities,"social.tasks.v1")!=options_.capabilities.end() &&
@@ -2351,12 +2380,21 @@ public:
             require_ready();
             if (interaction_mode != "store_only" && interaction_mode != "describe" &&
                 interaction_mode != "npc_portrait" && interaction_mode != "action_describe" &&
-                interaction_mode != "place_describe") {
+                interaction_mode != "place_describe" && interaction_mode != "npc_describe" &&
+                interaction_mode != "npc_view") {
                 throw std::invalid_argument{"invalid visual interaction mode"};
             }
             // A background place look names no subject and needs the init's place_vision grant (flat v2 only).
             if (interaction_mode == "place_describe" && (subject || !place_vision_negotiated_.load(std::memory_order_acquire))) {
                 throw std::invalid_argument{"place_describe requires the place_vision grant and no subject"};
+            }
+            // A background NPC look names its NPC and needs the init's npc_vision grant (flat v2 only).
+            if (interaction_mode == "npc_describe" && (!subject || !npc_vision_negotiated_.load(std::memory_order_acquire))) {
+                throw std::invalid_argument{"npc_describe requires the npc_vision grant and a subject"};
+            }
+            // An NPC view picture names the NPC whose view it shows and needs the init's npc_view grant (flat v2 only).
+            if (interaction_mode == "npc_view" && (!subject || !npc_view_negotiated_.load(std::memory_order_acquire))) {
+                throw std::invalid_argument{"npc_view requires the npc_view grant and a subject"};
             }
             // Use PipVision names its action, on a v2 flat session only; no other mode names one.
             if ((interaction_mode == "action_describe") != !action_id.empty() ||
@@ -2419,6 +2457,7 @@ public:
                 return outcome;
             }
             outcome.detail = response.detail;
+            outcome.code = response.code;
             if (result.response.status < 200 || result.response.status >= 300 || !response.ok) {
                 outcome.status = RequestStatus::http_failure;
                 if (outcome.detail.empty()) {
@@ -3656,6 +3695,10 @@ private:
     std::atomic_bool agents_deactivate_negotiated_{};
     std::optional<std::vector<std::string>> place_vision_known_;  // guarded by state_mutex_
     std::atomic_bool place_vision_known_pending_{};
+    std::atomic_bool npc_vision_negotiated_{};
+    std::optional<std::vector<std::string>> npc_vision_known_;  // guarded by state_mutex_
+    std::atomic_bool npc_vision_known_pending_{};
+    std::atomic_bool npc_view_negotiated_{};
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;
     std::atomic_bool halted_{};

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Synth\Api\V1\GameEndpoints;
 
 use Synth\Managers\VisualContext\CaptureProcessor;
+use Synth\Managers\VisualContext\GalleryStorage;
+use Synth\Managers\VisualContext\PortraitAppearance;
 
 // POST /itt.php (and /api/v1/vision/describe): one visual capture, answered with synth.visual_context.response.v1.
 // Moved from the root script unchanged; the capture work is VisualContext\CaptureProcessor, and every failure is
@@ -27,7 +29,7 @@ final class VisualCapture
         $recordId = 0;
         try {
             $request = synth_visual_validate_request(synth_decode_json_body());
-            $isDescribe = in_array($request['interaction_mode'], ['describe', 'action_describe', 'place_describe'], true);
+            $isDescribe = in_array($request['interaction_mode'], ['describe', 'action_describe', 'place_describe', 'npc_describe', 'npc_view'], true);
 
             require_once $enginePath . 'lib' . DIRECTORY_SEPARATOR . 'runtime_bootstrap.php';
             synthRuntimeBootstrap($enginePath, [
@@ -52,6 +54,10 @@ final class VisualCapture
 
             [$status, $ok, $extra] = (new CaptureProcessor($enginePath, $db))->process($request, $recordId);
             self::respond($status, $ok, $request, $extra);
+            if ($recordId > 0 && $ok) {
+                PortraitAppearance::afterAnswer($root, $db, $request, $extra);
+                (new GalleryStorage($root))->settle($recordId, $request['media']['media_id']);
+            }
         } catch (\SynthVisualRequestException $e) {
             $extra = ['code' => $e->errorCode, 'error' => $e->getMessage(), 'retryable' => $e->retryable];
             if ($recordId > 0 && function_exists('synthVisualContextComplete')) {

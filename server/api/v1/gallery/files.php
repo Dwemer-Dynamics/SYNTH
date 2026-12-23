@@ -9,6 +9,7 @@
  * - POST gallery/reimagine/{gpt|replicate|openrouter}  {csrf_token, path, hint?}: one provider call, only when pressed.
  * - POST gallery/animate                     {csrf_token, path, hint?}: a short MP4 through OpenRouter and Replicate (R13e),
  *                                            only when pressed.
+ * Upload, reimagine and animate answer 409 gallery_full once PIPVISION_GALLERY_MAX_MB is used up.
  *
  * Gates: the management guard for every route; a POST also takes the edit API's write gate (LocalAccess and
  * "X-Synth-Request: edit-api") and the dashboard session token. Answers are never cached; a failure logs only the exception
@@ -82,7 +83,21 @@ if (!isset($route, $method)) {
             synthApiSend(200, ['ok' => true, 'items' => $gallery->items()]);
             return;
         }
+        // Uploads and tool results are refused, before any provider call, once the gallery has reached its size limit.
+        $roomy = static function () use ($root): bool {
+            synthRuntimeBootstrap($root . DIRECTORY_SEPARATOR, ['load_general_settings' => true]);
+            \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+            if (!(new \Synth\Managers\VisualContext\GalleryStorage($root))->full()) {
+                return true;
+            }
+            synthApiRefuse(409, 'The gallery is full. Delete pictures, or raise Gallery Size Limit in Settings, World & Lore.', 'gallery_full');
+
+            return false;
+        };
         if ($route === 'gallery/upload') {
+            if (!$roomy()) {
+                return;
+            }
             synthApiSend(200, ['ok' => true, 'path' => $gallery->upload(is_array($_FILES['picture'] ?? null) ? $_FILES['picture'] : [])]);
             return;
         }
@@ -97,8 +112,9 @@ if (!isset($route, $method)) {
         }
         // The provider may take a few minutes; a video longer.
         @set_time_limit($provider === 'animate' ? 600 : 300);
-        synthRuntimeBootstrap($root . DIRECTORY_SEPARATOR, ['load_general_settings' => true]);
-        \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+        if (!$roomy()) {
+            return;
+        }
         $hint = trim((string) ($body['hint'] ?? ''));
         synthApiSend(200, ['ok' => true, 'path' => $provider === 'animate' ? (new Animate($gallery))->run($body['path'], $hint)
             : (new Reimagine($gallery))->run($provider, $body['path'], $hint)]);

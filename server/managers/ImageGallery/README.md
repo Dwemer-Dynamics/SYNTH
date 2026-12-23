@@ -16,6 +16,9 @@ R13d; it replaced `ui/image_gallery.php` and the `ui/cmd/gallery_*` scripts).
   only over HTTPS from `*.replicate.delivery`, then stored only if it is an MP4. Runs only on a confirmed press and is billed
   by both providers. The classic `disable_safety_checker` flag is dropped.
 
+Uploads, Reimagine and Animate are refused (409 `gallery_full`), before any provider call, once the gallery has reached
+`PIPVISION_GALLERY_MAX_MB` (`managers/VisualContext/GalleryStorage`; 0, the default, is no limit). Deleting always works.
+
 Routes (`api/v1/gallery/files.php`): `GET /api/v1/gallery/files`, `POST /api/v1/gallery/upload` (multipart, field `picture`
 and `csrf_token`), `POST /api/v1/gallery/delete`, `POST /api/v1/gallery/reimagine/{gpt|replicate|openrouter}` and (R13e)
 `POST /api/v1/gallery/animate`. Every POST takes the edit API write gate (LocalAccess, the management guard with origin

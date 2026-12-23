@@ -69,6 +69,34 @@ final class VisionLookDao
         ));
     }
 
+    /** Whether the NPC look $npcKey of this playthrough is locked, authored or described within $maxAgeHours (0: ever). */
+    public function npcKnown(string $npcKey, string $playthroughId, int $maxAgeHours): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_vision_look
+              WHERE subject_kind = 'npc' AND subject_key = ? AND playthrough_id = ? AND " . self::KNOWN . ' LIMIT 1',
+            [$npcKey, $playthroughId, $maxAgeHours, $maxAgeHours]
+        ) !== false;
+    }
+
+    /**
+     * The lowercase playthrough|plugin|form id of the NPCs npcKnown() accepts, most recently changed first, at most $limit,
+     * each at most $maxBytes bytes. @return list<string>
+     */
+    public function knownNpcKeys(int $limit, int $maxBytes, int $maxAgeHours): array
+    {
+        return array_map('strval', $this->connection()->fetchFirstColumn(
+            "SELECT lower(l.playthrough_id) || '|' || lower(a.origin_plugin) || '|' || lower(a.full_form_id)
+               FROM (SELECT id, subject_key, playthrough_id, updated_at FROM public.core_vision_look
+                      WHERE subject_kind = 'npc' AND " . self::KNOWN . ") l
+               JOIN public.core_npc n ON n.id::text = l.subject_key
+               JOIN public.core_actor_identity a ON a.id = n.actor_identity_id AND a.game = 'fo4' AND a.playthrough_id = l.playthrough_id
+              WHERE octet_length(l.playthrough_id) + octet_length(a.origin_plugin) + octet_length(a.full_form_id) + 2 <= ?
+              ORDER BY l.updated_at DESC, l.id DESC LIMIT " . max(1, $limit),
+            [$maxAgeHours, $maxAgeHours, $maxBytes]
+        ));
+    }
+
     /**
      * Stores a description made from a capture, creating the look when missing. A locked look keeps its text: false then.
      * The authored text is never changed.
