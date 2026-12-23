@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Synth\Managers\DialogueManager;
 
 use InvalidArgumentException;
+use Synth\Core\DbManager\Database;
 use Synth\Core\Entities\System\ReplyRating;
 use Synth\Managers\ServerLogs\ServerLogAssistant;
 
@@ -30,16 +31,107 @@ final class ReplyReview
     private const REPLY_CHARS = 6000;
     private const ANSWER_CHARS = 6000;
 
-    /** One page of replies with their ratings. @return array{items: list<array<string, mixed>>, total: int} */
+    /** One page of replies with their ratings and linked request-log ids. @return array{items: list<array<string, mixed>>, total: int} */
     public function page(int $limit, int $offset, string $search, ?bool $rated): array
     {
-        return ReplyRating::page($limit, $offset, mb_substr($search, 0, 200), $rated, self::PREVIEW_CHARS);
+        $page = ReplyRating::page($limit, $offset, mb_substr($search, 0, 200), $rated, self::PREVIEW_CHARS);
+        $page['items'] = $this->attachRequestLogIds($page['items']);
+        return $page;
     }
 
-    /** One whole reply, or null. @return array<string, mixed>|null */
+    /** One whole reply with its linked request-log id, or null. @return array<string, mixed>|null */
     public function reply(int $rowid): ?array
     {
-        return ReplyRating::reply($rowid);
+        $item = ReplyRating::reply($rowid);
+        if ($item === null) {
+            return null;
+        }
+        return $this->attachRequestLogIds([$item])[0];
+    }
+
+    /**
+     * Attaches the closest matching original core_llm_request_log id (`llm_request_log_id`) to each reply row
+     * so AI Responses can open Compare against /api/v1/edit/llm-request-log/{id}/comparison and /replay.
+     *
+     * @param list<array<string, mixed>> $items
+     * @return list<array<string, mixed>>
+     */
+    private function attachRequestLogIds(array $items): array
+    {
+        if ($items === []) {
+            return [];
+        }
+        $minTs = null;
+        $maxTs = null;
+        foreach ($items as $item) {
+            $ts = (int) ($item['localts'] ?? 0);
+            if ($ts > 0) {
+                $minTs = $minTs === null ? $ts : min($minTs, $ts);
+                $maxTs = $maxTs === null ? $ts : max($maxTs, $ts);
+            }
+        }
+        $candidates = [];
+        if ($minTs !== null && $maxTs !== null) {
+            try {
+                $conn = Database::getEntityManager()->getConnection();
+                $candidates = $conn->fetchAllAssociative(
+                    'SELECT id, status, EXTRACT(EPOCH FROM created_at) AS created_epoch,
+                            COALESCE(EXTRACT(EPOCH FROM finished_at), EXTRACT(EPOCH FROM created_at)) AS finished_epoch,
+                            left(COALESCE(response_content, \'\'), 200) AS content_head
+                     FROM public.core_llm_request_log
+                     WHERE replay_of_id IS NULL
+                       AND request_body IS NOT NULL
+                       AND created_at BETWEEN to_timestamp(:from_ts) AND to_timestamp(:to_ts)
+                     ORDER BY id DESC
+                     LIMIT 500',
+                    ['from_ts' => $minTs - 120, 'to_ts' => $maxTs + 120]
+                );
+            } catch (\Throwable) {
+                $candidates = [];
+            }
+        }
+
+        foreach ($items as &$item) {
+            $item['llm_request_log_id'] = $this->matchRequestLogId($item, $candidates);
+        }
+        unset($item);
+
+        return $items;
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     * @param list<array<string, mixed>> $candidates
+     */
+    private function matchRequestLogId(array $item, array $candidates): ?int
+    {
+        $ts = (int) ($item['localts'] ?? 0);
+        if ($ts <= 0 || $candidates === []) {
+            return null;
+        }
+        $replyHead = trim(mb_substr((string) ($item['response'] ?? ''), 0, 80));
+        $bestId = null;
+        $bestScore = null;
+        foreach ($candidates as $candidate) {
+            $epoch = (float) ($candidate['finished_epoch'] ?? $candidate['created_epoch'] ?? 0);
+            $delta = abs($epoch - $ts);
+            if ($delta > 120.0) {
+                continue;
+            }
+            $head = trim((string) ($candidate['content_head'] ?? ''));
+            $textMatch = $replyHead !== '' && $head !== ''
+                && (str_contains($head, $replyHead) || str_contains($replyHead, $head));
+            $completed = ($candidate['status'] ?? '') === 'completed';
+            $score = ($textMatch ? 0 : 10000) + ($completed ? 0 : 1000) + $delta;
+            if (!$textMatch && $delta > 15.0) {
+                continue;
+            }
+            if ($bestScore === null || $score < $bestScore) {
+                $bestScore = $score;
+                $bestId = (int) $candidate['id'];
+            }
+        }
+        return $bestId;
     }
 
     /**

@@ -265,7 +265,11 @@ int main() {
                 try { (void)client::prepare_attack_action(snap,candidate,token,deadline);return false; }
                 catch (const std::invalid_argument&) {return true;}
             };
-            CHECK(rejects(scene(core::RuntimeVariant::vr,follower()),action,turn.token(),now+5s));
+            const auto vr_prepared=client::prepare_attack_action(scene(core::RuntimeVariant::vr,follower()),action,turn.token(),now+5s);
+            CHECK(vr_prepared.name==runtime::RuntimeActionName::attack && vr_prepared.recipient && vr_prepared.recipient->form_id==enemy.form_id);
+            CHECK(vr_prepared.actor.form_id==0x15 && !vr_prepared.item && !vr_prepared.wait_session);
+            const auto vr_unaware=core::ActorSnapshot{0x15,"Follower",{},"Fallout4.esm","save-a",true,false,false,false,false,1,{},{},{},true};
+            CHECK(rejects(scene(core::RuntimeVariant::vr,vr_unaware),action,turn.token(),now+5s));
             CHECK(rejects(scene(core::RuntimeVariant::flat,follower(false)),action,turn.token(),now+5s));
             CHECK(rejects(snapshot,action,turn.token(),now-1s));
             auto changed=action;changed.target.reset();CHECK(rejects(snapshot,changed,turn.token(),now+5s));
@@ -1417,11 +1421,14 @@ int main() {
             catch (const std::invalid_argument&) { rejected = true; }
             CHECK(rejected);
         }
-        for (int bad = 0; bad < 6; ++bad) {
-            const auto changed = pickup_scene(bad == 5 ? std::vector<core::NearbyItemSnapshot>{} : std::vector{dropped},
-                bad == 4 ? "cached" : "complete", bad == 0 ? std::vector{npc, npc} : bad == 1 ? std::vector{other} : std::vector{npc},
-                bad == 2 ? core::RuntimeVariant::vr : core::RuntimeVariant::flat,
-                bad == 3 ? core::RuntimeGeneration::from_value(2) : runtime);
+        const auto vr_ground = pickup_scene({dropped}, "complete", {npc}, core::RuntimeVariant::vr, runtime);
+        const auto vr_pickup = client::prepare_pickup_action(vr_ground, pickup, observed_owner.token(), now + 1s);
+        CHECK(vr_pickup.actor.form_id == npc.form_id() && vr_pickup.item.reference_id == dropped.reference_id);
+        for (int bad = 0; bad < 5; ++bad) {
+            const auto changed = pickup_scene(bad == 4 ? std::vector<core::NearbyItemSnapshot>{} : std::vector{dropped},
+                bad == 3 ? "cached" : "complete", bad == 0 ? std::vector{npc, npc} : bad == 1 ? std::vector{other} : std::vector{npc},
+                core::RuntimeVariant::flat,
+                bad == 2 ? core::RuntimeGeneration::from_value(2) : runtime);
             bool rejected = false;
             try { (void)client::prepare_pickup_action(changed, pickup, observed_owner.token(), now + 1s); }
             catch (const std::invalid_argument&) { rejected = true; }

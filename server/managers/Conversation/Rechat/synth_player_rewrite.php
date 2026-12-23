@@ -88,8 +88,12 @@ final class SynthPlayerRewrite
             || !array_is_list($history) || count($history) > self::MAX_HISTORY) {
             throw new DomainException('rewrite_input_invalid');
         }
-        $system = strtr($intro ?? 'You are roleplaying as {player} in Fallout 4. You are currently speaking to {target}.',
-            ['{player}' => $playerName, '{target}' => $targetName]);
+        $promptKey = trim($intent) === '...' ? 'player_auto_chat_continue' : 'player_auto_chat';
+        $lead = $intro !== null && trim($intro) !== ''
+            ? $intro
+            : \Synth\Managers\PromptManager\PromptDefaults::effective($promptKey);
+        $system = trim(strtr($lead, ['{player}' => $playerName, '{target}' => $targetName]))
+            . ' ' . \Synth\Managers\PromptManager\PromptDefaults::OWNED_RULES['player_auto_chat'];
         $bio = trim($bio);
         $style = trim($style);
         if ($bio !== '' || $style !== '') {

@@ -14,8 +14,17 @@ use Synth\Managers\ContextManager\AdventureJournal;
 
 final class DiaryPage
 {
-    /** Entries on one Diaries book page, as CHIM 4 reads them. */
+    /** Entries on one Diaries book page. */
     public const PAGE_SIZE = 10;
+    /** Default, minimum and maximum history lines sent to an NPC diary call. */
+    public const DEFAULT_HISTORY_EVENTS = 30;
+    public const MIN_HISTORY_EVENTS = 5;
+    public const MAX_HISTORY_EVENTS = 60;
+    /** Appended to every NPC diary prompt: private first-person reflection written to itself. */
+    public const PRIVATE_DIARY = 'This is your own private diary. Nobody else will ever read it. '
+        . 'Write in the first person, directly to yourself.';
+    /** Ends every NPC and player diary prompt: the book writes the date and time, not the model. */
+    public const NO_HEADING = 'Answer with the entry as plain text: no title, no date, no time, no speaker label.';
     /** A page stops early past this many content bytes, keeping at least one entry. */
     private const PAGE_BYTES = 131072;
     /** At most this many diarists are listed, newest writer first. */
@@ -33,6 +42,7 @@ final class DiaryPage
             'diary.book' => self::book($db, $input),
             'diary.diarists' => self::diarists($db, $input),
             'diary.portrait' => self::portrait($db, $input),
+            'diary.physical' => self::physical($db, $input),
             default => throw new \InvalidArgumentException(),
         };
     }
@@ -198,5 +208,317 @@ final class DiaryPage
 
         return [$player, ['protocol_version' => 2, 'type' => 'context', 'runtime_variant' => 'flat',
             'session_id' => $input['session_id'], 'generation' => $input['generation'], 'context_sequence' => $input['context_sequence']]];
+    }
+
+    /**
+     * Reads opted-in physical NPC diaries for the active load, with SHA-256 revision caching
+     * so unchanged book text is skipped on periodic client refreshes.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    private static function physical(object $db, array $input): array
+    {
+        $extra = array_key_exists('revision', $input) ? ['revision'] : [];
+        self::validate($input, $extra);
+        $previous = $input['revision'] ?? '';
+        if (!is_string($previous) || ($previous !== '' && preg_match('/\A[0-9a-f]{64}\z/', $previous) !== 1)) {
+            throw new \InvalidArgumentException();
+        }
+        [$player, $event] = self::scope($input);
+        $enabledGlobal = self::physicalDiariesEnabled();
+        $receipt = \synth_diary_history_cte($db, $event, $player, 'player');
+        $npcAll = \synth_diary_history_cte($db, $event, 0, 'npc', false, true);
+        $diarists = DiaryResultDao::current($db)->visibleDiarists(
+            $receipt,
+            $npcAll,
+            $input['context_request_id'],
+            $input['playthrough_id'],
+            $player,
+            self::DIARISTS
+        );
+        if ($diarists === null) {
+            throw new \DomainException();
+        }
+
+        $journal = new AdventureJournal();
+        $books = [];
+        foreach ($diarists as $author) {
+            $actorId = (int) $author['actor_identity_id'];
+            $npc = NpcDao::current($db)->rowByActor($actorId);
+            if (!self::npcPhysicalDiaryAllowed($npc, $enabledGlobal)) {
+                continue;
+            }
+            $history = \synth_diary_history_cte($db, $event, $actorId, 'npc', false, true);
+            $rows = DiaryResultDao::current($db)->visibleBook(
+                $receipt,
+                $history,
+                $input['context_request_id'],
+                $input['playthrough_id'],
+                $player,
+                'npc',
+                $actorId,
+                0,
+                self::PAGE_SIZE
+            );
+            if ($rows === null || $rows === []) {
+                continue;
+            }
+            $entries = [];
+            foreach ($rows as $row) {
+                $text = json_decode($row['result_payload'], true, 4, JSON_THROW_ON_ERROR);
+                \synth_diary_validate_result($text);
+                $when = $journal->dateTimeOf($row['gamets']) ?? '';
+                $entries[] = [
+                    'id' => (int) $row['history_event_id'],
+                    'date' => substr($when, 0, 10),
+                    'time' => substr($when, 11, 5),
+                    'content' => $text['content'],
+                ];
+            }
+            $books[] = [
+                'actor' => $actorId,
+                'name' => mb_strimwidth((string) $author['name'], 0, 128, '', 'UTF-8'),
+                'entries' => $entries,
+            ];
+        }
+
+        $revision = hash('sha256', json_encode($books, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $unchanged = $previous !== '' && hash_equals($previous, $revision);
+
+        return [
+            'ok' => true,
+            'type' => 'diary.physical.result',
+            'enabled' => $enabledGlobal,
+            'revision' => $revision,
+            'unchanged' => $unchanged,
+            'books' => $unchanged ? [] : $books,
+        ] + $input;
+    }
+
+    /**
+     * Reads whether physical in-world NPC diaries are enabled globally without touching NpcDiarySettings.
+     */
+    public static function physicalDiariesEnabled(): bool
+    {
+        if (class_exists('\\Synth\\Bootstrap') && \Synth\Bootstrap::has('PHYSICAL_DIARIES_ENABLED')) {
+            return filter_var(\Synth\Bootstrap::config('PHYSICAL_DIARIES_ENABLED'), FILTER_VALIDATE_BOOLEAN);
+        }
+        try {
+            $val = \Synth\Managers\ConfigManager\ConfigManager::shared()->get('general', 'PHYSICAL_DIARIES_ENABLED');
+            return filter_var($val ?? false, FILTER_VALIDATE_BOOLEAN);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Resolves whether one NPC is opted into receiving a physical in-world diary item.
+     *
+     * @param array<string, mixed>|null $npc
+     */
+    private static function npcPhysicalDiaryAllowed(?array $npc, bool $enabledGlobal): bool
+    {
+        if (!is_array($npc)) {
+            return false;
+        }
+        $meta = $npc['metadata'] ?? null;
+        if (is_string($meta) && $meta !== '') {
+            $decoded = json_decode($meta, true);
+            $meta = is_array($decoded) ? $decoded : [];
+        }
+        if (is_array($meta) && array_key_exists('PHYSICAL_DIARIES_ENABLED', $meta)) {
+            return filter_var($meta['PHYSICAL_DIARIES_ENABLED'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return $enabledGlobal;
+    }
+
+    /**
+     * Resolves the diary history event count (5..60, default 30) from profile metadata or environment.
+     *
+     * @param array<string, mixed> $profileMeta
+     * @param array<string, mixed> $environment
+     */
+    public static function historyEventLimit(array $profileMeta = [], array $environment = []): int
+    {
+        foreach ([
+            $profileMeta['DIARY_HISTORY_EVENTS'] ?? null,
+            $environment['DIARY_HISTORY_EVENTS'] ?? null,
+            $profileMeta['CONTEXT_HISTORY_DIARY'] ?? null,
+            $environment['CONTEXT_HISTORY_DIARY'] ?? null,
+        ] as $candidate) {
+            if ($candidate !== null && $candidate !== '' && is_numeric($candidate)) {
+                return max(self::MIN_HISTORY_EVENTS, min(self::MAX_HISTORY_EVENTS, (int) $candidate));
+            }
+        }
+
+        return self::DEFAULT_HISTORY_EVENTS;
+    }
+
+    /**
+     * Formats the diarist's full profile including identity and factions for the diary prompt.
+     *
+     * @param array<string, mixed> $npc
+     */
+    public static function buildNpcProfileContext(array $npc): string
+    {
+        $parts = [];
+        $identity = [];
+        foreach (['npc_name' => 'Name', 'race' => 'Race', 'gender' => 'Gender', 'occupation' => 'Occupation'] as $col => $label) {
+            $val = trim((string) ($npc[$col] ?? ''));
+            if ($val !== '') {
+                $identity[] = "{$label}: " . mb_substr($val, 0, 200, 'UTF-8');
+            }
+        }
+        if ($identity !== []) {
+            $parts[] = implode(' | ', $identity);
+        }
+        $factions = self::extractFactions($npc);
+        if ($factions !== []) {
+            $parts[] = 'Factions: ' . implode(', ', $factions);
+        }
+        foreach ([
+            'core' => 'Summary',
+            'npc_static_bio' => 'Background',
+            'personality' => 'Personality',
+            'speechstyle' => 'Speech style',
+            'goals' => 'Goals',
+        ] as $col => $label) {
+            $val = trim((string) ($npc[$col] ?? ''));
+            if ($val !== '') {
+                $parts[] = "{$label}: " . mb_substr($val, 0, 1200, 'UTF-8');
+            }
+        }
+
+        return implode("\n", $parts);
+    }
+
+    /**
+     * Extracts the latest middle-term recollection from an NPC row's extended_data.
+     *
+     * @param array<string, mixed> $npc
+     */
+    public static function latestRecollection(array $npc): ?string
+    {
+        $ext = $npc['extended_data'] ?? null;
+        if (is_string($ext) && $ext !== '') {
+            $decoded = json_decode($ext, true);
+            $ext = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($ext)) {
+            return null;
+        }
+        $mem = $ext['middle_term_memory'] ?? null;
+        if (is_string($mem) && trim($mem) !== '') {
+            return mb_substr(trim($mem), 0, 2000, 'UTF-8');
+        }
+        if (is_array($mem) && $mem !== []) {
+            $last = end($mem);
+            if (is_string($last) && trim($last) !== '') {
+                return mb_substr(trim($last), 0, 2000, 'UTF-8');
+            }
+            if (is_array($last) && is_string($last['summary'] ?? null) && trim($last['summary']) !== '') {
+                return mb_substr(trim($last['summary']), 0, 2000, 'UTF-8');
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Upgrades an NPC diary prompt with full profile + identity/factions, previous diary page,
+     * recollections since the last page, private first-person framing, and the no-date/no-heading rule
+     * (replacing legacy date-heading instructions so the book writes the date, not the model).
+     *
+     * @param array<string, mixed> $npc
+     */
+    public static function upgradeDiaryPrompt(
+        string $prompt,
+        array $npc,
+        ?string $previousPage = null,
+        ?string $recollection = null
+    ): string {
+        $cleaned = preg_replace(
+            '/\b(?:start|begin)\s+(?:the\s+entry\s+)?with\s+(?:the\s+)?current\s+date(?:\s+and\s+time)?[^.\n]*\.?/i',
+            '',
+            $prompt
+        ) ?? $prompt;
+        $cleaned = trim($cleaned);
+
+        $blocks = [];
+        if ($cleaned !== '') {
+            $blocks[] = $cleaned;
+        }
+        $profile = self::buildNpcProfileContext($npc);
+        if ($profile !== '') {
+            $blocks[] = "Diarist profile (identity, factions, and voice):\n{$profile}";
+        }
+        if ($previousPage !== null && trim($previousPage) !== '') {
+            $blocks[] = "Previous diary page:\n" . mb_substr(trim($previousPage), 0, 1500, 'UTF-8');
+        }
+        $rec = $recollection !== null && trim($recollection) !== '' ? trim($recollection) : self::latestRecollection($npc);
+        if ($rec !== null && $rec !== '') {
+            $blocks[] = "Recollections since the last page:\n" . mb_substr($rec, 0, 1800, 'UTF-8');
+        }
+        $blocks[] = self::PRIVATE_DIARY;
+        $blocks[] = self::NO_HEADING;
+
+        return implode("\n\n", $blocks);
+    }
+
+    /**
+     * Strips a redundant leading date or speaker header if a model ignored NO_HEADING.
+     */
+    public static function stripLeadingDateHeading(string $content): string
+    {
+        $trimmed = trim($content);
+        $lines = preg_split('/\r?\n/', $trimmed) ?: [];
+        if (count($lines) > 1) {
+            $first = trim($lines[0]);
+            if (preg_match('/^(?:Date:|Entry\s*#?\d*:|\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4})/i', $first) === 1) {
+                array_shift($lines);
+                return trim(implode("\n", $lines));
+            }
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * @param array<string, mixed> $npc
+     * @return list<string>
+     */
+    private static function extractFactions(array $npc): array
+    {
+        $found = [];
+        $tags = $npc['worldknowledge_tags'] ?? null;
+        if (is_string($tags) && trim($tags) !== '') {
+            foreach (explode(',', $tags) as $tag) {
+                $t = trim($tag);
+                if (stripos($t, 'faction:') === 0) {
+                    $name = trim(substr($t, 8));
+                    if ($name !== '') {
+                        $found[] = $name;
+                    }
+                }
+            }
+        }
+        $ext = $npc['extended_data'] ?? null;
+        if (is_string($ext) && $ext !== '') {
+            $decoded = json_decode($ext, true);
+            $ext = is_array($decoded) ? $decoded : [];
+        }
+        if (is_array($ext) && is_array($ext['factions'] ?? null)) {
+            foreach ($ext['factions'] as $f) {
+                if (is_string($f) && trim($f) !== '') {
+                    $found[] = trim($f);
+                } elseif (is_array($f) && is_string($f['name'] ?? null) && trim($f['name']) !== '') {
+                    $found[] = trim($f['name']);
+                }
+            }
+        }
+
+        return array_values(array_unique($found));
     }
 }
