@@ -450,10 +450,15 @@ final class Database
     }
 
     /**
-     * Forgets the EntityManager. For tests that boot more than once; production code never calls it.
+     * Forgets the EntityManager and resettable static DAOs. For tests that boot more than once; production code never calls it.
      */
     public static function reset(): void
     {
         self::$entityManager = null;
+        foreach (self::DAOS as $daoClass) {
+            if (method_exists($daoClass, 'reset')) {
+                $daoClass::reset();
+            }
+        }
     }
 }

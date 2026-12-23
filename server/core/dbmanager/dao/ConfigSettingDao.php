@@ -39,6 +39,12 @@ final class ConfigSettingDao
         self::$instance = new self($entityManager);
     }
 
+    /** Forgets the shared DAO instance on Database::reset(); tests only. */
+    public static function reset(): void
+    {
+        self::$instance = null;
+    }
+
     /** A DAO over one EntityManager, for code (and tests) that owns its own legacy session. */
     public static function using(EntityManagerInterface $entityManager): self
     {
