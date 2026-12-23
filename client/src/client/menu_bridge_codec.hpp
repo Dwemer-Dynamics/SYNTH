@@ -39,7 +39,7 @@ public:
         // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
         bool locations{}, initialize{}, quest_stop{}, custom_location{};
         // The Item NPC tile and panel (flat object NPCs negotiated).
-        bool item_npc{};
+        bool item_npc{}, initial_item_npc{};
         // The chat Scene drawer's Narrator tab: the private narrator, talking to an unselected roster narrator, and
         // talking to the whole chorus.
         bool narrator{}, narrator_address{}, narrator_chorus{};
@@ -1257,7 +1257,10 @@ private:
             if (allowed_.quest_stop) result.emplace_back("questStopUtilities");
             if (allowed_.custom_location) result.emplace_back("placeUtilities");
         }
-        if (!chat_ && allowed_.item_npc) result.emplace_back("itemNpc");
+        if (!chat_ && allowed_.item_npc) {
+            result.emplace_back("itemNpc");
+            if (allowed_.initial_item_npc) result.emplace_back("initialItemNpc");
+        }
         if (!chat_ && allowed_.info_hud) result.emplace_back("infoHud");
         if (!chat_ && allowed_.hud_corners) {
             result.emplace_back("contextCorner");

@@ -104,7 +104,7 @@ private:
         pressed_.fill(false);
         for (const auto code : {keys.toggle_voice, keys.open_mic_mute, keys.talk_to_npc, keys.write_diary,
                                 keys.synth_control, keys.cancel_conversation, keys.continue_speaking,
-                                keys.chat_status, keys.hard_halt, keys.pip_vision, keys.manual_activate}) {
+                                keys.chat_status, keys.item_npc, keys.hard_halt, keys.pip_vision, keys.manual_activate}) {
             if (code == 0 || code >= down_.size()) continue;
             // Restore DirectInput's extended-key bit as the Windows 0xE0 scan-code prefix.
             const auto scan = (code & 0x80U) != 0 ? 0xE000U | (code & 0x7FU) : code;

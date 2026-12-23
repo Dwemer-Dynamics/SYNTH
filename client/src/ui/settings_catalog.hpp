@@ -118,7 +118,7 @@ struct HotkeyBinding final {
 
 // `SYNTH.VoiceChat` keeps its original identifier although the control is now
 // labelled Push-To-Talk, so saved framework bindings still resolve.
-inline constexpr std::array<HotkeyBinding, 11> hotkey_bindings{{
+inline constexpr std::array<HotkeyBinding, 12> hotkey_bindings{{
     {"SYNTH.Chatbox", "TalkToNPC", "Chat"},
     {"SYNTH.VoiceChat", "ToggleVoice", "Push-To-Talk"},
     {"SYNTH.HaltActions", "StopTalking", "Halt AI Actions"},
@@ -130,11 +130,12 @@ inline constexpr std::array<HotkeyBinding, 11> hotkey_bindings{{
     {"SYNTH.CancelConversation", "CancelConversation", "Cancel Conversation"},
     {"SYNTH.ContinueSpeaking", "ContinueSpeaking", "Continue Speaking"},
     {"SYNTH.ChatStatus", "ChatStatus", "Status HUD"},
+    {"SYNTH.ItemNpc", "ItemNpc", "Item NPC"},
 }};
 
 namespace detail {
 
-// All eleven keyboard bindings live on this page, each exactly once. Target text
+// All twelve keyboard bindings live on this page, each exactly once. Target text
 // follows the flat conversation policy: the crosshair NPC first, otherwise the
 // nearest eligible NPC within hearing range for the current chat mode. The
 // visible notes say where a rebind takes effect: the framework registry only
@@ -145,7 +146,7 @@ inline constexpr const char* theme_colours[] = {"Pip-Boy Green", "Amber", "Blue"
 inline constexpr Setting hotkeys_page[] = {
     {"Chat & Tools", "", "", "", SettingKind::section},
     {"Start here: bind Chat or Push-To-Talk, plus SYNTH Control.",
-     "Open SYNTH > Controls to assign keys. All eleven start unbound. Chat opens text dialogue; "
+     "Open SYNTH > Controls to assign keys. All twelve start unbound. Chat opens text dialogue; "
      "Push-To-Talk records while held. SYNTH Control chooses the chat mode and server model slot.",
      "", "", SettingKind::note},
     {"Change SYNTH keys here or in SYNTH_custom.ini.",
@@ -202,6 +203,10 @@ inline constexpr Setting hotkeys_page[] = {
      "Show or hide the SYNTH status card with connection, speaker, pending replies and requests "
      "waiting. Visible by default. In VR the key shows a one-time message. Unbound by default.",
      "Hotkeys", "ChatStatus", SettingKind::keybind, 0, 255, 1},
+    {"Item NPC",
+     "Open the Item NPC panel directly to turn the object you are looking at into an AI NPC. "
+     "Flat only. Unbound by default.",
+     "Hotkeys", "ItemNpc", SettingKind::keybind, 0, 255, 1},
 };
 
 inline constexpr Setting sound_page[] = {
@@ -417,6 +422,7 @@ inline constexpr std::array<Page, 6> pages{{
         if (key == "CancelConversation") return configuration.hotkeys.cancel_conversation;
         if (key == "ContinueSpeaking") return configuration.hotkeys.continue_speaking;
         if (key == "ChatStatus") return configuration.hotkeys.chat_status;
+        if (key == "ItemNpc") return configuration.hotkeys.item_npc;
     } else if (section == "AutoActivate") {
         if (key == "Enabled") return boolean(configuration.activation.enabled);
         if (key == "AutoAddHostile") return boolean(configuration.activation.include_hostile);

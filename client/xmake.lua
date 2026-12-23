@@ -118,6 +118,9 @@ for _, suite in ipairs(test_suites) do
         set_kind("binary")
         set_default(true)
         add_files(suite.source)
+        if is_plat("windows") and suite.name == "fake-server" then
+            add_files("src/audio/FillerVoice.cpp")
+        end
         add_includedirs("src")
         add_deps("synth_core")
         if is_plat("windows") then

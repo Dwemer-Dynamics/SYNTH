@@ -45,9 +45,12 @@ struct DialogueCaption final {
     // Optional copy-only sink for the first terminal delivery (spoken, text_complete or discarded).
     // It runs inside playback/presentation teardown and must only enqueue a bounded copy.
     std::function<void(DialogueDelivery terminal, bool cancelled)> on_terminal;
+    // Optional copy-only lifecycle hook invoked once on any terminal delivery without altering on_terminal presence.
+    std::function<void()> on_finish{};
     // Copies share one publication boundary. A prepared parent can owe one terminal reply.
     struct TerminalState {
         std::atomic_bool reported{};
+        std::atomic_bool finished{};
         std::mutex mutex;
         bool published{}, reply_interrupted{};
         std::shared_ptr<const DialogueCaption> reply;
@@ -110,6 +113,9 @@ struct DialogueCaption final {
     void finish_reply(const std::shared_ptr<const DialogueCaption>& child, bool interrupted) const noexcept {
         const auto state = interrupted ? DialogueDelivery::discarded : DialogueDelivery::spoken;
         child->record_delivery(state);
+        if (child->on_finish && !child->terminal_state->finished.exchange(true, std::memory_order_acq_rel)) {
+            try { child->on_finish(); } catch (...) {}
+        }
         if (!child->on_terminal || child->terminal_state->reported.exchange(true)) return;
         {
             std::scoped_lock lock{terminal_state->mutex};
@@ -125,6 +131,10 @@ struct DialogueCaption final {
     // An explicit playback cut can precede cancellation of the owning request.
     void mark_delivery(DialogueDelivery state, bool interrupted = false) const noexcept {
         const auto previous = record_delivery(state);
+        if (on_finish && (state == DialogueDelivery::spoken || state == DialogueDelivery::text_complete ||
+            state == DialogueDelivery::discarded) && !terminal_state->finished.exchange(true, std::memory_order_acq_rel)) {
+            try { on_finish(); } catch (...) {}
+        }
         if (on_terminal && (state == DialogueDelivery::spoken || state == DialogueDelivery::text_complete ||
             state == DialogueDelivery::discarded) && !terminal_state->reported.exchange(true, std::memory_order_acq_rel)) {
             const auto reported = state == DialogueDelivery::discarded && previous == DialogueDelivery::pending

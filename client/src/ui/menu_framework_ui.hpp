@@ -941,9 +941,9 @@ inline void __stdcall render_controls() {
     // Keep the catalog in wire order. Only the framework's Controls page uses this layout.
     static constexpr auto layout = [] {
         const auto& [tools, start, saving, conflicts, chat, talk, halt, control, mute,
-                     npc, activate, pip_vision, diary, cancel, resume, hud] = hotkeys_page;
+                     npc, activate, pip_vision, diary, cancel, resume, hud, item_npc] = hotkeys_page;
         return std::array{tools, start, saving, conflicts, control, chat, talk, mute, pip_vision,
-                          halt, npc, activate, diary, cancel, resume, hud};
+                          halt, npc, activate, diary, cancel, resume, hud, item_npc};
     }();
     draw_page({pages[0].title, layout, pages[0].right_heading});
 }

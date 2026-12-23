@@ -149,6 +149,12 @@ bool queue_portrait(Owner& owner, std::shared_ptr<Portraits::Work> work) {
     return false;
 }
 
+template<class Owner>
+bool object_is_private(const Owner& owner, const protocol_native::Identity& id) {
+    if constexpr (requires { owner.is_private_object_actor(id); }) return owner.is_private_object_actor(id);
+    return false;
+}
+
 Clock::time_point deadline{};
 std::optional<Target> recipient;
 // The menu opened with no NPC: the recipient carries only the session and save, with no actor.
@@ -163,7 +169,7 @@ struct UtilitiesReturn {
     bool companion_orders_ready{};
 };
 std::optional<UtilitiesReturn> utilities_return;
-bool opening_utilities{};
+bool opening_utilities{}, opening_item_npc{};
 std::uint64_t settings_revision{};
 std::shared_ptr<client::NativeProfiles> profileInspection, profileBase;
 client::SynthClient::ContextReceipt profileInspectionReader, profileBaseOwner;
@@ -211,8 +217,13 @@ bool listening{}, focused{}, companion_orders_ready{};
 std::optional<MenuRequest> host_request;
 std::optional<Codec::ControlChange> control_change;
 std::optional<Codec::Controls> controls_sent;
-// The items the Item NPC panel listed at this opening, in the page's order (PluginSession::item_npc_choices).
+// The objects the Item NPC panel listed at this opening, in the page's order (PluginSession::item_npc_choices).
 std::vector<core::TalkingObjectIdentity> itemNpcChoices;
+// Chat Scene drawer Item NPC choices & selected object (1-based index into objectChoices, 0 = none).
+std::string page_id;
+std::vector<Target> objectChoices;
+std::uint32_t selectedObjectIndex{};
+bool recipientIsObject{};
 
 // A reply is valid only on the opening and recent context that requested it.
 struct Suggestions {
@@ -317,6 +328,58 @@ bool publish(std::uint64_t epoch, const std::string& data) {
         !available() || !views.IsValid(view) || !views.HasFocus(view)) return false;
     interop.InteropCall(view, "synthReceive", data.c_str());
     return true;
+}
+
+// Publishes the Chat Scene drawer's Item NPC list and active selection to menu.js (strict JSON, text-only fields).
+bool publish_object_choices(std::uint64_t epoch, const core::RuntimeSnapshot& scene, const client::PluginSession& owner) {
+    if (page_id.empty() || !codec.opening().serial) return true;
+    json::Value::Array list;
+    for (std::size_t i = 0; i < objectChoices.size(); ++i) {
+        const auto& choice = objectChoices[i];
+        std::uint32_t dist_units{};
+        bool held{};
+        for (const auto& item : scene.nearby_items()) {
+            if (item.reference_id == choice.form_id) {
+                dist_units = std::isfinite(item.distance) && item.distance < 1e9 ? static_cast<std::uint32_t>(item.distance) : 0U;
+                held = item.held;
+                break;
+            }
+        }
+        if (dist_units == 0 && !held) {
+            for (const auto& poi : scene.points_of_interest()) {
+                if (poi.reference_id == choice.form_id) {
+                    dist_units = std::isfinite(poi.distance) && poi.distance < 1e9 ? static_cast<std::uint32_t>(poi.distance) : 0U;
+                    break;
+                }
+            }
+        }
+        char form_text[11]{};
+        std::snprintf(form_text, sizeof(form_text), "0x%08X", choice.form_id);
+        const bool is_priv = object_is_private(
+            owner, protocol_native::Identity{form_text, choice.origin_plugin, choice.playthrough_id, choice.display_name, {}});
+        list.emplace_back(json::Value::Object{
+            {"oid", static_cast<std::uint64_t>(i + 1)},
+            {"name", choice.display_name},
+            {"distance", static_cast<std::uint64_t>(dist_units)},
+            {"held", held},
+            {"isPrivate", is_priv}
+        });
+    }
+    try {
+        const auto payload = json::write(json::Value::Object{
+            {"version", std::uint64_t{1}},
+            {"type", "chatObjectState"},
+            {"page", page_id},
+            {"opening", std::to_string(codec.opening().serial)},
+            {"token", token},
+            {"generation", std::to_string(codec.opening().generation.value())},
+            {"selected", static_cast<std::uint64_t>(selectedObjectIndex)},
+            {"objects", std::move(list)}
+        }, {65536, 6, 4096, 32, 16});
+        return publish(epoch, payload);
+    } catch (const json::Error&) {
+        return false;
+    }
 }
 
 bool focus_view() {
@@ -501,7 +564,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         return true;
     }
     // The listener carries no view ID. Only this DOM probe can authorize focus.
-    if (!focused && !codec.ready(raw, startup_nonce)) return true;
+    if (!focused) {
+        if (!codec.ready(raw, startup_nonce)) return true;
+        try {
+            const auto parsed = json::parse(raw);
+            if (const auto* pg = parsed.find("page"); pg && pg->is_string()) page_id = pg->as_string();
+        } catch (...) {}
+    }
     if (startup_generation) {
         if (!available() || !views.IsValid(view)) return false;
         if (!focused) {
@@ -527,10 +596,11 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!view || epoch != serial) return true;
     if (!scene || target.session.is_cancelled() || scene->generation() != target.session.generation() ||
         !foreground() || !scene->world() || scene->world()->scene != scene_id ||
-        (untargeted() ? scene->player().playthrough_id() != target.playthrough_id :
+        ((untargeted() || recipientIsObject) ? scene->player().playthrough_id() != target.playthrough_id :
             !std::ranges::any_of(scene->actors(), [&](const auto& actor) {
                 return actor.alive() && !actor.disabled() && target.matches(actor);
-            })) || (core::runtime_form_id(target.form_id) && runtime_id != core::runtime_actor_store().id_for(target.form_id))) {
+            })) || (!recipientIsObject && core::runtime_form_id(target.form_id) &&
+                    runtime_id != core::runtime_actor_store().id_for(target.form_id))) {
         close();
         return true;
     }
@@ -602,8 +672,29 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         allowed.narrator = owner->narrator_menu_ready();
         allowed.narrator_address = allowed.narrator && owner->narrator_address_ready();
         allowed.narrator_chorus = allowed.narrator && owner->narrator_chorus_ready();
-        // With no NPC, Chat opens only to talk to the private narrator, as CHIM 4's no-target chat does.
-        if (untargeted()) allowed.chat = allowed.send = allowed.narrator;
+        // Refresh present Item NPC choices for the Scene drawer (even when opened with no human NPC).
+        if (objectChoices.empty()) {
+            for (const auto& candidate : owner->prepare_chat_targets(scene)) {
+                if (candidate.form_id == 0 || candidate.display_name.empty()) continue;
+                const bool is_actor = std::ranges::any_of(scene->actors(), [&](const auto& actor) {
+                    return candidate.matches(actor);
+                });
+                if (!is_actor && std::ranges::none_of(objectChoices, [&](const auto& seen) {
+                        return seen.form_id == candidate.form_id;
+                    })) {
+                    objectChoices.push_back(candidate);
+                }
+            }
+        }
+        // With no NPC, Chat opens for an Item NPC (if present) or the private narrator.
+        if (recipientIsObject) {
+            allowed.chat = allowed.send = true;
+            allowed.activate = allowed.deactivate = allowed.portrait = allowed.write_diary =
+                allowed.update_npc = allowed.wait_here = allowed.follow_player = allowed.read_profile =
+                allowed.assign = allowed.middle_term = allowed.roleplay = allowed.bgl = allowed.suggestions = false;
+        } else if (untargeted()) {
+            allowed.chat = allowed.send = allowed.narrator || !objectChoices.empty();
+        }
         if (owner->connection_ready()) {
             allowed.voice_ticket = ui::detail::voice_import.ticket();
             allowed.locations = owner->location_readback().phase != utilities::LocationReadback::Phase::unavailable;
@@ -617,10 +708,11 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         allowed.initial_utilities = utilities;
         allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
         // Item NPC (CHIM 4 screen 03): the aimed or held item first, then named single items nearby, nearest first.
+        const bool initial_item_npc = opening_item_npc;
         itemNpcChoices.clear();
         if (!utilities && owner->connection_ready() && owner->object_npcs_ready()) {
             std::vector<std::string> labels;
-            const auto scan = core::scan_talking_object(*scene);
+            const auto scan = core::scan_talking_object(*scene, core::talking_object_look_ray_range);
             for (const auto& item : owner->item_npc_choices(*scene)) {
                 const bool aimed = labels.empty() && scan.object && scan.object->identity == item.identity;
                 // About 70 game units to the metre.
@@ -631,6 +723,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             }
             codec.item_npc_items(std::move(labels));
             allowed.item_npc = true;
+            allowed.initial_item_npc = initial_item_npc;
+        } else if (initial_item_npc) {
+            opening_item_npc = false;
+            return false;
         }
         allowed.place_stored = owner->place_stored(*scene);
         const auto info_hud = ui::MenuFramework::status_hud_shown();
@@ -654,14 +750,75 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
         native_choices.clear();
         if (!publish(epoch, state)) return false;
+        if (!objectChoices.empty() && !publish_object_choices(epoch, *scene, *owner)) return false;
         if (view && epoch == serial) {
             opening_utilities = false;
+            opening_item_npc = false;
             if (!utilities) start_portraits(false);
         }
         return true;
     }
     if (!views.HasFocus(view)) return false;
     const auto previous = codec.opening();
+    // Handle Chat Scene drawer Item NPC selection (objectTalk) and sending to a chosen Item NPC (objectSend).
+    if (!objectChoices.empty() && !page_id.empty() &&
+        (raw.find(R"("action":"objectTalk")") != std::string::npos ||
+         raw.find(R"("action":"objectSend")") != std::string::npos)) {
+        try {
+            const auto parsed = json::parse(raw);
+            const auto* act = parsed.find("action");
+            const auto* pg = parsed.find("page");
+            const auto* tok = parsed.find("token");
+            const auto* op = parsed.find("opening");
+            const auto* gen = parsed.find("generation");
+            const auto* req = parsed.find("request");
+            if (act && act->is_string() && pg && pg->is_string() && pg->as_string() == page_id &&
+                tok && tok->is_string() && tok->as_string() == token &&
+                op && op->is_string() && op->as_string() == std::to_string(previous.serial) &&
+                gen && gen->is_string() && gen->as_string() == std::to_string(previous.generation.value()) &&
+                req && std::holds_alternative<std::uint64_t>(req->storage())) {
+                const auto req_id = req->as_uint64();
+                const auto* obj_field = parsed.find("object");
+                const std::uint64_t obj_idx =
+                    (obj_field && std::holds_alternative<std::uint64_t>(obj_field->storage()))
+                        ? obj_field->as_uint64()
+                        : 0ULL;
+                if (act->as_string() == "objectTalk" && obj_idx <= objectChoices.size()) {
+                    const Target* chosen = obj_idx ? &objectChoices[static_cast<std::size_t>(obj_idx - 1)] : nullptr;
+                    if (owner->choose_listener(*scene, chosen)) {
+                        selectedObjectIndex = static_cast<std::uint32_t>(obj_idx);
+                    }
+                    return publish_object_choices(epoch, *scene, *owner);
+                }
+                if (act->as_string() == "objectSend" && obj_idx >= 1 && obj_idx <= objectChoices.size()) {
+                    const auto* txt = parsed.find("text");
+                    bool accepted{};
+                    if (txt && txt->is_string() && client::PlayerDialogue::text_within_bounds(txt->as_string())) {
+                        auto draft = objectChoices[static_cast<std::size_t>(obj_idx - 1)];
+                        draft.automatic = false;
+                        draft.nearest_fallback = false;
+                        accepted = submit(scene, draft, txt->as_string(), false);
+                    }
+                    if (!view || epoch != serial) return true;
+                    const auto reply = json::write(json::Value::Object{
+                        {"version", std::uint64_t{1}},
+                        {"type", "sendResult"},
+                        {"page", page_id},
+                        {"opening", std::to_string(previous.serial)},
+                        {"token", token},
+                        {"generation", std::to_string(previous.generation.value())},
+                        {"request", req_id},
+                        {"status", accepted ? "accepted" : "refused"}
+                    }, {4096, 4, 256, 8, 16});
+                    const bool delivered = publish(epoch, reply);
+                    if (accepted && view && epoch == serial) close();
+                    return delivered || !view || epoch != serial;
+                }
+            }
+        } catch (...) {
+            return false;
+        }
+    }
     const auto event = codec.command(*scene, raw);
     if (event.interact) {
         if (!owner->wheel_npc_active(*scene, target) || !compareReady || !exchange || exchange->read || exchange->confirming ||
@@ -952,7 +1109,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 accepted = member && owner->toggle_member(*scene, *member);
             }
         }
-        if (accepted && event.choose_listener) directOpening = *event.choose_listener == 1;
+        if (accepted && event.choose_listener) {
+            directOpening = *event.choose_listener == 1;
+            if (selectedObjectIndex != 0) {
+                selectedObjectIndex = 0;
+                if (!publish_object_choices(epoch, *scene, *owner)) return false;
+            }
+        }
         const auto reply = codec.membership(visible_members(), target.nearest_fallback, accepted,
                                             event.choose_listener, owner->group_size(), event.group_request);
         if (!reply.empty() && !publish(epoch, reply)) return false;
@@ -968,6 +1131,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         expected_echo.clear();
         next_probe = Clock::now();
         start_portraits(true);
+        if (!objectChoices.empty() && !publish_object_choices(epoch, *scene, *owner)) return false;
     }
     if (!event.dispatch) return true;
 
@@ -1344,7 +1508,12 @@ void close() noexcept {
     picker.reset();
     compareOffer.reset();
     compareReady = false;
+    opening_item_npc = false;
     itemNpcChoices.clear();
+    page_id.clear();
+    objectChoices.clear();
+    selectedObjectIndex = 0;
+    recipientIsObject = false;
     (void)codec.close(true);
     portraits.close();
     exchange.reset();
@@ -1432,22 +1601,29 @@ bool open_startup(core::RuntimeGeneration generation) {
 }
 
 bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::vector<Target>& nearby, bool companion_orders) {
-    if (!available() || captures_input() || target.display_name.empty() || !target.manual_chat ||
-        !std::ranges::any_of(scene.actors(), [&](const auto& actor) { return target.matches(actor); })) return false;
+    if (!available() || captures_input() || target.display_name.empty() || !target.manual_chat) return false;
+    const bool target_is_actor = std::ranges::any_of(scene.actors(), [&](const auto& actor) { return target.matches(actor); });
+    const bool target_is_object = !target_is_actor && target.form_id != 0 && !target.origin_plugin.empty();
+    if (!target_is_actor && !target_is_object) return false;
     if (!scene.world() || !scene.world()->scene || target.session.is_cancelled() ||
         target.session.generation() != scene.generation()) return false;
     std::string resolved_runtime_id;
-    if (core::runtime_form_id(target.form_id)) {
+    if (target_is_actor && core::runtime_form_id(target.form_id)) {
         resolved_runtime_id = core::runtime_actor_store().id_for(target.form_id);
         if (resolved_runtime_id.empty()) return false;
     }
     runtime_id = std::move(resolved_runtime_id);
+    opening_item_npc = false;
     recipient = target;
+    recipientIsObject = target_is_object;
     if (!runtime_id.empty()) recipient->runtime_id = runtime_id;
-    companion_orders_ready = companion_orders;
+    companion_orders_ready = target_is_actor && companion_orders;
     native_choices = nearby;
     scene_id = scene.world()->scene;
-    frozen = {*recipient};
+    objectChoices.clear();
+    selectedObjectIndex = 0;
+    frozen.clear();
+    rows.clear();
     // Straight-line game units from the player, as CHIM 4's scene list shows; zero when the actor is not in this capture.
     const auto distance = [&](std::uint32_t form) -> std::uint32_t {
         const auto it = std::ranges::find(scene.actors(), form, &core::ActorSnapshot::form_id);
@@ -1457,12 +1633,24 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
         const double units = std::hypot(a.x - b.x, a.y - b.y, a.z - b.z);
         return std::isfinite(units) && units < 1e9 ? static_cast<std::uint32_t>(units) : 0;
     };
-    rows = {{target.form_id, target.display_name, {}, true, distance(target.form_id)}};
+    if (target_is_actor) {
+        frozen = {*recipient};
+        rows = {{target.form_id, target.display_name, {}, true, distance(target.form_id)}};
+    } else {
+        objectChoices.push_back(*recipient);
+        selectedObjectIndex = 1;
+    }
     for (const auto& other : nearby) {
-        if (rows.size() >= 16) break;
-        if (other.display_name.empty() || std::ranges::find(rows, other.form_id, &Codec::Row::form) != rows.end()) continue;
-        frozen.push_back(other);
-        rows.push_back({other.form_id, other.display_name, {}, true, distance(other.form_id)});
+        if (other.display_name.empty()) continue;
+        const bool is_actor = std::ranges::any_of(scene.actors(), [&](const auto& actor) { return other.matches(actor); });
+        if (is_actor) {
+            if (rows.size() >= 16 || std::ranges::find(rows, other.form_id, &Codec::Row::form) != rows.end()) continue;
+            frozen.push_back(other);
+            rows.push_back({other.form_id, other.display_name, {}, true, distance(other.form_id)});
+        } else if (other.form_id != 0 && !other.origin_plugin.empty() && objectChoices.size() < 24 &&
+                   std::ranges::none_of(objectChoices, [&](const auto& seen) { return seen.form_id == other.form_id; })) {
+            objectChoices.push_back(other);
+        }
     }
     return create_view();
 }
@@ -1473,13 +1661,40 @@ bool open_untargeted(const core::RuntimeSnapshot& scene, const core::Cancellatio
         !scene.world()->scene->valid(scene.world()->interior) || session.is_cancelled() ||
         session.generation() != scene.generation() || save.empty() || save == "unknown") return false;
     runtime_id.clear();
+    opening_item_npc = false;
     recipient = Target{.session = session, .playthrough_id = save};
     companion_orders_ready = false;
     native_choices.clear();
     scene_id = scene.world()->scene;
+    objectChoices.clear();
+    selectedObjectIndex = 0;
+    recipientIsObject = false;
     frozen.clear();
     rows.clear();
     return create_view();
+}
+
+bool open_item_npc(const core::RuntimeSnapshot& scene, const core::CancellationToken& session) {
+    const auto& save = scene.player().playthrough_id();
+    if (!available() || captures_input() || !scene.world() || !scene.world()->scene ||
+        !scene.world()->scene->valid(scene.world()->interior) || session.is_cancelled() ||
+        session.generation() != scene.generation() || save.empty() || save == "unknown") return false;
+    runtime_id.clear();
+    recipient = Target{.session = session, .playthrough_id = save};
+    companion_orders_ready = false;
+    native_choices.clear();
+    scene_id = scene.world()->scene;
+    objectChoices.clear();
+    selectedObjectIndex = 0;
+    recipientIsObject = false;
+    frozen.clear();
+    rows.clear();
+    opening_item_npc = true;
+    if (!create_view()) {
+        opening_item_npc = false;
+        return false;
+    }
+    return true;
 }
 
 // One bounded probe across openings. A retired check can finish, but cannot populate another page.
@@ -1879,7 +2094,7 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     }
     const auto failure = [] {
         std::optional<Fallback> fallback;
-        if (!opening_utilities && active() && recipient && !untargeted() && !focused && foreground() && !recipient->session.is_cancelled() &&
+        if (!opening_utilities && active() && recipient && !untargeted() && !recipientIsObject && !focused && foreground() && !recipient->session.is_cancelled() &&
             (!available() || !provider.HasAnyActiveFocus() || (views.IsValid(view) && views.HasFocus(view))))
             fallback = Fallback{*recipient, std::move(native_choices)};
         close();
@@ -2080,7 +2295,7 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!view || serial != epoch) return {};
             if (!now || target.session.is_cancelled() || !now->world() || now->world()->scene != scene_id ||
                 now->generation() != generation || now->player().playthrough_id() != target.playthrough_id ||
-                (!untargeted() && !std::ranges::any_of(now->actors(), [&](const auto& actor) {
+                (!untargeted() && !recipientIsObject && !std::ranges::any_of(now->actors(), [&](const auto& actor) {
                     return actor.alive() && !actor.disabled() && target.matches(actor);
                 }))) return failure();
             const auto reply = panels.poll(codec, *now, owner->menu_receipt(target.session));

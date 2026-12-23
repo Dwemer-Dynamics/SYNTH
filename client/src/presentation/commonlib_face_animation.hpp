@@ -42,7 +42,7 @@ public:
         shapes_.reset();
         const auto actor_id = frame ? parse_form_id(frame->speaker_id) : std::nullopt;
         if (frame && frame->generation != runtime.generation().value()) return;
-        if (!frame || !actor_id ||
+        if (!frame || !actor_id || frame->object_speaker ||
             frame->cancellation.is_cancelled() || intensity <= 0) {
             reset(runtime, false);
             return;

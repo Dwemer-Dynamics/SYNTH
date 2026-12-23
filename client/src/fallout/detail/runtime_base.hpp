@@ -51,6 +51,7 @@ using ActionPump =
     std::function<runtime::RuntimeActionResult(const runtime::RuntimeActionRequest&)>;
 using PerformerRolePump = std::function<std::optional<std::string>(std::uint32_t)>;
 using PerformanceContinuePump = std::function<bool(std::uint32_t)>;
+using ObjectDisplayNamePump = std::function<bool(std::uint32_t, std::string_view, std::string*)>;
 
 class RuntimeBase : public runtime::IFalloutRuntime {
 public:
@@ -453,6 +454,18 @@ public:
         speech_spatial_pump_ = std::move(pump);
     }
 
+    void set_object_display_name_pump(ObjectDisplayNamePump pump) {
+        assert_game_thread();
+        object_display_name_pump_ = std::move(pump);
+    }
+
+    [[nodiscard]] bool apply_object_display_name(std::uint32_t ref_form_id, std::string_view display_name,
+                                                 std::string* previous_name = nullptr) final {
+        assert_game_thread();
+        if (!object_display_name_pump_ || ref_form_id == 0 || display_name.empty()) return false;
+        return object_display_name_pump_(ref_form_id, display_name, previous_name);
+    }
+
     [[nodiscard]] std::optional<runtime::RuntimeSpeechSpatial> capture_speech_spatial(const runtime::RuntimeSpeechOwner& owner) final {
         assert_game_thread();
         const auto captured_generation = generation();
@@ -584,6 +597,7 @@ private:
     PerformerRolePump performer_role_pump_;
     PerformanceContinuePump performance_continue_pump_;
     std::function<std::optional<runtime::RuntimeSpeechSpatial>(const runtime::RuntimeSpeechOwner&)> speech_spatial_pump_;
+    ObjectDisplayNamePump object_display_name_pump_;
     ActorDetailPump actor_detail_pump_;
     ActorDetailPump player_inventory_pump_;
     std::function<std::uint64_t()> capture_epoch_reader_;

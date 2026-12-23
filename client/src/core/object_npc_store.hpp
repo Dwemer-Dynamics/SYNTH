@@ -23,9 +23,11 @@ inline constexpr std::uint32_t object_npc_record_version = 1;
 inline constexpr std::size_t maximum_object_npc_records = 32;
 inline constexpr std::size_t maximum_object_npc_name_bytes = 256;
 inline constexpr std::size_t maximum_object_npc_bytes =
-    2 + maximum_object_npc_records * (1 + 255 + 4 + 1 + 255 + 4 + 1 + 4 + 2 + maximum_object_npc_name_bytes);
+    2 + maximum_object_npc_records *
+            (1 + 255 + 4 + 1 + 255 + 4 + 1 + 4 + 2 + maximum_object_npc_name_bytes + 2 + maximum_object_npc_name_bytes);
 
 inline constexpr std::uint8_t onpc_flag_has_moved = 0x01;
+inline constexpr std::uint8_t onpc_flag_has_previous_name = 0x02;
 
 struct ObjectNpcBinding final {
     std::string ref_plugin;
@@ -40,6 +42,7 @@ struct ObjectNpcRecord final {
     ObjectNpcBinding binding;
     std::optional<std::uint32_t> moved;
     std::string name;
+    std::string previous_name{};
 
     [[nodiscard]] bool operator==(const ObjectNpcRecord&) const = default;
 };
@@ -158,7 +161,8 @@ private:
 [[nodiscard]] inline bool valid_object_npc_record(const ObjectNpcRecord& record) noexcept {
     return valid_object_npc_binding(record.binding) &&
            (!record.moved || valid_object_npc_moved_id(*record.moved)) &&
-           valid_object_npc_name(record.name);
+           valid_object_npc_name(record.name) &&
+           valid_object_npc_name(record.previous_name);
 }
 
 // ONPC v1, little endian: u16 count, then per record:
@@ -179,11 +183,17 @@ private:
         out.push_back(static_cast<std::uint8_t>(record.binding.base_plugin.size()));
         out.insert(out.end(), record.binding.base_plugin.begin(), record.binding.base_plugin.end());
         detail::onpc_put32(out, record.binding.base_id);
-        const std::uint8_t flags = record.moved ? onpc_flag_has_moved : 0;
+        const std::uint8_t flags = static_cast<std::uint8_t>(
+            (record.moved ? onpc_flag_has_moved : 0) |
+            (!record.previous_name.empty() ? onpc_flag_has_previous_name : 0));
         out.push_back(flags);
         if (record.moved) detail::onpc_put32(out, *record.moved);
         detail::onpc_put16(out, static_cast<std::uint16_t>(record.name.size()));
         out.insert(out.end(), record.name.begin(), record.name.end());
+        if (!record.previous_name.empty()) {
+            detail::onpc_put16(out, static_cast<std::uint16_t>(record.previous_name.size()));
+            out.insert(out.end(), record.previous_name.begin(), record.previous_name.end());
+        }
     }
     if (out.size() > maximum_object_npc_bytes) return std::nullopt;
     return out;
@@ -206,7 +216,7 @@ private:
             !reader.u8(base_len) || !reader.take(base_len, base_bytes) || !reader.u32(record.binding.base_id) ||
             !reader.u8(flags))
             return std::nullopt;
-        if ((flags & ~onpc_flag_has_moved) != 0) return std::nullopt;
+        if ((flags & ~(onpc_flag_has_moved | onpc_flag_has_previous_name)) != 0) return std::nullopt;
         record.binding.ref_plugin.assign(ref_bytes.begin(), ref_bytes.end());
         record.binding.base_plugin.assign(base_bytes.begin(), base_bytes.end());
         if ((flags & onpc_flag_has_moved) != 0) {
@@ -218,6 +228,14 @@ private:
         if (!reader.u16(name_len) || name_len > maximum_object_npc_name_bytes || !reader.take(name_len, name_bytes))
             return std::nullopt;
         record.name.assign(name_bytes.begin(), name_bytes.end());
+        if ((flags & onpc_flag_has_previous_name) != 0) {
+            std::uint16_t prev_len{};
+            std::span<const std::uint8_t> prev_bytes;
+            if (!reader.u16(prev_len) || prev_len == 0 || prev_len > maximum_object_npc_name_bytes ||
+                !reader.take(prev_len, prev_bytes))
+                return std::nullopt;
+            record.previous_name.assign(prev_bytes.begin(), prev_bytes.end());
+        }
         if (!valid_object_npc_record(record)) return std::nullopt;
         if (!seen.insert(detail::binding_key(record.binding)).second) return std::nullopt;
         records.push_back(std::move(record));
@@ -245,6 +263,33 @@ public:
         return std::nullopt;
     }
 
+    [[nodiscard]] std::optional<std::string> previous_name_for(const ObjectNpcBinding& binding) const {
+        std::scoped_lock lock{mutex_};
+        for (const auto& record : records_)
+            if (same_object_npc_binding(record.binding, binding) && !record.previous_name.empty())
+                return record.previous_name;
+        return std::nullopt;
+    }
+
+    bool set_previous_name(const ObjectNpcBinding& binding, std::string_view previous_name) {
+        if (!valid_object_npc_binding(binding) || !valid_object_npc_name(previous_name)) return false;
+        std::scoped_lock lock{mutex_};
+        for (auto& existing : records_) {
+            if (same_object_npc_binding(existing.binding, binding)) {
+                existing.previous_name = std::string{previous_name};
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool remove(const ObjectNpcBinding& binding) {
+        std::scoped_lock lock{mutex_};
+        return std::erase_if(records_, [&](const auto& record) {
+            return same_object_npc_binding(record.binding, binding);
+        }) != 0;
+    }
+
     bool upsert(ObjectNpcRecord record) {
         if (!valid_object_npc_record(record)) return false;
         std::scoped_lock lock{mutex_};
@@ -252,6 +297,7 @@ public:
             if (same_object_npc_binding(existing.binding, record.binding)) {
                 existing.moved = record.moved;
                 if (!record.name.empty()) existing.name = std::move(record.name);
+                if (!record.previous_name.empty()) existing.previous_name = std::move(record.previous_name);
                 return true;
             }
         }

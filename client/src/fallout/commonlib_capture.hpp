@@ -579,6 +579,32 @@ inline void duck_music(bool wanted) {
     const auto* camera = RE::PlayerCamera::GetSingleton();
     if (!manager || manager->currentPlayerID == 0 || !player || !player->Get3D() || !camera || !camera->cameraRoot ||
         owner.cancellation.is_cancelled() || owner.speaker.playthrough_id != playthrough_id() || menu_mode_active()) return {};
+    if (owner.object_speaker) {
+        auto* player_cell = player->GetParentCell();
+        if (!player_cell) return {};
+        core::Vec3 speaker_pos{};
+        if (owner.object_carried) {
+            speaker_pos = point(player->GetPosition());
+        } else {
+            const auto location_id = owner.object_location_form_id != 0 ? owner.object_location_form_id : owner.speaker.form_id;
+            if (location_id == 0 || location_id == 0x14) return {};
+            auto* ref = RE::TESForm::GetFormByID<RE::TESObjectREFR>(location_id);
+            if (!ref || ref == player || ref->IsDeleted() || ref->IsDisabled()) return {};
+            const auto* ref_cell = ref->GetParentCell();
+            if (!ref_cell || (player_cell != ref_cell && (player_cell->IsInterior() || ref_cell->IsInterior() ||
+                !player_cell->worldSpace || player_cell->worldSpace != ref_cell->worldSpace))) return {};
+            speaker_pos = point(ref->GetPosition());
+        }
+        try {
+            auto result = runtime::RuntimeSpeechSpatial{speaker_pos, pose(camera->cameraRoot->world), player_cell->IsInterior()};
+            if (!result.speaker_position.finite() || owner.cancellation.is_cancelled()) return {};
+            if (muffle && player->boolFlags.any(RE::Actor::BOOL_FLAGS::kUnderwater)) result.muffle = 1.0F;
+#if !defined(SYNTH_WITH_F4SEVR)
+            if (capture_owner != FlatPickedReference::stamp()) return {};
+#endif
+            return result;
+        } catch (const std::invalid_argument&) { return {}; }
+    }
     auto* actor = RE::TESForm::GetFormByID<RE::Actor>(owner.speaker.form_id);
     if (!actor || actor == player || actor->IsDead(false) || actor->IsDisabled() || actor->IsDeleted() || !actor->Get3D() ||
         origin_plugin(*actor) != owner.speaker.origin_plugin) return {};
@@ -623,6 +649,10 @@ inline bool maintain_vr_voice(RE::ActorHandle& retained, const std::optional<run
     if (discard || !owner) {
         retained.reset();
         return true;
+    }
+    if (owner->object_speaker) {
+        retained.reset();
+        return !owner->cancellation.is_cancelled();
     }
     if (!vr_voice_handles || owner->speaker.form_id == 0x14 || owner->cancellation.is_cancelled() ||
         owner->speaker.playthrough_id != playthrough_id()) return false;
@@ -1298,6 +1328,90 @@ struct NearbyReferenceSnapshots final {
     std::string points_of_interest_observation{"unavailable"};
 };
 
+inline constexpr double object_look_ray_distance = 1024.0;
+inline constexpr auto recent_aimed_object_lifetime = std::chrono::seconds{5};
+
+namespace object_probe {
+
+// Templated member probes keep MSVC /permissive- compliant across CommonLibF4 and CommonLibF4VR.
+template <class Light>
+[[nodiscard]] inline bool light_is_carryable(const Light* light) noexcept {
+    if (!light) return false;
+    if constexpr (requires { light->data.flags.underlying(); }) {
+        return (static_cast<std::uint32_t>(light->data.flags.underlying()) & 0x02U) != 0U;
+    } else if constexpr (requires { static_cast<std::uint32_t>(light->data.flags); }) {
+        return (static_cast<std::uint32_t>(light->data.flags) & 0x02U) != 0U;
+    }
+    return false;
+}
+
+template <class BoundObj>
+[[nodiscard]] inline bool base_has_display_name(const BoundObj* base) noexcept {
+    if (!base) return false;
+    if constexpr (requires { base->template As<RE::TESFullName>(); }) {
+        if (const auto* full = base->template As<RE::TESFullName>()) {
+            const char* text = full->GetFullName();
+            return text != nullptr && text[0] != '\0';
+        }
+    }
+    return false;
+}
+
+template <class Node>
+[[nodiscard]] inline bool read_world_bound_sphere(const Node* node, core::Vec3& center_out, double& radius_out) noexcept {
+    if (!node) return false;
+    if constexpr (requires { node->worldBound.center; node->worldBound.fRadius; }) {
+        const core::Vec3 center{static_cast<double>(node->worldBound.center.x),
+                                static_cast<double>(node->worldBound.center.y),
+                                static_cast<double>(node->worldBound.center.z)};
+        const double radius = static_cast<double>(node->worldBound.fRadius);
+        if (center.finite() && std::isfinite(radius) && radius >= 0.0) {
+            center_out = center;
+            radius_out = std::max(radius, 8.0);
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace object_probe
+
+// Game-thread only: remembers the last aimed non-actor object for 5 seconds so opening the Item NPC panel
+// or Chat right after looking slightly away still offers it first.
+class RecentAimedObjectCache final {
+public:
+    void record(std::uint32_t form_id, std::uint32_t cell_id,
+                core::SnapshotClock::time_point now = core::SnapshotClock::now()) noexcept {
+        if (form_id == 0 || cell_id == 0) return;
+        form_id_ = form_id;
+        cell_id_ = cell_id;
+        seen_at_ = now;
+    }
+
+    [[nodiscard]] std::optional<std::uint32_t> recent(
+        std::uint32_t cell_id, core::SnapshotClock::time_point now = core::SnapshotClock::now()) const noexcept {
+        if (form_id_ == 0 || cell_id == 0 || cell_id_ != cell_id) return std::nullopt;
+        if (now < seen_at_ || now - seen_at_ >= recent_aimed_object_lifetime) return std::nullopt;
+        return form_id_;
+    }
+
+    void clear() noexcept {
+        form_id_ = 0;
+        cell_id_ = 0;
+        seen_at_ = {};
+    }
+
+private:
+    std::uint32_t form_id_{};
+    std::uint32_t cell_id_{};
+    core::SnapshotClock::time_point seen_at_{};
+};
+
+[[nodiscard]] inline RecentAimedObjectCache& recent_aimed_object_cache() noexcept {
+    static RecentAimedObjectCache cache;
+    return cache;
+}
+
 [[nodiscard]] inline bool is_nearby_item_type(RE::ENUM_FORM_ID type) noexcept {
     switch (type) {
         case RE::ENUM_FORM_ID::kARMO:
@@ -1309,10 +1423,19 @@ struct NearbyReferenceSnapshots final {
         case RE::ENUM_FORM_ID::kKEYM:
         case RE::ENUM_FORM_ID::kALCH:
         case RE::ENUM_FORM_ID::kNOTE:
+        case RE::ENUM_FORM_ID::kLIGH:
             return true;
         default:
             return false;
     }
+}
+
+[[nodiscard]] inline bool is_carryable_nearby_item(const RE::TESBoundObject& base, RE::ENUM_FORM_ID type) noexcept {
+    if (!is_nearby_item_type(type)) return false;
+    if (type == RE::ENUM_FORM_ID::kLIGH) {
+        return object_probe::light_is_carryable(base.As<RE::TESObjectLIGH>());
+    }
+    return true;
 }
 
 [[nodiscard]] inline std::string point_of_interest_kind(const RE::TESObjectREFR& reference,
@@ -1323,10 +1446,14 @@ struct NearbyReferenceSnapshots final {
     switch (type) {
         case RE::ENUM_FORM_ID::kDOOR: return "door";
         case RE::ENUM_FORM_ID::kCONT: return "container";
-        case RE::ENUM_FORM_ID::kACTI: return "activator";
+        case RE::ENUM_FORM_ID::kACTI:
+        case RE::ENUM_FORM_ID::kTACT: return "activator";
         case RE::ENUM_FORM_ID::kFLOR: return "flora";
         case RE::ENUM_FORM_ID::kFURN: return "furniture";
         case RE::ENUM_FORM_ID::kTERM: return "terminal";
+        case RE::ENUM_FORM_ID::kMSTT:
+        case RE::ENUM_FORM_ID::kLIGH:
+            return object_probe::base_has_display_name(reference.GetObjectReference()) ? "activator" : std::string{};
         default: return {};
     }
 }
@@ -1358,12 +1485,22 @@ struct NearbyReferenceSnapshots final {
 
     struct Candidate final {
         double distance{};
+        std::uint32_t form_id{};
+        bool prioritized{};
         std::optional<core::NearbyItemSnapshot> item;
         std::optional<core::PointOfInterestSnapshot> point_of_interest;
     };
     std::vector<Candidate> candidates;
     candidates.reserve(references.size());
     const auto grabbed = player.grabbedObject.get();
+#if !defined(SYNTH_WITH_F4SEVR)
+    const auto picked_ref_id = FlatPickedReference::read().value_or(0);
+#else
+    const std::uint32_t picked_ref_id = 0;
+#endif
+    std::uint32_t ray_hit_form_id{};
+    double best_ray_along = object_look_ray_distance;
+    bool picked_hit_object{};
     for (auto& reference : references) {
         if (reference == nullptr || reference.get() == &player || reference->GetFormID() == 0 ||
             reference->IsDeleted() || reference->IsDisabled()) {
@@ -1375,12 +1512,13 @@ struct NearbyReferenceSnapshots final {
             continue;
         }
         const auto type = base->GetFormType();
+        const bool is_item = is_carryable_nearby_item(*base, type);
         // Item rows take precedence and need no map-marker query (that getter takes a blocking extra-data lock).
-        const auto poi_kind = is_nearby_item_type(type) ? std::string{} : point_of_interest_kind(*reference, type);
-        if (!is_nearby_item_type(type) && poi_kind.empty()) continue;
+        const auto poi_kind = is_item ? std::string{} : point_of_interest_kind(*reference, type);
+        if (!is_item && poi_kind.empty()) continue;
         auto base_plugin = origin_plugin(*base);
         if (base_plugin.empty()) {
-            if (is_nearby_item_type(type)) result.items_observation = "partial";
+            if (is_item) result.items_observation = "partial";
             else result.points_of_interest_observation = "partial";
             continue;
         }
@@ -1395,7 +1533,7 @@ struct NearbyReferenceSnapshots final {
                                       position.z - observer.position().z};
         const auto distance = std::hypot(delta.x, delta.y, delta.z);
         if (!std::isfinite(distance)) {
-            if (is_nearby_item_type(type)) result.items_observation = "partial";
+            if (is_item) result.items_observation = "partial";
             else result.points_of_interest_observation = "partial";
             continue;
         }
@@ -1404,9 +1542,32 @@ struct NearbyReferenceSnapshots final {
                            delta.y * observer.forward().value().y +
                            delta.z * observer.forward().value().z;
         const auto perpendicular = std::sqrt(std::max(0.0, distance * distance - along * along));
-        const auto looking_at = along >= 0.0 && perpendicular <= 75.0;
+        bool looking_at = along >= 0.0 && perpendicular <= 75.0;
+        const auto ref_id = reference->GetFormID();
+        if (picked_ref_id != 0 && ref_id == picked_ref_id) {
+            looking_at = true;
+            picked_hit_object = true;
+        } else if (distance <= object_look_ray_distance && (is_item || (poi_kind != "door" && poi_kind != "map_marker"))) {
+            core::Vec3 bound_center = position;
+            double bound_radius = 8.0;
+            (void)object_probe::read_world_bound_sphere(reference->Get3D(), bound_center, bound_radius);
+            const core::Vec3 to_center{bound_center.x - observer.position().x,
+                                       bound_center.y - observer.position().y,
+                                       bound_center.z - observer.position().z};
+            const double ray_along = to_center.x * observer.forward().value().x +
+                                     to_center.y * observer.forward().value().y +
+                                     to_center.z * observer.forward().value().z;
+            if (ray_along > 0.0 && ray_along < best_ray_along) {
+                const double dist_sq = to_center.x * to_center.x + to_center.y * to_center.y + to_center.z * to_center.z;
+                const double ray_perp = std::sqrt(std::max(0.0, dist_sq - ray_along * ray_along));
+                if (ray_perp <= bound_radius) {
+                    best_ray_along = ray_along;
+                    ray_hit_form_id = ref_id;
+                }
+            }
+        }
 
-        if (is_nearby_item_type(type)) {
+        if (is_item) {
 #if !defined(SYNTH_WITH_F4SEVR)
             static REL::Relocation<std::uintptr_t> count_vtable{RE::VTABLE::ExtraCount[0]};
             auto metadata = inventory_metadata(*base, reference->extraList, count_vtable.address());
@@ -1427,15 +1588,16 @@ struct NearbyReferenceSnapshots final {
             const auto weight = std::isfinite(raw_weight) && raw_weight > 0.0 ? raw_weight : 0.0;
             const auto value = std::max<std::int32_t>(0, raw_value);
 #endif
+            const bool is_held = grabbed != nullptr && grabbed.get() == reference.get();
             candidates.push_back(Candidate{
-                distance,
+                distance, ref_id, is_held || (picked_ref_id != 0 && ref_id == picked_ref_id),
                 core::NearbyItemSnapshot{
-                    reference->GetFormID(), base->GetFormID(), cell->GetFormID(),
+                    ref_id, base->GetFormID(), cell->GetFormID(),
                     std::move(reference_plugin), std::move(base_plugin), cell_plugin,
                     std::move(name), position, distance,
                     weight, count, value,
                     static_cast<std::uint16_t>(type), reference->IsCrimeToActivate(),
-                    looking_at, grabbed != nullptr && grabbed.get() == reference.get()},
+                    looking_at, is_held},
                 std::nullopt});
         } else {
             auto name = bounded_label(reference->GetDisplayFullName());
@@ -1444,14 +1606,30 @@ struct NearbyReferenceSnapshots final {
             const auto locked = lock != nullptr &&
                                 lock->GetLockLevel(reference.get()) != RE::LOCK_LEVEL::kUnlocked;
             candidates.push_back(Candidate{
-                distance, std::nullopt,
+                distance, ref_id, picked_ref_id != 0 && ref_id == picked_ref_id, std::nullopt,
                 core::PointOfInterestSnapshot{
-                    reference->GetFormID(), base->GetFormID(), cell->GetFormID(),
+                    ref_id, base->GetFormID(), cell->GetFormID(),
                     std::move(reference_plugin), std::move(base_plugin), cell_plugin,
                     std::move(name), poi_kind, position, distance, locked, looking_at}});
         }
     }
+    const auto now = core::SnapshotClock::now();
+    std::uint32_t aimed_id = picked_hit_object ? picked_ref_id : ray_hit_form_id;
+    if (aimed_id != 0) {
+        recent_aimed_object_cache().record(aimed_id, cell->GetFormID(), now);
+    } else if (const auto remembered = recent_aimed_object_cache().recent(cell->GetFormID(), now)) {
+        aimed_id = *remembered;
+    }
+    if (aimed_id != 0) {
+        for (auto& candidate : candidates) {
+            if (candidate.form_id != aimed_id || candidate.distance > object_look_ray_distance) continue;
+            candidate.prioritized = true;
+            if (candidate.item) candidate.item->looking_at = true;
+            if (candidate.point_of_interest) candidate.point_of_interest->looking_at = true;
+        }
+    }
     std::ranges::sort(candidates, [](const Candidate& left, const Candidate& right) {
+        if (left.prioritized != right.prioritized) return left.prioritized;
         return left.distance < right.distance;
     });
     for (auto& candidate : candidates) {

@@ -53,6 +53,132 @@ public:
     using TerminalHook = std::function<void(presentation::DialogueDelivery, bool)>;
     using HeardReceipt = client::HeardReceipt;
 
+    // Resolved Item NPC speaker placement for caption admission, Recent Context, and 3D spatial audio.
+    struct ObjectSpeakerLocation final {
+        std::uint32_t speaker_form_id{};   // Original plugin FormID (server identity)
+        std::uint32_t location_form_id{};  // Current world reference FormID (original or moved 0xFF); 0 while carried
+        core::Vec3 position{};             // World ref position, or player position while carried
+        bool carried{};
+        bool is_object{true};
+    };
+    using ObjectSpeakerResolver = std::function<std::optional<ObjectSpeakerLocation>(
+        const core::RuntimeSnapshot&, const protocol_native::Identity&)>;
+    using ObjectLineEndedHook = std::function<void(std::uint32_t)>;
+
+    struct CaptionAdmissionResult final {
+        std::shared_ptr<presentation::SceneAdmission> admission;
+        bool recent_npc{};
+        bool is_object_speaker{};
+        std::uint32_t object_speaker_form_id{};
+    };
+
+    void set_object_speaker_resolver(ObjectSpeakerResolver resolver) {
+        std::scoped_lock lock{resolver_mutex_};
+        object_speaker_resolver_ = std::move(resolver);
+    }
+
+    void set_object_line_ended_hook(ObjectLineEndedHook hook) {
+        std::scoped_lock lock{resolver_mutex_};
+        object_line_ended_hook_ = std::move(hook);
+    }
+
+    // Resolves an Item NPC speaker against the live resolver first (handling carried inventory items, moved 0xFF
+    // dropped items, and all world object kinds), then falls back to exact plugin-ref matches in the snapshot.
+    [[nodiscard]] static std::optional<ObjectSpeakerLocation> resolve_object_speaker(
+        const core::RuntimeSnapshot& snapshot, const protocol_native::Identity& actor,
+        const ObjectSpeakerResolver& resolver = {}) {
+        if (resolver) {
+            if (auto resolved = resolver(snapshot, actor)) return resolved;
+        }
+        if (actor.playthrough_id != snapshot.player().playthrough_id()) return std::nullopt;
+        const auto key = wire_actor_key(actor);
+        for (const auto& item : snapshot.nearby_items()) {
+            if (!item.reference_origin_plugin) continue;
+            char form_id[11]{};
+            std::snprintf(form_id, sizeof(form_id), "0x%08X", item.reference_id);
+            if (key == wire_actor_key({form_id, *item.reference_origin_plugin, actor.playthrough_id, {}})) {
+                return ObjectSpeakerLocation{item.reference_id, item.reference_id, item.position, item.held, true};
+            }
+        }
+        for (const auto& poi : snapshot.points_of_interest()) {
+            if (!poi.reference_origin_plugin || poi.kind == "door" || poi.kind == "map_marker") continue;
+            char form_id[11]{};
+            std::snprintf(form_id, sizeof(form_id), "0x%08X", poi.reference_id);
+            if (key == wire_actor_key({form_id, *poi.reference_origin_plugin, actor.playthrough_id, {}})) {
+                return ObjectSpeakerLocation{poi.reference_id, poi.reference_id, poi.position, false, true};
+            }
+        }
+        return std::nullopt;
+    }
+
+    // Engine-free caption admission and Recent Context eligibility for actors and Item NPCs (placed, moved 0xFF, carried).
+    [[nodiscard]] static CaptionAdmissionResult build_caption_admission(
+        const protocol_native::Dialogue& dialogue, const core::CancellationToken& cancellation,
+        const Snapshot& snapshot, bool combat_bark, bool has_private_terminal,
+        std::optional<core::SnapshotClock::time_point> companion_start_by,
+        const ObjectSpeakerResolver& resolver = {}) {
+        auto admission = std::make_shared<presentation::SceneAdmission>();
+        admission->original = snapshot;
+        bool is_object_speaker{};
+        std::uint32_t object_speaker_form_id{};
+        const auto retain = [&](const protocol_native::Identity& actor, bool is_speaker) {
+            if (!snapshot) { admission->rejected.store(true); return; }
+            const auto key = wire_actor_key(actor);
+            if (key == wire_actor_key(wire_identity(snapshot->player()))) return;
+            const auto found = std::ranges::find_if(snapshot->actors(), [&](const auto& value) {
+                return wire_actor_key(wire_identity(value)) == key;
+            });
+            if (found == snapshot->actors().end()) {
+                // Item NPC (npc.object.v1): admit placed world objects, moved 0xFF dropped items, and carried items.
+                // No RE::Actor is retained, so face animation, gestures, drunk state, and actor facing stay skipped.
+                if (const auto resolved = resolve_object_speaker(*snapshot, actor, resolver)) {
+                    if (is_speaker) {
+                        is_object_speaker = true;
+                        object_speaker_form_id = resolved->speaker_form_id;
+                    }
+                    return;
+                }
+                admission->rejected.store(true);
+                return;
+            }
+            admission->actors.push_back({cancellation, found->form_id(), found->base_form_id(), found->origin_plugin(),
+                found->base_origin_plugin(), found->playthrough_id(), found->name(), true});
+        };
+        if (const auto* actor = std::get_if<protocol_native::Identity>(&dialogue.speaker)) {
+            retain(*actor, true);
+            if (combat_bark && !admission->actors.empty())
+                admission->combat_speaker_form_id = admission->actors.front().form_id;
+            if (companion_start_by) {
+                if (admission->actors.empty()) admission->rejected.store(true);
+                else admission->companion_speaker_form_id = admission->actors.front().form_id;
+                admission->start_by = companion_start_by;
+            }
+        }
+        // Retained NPC speakers AND present Item NPC speakers qualify for Recent Context (`Name: text`).
+        // A listener alone cannot turn narration into public chat.
+        const bool recent_npc = !has_private_terminal &&
+                                std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
+                                (!admission->actors.empty() || is_object_speaker);
+        if (dialogue.listener) retain(*dialogue.listener, false);
+        return CaptionAdmissionResult{std::move(admission), recent_npc, is_object_speaker, object_speaker_form_id};
+    }
+
+    // Builds the RuntimeSpeechOwner for a 3D-spatialized Item NPC line (world ref or carried on player).
+    [[nodiscard]] static std::optional<runtime::RuntimeSpeechOwner> build_object_speech_owner(
+        const protocol_native::Line& line, const protocol_native::Dialogue& dialogue,
+        const protocol_native::Identity& actor, const ObjectSpeakerLocation& location,
+        const core::CancellationToken& cancellation) {
+        if (!dialogue.speech || location.speaker_form_id == 0 || actor.origin_plugin.empty() ||
+            actor.playthrough_id.empty()) return std::nullopt;
+        runtime::RuntimeSpeechOwner owner{
+            line.generation, line.request_id, line.turn_id, dialogue.speech->utterance_id,
+            {location.speaker_form_id, actor.origin_plugin, actor.playthrough_id}, cancellation};
+        owner.object_speaker = true;
+        owner.object_location_form_id = location.carried ? 0U : location.location_form_id;
+        owner.object_carried = location.carried;
+        return owner;
+    }
+
     struct Dependencies final {
         SynthClient& client;
         // Receipts keep background admission on the session's network lane, never the control lane.
@@ -194,6 +320,18 @@ public:
         return playback_.enqueue(std::move(clip));
     }
     void interrupt_playback() noexcept { playback_.interrupt(); rechat_voice_.interrupt(); }
+    // Stops active/queued playback when an Item NPC moves containers, drops, or unloads mid-reply.
+    void stop_object_speaker(std::uint32_t speaker_form_id) noexcept {
+        if (speaker_form_id == 0) return;
+        char form[11]{};
+        std::snprintf(form, sizeof(form), "0x%08X", speaker_form_id);
+        const auto active_primary = playback_.active_frame();
+        const auto active_rechat = rechat_voice_.active_frame();
+        if ((active_primary && active_primary->speaker_id == form) ||
+            (active_rechat && active_rechat->speaker_id == form)) {
+            interrupt_playback();
+        }
+    }
     void halt_playback() noexcept { rechat_voice_.halt(); playback_.halt(); }
 
     [[nodiscard]] bool jobs_active() const noexcept { return speech_jobs_.load(std::memory_order_acquire) != 0; }
@@ -247,61 +385,38 @@ public:
         const core::CancellationToken& cancellation, const Snapshot& snapshot, bool combat_bark,
         ConversationHolds& holds, std::optional<core::SnapshotClock::time_point> companion_start_by = std::nullopt,
         std::function<void(presentation::DialogueDelivery, bool)> private_terminal = {}) {
-        auto admission = std::make_shared<presentation::SceneAdmission>();
-        admission->original = snapshot;
-        const auto retain = [&](const protocol_native::Identity& actor) {
-            if (!snapshot) { admission->rejected.store(true); return; }
-            const auto key = wire_actor_key(actor);
-            if (key == wire_actor_key(wire_identity(snapshot->player()))) return;
-            const auto found = std::ranges::find_if(snapshot->actors(),[&](const auto& value) {
-                return wire_actor_key(wire_identity(value)) == key; });
-            if (found == snapshot->actors().end()) {
-                // An object NPC (npc.object.v1) speaks as an item of this scene: no actor is retained, so its line plays
-                // centred with no face, gesture or facing. Any other unknown speaker is still rejected.
-                const auto item = std::ranges::find_if(snapshot->nearby_items(), [&](const auto& value) {
-                    char form_id[11]{};
-                    std::snprintf(form_id, sizeof(form_id), "0x%08X", value.reference_id);
-                    return value.reference_origin_plugin && actor.playthrough_id == snapshot->player().playthrough_id() &&
-                        wire_actor_key(actor) == wire_actor_key({form_id, *value.reference_origin_plugin, actor.playthrough_id, {}});
-                });
-                if (item == snapshot->nearby_items().end()) admission->rejected.store(true);
-                return;
-            }
-            admission->actors.push_back({cancellation,found->form_id(),found->base_form_id(),found->origin_plugin(),
-                found->base_origin_plugin(),found->playthrough_id(),found->name(),true});
-        };
+        auto built = build_caption_admission(dialogue, cancellation, snapshot, combat_bark,
+                                             static_cast<bool>(private_terminal), companion_start_by,
+                                             object_speaker_resolver());
+        auto admission = std::move(built.admission);
+        const bool recent_npc = built.recent_npc;
         std::optional<presentation::DialogueCaption::Gesture> gesture;
         std::optional<std::uint64_t> drunk_until;
-        if (const auto* actor = std::get_if<protocol_native::Identity>(&dialogue.speaker)) {
-            retain(*actor);
-            if (line.runtime_variant == "flat" && !private_terminal && !admission->actors.empty())
+        if (std::holds_alternative<protocol_native::Identity>(dialogue.speaker) && !admission->actors.empty()) {
+            if (line.runtime_variant == "flat" && !private_terminal)
                 drunk_until = combat_bark ? 0 : dialogue.drunk_until_ticks;
             // Only a retained NPC speaker of an ordinary flat line plays the server's gesture.
-            if (!combat_bark && !companion_start_by && client_.speech_gestures_ready() && dialogue.gesture && line.runtime_variant == "flat" &&
-                !private_terminal && !admission->actors.empty()) {
+            if (!combat_bark && !companion_start_by && client_.speech_gestures_ready() && dialogue.gesture &&
+                line.runtime_variant == "flat" && !private_terminal) {
                 const auto& speaker = admission->actors.front();
                 gesture = presentation::DialogueCaption::Gesture{speaker.form_id, speaker.origin_plugin, speaker.playthrough_id,
                     dialogue.gesture->cue, dialogue.gesture->plugin, dialogue.gesture->idle_form_id};
             }
-            if (combat_bark && !admission->actors.empty())
-                admission->combat_speaker_form_id = admission->actors.front().form_id;
-            if (companion_start_by) {
-                // An owned companion remark without its retained speaker is never presented.
-                if (admission->actors.empty()) admission->rejected.store(true);
-                else admission->companion_speaker_form_id = admission->actors.front().form_id;
-                admission->start_by = companion_start_by;
-            }
         }
-        // Only a retained NPC speaker qualifies. A listener alone cannot turn narration into public chat.
-        const bool recent_npc = !private_terminal && std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
-                                !admission->actors.empty();
-        if (dialogue.listener) retain(*dialogue.listener);
         const auto facing=snapshot ? bind_speech_facing(line,dialogue,*snapshot,cancellation) : nullptr;
         if (facing) {
             holds.add(facing->speaker,cancellation);
             holds.add(facing->listener,cancellation);
         }
         auto on_terminal = private_terminal ? std::move(private_terminal) : receipt_hook(line, dialogue, snapshot);
+        std::function<void()> on_finish;
+        if (built.is_object_speaker && built.object_speaker_form_id != 0) {
+            if (auto ended = object_line_ended_hook()) {
+                on_finish = [ended = std::move(ended), speaker_id = built.object_speaker_form_id] {
+                    ended(speaker_id);
+                };
+            }
+        }
         // A fast NPC caption may bypass the media lane. Bind it to this request's queued player line.
         std::scoped_lock lock{player_mutex_};
         std::weak_ptr<const presentation::DialogueCaption> preceding_player;
@@ -320,7 +435,7 @@ public:
             .text = dialogue.text, .cancellation = cancellation,
             .facing = facing,
             .trace = trace_, .request_id = line.request_id, .line_id = line.line_id, .context_sequence = line.context_sequence,
-            .admission = std::move(admission), .on_terminal = std::move(on_terminal),
+            .admission = std::move(admission), .on_terminal = std::move(on_terminal), .on_finish = std::move(on_finish),
             .recent_npc_pending = recent_npc, .preceding_player = preceding_player, .gesture = std::move(gesture),
             .drunk_until_ticks = drunk_until,
             .prepare_rechat = dialogue.timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready(),
@@ -374,8 +489,13 @@ public:
                 playback_.interrupt_music_song(generation);
             }
         }
-        if (!failed_playback_caption_ && !playback_.pump(generation,
-            [&runtime](const auto& owner, bool discard) { return runtime.set_speech_owner(owner, discard); },
+        const auto primary_owner_pump = [&runtime](const std::optional<runtime::RuntimeSpeechOwner>& owner, bool discard) {
+            if (owner && owner->object_speaker) {
+                return runtime.set_speech_owner(std::nullopt, discard) && !owner->cancellation.is_cancelled();
+            }
+            return runtime.set_speech_owner(owner, discard);
+        };
+        if (!failed_playback_caption_ && !playback_.pump(generation, primary_owner_pump,
             &failed_playback_caption_, core::SnapshotClock::now(), !rechat_voice_.idle(),
             !line_timing_.ready(LineTiming::Clock::now()))) {
             notify_(failed_playback_caption_ ? "SYNTH voice playback failed; dialogue remains available as text"
@@ -395,8 +515,13 @@ public:
         if (!menu_open && client_.timed_rechat_ready() && line_timing_.secondVoice())
             playback_.offer_rechat(rechat_voice_, generation,
                 line_timing_.ready(LineTiming::Clock::now()) ? line_timing_.overlap(line) : 0);
-        if (!rechat_voice_.pump(generation,
-            [&runtime](const auto& owner, bool discard) { return runtime.set_rechat_owner(owner, discard); }))
+        const auto rechat_owner_pump = [&runtime](const std::optional<runtime::RuntimeSpeechOwner>& owner, bool discard) {
+            if (owner && owner->object_speaker) {
+                return runtime.set_rechat_owner(std::nullopt, discard) && !owner->cancellation.is_cancelled();
+            }
+            return runtime.set_rechat_owner(owner, discard);
+        };
+        if (!rechat_voice_.pump(generation, rechat_owner_pump))
             notify_("SYNTH reply playback failed");
         if (!menu_open) {
             refresh_active_speech_spatial(rechat_voice_, rechat_pose_, generation, runtime);
@@ -748,22 +873,29 @@ private:
             for (const auto& candidate : snapshot->actors()) {
                 if (source == nullptr && matches(candidate)) source = &candidate;
             }
-            // An object NPC (npc.object.v1) speaks as a nearby item, not an actor: play it as a non-owned centred
-            // clip, like the narrator, so the actor-lease check and face animation do not drop or misroute it.
-            if (source == nullptr && std::ranges::any_of(snapshot->nearby_items(), [&](const auto& item) {
-                    char form_id[11]{};
-                    std::snprintf(form_id, sizeof(form_id), "0x%08X", item.reference_id);
-                    return item.reference_origin_plugin && actor->playthrough_id == snapshot->player().playthrough_id() &&
-                           wire_actor_key(*actor) == wire_actor_key({form_id, *item.reference_origin_plugin, actor->playthrough_id, {}});
-                })) speaker_id = "narrator";
-            if (source) speech_owner = runtime::RuntimeSpeechOwner{
-                line.generation, line.request_id, line.turn_id, dialogue.speech->utterance_id,
-                {source->form_id(), source->origin_plugin(), source->playthrough_id()}, cancellation};
-            if (source && source->form_id() != 0x14 && audio_.spatial_playback) {
-                spatial_settings = speech_spatial_settings(volume);
+            std::optional<core::Vec3> source_position;
+            if (source) {
+                speech_owner = runtime::RuntimeSpeechOwner{
+                    line.generation, line.request_id, line.turn_id, dialogue.speech->utterance_id,
+                    {source->form_id(), source->origin_plugin(), source->playthrough_id()}, cancellation};
+                source_position = source->position();
+                if (source->form_id() != 0x14 && audio_.spatial_playback) {
+                    spatial_settings = speech_spatial_settings(volume);
+                }
+            } else if (const auto object_location = resolve_object_speaker(*snapshot, *actor, object_speaker_resolver())) {
+                // Item NPC (npc.object.v1): play 3D spatial audio from its world reference (or player pose when carried),
+                // without actor mouth hold, lip sync, expression, gesture, or facing.
+                speech_owner = build_object_speech_owner(line, dialogue, *actor, *object_location, cancellation);
+                source_position = object_location->position;
+                animation.reset();
+                if (speech_owner && audio_.spatial_playback) {
+                    spatial_settings = speech_spatial_settings(volume);
+                } else if (!speech_owner) {
+                    speaker_id = "narrator";
+                }
             }
             const auto* listener = snapshot->effective_listener_pose(core::SnapshotClock::now());
-            if (source != nullptr && listener != nullptr && audio_.spatial_playback) {
+            if (source_position.has_value() && listener != nullptr && audio_.spatial_playback) {
                 audio::SpatialScene scene;
                 const auto make_pose = [](const core::WorldPose& pose) {
                     const auto& forward = pose.forward().value();
@@ -781,7 +913,7 @@ private:
                                                 : std::nullopt,
                                             1);
                 (void)scene.set_source(speaker_id,
-                                       {source->position().x, source->position().y, source->position().z});
+                                       {source_position->x, source_position->y, source_position->z});
                 if (const auto azimuth = scene.azimuth_sine(speaker_id)) {
                     pan = static_cast<float>(audio_.invert_heading ? -*azimuth : *azimuth);
                 }
@@ -811,7 +943,7 @@ private:
             return;
         }
         std::function<audio::PlaybackHold()> hold;
-        if (speech_owner) hold = mouth_busy_hold(speech_owner->speaker.form_id, line.generation);
+        if (speech_owner && !speech_owner->object_speaker) hold = mouth_busy_hold(speech_owner->speaker.form_id, line.generation);
         // A missed overlap window returns to the serial receipt barrier, including a pause during recapture.
         std::function<audio::PlaybackHold()> parent_receipt;
         if (timed_parent && timed_parent->prepare_rechat) {
@@ -824,9 +956,12 @@ private:
                 return audio::PlaybackHold::none;
             };
         }
-        auto facing = bind_speech_facing(line, dialogue, *snapshot, cancellation);
+        auto facing = (speech_owner && speech_owner->object_speaker)
+                          ? nullptr
+                          : bind_speech_facing(line, dialogue, *snapshot, cancellation);
         // The flat adapter may also silence the addressed NPC's vanilla voice ([Audio] MuteListenerVoice).
-        if (speech_owner && facing && facing->listener.form_id != 0x14) speech_owner->listener = facing->listener;
+        if (speech_owner && !speech_owner->object_speaker && facing && facing->listener.form_id != 0x14)
+            speech_owner->listener = facing->listener;
         const auto parent_state = timed_parent ? timed_parent->delivery->load() : presentation::DialogueDelivery::spoken;
         if (timed_parent && (timed_parent->scene_rejected() || timed_parent->cancellation.is_cancelled() ||
             (parent_state != presentation::DialogueDelivery::spoken && parent_state != presentation::DialogueDelivery::playing))) {
@@ -902,6 +1037,18 @@ private:
     std::mutex filler_mutex_;
     std::atomic<std::shared_ptr<FillerAdmission>> filler_{};
     std::unique_ptr<tasks::TaskLanes> filler_lane_;
+    [[nodiscard]] ObjectSpeakerResolver object_speaker_resolver() const {
+        std::scoped_lock lock{resolver_mutex_};
+        return object_speaker_resolver_;
+    }
+    [[nodiscard]] ObjectLineEndedHook object_line_ended_hook() const {
+        std::scoped_lock lock{resolver_mutex_};
+        return object_line_ended_hook_;
+    }
+
+    mutable std::mutex resolver_mutex_;
+    ObjectSpeakerResolver object_speaker_resolver_;
+    ObjectLineEndedHook object_line_ended_hook_;
     std::mutex player_mutex_;
     std::vector<std::weak_ptr<const presentation::DialogueCaption>> queued_players_;
     presentation::DialogueCaptions captions_;

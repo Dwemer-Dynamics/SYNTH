@@ -33,18 +33,45 @@ inline constexpr float creation_glow_duration_seconds = 2.0f;
 inline constexpr float drop_search_distance = 1024.0f;
 inline constexpr std::size_t drop_candidate_limit = 32;
 
+// Game thread only: apply a custom name or restore the previous display name on a loaded world reference.
+// When previous_name_out is non-null and empty, captures the reference's original display name before overriding.
+inline bool apply_or_restore_display_name(std::uint32_t ref_form_id, std::string_view wanted_name,
+                                          std::string* previous_name_out = nullptr) noexcept {
+    if (ref_form_id == 0 || wanted_name.empty()) return false;
+    try {
+        auto* ref = RE::TESForm::GetFormByID<RE::TESObjectREFR>(ref_form_id);
+        if (!ref || ref->IsDeleted()) return false;
+        const auto current = commonlib::bounded_label(ref->GetDisplayFullName());
+        if (previous_name_out && previous_name_out->empty()) {
+            if (!current.empty() && current != wanted_name) {
+                *previous_name_out = current;
+            } else if (const auto* base = ref->GetObjectReference()) {
+                if (const auto* full = base->As<RE::TESFullName>()) {
+                    const auto base_name = commonlib::bounded_label(full->GetFullName());
+                    if (!base_name.empty()) *previous_name_out = base_name;
+                }
+            }
+        }
+        if (current == wanted_name) return true;
+        if (!ref->extraList) ref->extraList = RE::make_smart<RE::ExtraDataList>();
+        if (!ref->extraList) return false;
+        const std::string owned{wanted_name};
+        ref->extraList->SetOverrideName(owned.c_str());
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 // Game thread only: stamp the Item NPC's custom name onto the world reference so it travels into player
 // inventory and back out on drop, and play a 2-second creation glow (silent no-op if the shader is missing).
-inline bool apply_creation_name_and_glow(std::uint32_t ref_form_id, std::string_view name) noexcept {
+inline bool apply_creation_name_and_glow(std::uint32_t ref_form_id, std::string_view name,
+                                         std::string* previous_name_out = nullptr) noexcept {
     if (ref_form_id == 0 || name.empty()) return false;
     try {
         auto* ref = RE::TESForm::GetFormByID<RE::TESObjectREFR>(ref_form_id);
         if (!ref || ref->IsDeleted()) return false;
-        if (!ref->extraList) ref->extraList = RE::make_smart<RE::ExtraDataList>();
-        if (ref->extraList) {
-            const std::string owned{name};
-            ref->extraList->SetOverrideName(owned.c_str());
-        }
+        (void)apply_or_restore_display_name(ref_form_id, name, previous_name_out);
         bool glow = false;
         if (auto* data = RE::TESDataHandler::GetSingleton()) {
             if (auto* shader = data->LookupForm<RE::TESEffectShader>(creation_glow_shader_id, "Fallout4.esm")) {

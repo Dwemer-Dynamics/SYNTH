@@ -383,6 +383,11 @@ struct RuntimeSpeechOwner final {
     std::optional<RuntimeActorIdentity> listener{};
     // SYNTH voices a silent game line (Voice Silent Game Lines): the NPC's own next line is never stopped for it.
     bool game_line{};
+    // Item NPC (npc.object.v1): 3D spatial voice originates from object_location_form_id (or player when carried),
+    // never reserving an actor voice/mouth slot.
+    bool object_speaker{};
+    std::uint32_t object_location_form_id{};
+    bool object_carried{};
 };
 
 // Fresh immutable coordinates for one owning clip, copied only on the game thread.
@@ -472,6 +477,12 @@ public:
     [[nodiscard]] virtual std::optional<RuntimeSpeechSpatial> capture_speech_spatial(const RuntimeSpeechOwner&) {
         assert_game_thread();
         return std::nullopt;
+    }
+    // Game thread (flat only): apply or restore an Item NPC's display name on a loaded world reference.
+    // Returns true when the reference already carries wanted_name or was updated to it.
+    [[nodiscard]] virtual bool apply_object_display_name(std::uint32_t, std::string_view, std::string* = nullptr) {
+        assert_game_thread();
+        return false;
     }
     virtual void update_conversation_holds(std::span<const RuntimeConversationHold>, bool = false) {
         assert_game_thread();

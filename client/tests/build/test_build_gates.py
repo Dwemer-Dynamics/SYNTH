@@ -552,8 +552,9 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         for blocking_getter in ("GetDisplayFullName", "GetDisplayName", "GetInstanceData", "GetByType"):
             self.assertNotIn(blocking_getter, metadata)
         references = capture.split("inline NearbyReferenceSnapshots nearby_reference_snapshots(", 1)[1].split("struct NearbyActorDiscovery", 1)[0]
-        self.assertIn("is_nearby_item_type(type) ? std::string{} : point_of_interest_kind(*reference, type)", references)
-        flat_items = references.split("#if !defined(SYNTH_WITH_F4SEVR)", 1)[1].split("#else", 1)[0]
+        self.assertIn("const bool is_item = is_carryable_nearby_item(*base, type);", references)
+        self.assertIn("is_item ? std::string{} : point_of_interest_kind(*reference, type)", references)
+        flat_items = references.split("if (is_item) {", 1)[1].split("#if !defined(SYNTH_WITH_F4SEVR)", 1)[1].split("#else", 1)[0]
         self.assertIn("inventory_metadata(*base, reference->extraList, count_vtable.address())", flat_items)
         self.assertIn("inventory_statistics(*base, metadata->instance.get())", flat_items)
         self.assertIn("metadata->reference_count", flat_items)
@@ -707,6 +708,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
             "OpenMicMute",
             "WriteDiary",
             "CancelConversation",
+            "ItemNpc",
         ):
             with self.subTest(hotkey=key):
                 self.assertIn(f'"{key}"', catalog)
@@ -730,7 +732,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         # Unbound is the shipped default for every hotkey.
         hotkeys = shipped.split("[Hotkeys]", 1)[1].split("[AutoActivate]", 1)[0]
         bindings = [line for line in hotkeys.splitlines() if "=" in line]
-        self.assertEqual(len(bindings), 11)
+        self.assertEqual(len(bindings), 12)
         for line in bindings:
             with self.subTest(line=line):
                 self.assertTrue(line.strip().endswith("=0"))
@@ -1755,7 +1757,9 @@ class WaitPackageGates(unittest.TestCase):
         session = read('src/client/plugin_session.hpp')
         dialogue = read('src/client/player_dialogue.hpp')
         self.assertNotIn('conversation_target(', session)
-        prepare = dialogue.split('std::optional<integration::PromptTarget> prepare_chat_target(', 1)[1].split('prepare_chat_targets(', 1)[0]
+        prepare_wrapper = dialogue.split('std::optional<integration::PromptTarget> prepare_chat_target(', 1)[1].split('prepare_chat_targets(', 1)[0]
+        self.assertIn('prepare_actor_chat_target(', prepare_wrapper)
+        prepare = dialogue.split('std::optional<integration::PromptTarget> prepare_actor_chat_target(', 1)[1].split('carried_object_npc_target(', 1)[0]
         self.assertIn('conversation_target(*snapshot, controls', prepare)
         voice = dialogue.split('std::optional<VoiceTurn> end_voice_capture(', 1)[1].split('pump_open_microphone(', 1)[0]
         self.assertIn('conversation_target(*snapshot, controls, &*retained,', voice)

@@ -21,10 +21,13 @@
     const settings = byId('settings');
     const select = byId('profile-select');
     const message = byId('chat-input');
-    // True while the chat shows CHIM 4's no-target state (showNobodyChat).
+    // True while the chat shows the no-target state (showNobodyChat).
     let nobodyChat = false;
     // True in the chat opened with no NPC while the private narrator can answer (showNarratorChat).
     let narratorChat = false;
+    // Scene drawer Item NPC choices and currently selected Item NPC (1-based oid, 0 = none).
+    let objectChoices = [];
+    let selectedObject = 0;
     const note = byId('note');
     const discard = byId('discard-chat');
     let lastEditor = null;
@@ -164,10 +167,10 @@
     function syncControls() {
         syncSuggestions();
         const busy = savingNote || !!pendingSend;
-        // The no-NPC chat has nobody to hear a line until a narrator is Talking.
-        const silent = narratorChat && !narratorTab.answering();
+        // The no-NPC chat has nobody to hear a line until an Item NPC or a narrator is Talking.
+        const silent = selectedObject === 0 && (nobodyChat || (narratorChat && !narratorTab.answering()));
         message.disabled = busy || silent;
-        byId('send').disabled = busy || silent || controlsBusy || groupUnavailable();
+        byId('send').disabled = busy || silent || controlsBusy || (selectedObject === 0 && groupUnavailable());
         chat.querySelectorAll('#chat-controls :is(button,select,input), #advanced-ai :is(button,select)').forEach(node => {
             node.disabled = controlsBusy || !!pendingSend || (node.id === 'chat-model' && !node.querySelector('option:not([disabled])'));
         });
@@ -786,6 +789,13 @@
         document.body.classList.remove('open');
         showScene(false);
         byId('lines').textContent = byId('chat-target-list').textContent = '';
+        const objectList = byId('chat-object-list');
+        if (objectList) {
+            objectList.replaceChildren();
+            objectList.hidden = true;
+        }
+        objectChoices = [];
+        selectedObject = 0;
         byId('recipient').classList.remove('is-nobody');
         nobodyChat = narratorChat = false;
         message.value = note.value = '';
@@ -1174,7 +1184,7 @@
             path.setAttribute('d', 'M12 2 2 7v10l10 5 10-5V7z M2 7l10 5 10-5 M12 12v10 M7 4.5l10 5');
             icon.append(path);
             button.append(icon, 'Item NPC');
-            button.dataset.help = 'Turn a nearby item into an NPC you can talk to';
+            button.dataset.help = 'Turn a nearby item or object into an NPC you can talk to';
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
                 showItemNpc();
@@ -1364,6 +1374,9 @@
             byId('voice-send').disabled = byId('voice-stop').disabled = true;
             byId('init-start').disabled = byId('locations-start').disabled = byId('quests-stop').disabled = true;
             showUtilities(false);
+        } else if (can('initialItemNpc') && can('itemNpc')) {
+            master.hidden = false;
+            showItemNpc();
         } else if (wheelReady) byId('target').click();
         else {
             master.hidden = false;
@@ -2202,6 +2215,13 @@
         sceneRows = [];
         groupRows = [];
         memberCount = 0;
+        objectChoices = [];
+        selectedObject = 0;
+        const objectList = byId('chat-object-list');
+        if (objectList) {
+            objectList.replaceChildren();
+            objectList.hidden = true;
+        }
         if (groupTools) {
             groupTools.hidden = !can('manualGroup');
             byId('group-auto').disabled = byId('group-end').disabled = true;
@@ -2658,14 +2678,15 @@
     function drawMembership() {
         if (!sceneRows.length) return;
         const names = groupRows.map(id => sceneRows[id - 1].name);
-        // As in CHIM 4 the pill names who answers: one NPC, or Auto with the group in its tooltip.
-        byId('recipient').textContent = directRow ? sceneRows[directRow - 1].name : 'Auto';
+        const activeObj = selectedObject > 0 ? objectChoices.find(item => item.oid === selectedObject) : null;
+        // The pill names who answers: selected Item NPC, one NPC, or Auto with the group in its tooltip.
+        byId('recipient').textContent = activeObj ? activeObj.name : directRow ? sceneRows[directRow - 1].name : 'Auto';
         if (hypnosisArmed) setHypnosisArmed(true);
-        byId('recipient').title = directRow ? sceneRows[directRow - 1].name :
+        byId('recipient').title = activeObj ? activeObj.name : directRow ? sceneRows[directRow - 1].name :
             memberCount !== names.length ? 'Group members: ' + memberCount + ' (some unavailable)' :
             names.length ? 'Group: ' + names.join(', ') : 'Nearest NPC';
         groupTools.querySelector('.group-count')?.replaceChildren('Group · ' + memberCount + ' of 6');
-        byId('group-auto').setAttribute('aria-pressed', String(!directRow));
+        byId('group-auto').setAttribute('aria-pressed', String(!directRow && !activeObj));
         byId('group-auto').disabled = !!pendingGroup || memberCount !== names.length;
         byId('group-end').disabled = !!pendingGroup || !memberCount;
         // End Group disables while pending and hides at zero, so return its focus to Auto after the ack.
@@ -2683,7 +2704,7 @@
             row.querySelector('.scene-tag').hidden = !box.checked;
             box.disabled = !!pendingGroup || (!box.checked && memberCount >= 6);
             row.querySelector('.scene-direct').disabled = !!pendingGroup;
-            row.querySelector('.scene-direct').setAttribute('aria-pressed', String(id === directRow));
+            row.querySelector('.scene-direct').setAttribute('aria-pressed', String(selectedObject === 0 && id === directRow));
         });
     }
 
@@ -2770,6 +2791,115 @@
             list.querySelector('[data-rid="1"] .scene-profile').click();
         }
         destination = '';
+    }
+
+    // Renders present Item NPCs in the Scene drawer (DOM-safe textContent only; never joins manual Groups).
+    function renderObjectChoices() {
+        const list = byId('chat-object-list');
+        if (!list) return;
+        list.replaceChildren();
+        const activeObj = selectedObject > 0 ? objectChoices.find(item => item.oid === selectedObject) : null;
+        if (activeObj) {
+            nobodyChat = false;
+            const recipient = byId('recipient');
+            recipient.textContent = recipient.title = activeObj.name;
+            recipient.classList.remove('is-nobody');
+            message.placeholder = 'Say something to ' + activeObj.name + '...';
+            byId('composer').hidden = false;
+        } else if (!sceneRows.length && !narratorChat && !chat.hidden) {
+            showNobodyChat();
+        }
+        if (!objectChoices.length) {
+            list.hidden = true;
+            syncControls();
+            return;
+        }
+        const heading = document.createElement('li');
+        heading.className = 'scene-object-heading';
+        heading.textContent = 'Item NPCs';
+        list.append(heading);
+        for (const item of objectChoices) {
+            const row = document.createElement('li');
+            row.className = 'scene-object-row' + (item.oid === selectedObject ? ' is-selected' : '');
+            row.dataset.oid = String(item.oid);
+
+            const label = document.createElement('span');
+            label.className = 'scene-object-label';
+            const nameEl = document.createElement('span');
+            nameEl.className = 'scene-object-name';
+            nameEl.textContent = item.name;
+            nameEl.title = item.name;
+            label.append(nameEl);
+
+            const meta = document.createElement('span');
+            meta.className = 'scene-object-meta';
+            const kindBadge = document.createElement('span');
+            kindBadge.className = 'scene-object-badge';
+            kindBadge.textContent = 'Item';
+            meta.append(kindBadge);
+            if (item.held) {
+                const heldBadge = document.createElement('span');
+                heldBadge.className = 'scene-object-badge';
+                heldBadge.textContent = 'Held';
+                meta.append(heldBadge);
+            }
+            if (item.isPrivate) {
+                const privBadge = document.createElement('span');
+                privBadge.className = 'scene-object-badge';
+                privBadge.textContent = 'Private';
+                meta.append(privBadge);
+            }
+            label.append(meta);
+
+            const metres = document.createElement('small');
+            metres.className = 'scene-object-distance';
+            if (!item.held && Number.isInteger(item.distance) && item.distance > 0) {
+                metres.textContent = Math.max(1, Math.round(item.distance / 70)) + ' m';
+            }
+            metres.hidden = !metres.textContent;
+
+            const talk = document.createElement('button');
+            talk.type = 'button';
+            talk.className = 'scene-object-talk';
+            talk.textContent = 'Talk';
+            talk.setAttribute('aria-pressed', String(item.oid === selectedObject));
+            talk.setAttribute('aria-label', 'Talk to ' + item.name);
+            talk.onclick = () => {
+                if (disconnected || pendingClose || pendingSend) return;
+                const next = item.oid === selectedObject ? 0 : item.oid;
+                command('objectTalk', {object: next});
+            };
+            row.append(label, metres, talk);
+            list.append(row);
+        }
+        if (activeObj && !sceneRows.length && byId('show-npcs')?.getAttribute('aria-pressed') === 'false') {
+            showDescription(false);
+        }
+        const onNpcsTab = byId('show-npcs')?.getAttribute('aria-pressed') !== 'false' && byId('notes')?.hidden !== false;
+        list.hidden = !onNpcsTab;
+        if (sceneRows.length) drawMembership();
+        else syncControls();
+    }
+
+    function showObjectChoices(data) {
+        if (!Array.isArray(data.objects) || data.objects.length > MAX_ITEM_NPC_ITEMS) return;
+        const clean = [];
+        for (let i = 0; i < data.objects.length; ++i) {
+            const entry = data.objects[i];
+            if (!entry || !Number.isInteger(entry.oid) || entry.oid !== i + 1 ||
+                typeof entry.name !== 'string' || !entry.name.trim()) return;
+            clean.push({
+                oid: entry.oid,
+                name: entry.name.slice(0, 120),
+                distance: Number.isInteger(entry.distance) && entry.distance >= 0 ? entry.distance : 0,
+                held: entry.held === true,
+                isPrivate: entry.isPrivate === true
+            });
+        }
+        objectChoices = clean;
+        selectedObject = Number.isInteger(data.selected) && data.selected >= 0 && data.selected <= clean.length
+            ? data.selected : 0;
+        renderObjectChoices();
     }
 
     function watchProfile(number, retrying = false) {
@@ -3030,7 +3160,7 @@
     function send(selected = 0, speech = '', override = '') {
         if (savedRequest) return;
         if (!session || disconnected || controlsBusy || savingNote || pendingSend || !can('send') ||
-            groupUnavailable() || !(override || (selected ? speech : message.value)).trim()) return;
+            (selectedObject === 0 && groupUnavailable()) || !(override || (selected ? speech : message.value)).trim()) return;
         let text = override || message.value;
         if (hypnosisArmed && !override && !selected) {
             const line = hypnosisLine(message.value);
@@ -3051,6 +3181,7 @@
         clearSuggestions(!selected);
         pendingSend = ++request;
         syncControls();
+        if (selectedObject > 0) return command('objectSend', {object: selectedObject, text}, pendingSend);
         if (narratorChat) return command('narratorSend', {text}, pendingSend);
         if (selected) return command('sendSuggestion', {rid: 1, pair: selected, text: speech}, pendingSend);
         const action = directRow === undefined ? 'send' : directRow ? 'sendDirect' : 'sendAuto';
@@ -3153,6 +3284,8 @@
         if (data.type === 'menuPortrait') return showPortrait(data);
         if (chat.hidden) return;
         switch (data.type) {
+        case 'chatObjectState':
+            return showObjectChoices(data);
         case 'chatSetControls':
             return showControls(data);
         case 'narratorState':
@@ -3723,6 +3856,8 @@
     // The Narrator tab replaces the NPC list and the Scene Note in the Scene drawer.
     function showNarratorTab() {
         byId('chat-target-list').hidden = byId('notes').hidden = true;
+        const objectList = byId('chat-object-list');
+        if (objectList) objectList.hidden = true;
         if (groupTools) groupTools.hidden = true;
         byId('description').setAttribute('aria-expanded', 'false');
         byId('show-npcs').setAttribute('aria-pressed', 'false');
@@ -3738,6 +3873,8 @@
         if (fallback) fallback.hidden = available || nobodyChat || narratorChat;
         const expanded = open && available;
         byId('chat-target-list').hidden = expanded;
+        const objectList = byId('chat-object-list');
+        if (objectList) objectList.hidden = expanded || !objectChoices.length;
         if (groupTools) groupTools.hidden = expanded || !can('manualGroup');
         byId('notes').hidden = !expanded;
         byId('description').setAttribute('aria-expanded', String(expanded));
