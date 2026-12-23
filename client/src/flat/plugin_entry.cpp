@@ -1013,7 +1013,7 @@ void pump_runtime_impl(bool& dub_checked) {
             profile_timer_paused_at = {};
         }
         if (player_in_combat && !player_was_in_combat &&
-            configuration.behavior.cancel_dialogue_on_combat) {
+            session->cancels_dialogue_on_combat()) {
             session->interrupt_dialogue_for_combat();
             desktop_input.reset();
             drop_pip_vision_capture();

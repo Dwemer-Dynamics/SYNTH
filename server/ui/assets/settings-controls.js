@@ -178,7 +178,9 @@ window.SynthSettingControls = (() => {
                 presets.append(chip);
             }
         }
-        box.append(presets, amount, unitLabel);
+        const entry = node('span', 'sc-entry'); // The unit never wraps away from its number.
+        entry.append(amount, unitLabel);
+        box.append(presets, entry);
         return () => {
             const value = input.value === '' ? fallback : Number(input.value);
             amount.disabled = presets.disabled = input.disabled;

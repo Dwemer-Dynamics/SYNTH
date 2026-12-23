@@ -1480,6 +1480,12 @@ public:
     void drain_notifications(Present&& present) { notifications_.drain(std::forward<Present>(present)); }
 
     [[nodiscard]] const config::Config& configuration() const noexcept { return configuration_; }
+    // Settings > Conversations > Cancel On Player Combat when set on the web, otherwise the game's own setting.
+    [[nodiscard]] bool cancels_dialogue_on_combat() const noexcept {
+        const auto timing = client_.speech_timing();
+        return timing ? timing->cancel_on_combat.value_or(configuration_.behavior.cancel_dialogue_on_combat)
+                      : configuration_.behavior.cancel_dialogue_on_combat;
+    }
 
     using ControlState = ServerControl::State;
 
