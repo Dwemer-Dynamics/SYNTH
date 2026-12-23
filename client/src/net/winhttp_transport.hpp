@@ -242,7 +242,9 @@ public:
         // The native codecs always serialize type first. Reject mismatched preferences at the wire boundary.
         if (star != (request.common == HttpRequest::Common::star) ||
             (star && !request.body.starts_with(R"({"type":"settings.star.v1",)") &&
-                !request.body.starts_with(R"({"type":"settings.star.save.v1",)")) ||
+                !request.body.starts_with(R"({"type":"settings.star.save.v1",)") &&
+                !request.body.starts_with(R"({"type":"settings.star.v2",)") &&
+                !request.body.starts_with(R"({"type":"settings.star.save.v2",)")) ||
             (request.common == HttpRequest::Common::negotiate &&
                 (request.target != "/api/v1/settings/globals" ||
                     !request.body.starts_with(R"({"type":"settings.globals.v1",)"))))
