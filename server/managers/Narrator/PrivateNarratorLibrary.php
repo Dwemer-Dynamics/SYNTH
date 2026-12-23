@@ -29,6 +29,11 @@ final class PrivateNarratorLibrary
     public const OBJECT_HINT_CHARS = 200;
     // Playthrough rosters the page lists, newest first.
     public const MAX_ROSTERS = 20;
+    // Retired narrators the page lists, newest first.
+    public const MAX_RETIRED = 50;
+    public const IMPORT_FORMAT = 'synth-narrators';
+    // A full export of long narrators fits; a larger file is refused before it is read as JSON.
+    public const IMPORT_MAX_BYTES = 1048576;
 
     /** Whether the private narrator tables are installed. */
     public static function ready(): bool
@@ -42,13 +47,14 @@ final class PrivateNarratorLibrary
 
     /**
      * The live narrators by name, each with its newest revisions, the profiles a narrator may use, and each playthrough's
-     * roster (the narrators its newest game session applied and selected; retired in game with /narrator retire).
-     * @return array{ready: bool, narrators: list<array<string, mixed>>, profiles: list<array{id: int, label: string}>, rosters: list<array<string, mixed>>, max: int}
+     * roster (the narrators its newest game session applied and selected; retired in game with /narrator retire). retired
+     * lists the narrators retired most recently, for reading only.
+     * @return array{ready: bool, narrators: list<array<string, mixed>>, profiles: list<array{id: int, label: string}>, rosters: list<array<string, mixed>>, retired: list<array<string, mixed>>, max: int}
      */
     public static function read(): array
     {
         if (!self::ready()) {
-            return ['ready' => false, 'narrators' => [], 'profiles' => [], 'rosters' => [], 'offers' => [], 'max' => self::MAX_ACTIVE];
+            return ['ready' => false, 'narrators' => [], 'profiles' => [], 'rosters' => [], 'offers' => [], 'retired' => [], 'max' => self::MAX_ACTIVE];
         }
         $db = \Synth\Bootstrap::db();
         $revisions = [];
@@ -56,15 +62,17 @@ final class PrivateNarratorLibrary
             $revisions[$row['definition_id']][] = ['revision_id' => (int) $row['revision_id'], 'name' => (string) $row['name'],
                 'created_at' => substr((string) $row['created_at'], 0, 16)];
         }
+        $fields = static fn(array $row): array => ['definition_id' => (string) $row['definition_id'],
+            'narrator_actions_enabled' => in_array($row['narrator_actions_enabled'], [true, 't', 1, '1'], true),
+            'revision_id' => (int) $row['revision_id'], 'name' => (string) $row['name'], 'personality' => (string) $row['personality'],
+            'background' => (string) $row['background'], 'style' => (string) $row['style'], 'voice' => (string) $row['voice'],
+            'profile_id' => $row['profile_id'] === null ? null : (int) $row['profile_id'],
+            // An empty behaviour stays a JSON object.
+            'behaviour' => (object) NarratorBehaviour::of($row)];
         $narrators = [];
         foreach (NarratorDefinitionDao::current($db)->currentWithRevisionCounts() as $row) {
-            $narrators[] = ['definition_id' => (string) $row['definition_id'], 'scope' => (string) $row['scope'],
-                'narrator_actions_enabled' => in_array($row['narrator_actions_enabled'], [true, 't', 1, '1'], true),
-                'object_hint' => (string) ($row['object_hint'] ?? ''), 'revision_id' => (int) $row['revision_id'],
-                'revisions' => (int) $row['revisions'], 'name' => (string) $row['name'], 'personality' => (string) $row['personality'],
-                'background' => (string) $row['background'], 'style' => (string) $row['style'], 'voice' => (string) $row['voice'],
-                'profile_id' => $row['profile_id'] === null ? null : (int) $row['profile_id'],
-                'history' => $revisions[$row['definition_id']] ?? []];
+            $narrators[] = $fields($row) + ['scope' => (string) $row['scope'], 'object_hint' => (string) ($row['object_hint'] ?? ''),
+                'revisions' => (int) $row['revisions'], 'history' => $revisions[$row['definition_id']] ?? []];
         }
         usort($narrators, static fn(array $a, array $b): int => strcasecmp($a['name'], $b['name']));
         $profiles = array_map(static fn(array $row): array => ['id' => (int) $row['id'], 'label' => (string) ($row['label'] ?? '')],
@@ -72,13 +80,16 @@ final class PrivateNarratorLibrary
 
         return ['ready' => true, 'narrators' => $narrators, 'profiles' => $profiles,
             'rosters' => NarratorLaneHeadDao::current($db)->rosters(self::MAX_ROSTERS),
-            'offers' => NarratorOfferDao::current($db)->pendingByState(), 'max' => self::MAX_ACTIVE];
+            'offers' => NarratorOfferDao::current($db)->pendingByState(),
+            'retired' => array_map(static fn(array $row): array => $fields($row) + ['retired_at' => substr((string) $row['retired_at'], 0, 16)],
+                NarratorDefinitionDao::current($db)->retired(self::MAX_RETIRED)), 'max' => self::MAX_ACTIVE];
     }
 
     /**
      * Saves a new narrator ($definitionId null) or a new revision of one; returns [definition id, revision id].
      * @param array<string, mixed> $input the FIELDS, expected_revision for edits, profile_id (null or 0 for the default narrator
-     *     profile), scope ('narrator' or 'object'; set on creation, an edit may only repeat it) and object_hint (objects only)
+     *     profile), scope ('narrator' or 'object'; set on creation, an edit may only repeat it), object_hint (objects only) and
+     *     behaviour (NarratorBehaviour; without it an edit keeps the previous revision's)
      * @throws \InvalidArgumentException when a field is invalid; \DomainException when the library refuses the change
      */
     public static function save(?string $definitionId, array $input): array
@@ -90,6 +101,147 @@ final class PrivateNarratorLibrary
         if ($definitionId === null ? $expected !== null : !PrivateNarratorProtocol::validRecordId($expected)) {
             throw new \InvalidArgumentException('Reload the page and use the displayed revision when editing a narrator.');
         }
+        [$fields, $profileId, $scope, $hint, $actionsEnabled, $behaviour] = self::validated($input);
+        if (!self::ready()) {
+            throw new \DomainException('Private narrator tables are not installed. Run the database update first.');
+        }
+        $db = \Synth\Bootstrap::db();
+        return $db->withManagementTransaction(static function () use ($db, $definitionId, $fields, $profileId, $expected, $scope, $hint, $actionsEnabled, $behaviour): array {
+            $definitions = NarratorDefinitionDao::current($db);
+            $id = $definitionId;
+            if ($id === null) {
+                $scope ??= 'narrator';
+                $definitions->lockLibrary();
+                self::requireRoom($definitions, $scope, 1);
+                $id = 'nd-' . bin2hex(random_bytes(16));
+                $definitions->insertDefinition($id, $scope, $scope === 'object' ? $hint : null);
+            }
+            // The definition row lock serializes concurrent edits into one linear revision chain.
+            $current = $definitions->lockLiveForRevision($id);
+            if ($current === null || $current['prior'] !== $expected) {
+                throw new \DomainException('This narrator changed or was removed. Refresh rosters and reopen the current narrator.');
+            }
+            if ($scope !== null && $scope !== $current['scope']) {
+                throw new \InvalidArgumentException('A narrator\'s scope is fixed when it is created.');
+            }
+            self::requireScopeFields($current['scope'], $hint, $actionsEnabled, $behaviour);
+            if ($definitionId !== null && $current['scope'] === 'object') {
+                $definitions->setObjectHint($id, $hint);
+            }
+            $revisionId = NarratorDefinitionRevisionDao::current($db)->insertRevision($id, $current['prior'], $fields['name'],
+                $fields['personality'], $fields['background'], $fields['style'], $fields['voice'], $profileId, $actionsEnabled,
+                $behaviour === null ? null : NarratorBehaviour::encode($behaviour));
+            self::retireReplies($id);
+
+            return [$id, $revisionId];
+        });
+    }
+
+    /**
+     * Creates every narrator of a narrator export, or none. A profile is matched by its exact label; without one match the
+     * narrator uses the default narrator profile. Nothing already in the library is changed.
+     * @param mixed $file {format: IMPORT_FORMAT, version: 1, narrators: list of the FIELDS, profile, scope, object_hint,
+     *     narrator_actions_enabled and behaviour}
+     * @return array{created: list<string>, unmatched: list<string>} definition ids, and the names whose profile was not found
+     * @throws \InvalidArgumentException when the file is not an export or an entry is invalid; \DomainException when the library is full
+     */
+    public static function import(mixed $file): array
+    {
+        if (!is_array($file) || ($file['format'] ?? null) !== self::IMPORT_FORMAT || !is_array($file['narrators'] ?? null)
+            || !array_is_list($file['narrators'])) {
+            throw new \InvalidArgumentException('This file is not a narrator export.');
+        }
+        if (($file['version'] ?? null) !== 1) {
+            throw new \InvalidArgumentException('This narrator export has a version this server does not know.');
+        }
+        if ($file['narrators'] === [] || count($file['narrators']) > 2 * self::MAX_ACTIVE) {
+            throw new \InvalidArgumentException('A narrator export holds 1 to ' . 2 * self::MAX_ACTIVE . ' narrators.');
+        }
+        if (!self::ready()) {
+            throw new \DomainException('Private narrator tables are not installed. Run the database update first.');
+        }
+        $db = \Synth\Bootstrap::db();
+        $profiles = [];
+        foreach (ProfileDao::current($db)->idLabels() ?: [] as $row) {
+            $profiles[(string) ($row['label'] ?? '')][] = (int) $row['id'];
+        }
+        $rows = [];
+        $unmatched = [];
+        foreach ($file['narrators'] as $index => $entry) {
+            $name = is_array($entry) && is_string($entry['name'] ?? null) ? trim($entry['name']) : '';
+            if ($name === '') {
+                throw new \InvalidArgumentException('A narrator in this file has no name.');
+            }
+            $label = $entry['profile'] ?? null;
+            $matches = is_string($label) ? ($profiles[$label] ?? []) : [];
+            if ($label !== null && count($matches) !== 1) {
+                $unmatched[] = mb_substr($name, 0, self::FIELDS['name']);
+            }
+            unset($entry['profile']);
+            $known = [...array_keys(self::FIELDS), 'scope', 'object_hint', 'narrator_actions_enabled', 'behaviour'];
+            if (array_diff(array_keys($entry), $known) !== []) {
+                throw new \InvalidArgumentException('Narrator ' . ($index + 1) . ' in this file has settings this server does not know.');
+            }
+            try {
+                [$fields, , $scope, $hint, $actionsEnabled, $behaviour] = self::validated($entry);
+                $scope ??= 'narrator';
+                self::requireScopeFields($scope, $hint, $actionsEnabled, $behaviour);
+            } catch (\InvalidArgumentException $invalid) {
+                throw new \InvalidArgumentException('Narrator ' . ($index + 1) . ' in this file: ' . $invalid->getMessage());
+            }
+            $rows[] = [$fields, count($matches) === 1 ? $matches[0] : null, $scope, $hint, $actionsEnabled, $behaviour];
+        }
+        $created = $db->withManagementTransaction(static function () use ($db, $rows): array {
+            $definitions = NarratorDefinitionDao::current($db);
+            $definitions->lockLibrary();
+            foreach (array_count_values(array_column($rows, 2)) as $scope => $count) {
+                self::requireRoom($definitions, $scope, $count);
+            }
+            $ids = [];
+            foreach ($rows as [$fields, $profileId, $scope, $hint, $actionsEnabled, $behaviour]) {
+                $ids[] = $id = 'nd-' . bin2hex(random_bytes(16));
+                $definitions->insertDefinition($id, $scope, $hint);
+                NarratorDefinitionRevisionDao::current($db)->insertRevision($id, null, $fields['name'], $fields['personality'],
+                    $fields['background'], $fields['style'], $fields['voice'], $profileId, $actionsEnabled,
+                    $behaviour === null ? null : NarratorBehaviour::encode($behaviour));
+            }
+
+            return $ids;
+        });
+
+        return ['created' => $created, 'unmatched' => $unmatched];
+    }
+
+    // Refuses $adding more definitions of $scope when the library would pass its limit. The caller holds the library lock.
+    private static function requireRoom(NarratorDefinitionDao $definitions, string $scope, int $adding): void
+    {
+        if ($definitions->countActive($scope) + $adding > self::MAX_ACTIVE) {
+            throw new \DomainException('Retire ' . ($scope === 'object' ? 'a talking object' : 'a narrator')
+                . ' before creating another; the library holds ' . self::MAX_ACTIVE . '.');
+        }
+    }
+
+    // Actions and behaviour belong to narrators, the hint to talking objects.
+    private static function requireScopeFields(string $scope, ?string $hint, ?bool $actionsEnabled, ?array $behaviour): void
+    {
+        if ($actionsEnabled !== null && $scope === 'object') {
+            throw new \InvalidArgumentException('Talking objects cannot offer actions.');
+        }
+        if ($behaviour !== null && $scope === 'object') {
+            throw new \InvalidArgumentException('Talking objects have no behaviour settings.');
+        }
+        if ($hint !== null && $scope !== 'object') {
+            throw new \InvalidArgumentException('Only a talking object has an object hint.');
+        }
+    }
+
+    /**
+     * The checked authored values of a save or an import entry; null marks an omitted optional value.
+     * @param array<string, mixed> $input
+     * @return array{array<string, string>, ?int, ?string, ?string, ?bool, ?array<string, mixed>} fields, profile, scope, hint, actions, behaviour
+     */
+    private static function validated(array $input): array
+    {
         $fields = [];
         foreach (self::FIELDS as $field => $limit) {
             $value = $input[$field] ?? '';
@@ -129,46 +281,9 @@ final class PrivateNarratorLibrary
             }
             $hint = $hint === '' ? null : $hint;
         }
-        if (!self::ready()) {
-            throw new \DomainException('Private narrator tables are not installed. Run the database update first.');
-        }
-        $db = \Synth\Bootstrap::db();
-        return $db->withManagementTransaction(static function () use ($db, $definitionId, $fields, $profileId, $expected, $scope, $hint, $actionsEnabled): array {
-            $definitions = NarratorDefinitionDao::current($db);
-            $id = $definitionId;
-            if ($id === null) {
-                $scope ??= 'narrator';
-                $definitions->lockLibrary();
-                if ($definitions->countActive($scope) >= self::MAX_ACTIVE) {
-                    throw new \DomainException('Retire ' . ($scope === 'object' ? 'a talking object' : 'a narrator')
-                        . ' before creating another; the library holds ' . self::MAX_ACTIVE . '.');
-                }
-                $id = 'nd-' . bin2hex(random_bytes(16));
-                $definitions->insertDefinition($id, $scope, $scope === 'object' ? $hint : null);
-            }
-            // The definition row lock serializes concurrent edits into one linear revision chain.
-            $current = $definitions->lockLiveForRevision($id);
-            if ($current === null || $current['prior'] !== $expected) {
-                throw new \DomainException('This narrator changed or was removed. Refresh rosters and reopen the current narrator.');
-            }
-            if ($scope !== null && $scope !== $current['scope']) {
-                throw new \InvalidArgumentException('A narrator\'s scope is fixed when it is created.');
-            }
-            if ($actionsEnabled !== null && $current['scope'] === 'object') {
-                throw new \InvalidArgumentException('Talking objects cannot offer actions.');
-            }
-            if ($hint !== null && $current['scope'] !== 'object') {
-                throw new \InvalidArgumentException('Only a talking object has an object hint.');
-            }
-            if ($definitionId !== null && $current['scope'] === 'object') {
-                $definitions->setObjectHint($id, $hint);
-            }
-            $revisionId = NarratorDefinitionRevisionDao::current($db)->insertRevision($id, $current['prior'], $fields['name'],
-                $fields['personality'], $fields['background'], $fields['style'], $fields['voice'], $profileId, $actionsEnabled);
-            self::retireReplies($id);
+        $behaviour = array_key_exists('behaviour', $input) ? NarratorBehaviour::validated($input['behaviour']) : null;
 
-            return [$id, $revisionId];
-        });
+        return [$fields, $profileId, $scope, $hint, $actionsEnabled, $behaviour];
     }
 
     /**

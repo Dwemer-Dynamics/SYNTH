@@ -166,29 +166,6 @@ body .st-pick-field > button { flex: none; white-space: nowrap; }
     .st-rows { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Narration: the private narrator library (R13c). */
-.nr-directory { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--synth-space-3); margin-top: var(--synth-space-3); }
-.nr-directory article { display: grid; align-content: start; gap: 6px; padding: var(--synth-space-3); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); overflow-wrap: anywhere; }
-.nr-directory article:has([aria-current]) { border-color: var(--synth-accent); }
-.nr-directory h3 { margin: 0; }
-.nr-directory small { font-family: monospace; }
-.narrator-page [data-private] :is(label, input, select, textarea) { min-width: 0; max-width: 100%; box-sizing: border-box; }
-.narrator-page :is([data-private-form-title], [data-private-id]) { overflow-wrap: anywhere; }
-.nr-private-form { display: grid; gap: var(--synth-space-3); margin-top: var(--synth-space-4); }
-.nr-private-form h3 { margin: 0; }
-.nr-private-form label { display: grid; gap: 4px; }
-.nr-private-form textarea { width: 100%; box-sizing: border-box; }
-.nr-private-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--synth-space-4); }
-.nr-private-buttons, .nr-private-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.narrator-page [data-private] [hidden], .nr-checkpoint .synth-status:empty, .narrator-page [data-roster-status]:empty { display: none !important; }
-.nr-checkpoint { border-top: 1px solid var(--synth-border); padding: var(--synth-space-3) 0; overflow-wrap: anywhere; }
-.nr-checkpoint > .nr-private-actions { margin-bottom: var(--synth-space-2); }
-.nr-checkpoint .nr-private-actions > select { width: min(100%, 22rem); }
-.nr-checkpoint fieldset, .nr-checkpoint select, .nr-checkpoint input { min-width: 0; max-width: 100%; box-sizing: border-box; }
-.nr-checkpoint .nr-private-grid { margin: var(--synth-space-3) 0; grid-template-columns: repeat(2, minmax(0, 10rem)); }
-.nr-private-history { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
-@media (max-width: 760px) { .nr-private-grid { grid-template-columns: minmax(0, 1fr); } }
-
 /* WP4: Global Settings laid out as CHIM 4's settings.css (Fallout palette and fonts kept). One card per section with
    small subheadings; rows are cards in two columns with the label and help left of the control; advanced rows wait
    behind More Settings; Models is a list of rows (label · value · Choose…) with the Chat Modes editor. */

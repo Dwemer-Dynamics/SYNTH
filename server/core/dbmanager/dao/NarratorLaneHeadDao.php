@@ -44,16 +44,19 @@ final class NarratorLaneHeadDao
 
     /**
      * Each playthrough's roster as its newest lane left it, newest playthrough first: the applied revisions with their
-     * names and the selected definition. A lane that never applied a narrator lists none.
+     * names, the selected definition and the player's name when the game has sent one. A lane that never applied a narrator lists none.
      *
-     * @return list<array{playthrough_id: string, state_id: int, conversation: array, updated_at: string, selected: ?string, applied: list<array{definition_id: string, revision_id: int, name: string}>}>
+     * @return list<array{playthrough_id: string, player: string, state_id: int, conversation: array, updated_at: string, selected: ?string, applied: list<array{definition_id: string, revision_id: int, name: string}>}>
      */
     public function rosters(int $limit): array
     {
         $rows = $this->connection()->fetchAllAssociative(
-            'SELECT h.playthrough_id, h.updated_at, h.state_id, c.revision, c.preferences, s.selected_definition_id, e.key AS definition_id, r.revision_id, r.name
+            'SELECT h.playthrough_id, h.updated_at, h.state_id, c.revision, c.preferences, s.selected_definition_id, e.key AS definition_id, r.revision_id, r.name, p.display_name AS player
              FROM (SELECT DISTINCT ON (playthrough_id) playthrough_id, state_id, updated_at FROM public.core_narrator_lane_head
                    WHERE NOT superseded ORDER BY playthrough_id, updated_at DESC, session_id DESC, generation DESC) h
+             LEFT JOIN LATERAL (SELECT display_name FROM public.core_actor_identity
+                   WHERE playthrough_id = h.playthrough_id AND full_form_id = \'0x00000014\' AND origin_plugin = \'Fallout4.esm\'
+                   ORDER BY id DESC LIMIT 1) p ON true
              LEFT JOIN public.core_narrator_conversation c ON c.playthrough_id = h.playthrough_id
              LEFT JOIN public.core_narrator_state s ON s.state_id = h.state_id
              LEFT JOIN LATERAL jsonb_each_text(COALESCE(s.applied_revisions, \'{}\'::jsonb)) e ON true
@@ -65,7 +68,7 @@ final class NarratorLaneHeadDao
             $key = (string) $row['playthrough_id'];
             if (!isset($rosters[$key])) {
                 if (count($rosters) >= max(1, $limit)) break;
-                $rosters[$key] = ['playthrough_id' => $key, 'state_id' => (int) $row['state_id'],
+                $rosters[$key] = ['playthrough_id' => $key, 'player' => (string) ($row['player'] ?? ''), 'state_id' => (int) $row['state_id'],
                     'conversation' => ['revision' => (int) $row['revision']] + json_decode($row['preferences'] ?? '{}', true, 4, JSON_THROW_ON_ERROR),
                     'updated_at' => substr((string) $row['updated_at'], 0, 16),
                     'selected' => $row['selected_definition_id'] === null ? null : (string) $row['selected_definition_id'], 'applied' => []];

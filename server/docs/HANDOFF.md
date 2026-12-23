@@ -1194,7 +1194,7 @@ Flat public NPC-pair gameplay and separate VR acceptance remain open.
 ## MiniMe v2
 
 [Native recall](../managers/MemoryManager/README.md) uses the existing memory service settings.
-Keep the local MiniMe listener on 8082 unless configured otherwise. Notifications already use 8092.
+MiniMe v2 listens on 8092. The notification publish port defaults to 18095 so the two never collide.
 Voice recall uses text only, including retargets, ambiguous older name-targeting clients and voice-rooted rechat. The optional classifier only affects the initial memory search. Service failure preserves text recall.
 
 ## Native memory recovery
