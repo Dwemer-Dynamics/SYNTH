@@ -239,6 +239,22 @@ function synth_rechat_root_audience($db, array $event): ?string
     },2000);
 }
 
+// True when a captured context shows the player sneaking.
+function synth_rechat_player_sneaking(array $context): bool
+{
+    $key=synth_rechat_actor_key(is_array($context['player'] ?? null) ? $context['player'] : []);
+    if ($key===null) return false;
+    $matched=false;
+    foreach (is_array($context['actor_states'] ?? null) ? $context['actor_states'] : [] as $state) {
+        if (!is_array($state)) continue;
+        $stateKey=synth_rechat_actor_key(is_array($state['actor'] ?? null) ? $state['actor'] : []);
+        if ($stateKey!==$key) continue;
+        $matched=true;
+        if (($state['sneaking'] ?? null)===true) return true;
+    }
+    return !$matched && ($context['player']['sneaking'] ?? null)===true;
+}
+
 // One bounded Close hearing projection for candidates, prompts, routes and history: the root capture's
 // target/audience, narrowed to fresh available actors (same life/posture exclusions as candidates)
 // whose body-measured player distance is at most 200 (100 when player sneaking is present in context)
@@ -263,20 +279,7 @@ function synth_rechat_close_audience(array $root, array $fresh, bool $closeRange
         if ($key!==null) $states[$key]=array_key_exists($key,$states) ? null : $state;
     }
     $playerKey=synth_rechat_actor_key(is_array($fresh['player'] ?? null) ? $fresh['player'] : []);
-    $playerSneaking=static function(array $context): bool {
-        $key=synth_rechat_actor_key(is_array($context['player'] ?? null) ? $context['player'] : []);
-        if ($key===null) return false;
-        $matched=false;
-        foreach (is_array($context['actor_states'] ?? null) ? $context['actor_states'] : [] as $state) {
-            if (!is_array($state)) continue;
-            $stateKey=synth_rechat_actor_key(is_array($state['actor'] ?? null) ? $state['actor'] : []);
-            if ($stateKey!==$key) continue;
-            $matched=true;
-            if (($state['sneaking'] ?? null)===true) return true;
-        }
-        return !$matched && ($context['player']['sneaking'] ?? null)===true;
-    };
-    $maxRange=$closeRange && ($playerSneaking($root) || $playerSneaking($fresh)) ? 100.0 : 200.0;
+    $maxRange=$closeRange && (synth_rechat_player_sneaking($root) || synth_rechat_player_sneaking($fresh)) ? 100.0 : 200.0;
     $readPosition=static function(array $state): array {
         if (!array_key_exists('position',$state) || $state['position']===null) {
             return ['status'=>'absent','coords'=>null];

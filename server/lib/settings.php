@@ -335,6 +335,20 @@ if (!function_exists('synthPrettySettingLabel')) {
             'CONVERSATIONS_NEARBY_VOLUME' => 'Nearby Talk Volume',
             'CONVERSATIONS_INTERRUPT' => 'NPCs Interrupt',
             'CONVERSATIONS_TALK_OVER' => 'NPCs Talk Over',
+            'CONVERSATIONS_NEARBY_SIZE' => 'Nearby Conversation Size',
+            'CONVERSATIONS_YOUR_SIZE' => 'Your Conversation Size',
+            'CONVERSATIONS_QUIET_SNEAKING' => 'Quiet While Sneaking',
+            'REPLY_IN_VOICE_LANGUAGE' => 'Match Voice Language',
+            'TTS_VOICE_SOUNDS' => 'Voice Sounds',
+            'TTS_BUILTIN_PRONUNCIATIONS' => 'Built-In Pronunciations',
+            'SPEECH_ECHO_GUARD' => 'Ignore NPC Echo',
+            'SPEECH_FILLER_FILTER' => 'Ignore Phantom Phrases',
+            'RPG_COMMENTS_RULES' => 'Per-Event Chance And Wait',
+            'RPG_COMMENTS_NPC_WAIT_SECONDS' => 'Per-NPC Event Comment Wait',
+            'RPG_COMMENTS_MIN_GAP_SECONDS' => 'Gap Between Unprompted Lines',
+            'RPG_COMMENTS_QUEST_WAIT_SECONDS' => 'Quest Comment Wait',
+            'COMBAT_BARK_COOLDOWN' => 'Combat Callout Wait',
+            'GROUP_ORDER_LIMIT' => 'Companions Per Group Order',
             'SHORTER_NEARBY_ITEM_LIST' => 'Shorter Nearby Item List',
             'WORLD_EVENTS_IGNORED' => 'Small events NPCs do not remember',
             'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY' => 'Focus Chat Context',
@@ -515,7 +529,7 @@ if (!function_exists('synthDescribeInheritedSettings')) {
             $decoded = json_decode(strval($npcRow['metadata'] ?? '{}'), true);
             $npcMetadata = is_array($decoded) ? $decoded : [];
             foreach (['REMOVE_ASTERISKS_FROM_PLAYER_INPUT', 'REMOVE_ASTERISKS_FROM_NPC_OUTPUT', 'INLINE_NARRATION_MODE',
-                'REMOVE_PLAYER_AUTOCHAT_ASTERISKS', 'PRESERVE_ASTERISKS_IN_CONTEXT'] as $narratorKey) {
+                'REMOVE_PLAYER_AUTOCHAT_ASTERISKS', 'READ_PLAYER_ACTIONS_AS_TYPED', 'PRESERVE_ASTERISKS_IN_CONTEXT'] as $narratorKey) {
                 unset($npcMetadata[$narratorKey]);
             }
             $moods = $npcRow['emote_moods'] ?? null;

@@ -113,6 +113,8 @@ the NPC's `RPG_COMMENTS` list (and a follower for a party event), and a 90-secon
 scored (follower +3, last unprompted speaker -2, up to -2 for distance, +0.5 for line of sight). History is the
 session's triggers that produced a dialogue line (`ProtocolEventDao::unpromptedLinesSince`), so a declined or failed
 request never counts; a `core_config_setting` gap claim stops two concurrent requests both speaking.
+`EventCommentTuning` lets the Conversations settings change the gap, the per-NPC wait and each event's wait and chance
+(`RPG_COMMENTS_MIN_GAP_SECONDS`, `RPG_COMMENTS_NPC_WAIT_SECONDS`, `RPG_COMMENTS_QUEST_WAIT_SECONDS`, `RPG_COMMENTS_RULES`).
 
 EventCommentChance checks the active prompt once before the gap claim. RPG_COMMENTS_COMPANION_CHANCE
 applies to bound companion combat, RPG_COMMENTS_QUEST_CHANCE to bound quest updates. Both inherit RPG_COMMENTS_CHANCE

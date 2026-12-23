@@ -258,15 +258,7 @@ final class TurnPromptBuilder
 
             $ttsKey = $ttsMap[\Synth\Bootstrap::config("TTSFUNCTION")] ?? strtoupper(\Synth\Bootstrap::config("TTSFUNCTION"));
 
-            if (isset(\Synth\Bootstrap::config('TTS')[$ttsKey]["PARALINGUISTIC_TAGS_ENABLED"]) &&
-                (bool)\Synth\Bootstrap::config("TTS")[$ttsKey]["PARALINGUISTIC_TAGS_ENABLED"]) {
-                if (isset(\Synth\Bootstrap::config('TTS')[$ttsKey]["PARALINGUISTIC_TAGS_PROMPT"]) &&
-                    !empty(trim(\Synth\Bootstrap::config("TTS")[$ttsKey]["PARALINGUISTIC_TAGS_PROMPT"]))) {
-                    $paralinguisticTagsPrompt = "\n\n<paralinguistic_tags>\n" .
-                        trim(\Synth\Bootstrap::config("TTS")[$ttsKey]["PARALINGUISTIC_TAGS_PROMPT"]) .
-                        "\n</paralinguistic_tags>";
-                }
-            }
+            $paralinguisticTagsPrompt = VoicePrompt::sounds($ttsKey) . VoicePrompt::language($ttsKey);
         }
 
         // synthFormatPromptXmlSections, synthRemovePromptXmlBlock and synthApplyPromptContextOptionsToSystemPrompt are below.
