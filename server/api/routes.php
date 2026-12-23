@@ -72,6 +72,7 @@ $synthApiRoutes = [
     'narrator/settings' => [['GET', 'HEAD', 'PATCH'], 'narrator/settings.php'],
     // The Narrator page's private narrator library (R13c): the list and a save; one narrator's retirement below.
     'narrator/private/conversation' => [['POST'], 'narrator/private.php'],
+    'narrator/private/import' => [['POST'], 'narrator/private.php'],
     'narrator/private' => [['GET', 'HEAD', 'POST'], 'narrator/private.php'],
     // The chat Scene drawer's narrator editor (V210): the library read and save from the flat menu.
     'narrator/native' => [['POST'], 'narrator/native.php'],
