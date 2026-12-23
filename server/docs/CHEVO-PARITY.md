@@ -398,7 +398,7 @@ biography templates; caps transfers with paired receipts, barter and trade confi
 Everyone audiences, conversation holds and the Auto Chat rewrite; combat targets, enemy awareness and companion combat
 comments; private narrator definitions and talking objects; Player2, the Codex local provider, the curated voice
 catalog and the five-provider TTS policy; and the shared Dwemer `api_keys` store. Skyrim-only features (bounty,
-training, shouts, brawl, carriages, Civil War, Skyrim stats, the animations catalog) are skipped or mapped to a
+training, shouts, brawl, carriages, Civil War, Skyrim stats, Skyrim animation records) are skipped or mapped to a
 Fallout 4 equivalent in the tracker.
 
 ## UI parity
@@ -437,7 +437,7 @@ navbar. Under D2 each page is ported to a Twig shell with SYNTH branding once P0
 | Background Life | `?section=roleplay&tab=bgl` (roster, inner life, letters, days) and `?section=roleplay&tab=bglmap` (P32: map switch, catalog places, NPC, trip and player markers, NPC side panel); no terrain tiles or local map captures | partial | P28–P32 |
 | Locations | `/ui/configuration?tab=locations` (P41): search, map, region, type and per-playthrough discovered/cleared filters, sync state and a record dialog (markers, parent, places inside), and Edit for a game location's overrides (A86-3: shown name, description, Hidden, Use game values; NPC prompts use the shown name, never name a hidden location and add `location_about`); Custom (Shared) and Custom (This Save) (`&source=shared`, `&source=playthrough`, A85-1): name the spot the player stands on (asked of the running flat game), rename, radius, description, share with all saves and delete, for one playthrough or all, and NPC prompts name the place the player is at or near. No type override or per-playthrough override; Background Life still uses the game's names | partial | P41, A85-1, A86-3 |
 | Dynamic Oghma view | — | missing | P25 |
-| Animations | — | skipped (Skyrim only) | — |
+| Animations | `/ui/configuration?tab=animations`: the reviewed Fallout4.esm gestures with a switch each (`core_gesture_variant_choice`). No custom clips | partial | P49 |
 
 SYNTH-only pages stay through the port: Quickstart, Local LLM Quickstart, SYNTH Setup, System Health, NPC report, raw
 data viewer, PipVision gallery, diary book and diary log, and the Active Quests tab.
