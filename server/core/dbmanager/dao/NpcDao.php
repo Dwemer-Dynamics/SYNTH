@@ -264,6 +264,29 @@ class NpcDao
         ));
     }
 
+    /**
+     * The characters of a playthrough whose own row or profile sets one of two on/off settings, as stored text.
+     *
+     * @return list<array{npc_name: string, learns: ?string, tracked: ?string}>
+     */
+    public function learningSwitches(string $playthroughId, string $learnsKey, string $trackedKey): array
+    {
+        return $this->connection()->fetchAllAssociative(
+            "SELECT * FROM (
+                SELECT n.npc_name,
+                       COALESCE(n.extended_data ->> CAST(:learns AS text), n.metadata ->> CAST(:learns AS text),
+                                p.metadata ->> CAST(:learns AS text)) AS learns,
+                       COALESCE(n.extended_data ->> CAST(:tracked AS text), n.metadata ->> CAST(:tracked AS text),
+                                p.metadata ->> CAST(:tracked AS text)) AS tracked
+                FROM public.core_npc n
+                LEFT JOIN public.core_profiles p ON p.id = n.profile_id
+                WHERE n.npc_name <> 'The Narrator' AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = :playthrough)
+                ORDER BY n.id
+             ) npc WHERE learns IS NOT NULL OR tracked IS NOT NULL",
+            ['learns' => $learnsKey, 'tracked' => $trackedKey, 'playthrough' => $playthroughId]
+        );
+    }
+
     /** Rows ordered by primary key, at most $limit. @return list<AbstractNpc> */
     public function findAll(int $limit = 1000): array
     {

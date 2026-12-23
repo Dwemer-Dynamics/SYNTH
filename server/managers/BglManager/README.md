@@ -359,8 +359,8 @@ enrolled NPC's newest two samples. Only samples read in the last two tracking in
 A meeting is a `core_bgl_encounter` row (the place is the sample's location, cell or worldspace name, `other_form_id` null
 for the player) with the load it was written in, once per pair (either order) and 12 game hours as the load sees it. A
 meeting of two NPCs also teaches both that they met: `GameplayLearning::metInBackground()` counts it as a meeting day of
-rule `talk` in `core_worldknowledge_acquaintance`, both ways (basic at once, advanced after three game days), while
-gameplay World Knowledge is on. No model call.
+rule `talk` in `core_worldknowledge_acquaintance`, both ways (basic at once, advanced after `WORLDKNOWLEDGE_GAMEPLAY_KNOWS_TALK_DAYS`
+game days, 3), while gameplay World Knowledge, Background Life Teaches NPCs and Background Life Conversations are on. No model call.
 
 ## Conversations between NPCs
 
