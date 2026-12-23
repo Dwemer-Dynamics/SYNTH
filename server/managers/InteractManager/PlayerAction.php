@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Synth\Managers\InteractManager;
 
+use Synth\Bootstrap;
+use Synth\Core\Entities\System\RuntimeContext;
 use Synth\Lib\RuntimeTemp;
 use Synth\Managers\ConfigManager\ConfigManager;
 
@@ -57,16 +59,19 @@ final class PlayerAction
     }
 
     /**
-     * Why the Interact settings turn this described action down now (interact_disabled or rate_limited), or null to
-     * admit it, as CHIM's planner gate: Interact and Describe Your Own Actions must both be on, and at most
-     * INTERACT_RATE_PER_MINUTE described actions are admitted per game session in any 60 seconds. A repeated request id
-     * is not counted twice. A rate file that cannot be opened or locked turns the action down.
+     * Why the Interact settings turn this described action down now (interact_disabled, interact_too_far or
+     * rate_limited), or null to admit it, as CHIM's planner gate: Interact and Describe Your Own Actions must both be on,
+     * and at most INTERACT_RATE_PER_MINUTE described actions are admitted per game session in any 60 seconds. A repeated
+     * request id is not counted twice. A rate file that cannot be opened or locked turns the action down.
      */
     public static function refusal(array $event): ?string
     {
         if (!self::present($event)) return null;
-        $settings = ConfigManager::shared()->effectiveMany(['INTERACT_ENABLED', 'INTERACT_FREETEXT', 'INTERACT_RATE_PER_MINUTE']);
+        // Admission runs before the turn opens its database session (as SpectatorAdmission), so it reads through its own.
+        $db = Bootstrap::db() ?? Bootstrap::boot(dirname(__DIR__, 2))->db;
+        $settings = ConfigManager::forSession($db)->effectiveMany(['INTERACT_ENABLED', 'INTERACT_FREETEXT', 'INTERACT_RATE_PER_MINUTE']);
         if ($settings['INTERACT_ENABLED'] === false || $settings['INTERACT_FREETEXT'] === false) return 'interact_disabled';
+        if (!self::inReach($event['session_id'], $event['generation'], $event['context_sequence'], $db)) return 'interact_too_far';
         $handle = @fopen(RuntimeTemp::path('interact-actions.rate'), 'c+');
         if ($handle === false) return 'rate_limited';
         try {
@@ -88,6 +93,23 @@ final class PlayerAction
             flock($handle, LOCK_UN);
             fclose($handle);
         }
+    }
+
+    /** Whether the NPC picked on the wheel stood within INTERACT_MAX_RANGE when the game published it. 0 leaves the wheel's
+     * own reach; with a reach set, a publication without the NPC's distance is out of reach. */
+    public static function inReach(string $sessionId, int $generation, int $sequence, ?object $db = null): bool
+    {
+        $settings = $db === null ? ConfigManager::shared() : ConfigManager::forSession($db);
+        $reach = (int) $settings->effective('INTERACT_MAX_RANGE');
+        if ($reach < 1) return true;
+        $distance = RuntimeContext::targetDistance($sessionId, $generation, $sequence, $db);
+        return $distance !== null && $distance <= $reach;
+    }
+
+    /** Whether this turn is a described action the NPC only takes note of, because NPC Reactions is off. */
+    public static function endsWithoutReply(array $event): bool
+    {
+        return self::present($event) && ConfigManager::shared()->effective('INTERACT_NPC_REACTION') === false;
     }
 
     /** The player's line as history keeps it: the action in asterisks and the item it uses ("x<count>" above one).

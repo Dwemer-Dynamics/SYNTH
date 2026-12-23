@@ -17,6 +17,7 @@ namespace Synth\Managers\InteractManager;
 use InvalidArgumentException;
 use Synth\Core\Entities\System\InteractComposition;
 use Synth\Lib\Logger;
+use Synth\Managers\ConfigManager\ConfigManager;
 
 final class InteractCompositions
 {
@@ -56,15 +57,18 @@ final class InteractCompositions
      * Returns the recipes a player may run, after stored overrides and validation.
      *
      * A disabled, invalid or stale recipe is left out. With no stored row, the
-     * code recipe is returned unchanged.
+     * code recipe is returned unchanged. A recipe with more steps than
+     * INTERACT_MAX_STEPS is left out whole.
      *
      * @return list<array<string, mixed>>
      */
     public static function admitted(?object $db = null): array
     {
         $included = [];
+        $most = (int) (ConfigManager::shared()->effective('INTERACT_MAX_STEPS') ?? self::MAX_STEPS);
         foreach (self::projections($db) as $projection) {
-            if ($projection['included'] === true && is_array($projection['effective'])) {
+            if ($projection['included'] === true && is_array($projection['effective'])
+                && count($projection['effective']['steps']) <= $most) {
                 $included[] = $projection['effective'];
             }
         }

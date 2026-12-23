@@ -1,7 +1,7 @@
 <?php
 
 // Reads and replaces core_npc_perception, the newest cleaned perception scan of one NPC per playthrough
-// (managers/ContextManager/NpcPerception). No method begins a transaction.
+// (managers/ContextManager/NpcPerception), with what the newest picture of its view showed (managers/VisualContext/NpcView). No method begins a transaction.
 
 declare(strict_types=1);
 
@@ -39,6 +39,43 @@ final class NpcPerceptionDao
         );
 
         return $row === false ? null : $row;
+    }
+
+    /**
+     * When the view of an NPC scanned in $sessionId was last pictured, in game time (null when never); null without a scan.
+     *
+     * @return array{view_gamets: int|string|null}|null
+     */
+    public function viewState(string $playthroughId, string $formId, string $plugin, string $sessionId): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            'SELECT view_gamets FROM public.core_npc_perception
+             WHERE playthrough_id=? AND actor_form_id=? AND actor_plugin=? AND session_id=?',
+            [$playthroughId, $formId, strtolower($plugin), $sessionId]
+        );
+
+        return $row === false ? null : $row;
+    }
+
+    /** Stores what the picture of the view showed ('' when it could not be told) beside the scan of the same session. */
+    public function storeView(string $playthroughId, string $formId, string $plugin, string $sessionId, int $generation, int $gamets, string $text): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE public.core_npc_perception SET view_text=?, view_session_id=session_id, view_generation=?, view_gamets=?, viewed_at=clock_timestamp()
+             WHERE playthrough_id=? AND actor_form_id=? AND actor_plugin=? AND session_id=?',
+            [$text, $generation, $gamets, $playthroughId, $formId, strtolower($plugin), $sessionId]
+        );
+    }
+
+    /** The described view of the NPC from this session and generation, at most $maxAgeSeconds old; '' without one. */
+    public function recentView(string $playthroughId, string $formId, string $plugin, string $sessionId, int $generation, int $maxAgeSeconds): string
+    {
+        return (string) $this->connection()->fetchOne(
+            'SELECT view_text FROM public.core_npc_perception
+             WHERE playthrough_id=? AND actor_form_id=? AND actor_plugin=? AND view_session_id=? AND view_generation=?
+               AND viewed_at >= clock_timestamp() - make_interval(secs => ?)',
+            [$playthroughId, $formId, strtolower($plugin), $sessionId, $generation, max(0, $maxAgeSeconds)]
+        );
     }
 
     /**
