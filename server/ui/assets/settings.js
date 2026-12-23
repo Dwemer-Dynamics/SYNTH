@@ -28,10 +28,50 @@ const synthSettingsLayout = (() => {
         ['RPG_COMMENTS_QUEST_CHANCE', 'Quest comments'],
     ]);
 
+    // Tile lists for settings that hold a list: [[stored values], name, help]. A tile that "keeps" its values is ticked while
+    // the setting, a list of what NPCs do not remember, holds none of them.
+    const EVENT_TILES = {keeps: true, more: 'Other Event Types', list: [
+        [['backgroundchat'], 'Background Speech', 'NPCs hear background lines spoken near them.'],
+        [['reading_event'], 'Books You Read', 'NPCs who saw you read a book know about it.'],
+        [['quest_events', 'quest_observation'], 'Quest Progress', 'Followers who were with you know your quest objectives and results.'],
+        [['player_event'], 'Party, Levels And Fights', 'NPCs know when someone joins or leaves you, you level up or a fight ends.'],
+        [['infoaction'], 'Actions And Waiting', 'NPCs know what others near them did, and when you waited or slept.'],
+        [['actor_equipment'], 'Gear Changes', 'NPCs notice when you or others change clothes or weapons.'],
+        [['visual_result'], 'PipVision Pictures', 'NPCs remember what a PipVision picture showed.'],
+    ]};
+    const SMALL_EVENT_TILES = {keeps: true, list: [
+        [['fast_travel'], 'Places You Travel', 'Your party knows where you have been.'],
+        [['location_cleared'], 'Places You Clear', 'NPCs know which places you and your party cleared.'],
+        [['crime_witnessed'], 'Crimes They See', 'Witnesses remember a theft, an attack or a murder.'],
+        [['downed'], 'People Going Down', 'NPCs notice when someone falls badly hurt.'],
+        [['item_picked_up'], 'Items You Pick Up', 'NPCs near you see what you take.'],
+        [['container_exchange'], 'Items You Trade', 'A companion remembers what you gave it or took from it.'],
+        [['items_crafted'], 'Items You Craft', 'NPCs see what you make at a workbench.'],
+        [['items_harvested'], 'Plants You Gather', 'NPCs see what you pick.'],
+        [['settlement_built'], 'What You Build', 'Settlers see what you add to a settlement.'],
+        [['lock_picked'], 'Locks You Pick', 'NPCs near you notice a picked lock.'],
+        [['terminal_hacked'], 'Terminals You Hack', 'NPCs near you notice a hacked terminal.'],
+        [['object_activated'], 'Things You Use', 'NPCs see you use switches, buttons and levers.'],
+        [['furniture_used'], 'Seats And Workbenches', 'NPCs notice who sits down or starts working.'],
+        [['player_speech_challenge'], 'Persuasion Attempts', 'NPCs remember whether you talked someone round.'],
+        [['player_magazine_read'], 'Magazines You Read', 'NPCs know which magazines you read.'],
+        [['player_perk_gained'], 'Perks You Take', 'NPCs know what you got better at.'],
+        [['player_addicted'], 'Addictions', 'NPCs notice when you get hooked on something.'],
+        [['player_illness'], 'Illnesses', 'NPCs notice when you fall ill.'],
+        [['mod_event'], 'Events From Other Mods', 'NPCs remember lines other mods report.'],
+    ]};
+    const PROFILE_TILES = {list: [
+        [['personality'], 'Personality', 'How the NPC thinks and behaves.'],
+        [['occupation'], 'Occupation', 'What the NPC does for a living.'],
+        [['skills'], 'Skills', 'What the NPC is good at.'],
+        [['speechstyle'], 'Speech Style', 'How the NPC talks.'],
+        [['goals'], 'Goals', 'What the NPC wants.'],
+    ]};
+
     // CHIM 4's sections, in CHIM's order: [category, [[section, icon, [[group title or '', note, [setting or
     // [setting, {min, max, values, unit, choices, more}]]]]]]]. A section is one card with its Jump To chip; its groups are
     // subheadings. `more: true` keeps a setting behind the section's More Settings button. `choices: [off, on]` shows a switch
-    // as CHIM's two segments with those words. CHIM sections SYNTH has no settings for are left out.
+    // as CHIM's two segments with those words, `tiles` a list setting as tiles and `chips` a comma list as chips. CHIM sections SYNTH has no settings for are left out.
     const LAYOUT = {
         'global-connectors': [
             ['Model Scheduling', '🗓️', [['', 'Runs every task on one model. Combat and dialogue go first.', ['SINGLE_MODEL_MODE']]]],
@@ -54,7 +94,7 @@ const synthSettingsLayout = (() => {
                 ['BORED_EVENT', {min: 0, max: 100}], ['RECHAT_P', {min: 0, max: 100}], 'RECHAT_H', 'ENFORCE_STRICT_RECHAT_RESPONSE',
                 ['BORED_EVENT_SERVERSIDE', {more: true}], ['RECHAT_ALLOW_ACTIONS', {more: true}]]]]],
             ['How NPCs Reply', '🗨️', [
-                ['', '', ['PRIVATE_THOUGHTS_ENABLED', 'FOLLOWER_PROFILE_ID', ['EMOTEMOODS', {more: true}]]],
+                ['', '', ['PRIVATE_THOUGHTS_ENABLED', 'FOLLOWER_PROFILE_ID']],
                 ['Stage Directions', 'Stage directions in NPC replies. Your own speech is under Player Voice.', ['narrator:inline_narration_mode',
                     'narrator:remove_asterisks_from_npc_output', ['narrator:preserve_asterisks_in_context', {more: true}]]]]],
             ['Unprompted Speech', '📢', [
@@ -69,26 +109,42 @@ const synthSettingsLayout = (() => {
         'context-knowledge': [
             ['Prompt Sections', '🧩', [
                 ['', 'Choose what NPC dialogue prompts show, omit or group.', [CONTEXT]],
-                ['Reply Instructions', 'Guidance and answer rules sent with every reply.', ['PROMPT_HEAD', ['PROMPT_HEAD_MARKDOWN_ENABLED', {more: true}]]]]],
+                ['Reply Instructions', 'Guidance and answer rules sent with every reply.', ['PROMPT_HEAD', ['EMOTEMOODS', {chips: true}],
+                    ['PROMPT_HEAD_MARKDOWN_ENABLED', {more: true}]]]]],
             ['History', '📜', [
-                ['Conversation History', '', ['COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_TIMESTAMP',
+                ['Conversation History', '', ['CONTEXT_HISTORY', ['CONTEXT_HISTORY_MAX_TOKENS', {unit: 'tokens'}],
+                    ['COMPACT_NPC_CONTEXT_HISTORY', {choices: ['Line By Line', 'Compact Story']}], 'PROMPT_TIMESTAMP', 'PROMPT_TIMESTAMP_EXACT',
                     ['CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', {more: true}]]],
-                ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT',
-                    ['EVENT_TYPE_FILTER', {more: true}], ['WORLD_EVENTS_IGNORED', {more: true}]]]]],
+                ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT', ['EVENT_TYPE_FILTER', {tiles: EVENT_TILES}]]],
+                ['Small Gameplay Events', '', [['WORLD_EVENTS_IGNORED', {tiles: SMALL_EVENT_TILES}], 'PLAYER_CONSUME_HISTORY']],
+                ['Save Loading', 'What happens to memories when you load an older save.', ['NEVER_CLEAR_RELATIONSHIP_DATA', ['SAVE_ROLLBACK_PROMPT_DAYS', {unit: 'days'}]]]]],
             ['Scene', '🏞️', [
-                ['Items', '', ['GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'ITEM_AUTO_DESCRIPTIONS_ENABLED',
-                    ['ITEM_AUTO_DESCRIPTIONS_PER_HOUR', {min: 1, max: 120}], ['SHORTER_NEARBY_ITEM_LIST', {more: true}], ['ITEM_BLACKLIST', {more: true}]]],
-                ['Places', '', ['NPC_GO_TO_DISCOVERED', 'NPC_MEETINGS_ENABLED', ['LOCATION_BLACKLIST', {more: true}]]],
-                ['NPC Perception', '', ['NPC_PERCEPTION_ENABLED', 'POWER_AWARENESS_ENABLED', 'CONDITION_CONTEXT_ENABLED']]]],
-            ['Memory', '🧠', [['', '', ['FEATURES@MEMORY_EMBEDDING@ENABLED', 'FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC',
-                'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL', ['FEATURES@MEMORY_EMBEDDING@TXTAI_URL', {more: true}]]]]],
+                ['Items', '', ['GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'SHORTER_NEARBY_ITEM_LIST', 'ITEM_AUTO_DESCRIPTIONS_ENABLED',
+                    ['ITEM_AUTO_DESCRIPTIONS_PER_HOUR', {min: 1, max: 120}], ['ITEM_BLACKLIST', {more: true}]]],
+                ['Places', '', ['LOCATION_VICINITY', ['LOCATION_NEAR_METRES', {unit: 'metres'}], 'NPC_GO_TO_DISCOVERED', 'NPC_MEETINGS_ENABLED',
+                    ['LOCATION_BLACKLIST', {more: true}]]],
+                ['NPC Perception', '', ['NPC_PERCEPTION_ENABLED', ['NPC_PERCEPTION_MAX_AGE_SECONDS', {unit: 'seconds'}], 'POWER_AWARENESS_ENABLED',
+                    'CONDITION_CONTEXT_ENABLED', ['VISUAL_CONTEXT_SCENE_TTL_MINUTES', {unit: 'minutes', more: true}],
+                    ['VISUAL_CONTEXT_PROMPT_MAX_CHARS', {unit: 'characters', more: true}]]]]],
+            ['Memory', '🧠', [
+                ['Memory Summaries', '', ['FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS', 'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL',
+                    'MIDDLE_TERM_MEMORY_ENABLED', ['MIDDLE_TERM_MEMORY_MIN_MEMORIES', {unit: 'memories'}],
+                    ['FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_MIN_EVENTS', {unit: 'events', more: true}]]],
+                ['Memory In Replies', '', ['FEATURES@MEMORY_EMBEDDING@ENABLED', 'MEMORY_RECALL_LIMIT', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'SHORT_TERM_MEMORY_SCENES']],
+                ['MiniMe', 'A small local helper that finds memories by meaning.', ['FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC',
+                    ['FEATURES@MEMORY_EMBEDDING@TXTAI_URL', {more: true}]]]]],
             ['Lore In Replies', '📚', [['', 'Lore articles and rumors added to each reply.', [['WORLDKNOWLEDGE_AMOUNT', {values: ['1', '2', '3']}],
-                ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}]]]]],
+                ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}], 'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE',
+                'WORLDKNOWLEDGE_RUMORS_IN_PROMPT', ['WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS', {unit: 'days'}]]]]],
             ['Characters Over Time', '⏳', [
-                ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', 'RELATIONSHIPS_UPDATE_CHANCE', ['NEVER_CLEAR_RELATIONSHIP_DATA', {more: true}]]],
-                ['Dynamic Profiles', '', ['AUTO_LOCK_PROFILE', 'AUTOFILL_CUSTOM_PROFILES', ['AUTOFILL_CUSTOM_PROFILES_TRIGGER', {min: 10, max: 100}],
-                    'NPC_HYPNOSIS_ENABLED']],
-                ['First Biographies', '', ['BIOGRAPHY_AUTOFILL_ENABLED', ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}]]]]],
+                ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', 'RELATIONSHIPS_UPDATE_CHANCE', 'AUTHORED_RELATIONSHIPS_ENABLED']],
+                ['Dynamic Profiles', '', ['DYNAMIC_PROFILE', ['CONTEXT_HISTORY_DYNAMIC_PROFILE', {unit: 'events'}], ['DYNAMIC_PROFILE_FIELDS', {tiles: PROFILE_TILES}],
+                    'AUTO_LOCK_PROFILE', 'AUTOFILL_CUSTOM_PROFILES', ['AUTOFILL_CUSTOM_PROFILES_TRIGGER', {min: 10, max: 100}], 'NPC_HYPNOSIS_ENABLED']],
+                ['First Biographies', '', ['BIOGRAPHY_AUTOFILL_ENABLED', ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}]]],
+                ['NPC Diaries', ['The writing prompt is in the ', ['Prompts Manager', '/configuration', {tab: 'prompts'}], '. Allow each NPC on the ',
+                    ['NPCs', '/configuration', {tab: 'npcs'}], ' page. A ', ['profile', '/configuration', {tab: 'profiles'}], ' can choose for itself. Your own diary is on the ',
+                    ['Player', '/configuration', {tab: 'player'}], ' page.'], ['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED',
+                    ['DIARY_COOLDOWN', {unit: 'seconds'}], ['CONTEXT_HISTORY_DIARY', {max: 200, unit: 'events'}]]]]],
         ],
         'world': [
             ['Background Life', '🏘️', [
@@ -116,7 +172,7 @@ const synthSettingsLayout = (() => {
                 ['NPC_DRUNK_DURATION_HOURS', {min: 1, max: 24, more: true}]]]]],
             ['Vision', '👁️', [['', '', ['ACTION_USE_PIPVISION', 'VISION_BACKGROUND_PLACES']]]],
             ['World Knowledge', '📖', [['', 'Commonwealth lore NPCs may know, matched to the conversation.', ['WORLDKNOWLEDGE_INFINIUM',
-                'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE', 'WORLDKNOWLEDGE_CUSTOM',
+                'WORLDKNOWLEDGE_CUSTOM',
                 ['WORLDKNOWLEDGE_EXTRACTOR_FALLBACK', {more: true}], ['WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', {min: 250, max: 3000, more: true}]]]]],
             ['NPC Learning Rules', '🎓', [['Learning Sources', '', ['WORLDKNOWLEDGE_GAMEPLAY',
                 ['WORLDKNOWLEDGE_GROUP_DEATHS_MIN', {min: 2, max: 50, more: true}], ['WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS', {min: 1, max: 168, more: true}]]]]],
@@ -151,7 +207,8 @@ const synthSettingsLayout = (() => {
     const labelFor = (key, labels) => {
         if (key === 'BGL_MAP_REVEAL_ALL') return 'Reveal All Map Locations';
         // Curated labels for the settings placed in CHIM's sections, where the catalog label is a raw key.
-        const curated = {RPG_COMMENTS_PARTY_CHANCE: 'Party Change Comments', RPG_COMMENTS_OVERHEARD_CHANCE: 'Overheard Conversation Remarks',
+        const curated = {CHAT_MODE: 'Chat Mode', BGL_LIFE_ENABLED: 'Background Life Diaries And Thoughts', WORLDKNOWLEDGE_CUSTOM: 'Custom Lore Search Model',
+            WORLDKNOWLEDGE_INFINIUM: 'World Knowledge', RPG_COMMENTS_PARTY_CHANCE: 'Party Change Comments', RPG_COMMENTS_OVERHEARD_CHANCE: 'Overheard Conversation Remarks',
             PRIVATE_THOUGHTS_ENABLED: 'Private NPC Thoughts', BORED_EVENT: 'Bored Chatter Chance', QUEST_COMMENT: 'NPC Quest Comments',
             QUEST_COMMENT_CHANCE: 'Quest Comment Chance', QUEST_COMMENT_COOLDOWN: 'Quest Comment Wait', RECHAT_ALLOW_ACTIONS: 'Actions In Follow-Ups',
             VISION_BACKGROUND_PLACES: 'Background Place Pictures', RELATIONSHIPS_UPDATE_CHANCE: 'Relationship Update Chance',
@@ -197,9 +254,10 @@ SynthUi.page('settings', ctx => {
     const {LAYOUT, merged, CONTEXT, VOICE, destinations, labelFor, chances} = synthSettingsLayout;
     const contextOptions = JSON.parse(root.dataset.contextOptions || '{}');
     const BUCKETS = {enabled_sections: 'Top-Level Sections', enabled_character_subsections: 'Character Subsections', enabled_appearance_subsections:
-        'Appearance / State Subsections', enabled_general_subsections: 'General Instruction Subsections', enabled_nearby_actor_subsections: 'Nearby Actor Details'};
+        'Appearance / State Subsections', enabled_general_subsections: 'General Instruction Subsections',
+        enabled_world_details: 'World Details', enabled_extra_sections: 'Scene And Story Sections', enabled_nearby_actor_subsections: 'Nearby Actor Details'};
 
-    const PICKERS = ['LOCATION_BLACKLIST', 'ITEM_BLACKLIST', 'EVENT_TYPE_FILTER'];
+    const PICKERS = ['LOCATION_BLACKLIST', 'ITEM_BLACKLIST'];
 
     // ---- Filter pickers: recent values from the event log, added to the comma list as a draft.
     const pickDialog = $('[data-pick-dialog]');
@@ -655,6 +713,87 @@ SynthUi.page('settings', ctx => {
         return {control: h('div', {class: 'st-context', id}, count, ...groups), read, write, wide: true};
     };
 
+    // A list setting as tiles. Values without a tile are kept; `tiles.more` names the fold that shows the whole comma list.
+    const tileControl = (key, definition, tiles, id, label) => {
+        const disabled = definition.readonly === true;
+        const text = definition.type !== 'selectmultiple';
+        const known = new Set(tiles.list.flatMap(([values]) => values));
+        const boxes = tiles.list.map(() => h('input', {type: 'checkbox', disabled}));
+        const raw = tiles.more ? h('input', {type: 'text', disabled, 'aria-label': tiles.more}) : null;
+        let initial = '', list = [];
+        const paint = () => {
+            const have = new Set(list.map(value => value.toLowerCase()));
+            tiles.list.forEach(([values], index) => {
+                boxes[index].checked = tiles.keeps ? !values.some(value => have.has(value)) : values.every(value => have.has(value));
+            });
+        };
+        const read = () => {
+            if (text) return raw ? raw.value : list.join(', ');
+            return (Array.isArray(definition.options) ? definition.options.map(String) : [...known]).filter(value => list.includes(value));
+        };
+        const show = () => {
+            // An undone change gives back the saved text, not a reformatted one.
+            const before = listOf(initial);
+            if (raw) raw.value = before.length === list.length && list.every(value => before.includes(value)) ? initial : list.join(', ');
+        };
+        boxes.forEach((box, index) => box.addEventListener('change', () => {
+            const values = tiles.list[index][0];
+            const rest = list.filter(value => !values.includes(value.toLowerCase()));
+            list = box.checked === !tiles.keeps ? [...rest, ...values] : rest;
+            show();
+        }));
+        raw?.addEventListener('input', () => { list = listOf(raw.value); paint(); });
+        const write = value => {
+            if (text) {
+                initial = String(value ?? '');
+                list = listOf(initial);
+                if (raw) raw.value = initial;
+            } else {
+                let saved = value;
+                try { saved = typeof value === 'string' && value.trim() ? JSON.parse(value) : value; } catch { saved = []; }
+                list = Array.isArray(saved) ? saved.map(String) : [];
+            }
+            paint();
+        };
+        const control = h('div', {class: 'st-context', id, role: 'group', 'aria-label': label},
+            h('div', {class: 'st-context-tiles'}, ...tiles.list.map(([values, name, help], index) =>
+                h('label', {class: 'st-context-option', title: values.join(', ')}, boxes[index], h('code', {text: name}), h('span', {class: 'st-help', text: help})))));
+        const made = {control, read, write, wide: true};
+        if (raw) {
+            const typed = value => { raw.value = value; list = listOf(value); paint(); };
+            control.append(h('details', {class: 'st-tiles-more'}, h('summary', {text: tiles.more}),
+                h('div', {class: 'st-pick-field'}, raw, pickButton(key, {read, write: typed}))));
+        }
+        return made;
+    };
+
+    // A comma list as chips: × removes one, Enter or Add puts one in. The saved text returns when a change is undone.
+    const chipControl = (definition, id) => {
+        const disabled = definition.readonly === true;
+        const entry = h('input', {type: 'text', id, disabled, maxlength: 60, placeholder: 'Add a word'});
+        const add = h('button', {type: 'button', class: 'btn-sm', text: 'Add', disabled});
+        const chips = h('span', {class: 'st-chips'});
+        let initial = '', list = [];
+        const paint = () => chips.replaceChildren(...list.map((word, index) => {
+            const drop = h('button', {type: 'button', class: 'st-chip-drop', text: '×', 'aria-label': 'Remove ' + word, disabled});
+            drop.addEventListener('click', () => { list.splice(index, 1); paint(); entry.focus(); refresh(); });
+            return h('span', {class: 'st-chip'}, word, drop);
+        }));
+        const put = () => {
+            const have = new Set(list.map(word => word.toLowerCase()));
+            for (const word of listOf(entry.value)) if (!have.has(word.toLowerCase())) list.push(word);
+            entry.value = '';
+            paint();
+            refresh();
+        };
+        add.addEventListener('click', put);
+        entry.addEventListener('change', put);
+        entry.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); put(); } });
+        return {control: h('div', {class: 'st-context st-chip-field'}, chips, h('span', {class: 'st-chip-add'}, entry, add)), wide: true,
+            read: () => { const before = listOf(initial); return before.join() === list.join() ? initial : list.join(', '); },
+            write: value => { initial = String(value ?? ''); list = listOf(initial); paint(); }};
+    };
+
     const favoritesUrl = url.root('/settings/favorites');
     const favoriteSignal = () => AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : signal;
     const validFavorites = data => data?.ok === true && typeof data.revision === 'string' &&
@@ -664,10 +803,12 @@ SynthUi.page('settings', ctx => {
 
     // Move the original editors so search, validation and Save All follow the same drafts.
     const mountCommon = (common, saved, byKey, holder) => {
-        const list = h('div', {class: 'st-rows'}, holder);
+        const list = h('div', {class: 'st-rows'});
         const empty = h('p', {class: 'st-note', text: 'No starred settings yet.'});
-        common.querySelector('.st-note').textContent = 'The settings you star. Star a setting on any tab to add it here; unstar it to put it back.';
-        common.querySelector('.st-jumps').replaceWith(empty, list);
+        common.querySelector('.st-note').textContent = 'The settings you star. Star a setting on any tab to add it; unstar it to put it back.';
+        const player = url.ui('/configuration', {tab: 'player'});
+        common.querySelector('.st-jumps').replaceWith(h('p', {class: 'st-note st-common-player'}, 'Also on the Player page: ',
+            ...['Speak My Lines', 'Voice ID', 'Respeech', 'Voice My Dialogue Choices'].flatMap((text, index) => [index ? ', ' : '', h('a', {href: player, text})]), '.'), empty, list);
         const notice = h('p', {class: 'synth-status', role: 'status', hidden: true});
         panelsBox.before(notice);
         const homes = new Map();
@@ -681,15 +822,14 @@ SynthUi.page('settings', ctx => {
                 star.title = on ? 'Remove from Common' : 'Add to Common';
                 star.setAttribute('aria-pressed', String(on));
             }
-            // The Chat Mode row leads Common, before the starred settings.
-            let index = 1;
+            let index = 0;
             for (const key of saved.favorites) {
                 const home = homes.get(key);
                 if (!home) continue;
                 const next = list.children[index++];
                 if (next !== home.row.node) list.insertBefore(home.row.node, next || null);
             }
-            empty.hidden = index > 1;
+            empty.hidden = index > 0;
             refresh();
         };
 
@@ -737,15 +877,17 @@ SynthUi.page('settings', ctx => {
                 else tabs.find(tab => tab.hasAttribute('aria-current'))?.focus();
             }
         };
-        for (const row of catalog) {
+        // Chat Mode stars like a setting; its row redraws itself, so it picks the star up from the holder.
+        for (const row of [{key: 'CHAT_MODE', label: 'Chat Mode', node: holder, category: 'global-connectors', where: 'Models › Chat'}, ...catalog]) {
             // Optional comment rows and narration rows are outside the server's favorites catalog.
-            if (row.narration || chances.has(row.key) || byKey[row.key].readonly !== false) continue;
+            if (row.narration || chances.has(row.key) || (row.node !== holder && byKey[row.key].readonly !== false)) continue;
             const marker = document.createComment('home');
             row.node.before(marker);
             const star = h('button', {type: 'button', class: 'btn-sm', 'data-favorite': '',
                 'aria-label': 'Show ' + row.label + ' on the Common tab'});
             star.addEventListener('click', () => toggle(row.key, star));
-            row.node.querySelector('.st-row-head').prepend(star);
+            if (row.node === holder) holder.star = star;
+            row.node.querySelector('.st-row-head')?.prepend(star);
             homes.set(row.key, {row, marker, category: row.category, where: row.where, star});
         }
         place();
@@ -896,7 +1038,7 @@ SynthUi.page('settings', ctx => {
     };
 
     // Settings > Models > Chat: one compact row per chat mode (edit API entity chat-mode), and the Chat Mode in use, drawn
-    // into `holder`: CHIM shows that row on Common, so render() places the holder there (or here when Common is missing).
+    // into `holder`: it sits above the modes until it is starred onto Common.
     // Records, not settings: every change is written at once, then the list is read again. Standard cannot be deleted.
     const MODE_ICONS = {chat: '💬', bolt: '⚡', shield: '🛡️', star: '⭐', heart: '❤️', brain: '🧠', moon: '🌙', sun: '☀️'};
     const MODE_LIMIT = 8;
@@ -996,9 +1138,9 @@ SynthUi.page('settings', ctx => {
             const select = h('select', {id: 'st-chat-mode'}, choices.map(([value, text]) => h('option', {value, text})));
             if (!choices.some(([value]) => value === selection)) select.append(h('option', {value: selection, text: 'Deleted mode (uses Standard)'}));
             select.value = selection;
-            const row = h('div', {class: 'st-row st-chat-mode'}, h('div', {class: 'st-row-head'}, h('label', {for: 'st-chat-mode', class: 'st-label', text: 'Chat Mode'})),
+            const row = h('div', {class: 'st-row st-chat-mode'}, h('div', {class: 'st-row-head'}, holder.star || '', h('label', {for: 'st-chat-mode', class: 'st-label', text: 'Chat Mode'})),
                 select, h('p', {class: 'st-help', text: 'Chat mode NPCs use for replies. Rotate picks one In Rotation mode at random for each exchange. Saved as you change it.'}),
-                box.contains(holder) ? '' : h('p', {class: 'st-note st-mode-status' + (problem ? ' is-error' : ''), role: 'status', text: message}));
+                box.parentElement?.contains(holder) ? '' : h('p', {class: 'st-note st-mode-status' + (problem ? ' is-error' : ''), role: 'status', text: message}));
             window.SynthSettingControls?.enhance(select, {key: 'chat_mode', label: 'Chat Mode', choice: true});
             select.addEventListener('change', () => write(modesUrl + '/selection', {method: 'PATCH', body: {key: select.value}},
                 (select.selectedOptions[0]?.textContent || 'Model Slots') + ' is now in use.'));
@@ -1021,8 +1163,8 @@ SynthUi.page('settings', ctx => {
                     h('div', {class: 'st-mode-add'}, ...add, h('span', {class: 'st-note', text: 'Up to ' + MODE_LIMIT + ' chat modes.'})));
             }
             parts.push(h('p', {class: 'st-note st-mode-status' + (problem ? ' is-error' : ''), role: 'status', text: message}));
-            box.replaceChildren(...(box.contains(holder) ? [h('div', {class: 'st-rows'}, holder)] : []), ...parts);
-            for (const control of [...box.querySelectorAll('input, select, button'), ...holder.querySelectorAll('select, button')]) control.disabled ||= writing;
+            box.replaceChildren(...parts);
+            for (const control of [...box.querySelectorAll('input, select, button'), ...holder.querySelectorAll('select, button:not([data-favorite])')]) control.disabled ||= writing;
             if (adding && !writing) box.querySelector('[data-mode-new]')?.focus();
             else if (focusId) box.querySelector('[data-mode-id="' + CSS.escape(focusId) + '"] .st-mode-name')?.focus();
         };
@@ -1095,7 +1237,6 @@ SynthUi.page('settings', ctx => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         llmConnectors = connectors;
         const modeHolder = h('div', {class: 'st-mode-holder'});
-        let modesBox = null;
         const valueOf = Object.fromEntries(values.map(item => [item.key, item]));
         const shortcuts = h('div', {class: 'st-jumps'});
         const common = h('section', {class: 'st-panel', 'data-category': 'common', 'aria-labelledby': 'st-tab-common', hidden: true},
@@ -1146,7 +1287,8 @@ SynthUi.page('settings', ctx => {
             if (chance && (!configVersioned || definition.type !== 'integer' || definition.readonly !== false
                 || definition.default !== null || definition.global_only !== false || !validChance(valueOf[key])
                 || !validRevision(valueOf[key].revision))) return null;
-            const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors, profiles, musicConnectors);
+            const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true)
+                : extra.tiles ? tileControl(key, definition, extra.tiles, id, label) : extra.chips ? chipControl(definition, id) : controlFor(definition, extra, id, connectors, profiles, musicConnectors);
             const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : '') + (extra.more ? ' is-advanced' : ''), 'data-key': key},
                 h('div', {class: 'st-row-head'}, h('label', {for: id, class: 'st-label', text: label})),
                 made.control,
@@ -1231,7 +1373,7 @@ SynthUi.page('settings', ctx => {
                         ? h('div', {class: 'st-group'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', list, noteNode)
                         : h('div', {class: 'st-group in-section'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list));
                 }
-                if (category === 'global-connectors' && title === 'Chat') card.insertBefore(modesBox = chatModesBox(modeHolder), heading.nextSibling);
+                if (category === 'global-connectors' && title === 'Chat') heading.after(h('div', {class: 'st-rows'}, modeHolder), chatModesBox(modeHolder));
                 if (voice) card.append(voice.links);
                 if (card.children.length === 1) continue;
                 if (advanced.length) {
@@ -1305,7 +1447,6 @@ SynthUi.page('settings', ctx => {
         }
         const hasCommon = validFavorites(favorites) && allTabs.some(tab => tab.dataset.tab === 'common');
         if (hasCommon) mountCommon(common, favorites, byKey, modeHolder);
-        else modesBox?.prepend(h('div', {class: 'st-rows'}, modeHolder));
         panelsBox.addEventListener('input', refresh);
         panelsBox.addEventListener('change', refresh);
         for (const link of links) {

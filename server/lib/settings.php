@@ -160,6 +160,12 @@ if (!function_exists('synthGetManagedGeneralSettingIds')) {
     {
         return [
             'AUTO_LOCK_PROFILE',
+            'CONTEXT_HISTORY',
+            'CONTEXT_HISTORY_DIARY',
+            'CONTEXT_HISTORY_DYNAMIC_PROFILE',
+            'DIARY_COOLDOWN',
+            'DYNAMIC_PROFILE',
+            'DYNAMIC_PROFILE_FIELDS',
             'AUTOFILL_CUSTOM_PROFILES',
             'AUTOFILL_CUSTOM_PROFILES_TRIGGER',
             'BIOGRAPHY_AUTOFILL_ENABLED',
@@ -170,6 +176,8 @@ if (!function_exists('synthGetManagedGeneralSettingIds')) {
             'FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC',
             'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL',
             'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS',
+            'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_MIN_EVENTS',
+            'FEATURES@MEMORY_EMBEDDING@TXTAI_URL',
             'PROMPT_HEAD',
             'EMOTEMOODS',
             'LOCATION_BLACKLIST',
@@ -272,12 +280,6 @@ if (!function_exists('synthGetManagedGeneralSettingDescriptions')) {
 if (!function_exists('synthPrettySettingLabel')) {
     function synthPrettySettingLabel(string $flatName): string
     {
-        if (strpos($flatName, 'FEATURES@MEMORY_EMBEDDING@') === 0) {
-            $parts = explode('@', $flatName);
-            $last = end($parts) ?: $flatName;
-            return ucwords(str_replace('_', ' ', strtolower(trim($last))));
-        }
-
         $customLabels = [
             'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' => 'Short-Term Memory (Compact)',
             'CORE_CONNECTOR_PLAYER' => 'Player Respeech',
@@ -301,7 +303,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'CONDITION_CONTEXT_ENABLED' => 'Condition Awareness',
             'CORE_CONNECTOR_PROFILES' => 'Dynamic Profile',
             'BIOGRAPHY_AUTOFILL_ENABLED' => 'Automatic First Biography',
-            'BIOGRAPHY_AUTOFILL_MIN_LINES' => 'First Biography After (lines)',
+            'BIOGRAPHY_AUTOFILL_MIN_LINES' => 'Lines Before The First Biography',
             'ITEM_AUTO_DESCRIPTIONS_ENABLED' => 'Automatic Item Descriptions',
             'ITEM_AUTO_DESCRIPTIONS_PER_HOUR' => 'Item Descriptions Per Hour',
             'NPC_HYPNOSIS_ENABLED' => 'NPC Hypnosis',
@@ -314,15 +316,27 @@ if (!function_exists('synthPrettySettingLabel')) {
             'CORE_CONNECTOR_DIRECTOR' => 'Director Mode',
             'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'World Knowledge Fallback Connector',
             'WORLDKNOWLEDGE_INFINIUM' => 'World Knowledge Enabled',
-            'WORLDKNOWLEDGE_AMOUNT' => 'World Knowledge Amount',
-            'WORLDKNOWLEDGE_RESULT_LIMIT' => 'World Knowledge Result Limit',
-            'LOCATION_WORLDKNOWLEDGE' => 'Force Location World Knowledge',
-            'RACE_WORLDKNOWLEDGE' => 'Force Race / Species World Knowledge',
-            'FACTION_WORLDKNOWLEDGE' => 'Force Faction World Knowledge',
+            'WORLDKNOWLEDGE_AMOUNT' => 'Lore Topics Per Turn',
+            'WORLDKNOWLEDGE_RESULT_LIMIT' => 'Lore Articles Per Turn',
+            'LOCATION_WORLDKNOWLEDGE' => 'Always Add Local Lore',
+            'RACE_WORLDKNOWLEDGE' => 'Always Add Race Lore',
+            'FACTION_WORLDKNOWLEDGE' => 'Always Add Faction Lore',
             'WORLDKNOWLEDGE_EXTRACTOR_FALLBACK' => 'Explicit Request Fallback',
             'WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS' => 'Fallback Timeout (ms)',
             'RELLLM_CONNECTOR' => 'Relationship Management',
-            'EMOTEMOODS' => 'Emote Moods',
+            'EMOTEMOODS' => 'Reply Emotions',
+            'PROMPT_HEAD' => 'Roleplay Guidance',
+            'PROMPT_HEAD_MARKDOWN_ENABLED' => 'Markdown Prompt Headings',
+            'RELATIONSHIP_SYSTEM_ENABLED' => 'Relationship Changes',
+            'POWER_AWARENESS_ENABLED' => 'Power Awareness',
+            'HIDE_AMBIENT_COMBAT' => 'Hide Background Fights',
+            'GROUND_ITEMS_DESCRIPTIONS_ONLY' => 'Only Described Ground Items',
+            'INVENTORY_ITEMS_DESCRIPTIONS_ONLY' => 'Only Described Inventory Items',
+            'ITEM_BLACKLIST' => 'Hidden Items',
+            'LOCATION_BLACKLIST' => 'Hidden Places',
+            'EVENT_TYPE_FILTER' => 'Events NPCs Remember',
+            'NPC_GO_TO_DISCOVERED' => 'Travel To Discovered Places',
+            'NPC_MEETINGS_ENABLED' => 'NPC Meetings',
             'RECHAT_H' => 'Rechat Rounds',
             'RECHAT_P' => 'Rechat Probability',
             'RECHAT_MODE' => 'Rechat Mode',
@@ -332,10 +346,10 @@ if (!function_exists('synthPrettySettingLabel')) {
             'CONVERSATIONS_NEARBY_VOLUME' => 'Nearby Talk Volume',
             'CONVERSATIONS_INTERRUPT' => 'NPCs Interrupt',
             'CONVERSATIONS_TALK_OVER' => 'NPCs Talk Over',
-            'SHORTER_NEARBY_ITEM_LIST' => 'Shorter Nearby Item List',
-            'WORLD_EVENTS_IGNORED' => 'Small events NPCs do not remember',
+            'SHORTER_NEARBY_ITEM_LIST' => 'Group Matching Items',
+            'WORLD_EVENTS_IGNORED' => 'Small Gameplay Events',
             'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY' => 'Focus Chat Context',
-            'CONTEXT_HISTORY_MAX_TOKENS' => 'History Token Budget',
+            'CONTEXT_HISTORY_MAX_TOKENS' => 'History Size Cap',
             'GLOBAL_STT_CONNECTOR_ID' => 'Speech To Text Connector',
             'GLOBAL_ITT_CONNECTOR_ID' => 'PipVision Connector',
             'VISUAL_CONTEXT_SCENE_TTL_MINUTES' => 'PipVision Scene Lifetime',
@@ -345,9 +359,45 @@ if (!function_exists('synthPrettySettingLabel')) {
             'PIPVISION_REQUEST_TIMEOUT_SECONDS' => 'PipVision Request Timeout',
             'PLAYER_CONSUME_HISTORY' => 'Companions Notice Chems and Food',
             'NOTABLE_KILL_RACES' => 'Notable Kill Races',
+            'FEATURES@MEMORY_EMBEDDING@ENABLED' => 'Recall Old Memories',
+            'FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC' => 'Use MiniMe',
+            'FEATURES@MEMORY_EMBEDDING@TXTAI_URL' => 'MiniMe Address',
+            'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS' => 'Memory Summaries',
+            'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL' => 'Time Per Summary',
+            'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_MIN_EVENTS' => 'Events Per Summary',
+            'PROMPT_TIMESTAMP' => 'History Time Labels',
+            'PROMPT_TIMESTAMP_EXACT' => 'Exact Dates In Labels',
+            'COMPACT_NPC_CONTEXT_HISTORY' => 'History Style',
+            'CONTEXT_HISTORY' => 'History Length',
+            'CONTEXT_HISTORY_DIARY' => 'Events Read Per Diary Entry',
+            'CONTEXT_HISTORY_DYNAMIC_PROFILE' => 'Events Read Per Update',
+            'SHORT_TERM_MEMORY_SCENES' => 'Short-Term Memory Scenes',
+            'MEMORY_RECALL_LIMIT' => 'Memories Recalled Per Reply',
+            'MIDDLE_TERM_MEMORY_ENABLED' => 'Recollections',
+            'MIDDLE_TERM_MEMORY_MIN_MEMORIES' => 'Memories Per Refresh',
+            'SAVE_ROLLBACK_PROMPT_DAYS' => 'Ask On Loads Older Than',
+            'NEVER_CLEAR_RELATIONSHIP_DATA' => 'Keep Relationships On Reload',
+            'LOCATION_VICINITY' => 'Name The Current Place',
+            'LOCATION_NEAR_METRES' => 'Surroundings Distance',
+            'NPC_PERCEPTION_ENABLED' => 'NPC Sight',
+            'NPC_PERCEPTION_MAX_AGE_SECONDS' => 'Sight Stays Current For',
+            'DYNAMIC_PROFILE' => 'Default On For NPCs',
+            'DYNAMIC_PROFILE_FIELDS' => 'Dynamic Profile Fields',
+            'DIARY_COOLDOWN' => 'Time Between Diary Entries',
+            'AUTO_DIARY_ENABLED' => 'Auto Diary',
+            'AUTO_DIARY_WAIT_ENABLED' => 'Auto Diary Wait',
+            'WORLDKNOWLEDGE_RUMORS_IN_PROMPT' => 'Rumors An NPC Mentions',
+            'WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS' => 'Rumor Age Limit',
+            'AUTHORED_RELATIONSHIPS_ENABLED' => 'Authored Relationships',
+            'BGL_ENABLED' => 'Background Life',
         ];
         if (isset($customLabels[$flatName])) {
             return $customLabels[$flatName];
+        }
+        if (strpos($flatName, 'FEATURES@MEMORY_EMBEDDING@') === 0) {
+            $parts = explode('@', $flatName);
+            $last = end($parts) ?: $flatName;
+            return ucwords(str_replace('_', ' ', strtolower(trim($last))));
         }
 
         $parts = explode('@', $flatName);
@@ -641,7 +691,7 @@ if (!function_exists('synthGetPromptContextOptionCatalog')) {
                 ],
                 'world' => [
                     'label' => '<world>',
-                    'description' => 'Current location, hold, weather, date, and time context.',
+                    'description' => 'Current location, weather, date, and time context.',
                 ],
                 'knowledge' => [
                     'label' => '<knowledge>',
@@ -684,6 +734,28 @@ if (!function_exists('synthGetPromptContextOptionCatalog')) {
                     'description' => 'TTS-specific paralinguistic tag guidance when enabled.',
                 ],
             ],
+            'enabled_world_details' => [
+                'worldspace' => [
+                    'label' => '<worldspace>',
+                    'description' => 'Which map you are on.',
+                ],
+                'location' => [
+                    'label' => '<location>',
+                    'description' => 'The current place.',
+                ],
+                'weather' => [
+                    'label' => '<weather>',
+                    'description' => 'The current weather.',
+                ],
+                'date' => [
+                    'label' => '<date>',
+                    'description' => 'The in-game date.',
+                ],
+                'time' => [
+                    'label' => '<time>',
+                    'description' => 'The in-game time of day.',
+                ],
+            ],
             'enabled_character_subsections' => [
                 'basic_summary' => [
                     'label' => '<basic_summary>',
@@ -723,7 +795,7 @@ if (!function_exists('synthGetPromptContextOptionCatalog')) {
                 ],
                 'middle_term_memory' => [
                     'label' => '<middle_term_memory>',
-                    'description' => 'Longer-range memory summary.',
+                    'description' => 'Recollections built from many older memories.',
                 ],
                 'group' => [
                     'label' => '<group>',
@@ -773,6 +845,60 @@ if (!function_exists('synthGetPromptContextOptionCatalog')) {
                 'active_quests' => [
                     'label' => '<active_quests>',
                     'description' => 'Current active quest list.',
+                ],
+            ],
+            'enabled_extra_sections' => [
+                'player_character' => [
+                    'label' => '<player_character>',
+                    'description' => 'Your character\'s background, from the Player page.',
+                ],
+                'in_sight' => [
+                    'label' => '<in_sight>',
+                    'description' => 'What the NPC can see from where it stands.',
+                ],
+                'action_outcomes' => [
+                    'label' => '<action_outcomes>',
+                    'description' => 'What came of the NPC\'s own recent actions.',
+                ],
+                'combat' => [
+                    'label' => '<combat>',
+                    'description' => 'Who is fighting whom.',
+                ],
+                'enemy_awareness' => [
+                    'label' => '<enemy_awareness>',
+                    'description' => 'Enemies the NPC knows about in a fight.',
+                ],
+                'npc_tasks' => [
+                    'label' => '<npc_tasks>',
+                    'description' => 'The NPC\'s own plans, routine and remembered places.',
+                ],
+                'background_life' => [
+                    'label' => '<background_life>',
+                    'description' => 'What the NPC did, thought and wrote away from you.',
+                ],
+                'gameplay_knowledge' => [
+                    'label' => '<gameplay_knowledge>',
+                    'description' => 'How the NPC knows the people present, and news it has heard.',
+                ],
+                'authored_quests' => [
+                    'label' => '<authored_quests>',
+                    'description' => 'Your AI quests this NPC takes part in.',
+                ],
+                'quest_progress' => [
+                    'label' => '<quest_progress>',
+                    'description' => 'Your quest history, for the Narrator.',
+                ],
+                'quest_memory' => [
+                    'label' => '<quest_memory>',
+                    'description' => 'Quest steps a companion saw happen.',
+                ],
+                'latest_diary_entry' => [
+                    'label' => '<latest_diary_entry>',
+                    'description' => 'The NPC\'s newest diary entry, where its profile allows it.',
+                ],
+                'drunk' => [
+                    'label' => '<drunk>',
+                    'description' => 'That the NPC is drunk, and how it shows.',
                 ],
             ],
             'enabled_nearby_actor_subsections' => [

@@ -658,6 +658,7 @@ function buildHistoricContext($actor, $lastNelements = -10,$sqlfilter="") {
     $memoryLogToRemove=[];
 
     $lastTimeCategory = null; // Track last timestamp category for PROMPT_TIMESTAMP feature
+    $exactTimes = \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('PROMPT_TIMESTAMP_EXACT') === true;
 
     $focusOnChat=(\Synth\Bootstrap::config("CLEAN_CONTEXT_FOCUS_CHAT") ?? false);
 
@@ -902,7 +903,7 @@ New setting: $currentLocation
         // Insert timestamp subdividers if PROMPT_TIMESTAMP is enabled
         if (!empty(\Synth\Bootstrap::config('PROMPT_TIMESTAMP')) && $row["type"] != "info_timeforward") {
             $hoursAgo = ($currentGameTs - $row["gamets"]) * 0.0000024;
-            $currentTimeCategory = getTimeCategory($hoursAgo);
+            $currentTimeCategory = $exactTimes ? gamets2str_format_date($row["gamets"], 'Y-m-d H:00') : getTimeCategory($hoursAgo);
 
             // If category changed, insert a subdivider
             if ($lastTimeCategory !== null && $currentTimeCategory !== $lastTimeCategory) {

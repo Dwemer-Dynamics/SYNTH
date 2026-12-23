@@ -45,15 +45,25 @@ final class FavoriteSettings {
         'QUEST_AUTHORED_NOTICES', 'QUEST_COMPANION_MEMORY', 'QUEST_DRAFTS_ENABLED', 'QUEST_SHADOW_DECIDE_ENABLED', 'QUEST_DRAFTS_CONNECTOR',
         'MUSIC_CONNECTOR_ID', 'MUSIC_RESTRICT', 'MUSIC_AUTONOMOUS', 'MUSIC_MEMORIES', 'MUSIC_CACHE', 'MUSIC_COOLDOWN', 'MUSIC_DAILY_LIMIT',
         'INTERACT_ENABLED', 'INTERACT_FREETEXT', 'INTERACT_RATE_PER_MINUTE',
+        'CONTEXT_HISTORY', 'CONTEXT_HISTORY_MAX_TOKENS', 'CONTEXT_HISTORY_DIARY', 'CONTEXT_HISTORY_DYNAMIC_PROFILE', 'PROMPT_TIMESTAMP_EXACT',
+        'PLAYER_CONSUME_HISTORY', 'WORLD_EVENTS_IGNORED', 'SAVE_ROLLBACK_PROMPT_DAYS',
+        'LOCATION_VICINITY', 'LOCATION_NEAR_METRES', 'NPC_PERCEPTION_MAX_AGE_SECONDS', 'NPC_GO_TO_DISCOVERED', 'NPC_MEETINGS_ENABLED',
+        'VISUAL_CONTEXT_SCENE_TTL_MINUTES', 'VISUAL_CONTEXT_PROMPT_MAX_CHARS', 'ITEM_AUTO_DESCRIPTIONS_ENABLED', 'ITEM_AUTO_DESCRIPTIONS_PER_HOUR',
+        'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS', 'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_MIN_EVENTS',
+        'SHORT_TERM_MEMORY_SCENES', 'MEMORY_RECALL_LIMIT', 'MIDDLE_TERM_MEMORY_ENABLED', 'MIDDLE_TERM_MEMORY_MIN_MEMORIES',
+        'WORLDKNOWLEDGE_RUMORS_IN_PROMPT', 'WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS', 'RELATIONSHIPS_UPDATE_CHANCE', 'AUTHORED_RELATIONSHIPS_ENABLED',
+        'DYNAMIC_PROFILE', 'DYNAMIC_PROFILE_FIELDS', 'DIARY_COOLDOWN', 'AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED',
     ];
     // As CHIM 4, Who Speaks Next and the Prompt Sections grid stay on their own tabs until starred.
     private const DEFAULTS = [
-        'PROMPT_HEAD', 'JEV_ACTIONS_ENABLED', 'TWO_STEP_ACTIONS_ENABLED',
+        self::CHAT_MODE, 'PROMPT_HEAD', 'JEV_ACTIONS_ENABLED', 'TWO_STEP_ACTIONS_ENABLED',
         'CORE_CONNECTOR_PLAYER', 'RELATIONSHIP_SYSTEM_ENABLED', 'WORLDKNOWLEDGE_CUSTOM',
         'GROUND_ITEMS_DESCRIPTIONS_ONLY', 'FEATURES@MEMORY_EMBEDDING@ENABLED',
         'AUTO_LOCK_PROFILE', 'LOCATION_BLACKLIST', 'BGL_ENABLED', 'BGL_LIFE_ENABLED', 'BGL_ENCOUNTERS',
         'WORLDKNOWLEDGE_INFINIUM',
     ];
+    // The Chat Mode card is starred like a setting but saves through its own endpoint.
+    private const CHAT_MODE = 'CHAT_MODE';
     private readonly array $eligible;
 
     /** Search only the global editor's keys. Never send definitions, defaults or saved preferences. */
@@ -73,11 +83,12 @@ final class FavoriteSettings {
     /** Intersect the page layout with this server's published, editable definitions. */
     public function __construct() {
         $definitions = ConfigManager::shared()->definitions();
-        $this->eligible = array_values(array_filter(self::CATALOG,
+        $eligible = array_values(array_filter(self::CATALOG,
             static fn (string $key): bool => ($definitions[$key]['readonly'] ?? true) === false));
-        if (!$this->eligible) {
+        if (!$eligible) {
             throw new \RuntimeException('Settings catalog unavailable.');
         }
+        $this->eligible = [self::CHAT_MODE, ...$eligible];
     }
 
     /** Reject duplicate JSON members as well as fields outside the three scalar inputs. */

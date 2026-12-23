@@ -366,6 +366,11 @@ class ConfigManager
         if ($key === 'MUSIC_PERFORMER' && !in_array($normalised, ['auto', 'allow', 'deny'], true)) {
             throw new InvalidArgumentException('Choose auto, allow or deny for musician capability.');
         }
+        if ((is_int($normalised) || is_float($normalised))
+            && ((isset($definition['min']) && $normalised < $definition['min'])
+                || (isset($definition['max']) && $normalised > $definition['max']))) {
+            throw new InvalidArgumentException('The value is outside the allowed range.');
+        }
         // A plain float cast can round a valid editor value before it reaches storage.
         $stored = $normalised;
         if (is_float($normalised)) {

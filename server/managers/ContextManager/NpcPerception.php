@@ -8,7 +8,7 @@
  * (`actor.perception`, flat only; protocol/v2/README.md). The read is bound to the request's game-read budget and at most
  * MAX_TIMEOUT_MS. Every answer is checked against the closed shape and cleaned here, then stored as the NPC's newest scan
  * (core_npc_perception). When the live read fails, the stored scan is used while it is from the same session and at most
- * MAX_AGE_SECONDS old. Any failure shows nothing, so dialogue goes on without the section. Nothing is written to history
+ * NPC_PERCEPTION_MAX_AGE_SECONDS old. Any failure shows nothing, so dialogue goes on without the section. Nothing is written to history
  * or memory.
  */
 declare(strict_types=1);
@@ -326,7 +326,7 @@ final class NpcPerception
                     json_encode($scan, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
             } else {
                 $row = $dao->recent($identity['playthrough_id'], $identity['form_id'], $identity['origin_plugin'], $sessionId,
-                    self::MAX_AGE_SECONDS);
+                    (int) (\Synth\Managers\ConfigManager\ConfigManager::shared()->effective('NPC_PERCEPTION_MAX_AGE_SECONDS') ?? self::MAX_AGE_SECONDS));
                 $stored = $row === null ? null : json_decode($row['scan'], true);
                 $scan = is_array($stored) && is_array($stored['tags'] ?? null) && is_bool($stored['partial'] ?? null)
                     ? self::cleanStored($stored) : null;
