@@ -33,6 +33,8 @@ public:
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
         // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
         bool locations{}, initialize{}, quest_stop{}, custom_location{};
+        // The chat Scene drawer's Narrator tab: the private narrator, and talking to an unselected roster narrator.
+        bool narrator{}, narrator_address{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -79,6 +81,26 @@ public:
     // A Custom Location card press, as the page sent it; the host checks the values (features/utilities/CustomLocation.h).
     // types is the comma-joined list of the ticked types; radius 0 keeps the size on update.
     struct PlaceAction { std::string action, name, description, types; Id place{}, radius{}; };
+    // A Narrator tab press: talk, npcs, select, retire, comment, library (read) or save. narrator is a definition id, or
+    // empty for the selected narrator (talk), the first narrator (library) or a new one (save).
+    struct NarratorAction {
+        Id request{};
+        std::string act, narrator, name, personality, background, style, voice;
+        Id profile{};
+    };
+    // What the Narrator tab draws, from the private narrator's acknowledged state. Published only when it changes.
+    struct NarratorView {
+        struct Entry {
+            std::string id, name;
+            Id revision{}, latest{};  // latest: the library's newest revision, 0 when the library retired it
+            bool operator==(const Entry&) const = default;
+        };
+        bool available{}, loaded{}, talking{}, busy{}, chorus{}, object{}, retire{};
+        std::string selected, addressed;
+        std::vector<Entry> roster;
+        std::vector<std::pair<std::string, std::string>> history;  // speaker, text; oldest first
+        bool operator==(const NarratorView&) const = default;
+    };
     struct HudAction {
         Id request{};
         std::optional<ui::HudPanel> panel;
@@ -101,6 +123,7 @@ public:
         std::optional<BglWriteAction> life_write{};
         std::optional<BglMapAction> life_map{};
         std::optional<HudAction> hud{};
+        std::optional<NarratorAction> narrator{};
         Id group_request{};
         std::optional<std::uint32_t> choose_listener{}; // Zero releases the persistent Talk target.
         std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
@@ -237,6 +260,7 @@ public:
         initialize_sent_.reset();
         quest_stop_sent_.reset();
         place_sent_.reset();
+        narrator_sent_.reset();
         token_.clear();
         chat_parent_.clear();
         name_.clear();
@@ -255,6 +279,10 @@ public:
 
     [[nodiscard]] Event command(const Snapshot& now, std::string_view raw) {
         auto data = parse(raw);
+        if (!data && allowed_.narrator && chat_) {
+            data = parse(raw, true);
+            if (data && field(*data, "action") != "narratorSave") return {};
+        }
         if (!data || !opening_.serial || field(*data, "page") != page_ || field(*data, "token") != token_ ||
             field(*data, "generation") != std::to_string(opening_.generation.value())) return {};
         const auto action = field(*data, "action");
@@ -559,6 +587,43 @@ public:
             bridge_.refresh(now, opening_, 1)) {
             Event event{};
             event.suggest = request;
+            return event;
+        }
+        // The Narrator tab never addresses an NPC row; the host checks the private narrator and the menu's session.
+        if (allowed_.narrator && action.starts_with("narrator")) {
+            NarratorAction press{request};
+            const auto text = [&](const char* key, std::size_t limit) {
+                const auto* value = data->find(key);
+                return value && value->is_string() && value->as_string().size() <= limit && !value->as_string().contains('\0');
+            };
+            const auto narrator = field(*data, "narrator");
+            const bool named = text("narrator", 64) && (narrator.empty() || (narrator.size() == 35 && narrator.starts_with("nd-") &&
+                narrator.find_first_not_of("0123456789abcdef", 3) == std::string::npos));
+            if ((action == "narratorNpcs" || action == "narratorComment") && count == 7) {
+                press.act = action == "narratorNpcs" ? "npcs" : "comment";
+            } else if ((action == "narratorTalk" || action == "narratorLibrary") && count == 8 && named) {
+                press.act = action == "narratorTalk" ? "talk" : "library";
+                press.narrator = narrator;
+            } else if ((action == "narratorSelect" || action == "narratorRetire") && count == 8 && named && !narrator.empty()) {
+                press.act = action == "narratorSelect" ? "select" : "retire";
+                press.narrator = narrator;
+            } else if (action == "narratorSave" && count == 14 && named) {
+                // The server's limits are characters; four bytes each is the most a character takes.
+                const auto* profile = data->find("profile");
+                if (!text("name", 256) || !text("personality", 16000) || !text("background", 16000) || !text("style", 8000) ||
+                    !text("voice", 512) || !profile || !std::get_if<Id>(&profile->storage()) || number(*data, "profile") > 2147483647U)
+                    return {};
+                press.act = "save";
+                press.narrator = narrator;
+                press.name = field(*data, "name");
+                press.personality = field(*data, "personality");
+                press.background = field(*data, "background");
+                press.style = field(*data, "style");
+                press.voice = field(*data, "voice");
+                press.profile = number(*data, "profile");
+            } else return {};
+            Event event{};
+            event.narrator = std::move(press);
             return event;
         }
         const bool choose = action == "groupTalk" || action == "groupAuto";
@@ -884,6 +949,34 @@ public:
             {"count", state.count}, {"limit", state.limit}});
     }
 
+    // The Narrator tab's list and talk state, sent once per change while the chat is open.
+    [[nodiscard]] std::string narrator_state(const NarratorView& state) {
+        if (!chat_ || !allowed_.narrator || narrator_sent_ == state) return {};
+        Array roster, history;
+        for (const auto& entry : state.roster)
+            roster.emplace_back(Object{{"id", entry.id}, {"name", entry.name}, {"revision", entry.revision}, {"latest", entry.latest}});
+        for (const auto& [speaker, line] : state.history) history.emplace_back(Object{{"speaker", speaker}, {"text", line}});
+        auto result = message("narratorState", {{"available", state.available}, {"loaded", state.loaded}, {"talking", state.talking},
+            {"busy", state.busy}, {"chorus", state.chorus}, {"object", state.object}, {"retire", state.retire},
+            {"selected", state.selected}, {"addressed", state.addressed}, {"roster", std::move(roster)},
+            {"history", std::move(history)}});
+        if (!result.empty()) narrator_sent_ = state;
+        return result;
+    }
+
+    // The next narrator_state is sent even when unchanged, so a refused press still settles the page.
+    void narrator_resend() noexcept { narrator_sent_.reset(); }
+
+    // The editor's answer: read, saved, created, conflict, refused, failed (nothing was read) or unknown (a save whose
+    // answer was lost; the page rereads before it retries). shown is the asked or saved narrator's text, or null.
+    [[nodiscard]] std::string narrator_library(const NarratorAction& press, std::string_view outcome, std::string_view problem,
+                                               Array rows, Array profiles, Value shown, Id max) const {
+        if (!chat_ || !allowed_.narrator) return {};
+        return message("narratorLibrary", {{"request", press.request}, {"act", press.act}, {"outcome", std::string{outcome}},
+            {"message", std::string{problem}}, {"narrators", std::move(rows)}, {"profiles", std::move(profiles)},
+            {"shown", std::move(shown)}, {"max", max}});
+    }
+
     // The next place_state is sent even when unchanged, so a refused press still settles the page.
     void place_resend() noexcept { place_sent_.reset(); }
 
@@ -982,9 +1075,10 @@ private:
         return id && *id <= core::RuntimeGeneration::maximum_wire_value ? *id : 0;
     }
 
-    static std::optional<Value> parse(std::string_view raw) {
+    // A Narrator tab save carries 14 members and longer text; only that command may use the wider limits.
+    static std::optional<Value> parse(std::string_view raw, bool narrator_save = false) {
         try {
-            auto data = json::parse(raw, {32768, 2, 4096, 1, 13});
+            auto data = narrator_save ? json::parse(raw, {32768, 2, 16384, 1, 14}) : json::parse(raw, {32768, 2, 4096, 1, 13});
             if (number(data, "version") == 1) return data;
         } catch (const json::Error&) {}
         return {};
@@ -1028,6 +1122,8 @@ private:
             return result;
         }
         if (allowed_.send && allowed_.manual_group) result.emplace_back("manualGroup");
+        if (allowed_.narrator) result.emplace_back("narrator");
+        if (allowed_.narrator && allowed_.narrator_address) result.emplace_back("narratorAddress");
         if (allowed_.suggestions) result.emplace_back("chatSuggest");
         if (allowed_.send) result.emplace_back("send");
         if (allowed_.activate) result.emplace_back("npcActivate");
@@ -1138,6 +1234,7 @@ private:
     std::optional<utilities::InitializeReadback> initialize_sent_;
     std::optional<utilities::QuestStopReadback> quest_stop_sent_;
     std::optional<utilities::PlaceReadback> place_sent_;
+    std::optional<NarratorView> narrator_sent_;
     Id voice_revision_{}, hud_request_{};
     std::optional<config::HudCorners> hud_displayed_;
     Array group_;

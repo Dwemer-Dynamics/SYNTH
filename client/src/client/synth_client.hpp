@@ -1873,7 +1873,8 @@ private:
         if (globals && (!grant || !globalsAllowed())) return {409, {}};
         const bool suggestions = route == "dialogue/suggestions";
         if (suggestions && !suggestions_ready()) return {409, {}};
-        const bool reader = globals || route == "diary/page" || route == "bgl/page" || route == "bgl/action" || route == "bgl/map" || route == "context/exchange";
+        const bool narrator = route == "narrator/native";
+        const bool reader = globals || narrator || route == "diary/page" || route == "bgl/page" || route == "bgl/action" || route == "bgl/map" || route == "context/exchange";
         if (route == "context/exchange" && !gift_menu_ready()) return {409, {}};
         if ((route == "bgl/page" || route == "bgl/action" || route == "bgl/map") && !background_life_allowed()) return {409, {}};
         {
@@ -1882,7 +1883,7 @@ private:
             if ((reader || profile || suggestions || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
                 expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U :
-                    inspection && npcEditorBody(body) ? 32768U : inspection && profileEditorBody(body) ? 8192U : reader ? 1024U : profile ? 20480U : 4096U) ||
+                    inspection && npcEditorBody(body) ? 32768U : inspection && profileEditorBody(body) ? 8192U : narrator ? narratorLibraryBodyLimit : reader ? 1024U : profile ? 20480U : 4096U) ||
                 (!reader && !profile && !suggestions && route != "dialogue/scene-note"))) return {409, {}};
         }
         if (!reader && !suggestions && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")

@@ -665,6 +665,7 @@
         clearTimeout(noteTimer);
         clearPortraits();
         closeProfile();
+        narratorTab.clear();
         session = null;
         disconnected = false;
         pendingClose = null;
@@ -733,7 +734,7 @@
 
     // Delivery and note reconciliation continue while the user decides.
     function hasDraft() {
-        return message.value !== '' || note.value !== note.dataset.saved || noteIntent !== null;
+        return message.value !== '' || note.value !== note.dataset.saved || noteIntent !== null || narratorTab.dirty();
     }
 
     function dismissDiscard() {
@@ -930,11 +931,11 @@
                 'M12 22s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z'],
             ['browserHome', 'browser-home-button', 'Server Home', 'View the target and Background Life here, or open the full dashboard in your browser.',
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
-            ['serverNarrators', 'narrators-button', 'Narrators', 'Edit narrators in your browser without changing the current speaker.',
+            ['serverNarrators', 'narrators-button', 'Narrators', 'Edit narrators on the server page without changing the current speaker.',
                 'M3 4h18v12H9l-6 5z M7 8h10 M7 12h6'],
-            ['serverPlayer', 'player-button', 'Player', 'Open your character, voice, dialogue and diary in your browser.',
+            ['serverPlayer', 'player-button', 'Player', 'Open your character, voice, dialogue and diary on the server page.',
                 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21a8 7 0 0 1 16 0'],
-            ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins in your web browser.',
+            ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins on the server page.',
                 'M9 2v6 M15 2v6 M6 8h12v4a6 6 0 0 1-12 0z M12 18v4']
         ]) {
             if (!wheelReady || !can(action)) continue;
@@ -2591,6 +2592,10 @@
         switch (data.type) {
         case 'chatSetControls':
             return showControls(data);
+        case 'narratorState':
+            return can('narrator') && narratorTab.state(data);
+        case 'narratorLibrary':
+            return can('narrator') && narratorTab.library(data);
         case 'chatMembership':
             if (!groupTools || !can('manualGroup') || !sceneRows.length || !Array.isArray(data.members) ||
                 data.members.some(id => !Number.isInteger(id) || !sceneRows[id - 1])) return;
@@ -2670,8 +2675,459 @@
     };
 
     document.querySelectorAll('[data-close]').forEach(button => { button.onclick = () => requestClose(); });
+
+    // Narrator tab (CHIM 4 chat screens 26-28 and 41). The list shows the narrators this save uses; Talk sends typed chat and
+    // voice to one privately and the row then reads Talking. Edit Narrators edits the private narrator library through the
+    // server's Narrators page code. The host fills the revision a save must still match, so a change made elsewhere comes
+    // back as a conflict and the player chooses Keep My Edits or Discard My Edits.
+    const narratorTab = (() => {
+        const tab = byId('narrator-tab'), button = byId('show-narrator'), list = byId('narrator-list');
+        const panel = byId('narrator-panel'), pick = byId('narrator-definition'), profile = byId('narrator-profile');
+        const status = byId('narrator-status'), review = byId('narrator-review');
+        const fields = Array.from(panel.querySelectorAll('[data-narrator-field]'));
+        const limits = {name: 64, personality: 4000, background: 4000, style: 2000, voice: 128};
+        let state = null, rows = [], shown = '', revision = 0, pending = 0, pendingAct = '', timer, loaded = false;
+        let pressTimer, keepFocus = null, wasTalking = null, goal = null, unconfirmedNew = false;
+        // The host waits up to 18 s for the server; the page waits a little longer.
+        const libraryTimeout = 22000;
+
+        const controls = () => [...fields, profile, pick, byId('narrator-new'), byId('narrator-save'), byId('narrator-discard'),
+            byId('narrator-select'), byId('narrator-retire')];
+        const dirty = () => loaded && (fields.some(field => field.value !== field.dataset.saved) || profile.value !== profile.dataset.saved);
+        const say = text => { status.textContent = text; };
+        const name = id => state?.roster.find(row => row.id === id)?.name || rows.find(row => row.id === id)?.name || '';
+
+        function hideReview() {
+            byId('narrator-review-keep').hidden = false;
+            review.hidden = true;
+            review.dataset.mode = '';
+        }
+
+        // One inline question at a time: an unsaved-edit review, a conflict review or a retire confirmation.
+        function ask(mode, text, keep, drop) {
+            review.dataset.mode = mode;
+            byId('narrator-review-text').textContent = text;
+            byId('narrator-review-keep').textContent = keep;
+            byId('narrator-review-drop').textContent = drop;
+            review.hidden = false;
+            byId('narrator-review-keep').focus();
+        }
+
+        function sync() {
+            const busy = !!pending;
+            for (const node of controls()) node.disabled = busy || !loaded;
+            byId('narrator-new').disabled = busy || !loaded || rows.length >= (Number(panel.dataset.max) || 16);
+            const entry = state?.roster.find(row => row.id === shown);
+            // Make Active applies the library's newest version to this save, so it stays offered while the save is behind.
+            const reviewing = review.dataset.mode === 'conflict';
+            // The library's newest revision: the state's, or this panel's read when that is newer.
+            const latest = Math.max(entry?.latest || 0, shown && entry ? revision : 0);
+            byId('narrator-select').disabled = busy || !loaded || !shown || dirty() || reviewing ||
+                (state?.selected === shown && !!entry && entry.revision >= latest);
+            byId('narrator-retire').hidden = !state?.retire || !entry;
+            byId('narrator-retire').disabled = busy || !entry;
+            byId('narrator-discard').disabled = busy || !dirty();
+            byId('narrator-save').disabled = busy || !loaded || !dirty() || reviewing;
+            byId('narrator-comment').disabled = busy || !state?.selected || !can('send');
+        }
+
+        // Fill the form from one narrator's text (null: an empty New Narrator form). Edits are kept only when asked.
+        function fill(text, keepEdits = false) {
+            shown = text?.id || '';
+            revision = text?.revision || 0;
+            for (const field of fields) {
+                const value = typeof text?.[field.dataset.narratorField] === 'string' ? text[field.dataset.narratorField] : '';
+                const edited = keepEdits && field.value !== field.dataset.saved;
+                field.dataset.saved = value;
+                if (!edited) field.value = value;
+            }
+            const chosen = text?.profile ? String(text.profile) : '';
+            if (chosen && !Array.from(profile.options).some(option => option.value === chosen)) profile.add(new Option('Profile ' + chosen, chosen));
+            const editedProfile = keepEdits && profile.value !== profile.dataset.saved;
+            profile.dataset.saved = chosen;
+            if (!editedProfile) profile.value = chosen;
+            pick.value = shown;
+            panel.dataset.revision = String(revision);
+            drawHistory();
+            sync();
+        }
+
+        function drawPick() {
+            pick.replaceChildren(new Option('New Narrator', ''), ...rows.map(row => new Option(row.name, row.id)));
+            pick.value = shown;
+        }
+
+        function drawProfiles(choices) {
+            const keep = profile.value;
+            profile.replaceChildren(new Option('Server Default', ''), ...choices.map(item =>
+                new Option(item.label.trim() || 'Profile ' + item.id, String(item.id))));
+            profile.value = keep;
+        }
+
+        // The selected narrator's recent transcript, or the addressed one's while talking to it.
+        function drawHistory() {
+            const box = byId('narrator-history');
+            box.replaceChildren();
+            for (const line of state?.history || []) {
+                const row = document.createElement('p');
+                const speaker = document.createElement('strong');
+                speaker.textContent = (line.speaker || 'You') + ': ';
+                row.append(speaker, line.text);
+                box.append(row);
+            }
+            byId('narrator-history-label').hidden = box.hidden = !box.childElementCount;
+        }
+
+        function drawList() {
+            list.replaceChildren();
+            const talkingTo = state?.talking && !state.chorus && !state.object ? state.addressed || state.selected : '';
+            for (const entry of state?.roster || []) {
+                const talking = talkingTo === entry.id;
+                const row = document.createElement('li');
+                row.className = 'scene-row narrator-row';
+                row.dataset.id = entry.id;
+                row.classList.toggle('is-talking', talking);
+                const label = document.createElement('span');
+                label.className = 'scene-name';
+                label.textContent = entry.name;
+                label.title = entry.name + (entry.id === state.selected ? ' · Active' : '');
+                const talk = document.createElement('button');
+                talk.className = 'scene-direct';
+                talk.textContent = talking ? '✓ Talking' : 'Talk';
+                talk.setAttribute('aria-pressed', String(talking));
+                talk.title = talking ? 'Talk to the NPCs again' : 'Talk to ' + entry.name;
+                // Talking to a narrator that is not the active one needs a newer server.
+                talk.disabled = !state.available || (!talking && entry.id !== state.selected && !can('narratorAddress'));
+                if (talk.disabled && state.available) talk.title = 'Make ' + entry.name + ' active to talk to it.';
+                talk.onclick = () => press(talking ? 'narratorNpcs' : 'narratorTalk', talking ? {} : {narrator: entry.id}, talk);
+                row.append(label, talk);
+                list.append(row);
+            }
+            const note = byId('narrator-note');
+            note.textContent = !state?.available ? 'The narrator is unavailable on this server.' :
+                !state.loaded ? 'Reading narrators...' :
+                !state.roster.length ? 'No narrator in this save yet. Create one under Edit Narrators, then Make Active.' :
+                state.chorus ? 'Talking to the narrator chorus.' : state.object ? 'Talking to an object.' : '';
+            note.hidden = !note.textContent;
+        }
+
+        // The editor's header line says who answers, or what is missing.
+        function drawSlot() {
+            const selected = name(state?.selected);
+            const answering = state?.talking ? (state.chorus ? 'Talking to the chorus' : state.object ? 'Talking to an object' :
+                state.addressed && state.addressed !== state.selected ? 'Talking to ' + name(state.addressed) : 'Answering now') : '';
+            byId('narrator-slot').textContent = !state?.loaded ? 'Reading narrators...' :
+                !selected ? 'No narrator active' + (answering ? '. ' + answering : '') : 'Active: ' + selected + (answering ? '. ' + answering : '');
+        }
+
+        // A routing press (Talk, Talk to NPCs, Make Active, Retire, Comment) is answered by the next state.
+        function press(action, fields = {}, focus = null, until = null) {
+            if (!session || disconnected || pendingClose) return;
+            clearTimeout(pressTimer);
+            if (focus && document.activeElement === focus) keepFocus = focus.closest('li')?.dataset.id || action;
+            list.querySelectorAll('button').forEach(node => { node.disabled = true; });
+            goal = until;
+            pressTimer = setTimeout(() => {
+                if (goal) say('No answer from the narrator. Try again.');
+                goal = null;
+                if (state) receiveState(state, true);
+            }, 8000);
+            command(action, fields);
+        }
+
+        function read(id) {
+            if (pending || !session) return;
+            if (panel.contains(document.activeElement)) byId('narrator-close').focus();
+            hideReview();
+            pending = ++request;
+            pendingAct = 'library';
+            say('Reading narrators...');
+            sync();
+            watch();
+            command('narratorLibrary', {narrator: id}, pending);
+        }
+
+        function watch() {
+            clearTimeout(timer);
+            const asked = pending;
+            timer = setTimeout(() => {
+                if (asked !== pending) return;
+                receiveLibrary({request: asked, act: pendingAct, outcome: pendingAct === 'save' ? 'unknown' : 'failed',
+                    message: '', narrators: [], profiles: [], shown: null, max: 0});
+            }, libraryTimeout);
+        }
+
+        function save() {
+            if (pending || !loaded || !dirty()) return;
+            const values = {};
+            for (const field of fields) {
+                const key = field.dataset.narratorField;
+                values[key] = field.value.replace(/\r\n?/g, '\n');
+                if (Array.from(values[key]).length > limits[key]) {
+                    say(field.previousElementSibling.textContent + ' is too long.');
+                    return field.focus();
+                }
+            }
+            if (!values.name.trim()) {
+                say('A narrator needs a name.');
+                return byId('narrator-name').focus();
+            }
+            const body = {narrator: shown, ...values, profile: Number(profile.value) || 0};
+            // The game takes at most 32 KiB per command, with room for the envelope.
+            if (new TextEncoder().encode(JSON.stringify(body)).length + 512 > 32768) {
+                say('Too long to save here. Shorten the text or use the server\'s Narrators page.');
+                return;
+            }
+            hideReview();
+            pending = ++request;
+            pendingAct = 'save';
+            say('Saving...');
+            if (panel.contains(document.activeElement)) byId('narrator-close').focus();
+            sync();
+            watch();
+            command('narratorSave', body, pending);
+        }
+
+        function receiveState(data, settle = false) {
+            if (!data || typeof data.available !== 'boolean' || !Array.isArray(data.roster) || !Array.isArray(data.history) ||
+                data.roster.some(row => typeof row?.id !== 'string' || typeof row.name !== 'string' ||
+                    !Number.isSafeInteger(row.revision) || !Number.isSafeInteger(row.latest))) return;
+            state = data;
+            button.hidden = !state.available;
+            // Three tabs share the drawer's width once the Narrator tab shows.
+            button.parentElement.classList.toggle('with-narrator', !button.hidden);
+            drawList();
+            drawSlot();
+            drawHistory();
+            sync();
+            // A press's status stays until the state shows what it asked for.
+            if (goal && goal(state)) {
+                goal = null;
+                say('');
+            }
+            if (!goal) clearTimeout(pressTimer);
+            // A list press disabled its button; give focus back to the same row once it is drawn again.
+            if (keepFocus && !settle) (list.querySelector(`[data-id="${keepFocus}"] .scene-direct:not(:disabled)`) ||
+                list.querySelector('.scene-direct:not(:disabled)'))?.focus();
+            keepFocus = null;
+            // As in CHIM 4, a switch to or from a narrator brings its tab along, but never away from the Scene Note or
+            // from unsaved narrator edits.
+            if (wasTalking !== null && wasTalking !== state.talking && !chat.hidden && byId('notes').hidden && !dirty()) {
+                const inside = tab.contains(document.activeElement);
+                if (state.talking) showNarratorTab();
+                else {
+                    showDescription(false);
+                    if (inside) byId('show-npcs').focus();
+                }
+            }
+            wasTalking = state.talking;
+        }
+
+        function receiveLibrary(data) {
+            if (!pending || data.request !== pending) return;
+            clearTimeout(timer);
+            pending = 0;
+            const outcome = data.outcome;
+            const answered = ['read', 'saved', 'created', 'conflict', 'refused'].includes(outcome) && Array.isArray(data.narrators) &&
+                Array.isArray(data.profiles) && data.max > 0;
+            if (answered) {
+                rows = data.narrators.filter(row => typeof row?.id === 'string' && typeof row.name === 'string');
+                panel.dataset.max = String(data.max || 16);
+                drawProfiles(data.profiles.filter(item => Number.isSafeInteger(item?.id) && typeof item.label === 'string'));
+                loaded = true;
+                drawPick();
+            }
+            if (outcome === 'read' && unconfirmedNew) {
+                // A new narrator whose save went unanswered: keep the draft and let the list show whether it landed.
+                unconfirmedNew = false;
+                const name = byId('narrator-name').value.trim();
+                say(rows.some(row => row.name === name) ? name + ' is in the Narrator list, so it was saved. Choose it there.' :
+                    'Save unconfirmed. Your new narrator is kept; save it again.');
+            } else if (outcome === 'read') {
+                // A read after an unconfirmed save keeps the draft; it is clean again if the save had landed.
+                const keep = review.dataset.mode === '' && dirty() && (data.shown?.id || '') === shown;
+                fill(data.shown, keep);
+                say(keep && dirty() ? 'Save unconfirmed. Your edits are kept; check them and save again.' : '');
+            } else if (outcome === 'saved' || outcome === 'created') {
+                fill(data.shown);
+                const entry = state?.roster.find(row => row.id === shown);
+                say((outcome === 'created' ? 'Created. Make Active to use it in this save.' : 'Saved.') +
+                    (entry ? ' Make Active to use the new version in this save.' : ''));
+            } else if (outcome === 'conflict') {
+                review.dataset.server = JSON.stringify(data.shown || null);
+                ask('conflict', data.shown ? 'This narrator changed on the server since you opened it. Keep your edits to save over it, or discard them.' :
+                    'This narrator was retired on the server. Discard your edits to continue.',
+                    'Keep My Edits', 'Discard My Edits');
+                // Nothing is left to save over once the server retired it.
+                byId('narrator-review-keep').hidden = !data.shown;
+                if (!data.shown) byId('narrator-review-drop').focus();
+                say('Not saved.');
+            } else if (outcome === 'refused') {
+                say(typeof data.message === 'string' && data.message ? data.message : 'The server refused the change.');
+            } else if (outcome === 'unknown') {
+                // The save may have landed: read again before another save, keeping the draft.
+                say('Save unconfirmed. Reading again...');
+                unconfirmedNew = !shown;
+                sync();
+                return read(shown);
+            } else if (outcome === 'not_sent') {
+                say('Not sent. Try again.');
+            } else {
+                // A library already read stays usable; only the first read leaves the form locked.
+                say('Could not read narrators. Close Edit Narrators and open it again.');
+            }
+            sync();
+        }
+
+        function setPanel(open) {
+            panel.hidden = !open;
+            byId('narrator-edit').setAttribute('aria-expanded', String(open));
+            hideReview();
+            if (open) {
+                read(shown || state?.selected || '');
+                byId('narrator-close').focus();
+            } else byId('narrator-edit').focus();
+        }
+
+        function closePanel() {
+            if (dirty()) return ask('close', 'Unsaved narrator edits will be lost.', 'Keep Editing', 'Discard Edits');
+            setPanel(false);
+        }
+
+        byId('narrator-edit').onclick = () => panel.hidden ? setPanel(true) : closePanel();
+        byId('narrator-close').onclick = closePanel;
+        byId('narrator-comment').onclick = () => {
+            say('Asking ' + name(state?.selected) + ' to comment...');
+            press('narratorComment', {}, null, next => next.busy);
+        };
+        byId('narrator-form').onsubmit = event => {
+            event.preventDefault();
+            save();
+        };
+        byId('narrator-form').oninput = () => {
+            if (review.dataset.mode === 'close' || review.dataset.mode === 'switch') hideReview();
+            if (status.textContent && !pending) say(dirty() ? 'Unsaved edits.' : '');
+            sync();
+        };
+        profile.onchange = () => {
+            say(dirty() ? 'Unsaved edits.' : '');
+            sync();
+        };
+        // Switching narrators or starting a new one would drop unsaved edits, so ask first.
+        pick.onchange = () => {
+            const wanted = pick.value;
+            pick.value = shown;
+            if (!dirty()) return wanted ? read(wanted) : byId('narrator-new').click();
+            review.dataset.target = wanted;
+            ask('switch', 'Unsaved narrator edits will be lost.', 'Keep Editing', 'Discard Edits');
+        };
+        byId('narrator-new').onclick = () => {
+            if (rows.length >= (Number(panel.dataset.max) || 16)) return say('The library is full. Retire a narrator on the server first.');
+            if (!dirty()) {
+                fill(null);
+                say('New narrator. Enter a name and save.');
+                return byId('narrator-name').focus();
+            }
+            review.dataset.target = '';
+            ask('switch', 'Unsaved narrator edits will be lost.', 'Keep Editing', 'Discard Edits');
+        };
+        byId('narrator-discard').onclick = () => {
+            fill({id: shown, revision, ...Object.fromEntries(fields.map(field => [field.dataset.narratorField, field.dataset.saved])),
+                profile: Number(profile.dataset.saved) || 0});
+            say('');
+        };
+        byId('narrator-select').onclick = () => {
+            if (!shown || dirty()) return;
+            const id = shown;
+            say('Making ' + name(id) + ' active...');
+            if (document.activeElement === byId('narrator-select')) byId('narrator-close').focus();
+            press('narratorSelect', {narrator: id}, null, next => next.selected === id &&
+                (next.roster.find(row => row.id === id)?.revision || 0) >= revision);
+        };
+        byId('narrator-retire').onclick = () => ask('retire', 'Retire ' + name(shown) + ' from this save? The server keeps it, ' +
+            'and an older save still has it.', 'Keep Narrator', 'Retire Narrator');
+        byId('narrator-review-keep').onclick = () => {
+            const mode = review.dataset.mode;
+            if (mode === 'conflict') {
+                // Rebase on the server's version: the next save names its revision and writes the draft over it.
+                const server = JSON.parse(review.dataset.server || 'null');
+                hideReview();
+                if (server) fill(server, true);
+                say(server ? 'Edits kept. Save to write them over the server\'s version.' : 'The narrator was removed on the server.');
+            } else hideReview();
+            byId('narrator-save').disabled ? byId('narrator-close').focus() : byId('narrator-save').focus();
+        };
+        byId('narrator-review-drop').onclick = () => {
+            const mode = review.dataset.mode;
+            const target = review.dataset.target || '';
+            const server = mode === 'conflict' ? JSON.parse(review.dataset.server || 'null') : null;
+            hideReview();
+            if (mode === 'retire') {
+                const id = shown;
+                say('Retiring ' + name(id) + '...');
+                byId('narrator-close').focus();
+                return press('narratorRetire', {narrator: id}, null, next => !next.roster.some(row => row.id === id));
+            }
+            for (const field of fields) field.value = field.dataset.saved;
+            profile.value = profile.dataset.saved;
+            if (mode === 'close') return setPanel(false);
+            if (mode === 'conflict') return server ? (fill(server), say('Showing the server\'s version.')) : read('');
+            say('');
+            if (target) read(target);
+            else fill(null);
+        };
+
+        return {
+            dirty,
+            state: receiveState,
+            library: data => receiveLibrary(data),
+            // Show the tab; the list and Talking rows stay as the host last said.
+            show(open) {
+                tab.hidden = !open;
+                button.setAttribute('aria-pressed', String(open));
+                if (open) drawList();
+            },
+            clear() {
+                clearTimeout(timer);
+                clearTimeout(pressTimer);
+                goal = null;
+                unconfirmedNew = false;
+                pendingAct = '';
+                review.dataset.server = review.dataset.target = '';
+                button.parentElement.classList.remove('with-narrator');
+                state = null;
+                rows = [];
+                shown = '';
+                revision = pending = 0;
+                loaded = false;
+                keepFocus = wasTalking = null;
+                for (const field of fields) field.value = field.dataset.saved = '';
+                profile.replaceChildren(new Option('Server Default', ''));
+                profile.dataset.saved = '';
+                pick.replaceChildren();
+                list.replaceChildren();
+                byId('narrator-history').replaceChildren();
+                say('');
+                hideReview();
+                panel.hidden = tab.hidden = button.hidden = true;
+                byId('narrator-edit').setAttribute('aria-expanded', 'false');
+                button.setAttribute('aria-pressed', 'false');
+            },
+        };
+    })();
+
+    // The Narrator tab replaces the NPC list and the Scene Note in the Scene drawer.
+    function showNarratorTab() {
+        byId('chat-target-list').hidden = byId('notes').hidden = true;
+        if (groupTools) groupTools.hidden = true;
+        byId('description').setAttribute('aria-expanded', 'false');
+        byId('show-npcs').setAttribute('aria-pressed', 'false');
+        narratorTab.show(true);
+        drawer.querySelector('.scene-body').scrollTop = 0;
+    }
     // Switch the Scene drawer between the NPC list and the Scene Note, starting each at the top.
     function showDescription(open) {
+        narratorTab.show(false);
         const available = can('standingNoteRead') || !!note.value || !!note.dataset.saved;
         byId('description').hidden = !available;
         const fallback = byId('description-unavailable');
@@ -2692,6 +3148,7 @@
         byId('chat-scene-toggle').focus();
     };
     byId('show-npcs').onclick = () => showDescription(false);
+    byId('show-narrator').onclick = () => showNarratorTab();
     byId('description').onclick = () => showDescription(byId('notes').hidden);
     byId('chat-scene-toggle').onclick = () => showScene(drawer.hidden);
     discardRoleplay.onclick = () => writing ? requestClose() : closeProfile();

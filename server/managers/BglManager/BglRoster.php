@@ -152,7 +152,7 @@ final class BglRoster
             ];
             $routine = $minute === null ? null : self::runningRoutine($playthroughId, (string) $row['npc_form_id'],
                 (string) $row['npc_plugin'], $minute);
-            $rule = $rules[(string) $row['npc_form_id']] ?? ['drive' => 'none', 'job' => 'none', 'merchant' => 'none'];
+            $rule = BglDrive::ruleOf($rules, (string) $row['npc_form_id']);
             $live = $load !== null && $row['state'] === 'enrolled';
             $entries = $lifeEntries && $live;
             $npcs[] = [

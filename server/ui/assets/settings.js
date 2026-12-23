@@ -10,7 +10,7 @@
  * CHIM's controls (settings-controls.js): switches, segmented choices, sliders and steppers over the original field.
  * A setting the server does not declare is left out. Settings > Models also holds the Chat Modes editor
  * (/edit/chat-mode records, saved as they change, outside Save All; the Chat Mode in use leads Common, as in CHIM) and
- * the Voice, Vision And Music rows, which only show and link the speech, voice and vision connectors in use.
+ * the Voice, Vision And Music rows, which show and link the speech, voice and vision connectors in use, then the Bard Music Service setting.
  *
  * Also here: Test Global Connectors (the plan and one test per connector from
  * ui/api/profile_connector_tests.php?scope=global, only when pressed) and a Browse picker beside each filter list
@@ -29,9 +29,9 @@ const synthSettingsLayout = (() => {
     ]);
 
     // CHIM 4's sections, in CHIM's order: [category, [[section, icon, [[group title or '', note, [setting or
-    // [setting, {min, max, values, more}]]]]]]]. A section is one card with its Jump To chip; its groups are subheadings.
-    // `more: true` keeps a setting behind the section's More Settings button. CHIM sections SYNTH has no settings for
-    // are left out.
+    // [setting, {min, max, values, unit, choices, more}]]]]]]]. A section is one card with its Jump To chip; its groups are
+    // subheadings. `more: true` keeps a setting behind the section's More Settings button. `choices: [off, on]` shows a switch
+    // as CHIM's two segments with those words. CHIM sections SYNTH has no settings for are left out.
     const LAYOUT = {
         'global-connectors': [
             ['Model Scheduling', '🗓️', [['', 'Runs every task on one model. Combat and dialogue go first.', ['SINGLE_MODEL_MODE']]]],
@@ -44,8 +44,8 @@ const synthSettingsLayout = (() => {
                 ['JEV_ACTIONS_ENABLED', {more: true}], ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750, more: true}], ['JEV_ACTION_MIN_CONFIDENCE', {more: true}],
                 ['TWO_STEP_ACTIONS_ENABLED', {more: true}], ['CORE_CONNECTOR_TWO_STEP', {more: true}],
                 ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000, more: true}], ['QUEST_DRAFTS_CONNECTOR', {more: true}]]]]],
-            // No settings: rows that show and link SYNTH's speech, voice and vision connectors (voiceRows below).
-            [VOICE, '🎧', []],
+            // The speech, voice and vision rows (voiceRows below), then CHIM's Bard Music Service row.
+            [VOICE, '🎧', [['', '', ['MUSIC_CONNECTOR_ID']]]],
         ],
         'prompt-rechat': [
             ['NPC Conversations', '💬', [['', ['Follow-up rounds, follow-up chance, bored chatter and actions in follow-ups can also be set per profile on the ',
@@ -61,6 +61,9 @@ const synthSettingsLayout = (() => {
                     'RPG_COMMENTS_PARTY_CHANCE', 'RPG_COMMENTS_OVERHEARD_CHANCE', 'QUEST_COMMENT', 'QUEST_COMMENT_CHANCE', ['QUEST_COMMENT_COOLDOWN', {more: true}]]],
                 ['Books', 'What companions say while a book is read aloud.', ['READING_COMMENTS', ['READING_COMMENT_EVERY', {more: true}]]]]],
             ['Player Voice', '🎙️', [['Player Speech', '', ['narrator:remove_asterisks_from_player_input', 'narrator:remove_player_autochat_asterisks']]]],
+            // A bard is a musician NPC (Music/MusicianResolver): Magnolia, RedEye, or one whose biography, occupation or tags say so.
+            ['Music And Musicians', '🎵', [['Musicians', '', ['MUSIC_RESTRICT', 'MUSIC_AUTONOMOUS', 'MUSIC_MEMORIES', 'MUSIC_CACHE',
+                ['MUSIC_COOLDOWN', {min: 0, max: 86400, unit: 'seconds'}], ['MUSIC_DAILY_LIMIT', {min: 0, max: 1000}]]]]],
         ],
         'context-knowledge': [
             ['Prompt Sections', '🧩', [
@@ -94,13 +97,19 @@ const synthSettingsLayout = (() => {
                     ['BGL_TRACK_MINUTES', {min: 1, max: 60, more: true}], ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10, more: true}],
                     ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72, more: true}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, more: true}],
                     ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120, more: true}]]],
-                ['Background Life Trade', '', ['BGL_ECONOMY', ['BGL_CAPS_MAX', {min: 100, max: 20000, more: true}],
+                // CHIM 4's bgl.schedule, bgl.control, bgl.relation and bgl.economy; SYNTH has no Real economy.
+                ['Background Life NPC Defaults', 'Defaults for every Background Life NPC; an NPC can set its own.', ['BGL_NPC_SCHEDULE',
+                    'BGL_NPC_CONTROL', 'BGL_NPC_RELATION', ['BGL_ECONOMY', {choices: ['Off', 'Simulate']}]]],
+                ['Background Life Trade', '', [['BGL_CAPS_MAX', {min: 100, max: 20000, more: true}],
                     ['BGL_TRADES_PER_DAY', {min: 1, max: 10, more: true}], ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000, more: true}],
                     ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000, more: true}], ['BGL_SUSPEND_NET_CAPS', {min: 50, max: 20000, more: true}]]]]],
             ['Letters And Plans', '✉️', [['Letters', '', ['BGL_LIFE_LETTERS', 'BGL_LETTER_ROUTES', ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72}]]]]],
             ['Quests', '🗺️', [['', 'AI Quest Manager quests. The quests themselves are on the AI Quests page.', ['QUEST_AUTHORED_PROGRESSION_ENABLED',
                 'QUEST_AUTHORED_REWARDS_ENABLED', 'QUEST_AUTHORED_NOTICES', 'QUEST_COMPANION_MEMORY', 'QUEST_DRAFTS_ENABLED',
                 ['QUEST_SHADOW_DECIDE_ENABLED', {more: true}]]]]],
+            // CHIM's reach, effects-per-action and NPC reaction rows are left out: SYNTH's Interact has no planner or Narrator step.
+            ['Interact', '✋', [['Interact Option', '', ['INTERACT_ENABLED', 'INTERACT_FREETEXT',
+                ['INTERACT_RATE_PER_MINUTE', {min: 1, max: 30, more: true}]]]]],
             ['Drunk NPCs', '🍺', [['', 'Hours on this card are game hours.', ['NPC_DRUNK_ENABLED', 'NPC_DRUNK_VOICE', 'NPC_DRUNK_STUMBLE',
                 ['NPC_DRUNK_DRINKS', {min: 1, max: 20, more: true}], ['NPC_DRUNK_WINDOW_HOURS', {min: 1, max: 24, more: true}],
                 ['NPC_DRUNK_DURATION_HOURS', {min: 1, max: 24, more: true}]]]]],
@@ -149,10 +158,15 @@ const synthSettingsLayout = (() => {
             WORLDKNOWLEDGE_RUMOR_SCANNER: 'Daily Rumor Scan', WORLDKNOWLEDGE_RUMOR_JUDGE: 'Rumor Judge',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR: 'Minor Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE: 'Notable Rumor Days',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR: 'Major Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY: 'Legendary Rumor Days',
+            BGL_NPC_SCHEDULE: 'Schedule', BGL_NPC_CONTROL: 'Control', BGL_NPC_RELATION: 'Relation To You', BGL_ECONOMY: 'Economy',
             RECHAT_MODE: 'Who Speaks Next', BORED_EVENT_SERVERSIDE: 'Smart Bored Events', PROMPT_CONTEXT_OPTIONS: 'Prompt Sections',
             QUEST_AUTHORED_PROGRESSION_ENABLED: 'AI Quest Progression', QUEST_AUTHORED_REWARDS_ENABLED: 'AI Quest Rewards',
             QUEST_AUTHORED_NOTICES: 'AI Quest HUD Notices', QUEST_DRAFTS_ENABLED: 'AI Quest Drafts', QUEST_DRAFTS_CONNECTOR: 'AI Quest Drafts Model',
-            QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Quest Shadow Decisions'};
+            QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Quest Shadow Decisions',
+            MUSIC_CONNECTOR_ID: 'Musician Music Service', MUSIC_RESTRICT: 'Only Musicians Sing', MUSIC_AUTONOMOUS: 'Autonomous Musician Songs',
+            MUSIC_MEMORIES: 'Use Memories In Songs', MUSIC_CACHE: 'Reuse Musician Songs',
+            MUSIC_COOLDOWN: 'Wait Between Songs', MUSIC_DAILY_LIMIT: 'New Songs Per Day',
+            INTERACT_ENABLED: 'Interact Option', INTERACT_FREETEXT: 'Describe Your Own Actions', INTERACT_RATE_PER_MINUTE: 'Described Actions Per Minute'};
         if (curated[key]) return curated[key];
         const label = chances.get(key) || labels[key];
         return typeof label === 'string' && label && label !== key ? label.replace(/(^|[\s(/-])(?!ms\b)[a-z]/g, word => word.toUpperCase())
@@ -542,9 +556,14 @@ SynthUi.page('settings', ctx => {
 
     // One control for a declared setting. Returns {control, read, write}; read() gives the value Save All sends.
     // `field` is the original input that settings-controls.js turns into CHIM's switch, segments, slider or stepper.
-    const controlFor = (definition, extra, id, connectors, profiles) => {
+    const controlFor = (definition, extra, id, connectors, profiles, musicConnectors) => {
         const type = String(definition.type || 'string');
         const disabled = definition.readonly === true;
+        if (type === 'boolean' && extra.choices) {
+            const select = h('select', {id, disabled}, ...extra.choices.map((text, index) => h('option', {value: String(index === 1), text})));
+            return {control: select, field: select, read: () => select.value === 'true',
+                write: value => { select.value = String(value === true || value === 'true' || value === 1 || value === '1'); }};
+        }
         if (type === 'boolean') {
             const box = h('input', {type: 'checkbox', id, disabled});
             return {control: box, field: box, read: () => box.checked,
@@ -566,12 +585,15 @@ SynthUi.page('settings', ctx => {
         if (type.startsWith('foreign:') || values) {
             const choices = type.startsWith('foreign:core_profiles:')
                 ? [['0', '— None —'], ...profiles.map(item => [String(item.id), item.label || 'Profile #' + item.id])]
+                : type.startsWith('foreign:core_music_connector:')
+                ? [['0', 'Off'], ...musicConnectors.map(item => [String(item.id), item.label || item.service || 'Music #' + item.id])]
                 : type.startsWith('foreign:')
                 ? [['0', '— None —'], ...connectors.map(item => [String(item.id), item.label || item.model || 'LLM #' + item.id])]
                 : values.map(value => [value, value.charAt(0).toUpperCase() + value.slice(1)]);
             const select = h('select', {id, disabled}, ...choices.map(([value, text]) => h('option', {value, text})));
             const numeric = type.startsWith('foreign:') || type === 'integer';
-            return {control: select, field: type.startsWith('foreign:') ? null : select, connector: type.startsWith('foreign:core_llm_connector:'), read: () => (numeric ? Number(select.value) : select.value), write: value => {
+            return {control: select, field: type.startsWith('foreign:') ? null : select,
+                connector: type.startsWith('foreign:core_llm_connector:') || type.startsWith('foreign:core_music_connector:'), read: () => (numeric ? Number(select.value) : select.value), write: value => {
                 const text = value === null || value === undefined || value === '' ? (numeric ? '0' : '') : String(value);
                 if (![...select.options].some(option => option.value === text)) select.append(h('option', {value: text, text: text === '' ? 'Not set' : text + ' (not listed)'}));
                 select.value = text;
@@ -856,7 +878,7 @@ SynthUi.page('settings', ctx => {
         const paint = () => {
             const option = select.selectedOptions[0];
             const none = !option || option.value === '0';
-            current.textContent = none ? 'Not selected' : option.textContent;
+            current.textContent = none ? (option?.textContent === 'Off' ? 'Off' : 'Not selected') : option.textContent;
             current.classList.toggle('is-muted', none);
             choose.disabled = select.disabled;
         };
@@ -1067,7 +1089,7 @@ SynthUi.page('settings', ctx => {
         return row;
     };
 
-    const render = (definitions, values, connectors, favorites, profiles, vrOff) => {
+    const render = (definitions, values, connectors, favorites, profiles, vrOff, musicConnectors) => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         llmConnectors = connectors;
         const modeHolder = h('div', {class: 'st-mode-holder'});
@@ -1080,6 +1102,7 @@ SynthUi.page('settings', ctx => {
         panelsBox.append(common);
         // Models > Voice, Vision And Music: CHIM's rows for the speech, voice and vision connectors in use, each linking to
         // the page that chooses it. Read only; nothing here joins Save All. A connector name that cannot be read says so.
+        // Returns the group, its row list (the Bard Music Service setting row joins it) and the connector links below.
         const voiceRows = () => {
             const tab = name => url.ui('/configuration', {tab: name});
             const row = (label, link, text) => {
@@ -1102,13 +1125,13 @@ SynthUi.page('settings', ctx => {
             const npcVoice = profiles.find(profile => profile.id === 1)?.tts_connector_id;
             const player = api.json(url.root('/player/summary'), {signal}).then(answer => answer?.voice?.tts_connector_id === '' ? 'Off'
                 : named('tts-connector', answer?.voice?.tts_connector_id));
-            return h('div', {class: 'st-group st-voice'}, h('div', {class: 'st-rows'},
+            const list = h('div', {class: 'st-rows'},
                 row('Speech Recognition', ['sttcfg', 'STT'], typeof stt === 'string' && stt && stt !== 'none' ? stt.charAt(0).toUpperCase() + stt.slice(1) : null),
                 row('NPC Voice', ['ttscfg', 'TTS'], named('tts-connector', npcVoice)),
                 row('Player Voice', ['player', 'Player'], player),
-                row('Vision Model', ['ittcfg', 'ITT'], named('itt-connector', valueOf.GLOBAL_ITT_CONNECTOR_ID?.value))),
-                h('p', {class: 'st-cx-links'}, h('a', {href: tab('sttcfg'), text: 'STT Connectors'}), ' · ', h('a', {href: tab('ttscfg'), text: 'TTS Connectors'}),
-                    ' · ', h('a', {href: tab('ittcfg'), text: 'ITT Connectors'}), ' · ', h('a', {href: tab('musiccfg'), text: 'Music Connectors'})));
+                row('Vision Model', ['ittcfg', 'ITT'], named('itt-connector', valueOf.GLOBAL_ITT_CONNECTOR_ID?.value)));
+            return {group: h('div', {class: 'st-group st-voice'}, list), list, links: h('p', {class: 'st-cx-links'}, h('a', {href: tab('sttcfg'), text: 'STT Connectors'}), ' · ', h('a', {href: tab('ttscfg'), text: 'TTS Connectors'}),
+                    ' · ', h('a', {href: tab('ittcfg'), text: 'ITT Connectors'}), ' · ', h('a', {href: tab('musiccfg'), text: 'Music Connectors'}))};
         };
         // One editor row: the label (with Common's star), CHIM's control and the description.
         const settingRow = (key, extra, category, sectionTitle, tab) => {
@@ -1121,7 +1144,7 @@ SynthUi.page('settings', ctx => {
             if (chance && (!configVersioned || definition.type !== 'integer' || definition.readonly !== false
                 || definition.default !== null || definition.global_only !== false || !validChance(valueOf[key])
                 || !validRevision(valueOf[key].revision))) return null;
-            const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors, profiles);
+            const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors, profiles, musicConnectors);
             const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : '') + (extra.more ? ' is-advanced' : ''), 'data-key': key},
                 h('div', {class: 'st-row-head'}, h('label', {for: id, class: 'st-label', text: label})),
                 made.control,
@@ -1130,7 +1153,7 @@ SynthUi.page('settings', ctx => {
                 h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
             let repaint = () => {};
             if (made.field && window.SynthSettingControls) {
-                repaint = SynthSettingControls.enhance(made.field, {key, label, choice: made.field.tagName === 'SELECT'});
+                repaint = SynthSettingControls.enhance(made.field, {key, label, choice: made.field.tagName === 'SELECT', unit: extra.unit});
                 if (made.field.parentElement?.classList.contains('sc-slider')) node.classList.add('is-wide');
             } else if (made.connector) {
                 repaint = connectorChooser(made.control, label);
@@ -1186,8 +1209,10 @@ SynthUi.page('settings', ctx => {
                 const heading = h('h2', {text: title, tabindex: -1});
                 card.append(heading);
                 const advanced = [];
+                const voice = category === 'global-connectors' && title === VOICE ? voiceRows() : null;
+                if (voice) card.append(voice.group);
                 for (const [groupTitle, note, keys] of groups) {
-                    const list = h('div', {class: 'st-rows'});
+                    const list = voice ? voice.list : h('div', {class: 'st-rows'});
                     for (const entry of keys) {
                         const [key, extra] = Array.isArray(entry) ? entry : [entry, {}];
                         const row = settingRow(key, extra, category, title, tab);
@@ -1195,7 +1220,7 @@ SynthUi.page('settings', ctx => {
                         list.append(row.node);
                         if (extra.more) advanced.push(row);
                     }
-                    if (!list.children.length) continue;
+                    if (voice || !list.children.length) continue;
                     // Models notes follow their rows, as CHIM's connector notes do. A note may hold [text, path, query] links.
                     const noteNode = note ? h('p', {class: 'st-note'}, ...(Array.isArray(note) ? note : [note]).map(part =>
                         typeof part === 'string' ? part : h('a', {href: url.ui(part[1], part[2]), text: part[0]}))) : '';
@@ -1205,7 +1230,7 @@ SynthUi.page('settings', ctx => {
                         : h('div', {class: 'st-group in-section'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list));
                 }
                 if (category === 'global-connectors' && title === 'Chat') card.insertBefore(modesBox = chatModesBox(modeHolder), heading.nextSibling);
-                if (category === 'global-connectors' && title === VOICE) card.append(voiceRows());
+                if (voice) card.append(voice.links);
                 if (card.children.length === 1) continue;
                 if (advanced.length) {
                     const button = h('button', {type: 'button', class: 'st-more-toggle', 'aria-expanded': 'false'});
@@ -1410,9 +1435,9 @@ SynthUi.page('settings', ctx => {
         }
     });
     (async () => {
-        let schema, values, connectors, favorites, profiles, narrator;
+        let schema, values, connectors, favorites, profiles, narrator, music;
         try {
-            [schema, values, connectors, favorites, profiles, narrator] = await Promise.all([
+            [schema, values, connectors, favorites, profiles, narrator, music] = await Promise.all([
                 api.json(url.edit('/config/_schema'), {signal}),
                 api.json(url.edit('/config'), {signal}),
                 api.json(url.edit('/llm-connector') + '?limit=500&order=id', {signal}).catch(error => {
@@ -1428,6 +1453,10 @@ SynthUi.page('settings', ctx => {
                     if (error?.name === 'AbortError') throw error;
                     return null;
                 }),
+                api.json(url.edit('/music-connector') + '?limit=50&order=id', {signal}).catch(error => {
+                    if (error?.name === 'AbortError') throw error;
+                    return {items: []};
+                }),
             ]);
         } catch (error) {
             if (error?.name !== 'AbortError') status(statusLine, error.message || 'The settings could not be read.', 'error');
@@ -1441,9 +1470,14 @@ SynthUi.page('settings', ctx => {
         const vr = values.runtime_lane === 'vr' && Array.isArray(values.vr_unavailable);
         if (vr) panelsBox.before(h('p', {class: 'synth-status', role: 'status',
             text: 'Fallout 4 VR is connected. Settings marked Flat Only work in flat Fallout 4 only.'}));
+        const musicOrder = ['eleven', 'suno', 'minimax', 'ace'];
+        const musicItems = (Array.isArray(music.items) ? music.items : []).slice().sort((a, b) => {
+            const ai = musicOrder.indexOf(a.driver), bi = musicOrder.indexOf(b.driver);
+            return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.id - b.id;
+        });
         render(Array.isArray(schema.entity?.settings) ? schema.entity.settings : [], Array.isArray(values.items) ? values.items : [],
             Array.isArray(connectors.items) ? connectors.items : [], favorites, Array.isArray(profiles.items) ? profiles.items : [],
-            new Set(vr ? values.vr_unavailable : []));
+            new Set(vr ? values.vr_unavailable : []), musicItems);
     })();
 
     return release;

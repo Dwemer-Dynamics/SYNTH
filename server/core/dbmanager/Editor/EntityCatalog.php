@@ -39,6 +39,7 @@ use Synth\Core\Entities\Base\AbstractLocation;
 use Synth\Core\Entities\Base\AbstractLocationMarker;
 use Synth\Core\Entities\Base\AbstractLocationState;
 use Synth\Core\Entities\Base\AbstractMemory;
+use Synth\Core\Entities\Base\AbstractMusicConnector;
 use Synth\Core\Entities\Base\AbstractMessageQueueEntry;
 use Synth\Core\Entities\Base\AbstractNpc;
 use Synth\Core\Entities\Base\AbstractNpcActor;
@@ -216,6 +217,13 @@ final class EntityCatalog
             'writable' => true,
             'generated' => ['id'],
             'server_set' => ['api_key_id', 'local_api_key_id'],
+        ],
+        'music-connector' => [
+            'class' => AbstractMusicConnector::class,
+            'label' => 'Music connectors',
+            'description' => 'Saved music arrangements. Select one in Global Settings. Credentials come from Global API Keys.',
+            'writable' => true,
+            'generated' => ['id'],
         ],
         'stt-connector' => [
             'class' => AbstractSttConnector::class,

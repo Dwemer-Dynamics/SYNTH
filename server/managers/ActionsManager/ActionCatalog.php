@@ -141,6 +141,10 @@ final class ActionCatalog
                 'Settings', $read(static fn (): bool => NpcTaskActions::goToDiscoveredEnabled()), 'Places discovered on the map')],
             'SetSchedule' => [$need('Meetings turned on (NPC_MEETINGS_ENABLED).', $settings(NpcSchedules::MEETINGS_SETTING),
                 'Settings', $read(static fn (): bool => NpcSchedules::meetingsEnabled()), 'Meetings with the player')],
+            PerformSongAction::ACTION => [
+                $need('A music preset selected in Global Settings (MUSIC_CONNECTOR_ID).', $settings('MUSIC_CONNECTOR_ID'),
+                    'Settings', $read(static fn (): bool => PerformSongAction::hasMusicConnector())),
+            ],
             default => [],
         };
     }

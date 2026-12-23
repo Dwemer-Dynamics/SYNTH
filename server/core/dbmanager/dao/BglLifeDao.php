@@ -60,13 +60,14 @@ final class BglLifeDao
     }
 
     /**
-     * Enrolled NPCs whose inner life is due in this slot, oldest run first: no visible `done` run in $slot, the newest position
-     * not near the player and not dead, and not held back after failed runs.
+     * Enrolled NPCs whose inner life is due in this slot, oldest run first: no visible `done` run in $slot of $schedule (the
+     * two schedules count their slots apart, as CHIM 4's), the newest position not near the player and not dead, and not held
+     * back after failed runs.
      *
      * @param array{session_id: string, generation: int, sequence: int} $load
      * @return list<array<string, mixed>>
      */
-    public function due(string $playthroughId, array $load, int $slot, int $limit): array
+    public function due(string $playthroughId, array $load, int $slot, int $limit, string $schedule = 'standard'): array
     {
         return $this->connection()->fetchAllAssociative(
             self::lineage() . "
@@ -78,7 +79,7 @@ final class BglLifeDao
               WHERE e.playthrough_id = :playthrough AND e.state = 'enrolled'
                 AND NOT COALESCE(p.loaded, false) AND NOT COALESCE(p.dead, false)
                 AND NOT EXISTS (SELECT 1 FROM public.core_bgl_run r WHERE r.playthrough_id = e.playthrough_id
-                     AND r.npc_form_id = e.npc_form_id AND r.slot = :slot AND r.status = 'done' AND " . self::visible('r') . ")
+                     AND r.npc_form_id = e.npc_form_id AND r.slot = :slot AND r.schedule = :schedule AND r.status = 'done' AND " . self::visible('r') . ")
                 AND NOT EXISTS (SELECT 1 FROM public.core_bgl_run f WHERE f.playthrough_id = e.playthrough_id
                      AND f.npc_form_id = e.npc_form_id AND f.status <> 'done'
                      AND f.created_at > now() - make_interval(mins => " . self::FAILURE_WAIT_MINUTES . "))
@@ -88,7 +89,7 @@ final class BglLifeDao
               ORDER BY (SELECT max(r.id) FROM public.core_bgl_run r WHERE r.playthrough_id = e.playthrough_id
                      AND r.npc_form_id = e.npc_form_id) NULLS FIRST, e.id
               LIMIT :limit",
-            self::loadParameters($playthroughId, $load) + ['slot' => $slot, 'limit' => max(1, $limit)],
+            self::loadParameters($playthroughId, $load) + ['slot' => $slot, 'schedule' => $schedule, 'limit' => max(1, $limit)],
             ['slot' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
         );
     }
@@ -284,7 +285,7 @@ final class BglLifeDao
     }
 
     /**
-     * Stores one run and what it wrote, unless a `done` run of the same NPC and slot is already visible from that load.
+     * Stores one run and what it wrote, unless a `done` run of the same NPC, slot and schedule is already visible from that load.
      * A run for a Run now request ($requestId) instead needs that request still waiting, and claims it with the run.
      * Returns the new run's id, or null when it was not stored. The player's letters $readLetterIds to this NPC are marked read by the run. Call inside the
      * caller's transaction (the shared session refuses DBAL ones): its advisory lock keeps two writers of one NPC apart.
@@ -294,19 +295,19 @@ final class BglLifeDao
      * @param list<int> $readLetterIds
      */
     public function storeRun(string $playthroughId, string $npcFormId, string $npcName, array $load, int $slot,
-        string $locationName, array $entries, array $readLetterIds = [], ?int $requestId = null): ?int
+        string $locationName, array $entries, array $readLetterIds = [], ?int $requestId = null, string $schedule = 'standard'): ?int
     {
         $connection = $this->connection();
         $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-life:' || ? || ':' || ?, 0))",
             [$playthroughId, $npcFormId]);
-        $parameters = self::loadParameters($playthroughId, $load) + ['npc' => $npcFormId, 'slot' => $slot];
+        $parameters = self::loadParameters($playthroughId, $load) + ['npc' => $npcFormId, 'slot' => $slot, 'schedule' => $schedule];
         $types = ['slot' => ParameterType::INTEGER];
         $taken = $requestId !== null
             ? $connection->fetchOne('SELECT 1 FROM public.core_bgl_run_request WHERE request_id = ? AND claimed_at IS NOT NULL',
                 [$requestId], [ParameterType::INTEGER])
             : $connection->fetchOne(
                 self::lineage() . " SELECT 1 FROM public.core_bgl_run r WHERE r.playthrough_id = :playthrough AND r.npc_form_id = :npc
-                    AND r.slot = :slot AND r.status = 'done' AND " . self::visible('r'),
+                    AND r.slot = :slot AND r.schedule = :schedule AND r.status = 'done' AND " . self::visible('r'),
                 $parameters, $types
             );
         if ($taken !== false) {
@@ -314,8 +315,9 @@ final class BglLifeDao
         }
         $runId = $connection->fetchOne(
             "WITH run AS (
-                INSERT INTO public.core_bgl_run (playthrough_id, npc_form_id, slot, gamets, session_id, generation, context_sequence, status)
-                VALUES (:playthrough, :npc, :slot, :gamets, :lsession, :lgeneration, :lsequence, 'done') RETURNING id
+                INSERT INTO public.core_bgl_run (playthrough_id, npc_form_id, slot, schedule, gamets, session_id, generation,
+                    context_sequence, status)
+                VALUES (:playthrough, :npc, :slot, :schedule, :gamets, :lsession, :lgeneration, :lsequence, 'done') RETURNING id
              ), letters AS (
                 UPDATE public.core_bgl_player_letter l SET read_run_id = run.id FROM run
                  WHERE l.id = ANY(CAST(:read AS bigint[])) AND l.playthrough_id = :playthrough AND l.npc_form_id = :npc
@@ -347,15 +349,15 @@ final class BglLifeDao
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
      */
     public function recordFailure(string $playthroughId, string $npcFormId, array $load, int $slot, string $status, string $error,
-        ?int $requestId = null): void
+        ?int $requestId = null, string $schedule = 'standard'): void
     {
         $this->connection()->executeStatement(
             'WITH run AS (
-                INSERT INTO public.core_bgl_run (playthrough_id, npc_form_id, slot, gamets, session_id, generation, context_sequence,
-                    status, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                INSERT INTO public.core_bgl_run (playthrough_id, npc_form_id, slot, schedule, gamets, session_id, generation,
+                    context_sequence, status, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
              ) UPDATE public.core_bgl_run_request q SET claimed_at = now(), run_id = run.id FROM run
                 WHERE q.request_id = CAST(? AS bigint) AND q.claimed_at IS NULL',
-            [$playthroughId, $npcFormId, $slot, $load['gamets'], $load['session_id'], $load['generation'], $load['sequence'],
+            [$playthroughId, $npcFormId, $slot, $schedule, $load['gamets'], $load['session_id'], $load['generation'], $load['sequence'],
                 $status, $error, $requestId]
         );
     }

@@ -15,9 +15,22 @@ A described action arrives as an ordinary `input_text` turn with `payload.player
 - Refused with `intent`, `selected_reply` or `audience_intent`, and in any control mode other than STANDARD,
   WHISPER, CLOSE or SHOUT.
 
+Settings (Global Settings > World & Lore > Interact, CHIM's Interact settings with CHIM's defaults):
+
+- `INTERACT_ENABLED` (on): off refuses described actions (`interact_disabled`, 409) and the wheel's
+  `interact.offer.v1`, `interact.compare.v1` and `interact.give.v1` reads (409). An `interact.receipt.v1` for a give
+  already made is still recorded. The game still shows the option; only the server turns it down.
+- `INTERACT_FREETEXT` (on): off refuses described actions only; Compare and Give keep working.
+- `INTERACT_RATE_PER_MINUTE` (6, 1-30): most described actions admitted per game session in any 60 seconds
+  (`rate_limited`, 429). A repeated request id is not counted twice.
+
+CHIM's `interact.max_range`, `interact.max_steps` and `interact.npc_reaction` have no SYNTH counterpart: there is no
+object targeting, effect planner or Narrator step here, so the NPC always answers the action itself.
+
 Public methods:
 
 - `issue($event)`: the ingress issue for an invalid field, or null.
+- `refusal($event)`: `interact_disabled` or `rate_limited` when the settings above turn the action down, or null.
 - `historyText($event, $text)`: the line history keeps, `*<text>* (using <item>)`, with ` x<count>` above one.
 - `promptText($event, $text)`: prefixes the final user message so the model reacts to an action, not speech.
 

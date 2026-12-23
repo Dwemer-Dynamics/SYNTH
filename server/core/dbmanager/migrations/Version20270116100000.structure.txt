@@ -1,0 +1,36 @@
+column|public|core_music_connector|conversion|text|text|NO|'off'::text|
+column|public|core_music_connector|driver|text|text|NO||
+column|public|core_music_connector|duration|integer|int4|YES||
+column|public|core_music_connector|id|integer|int4|NO|nextval('core_music_connector_id_seq'::regclass)|
+column|public|core_music_connector|label|text|text|NO||
+column|public|core_music_connector|model|text|text|NO||
+column|public|core_music_connector|style|text|text|NO||
+column|public|core_music_connector|url|text|text|YES||
+column|public|core_song|audio|bytea|bytea|NO||
+column|public|core_song|character_id|integer|int4|NO||
+column|public|core_song|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_song|duration_ms|integer|int4|NO||
+column|public|core_song|favourite|boolean|bool|NO|false|
+column|public|core_song|gamets|bigint|int8|YES||
+column|public|core_song|id|integer|int4|NO|nextval('core_song_id_seq'::regclass)|
+column|public|core_song|last_requested_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_song|location|text|text|NO||
+column|public|core_song|lyrics|text|text|NO||
+column|public|core_song|model|text|text|NO||
+column|public|core_song|performer|text|text|NO||
+column|public|core_song|playthrough_id|text|text|NO||
+column|public|core_song|provider|text|text|NO||
+column|public|core_song|recording_key|text|text|NO||
+column|public|core_song|repertoire|text|text|NO||
+column|public|core_song|title|text|text|NO||
+column|public|core_song|voice|text|text|NO||
+constraint|public|core_music_connector|core_music_connector_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_song|core_song_audio_check|c|t|CHECK (((octet_length(audio) >= 144000) AND (octet_length(audio) <= 9000000)))
+constraint|public|core_song|core_song_pkey|p|t|PRIMARY KEY (id)
+index|public|core_music_connector|core_music_connector_pkey|CREATE UNIQUE INDEX core_music_connector_pkey ON public.core_music_connector USING btree (id)
+index|public|core_song|core_song_pkey|CREATE UNIQUE INDEX core_song_pkey ON public.core_song USING btree (id)
+index|public|core_song|core_song_playthrough_idx|CREATE INDEX core_song_playthrough_idx ON public.core_song USING btree (playthrough_id, id DESC)
+index|public|core_song|core_song_repertoire_key_idx|CREATE INDEX core_song_repertoire_key_idx ON public.core_song USING btree (repertoire, recording_key)
+index|public|core_song|core_song_repertoire_recent_idx|CREATE INDEX core_song_repertoire_recent_idx ON public.core_song USING btree (repertoire, last_requested_at DESC, id DESC)
+table|public|core_music_connector|BASE TABLE
+table|public|core_song|BASE TABLE
