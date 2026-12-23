@@ -34,6 +34,8 @@ class ConfigManager
         'CONVERSATIONS_YOUR_SIZE' => [0, 6],
         'RPG_COMMENTS_NPC_WAIT_SECONDS' => [0, 3600],
         'RPG_COMMENTS_MIN_GAP_SECONDS' => [10, 600],
+        'RPG_COMMENTS_MAX_PER_10_MINUTES' => [0, 60],
+        'CONVERSATIONS_REPLIES_AT_ONCE' => [1, 2],
         'RPG_COMMENTS_QUEST_WAIT_SECONDS' => [60, 3600],
         'COMBAT_BARK_COOLDOWN' => [30, 600],
         'GROUP_ORDER_LIMIT' => [2, 5],

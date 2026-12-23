@@ -11,6 +11,9 @@ Unassigned summaries, recollections, profile generation and Director tasks can u
 charges. Check saved assignments before enabling it. Decision Model and Small Tasks Model retain their own routing
 and feature switches. PipVision still requires a vision connector. Unnamed vision endpoints have no shared model identity.
 
+`CONVERSATIONS_REPLIES_AT_ONCE` (Settings → Conversations, 2 by default) at 1 gives dialogue replies one shared slot over
+every model, with the same priorities and waits. Workers and page tools are outside it. Single Model Mode replaces it.
+
 ## Runtime lane
 
 `GET /api/v1/edit/config` also returns `runtime_lane` (`flat`, `vr` or null), the lane of the most recently updated
@@ -100,6 +103,8 @@ The dashboard reads and changes one star at a time through settings/favorites. T
 meta row ui.favorite_settings contains IDs only. Missing uses 16 page shortcuts. Empty stays
 empty. Unknown stored IDs keep their places and count against the 60-entry and 3840-byte limits.
 Reload on conflict. Save All and presets do not write this preference.
+FavoriteSettings::PAGE_ROWS names the starred rows that save elsewhere: the Narrator's stage-direction fields and the
+default profile's NPC Voice. settings.js starKey() makes the same IDs.
 
 FavoriteSettings::flat projects the eight switch positions. Its revision includes hidden entries.
 Only call setFlat after verifying native edit authority and locking the session and switches in

@@ -94,7 +94,8 @@ final class TurnEventGates
             } elseif (!empty(\Synth\Bootstrap::config('NARRATOR_BORED_EVENT_ACTIVE'))) {
                 \Logger::info("[NARRATOR_BORED] Using narrator bored flow");
             } elseif ((\Synth\Bootstrap::has('BORED_EVENT_SERVERSIDE')&&(\Synth\Bootstrap::config("BORED_EVENT_SERVERSIDE")))) {
-                if (\Synth\Managers\ContextManager\Spectator::enabled($turn->db)) {
+                if (\Synth\Managers\ContextManager\Spectator::enabled($turn->db)
+                    || !(\Synth\Bootstrap::config('CONVERSATIONS_BACKGROUND') ?? true)) {
                     terminate();
                     return;
                 }
