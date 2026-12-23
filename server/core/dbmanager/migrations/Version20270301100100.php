@@ -15,7 +15,7 @@ use Doctrine\Migrations\AbstractMigration;
 // core_bgl_letter_fee holds what became of the fee: `asked` before the game is asked, then `paid` (with the caps taken),
 // `free` or `declined`. Each row records the load it was written in, as core_bgl_letter_delivery does, so a loaded earlier
 // save hides it together with the caps it took. Uses addSql() only, like every migration here.
-final class Version20270229100100 extends AbstractMigration
+final class Version20270301100100 extends AbstractMigration
 {
     public function getDescription(): string
     {

@@ -142,6 +142,18 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
         return NpcProfileRevisionDao::current()->hypnotize($npcId, $expectedRevision, $expected, $values);
     }
 
+    /** Whether an unlocked, non-object NPC has no appearance yet; see the DAO. */
+    public static function wantsAppearance(int $npcId, bool $createdOnly): bool
+    {
+        return NpcProfileRevisionDao::current()->wantsAppearance($npcId, $createdOnly);
+    }
+
+    /** Writes a described appearance while the NPC still wants one; see the DAO. */
+    public static function fillAppearance(int $npcId, bool $createdOnly, string $appearance): bool
+    {
+        return NpcProfileRevisionDao::current()->fillAppearance($npcId, $createdOnly, $appearance);
+    }
+
     /** Assignment and middle-term memory have a separate witness from authored biography history. */
     public static function chatProfile(array $request): array
     {

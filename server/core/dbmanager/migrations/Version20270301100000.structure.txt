@@ -1,2 +1,2 @@
-# Structure of Version20270229100000 (Background Life plan action). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+# Structure of Version20270301100000 (Background Life plan action). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
 constraint|public|core_bgl_activity|core_bgl_activity_action_check|c|t|CHECK ((action = ANY (ARRAY['work'::text, 'sell'::text, 'buy'::text, 'travel'::text, 'socialize'::text, 'rest'::text, 'plan'::text])))

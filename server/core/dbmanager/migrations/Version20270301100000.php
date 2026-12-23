@@ -9,7 +9,7 @@ use Doctrine\Migrations\AbstractMigration;
 
 // Background Life (CHIM 4 parity: managers/BglManager/README.md, Drive mode). A driven NPC may change its own sleep or work
 // hours in a run (NPC_ROUTINES_BACKGROUND), stored as the activity `plan`. Widens one check; no rows change.
-final class Version20270229100000 extends AbstractMigration
+final class Version20270301100000 extends AbstractMigration
 {
     private const ACTIONS = "'work', 'sell', 'buy', 'travel', 'socialize', 'rest'";
 

@@ -1,4 +1,4 @@
-# Structure of Version20270229100100 (Background Life courier fee). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+# Structure of Version20270301100100 (Background Life courier fee). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
 column|public|core_bgl_letter_fee|caps|integer|int4|NO|0|
 column|public|core_bgl_letter_fee|context_sequence|bigint|int8|NO||
 column|public|core_bgl_letter_fee|created_at|timestamp with time zone|timestamptz|NO|now()|

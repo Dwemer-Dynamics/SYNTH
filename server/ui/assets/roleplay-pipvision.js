@@ -101,7 +101,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
 
     const renderCard = (entry, index) => {
         const label = isPlayer(entry) ? LABELS.player : LABELS[entry.kind];
-        const media = !entry.src ? h('span', {class: 'pv-missing', text: 'Picture unavailable'})
+        const media = !entry.src ? h('span', {class: 'pv-missing', text: entry.capture ? 'Picture not saved' : 'Picture unavailable'})
             : entry.video ? h('video', {src: entry.src, muted: true, loop: true, preload: 'metadata', playsinline: true})
             : h('img', {src: entry.src, alt: '', loading: 'lazy', decoding: 'async'});
         const button = h('button', {type: 'button', class: 'pv-thumb', 'aria-label': 'Open ' + entry.title}, media);
@@ -152,9 +152,20 @@ SynthUi.page('roleplay-pipvision', ctx => {
         entries = next.sort((a, b) => b.time - a.time);
         const bytes = fileList.reduce((sum, file) => sum + (file.size || 0), 0);
         const usage = gallery.querySelector('[data-pv-usage]');
-        usage.textContent = fileList.length + (fileList.length === 1 ? ' file · ' : ' files · ') + megabytes(bytes) + ' used'
-            + (captureList.length ? ' · ' + captureList.length + (captureList.length === 1 ? ' capture' : ' captures') : '');
-        usage.title = 'Image gallery files on this server. PipVision captures are kept with the game media and are not in this size.';
+        // The server's total also counts the captures' pictures and is the one the size limit is checked against.
+        const space = (captures.status === 'fulfilled' && captures.value.usage) || {used_bytes: bytes, limit_bytes: 0, keep: true};
+        const full = space.limit_bytes > 0 && space.used_bytes >= space.limit_bytes;
+        usage.textContent = fileList.length + (fileList.length === 1 ? ' file · ' : ' files · ')
+            + (captureList.length ? captureList.length + (captureList.length === 1 ? ' capture · ' : ' captures · ') : '')
+            + megabytes(space.used_bytes) + (space.limit_bytes ? ' of ' + megabytes(space.limit_bytes) : '') + ' used'
+            + (space.keep ? '' : ' · new captures are not saved');
+        const fullNote = gallery.querySelector('[data-pv-full]');
+        fullNote.hidden = !full;
+        if (full) {
+            fullNote.replaceChildren('The gallery is full. New captures are described but their pictures are not saved, and uploads and tools are off. '
+                + 'Nothing already here is deleted. Delete pictures, or raise Gallery Size Limit in ',
+            h('a', {href: url.ui('/configuration', {tab: 'settings', settings_tab: 'world'}), text: 'Settings → World & Lore'}), '.');
+        }
         loading.hidden = true;
         if (errors.length) report(alertBox, errors.join(' '));
         render();
@@ -195,7 +206,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
         current = index;
         const it = entry();
         const media = viewer.querySelector('[data-pv-media]');
-        media.replaceChildren(!it.src ? h('span', {class: 'pv-missing', text: 'Picture unavailable'})
+        media.replaceChildren(!it.src ? h('span', {class: 'pv-missing', text: it.capture ? 'Picture not saved' : 'Picture unavailable'})
             : it.video ? h('video', {src: it.src, controls: true, autoplay: true, loop: true})
             : h('img', {src: it.src, alt: it.capture?.description || it.title}));
         viewer.querySelector('[data-pv-title]').textContent = it.title;

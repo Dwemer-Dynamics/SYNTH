@@ -1149,25 +1149,36 @@
                 "entries": 2
             }
         },
-        "Version20270229100000": {
-            "class": "Synth\\Migrations\\Version20270229100000",
+        "Version20270230100000": {
+            "class": "Synth\\Migrations\\Version20270230100000",
             "files": {
-                "Version20270229100000.php": "11be1892c71f528f1e57a76c6a1014f29ce017fe2af32b1b4a09a794ebb95976",
-                "Version20270229100000.structure.txt": "d96855cc60fad228c91eee5211f7edd01d87424b057947e4786076adce3f0823"
+                "Version20270230100000.php": "91622d7b0f56d563a5f6ab7cd383549d668f580b90c962addf3629a809879480",
+                "Version20270230100000.structure.txt": "650888ae886d6c5bf9cbe78b0993eb1565d098aab87d319b69df379d86d072c5"
             },
             "structure": {
-                "file": "Version20270229100000.structure.txt",
+                "file": "Version20270230100000.structure.txt",
+                "entries": 19
+            }
+        },
+        "Version20270301100000": {
+            "class": "Synth\\Migrations\\Version20270301100000",
+            "files": {
+                "Version20270301100000.php": "f97ec4a197c99089f541b4a0043e8d567a62cf9bb556084a3988049aa40a8775",
+                "Version20270301100000.structure.txt": "b4a15c3a7df785b4ce11475dba37fb19fa62daff6dbd654035888cf06fb899fc"
+            },
+            "structure": {
+                "file": "Version20270301100000.structure.txt",
                 "entries": 1
             }
         },
-        "Version20270229100100": {
-            "class": "Synth\\Migrations\\Version20270229100100",
+        "Version20270301100100": {
+            "class": "Synth\\Migrations\\Version20270301100100",
             "files": {
-                "Version20270229100100.php": "b15ad1025f08749ba910030c06a697682df083cd87d911b0b195005ee1276324",
-                "Version20270229100100.structure.txt": "a758bbdacee9d6ca80081bd4473225ea8152aa9b0933a859daf79416ea3741b0"
+                "Version20270301100100.php": "d0a50bfe8d86b7ec163621c5dc2c862fe406027192d0e19389fc23fe38f645c8",
+                "Version20270301100100.structure.txt": "a84b843b4be762e7aea5e267509ab9456b487e9073db493fb04684481299dacd"
             },
             "structure": {
-                "file": "Version20270229100100.structure.txt",
+                "file": "Version20270301100100.structure.txt",
                 "entries": 21
             }
         }
