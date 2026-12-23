@@ -36,8 +36,9 @@ SynthUi.page('profiles', ctx => {
             ['MIDDLE_TERM_MEMORY_ENABLED', 'Recollections', 'Summarizes recent conversations for each NPC. How many summaries an update needs is in Global Settings. An NPC’s own setting overrides this profile.'],
         ]],
         ['Diary', [
-            ['AUTO_DIARY_ENABLED', 'Auto Diary', 'Allows automatic diaries for nearby NPCs when the player sleeps. NPC settings can override these defaults. Approve each destination separately in NPC Info.'],
+            ['AUTO_DIARY_ENABLED', 'Auto Diary', 'Allows automatic diaries for NPCs when the player sleeps. NPC settings can override these defaults. Approve each destination separately in NPC Info.'],
             ['AUTO_DIARY_WAIT_ENABLED', 'Auto Diary On Wait', 'Also allows diaries when the player waits, for party members only. Both Auto Diary and this setting must be on for the NPC.'],
+            ['AUTO_DIARY_NEARBY_ENABLED', 'Nearby Waits & Sleeps', 'With Auto Diary on, NPCs near the player but not in the party also write after a finished wait or sleep.'],
             ['LATEST_DIARY_CONTEXT_ENABLED', 'Include Latest Diary Entry', 'Add the NPC’s newest diary entry to every reply prompt.'],
         ]],
         ['LLM', [
@@ -391,7 +392,7 @@ SynthUi.page('profiles', ctx => {
         const switches = h('section', {class: 'pf-section'}, h('h3', {text: 'Switches'}),
             ...SWITCHES.map(([title, rows]) => h('fieldset', {}, h('legend', {text: title}), h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help]) => {
                 // Global Settings holds a default for these; the profile follows it until it chooses for itself.
-                if (['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED', 'MIDDLE_TERM_MEMORY_ENABLED'].includes(key)) {
+                if (['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED', 'AUTO_DIARY_NEARBY_ENABLED', 'MIDDLE_TERM_MEMORY_ENABLED'].includes(key)) {
                     const pick = h('select', {id: 'pf-meta-' + key}, h('option', {value: '', text: 'Follow Global Settings'}),
                         h('option', {value: '1', text: 'On'}), h('option', {value: '0', text: 'Off'}));
                     const initial = [undefined, null].includes(metadata[key]) ? '' : [true, 1, '1'].includes(metadata[key]) ? '1' : '0';

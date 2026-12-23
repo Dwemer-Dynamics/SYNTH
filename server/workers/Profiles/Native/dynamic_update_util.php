@@ -719,7 +719,8 @@ function processAutoDiary($gameRequest, $eventType) {
         }
 
         // Wait candidates already came from the event's party roster.
-        $shouldGenerate = ($eventType === "goodnight") || ($eventType === "waitstart" && $diarySwitches['auto_diary_wait_enabled']['effective']);
+        $shouldGenerate = ($eventType === "goodnight" && ($diarySwitches['auto_diary_nearby_enabled']['effective']
+                || in_array($npcName, synthAutoDiaryAudienceNames((array)$gameRequest, true), true))) || ($eventType === "waitstart" && $diarySwitches['auto_diary_wait_enabled']['effective']);
         
         Logger::info("AUTO_DIARY: $npcName - eventType=$eventType, autoDiaryWait=" . 
                     ($diarySwitches['auto_diary_wait_enabled']['effective'] ? 'true' : 'false') . 
@@ -735,7 +736,7 @@ function processAutoDiary($gameRequest, $eventType) {
                 Logger::warn("AUTO_DIARY: Failed to generate diary entry for $npcName; cooldown was not started");
             }
         } else {
-            Logger::info("AUTO_DIARY: Skipped $npcName - AUTO_DIARY_WAIT disabled for this profile");
+            Logger::info("AUTO_DIARY: Skipped $npcName - automatic diaries of this kind are off");
         }
     }
     

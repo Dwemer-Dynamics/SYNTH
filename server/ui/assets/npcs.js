@@ -1234,7 +1234,7 @@ SynthUi.page('npcs', ctx => {
         const controls = [];
         const box = h('fieldset', {class: 'npcs-consent', 'data-diary-settings': ''},
             h('legend', {text: 'Automatic Diaries'}),
-            h('small', {text: 'Sleep needs Auto Diary and a nearby NPC. Waiting needs both switches and a party member. Inherit uses the assigned profile or Off by default.'}));
+            h('small', {text: 'Sleep needs Auto Diary, and a wait in your party both switches. An NPC near you but not in your party also needs Nearby Waits & Sleeps in Settings or its profile. Inherit uses the assigned profile or Off by default.'}));
         const state = value => value ? 'On' : 'Off';
         const title = value => value[0].toUpperCase() + value.slice(1);
         diaryKeys.forEach((key, index) => {
@@ -1263,8 +1263,8 @@ SynthUi.page('npcs', ctx => {
             box.disabled = current.busy;
             const pending = pendingApprovals.has(npcId);
             const approval = pending ? 'Updating destination approval…'
-                : destinations.size !== 2 ? 'Both approval statuses are required. Reload if unavailable.'
-                : destinations.get('party_wait') !== destinations.get('nearby_sleep')
+                : destinations.size !== 3 ? 'All approval statuses are required. Reload if unavailable.'
+                : new Set(destinations.values()).size > 1
                     ? 'Diary destinations differ. Reload before saving.' : '';
             const reason = !basis ? 'Settings unavailable or outdated. Reload or check server support.'
                 : basis.lock_profile ? 'NPC locked. Unlock and save on General first.'
@@ -1332,7 +1332,7 @@ SynthUi.page('npcs', ctx => {
                 const answer = await call(toggle.checked ? '/grant' : '/revoke', body);
                 pendingApprovals.delete(npcId);
                 if (signal.aborted || editor?.id !== npcId) return;
-                // Both scopes use the same destination. Reread both even if the response was lost.
+                // All scopes use the same destination. Reread them even if the response was lost.
                 const active = editor.panels.info.querySelector('[data-diary-settings]');
                 if (active) active.replaceWith(diaryConsent(editor.record));
                 if (!answer?.ok) status(editorLine, 'Approval change unconfirmed. Check the refreshed statuses.', 'error');
@@ -1341,7 +1341,7 @@ SynthUi.page('npcs', ctx => {
         };
         box.append(h('strong', {text: 'Destination Approvals'}),
             h('small', {text: 'Approval changes apply immediately. Saving switches never grants or revokes approval. Turning On may allow future diaries under an existing approval. Turning Off leaves approval in place.'}),
-            row('party_wait', 'Wait (party only)'), row('nearby_sleep', 'Sleep (nearby NPCs)'),
+            row('party_wait', 'Wait (in your party)'), row('nearby_wait', 'Wait (near you)'), row('nearby_sleep', 'Sleep (near you)'),
             h('small', {class: 'synth-muted', text: 'Review the destination again after a name, profile or connector change.'}),
             note, save, reload, discard);
         current.refreshDiary(chanceDirty() || biographyDirty());
