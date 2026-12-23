@@ -5,6 +5,7 @@
 #include "fallout/flat/prisma_settings_host.hpp"
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_fallout_runtime.hpp"
+#include "fallout/flat/flat_server_page.hpp"
 #include "fallout/flat/ExchangeTarget.h"
 #include "client/menu_panels.hpp"
 #include "features/settings/NpcDirectory.h"
@@ -37,6 +38,8 @@ HMODULE module{};
 PrismaView view{};
 Codec codec;
 std::uint32_t requested_scale{100}, published_scale{100};
+// The Theme Colour last handed to this page's theme.js ("r,g,b"); empty until the page is ready.
+std::string published_theme;
 using Panels = client::MenuPanels<client::SynthClient::ContextReceipt>;
 Panels panels;
 client::SynthClient::ContextReceipt wheelDirectoryOwner;
@@ -1191,7 +1194,7 @@ void publish_controls(Codec::Controls state) {
 std::optional<Codec::ControlChange> take_control() noexcept { return std::exchange(control_change, std::nullopt); }
 
 bool captures_input() noexcept {
-    return active() || !foreground() || (available() && provider.HasAnyActiveFocus());
+    return active() || flat_server_page::active() || !foreground() || (available() && provider.HasAnyActiveFocus());
 }
 
 void close() noexcept {
@@ -1256,6 +1259,7 @@ void close() noexcept {
     startup_nonce.clear();
     token.clear();
     published_scale = 100;
+    published_theme.clear();
     listening = focused = companion_orders_ready = false;
     if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) {
         if (views.HasFocus(old)) views.Unfocus(old);
@@ -1279,6 +1283,8 @@ static bool create_view() {
         receiving = true;
         overflow = false;
     }
+    // Match Game HUD Colour follows a HUD colour changed since the last page.
+    ui::theme::refresh();
     const auto path = settings_session ? "SYNTH/config_manager.html" :
         startup_generation ? "SYNTH/startup.html" : "SYNTH/index.html";
     view = views.CreateView(path, [](PrismaView id) { enqueue(id, nullptr); });
@@ -1500,16 +1506,22 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                 std::to_string(settings_revision) + R"(","destination":")";
             if (!event.command.starts_with(prefix)) return true;
             const auto destination = std::string_view{event.command}.substr(prefix.size());
+            // The page opens in the in-game server page once Settings has closed, else in the web browser.
+            const auto openPage = [&](const std::string& argUrl, auto argBrowser) {
+                return !argUrl.empty() && (flat_server_page::request(argUrl, settings_session->generation()) || argBrowser());
+            };
             for (const auto& [name, route] : {std::pair{"models", Page::models}, {"profiles", Page::profiles},
                     {"narrators", Page::narrators}, {"prompts", Page::prompts}, {"settings", Page::settings},
                     {"npcs", Page::npcs}}) {
-                if (destination == std::string{name} + R"("})") return !argOwner.open_control_panel(route);
+                if (destination == std::string{name} + R"("})")
+                    return !openPage(argOwner.dashboard_url(route), [&] { return argOwner.open_control_panel(route); });
             }
             if (destination.starts_with("profile:") && profileBase && profileBaseOwner &&
                 argOwner.globalsReceipt(*settings_session) == profileBaseOwner) {
                 for (const auto id : profileBase->editorIds) {
                     if (destination == "profile:" + std::to_string(profileBase->request) + ":" + std::to_string(id) + R"("})")
-                        return !argOwner.open_control_panel(Page::profiles, id);
+                        return !openPage(argOwner.dashboard_url(Page::profiles, id),
+                                         [&] { return argOwner.open_control_panel(Page::profiles, id); });
                 }
             }
             if (destination.starts_with("group:")) {
@@ -1518,15 +1530,18 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                     if (destination != "group:" + std::to_string(npcDirectory.displayedRequest()) + ":" +
                         std::to_string(i) + R"("})") continue;
                     const auto& actor = group[i];
-                    return !argOwner.open_placed_editor(actor.form_id, actor.playthrough_id, actor.origin_plugin);
+                    return !openPage(argOwner.placed_editor_url(actor.form_id, actor.playthrough_id, actor.origin_plugin),
+                        [&] { return argOwner.open_placed_editor(actor.form_id, actor.playthrough_id, actor.origin_plugin); });
                 }
             }
             if (knownSettings.receipt && knownSettings.bridge && knownBound.value_or(false)) {
                 const auto request = knownSettings.bridge->displayedRequest();
                 if (destination == "known:" + std::to_string(request) + R"("})") {
                     if (const auto item = knownSettings.bridge->editor()) {
-                        return !argOwner.open_placed_editor("local-" + item->local,
-                                                            knownSettings.receipt->playthrough_id, item->plugin);
+                        const auto form = "local-" + item->local;
+                        const auto& playthrough = knownSettings.receipt->playthrough_id;
+                        return !openPage(argOwner.placed_editor_url(form, playthrough, item->plugin),
+                            [&] { return argOwner.open_placed_editor(form, playthrough, item->plugin); });
                     }
                 }
             }
@@ -1654,6 +1669,13 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     const auto health = views.GetViewHealth(view);
     if (health >= api::ViewHealth::kLoadFailed || (!focused && Clock::now() >= deadline) ||
         (focused && health < api::ViewHealth::kDomReady)) return failure();
+    // Every SYNTH page loads theme.js; its shared setter applies the Theme Colour before the page is shown.
+    if (health >= api::ViewHealth::kDomReady) {
+        if (auto hue = ui::theme::css(); hue != published_theme) {
+            interop.InteropCall(view, "synthTheme", hue.c_str());
+            published_theme = std::move(hue);
+        }
+    }
     if (settings_session) {
         const auto epoch = serial;
         try {
