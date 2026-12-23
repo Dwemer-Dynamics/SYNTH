@@ -51,7 +51,9 @@ The automatic journal analysis remains shadow-only.
 - it is only stored, one row per request, in `core_quest_shadow_decision` (`mode` is always `shadow`): quest keys,
   probabilities and the outcome, never the exchange text. Nothing reaches the game.
 
-Off unless `QUEST_SHADOW_DECIDE_ENABLED` is on (default off: each answer costs one decision call).
+Off unless `QUEST_SHADOW_DECIDE_ENABLED` (Quests › Game Quest Lines: Off or Watch only) is on (default off: each answer costs
+one decision call). CHIM 4's Live mode is left out: Fallout 4 dialogue choices can only be read reliably while the dialogue
+menu is open, and no verified call runs a quest line.
 
 ## Live dialogue in AI Quest Manager
 

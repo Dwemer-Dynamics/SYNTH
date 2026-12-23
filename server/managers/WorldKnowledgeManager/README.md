@@ -104,7 +104,13 @@ without a biography template still reads the articles of its home and faction. P
   killed by <killer> at <place>." ("<victim> was killed with <weapon> by <killer> at <place>." when the client names the killing
   blow's weapon; "<victim> died at <place>." with no known killer) for the victim, a registered
   killer and the audience present, spread by its severity (below). Names come from
-  the context's `actor_states`; a batch retry adds nothing. Deaths outside the captured actors are not seen.
+  the context's `actor_states`; a batch retry adds nothing. Deaths outside the captured actors are not seen. With
+  `WORLDKNOWLEDGE_GAMEPLAY_FACTS_PLACE_ARTICLES` on (default), the place keeps a copy of the death (`happening`, source and
+  renew key ending `:place`), so an NPC asked about the place hears of it too.
+- **Places found.** With `WORLDKNOWLEDGE_GAMEPLAY_PLACES_DISCOVERED` on (default off): "{{player}} found <place>." about a
+  location whose map marker was not discovered yet in the last location catalog, for the audience present and the
+  companions, told in its region after the region days. Once a place (source `found:<plugin>|<form>`). A place without a
+  map marker reports no discovered flag and teaches nothing.
 - **Happenings.** CHIM 4's GameplayOghma happenings (`happening` facts about the player; migration
   `Version20270106100000` allows the rule). `location_cleared` (detail world event): "{{player}} and party cleared
   <place>." ("and party" only when a companion, an `actor_states` teammate, is present) for the audience present and
@@ -129,7 +135,7 @@ without a biography template still reads the articles of its home and faction. P
   requires one NPC linked by playthrough, origin plugin and full form ID. Raw batches remain independent.
   Death renewal keys start with `actor-death:<actor identity id>:`. Older name-only facts expire normally.
   A verified return ends its own death facts learned before (and a witnessed murder it folded into): they are no longer told, spread or
-  renewed, and a later death adds a new fact. The history line "<name> has returned from the dead." is written at
+  renewed, and a later death adds a new fact. The copy on the place ends with them. The history line "<name> has returned from the dead." is written at
   admission. Loading a save from before the return does not bring the ended fact back.
 - **Witnessed player kills.** The client sends the kill (`actor_events`) and the witnessed murder (`world_events`) in
   separate contexts, in either order. The second folds into the first when both are at the same place within one game
@@ -146,6 +152,8 @@ without a biography template still reads the articles of its home and faction. P
   travels with {{player}}.", each who left "<name> no longer travels with {{player}}.", for itself and the companions
   present (`actor_states` teammates), the place after a game day. There is no join or leave remark.
 
+- **Facts per day.** At most `WORLDKNOWLEDGE_GAMEPLAY_FACTS_MAX_PER_DAY` (3) new facts a game day are written about one
+  subject, and about the player at one place. Renewals, group deaths and hand-written rumors neither count nor stop at it.
 - **Rumors of the day.** The `rumor-scan` worker (`workers/RumorScan`, general lane, off by default with
   `WORLDKNOWLEDGE_RUMOR_SCANNER`) reads each finished game day once, for the sole active load: the newest day before
   the loaded day with dialogue in the load's saved history (player and NPC lines, background chatter included; private
@@ -164,7 +172,10 @@ without a biography template still reads the articles of its home and faction. P
   rumor severity for Fallout 4): the rule's base (death 2, murder 3, assault 2, other crime 1, rumor 1, cleared 2, feat 2), +2
   when the subject is a registered NPC (or the player, for a rumor of the day or a happening), +1 for a follower (an
   `actor_states` teammate), +1 when the place or its region is a settlement or city in the location catalog (an unknown
-  place adds nothing), +1 for 3 or more witnesses. A death and a witnessed murder score at least 6 (major), the reach
+  place adds nothing), +1 for 3 or more witnesses (`crowd`) or for 1 or 2 (`witnessed`; not for a rumor of the day), +7 for a
+  famous subject (`famous`). `RumorSubject` calls a subject famous when its article's or NPC row's basic lore tags are open to
+  all (`common`) or name a faction. The subject's factions hear a notable or bigger rumor
+  `WORLDKNOWLEDGE_RUMORS_FACTION_DAYS` (2; 0: never) game days later. A death and a witnessed murder score at least 6 (major), the reach
   they had before severity; a player kill folded into its witnessed murder keeps the higher rating of the two. Below 3 is minor (witnesses only), 3 to 5 notable (the place after a
   game day), 6 to 8 major (the place after a day, the worldspace region after three: the reach every death had before)
   and 9 and up legendary (the place and region after a day, every region after five). A fact is told for
@@ -177,11 +188,12 @@ without a biography template still reads the articles of its home and faction. P
   not expired) and asks the Two-Step connector (`CORE_CONNECTOR_TWO_STEP`) once, with no transaction open, `spread` or
   `none` for each. The verdicts are written in one transaction after the load is checked again, so a load meanwhile drops
   them. An answer that leaves a rumor out counts as `spread`; a failed call leaves them for a later run. Nothing waits for
-  a verdict: a rumor spreads by its severity until judged `none`, which keeps it with its audience. CHIM 4's judged
+  a verdict: a rumor spreads by its severity until judged `none`, which keeps it with its audience.
+  A death's copy on its place is not asked about and takes the death's verdict. CHIM 4's judged
   severities are not built.
 - **Repeats (renewals).** A witnessed crime other than murder, a downed NPC, a death, a party change and a happening carry
   a renew key (`crime:<kind>:<place>`, `downed:<victim>:<place>`, `death:<victim>:<killer>`, `party:<companion>:<joined|left>`,
-  `cleared:<place>`, `feat:<foe>:<place>`, `group:<place>`; migration
+  `cleared:<place>`, `feat:<foe>:<place>`, `group:<place>`, with `:place` added for a death's copy on its place; migration
   `Version20270101110000`). A repeat while a fact with its key is still told and not judged `none` renews that fact
   instead of adding one: `renewed_gamets` is set, it is told for its own severity's lifetime from the repeat (10 game
   days for `downed` and `party`, which then get an `expires_gamets`) and the repeat's audience joins its audience (at most
@@ -198,8 +210,7 @@ without a biography template still reads the articles of its home and faction. P
   at once, dated at the sole active load's newest game time, told for 1 to 365 game days (default 7), never judged and
   never spread. Loading an earlier save keeps it, hidden until the game reaches its time again. Extend (`POST
   .../rumor/{id}/extend {days}`, a button on every fact still told) renews any live fact once per game day: it is told
-  `days` more game days from the later of its expiry and the load's game time, at most 365 game days after it was
-  learned. Both need `WORLDKNOWLEDGE_GAMEPLAY` on and one active load.
+  `days` more game days from the load's game time, and stays as it is when it already lives longer. Both need `WORLDKNOWLEDGE_GAMEPLAY` on and one active load.
 - **Retirement.** With `WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS` above 0 (0 to 365, default 0: never), the `rumor-judge`
   worker deletes, with no model call and whether or not the judge is on, up to 200 facts per unit of the sole active
   load that expired more than that many game days before its game time, in one transaction. A deleted fact does not
@@ -236,7 +247,7 @@ and its wiki source record (URL and revision ID), and the builder appends them a
 An installed database picks the catalogue up on its next bootstrap (deploy or restore) through the catalog sync
 (`managers/CatalogSync`), or at once through the Library page's catalogue sync or `php bin/catalog-sync.php import`.
 
-**Not built.** Background Life, places found, suppression,
+**Not built.** Background Life, suppression,
 per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).
 
 **Playthrough inspector.** World Knowledge links to quest milestones, acquaintances, facts and rumors
