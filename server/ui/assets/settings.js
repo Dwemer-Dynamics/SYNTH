@@ -229,8 +229,10 @@ const synthSettingsLayout = (() => {
                 ['QUEST_AUTHORED_NOTICES', {help: 'Shows a notice in game when an AI quest starts, moves on or ends. Flat only.'}], 'QUEST_COMPANION_MEMORY',
                 ['QUEST_DRAFTS_ENABLED', {help: 'The AI drafts new quests for you to review. Uses your quest writing model, one call per click.'}],
                 ['QUEST_SHADOW_DECIDE_ENABLED', {more: true}]]]]],
-            // CHIM's reach, effects-per-action and NPC reaction rows are left out: SYNTH's Interact has no planner or Narrator step.
             ['Interact', '✋', [['Interact Option', '', ['INTERACT_ENABLED', 'INTERACT_FREETEXT',
+                ['INTERACT_MAX_RANGE', {min: 0, max: 8192, unit: 'game units', more: true, help: "How far away an NPC may be for Interact to work. 0 uses the dialogue wheel's own reach."}],
+                ['INTERACT_MAX_STEPS', {min: 1, max: 5, more: true, help: 'Most effects one Interact recipe may have. A recipe with more is not offered to the NPC.'}],
+                ['INTERACT_NPC_REACTION', {help: 'The NPC answers the action you describe. Off, the NPC only remembers it, and Interact recipes do not run.'}],
                 ['INTERACT_RATE_PER_MINUTE', {min: 1, max: 30, more: true}]]]]],
             ['Drunk NPCs', '🍺', [['', 'Hours on this card are game hours.', [
                 ['NPC_DRUNK_ENABLED', {help: 'NPCs who drink too much alcohol talk and act drunk for a while.'}],
@@ -359,6 +361,7 @@ const synthSettingsLayout = (() => {
             MUSIC_MEMORIES: 'Use Memories In Songs', MUSIC_CACHE: 'Reuse Musician Songs',
             MUSIC_COOLDOWN: 'Wait Between Songs', MUSIC_DAILY_LIMIT: 'New Songs Per Day',
             INTERACT_ENABLED: 'Interact Option', INTERACT_FREETEXT: 'Describe Your Own Actions', INTERACT_RATE_PER_MINUTE: 'Described Actions Per Minute',
+            INTERACT_MAX_RANGE: 'Interact Reach', INTERACT_MAX_STEPS: 'Most Effects Per Action', INTERACT_NPC_REACTION: 'NPC Reactions',
             BGL_AUTO_ENROLL: 'Add NPCs You Know To Background Life', BGL_AUTO_ENROLL_MIN_LINES: 'Lines Before An NPC Is Added',
             BGL_LIFE_PERIOD_HOURS: 'Time Between Runs', BGL_LIFE_CALLS_PER_HOUR: 'AI Requests Per Hour', BGL_ENCOUNTERS: 'NPCs Meet Each Other',
             BGL_CONVERSATIONS: 'NPCs Talk To Each Other', BGL_CONVERSATIONS_PER_DAY: 'NPC Talks Per Day', BGL_DRIVE: 'Allow Drive Control',
