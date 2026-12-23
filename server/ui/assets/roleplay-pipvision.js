@@ -9,8 +9,9 @@
  * POST /api/v1/npcs/{id}/picture; upload, delete, Reimagine and Animate are POST /api/v1/gallery/*, which take the session
  * token. The NPC is picked by name from GET /api/v1/edit/npc. ?portrait_for=<npc id>&npc=<name> opens the portrait picker.
  *
- * Descriptions (?view=looks): GET /api/v1/roleplay/looks; Edit and Lock send PATCH /api/v1/edit/looks/{id}
- * {authored, locked, expected}, Forget POST …/{id}/forget and Delete DELETE …/{id}.
+ * Descriptions (?view=looks): GET /api/v1/roleplay/looks, and What NPCs See from GET
+ * /api/v1/roleplay/perception. Edit and Lock send PATCH /api/v1/edit/looks/{id} {authored, locked, expected}, Forget
+ * POST …/{id}/forget and Delete DELETE …/{id}.
  */
 SynthUi.page('roleplay-pipvision', ctx => {
     'use strict';
@@ -38,6 +39,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
         if (view === 'looks' && !looksLoaded) {
             looksLoaded = true;
             loadLooks();
+            loadPerception();
         }
     };
     root.querySelectorAll('[data-pv-view]').forEach(button => button.addEventListener('click', () => showView(button.dataset.pvView, true)));
@@ -502,6 +504,26 @@ SynthUi.page('roleplay-pipvision', ctx => {
         } catch (error) {
             looksLoading.hidden = true;
             if (failed(error)) report(looksAlert, error.message || 'Descriptions could not be read.');
+        }
+    };
+    // What each NPC last had in front of its eyes: the stored scans, read-only.
+    const loadPerception = async () => {
+        const scans = looksRoot.querySelector('[data-pv-perception]');
+        const none = looksRoot.querySelector('[data-pv-perception-empty]');
+        try {
+            const data = await api.json(url.root('/roleplay/perception'), {signal});
+            scans.replaceChildren(...data.items.map(item => h('li', {class: 'pv-item'},
+                h('div', {class: 'pv-item-head'},
+                    h('span', {class: 'pv-kind', text: 'NPC'}),
+                    h('b', {class: 'pv-name', text: item.name}),
+                    h('span', {class: 'pv-meta', text: when(item.scanned_at)})),
+                h('p', {class: 'pv-text' + (item.lines.length ? '' : ' is-empty'), text: item.lines.join('\n') || 'Nothing in sight.'}),
+                item.partial ? h('p', {class: 'pv-meta', text: 'Not everything in sight was listed.'}) : null)));
+            scans.hidden = data.items.length === 0;
+            none.hidden = data.enabled && data.items.length !== 0;
+            none.textContent = data.enabled ? 'No scans yet.' : 'NPC Perception is turned off in Settings → Context & Memory.';
+        } catch (error) {
+            if (failed(error)) none.textContent = 'Scans could not be read.';
         }
     };
     const busy = (buttons, on) => buttons.forEach(button => { button.disabled = on; });
