@@ -65,6 +65,7 @@ use Synth\Core\DbManager\Dao\GestureClipDao;
 use Synth\Core\DbManager\Dao\GestureVariantChoiceDao;
 use Synth\Core\DbManager\Dao\HistoryEventDao;
 use Synth\Core\DbManager\Dao\HistoryRollbackDao;
+use Synth\Core\DbManager\Dao\InteractCompositionDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionCustomDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionRequestDao;
@@ -358,6 +359,7 @@ final class Database
         ActionDao::class,
         TtsFillerDao::class,
         TtsPronunciationDao::class,
+        InteractCompositionDao::class,
         ItemDescriptionCustomDao::class,
         ItemDescriptionDao::class,
         FactionDao::class,
