@@ -61,6 +61,10 @@ final class ModelSlot {
         if (!in_array($value, [null, '', 0, '0'], true)) {
             return (int) $value;
         }
+        // Auto Chat keeps the model it shared with rewrites until it has its own.
+        if ($name === 'CORE_CONNECTOR_AUTO_CHAT') {
+            return self::role('CORE_CONNECTOR_PLAYER', $saved);
+        }
         // Rewrites and Auto Chat are small tasks. They never borrow the Standard model.
         if ($name === 'CORE_CONNECTOR_PLAYER') {
             return (int) ($saved === null ? Bootstrap::config('CORE_CONNECTOR_SMALL') : ($saved['CORE_CONNECTOR_SMALL'] ?? 0));

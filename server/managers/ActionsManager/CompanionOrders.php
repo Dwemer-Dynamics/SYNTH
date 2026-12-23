@@ -329,7 +329,7 @@ final class CompanionOrders
     {
         if (!self::willingnessOn()) return null;
         try {
-            return \Synth\Managers\DecisionManager\DecisionRoute::connector() ?: null;
+            return \Synth\Managers\DecisionManager\DecisionRoute::actionConnector() ?: null;
         } catch (\Throwable) {
             return null;
         }

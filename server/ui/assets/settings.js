@@ -89,13 +89,15 @@ const synthSettingsLayout = (() => {
             ['Model Scheduling', '🗓️', [['', 'Runs every task on one model. Combat and dialogue go first.', ['SINGLE_MODEL_MODE']]]],
             ['Chat', '💬', [['', '', ['CORE_CONNECTOR_CHAT_BACKUP', ['CHAT_BACKUP_AFTER_SECONDS', {unit: 'seconds', more: true}], 'CORE_CONNECTOR_DIRECTOR']]]],
             ['Background', '⚙️', [['', '', ['CORE_CONNECTOR_SMALL', ['CORE_CONNECTOR_PLAYER', {under: 'CORE_CONNECTOR_SMALL'}],
+                ['CORE_CONNECTOR_AUTO_CHAT', {under: 'CORE_CONNECTOR_SMALL'}],
                 'CORE_CONNECTOR_LARGE', ...['CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_DIARY',
                     'QUEST_DRAFTS_CONNECTOR', 'RELLLM_CONNECTOR', 'CORE_CONNECTOR_SUMMARY'].map(key => [key, {under: 'CORE_CONNECTOR_LARGE'}]),
                 'CORE_CONNECTOR_DECISION', 'DECISIONS_ENABLED', ['CORE_CONNECTOR_TWO_STEP', {more: true}],
                 ['JEV_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750, under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
                 ['JEV_ACTION_MIN_CONFIDENCE', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['TWO_STEP_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
                 ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000, under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
-                ...['SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM']
+                ...['ACTIONS_BACKUP_ALWAYS', 'ACTIONS_SHORT_CHOICES', 'SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'SPEECH_TARGET_AI',
+                    'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM', 'CORE_CONNECTOR_QUEST_PROGRESS']
                     .map(key => [key, {under: 'CORE_CONNECTOR_TWO_STEP', more: true}])]]]],
             // CHIM's speech, voice, vision and music rows. The Player Voice link (voiceRows below) follows NPC Voice.
             [VOICE, '🎧', [['', '', [['GLOBAL_STT_CONNECTOR_ID', {pick: 'stt-connector'}], NPC_VOICE,
@@ -104,7 +106,7 @@ const synthSettingsLayout = (() => {
         'prompt-rechat': [
             ['NPC Conversations', '💬', [['', ['Follow-up rounds, follow-up chance, bored chatter and actions in follow-ups can also be set per profile on the ',
                 ['Profiles', '/configuration', {tab: 'profiles'}], ' page.'], [['CONVERSATIONS_DELAY_SECONDS', {unit: 'seconds'}], ['CONVERSATIONS_NEARBY_VOLUME', {unit: 'percent'}],
-                ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'CONVERSATIONS_INTERRUPT', 'CONVERSATIONS_TALK_OVER',
+                ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'RECHAT_AI_PICKS', 'CONVERSATIONS_INTERRUPT', 'CONVERSATIONS_TALK_OVER',
                 ['BORED_EVENT', {min: 0, max: 100, control: 'chance', unit: 'percent', help: 'Chance that an idle NPC starts a random conversation every few minutes.'}],
                 ['RECHAT_P', {min: 0, max: 100, control: 'chance', unit: 'percent', help: 'Chance that an NPC carries on a conversation with a follow-up line.'}],
                 ['RECHAT_H', {min: 0, max: 10, help: 'How many times NPCs go back and forth before a conversation ends.'}],
@@ -551,7 +553,9 @@ SynthUi.page('settings', ctx => {
     const disclosures = [];
     // The model an unset row really uses, in the order the server tries them.
     const INHERITS = {
-        CORE_CONNECTOR_PLAYER: ['CORE_CONNECTOR_SMALL'],
+        CORE_CONNECTOR_PLAYER: ['CORE_CONNECTOR_SMALL'], CORE_CONNECTOR_AUTO_CHAT: ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_SMALL'],
+        ...Object.fromEntries(['CORE_CONNECTOR_QUEST_PROGRESS', 'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS']
+            .map(key => [key, ['CORE_CONNECTOR_DECISION', 'CORE_CONNECTOR_SMALL']])),
         CORE_CONNECTOR_SUMMARY: ['CORE_CONNECTOR_LARGE'], CORE_CONNECTOR_MEDIUMTERM: ['CORE_CONNECTOR_LARGE'], CORE_CONNECTOR_PROFILES: ['CORE_CONNECTOR_LARGE'],
         BGL_LIFE_CONNECTOR: ['CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_LARGE'], QUEST_DRAFTS_CONNECTOR: ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_LARGE'],
         CORE_CONNECTOR_DIARY: ['CORE_CONNECTOR_LARGE'],

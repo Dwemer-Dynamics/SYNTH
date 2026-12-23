@@ -60,7 +60,7 @@ final class NativeChoices
             if (!$eligible || $offer['selected'] !== 0 || !hash_equals($key, $body['offer'])) {
                 throw EditError::conflict('The choices changed. Read them again.', 'stale_choices');
             }
-            $connector = DecisionRoute::connector();
+            $connector = DecisionRoute::connector('CORE_CONNECTOR_QUEST_PROGRESS');
             if ($connector < 1) {
                 throw EditError::conflict('No decision model is available.', 'decision_unavailable');
             }
@@ -86,7 +86,7 @@ final class NativeChoices
                 timeoutMs: 4000,
             ));
             if (self::read($session, $version) !== $offer || hrtime(true) - $started > 6_000_000_000
-                || DecisionRoute::connector() !== $connector) {
+                || DecisionRoute::connector('CORE_CONNECTOR_QUEST_PROGRESS') !== $connector) {
                 throw EditError::conflict('The suggestion expired. Read the choices again.', 'stale_choices');
             }
             $suggested = $result->isFromModel() ? ($ids[$result->chosen] ?? null) : null;
