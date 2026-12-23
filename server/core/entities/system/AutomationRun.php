@@ -120,6 +120,18 @@ final class AutomationRun
         AutomationRunDao::current()->settleJob($id, $answer, $error);
     }
 
+    /** Takes a waiting narrator line for one narrator turn, once. @return array<string, mixed>|null */
+    public static function claimNarration(string $id, string $playthrough, string $session, string $request): ?array
+    {
+        return AutomationRunDao::current()->claimNarration($id, $playthrough, $session, $request);
+    }
+
+    /** Settles the narrator line that this turn speaks, if a script asked for one. */
+    public static function settleNarration(string $request, ?string $error): void
+    {
+        AutomationRunDao::current()->settleNarration($request, $error);
+    }
+
     /** Puts a taken job back when the model provider was busy. */
     public static function requeueJob(string $id): void
     {

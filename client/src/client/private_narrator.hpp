@@ -380,13 +380,21 @@ public:
         return state_.triggers;
     }
 
+    // Any thread: false when the save has no selected narrator, so a script's line could never be spoken. Before the state
+    // is known it can still turn out to have one.
+    [[nodiscard]] bool can_speak() const {
+        std::scoped_lock lock{mutex_};
+        return ready() && (!known_ || (state_.selected && state_.triggers_known));
+    }
+
     // Game thread: offers the selected narrator one automatic cue. Nothing is sent without a selection, while a narrator
-    // turn is live, or for a kind the server switched off; a refusal or failure is never shown to the player.
+    // turn is live, or for a kind the server switched off (a script's line, kind automation, has no switch of its own); a
+    // refusal or failure is never shown to the player.
     [[nodiscard]] bool trigger(Snapshot snapshot, protocol_native::NarratorTrigger cue) {
         {
             std::scoped_lock lock{mutex_};
             if (!known_ || !state_.selected || (turn_ && !turn_->is_cancelled()) ||
-                std::ranges::find(state_.triggers, cue.kind) == state_.triggers.end()) return false;
+                (cue.kind != "automation" && std::ranges::find(state_.triggers, cue.kind) == state_.triggers.end())) return false;
         }
         if (address()) return false; // Talking to an object: the narrator keeps quiet.
         return submit_turn(std::move(snapshot), protocol_native::NarratorTurnKind::trigger, {}, {}, std::move(cue));

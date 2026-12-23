@@ -28,10 +28,11 @@ final class GameRpcMethods
     public const CHARACTER_SPAWN = 'character.spawn';
     public const NPC_ORDER = 'npc.order';
     public const AUTOMATION_STATE = 'automation.state';
+    public const NARRATOR_CUE = 'narrator.cue';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
         self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER,
         self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY, self::GESTURE_CHECK,
-        self::CHARACTER_SPAWN, self::NPC_ORDER, self::AUTOMATION_STATE];
+        self::CHARACTER_SPAWN, self::NPC_ORDER, self::AUTOMATION_STATE, self::NARRATOR_CUE];
     /** Most IDLE records one gesture.check may name; keeps the frame within the client's 1024-byte receive limit. */
     public const MAX_GESTURE_FORMS = 32;
     /** The NPC editor's moves (npc.travel `action`). */
@@ -195,6 +196,9 @@ final class GameRpcMethods
         }
         if ($method === self::NPC_ORDER) {
             return self::cleanOrder($params);
+        }
+        if ($method === self::NARRATOR_CUE) {
+            return self::cleanScoped($params, ['playthrough_id', 'session_id', 'request_id'], []);
         }
         if ($method === self::AUTOMATION_STATE) {
             $actors = $params['actors'] ?? null;

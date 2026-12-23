@@ -1178,7 +1178,9 @@ the frozen origin capture.
 - [ ] An NPC that waits for an automation waits longer than 90 seconds and is released when the automation ends or is stopped.
 - [ ] An order to an NPC in a fight, hostile or far away is refused; the automation says why in its recent runs.
 - [ ] Load an older save while an automation runs: no order of the old load is carried out.
-- [ ] VR: session.info never lists npc.order or automation.state.
+- [ ] A script with "Let the narrator speak": the selected narrator says the line once, after current speech, and the script goes on
+  when the line ends. Without a selected narrator the step fails with a reason.
+- [ ] VR: session.info never lists npc.order, automation.state or narrator.cue.
 
 ## In-game Hypnosis (flat)
 

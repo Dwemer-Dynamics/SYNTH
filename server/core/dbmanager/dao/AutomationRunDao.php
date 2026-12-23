@@ -225,6 +225,31 @@ final class AutomationRunDao
         );
     }
 
+    /**
+     * Takes the waiting narrator line with this id for one narrator turn, once, while its run is active in this session. The
+     * answer column holds the turn's request id until the line is settled.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function claimNarration(string $id, string $playthrough, string $session, string $request): ?array
+    {
+        return self::jobRow($this->connection()->fetchAssociative(
+            "UPDATE public.core_automation_job j SET status = 'running', answer = ?, updated_at = now() FROM public.core_automation_run r
+             WHERE j.id = CAST(? AS uuid) AND j.kind = 'narrate' AND j.status = 'waiting' AND r.id = j.run_id AND r.status = 'active'
+               AND r.playthrough_id = ? AND r.session_id = ? RETURNING j.*",
+            [$request, $id, $playthrough, $session]
+        ));
+    }
+
+    /** Settles the narrator line that this turn speaks, if a script asked for one. */
+    public function settleNarration(string $request, ?string $error): void
+    {
+        $this->connection()->executeStatement(
+            "UPDATE public.core_automation_job SET status = ?, error = ?, updated_at = now() WHERE kind = 'narrate' AND status = 'running' AND answer = ?",
+            [$error === null ? 'done' : 'failed', $error, $request]
+        );
+    }
+
     /** Puts a taken job back when the model provider was busy. */
     public function requeueJob(string $id): void
     {

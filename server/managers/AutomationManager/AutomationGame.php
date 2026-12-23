@@ -2,7 +2,8 @@
 
 /**
  * The loaded game as automations see it, for one pass: what automation.state reads (the clock, the player, up to eight NPCs
- * a call) and the orders npc.order gives. Readings are cached for the pass, so every script and trigger of it sees one moment.
+ * a call), the orders npc.order gives and the narrator lines narrator.cue asks for. Readings are cached for the pass, so every
+ * script and trigger of it sees one moment.
  *
  * It exists only while the game channel holds exactly the loaded session and that game lists both methods (Fallout 4 flat).
  * A reply that is lost, or that answers something else, throws a GameRpcException: the caller keeps what is settled and asks
@@ -48,6 +49,7 @@ final class AutomationGame
         public readonly string $playthrough,
         public readonly string $session,
         public readonly int $generation,
+        private readonly bool $narrates,
     ) {
     }
 
@@ -71,7 +73,8 @@ final class AutomationGame
             return self::UNSUPPORTED;
         }
 
-        return new self($client, (string) $load['playthrough_id'], $session, (int) $load['active_generation']);
+        return new self($client, (string) $load['playthrough_id'], $session, (int) $load['active_generation'],
+            $methods->supports(GameRpcMethods::NARRATOR_CUE));
     }
 
     /** Asks for these NPCs together with the next reading. @param list<int> $npcs */
@@ -214,6 +217,24 @@ final class AutomationGame
         }
 
         return ['state' => $reply['state'], 'detail' => $reply['detail'], 'at_place' => $reply['at_place']];
+    }
+
+    /**
+     * Asks the game to let its private narrator speak the stored line with this id. False when it will not: an older client, or
+     * no narrator is selected. The game keeps the cue until the narrator is free and then sends it as an automatic narrator turn.
+     */
+    public function cue(string $requestId): bool
+    {
+        if (!$this->narrates) {
+            return false;
+        }
+        $params = $this->ids($requestId);
+        $reply = $this->client->call(GameRpcMethods::NARRATOR_CUE, $params, self::TIMEOUT_MS);
+        if (array_intersect_key($reply, $params) != $params || !in_array($reply['state'] ?? null, ['queued', 'refused'], true)) {
+            throw new GameCallFailedException('invalid_reply');
+        }
+
+        return $reply['state'] === 'queued';
     }
 
     /** The newest context of this load, for what a script writes into the save; null while there is none. @return array<string, mixed>|null */

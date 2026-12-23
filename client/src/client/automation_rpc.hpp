@@ -1,7 +1,8 @@
 #pragma once
 
-// The server automations' two game calls (protocol v2 game RPC): `npc.order` gives one NPC one closed order, and
-// `automation.state` reads the clock, the player's fight and place and up to eight NPCs. Flat only; VR never lists them.
+// The server automations' three game calls (protocol v2 game RPC): `npc.order` gives one NPC one closed order,
+// `automation.state` reads the clock, the player's fight and place and up to eight NPCs, and `narrator.cue` has the private
+// narrator speak one line of a script when it is free. Flat only; VR never lists them.
 //
 // An order is the same RuntimeActionRequest a dialogue action makes, checked by the same prepare functions against a fresh
 // capture and run by the same adapter, so an automation can do nothing a reply could not. It is owned by the runtime
@@ -71,7 +72,53 @@ private:
     std::deque<std::shared_ptr<Order>> orders_;
 };
 
-// What the two calls need from the plugin session. `turn` owns an order (the session's own token, not a dialogue turn's);
+// Script lines waiting for the private narrator, oldest first. The RPC thread adds one; the game thread takes it in a quiet
+// moment. A load, new game or main menu drops them, and so does waiting too long.
+class NarratorCues final {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    // False when no more can wait. The same id again is the same line.
+    [[nodiscard]] bool add(const std::string& id, core::RuntimeGeneration generation, Clock::time_point now = Clock::now()) {
+        const std::scoped_lock lock{mutex_};
+        prune(generation, now);
+        if (id == sent_ || std::ranges::find(cues_, id, &Cue::id) != cues_.end()) return true;
+        if (cues_.size() >= maximum_cues) return false;
+        cues_.push_back({id, generation, now + longest_wait});
+        return true;
+    }
+
+    [[nodiscard]] std::optional<std::string> next(core::RuntimeGeneration generation, Clock::time_point now) {
+        const std::scoped_lock lock{mutex_};
+        prune(generation, now);
+        return cues_.empty() ? std::nullopt : std::optional{cues_.front().id};
+    }
+
+    void sent(const std::string& id) {
+        const std::scoped_lock lock{mutex_};
+        sent_ = id;
+        std::erase_if(cues_, [&id](const Cue& cue) { return cue.id == id; });
+    }
+
+private:
+    struct Cue final {
+        std::string id;
+        core::RuntimeGeneration generation;
+        Clock::time_point expires;
+    };
+    static constexpr std::size_t maximum_cues = 8;
+    static constexpr std::chrono::seconds longest_wait{90}; // The server gives up on a line after 120 seconds.
+
+    void prune(core::RuntimeGeneration generation, Clock::time_point now) {
+        std::erase_if(cues_, [&](const Cue& cue) { return cue.generation != generation || cue.expires <= now; });
+    }
+
+    std::mutex mutex_;
+    std::deque<Cue> cues_;
+    std::string sent_;
+};
+
+// What the calls need from the plugin session. `turn` owns an order (the session's own token, not a dialogue turn's);
 // `wait_lifetime` owns an accepted Wait, as it does for dialogue.
 struct AutomationRpcSources final {
     runtime::GameThreadDispatcher& dispatcher;
@@ -81,6 +128,7 @@ struct AutomationRpcSources final {
     std::function<core::CancellationToken()> wait_lifetime;
     std::function<bool()> stopping;
     std::function<bool()> companion_orders;
+    std::function<bool(const std::string&)> narrator_cue;
 };
 
 namespace automation_rpc_detail {
@@ -317,6 +365,29 @@ inline void add_form(json::Value::Object& row, const char* key, const BglPositio
             {"playthrough_id", playthrough->as_string()}, {"session_id", session_id->as_string()},
             {"request_id", request->as_string()}, {"game_time_ticks", read->gameTimeTicks}, {"menu", read->menuOpen},
             {"player", std::move(player)}, {"actors", std::move(rows)}, {"missing", std::move(missing)}}});
+    };
+}
+
+// narrator.cue: `queued` once the line waits for the narrator, `refused` when no narrator can speak. The request id is the
+// script line's id; the client sends it back in the narrator turn, and the server alone knows the words.
+[[nodiscard]] inline transport::RpcMethodTable::Method automation_cue_method(AutomationRpcSources sources) {
+    return [sources = std::move(sources)](const json::Value& params, std::chrono::milliseconds) {
+        using transport::RpcResult;
+        using namespace transport::game_rpc_detail;
+        const auto invalid = [] { return RpcResult::failure("invalid_params"); };
+        if (!params.is_object() || params.as_object().size() != 3 || !only_keys(params, {"playthrough_id", "session_id", "request_id"}))
+            return invalid();
+        const auto* playthrough = params.find("playthrough_id");
+        const auto* session_id = params.find("session_id");
+        const auto* request = params.find("request_id");
+        if (!playthrough || !valid_scoped_id(*playthrough) || !session_id || !valid_scoped_id(*session_id) ||
+            session_id->as_string() != sources.session_id || !request || !request->is_string() ||
+            !protocol_native::narrator_cue_id(request->as_string()))
+            return invalid();
+        const auto queued = !sources.stopping() && sources.narrator_cue(request->as_string());
+        return RpcResult::success(json::Value{json::Value::Object{
+            {"playthrough_id", playthrough->as_string()}, {"session_id", session_id->as_string()},
+            {"request_id", request->as_string()}, {"state", queued ? "queued" : "refused"}}});
     };
 }
 

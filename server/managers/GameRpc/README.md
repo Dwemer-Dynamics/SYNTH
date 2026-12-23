@@ -9,7 +9,8 @@ Bounded calls from the server to the running game (chevo: `GameRpcClient` over t
   `GameTimeoutException`, `GameCallFailedException` (`errorCode`) or `GameRpcException`.
 - `GameRpcMethods`: the closed method list (`ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`,
   `quests.active`, `actor.inventory`, `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`,
-  `npc.travel`, `npc.say`, `gesture.check`, `character.spawn`, `npc.order`, `automation.state`), parameter bounds and the closed error codes. Unknown parameter keys are refused. A method on
+  `npc.travel`, `npc.say`, `gesture.check`, `character.spawn`, `npc.order`, `automation.state`,
+  `narrator.cue`), parameter bounds and the closed error codes. Unknown parameter keys are refused. A method on
   the list is only a request the game may answer; the client answers `method_unavailable` for a feature it does not have.
 - `AdvertisedMethods`: the methods the connected game lists in `session.info` `methods`. Every server caller checks it first; a
   client that does not list methods is treated as answering `ping` and `session.info` only.

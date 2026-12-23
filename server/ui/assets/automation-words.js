@@ -108,6 +108,7 @@
             case 'event': return `Let the game's history know: ${node.text ?? node.fields?.text ? quote(node.text ?? node.fields.text) : `a ${b(words(node.event_type))} happened`}`;
             case 'state': return (node.value ?? '') === '' ? `Clear ${bv(node.npc)}'s ${b(words(node.key))}`
                 : `Note that ${bv(node.npc)}'s ${b(words(node.key))} is ${quote(node.value)}${node.minutes ? ` for ${count(node.minutes, 'minute')}` : ''}`;
+            case 'narrate': return node.mode === 'improvise' ? `The narrator says something in their own words about ${quote(node.text)}` : `The narrator says ${quote(node.text)}`;
             case 'set': return (node.add ?? null) !== null ? `Add ${bv(node.add)} to ‹${escape(node.var)}›` : `Set ‹${escape(node.var)}› to ${bv(node.value)}`;
             case 'log': return `Write in the script's log: ${quote(node.text)}`;
             case 'end': return 'Finishing';

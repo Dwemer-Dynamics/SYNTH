@@ -9,7 +9,7 @@ Runs the player's automations. An automation is a **trigger** (when), a **saved 
 |---|---|
 | `ScriptValidator`, `ScriptNames` | Check a script, find the NPCs and places it names, and turn it into the stored program |
 | `ScriptInterpreter`, `ScriptSteps` | Run a script a little further each pass; order the NPCs and wait for the game |
-| `AutomationGame` | One reading of the game per pass (`automation.state`) and NPC orders (`npc.order`, `npc.say`) |
+| `AutomationGame` | One reading of the game per pass (`automation.state`) and NPC orders (`npc.order`, `npc.say`) and narrator lines (`narrator.cue`) |
 | `ScriptModels` | Answers `decide`, `ask` and improvised lines in the `automation-models` worker |
 | `ScriptLibrary` | Saved scripts with typed parameters |
 | `ScriptTriggers`, `TriggerFilter` | Notice events and start scripts |
@@ -52,6 +52,7 @@ command, a shell, SQL, a file or a network address.
 | `remember` | `npc`, `text`: a private note |
 | `event` | `event_type`, `fields`, `text`, `actors` |
 | `state` | `npc`, `key`, `value`, `minutes`: a short public fact |
+| `narrate` | `text`, `mode` (`line` or `improvise`): the selected private narrator speaks |
 
 `on_fail` is `abort`, `skip` or `retry`. NPC steps also take `retries` and `timeout_minutes`.
 
@@ -101,10 +102,10 @@ Values can use what happened, such as `{{place}}`, `{{text}}` or `{{npc}}`.
 | One run | 5,000 steps and 2 hours of real time, then it fails |
 | One pass | 64 steps or 2.5 seconds, then other runs get their turn |
 | Conditions | 3 deep, 8 live reads |
-| Waits | `wait` and `wait_until` 1 to 3,600 seconds, checked every 250 to 60,000 ms; NPC steps 1 to 2,880 game minutes |
+| Waits | `wait` and `wait_until` 1 to 3,600 seconds, checked every 250 to 60,000 ms; NPC steps 1 to 2,880 game minutes; at most 2 minutes for a narrator line to be heard |
 | Retries | 3 per step |
-| Values | 2,000 characters of text, 300 per spoken line, 1,000 per prompt, 128 list items, 4,000 per variable |
-| Per run | 4 model calls, 8 memories, 8 events, 20 public facts, 30 log lines, 20 checkpoints |
+| Values | 2,000 characters of text, 300 per spoken line, 500 per narrator line, 1,000 per prompt, 128 list items, 4,000 per variable |
+| Per run | 4 model calls, 8 memories, 8 events, 20 public facts, 20 narrator lines as written, 30 log lines, 20 checkpoints |
 | `give` | 100 of one item |
 | Running at once | 5 scripts in a playthrough; one script per name |
 | Triggers | 100 in a playthrough, cooldown 0 to 10,080 game minutes |

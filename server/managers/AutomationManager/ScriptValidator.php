@@ -5,8 +5,8 @@
  *
  * A script is a list of nodes. NPC steps: travel, stay, approach, give, follow_player, sit, go_home, go_to_bed, say,
  * stand, and wait. Blocks: if/else, repeat (times or until), wait_until and parallel. Services: decide (a decision model
- * picks one option), ask (a short model answer), remember (a private note for an NPC), event (something to record) and
- * state (a short public fact). Plus set and log. There is no node that runs code, a console command, a file or a
+ * picks one option), ask (a short model answer), remember (a private note for an NPC), event (something to record),
+ * state (a short public fact) and narrate (the private narrator speaks). Plus set and log. There is no node that runs code, a console command, a file or a
  * network call, and unknown node types are refused.
  *
  * The caps keep one script bounded. Every refusal is an InvalidArgumentException that names the node by its path
@@ -36,6 +36,7 @@ final class ScriptValidator
     public const MAX_TEXT = 2000;
     public const MAX_PROMPT = 1000;
     public const MAX_SAY = 300;
+    public const MAX_NARRATION = 500;
     public const MAX_MINUTES = 2880;
     public const MAX_RETRIES = 3;
     public const MAX_COUNT = 100;
@@ -56,7 +57,7 @@ final class ScriptValidator
         'wait' => [null, 'skip', 0], 'say' => [null, 'skip', 0],
     ];
     public const TYPES = ['travel', 'stay', 'wait', 'say', 'approach', 'give', 'follow_player', 'sit', 'go_home', 'go_to_bed', 'stand',
-        'set', 'log', 'if', 'repeat', 'wait_until', 'parallel', 'decide', 'ask', 'remember', 'event', 'state'];
+        'set', 'log', 'if', 'repeat', 'wait_until', 'parallel', 'decide', 'ask', 'remember', 'event', 'state', 'narrate'];
     // Steps whose NPC may be one a variable holds ({"actor": {"var": name}}).
     private const VARIABLE_ACTORS = ['approach', 'follow_player', 'sit', 'stand'];
     // Live facts a condition may read, about the player and the clock, and about one NPC.
@@ -156,10 +157,22 @@ final class ScriptValidator
             ],
             'event' => $this->event($node, $path),
             'state' => $this->state($node, $path),
+            'narrate' => $this->narrate($node, $path),
         };
 
         return ['type' => $type, 'path' => $path] + $fields
             + ['on_fail' => $onFail === 'skip' || ($onFail === null && $type === 'wait_until') ? 'skip' : 'abort'];
+    }
+
+    /** @param array<mixed> $node @return array{mode: string, text: string} */
+    private function narrate(array $node, string $path): array
+    {
+        $mode = $node['mode'] ?? 'line';
+        if (!in_array($mode, ['line', 'improvise'], true)) {
+            throw new InvalidArgumentException("{$path}.mode must be line or improvise.");
+        }
+
+        return ['mode' => $mode, 'text' => $this->text($node['text'] ?? null, "{$path}.text", $mode === 'line' ? self::MAX_NARRATION : self::MAX_PROMPT)];
     }
 
     /** One NPC step, with its own retry rule and time limit. @param array<mixed> $node @return array<string, mixed> */
