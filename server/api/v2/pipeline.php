@@ -408,6 +408,9 @@ $turnState->timing?->mark('game_reads');
 // Check if this event has been disabled before either direct or model responses.
 if (!empty(\Synth\Bootstrap::config('PROMPTS')[$gameRequest[0]]['extra']['dontuse'])) terminate();
 
+// With NPC Reactions off, a described Interact action is kept in history and nobody answers it.
+if (\Synth\Managers\InteractManager\PlayerAction::endsWithoutReply($turnContext->wireEvent)) terminate();
+
 // A scheduled reprise uses the admitted ambient pair and ends before the dialogue model.
 if ($gameRequest[0] === 'bored' && ((new \Synth\Managers\DialogueManager\SongLibrary($db))->ambient($turnContext->wireEvent)
     || \Synth\Managers\ActionsManager\PerformSongAction::boredReprise($db, $turnContext->wireEvent))) {
