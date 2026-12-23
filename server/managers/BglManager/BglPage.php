@@ -185,8 +185,9 @@ final class BglPage
         if ($rule['drive'] !== 'none' && $live['load'] !== null) {
             $since = $live['load']['gamets'] - BglInnerLife::GAMETS_PER_DAY;
             foreach (BglActivity::recent(null, $pt, $form, $live['load'], $since, 10) as $act) {
-                // The newest of its own done choices; a merchant's side of another NPC's deal or a refusal is skipped.
-                if ($state === 'own' && $act['status'] === 'done' && !$act['as_other']) {
+                // The newest of its own done choices; a merchant's side of another NPC's deal, a refusal or a
+                // change of routine is skipped.
+                if ($state === 'own' && $act['status'] === 'done' && !$act['as_other'] && $act['action'] !== 'plan') {
                     $state = $act['action'] === 'travel' ? 'travel' : 'stay';
                     $where = $act['place_name'] !== '' ? $act['place_name'] : 'an unknown place';
                     $doing = $state === 'travel' ? 'To ' . $where : (self::STAY_WORDS[$act['action']] ?? 'At') . ' ' . $where;
