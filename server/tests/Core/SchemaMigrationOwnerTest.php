@@ -8,7 +8,7 @@ require_once dirname(__DIR__).'/Fixtures/DatabaseTestCase.php';
 // schema, and concurrent, transactional or killed runs stay consistent.
 final class SchemaMigrationOwnerTest extends DatabaseTestCase
 {
-    /** @var list<string> Strictly pinned list of all 91 shipped schema migrations in sorted order. */
+    /** @var list<string> Strictly pinned list of all 92 shipped schema migrations in sorted order. */
     private const SHIPPED_VERSIONS = [
         'Synth\\Migrations\\Version20261117000000',
         'Synth\\Migrations\\Version20261117100000',
@@ -100,6 +100,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         'Synth\\Migrations\\Version20270113120900',
         'Synth\\Migrations\\Version20270114100000',
         'Synth\\Migrations\\Version20270115100000',
+        'Synth\\Migrations\\Version20270116100000',
         'Synth\\Migrations\\Version20270121100000',
     ];
     private const BASELINE = self::SHIPPED_VERSIONS[0];
@@ -321,7 +322,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     {
         $result = $this->bootstrap();
         self::assertSame(0, $result['exit'], $result['output']);
-        self::assertCount(91, self::SHIPPED_VERSIONS);
+        self::assertCount(92, self::SHIPPED_VERSIONS);
         self::assertSame('Synth\\Migrations\\Version20270121100000', self::latestShippedVersion());
         self::assertStringContainsString('schema migrations recorded: '.count(self::SHIPPED_VERSIONS).' (latest '.self::latestShippedVersion().')', $result['output']);
         self::assertSame(self::SHIPPED_VERSIONS, array_keys($this->recorded()));
@@ -737,7 +738,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
                 SELECT xmin::text AS writer FROM public.core_catalog_version WHERE catalog_key <> 'fallout4_content_pack' AND catalog_key NOT LIKE 'pack:%'
                 UNION ALL SELECT xmin::text FROM public.core_prompt
                 UNION ALL SELECT xmin::text FROM public.core_config_setting WHERE scope = 'general' AND config_key = ANY({$baselineIds}::text[])
-                UNION ALL SELECT xmin::text FROM public.core_action
+                -- Migration 91 (Version20270116100000) seeds PerformSong after the baseline's savepoint.
+                UNION ALL SELECT xmin::text FROM public.core_action WHERE code_name <> 'PerformSong'
                 UNION ALL SELECT xmin::text FROM public.core_profiles
                 UNION ALL SELECT xmin::text FROM pg_namespace WHERE nspname IN ('synth', 'plugins')
                 UNION ALL SELECT c.xmin::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

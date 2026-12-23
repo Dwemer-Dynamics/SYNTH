@@ -11,6 +11,10 @@
     <script defer src="diaries.js"></script>
     <link rel="stylesheet" href="life.css">
     <link rel="stylesheet" href="life_map.css">
+    <link rel="stylesheet" href="theme/layout.css">
+    <link rel="stylesheet" href="theme/default.css">
+    <link rel="stylesheet" href="theme/override.css">
+    <script src="theme.js"></script>
     <script defer src="place_icons.js"></script>
     <script defer src="life_map.js"></script>
     <script defer src="life.js"></script>
@@ -288,6 +292,7 @@
                 <div class="scene-body">
                     <div class="row sections">
                         <button id="show-npcs" aria-controls="chat-target-list">NPCs</button>
+                        <button id="show-narrator" aria-controls="narrator-tab" aria-pressed="false" hidden>Narrator</button>
                         <button id="description" aria-controls="notes">Scene Note</button>
                     </div>
                     <small id="description-unavailable" role="status" hidden>Scene Note unavailable. Showing NPCs.</small>
@@ -307,6 +312,52 @@
                             <output id="note-status"></output>
                         </div>
                         <small class="note-hint">All NPCs see this until you clear it.</small>
+                    </section>
+                    <!-- Narrator tab (CHIM 4 screens 26-28, 41): the narrators this save uses, each with Talk, then Edit Narrators
+                         for the private narrator library. Shown only when the private narrator is offered. -->
+                    <section id="narrator-tab" aria-label="Narrators" hidden>
+                        <ul id="narrator-list"></ul>
+                        <p id="narrator-note" role="status"></p>
+                        <button id="narrator-edit" aria-expanded="false" aria-controls="narrator-panel"
+                                title="Create, edit, make active or retire narrators and read the transcript">Edit Narrators</button>
+                        <section id="narrator-panel" aria-labelledby="narrator-panel-title" hidden>
+                            <header><h3 id="narrator-panel-title">Narrator</h3><button id="narrator-close" aria-label="Close Narrator" title="Close">×</button></header>
+                            <p id="narrator-slot" role="status"></p>
+                            <div class="row narrator-actions"><button id="narrator-comment">Comment On This Scene</button></div>
+                            <form id="narrator-form" novalidate>
+                                <div class="row narrator-pick">
+                                    <label for="narrator-definition">Narrator</label>
+                                    <select id="narrator-definition"></select>
+                                    <button type="button" id="narrator-new">New Narrator</button>
+                                </div>
+                                <label for="narrator-name">Name</label>
+                                <input id="narrator-name" maxlength="64" autocomplete="off" spellcheck="false" data-narrator-field="name">
+                                <label for="narrator-personality">Personality</label>
+                                <textarea id="narrator-personality" maxlength="4000" rows="2" data-narrator-field="personality"></textarea>
+                                <label for="narrator-background">Background</label>
+                                <textarea id="narrator-background" maxlength="4000" rows="2" data-narrator-field="background"></textarea>
+                                <label for="narrator-style">Style</label>
+                                <textarea id="narrator-style" maxlength="2000" rows="2" data-narrator-field="style"></textarea>
+                                <label for="narrator-voice">Voice</label>
+                                <input id="narrator-voice" maxlength="128" autocomplete="off" spellcheck="false" placeholder="Voice name, as listed in TTS Studio" data-narrator-field="voice">
+                                <label for="narrator-profile">Profile</label>
+                                <select id="narrator-profile"></select>
+                                <div class="row narrator-actions">
+                                    <button type="submit" id="narrator-save">Save</button>
+                                    <button type="button" id="narrator-discard">Discard</button>
+                                    <button type="button" id="narrator-select">Make Active</button>
+                                    <button type="button" id="narrator-retire" class="danger" hidden>Retire</button>
+                                </div>
+                                <p id="narrator-status" role="status" aria-live="polite"></p>
+                                <div id="narrator-review" class="narrator-box" role="group" aria-labelledby="narrator-review-text" hidden>
+                                    <p id="narrator-review-text"></p>
+                                    <div class="row"><button type="button" id="narrator-review-keep"></button><button type="button" id="narrator-review-drop" class="danger"></button></div>
+                                </div>
+                                <p class="narrator-web-note">More settings are on the server's Narrators page.</p>
+                            </form>
+                            <h4 id="narrator-history-label">History</h4>
+                            <div id="narrator-history" role="log" aria-labelledby="narrator-history-label"></div>
+                        </section>
                     </section>
                 </div>
             </aside>

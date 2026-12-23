@@ -39,6 +39,14 @@ final class GestureCatalog
         'applause' => '0x141F3C',          // IdleClapping
     ];
 
+    // Cue => the IDLE record's editor ID, shown on the web Animations page.
+    private const EDITOR_IDS = [
+        'positive_response' => 'HeadShakeYes', 'negative_response' => 'HeadShakeNo', 'shrug' => 'Shrug',
+        'laugh' => 'ActionCustomLaughingStandingA', 'hand_on_chin' => 'IdleThinking', 'point_far' => 'PointForward',
+        'point_left' => 'PointLeft', 'point_right' => 'PointRight', 'point_back' => 'PointBack', 'greet' => 'IdleDeaconGreet',
+        'salute' => 'Salute', 'toast' => 'IdleCheeringStanding', 'applause' => 'IdleClapping',
+    ];
+
     // Mood => cue. Moods without a fitting confirmed idle (neutral, scared, shy, surprised, drunk ...) get none.
     private const MOODS = [
         'happy' => 'positive_response', 'kindly' => 'positive_response', 'lovely' => 'positive_response',
@@ -56,6 +64,20 @@ final class GestureCatalog
         'firm' => 'point_far', 'grateful' => 'positive_response', 'gratitude' => 'positive_response',
         'amusement' => 'laugh', 'disappointed' => 'negative_response', 'offended' => 'negative_response',
     ];
+
+    /**
+     * Every reviewed cue for the web Animations page: its idle record and the moods that pick it.
+     * @return list<array{cue:string,plugin:string,form_id:string,editor_id:string,moods:list<string>}>
+     */
+    public static function rows(): array
+    {
+        $rows = [];
+        foreach (self::CUES as $cue => $formId) {
+            $rows[] = ['cue' => $cue, 'plugin' => self::PLUGIN, 'form_id' => $formId, 'editor_id' => self::EDITOR_IDS[$cue],
+                'moods' => array_keys(self::MOODS, $cue, true)];
+        }
+        return $rows;
+    }
 
     /** The flat v2 lane that listed the capability; VR and v1 never may. */
     public static function supported(array $event): bool

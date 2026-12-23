@@ -89,10 +89,10 @@ into its globals. Moved unchanged from `main_synth_pipeline.php` (R07a).
 
 ## Named chat modes
 
-Open **AI & Voice → Chat Modes** (`/ui/configuration?tab=chatmodes`) to manage
-up to eight global modes including Standard. The page edits `/api/v1/edit/chat-mode`.
-Its **In use** selector reads and updates `/api/v1/edit/chat-mode/selection` with
-GET and PATCH. SYNTH Control reads the selection when it next opens.
+Open **Settings → Models → Chat**
+(`/ui/configuration?tab=settings&settings_tab=global-connectors`) to manage up to eight
+global modes including Standard. The editor edits `/api/v1/edit/chat-mode`. Its
+**Chat Mode** row reads and updates `/api/v1/edit/chat-mode/selection` with GET and PATCH. SYNTH Control reads the selection when it next opens.
 
 - **Model slots** (empty key) keeps each profile's existing connector slots.
 - Named modes use the speaker profile's choice, then the mode's shared connector.

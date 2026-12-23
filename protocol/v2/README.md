@@ -1156,8 +1156,12 @@ v1 and VR reject the player-payment marker. Existing clients keep their old ACKs
 playthrough. Arguments contain only required integer `amount` in 1..1000000.
 The same strict amount/currency rules as GiveCapsTo apply, but inventory proof
 must come from the player. Available NPC funds never substitute for player funds.
-The model instruction requires player agreement; this is not an independently
-verified consent token or a separate confirmation UI.
+The model instruction requires player agreement, and the flat client asks again
+before any caps move: a Give Caps/Cancel box names the NPC, the amount and the
+player's caps. Cancel, Escape, closing the box or a turn that ends first sends
+`cancelled` (`player_declined` for Cancel), an unanswered box `timed_out`, and a
+client with no box `rejected`; only Give Caps runs the transfer. The server gives
+the action a 60 s `deadline_ms`, like a confirmed sale, so the box can wait.
 
 The paired receipt's `inventory` is the player donor; `recipient_inventory` is
 the NPC receiver. Stored intent performer/target remain NPC/player. Receipt and
@@ -1949,6 +1953,24 @@ request and reply shapes. The filter is read-only.
 - Detail keeps the original selector. The page digest also covers the assignments,
   choices and overflow state. Reject stale picks and require a fresh page on return.
 
+#### NPC cards
+
+Use the card format only with a flat paired menu grant that acknowledged both
+`menu.known_profiles.v2` and `menu.known_cards.v3` with `menu_known_profiles` and
+`menu_known_cards` true. Otherwise keep the v2 or v1 shapes.
+
+- `settings.known.page.v3` and `settings.known.detail.v3` use the v2 request fields,
+  including `profile`, and the v2 `choices` and `overflow` rules.
+- A page returns exactly `min(16, max(0, total - offset))` rows. Each row adds, after
+  `local`: `role` (the stored occupation, 0–128 bytes, no control characters or edge
+  spaces), `profile` (the assigned profile ID or null for Global Settings), `favourite`
+  and `locked` (booleans) and `portrait` (null or the base64 of a JPEG thumbnail of at
+  most 24576 bytes, from the NPC's saved portrait). Look up the profile label in
+  `choices`; show the ID when it is absent.
+- The page digest covers the card fields and the saved portrait reference, not the
+  rendered thumbnail. Detail returns the v1 `item` shape.
+- A page reply is at most 655360 bytes.
+
 ### Flat model selection
 
 POST `settings/profiles` with `X-Synth-Models: selection-v1` and `X-Synth-Request: edit-api`.
@@ -1984,6 +2006,21 @@ game), slot, defaults and the overridable settings. Each setting has key, label,
 integer, number or select), `present`, the stored `value`, the `global` value, options for a select
 and an optional range. The host keeps the revision and fills `expected`; the view never sends it.
 A lost reply never confirms a write. Limit replies to 512 KiB.
+
+### Flat chat narrator library
+
+POST `narrator/native`. The [schema](schemas/narrator-library.schema.json) reuses the eight flat publication
+fields plus `definition_id`. `narrator.library.v1` reads the private narrator library and the full text of
+`definition_id` (null for none). `narrator.library.save.v1` names the narrator it edits in `definition_id` and adds
+`expected_revision` (both null for a new narrator), `name` (1–64 characters),
+`personality` and `background` (up to 4000), `style` (up to 2000), `voice` (up to 128) and `profile_id`
+(null for the server default). Only a save carries `X-Synth-Request: edit-api`. Bodies are limited to 48 KiB.
+
+Success echoes the owner and includes `ok`, `outcome` (read, saved, created, conflict or refused), `message`
+for a conflict or refusal, `definition_id` for a save, `narrators` (each live narrator's id, revision and
+name), `shown` (the saved or asked narrator's id, revision, fields and profile, or null), `profiles` (id and
+label) and `max`. Only one narrator's text travels, so a library of long narrators still fits. The host keeps each revision and fills `expected_revision`; the
+view never sends one. A lost reply never confirms a save. Limit replies to 256 KiB.
 
 ### Flat profile inspection and assigned memory flag
 

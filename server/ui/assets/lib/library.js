@@ -24,14 +24,14 @@
 (() => {
     'use strict';
     const SynthUi = window.SynthUi = window.SynthUi || {};
-    const LABELS = {stock: 'Stock', custom: 'Custom', removed: 'Removed'};
-    const HINTS = {stock: 'Shipped with SYNTH; never changed here', custom: 'Yours: typed here or uploaded', removed: 'Yours, taken out of use; it can be recovered'};
+    const LABELS = {stock: 'Stock', custom: 'Custom', manual: 'Manual', removed: 'Removed'};
+    const HINTS = {stock: 'Shipped with SYNTH; never changed here', custom: 'Added by uploading a file', manual: 'Typed in the editor', removed: 'Yours, taken out of use; it can be recovered'};
     const PAGE = 50;
-    const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+    const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 
     const badge = (h, row, labels, hints) => h('span', {class: 'library-source'},
         h('span', {class: 'synth-pill library-source-' + row.source, title: hints[row.source], text: labels[row.source] || row.source}),
-        row.replaces ? h('small', {class: 'synth-muted', text: 'replaces ' + labels.stock.toLowerCase()}) : null);
+        row.replaces || row.note ? h('small', {class: 'synth-muted', text: row.note || 'replaces ' + labels.stock.toLowerCase()}) : null);
     const letterOf = name => {
         const first = String(name || '').trim().charAt(0).toUpperCase();
         return first >= 'A' && first <= 'Z' ? first : '#';
@@ -106,11 +106,9 @@
         };
 
         const render = () => {
-            const counts = {};
-            rows.forEach(row => { counts[row.source] = (counts[row.source] || 0) + 1; });
+            // As CHIM's library-source.js: All, Stock, Custom, Manual (plus Removed where a page keeps it), without counts.
             sourcesBox.replaceChildren(...['', ...config.sources].map(source => filterButton(
-                (source ? labels[source] : 'All') + ' ' + (source ? counts[source] || 0 : rows.filter(row => row.source !== 'removed').length),
-                state.source === source, {source}, source ? hints[source] : 'Everything in use')));
+                source ? labels[source] : 'All', state.source === source, {source}, source ? hints[source] : 'Everything in use')));
             lettersBox.replaceChildren(filterButton('All', state.letter === '', {letter: ''}),
                 ...LETTERS.map(letter => filterButton(letter, state.letter === letter, {letter})));
 
@@ -146,7 +144,15 @@
                 body.replaceChildren(h('tr', {}, h('td', {colspan: config.columns.length + 2, class: 'synth-muted', text: loaded ? 'Nothing matches these filters.' : 'Loading…'})));
             }
             if (loaded) {
-                status(line, shown.length ? 'Showing ' + ((page - 1) * PAGE + 1) + '–' + Math.min(page * PAGE, shown.length) + ' of ' + shown.length + ' ' + config.noun + (pages > 1 ? ' · page ' + page + ' of ' + pages : '') : 'No ' + config.noun + ' match.');
+                // CHIM's count bar (library-list.js countHtml): highlighted range and total left, page and Refresh right.
+                status(line, '');
+                line.classList.add('library-count');
+                const refresh = h('button', {type: 'button', class: 'library-refresh', text: 'Refresh'});
+                refresh.addEventListener('click', () => reload());
+                line.replaceChildren(
+                    h('span', {}, shown.length ? ['Showing ', h('strong', {text: ((page - 1) * PAGE + 1).toLocaleString() + '–' + Math.min(page * PAGE, shown.length).toLocaleString()}),
+                        ' of ', h('strong', {text: shown.length.toLocaleString()}), ' ' + config.noun] : 'No ' + config.noun + ' match.'),
+                    h('span', {}, 'Page ', h('strong', {text: String(page)}), ' of ', h('strong', {text: String(pages)}), ' · ', refresh));
             }
             pager.hidden = pages <= 1;
             const pageButton = (label, target, current) => {

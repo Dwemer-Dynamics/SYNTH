@@ -37,7 +37,7 @@
     <div class="library-filters">
         {% block library_primary_filter %}
         <div class="library-filter">
-            <strong class="library-filter-label" id="library-letter-label">Filter by name:</strong>
+            <strong class="library-filter-label" id="library-letter-label">Filter By Name:</strong>
             <div class="library-filter-buttons" role="group" aria-labelledby="library-letter-label" data-library-letters></div>
         </div>
         {% endblock %}
@@ -48,7 +48,7 @@
         {% block library_extra_filters %}{% endblock %}
     </div>
     <div class="library-search-row">
-        <button type="button" class="btn-primary" data-library-add>{{ library.add_label|default('Add New Entry') }}</button>
+        <button type="button" class="btn-save" data-library-add>{{ library.add_label|default('Add New Entry') }}</button>
         <form class="library-search" role="search" data-library-search>
             <input type="search" name="q" maxlength="128" placeholder="{{ library.search_label }}" aria-label="{{ library.search_label }}" autocomplete="off">
             <button type="submit">Search</button>

@@ -538,7 +538,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         'capability' => $capability,
         'actor' => $actor,
         'arguments' => (object)$arguments,
-        'deadline_ms' => $nativeTarget && $capability==='action.open_inventory' ? 120000 : ($nativeTarget && $capability==='action.attack' ? 5000 : ($capability==='action.barter' ? \Synth\Managers\ActionsManager\TradeOffer::DEADLINE_MS : 30000)),
+        'deadline_ms' => $nativeTarget && $capability==='action.open_inventory' ? 120000 : ($nativeTarget && $capability==='action.attack' ? 5000 : (in_array($capability, ['action.barter', 'action.take_caps_from_player'], true) ? \Synth\Managers\ActionsManager\TradeOffer::DEADLINE_MS : 30000)),
         'server_code' => $serverCode,
     ];
     if ($target !== null) {
@@ -829,6 +829,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
             $statusPayload['chat_suggestions'] = true;
         }
         if (in_array('menu.known_profiles.v2', $event['capabilities'], true)) $statusPayload['menu_known_profiles'] = true;
+        if (in_array('menu.known_profiles.v2', $event['capabilities'], true)
+            && in_array('menu.known_cards.v3', $event['capabilities'], true)) $statusPayload['menu_known_cards'] = true;
         if (in_array('menu.portrait.v1', $event['capabilities'], true)) $statusPayload['menu_portraits'] = true;
     }
     if ($rechatScene && ($event['runtime_variant'] ?? '') === 'flat'
@@ -1139,7 +1141,19 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                     'speaker' => $speaker,
                     'text' => substr($text, 0, 4096),
                 ];
-                $textOnly = !empty($line['text_only']) || !empty($line['metadata']['text_only']);
+                $turnEvent = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+                $musicCapable = is_array($turnEvent) && \Synth\Managers\ActionsManager\PerformSongAction::eventHasCapability($turnEvent);
+                if ($musicCapable && !empty($line['metadata']['music_song_intro'])) {
+                    $payload['music_song_intro'] = true;
+                }
+                if ($musicCapable && !empty($line['metadata']['music_song'])) {
+                    $payload['music_song'] = true;
+                }
+                $prebuiltSpeech = ($musicCapable && is_array($line['metadata']['prebuilt_speech'] ?? null)) ? $line['metadata']['prebuilt_speech'] : null;
+                if ($prebuiltSpeech !== null) {
+                    $payload['speech'] = $prebuiltSpeech;
+                }
+                $textOnly = $prebuiltSpeech !== null || !empty($line['text_only']) || !empty($line['metadata']['text_only']);
                 $cacheKey = $textOnly ? '' : synth_npc_tts_status_key(strval($line['tts_cache_key'] ?? ''));
                 $autoMessage = $line['metadata']['autochat_message_id'] ?? null;
                 if ($cacheKey !== '' && ($line['speech_role'] ?? '') === 'player' && is_int($autoMessage)

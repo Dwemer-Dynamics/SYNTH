@@ -1,5 +1,7 @@
 // Keep the confirmed page visible until its replacement is complete.
-window.SynthSavePages = function (ctx, panel, order, renderRow, refreshActive) {
+// Optional on the page: data-saves-pager hides the pager while one page holds every save, data-empty-text replaces the
+// empty-list line, and onTotal receives the save count after each read.
+window.SynthSavePages = function (ctx, panel, order, renderRow, refreshActive, onTotal) {
     'use strict';
     const {api, url, status, signal, root} = ctx;
     const size = 25;
@@ -10,6 +12,7 @@ window.SynthSavePages = function (ctx, panel, order, renderRow, refreshActive) {
     const previous = find('[data-saves-prev]');
     const next = find('[data-saves-next]');
     const refresh = find('[data-saves-refresh]');
+    const pager = find('[data-saves-pager]');
     const dialog = panel.closest('dialog');
     let sequence = 0, offset = 0, total = 0, retry = null, range = '';
 
@@ -40,8 +43,10 @@ window.SynthSavePages = function (ctx, panel, order, renderRow, refreshActive) {
                 offset = list.total ? requested : 0;
                 total = list.total;
                 retry = null;
-                range = total ? `${offset + 1}–${offset + list.items.length} of ${total} saved playthroughs.` : 'No playthroughs saved yet.';
+                range = total ? `${offset + 1}–${offset + list.items.length} of ${total} saved playthroughs.` : (line.dataset.emptyText || 'No playthroughs saved yet.');
                 status(line, range);
+                if (pager) pager.hidden = total <= size;
+                onTotal?.(total);
                 break;
             }
         } catch {

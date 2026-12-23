@@ -95,6 +95,8 @@ use Synth\Core\DbManager\Dao\MiddletermInputDao;
 use Synth\Core\DbManager\Dao\MiddletermRegenerationApprovalDao;
 use Synth\Core\DbManager\Dao\MiddletermReplacementDao;
 use Synth\Core\DbManager\Dao\MiddletermResultDao;
+use Synth\Core\DbManager\Dao\MusicConnectorDao;
+use Synth\Core\DbManager\Dao\SongDao;
 use Synth\Core\DbManager\Dao\MiddletermSourceDao;
 use Synth\Core\DbManager\Dao\NarratorContextStateDao;
 use Synth\Core\DbManager\Dao\NarratorDefinitionDao;
@@ -369,6 +371,8 @@ final class Database
         WorldKnowledgeGameplayContactDao::class,
         CharacterCreationDao::class,
         CharacterGenerateJobDao::class,
+        MusicConnectorDao::class,
+        SongDao::class,
     ];
 
     /** Column types the entities use beyond Doctrine's own, by name. */

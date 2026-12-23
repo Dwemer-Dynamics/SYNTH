@@ -9,13 +9,15 @@
 {% extends 'layouts/page.twig' %}
 {% set view = knowledge_view|default('articles') %}
 {% set page_titles = {
-    'articles': {key: 'worldknowledge', class: 'library-page worldknowledge-page', title: 'World Knowledge', note: 'Manage Fallout 4 lore, additive custom overlays, and who knows each tier.'},
-    'catalog-admin': {key: 'worldknowledge-catalog', class: 'worldknowledge-page wk-catalog-page', title: 'Stock Catalog', note: 'Inspect the packaged Fallout 4 catalog and K3 subject bindings, and run preview-digest catalog sync.'},
-    'authored-admin': {key: 'worldknowledge-authored', class: 'worldknowledge-page wk-authored-page', title: 'Your Articles / Import & Export', note: 'Export or import native JSON additions, remove authored entries with backup, or convert legacy CSV/JSON files.'},
-    'dynamic': {key: 'worldknowledge-dynamic', class: 'worldknowledge-page wk-dynamic-page', title: 'World State & Dynamic Rules', note: 'Track Fallout 4 world state progress, manage quest & world rules, and add manual playthrough facts.'}
+    'articles': {key: 'worldknowledge', class: 'library-page worldknowledge-page', title: 'World Knowledge', note: 'Lore NPCs can draw on, from the stock catalog and your own entries'},
+    'catalog-admin': {key: 'worldknowledge-catalog', class: 'worldknowledge-page wk-catalog-page', title: 'World Knowledge Stock Catalog', note: 'Review and sync the stock catalog packaged with this install'},
+    'authored-admin': {key: 'worldknowledge-authored', class: 'worldknowledge-page wk-authored-page', title: 'Custom & Manual World Knowledge Entries', note: 'Import, export, recover and remove your Custom and Manual entries. Every write is reviewed first; stock articles never change'},
+    'dynamic': {key: 'worldknowledge-dynamic', class: 'worldknowledge-page wk-dynamic-page', title: 'World State', note: 'What has happened in this save\'s world, and the lore it adds: quest stages and world events append to existing articles'}
 } %}
 {% set page = page_titles[view]|default(page_titles['articles']) %}
-{% block page_tabs %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: view} %}{% endblock %}
+{# As CHIM: the two transfer pages have no view tabs, only a way back to the library. #}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% if view in ['catalog-admin', 'authored-admin'] %}{% set back %}<a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge">&larr; Back To World Knowledge</a>{% endset %}{{ ui.page_head(page.title, page.note, {actions_html: back}) }}{% else %}{{ ui.page_head(page.title, page.note) }}{% endif %}{% endblock %}
+{% block page_tabs %}{% if view not in ['catalog-admin', 'authored-admin'] %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: view} %}{% endif %}{% endblock %}
 {% block styles %}
 <link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css?v=tablet-1">
 <link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge.css?v=wk-2c">
@@ -266,28 +268,39 @@
 {# Default view: 4-mode additive Stock + Custom/Manual World Knowledge Library #}
 <div class="knowledge-cards">
     <details class="synth-card library-card">
-        <summary><h2>Catalog &amp; Transfer Tools</h2></summary>
-        <p class="synth-muted" data-wk-catalog-summary>Loading catalog metadata…</p>
+        <summary><h2>Batch Upload</h2></summary>
+        <p>Upload your entries:</p>
         <div class="library-files">
-            <a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=catalog-admin">Stock Catalog Sync</a>
-            <a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=authored-admin">Import / Export / Legacy Converter</a>
+            <a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=authored-admin">Upload JSON</a>
+            <a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=authored-admin#wk-legacy-title">Convert Legacy CSV</a>
         </div>
+        <p>Uploaded entries are listed as <strong>Custom</strong>, and entries you type here as <strong>Manual</strong>, beside the <strong>Stock</strong> catalog. Editing a stock topic adds your text after the stock article, which never changes.</p>
+        <details>
+            <summary>Article editing tips</summary>
+            <p>Use lowercase topic titles with underscores instead of spaces: "Nuka Cola" becomes <code>nuka_cola</code>.</p>
+            <p><code>common</code> marks an article as public basic knowledge. Use it only on articles, not NPC tags. An empty basic class is also unrestricted. <code>!tag</code> always denies, even <code>knowall</code>.</p>
+        </details>
     </details>
     <details class="synth-card library-card">
-        <summary><h2>Additive Overlay &amp; Access Rules</h2></summary>
-        <p><strong>Stock</strong> articles ship with SYNTH and stay immutable. Editing a stock article opens a read-only Stock preview paired with your additive <strong>Manual</strong> text and tags, which append cleanly after the stock text.</p>
-        <p>Use <strong>Custom</strong> (imported) or <strong>Manual</strong> (typed here) entries for standalone lore. <code>!tag</code> always denies even <code>knowall</code>; empty positive tags or denial-only rules are open to everyone not denied; standalone advanced entries allow <code>common</code> when it is the only positive tag.</p>
+        <summary><h2>Database Management</h2></summary>
+        <p class="synth-muted" data-wk-catalog-summary>Loading catalog metadata…</p>
+        <p>Your Custom and Manual entries are stored separately and are never changed by a catalog sync.</p>
+        <div class="library-files">
+            <a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=catalog-admin">Sync Stock Catalog</a>
+            <a class="button danger" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=authored-admin#wk-remove-title">Delete All Custom &amp; Manual Entries</a>
+        </div>
+        <p>Show only: <a href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;source=custom#entries">Custom entries</a> · <a href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;source=manual#entries">Manual entries</a></p>
     </details>
 </div>
 
 <p class="synth-callout is-error" data-wk-uncertain role="alert" hidden></p>
 
-<h2 id="entries" tabindex="-1">World Knowledge Entries</h2>
+<h2 id="entries" class="visually-hidden" tabindex="-1">World Knowledge Entries</h2>
 
 <div class="library-toolbar">
     <div class="library-filters">
         <div class="library-filter">
-            <strong class="library-filter-label" id="knowledge-category-label">Category:</strong>
+            <strong class="library-filter-label" id="knowledge-category-label">Filter By Category:</strong>
             <div class="library-filter-buttons" role="group" aria-labelledby="knowledge-category-label" data-wk-categories></div>
         </div>
         <div class="library-filter">
@@ -295,14 +308,14 @@
             <div class="library-filter-buttons" role="group" aria-labelledby="knowledge-source-label" data-wk-sources></div>
         </div>
         <div class="library-filter">
-            <strong class="library-filter-label" id="knowledge-sort-label">Order:</strong>
+            <strong class="library-filter-label" id="knowledge-sort-label">Sort Order:</strong>
             <div class="library-filter-buttons" role="group" aria-labelledby="knowledge-sort-label" data-wk-sort></div>
         </div>
     </div>
     <div class="library-search-row">
-        <button type="button" class="btn-primary" data-wk-add>Add New Entry</button>
+        <button type="button" class="btn-save" data-wk-add>Add Entry</button>
         <form class="library-search" role="search" data-wk-search>
-            <input type="search" name="q" maxlength="128" placeholder="Search topics, aliases, tags, and text…" aria-label="Search World Knowledge articles" autocomplete="off">
+            <input type="search" name="q" maxlength="128" placeholder="Search topics, aliases, or tags..." aria-label="Search World Knowledge articles" autocomplete="off">
             <button type="submit">Search</button>
         </form>
     </div>
@@ -315,12 +328,14 @@
         <thead>
             <tr>
                 <th scope="col">Topic</th>
-                <th scope="col">Source</th>
+                <th scope="col">Aliases</th>
+                <th scope="col">Topic Description (Advanced)</th>
+                <th scope="col">Knowledge Class (Advanced)</th>
+                <th scope="col">Topic Description (Basic)</th>
+                <th scope="col">Knowledge Class (Basic)</th>
+                <th scope="col">Tags</th>
                 <th scope="col">Category</th>
-                <th scope="col">Basic Description</th>
-                <th scope="col">Basic Access</th>
-                <th scope="col">Advanced Description</th>
-                <th scope="col">Advanced Access</th>
+                <th scope="col">Source</th>
                 <th scope="col">Actions</th>
             </tr>
         </thead>

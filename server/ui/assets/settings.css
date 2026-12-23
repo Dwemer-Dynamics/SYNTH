@@ -142,18 +142,16 @@ body .settings-page button[data-favorite][aria-pressed="true"] { color: var(--sy
 .pm-actions { display: flex; flex-wrap: wrap; gap: var(--synth-space-3); align-items: center; margin-top: var(--synth-space-3); }
 .pm-actions .synth-muted { margin-right: auto; font-size: .8rem; }
 
-/* R13b: presets bar, Browse pickers and the test and picker dialogs; the Profiles page's rules and metadata dialogs. */
+/* R13b: Browse pickers and the test and picker dialogs; the Profiles page's rules and metadata dialogs. */
 .pf-dialog { width: min(1100px, calc(100vw - 2rem)); }
 .pf-rule-form { margin-top: var(--synth-space-4); }
 .pf-rule-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--synth-space-3); }
 .pf-rule-grid label { display: grid; gap: var(--synth-space-1); }
 .pf-rule-wide { grid-column: 1 / -1; }
 .pf-meta-text { width: 100%; font-family: var(--synth-font-mono); }
-.st-presets { flex-wrap: wrap; align-items: center; margin-bottom: var(--synth-space-4); }
-.st-presets select { min-width: 220px; }
-.st-preset-note { flex: 1 1 260px; }
 .st-pick-field { display: flex; gap: var(--synth-space-2); align-items: flex-start; }
 .st-pick-field > :first-child { flex: 1 1 auto; min-width: 0; }
+body .st-pick-field > button { flex: none; white-space: nowrap; }
 .st-dialog { width: min(820px, calc(100vw - 2rem)); }
 .st-dialog-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--synth-space-4); margin-bottom: var(--synth-space-4); }
 .st-dialog-head h2 { margin: 0; font-size: 1.1rem; }
@@ -190,3 +188,139 @@ body .settings-page button[data-favorite][aria-pressed="true"] { color: var(--sy
 .nr-checkpoint .nr-private-grid { margin: var(--synth-space-3) 0; grid-template-columns: repeat(2, minmax(0, 10rem)); }
 .nr-private-history { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 @media (max-width: 760px) { .nr-private-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* WP4: Global Settings laid out as CHIM 4's settings.css (Fallout palette and fonts kept). One card per section with
+   small subheadings; rows are cards in two columns with the label and help left of the control; advanced rows wait
+   behind More Settings; Models is a list of rows (label · value · Choose…) with the Chat Modes editor. */
+.settings-page section.st-card { padding: 10px 14px 12px; }
+.settings-page section.st-card > .st-group > .st-rows, .settings-page section.st-card > .st-rows { padding: 0; border: 0; }
+.settings-page .st-group + .st-group, .settings-page .st-modes + .st-group { margin-top: 10px; }
+.settings-page .st-group-title { margin: 10px 0 6px; color: var(--synth-text); font: 600 13px/1.3 system-ui, sans-serif; }
+.settings-page .st-group > .st-note, .settings-page .st-modes .st-note { margin: 0 0 8px; color: var(--synth-text-muted); font-size: 12.5px; }
+.settings-page .st-row {
+    padding: 8px 14px; border: 1px solid #3a3a3a; border-radius: 8px;
+    background: linear-gradient(135deg, rgba(42, 42, 42, .95), rgba(34, 34, 34, .95));
+    box-shadow: 0 2px 4px rgba(0, 0, 0, .15), inset 0 1px rgba(255, 255, 255, .02);
+}
+.settings-page .st-row.is-dirty { border-color: var(--synth-accent); }
+.settings-page .st-row .st-label { color: #e0e0e0; font-size: 14px; font-weight: 700; }
+.settings-page .st-row > .st-help { color: #bbb; font-size: 12px; line-height: 1.45; }
+.settings-page .st-section:not(.is-more-open) .st-row.is-advanced { display: none; }
+.settings-page .st-section:not(.is-more-open) .st-group:not(:has(.st-row:not(.is-advanced))) { display: none; }
+body .settings-page button.st-more-toggle {
+    display: block; margin: 10px 0 0; min-height: 0 !important; padding: 5px 12px !important; border: 1px dashed #555 !important;
+    border-radius: 7px !important; background: transparent !important; color: #b9b3a8 !important; font-size: 12.5px !important; font-weight: 600;
+}
+body .settings-page button.st-more-toggle:hover { border-color: #777 !important; color: #fff !important; }
+body .settings-page button.st-more-toggle[aria-expanded="true"] { color: var(--synth-accent) !important; border-color: rgba(var(--synth-accent-rgb), .5) !important; }
+.settings-page .st-row :is(.sc-control, .st-context, .st-chance) { grid-area: control; }
+@media (min-width: 761px) {
+    .settings-page .st-panel .st-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; align-items: stretch; }
+    .settings-page .st-row {
+        display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-areas: "title control" "help help" "error error";
+        gap: 3px 16px; padding: 8px 12px; align-items: center;
+    }
+    .settings-page .st-row.is-wide { grid-template-areas: "title control" "help control" "error error"; }
+    .settings-page .st-row.is-wide:has(> textarea, > .st-context, > .st-pick-field) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "control" "help" "error"; }
+    .settings-page .st-row > .st-row-head { grid-area: title; }
+    .settings-page .st-row > .st-help { grid-area: help; align-self: start; }
+    .settings-page .st-row > .st-row-error { grid-area: error; }
+    .settings-page .st-row > :is(select, input, textarea, .st-pick-field, .st-cx-current) { grid-area: control; }
+}
+.settings-page .st-row .sc-control { width: auto; }
+.settings-page .st-row :is(select, input[type=text], input[type=url]) { min-height: 32px; padding: 4px 8px; font-size: 13px; }
+/* Jump To bar: CHIM's chips with section icons. */
+.settings-page .st-jumps { gap: 6px; margin: 0 0 10px; }
+.settings-page .st-jumps-label { margin-right: 2px; color: #9b968c; font: 600 11px/1 system-ui, sans-serif; letter-spacing: .7px; text-transform: uppercase; white-space: nowrap; }
+body .settings-page .st-jumps button { border: 1px solid #3a3a3a !important; background: #1c1c1c !important; color: #ddd8ce !important; font-weight: 700; text-transform: none; letter-spacing: normal; }
+body .settings-page .st-jumps button.st-jump-top { margin-left: auto; font-weight: 500; }
+body .settings-page .st-jumps button[aria-current] { border-color: var(--synth-accent) !important; color: var(--synth-accent) !important; }
+/* Models: rows are a plain list, as CHIM's connector sections. */
+.settings-page [data-category="global-connectors"] .st-rows { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.settings-page [data-category="global-connectors"] .st-row {
+    display: grid; grid-template-columns: minmax(8rem, 16.25rem) minmax(0, 1fr); grid-template-areas: "title control" "error error";
+    align-items: center; gap: 2px 14px; padding: 6px 4px 6px 10px; border: 0; border-bottom: 1px solid rgba(255, 255, 255, .06);
+    border-radius: 0; background: none; box-shadow: none;
+}
+.settings-page [data-category="global-connectors"] .st-row > .st-help { display: none; }
+.settings-page [data-category="global-connectors"] .st-row.is-dirty { box-shadow: inset 3px 0 0 var(--synth-accent); }
+.settings-page [data-category="global-connectors"] .st-row .st-label { font-size: 13.5px; }
+.settings-page [data-category="global-connectors"] .st-row > :is(select, .sc-control, .st-cx-current) { grid-area: control; }
+.settings-page .st-row:has(> .st-cx-current) { grid-template-columns: minmax(8rem, 16.25rem) minmax(0, 1fr) auto; grid-template-areas: "title control action" "error error error"; }
+.settings-page .st-row > .st-cx-choose { grid-area: action; }
+.settings-page .st-row:not(.is-choosing) > .st-cx-native { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); opacity: 0; }
+.settings-page .st-row.is-choosing > :is(.st-cx-current, .st-cx-choose) { display: none; }
+.settings-page .st-row:has(> .st-cx-native) { position: relative; }
+.settings-page .st-cx-current { min-width: 0; overflow: hidden; color: #e9efff; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.settings-page .st-cx-current::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--synth-accent); vertical-align: middle; }
+.settings-page .st-cx-current.is-muted { color: #9fb1c9; }
+.settings-page .st-cx-current.is-muted::after { display: none; }
+.settings-page .st-guide-list { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.7; }
+/* Chat Modes editor (Models > Chat). */
+.settings-page .st-modes { margin: 0 0 4px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.settings-page .st-modes-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 4px 2px 10px; }
+.settings-page .st-modes-head .st-group-title { margin: 0; font-family: var(--synth-font-heading); color: var(--synth-accent); font-size: 14px; }
+.settings-page .st-mode-list { margin: 0; padding: 0; list-style: none; }
+.settings-page .st-mode { display: grid; grid-template-columns: minmax(8rem, 16.25rem) minmax(0, 1fr); align-items: center; gap: 4px 14px; padding: 6px 4px 6px 10px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.settings-page .st-mode-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.settings-page .st-mode-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; background: #3a3a3a; font-size: 12.5px; box-shadow: inset 0 -3px 0 var(--mode-color, transparent); }
+.settings-page .st-mode-name { flex: 1 1 auto; min-width: 0; max-width: 12rem; }
+.settings-page .st-mode-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.settings-page .st-mode-connector { flex: 1 1 12rem; min-width: 0; max-width: 26rem; }
+.settings-page .st-mode-color { width: 28px; height: 24px; padding: 0; border: 0; background: none; }
+.settings-page .st-mode-rotate { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-size: 12.5px; }
+.settings-page .st-mode-actions { display: inline-flex; gap: 6px; margin-left: auto; }
+.settings-page .st-mode-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 4px 4px 10px; }
+.settings-page .st-mode-status:empty { display: none; }
+.settings-page .st-mode-status.is-error { color: #ff9ca4; }
+@media (max-width: 760px) {
+    .settings-page :is([data-category="global-connectors"] .st-row, .st-row:has(> .st-cx-current), .st-mode) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "control" "action" "error"; }
+}
+.settings-page [data-transfer-status]:empty { display: none; }
+.settings-page .st-row:has(> .st-cx-current) { grid-template-areas: "title control action" "help help help" "error error error"; }
+body .settings-page .st-mode-controls select, body .settings-page .st-mode-name { width: auto; min-height: 30px; height: 30px; padding: 3px 8px; font-size: 13px; }
+body .settings-page .st-mode-controls .st-mode-connector { flex: 1 1 12rem; width: auto; max-width: 26rem; }
+body .settings-page .st-mode-controls input[type=checkbox] { width: auto; min-height: 0; margin: 0; }
+
+/* WP8: CHIM 4's section formatting (settings.css .settings-section there). Section headings at CHIM's size; each group
+   is a boxed card inside its section with a small sans-serif subheading; the Prompt Sections grid is a tile per
+   section under gold legends; Models > Voice, Vision And Music rows link to the connector pages. */
+.settings-page section.st-card > h2 { margin: 0 0 8px; padding-bottom: 8px; font-size: 1.18em; line-height: 1.2; }
+.settings-page section.st-section > .st-group.in-section {
+    margin: 0; padding: 4px 12px 12px; border: 1px solid #404040; border-radius: 8px;
+    background: linear-gradient(180deg, rgba(42, 42, 42, .95), rgba(34, 34, 34, .98));
+}
+.settings-page section.st-section > .st-group.in-section + .st-group.in-section { margin-top: 10px; }
+.settings-page section.st-section > .st-group.in-section > h3.st-group-title { margin: 10px 0 6px; color: #ddd8ce; font: 600 13px/1.3 system-ui, sans-serif; letter-spacing: normal; text-transform: none; }
+.settings-page section.st-section > .st-group.in-section > .st-note { margin: 6px 0 6px; font-size: 13px; }
+.settings-page section.st-section > .st-group.in-section > .st-note:first-child { margin-top: 8px; }
+.settings-page .st-row .st-label { font-size: 13.44px; }
+.settings-page .st-mode-holder { display: contents; }
+/* Prompt Sections: CHIM's tiles. */
+.settings-page .st-context { display: flex; flex-direction: column; gap: 12px; }
+.settings-page .st-context-count { margin: 0; color: var(--synth-text); font-size: 13px; }
+.settings-page fieldset.st-context-group { margin: 0; padding: 10px 12px 12px; border: 1px solid #404040; border-radius: 8px; }
+.settings-page fieldset.st-context-group > legend { margin: 0 0 6px; padding: 0 4px; color: var(--synth-accent); font: 700 14px/1.3 system-ui, sans-serif; }
+.settings-page .st-context-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 8px; }
+.synth-shell-twig .settings-page .st-context-tiles .st-context-option {
+    display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; gap: 2px 10px; margin: 0; padding: 9px 11px;
+    border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(34, 34, 34, .9); font-weight: 400; cursor: pointer;
+}
+.settings-page .st-context-option > input[type=checkbox] { grid-row: span 2; width: 20px; height: 20px; min-height: 0; margin: 1px 0 0; accent-color: var(--synth-accent); }
+.settings-page .st-context-option > code { color: #eee; font: 700 13.44px/1.4 system-ui, sans-serif; background: none !important; border: 0; padding: 0; overflow-wrap: anywhere; }
+.settings-page .st-context-option > code .synth-muted { font-size: 11.5px; font-weight: 400; }
+@media (min-width: 761px) {
+    .settings-page .st-row.is-wide:has(> .st-context) { grid-template-areas: "title" "help" "control" "error"; }
+}
+.settings-page .st-context-option > .st-help { grid-column: 2; font-size: 12px; line-height: 1.45; }
+.settings-page .st-context-option:has(> input:not(:checked)) { border-style: dashed; }
+.settings-page .st-context-option:has(> input:not(:checked)) > code { color: var(--synth-text-muted); text-decoration: line-through; }
+/* Models > Voice, Vision And Music: label · connector in use · link to its page. */
+.settings-page [data-category="global-connectors"] .st-row.st-voice-row { min-height: 42px; grid-template-columns: minmax(8rem, 16.25rem) minmax(0, 1fr) auto; grid-template-areas: "title control action"; }
+.settings-page .st-voice-row > .st-cx-link { grid-area: action; color: var(--synth-accent); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.settings-page .st-voice-row > .st-cx-current::after { display: none; }
+.settings-page .st-cx-links { margin: 8px 0 0; text-align: right; color: var(--synth-text-muted); font-size: 12.5px; }
+.settings-page .st-cx-links a { color: var(--synth-accent); font-weight: 600; }
+@media (max-width: 760px) {
+    .settings-page [data-category="global-connectors"] .st-row.st-voice-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title action" "control control"; }
+}

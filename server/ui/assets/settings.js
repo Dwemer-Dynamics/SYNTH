@@ -6,18 +6,21 @@
  * (ConfigManager::setEditable). A refused setting keeps its draft and says why. Categories switch in place, so drafts
  * survive; leaving the page with drafts asks first (SynthUi.guard).
  *
- * The layout below is the classic page's (ui/global_settings.php $gsSections) regrouped into chevo's categories.
- * A setting the server does not declare is left out.
+ * The layout below is CHIM 4's Settings sections (settings.js groupSections there) filled with SYNTH's settings, with
+ * CHIM's controls (settings-controls.js): switches, segmented choices, sliders and steppers over the original field.
+ * A setting the server does not declare is left out. Settings > Models also holds the Chat Modes editor
+ * (/edit/chat-mode records, saved as they change, outside Save All; the Chat Mode in use leads Common, as in CHIM) and
+ * the Voice, Vision And Music rows, which show and link the speech, voice and vision connectors in use, then the Bard Music Service setting.
  *
- * Also here (R13b, from the classic page): presets (GET/POST ui/api/global_settings_presets.php with its session token;
- * Save New and Overwrite store the values shown, Apply writes the preset and reloads), Test Global Connectors (the plan
- * and one test per connector from ui/api/profile_connector_tests.php?scope=global, only when pressed) and a Browse picker
- * beside each filter list (GET ui/api/filter_candidates.php?field=), which adds the chosen values to the draft.
+ * Also here: Test Global Connectors (the plan and one test per connector from
+ * ui/api/profile_connector_tests.php?scope=global, only when pressed) and a Browse picker beside each filter list
+ * (GET ui/api/filter_candidates.php?field=), which adds the chosen values to the draft.
  */
 // Reserve anchors against the entire layout before filtering unavailable or read-only keys.
 const synthSettingsLayout = (() => {
     'use strict';
     const CONTEXT = 'PROMPT_CONTEXT_OPTIONS';
+    const VOICE = 'Voice, Vision And Music';
 
     const chances = new Map([
         ['RPG_COMMENTS_CHANCE', 'Shared event chance'],
@@ -25,100 +28,145 @@ const synthSettingsLayout = (() => {
         ['RPG_COMMENTS_QUEST_CHANCE', 'Quest comments'],
     ]);
 
-    // [category, [[card title, note, [setting or [setting, {min, max, values}]]]]]
+    // CHIM 4's sections, in CHIM's order: [category, [[section, icon, [[group title or '', note, [setting or
+    // [setting, {min, max, values, unit, more}]]]]]]]. A section is one card with its Jump To chip; its groups are subheadings.
+    // `more: true` keeps a setting behind the section's More Settings button. CHIM sections SYNTH has no settings for
+    // are left out.
     const LAYOUT = {
-        'prompt-rechat': [
-            ['Prompt', 'The roleplay rules every NPC follows.', ['PROMPT_HEAD', 'EMOTEMOODS',
-                'COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_HEAD_MARKDOWN_ENABLED']],
-            ['Rechat', 'How NPCs answer one another.', [
-                ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'ENFORCE_STRICT_RECHAT_RESPONSE']],
-            ['Followers', 'The profile NPCs use while they travel with you.', ['FOLLOWER_PROFILE_ID']],
-            ['Unprompted Speech', '0% turns a chance off. A specific chance can override a shared zero. Only enabled events qualify.', [...chances.keys(), 'RPG_COMMENTS_PARTY_CHANCE']],
-        ],
         'global-connectors': [
-            ['Single Model Mode', 'Share one generation at a time per endpoint and model. Unassigned text roles may use Standard and incur charges. Decisions keep their existing routes.', ['SINGLE_MODEL_MODE']],
-            ['Decision Model', 'Enabled features use Small Background when the dedicated model is unavailable. Each call may incur charges.', [
-                'DECISIONS_ENABLED', 'CORE_CONNECTOR_SMALL', 'CORE_CONNECTOR_DECISION', 'JEV_ACTIONS_ENABLED', ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750}], 'JEV_ACTION_MIN_CONFIDENCE']],
-            ['Two-Step Actions', 'Choose the model and time limit for two-step actions.', [
-                'TWO_STEP_ACTIONS_ENABLED', 'CORE_CONNECTOR_TWO_STEP', ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000}]]],
-            ['Background Tasks', 'Models for player text, diaries, memory and scene processing.', [
-                'CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_DIARY', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
-                'SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR']],
-            ['Relationships', 'Manage relationship updates and retention.', [
-                'RELATIONSHIP_SYSTEM_ENABLED', 'RELLLM_CONNECTOR', 'NEVER_CLEAR_RELATIONSHIP_DATA']],
-            ['World Knowledge', 'Choose the model for custom world knowledge.', [
-                'WORLDKNOWLEDGE_CUSTOM', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM']],
+            ['Model Scheduling', '🗓️', [['', 'Runs every task on one model. Combat and dialogue go first.', ['SINGLE_MODEL_MODE']]]],
+            ['Chat', '💬', [['', '', ['CORE_CONNECTOR_DIRECTOR']]]],
+            ['Background', '⚙️', [['', '', ['CORE_CONNECTOR_SMALL', 'CORE_CONNECTOR_DECISION', 'DECISIONS_ENABLED',
+                ['CORE_CONNECTOR_PLAYER', {more: true}], ['CORE_CONNECTOR_DIARY', {more: true}], ['CORE_CONNECTOR_SUMMARY', {more: true}],
+                ['CORE_CONNECTOR_MEDIUMTERM', {more: true}], ['CORE_CONNECTOR_PROFILES', {more: true}], ['BGL_LIFE_CONNECTOR', {more: true}],
+                ['RELLLM_CONNECTOR', {more: true}], ['CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM', {more: true}],
+                ['SCENE_CLASSIFIER_ENABLED', {more: true}], ['CORE_CONNECTOR_SCENECLASSIFIER', {more: true}],
+                ['JEV_ACTIONS_ENABLED', {more: true}], ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750, more: true}], ['JEV_ACTION_MIN_CONFIDENCE', {more: true}],
+                ['TWO_STEP_ACTIONS_ENABLED', {more: true}], ['CORE_CONNECTOR_TWO_STEP', {more: true}],
+                ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000, more: true}], ['QUEST_DRAFTS_CONNECTOR', {more: true}]]]]],
+            // The speech, voice and vision rows (voiceRows below), then CHIM's Bard Music Service row.
+            [VOICE, '🎧', [['', '', ['MUSIC_CONNECTOR_ID']]]],
         ],
-        'ai-memory': [
-            ['Memory', 'Long-term memory search and summaries.', ['FEATURES@MEMORY_EMBEDDING@ENABLED', 'FEATURES@MEMORY_EMBEDDING@TXTAI_URL',
-                'FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC', 'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL']],
-            ['Profiles & Biographies', 'Locking edited NPC profiles and filling in empty ones from play.', ['AUTO_LOCK_PROFILE',
-                'AUTOFILL_CUSTOM_PROFILES', ['AUTOFILL_CUSTOM_PROFILES_TRIGGER', {min: 10, max: 100}], 'BIOGRAPHY_AUTOFILL_ENABLED',
-                ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}], 'NPC_HYPNOSIS_ENABLED', 'NPC_MEETINGS_ENABLED', 'NPC_GO_TO_DISCOVERED', 'ACTION_USE_PIPVISION', 'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY']],
+        'prompt-rechat': [
+            ['NPC Conversations', '💬', [['', ['Follow-up rounds, follow-up chance, bored chatter and actions in follow-ups can also be set per profile on the ',
+                ['Profiles', '/configuration', {tab: 'profiles'}], ' page.'], [['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}],
+                ['BORED_EVENT', {min: 0, max: 100}], ['RECHAT_P', {min: 0, max: 100}], 'RECHAT_H', 'ENFORCE_STRICT_RECHAT_RESPONSE',
+                ['BORED_EVENT_SERVERSIDE', {more: true}], ['RECHAT_ALLOW_ACTIONS', {more: true}]]]]],
+            ['How NPCs Reply', '🗨️', [
+                ['', '', ['PRIVATE_THOUGHTS_ENABLED', 'FOLLOWER_PROFILE_ID', ['EMOTEMOODS', {more: true}]]],
+                ['Stage Directions', 'Stage directions in NPC replies. Your own speech is under Player Voice.', ['narrator:inline_narration_mode',
+                    'narrator:remove_asterisks_from_npc_output', ['narrator:preserve_asterisks_in_context', {more: true}]]]]],
+            ['Unprompted Speech', '📢', [
+                ['', 'Lines NPCs say without being spoken to: after fights, while idle and about quests.', [...chances.keys(),
+                    'RPG_COMMENTS_PARTY_CHANCE', 'RPG_COMMENTS_OVERHEARD_CHANCE', 'QUEST_COMMENT', 'QUEST_COMMENT_CHANCE', ['QUEST_COMMENT_COOLDOWN', {more: true}]]],
+                ['Books', 'What companions say while a book is read aloud.', ['READING_COMMENTS', ['READING_COMMENT_EVERY', {more: true}]]]]],
+            ['Player Voice', '🎙️', [['Player Speech', '', ['narrator:remove_asterisks_from_player_input', 'narrator:remove_player_autochat_asterisks']]]],
+            // A bard is a musician NPC (Music/MusicianResolver): Magnolia, RedEye, or one whose biography, occupation or tags say so.
+            ['Music And Musicians', '🎵', [['Musicians', '', ['MUSIC_RESTRICT', 'MUSIC_AUTONOMOUS', 'MUSIC_MEMORIES', 'MUSIC_CACHE',
+                ['MUSIC_COOLDOWN', {min: 0, max: 86400, unit: 'seconds'}], ['MUSIC_DAILY_LIMIT', {min: 0, max: 1000}]]]]],
         ],
         'context-knowledge': [
-            ['Context', 'What NPCs are told about their surroundings on every turn.', ['GROUND_ITEMS_DESCRIPTIONS_ONLY',
-                'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'ITEM_AUTO_DESCRIPTIONS_ENABLED', ['ITEM_AUTO_DESCRIPTIONS_PER_HOUR', {min: 1, max: 120}],'HIDE_AMBIENT_COMBAT', 'POWER_AWARENESS_ENABLED', 'CONDITION_CONTEXT_ENABLED', 'NPC_PERCEPTION_ENABLED', 'PROMPT_TIMESTAMP',
-                'NPC_DRUNK_ENABLED', ['NPC_DRUNK_DRINKS', {min: 1, max: 20}], ['NPC_DRUNK_WINDOW_HOURS', {min: 1, max: 24}], ['NPC_DRUNK_DURATION_HOURS', {min: 1, max: 24}], 'NPC_DRUNK_VOICE', 'NPC_DRUNK_STUMBLE']],
-            ['Context Selections', 'The sections of the system prompt. Unticked sections are left out for every NPC.', [CONTEXT]],
-        ],
-        'lore': [
-            ['World Knowledge', 'Commonwealth lore NPCs may know, matched to the conversation.', ['WORLDKNOWLEDGE_INFINIUM',
-                ['WORLDKNOWLEDGE_AMOUNT', {values: ['1', '2', '3']}], ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}],
-                'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE', 'WORLDKNOWLEDGE_EXTRACTOR_FALLBACK',
-                ['WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', {min: 250, max: 3000}]]],
-            ['Dynamic Knowledge', 'Gameplay learning, daily scans and rumor judgment.', [
-                'WORLDKNOWLEDGE_GAMEPLAY', 'WORLDKNOWLEDGE_RUMOR_SCANNER', 'WORLDKNOWLEDGE_RUMOR_JUDGE',
-                ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_CHARS', {min: 1000, max: 20000}],
-                ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY', {min: 1, max: 5}],
-                ['WORLDKNOWLEDGE_GROUP_DEATHS_MIN', {min: 2, max: 50}],
-                ['WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS', {min: 1, max: 168}]]],
-            ['Rumor Lifetimes', 'How long rumors are told and retained, in game days.', [
-                ['WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR', {min: 1, max: 365}],
-                ['WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE', {min: 1, max: 365}],
-                ['WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR', {min: 1, max: 365}],
-                ['WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY', {min: 1, max: 365}],
-                ['WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS', {min: 0, max: 365}]]],
+            ['Prompt Sections', '🧩', [
+                ['', 'Choose what NPC dialogue prompts show, omit or group.', [CONTEXT]],
+                ['Reply Instructions', 'Guidance and answer rules sent with every reply.', ['PROMPT_HEAD', ['PROMPT_HEAD_MARKDOWN_ENABLED', {more: true}]]]]],
+            ['History', '📜', [
+                ['Conversation History', '', ['COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_TIMESTAMP',
+                    ['CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', {more: true}]]],
+                ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT',
+                    ['EVENT_TYPE_FILTER', {more: true}], ['WORLD_EVENTS_IGNORED', {more: true}]]]]],
+            ['Scene', '🏞️', [
+                ['Items', '', ['GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'ITEM_AUTO_DESCRIPTIONS_ENABLED',
+                    ['ITEM_AUTO_DESCRIPTIONS_PER_HOUR', {min: 1, max: 120}], ['SHORTER_NEARBY_ITEM_LIST', {more: true}], ['ITEM_BLACKLIST', {more: true}]]],
+                ['Places', '', ['NPC_GO_TO_DISCOVERED', 'NPC_MEETINGS_ENABLED', ['LOCATION_BLACKLIST', {more: true}]]],
+                ['NPC Perception', '', ['NPC_PERCEPTION_ENABLED', 'POWER_AWARENESS_ENABLED', 'CONDITION_CONTEXT_ENABLED']]]],
+            ['Memory', '🧠', [['', '', ['FEATURES@MEMORY_EMBEDDING@ENABLED', 'FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC',
+                'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL', ['FEATURES@MEMORY_EMBEDDING@TXTAI_URL', {more: true}]]]]],
+            ['Lore In Replies', '📚', [['', 'Lore articles and rumors added to each reply.', [['WORLDKNOWLEDGE_AMOUNT', {values: ['1', '2', '3']}],
+                ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}]]]]],
+            ['Characters Over Time', '⏳', [
+                ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', 'RELATIONSHIPS_UPDATE_CHANCE', ['NEVER_CLEAR_RELATIONSHIP_DATA', {more: true}]]],
+                ['Dynamic Profiles', '', ['AUTO_LOCK_PROFILE', 'AUTOFILL_CUSTOM_PROFILES', ['AUTOFILL_CUSTOM_PROFILES_TRIGGER', {min: 10, max: 100}],
+                    'NPC_HYPNOSIS_ENABLED']],
+                ['First Biographies', '', ['BIOGRAPHY_AUTOFILL_ENABLED', ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}]]]]],
         ],
         'world': [
-            ['Filters & Blacklists', 'Places, items and event types NPCs never hear about. One value per comma.', ['LOCATION_BLACKLIST',
-                'ITEM_BLACKLIST', 'SHORTER_NEARBY_ITEM_LIST', 'EVENT_TYPE_FILTER', 'WORLD_EVENTS_IGNORED']],
-            ['Background Life', 'NPCs that live their own day while you are elsewhere. The roster is on the Background Life page.', [
-                'BGL_ENABLED', 'BGL_MAP_REVEAL_ALL', 'BGL_AUTO_ENROLL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200}], ['BGL_ROSTER_MAX', {min: 1, max: 50}],
-                ['BGL_TRACK_MINUTES', {min: 1, max: 60}]]],
-            ['Activity & Letters', 'Background activity, letters and travel times.', ['BGL_LIFE_ENABLED', 'BGL_LIFE_LETTERS',
-                ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10}],
-                ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120}], 'BGL_LIFE_CONNECTOR', ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72}],
-                'BGL_LETTER_ROUTES']],
-            ['Encounters & Trade', 'Conversations, encounters and trading limits.', ['BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10}], 'BGL_DRIVE', 'BGL_ECONOMY',
-                ['BGL_CAPS_MAX', {min: 100, max: 20000}], ['BGL_TRADES_PER_DAY', {min: 1, max: 10}],
-                ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000}], ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000}],
-                ['BGL_SUSPEND_NET_CAPS', {min: 50, max: 20000}]]],
+            ['Background Life', '🏘️', [
+                ['', 'Times on this card are game hours. Position reads and the call limit use real time.', ['BGL_ENABLED',
+                    'BGL_LIFE_ENABLED', 'BGL_AUTO_ENROLL', 'BGL_MAP_REVEAL_ALL', 'BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', 'BGL_DRIVE',
+                    ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200, more: true}], ['BGL_ROSTER_MAX', {min: 1, max: 50, more: true}],
+                    ['BGL_TRACK_MINUTES', {min: 1, max: 60, more: true}], ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10, more: true}],
+                    ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72, more: true}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, more: true}],
+                    ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120, more: true}]]],
+                ['Background Life Trade', '', ['BGL_ECONOMY', ['BGL_CAPS_MAX', {min: 100, max: 20000, more: true}],
+                    ['BGL_TRADES_PER_DAY', {min: 1, max: 10, more: true}], ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000, more: true}],
+                    ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000, more: true}], ['BGL_SUSPEND_NET_CAPS', {min: 50, max: 20000, more: true}]]]]],
+            ['Letters And Plans', '✉️', [['Letters', '', ['BGL_LIFE_LETTERS', 'BGL_LETTER_ROUTES', ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72}]]]]],
+            ['Quests', '🗺️', [['', 'AI Quest Manager quests. The quests themselves are on the AI Quests page.', ['QUEST_AUTHORED_PROGRESSION_ENABLED',
+                'QUEST_AUTHORED_REWARDS_ENABLED', 'QUEST_AUTHORED_NOTICES', 'QUEST_COMPANION_MEMORY', 'QUEST_DRAFTS_ENABLED',
+                ['QUEST_SHADOW_DECIDE_ENABLED', {more: true}]]]]],
+            // CHIM's reach, effects-per-action and NPC reaction rows are left out: SYNTH's Interact has no planner or Narrator step.
+            ['Interact', '✋', [['Interact Option', '', ['INTERACT_ENABLED', 'INTERACT_FREETEXT',
+                ['INTERACT_RATE_PER_MINUTE', {min: 1, max: 30, more: true}]]]]],
+            ['Drunk NPCs', '🍺', [['', 'Hours on this card are game hours.', ['NPC_DRUNK_ENABLED', 'NPC_DRUNK_VOICE', 'NPC_DRUNK_STUMBLE',
+                ['NPC_DRUNK_DRINKS', {min: 1, max: 20, more: true}], ['NPC_DRUNK_WINDOW_HOURS', {min: 1, max: 24, more: true}],
+                ['NPC_DRUNK_DURATION_HOURS', {min: 1, max: 24, more: true}]]]]],
+            ['Vision', '👁️', [['', '', ['ACTION_USE_PIPVISION', 'VISION_BACKGROUND_PLACES']]]],
+            ['World Knowledge', '📖', [['', 'Commonwealth lore NPCs may know, matched to the conversation.', ['WORLDKNOWLEDGE_INFINIUM',
+                'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE', 'WORLDKNOWLEDGE_CUSTOM',
+                ['WORLDKNOWLEDGE_EXTRACTOR_FALLBACK', {more: true}], ['WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', {min: 250, max: 3000, more: true}]]]]],
+            ['NPC Learning Rules', '🎓', [['Learning Sources', '', ['WORLDKNOWLEDGE_GAMEPLAY',
+                ['WORLDKNOWLEDGE_GROUP_DEATHS_MIN', {min: 2, max: 50, more: true}], ['WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS', {min: 1, max: 168, more: true}]]]]],
+            ['Rumors', '🗣️', [
+                ['', '', ['WORLDKNOWLEDGE_RUMOR_SCANNER', 'WORLDKNOWLEDGE_RUMOR_JUDGE',
+                    ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_CHARS', {min: 1000, max: 20000, more: true}], ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY', {min: 1, max: 5, more: true}]]],
+                ['Rumor Sizes', 'Days are game days.', [['WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR', {min: 1, max: 365}],
+                    ['WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE', {min: 1, max: 365}], ['WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR', {min: 1, max: 365}],
+                    ['WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY', {min: 1, max: 365}], ['WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS', {min: 0, max: 365, more: true}]]]]],
         ],
     };
-    // Keep the original Memory and Lore URLs pointing to their cards in the combined categories.
+    // Old Memory and Lore links open the categories they were merged into.
     const merged = new Map([['ai-memory', 'context-knowledge'], ['lore', 'world']]);
     const destinations = new Map();
     const ids = new Set();
-    for (const [tab, cards] of Object.entries(LAYOUT)) {
-        const category = merged.get(tab) || tab;
-        for (const [section, , entries] of cards) {
-            for (const entry of entries) {
-                const key = Array.isArray(entry) ? entry[0] : entry;
-                const base = 'setting-global-' + key.replace(/[^A-Za-z0-9_-]/g, '-');
-                let id = base;
-                for (let n = 2; ids.has(id); n++) id = base + '-' + n;
-                ids.add(id);
-                const aliases = key === 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' ? 'scene summaries (compact story)' : '';
-                destinations.set(key, {key, category, section, id, aliases});
+    for (const [category, sections] of Object.entries(LAYOUT)) {
+        for (const [section, , groups] of sections) {
+            for (const [, , entries] of groups) {
+                for (const entry of entries) {
+                    const key = Array.isArray(entry) ? entry[0] : entry;
+                    const base = 'setting-global-' + key.replace(/[^A-Za-z0-9_-]/g, '-');
+                    let id = base;
+                    for (let n = 2; ids.has(id); n++) id = base + '-' + n;
+                    ids.add(id);
+                    const aliases = key === 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' ? 'scene summaries (compact story)' : '';
+                    destinations.set(key, {key, category, section, id, aliases});
+                }
             }
         }
     }
     // Format display labels only. Keep raw keys intact when no label is available.
     const labelFor = (key, labels) => {
         if (key === 'BGL_MAP_REVEAL_ALL') return 'Reveal All Map Locations';
+        // Curated labels for the settings placed in CHIM's sections, where the catalog label is a raw key.
+        const curated = {RPG_COMMENTS_PARTY_CHANCE: 'Party Change Comments', RPG_COMMENTS_OVERHEARD_CHANCE: 'Overheard Conversation Remarks',
+            PRIVATE_THOUGHTS_ENABLED: 'Private NPC Thoughts', BORED_EVENT: 'Bored Chatter Chance', QUEST_COMMENT: 'NPC Quest Comments',
+            QUEST_COMMENT_CHANCE: 'Quest Comment Chance', QUEST_COMMENT_COOLDOWN: 'Quest Comment Wait', RECHAT_ALLOW_ACTIONS: 'Actions In Follow-Ups',
+            VISION_BACKGROUND_PLACES: 'Background Place Pictures', RELATIONSHIPS_UPDATE_CHANCE: 'Relationship Update Chance',
+            ACTION_USE_PIPVISION: 'NPCs Look Through PipVision', WORLDKNOWLEDGE_GAMEPLAY: 'Learn From Play',
+            WORLDKNOWLEDGE_RUMOR_SCANNER: 'Daily Rumor Scan', WORLDKNOWLEDGE_RUMOR_JUDGE: 'Rumor Judge',
+            WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR: 'Minor Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE: 'Notable Rumor Days',
+            WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR: 'Major Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY: 'Legendary Rumor Days',
+            RECHAT_MODE: 'Who Speaks Next', BORED_EVENT_SERVERSIDE: 'Smart Bored Events', PROMPT_CONTEXT_OPTIONS: 'Prompt Sections',
+            QUEST_AUTHORED_PROGRESSION_ENABLED: 'AI Quest Progression', QUEST_AUTHORED_REWARDS_ENABLED: 'AI Quest Rewards',
+            QUEST_AUTHORED_NOTICES: 'AI Quest HUD Notices', QUEST_DRAFTS_ENABLED: 'AI Quest Drafts', QUEST_DRAFTS_CONNECTOR: 'AI Quest Drafts Model',
+            QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Quest Shadow Decisions',
+            MUSIC_CONNECTOR_ID: 'Musician Music Service', MUSIC_RESTRICT: 'Only Musicians Sing', MUSIC_AUTONOMOUS: 'Autonomous Musician Songs',
+            MUSIC_MEMORIES: 'Use Memories In Songs', MUSIC_CACHE: 'Reuse Musician Songs',
+            MUSIC_COOLDOWN: 'Wait Between Songs', MUSIC_DAILY_LIMIT: 'New Songs Per Day',
+            INTERACT_ENABLED: 'Interact Option', INTERACT_FREETEXT: 'Describe Your Own Actions', INTERACT_RATE_PER_MINUTE: 'Described Actions Per Minute'};
+        if (curated[key]) return curated[key];
         const label = chances.get(key) || labels[key];
-        return typeof label === 'string' && label && label !== key ? label.replace(/(^|[\s(/-])(?!ms\b)[a-z]/g, word => word.toUpperCase()) : key;
+        return typeof label === 'string' && label && label !== key ? label.replace(/(^|[\s(/-])(?!ms\b)[a-z]/g, word => word.toUpperCase())
+            .replace(/\bNpc(s?)\b/g, 'NPC$1').replace(/^Bgl /, '').replace(/\bWorldknowledge\b/g, 'World Knowledge') : key;
     };
 
     // Older templates supply no metadata. Keep the editor and the existing catalog link independent.
@@ -132,7 +180,7 @@ const synthSettingsLayout = (() => {
                 .map(item => ({...item, label: labelFor(item.key, labels)}));
         }
     }
-    return {LAYOUT, merged, CONTEXT, destinations, labelFor, chances};
+    return {LAYOUT, merged, CONTEXT, VOICE, destinations, labelFor, chances};
 })();
 
 SynthUi.page('settings', ctx => {
@@ -140,16 +188,10 @@ SynthUi.page('settings', ctx => {
     const {root, h, api, status, toast, signal, url, guard} = ctx;
     const $ = selector => root.querySelector(selector);
     const labels = JSON.parse(root.dataset.labels || '{}');
-    const {LAYOUT, merged, CONTEXT, destinations, labelFor, chances} = synthSettingsLayout;
+    const {LAYOUT, merged, CONTEXT, VOICE, destinations, labelFor, chances} = synthSettingsLayout;
     const contextOptions = JSON.parse(root.dataset.contextOptions || '{}');
-    const MORE = new Set([
-        'JEV_ACTION_TIMEOUT_MS', 'JEV_ACTION_MIN_CONFIDENCE', 'TWO_STEP_ACTION_TIMEOUT_MS',
-        'WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', 'BGL_AUTO_ENROLL_MIN_LINES', 'BGL_ROSTER_MAX', 'BGL_TRACK_MINUTES',
-        'BGL_LIFE_PERIOD_HOURS', 'BGL_LIFE_NPCS_PER_RUN', 'BGL_LIFE_CALLS_PER_HOUR', 'BGL_LETTER_TRAVEL_HOURS',
-        'BGL_CAPS_MAX', 'BGL_TRADES_PER_DAY', 'BGL_TRADE_MAX_CAPS', 'BGL_TRADE_BUDGET_CAPS', 'BGL_SUSPEND_NET_CAPS',
-    ]);
-    const BUCKETS = {enabled_sections: 'Top-level sections', enabled_character_subsections: 'Character', enabled_appearance_subsections:
-        'Appearance & state', enabled_general_subsections: 'General instructions', enabled_nearby_actor_subsections: 'Nearby actor details'};
+    const BUCKETS = {enabled_sections: 'Top-Level Sections', enabled_character_subsections: 'Character Subsections', enabled_appearance_subsections:
+        'Appearance / State Subsections', enabled_general_subsections: 'General Instruction Subsections', enabled_nearby_actor_subsections: 'Nearby Actor Details'};
 
     const PICKERS = ['LOCATION_BLACKLIST', 'ITEM_BLACKLIST', 'EVENT_TYPE_FILTER'];
 
@@ -247,7 +289,6 @@ SynthUi.page('settings', ctx => {
     const links = [...document.querySelectorAll('[data-settings-section]')];
     const panelsBox = $('[data-panels]');
     const saveAll = $('[data-save-all]');
-    const discard = $('[data-discard]');
     const statusLine = $('[data-status]');
     let tabs = [];
     const rows = [];
@@ -277,7 +318,7 @@ SynthUi.page('settings', ctx => {
             const empty = row.node.querySelector('select option[value="0"]');
             if (empty) empty.textContent = single ? 'Use Standard if available' : '— None —';
         }
-        const missingRevision = dirty.some(row => !revisions.has(row.key));
+        const missingRevision = dirty.some(row => !row.narration && !revisions.has(row.key));
         if (importButton && exportButton && review) {
             importButton.disabled = busy || choosing || !portable.size;
             exportButton.disabled = busy || !portable.size;
@@ -286,11 +327,9 @@ SynthUi.page('settings', ctx => {
             status(transferStatus, '');
             delete transferStatus.dataset.staged;
         }
-        saveAll.disabled = busy || missingRevision || dirty.length === 0;
+        saveAll.disabled = busy || missingRevision;
         if (!busy && missingRevision) status(statusLine, reloadHint, 'error');
         else if (statusLine.textContent === reloadHint) status(statusLine, '');
-        // A cleared, previously absent number still needs an explicit reset before preset capture.
-        discard.disabled = busy || (dirty.length === 0 && !rows.some(row => row.unsetNumber === false && row.saved === ''));
         saveAll.textContent = dirty.length ? `Save All (${dirty.length})` : 'Save All';
         for (const tab of tabs) {
             const count = dirty.filter(row => row.category === tab.dataset.tab).length;
@@ -299,14 +338,16 @@ SynthUi.page('settings', ctx => {
             badge.textContent = count ? ' ' + count : '';
         }
         for (const row of rows) row.node.classList.toggle('is-dirty', !same(row.read(), row.saved));
-        for (const {details, summary, editors: group} of disclosures) {
+        for (const {button, card, editors: group} of disclosures) {
             const editors = group.filter(row => row.category !== 'common');
-            details.hidden = !editors.length;
+            button.hidden = !editors.length;
             const changed = editors.filter(row => row.node.classList.contains('is-dirty')).length;
             const invalid = editors.some(row => row.node.querySelector(':invalid, .st-row-error:not([hidden])'));
-            summary.textContent = 'More Settings (' + editors.length + ')' + (changed ? ' · ' + changed + ' unsaved' : '') +
-                (invalid ? ' · Check settings' : '');
-            if (invalid || changed) details.open = true;
+            if (invalid || changed) card.classList.add('is-more-open');
+            const open = card.classList.contains('is-more-open');
+            button.setAttribute('aria-expanded', String(open));
+            button.textContent = (open ? 'Fewer Settings' : 'More Settings (' + editors.length + ')') +
+                (changed ? ' · ' + changed + ' unsaved' : '') + (invalid ? ' · Check settings' : '');
         }
         updatePreview?.();
     };
@@ -318,7 +359,8 @@ SynthUi.page('settings', ctx => {
         const panel = panelsBox.querySelector('.st-panel:not([hidden])');
         const jumps = panel?.querySelector('nav.st-jumps');
         if (!jumps) return;
-        const cards = panel.querySelectorAll('.st-card');
+        const chips = [...jumps.querySelectorAll('.st-jump-chip')];
+        const cards = chips.map(chip => chip.card);
         const bounds = frame.getBoundingClientRect();
         const line = Math.max(jumps.getBoundingClientRect().bottom + 16, bounds.top + bounds.height * .35);
         let index = 0;
@@ -329,7 +371,7 @@ SynthUi.page('settings', ctx => {
             if (frame.scrollTop + frame.clientHeight >= frame.scrollHeight - 1) index = cards.length - 1;
         }
         const active = jumps.querySelector('[aria-current]');
-        const selected = jumps.children[index];
+        const selected = chips[index];
         if (active !== selected) {
             active?.removeAttribute('aria-current');
             selected.setAttribute('aria-current', 'location');
@@ -364,11 +406,10 @@ SynthUi.page('settings', ctx => {
         if (known === 'common') current.closest('.tab-groups').scrollLeft = 0;
         for (const panel of panelsBox.children) panel.hidden = panel.dataset.category !== known;
         if (known === 'context-knowledge') updatePreview?.();
-        if (merged.has(key)) panelsBox.querySelector('[data-legacy="' + key + '"]')?.scrollIntoView({block: 'center'});
-        else if (!hash) frame.scrollTop = 0;
+        if (!hash) frame.scrollTop = 0;
         syncSection();
         const address = new URL(window.location.href);
-        address.searchParams.set('settings_tab', merged.has(key) && requested === known ? key : known);
+        address.searchParams.set('settings_tab', known);
         if (hash || address.hash === '#search-settings' || address.hash.startsWith('#setting-global-')) address.hash = hash;
         history.replaceState(history.state, '', address);
     };
@@ -376,8 +417,7 @@ SynthUi.page('settings', ctx => {
     const catalog = [];
     const reveal = item => {
         activate(item.category, false, item.id ? '#' + item.id : '');
-        const details = item.node.closest('.st-more');
-        if (details) details.open = true;
+        if (item.node.classList.contains('is-advanced')) item.node.closest('.st-section')?.classList.add('is-more-open');
         const control = item.node.querySelector('input:enabled, select:enabled, textarea:enabled');
         control.focus({preventScroll: true});
         control.scrollIntoView({block: 'center'});
@@ -511,12 +551,13 @@ SynthUi.page('settings', ctx => {
     };
 
     // One control for a declared setting. Returns {control, read, write}; read() gives the value Save All sends.
-    const controlFor = (definition, extra, id, connectors, profiles) => {
+    // `field` is the original input that settings-controls.js turns into CHIM's switch, segments, slider or stepper.
+    const controlFor = (definition, extra, id, connectors, profiles, musicConnectors) => {
         const type = String(definition.type || 'string');
         const disabled = definition.readonly === true;
         if (type === 'boolean') {
             const box = h('input', {type: 'checkbox', id, disabled});
-            return {control: h('label', {class: 'st-switch'}, box, h('span', {text: 'On'})), read: () => box.checked,
+            return {control: box, field: box, read: () => box.checked,
                 write: value => { box.checked = value === true || value === 'true' || value === 1 || value === '1'; }};
         }
         const values = extra.values || (Array.isArray(definition.options) ? definition.options.map(String) : null);
@@ -535,14 +576,17 @@ SynthUi.page('settings', ctx => {
         if (type.startsWith('foreign:') || values) {
             const choices = type.startsWith('foreign:core_profiles:')
                 ? [['0', '— None —'], ...profiles.map(item => [String(item.id), item.label || 'Profile #' + item.id])]
+                : type.startsWith('foreign:core_music_connector:')
+                ? [['0', 'Off'], ...musicConnectors.map(item => [String(item.id), item.label || item.service || 'Music #' + item.id])]
                 : type.startsWith('foreign:')
                 ? [['0', '— None —'], ...connectors.map(item => [String(item.id), item.label || item.model || 'LLM #' + item.id])]
-                : values.map(value => [value, value]);
+                : values.map(value => [value, value.charAt(0).toUpperCase() + value.slice(1)]);
             const select = h('select', {id, disabled}, ...choices.map(([value, text]) => h('option', {value, text})));
             const numeric = type.startsWith('foreign:') || type === 'integer';
-            return {control: select, read: () => (numeric ? Number(select.value) : select.value), write: value => {
+            return {control: select, field: type.startsWith('foreign:') ? null : select,
+                connector: type.startsWith('foreign:core_llm_connector:') || type.startsWith('foreign:core_music_connector:'), read: () => (numeric ? Number(select.value) : select.value), write: value => {
                 const text = value === null || value === undefined || value === '' ? (numeric ? '0' : '') : String(value);
-                if (![...select.options].some(option => option.value === text)) select.append(h('option', {value: text, text: text + ' (not listed)'}));
+                if (![...select.options].some(option => option.value === text)) select.append(h('option', {value: text, text: text === '' ? 'Not set' : text + ' (not listed)'}));
                 select.value = text;
             }};
         }
@@ -552,27 +596,33 @@ SynthUi.page('settings', ctx => {
             const input = h('input', {type: 'number', id, disabled, step: type === 'integer' ? '1' : 'any', min, max, inputmode: 'decimal'});
             // The server checks the type only; the classic page's ranges are checked here, before anything is sent.
             const check = () => (input.checkValidity() ? '' : input.validationMessage || 'Enter a number in the allowed range.');
-            return {control: input, check, read: () => (input.value.trim() === '' ? '' : Number(input.value)), write: value => { input.value = value ?? ''; }};
+            return {control: input, field: input, check, read: () => (input.value.trim() === '' ? '' : Number(input.value)), write: value => { input.value = value ?? ''; }};
         }
         const long = type === 'longstring';
         const input = long ? h('textarea', {id, disabled, rows: 4, spellcheck: 'true'}) : h('input', {type: type === 'url' ? 'url' : 'text', id, disabled});
         return {control: input, read: () => input.value, write: value => { input.value = value === null || value === undefined ? '' : String(value); }};
     };
 
-    // Context Selections: one tick per prompt section. The value is the JSON text the classic page stores; the
-    // server reads it through synthNormalizePromptContextOptions().
+    // Context Selections: one tick per prompt section, laid out as CHIM's Prompt sections grid (a tile per section under
+    // its group's legend, with a count above). The value is the JSON text the classic page stores; the server reads it
+    // through synthNormalizePromptContextOptions(). The tile name is the section tag in words; the tag stays in the title.
     const contextControl = (id, disabled) => {
         const catalog = contextOptions.catalog || {};
         const defaults = contextOptions.defaults || {};
         const boxes = {};
+        const words = tag => tag.replace(/[<>]/g, '').replace(/_/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase()).replace(/\bNpc\b/g, 'NPC');
         const groups = Object.entries(catalog).map(([bucket, options]) => h('fieldset', {class: 'st-context-group'},
             h('legend', {text: BUCKETS[bucket] || bucket}),
-            ...Object.entries(options).map(([option, meta]) => {
+            h('div', {class: 'st-context-tiles'}, ...Object.entries(options).map(([option, meta]) => {
                 const box = h('input', {type: 'checkbox', 'data-bucket': bucket, value: option, disabled});
                 (boxes[bucket] ||= []).push(box);
-                return h('label', {class: 'st-context-option', title: meta.description || ''}, box, h('code', {text: meta.label || option}),
+                return h('label', {class: 'st-context-option', title: meta.label || option}, box, h('code', {text: words(meta.label || option)}),
                     h('span', {class: 'st-help', text: meta.description || ''}));
-            })));
+            }))));
+        const all = () => Object.values(boxes).flat();
+        const count = h('p', {class: 'st-context-count'});
+        const paintCount = () => { count.textContent = 'Includes ' + all().filter(box => box.checked).length + ' of ' + all().length + ' sections when available.'; };
+        groups.forEach(group => group.addEventListener('change', paintCount));
         const read = () => JSON.stringify(Object.fromEntries(Object.keys(catalog).map(bucket =>
             [bucket, (boxes[bucket] || []).filter(box => box.checked).map(box => box.value)])));
         const write = value => {
@@ -589,8 +639,9 @@ SynthUi.page('settings', ctx => {
                 }
                 for (const box of list) box.checked = on.includes(box.value);
             }
+            paintCount();
         };
-        return {control: h('div', {class: 'st-context', id}, ...groups), read, write, wide: true};
+        return {control: h('div', {class: 'st-context', id}, count, ...groups), read, write, wide: true};
     };
 
     const favoritesUrl = url.root('/settings/favorites');
@@ -601,10 +652,10 @@ SynthUi.page('settings', ctx => {
         new Set(data.favorites).size === data.favorites.length && data.favorites.join(',').length <= 3840;
 
     // Move the original editors so search, validation and Save All follow the same drafts.
-    const mountCommon = (common, saved, byKey) => {
-        const list = h('div', {class: 'st-rows'});
+    const mountCommon = (common, saved, byKey, holder) => {
+        const list = h('div', {class: 'st-rows'}, holder);
         const empty = h('p', {class: 'st-note', text: 'No starred settings yet.'});
-        common.querySelector('.st-note').textContent = 'Star a setting on any tab to add it here. Unstar it to put it back.';
+        common.querySelector('.st-note').textContent = 'The settings you star. Star a setting on any tab to add it here; unstar it to put it back.';
         common.querySelector('.st-jumps').replaceWith(empty, list);
         const notice = h('p', {class: 'synth-status', role: 'status', hidden: true});
         panelsBox.before(notice);
@@ -619,14 +670,15 @@ SynthUi.page('settings', ctx => {
                 star.title = on ? 'Remove from Common' : 'Add to Common';
                 star.setAttribute('aria-pressed', String(on));
             }
-            let index = 0;
+            // The Chat Mode row leads Common, before the starred settings.
+            let index = 1;
             for (const key of saved.favorites) {
                 const home = homes.get(key);
                 if (!home) continue;
                 const next = list.children[index++];
                 if (next !== home.row.node) list.insertBefore(home.row.node, next || null);
             }
-            empty.hidden = index > 0;
+            empty.hidden = index > 1;
             refresh();
         };
 
@@ -634,7 +686,6 @@ SynthUi.page('settings', ctx => {
         const toggle = async (key, star) => {
             if (favoritePending || panelsBox.inert || star.disabled || signal.aborted) return;
             favoritePending = true;
-            syncPresetButtons();
             notice.hidden = true;
             const favorite = !saved.favorites.includes(key);
             const expected = saved.revision;
@@ -669,7 +720,6 @@ SynthUi.page('settings', ctx => {
             if (signal.aborted) return;
             place();
             favoritePending = false;
-            syncPresetButtons();
             for (const home of homes.values()) home.star.disabled = locked;
             if (focused && document.activeElement === document.body) {
                 if (!locked && star.getClientRects().length) star.focus();
@@ -677,8 +727,8 @@ SynthUi.page('settings', ctx => {
             }
         };
         for (const row of catalog) {
-            // Optional comment rows are outside the server's favorites catalog.
-            if (chances.has(row.key) || byKey[row.key].readonly !== false) continue;
+            // Optional comment rows and narration rows are outside the server's favorites catalog.
+            if (row.narration || chances.has(row.key) || byKey[row.key].readonly !== false) continue;
             const marker = document.createComment('home');
             row.node.before(marker);
             const star = h('button', {type: 'button', class: 'btn-sm', 'data-favorite': '',
@@ -738,7 +788,7 @@ SynthUi.page('settings', ctx => {
     const mayImport = () => {
         if (signal.aborted || busy) return false;
         if (!dirtyRows().length) return true;
-        status(transferStatus, 'Save or discard your changes before importing.', 'error');
+        status(transferStatus, 'Save your changes or reload before importing.', 'error');
         return false;
     };
     importButton?.addEventListener('click', () => {
@@ -805,94 +855,380 @@ SynthUi.page('settings', ctx => {
         pending = null;
         refresh();
         transferStatus.dataset.staged = 'true';
-        status(transferStatus, 'Changes staged. Use Save All to save them or Discard to undo.');
+        status(transferStatus, 'Changes staged. Use Save All to save them.');
     });
 
     // vrOff: settings the connected Fallout 4 VR game cannot use; empty unless VR is the connected lane.
-    const render = (definitions, values, connectors, favorites, profiles, vrOff) => {
+    // Models rows show the chosen connector and a Choose… button, as in CHIM; the native select stays the value holder
+    // and opens in place while choosing. Returns the repaint for programmatic writes.
+    const connectorChooser = (select, label) => {
+        const current = h('span', {class: 'st-cx-current'});
+        const choose = h('button', {type: 'button', class: 'btn-sm st-cx-choose', text: 'Choose…', 'aria-label': 'Choose ' + label});
+        select.classList.add('st-cx-native');
+        select.after(current, choose);
+        const paint = () => {
+            const option = select.selectedOptions[0];
+            const none = !option || option.value === '0';
+            current.textContent = none ? (option?.textContent === 'Off' ? 'Off' : 'Not selected') : option.textContent;
+            current.classList.toggle('is-muted', none);
+            choose.disabled = select.disabled;
+        };
+        const close = () => { select.closest('.st-row').classList.remove('is-choosing'); paint(); };
+        choose.addEventListener('click', () => {
+            select.closest('.st-row').classList.add('is-choosing');
+            select.focus();
+            select.showPicker?.();
+        });
+        select.addEventListener('change', close);
+        select.addEventListener('blur', close);
+        return paint;
+    };
+
+    // Settings > Models > Chat: one compact row per chat mode (edit API entity chat-mode), and the Chat Mode in use, drawn
+    // into `holder`: CHIM shows that row on Common, so render() places the holder there (or here when Common is missing).
+    // Records, not settings: every change is written at once, then the list is read again. Standard cannot be deleted.
+    const MODE_ICONS = {chat: '💬', bolt: '⚡', shield: '🛡️', star: '⭐', heart: '❤️', brain: '🧠', moon: '🌙', sun: '☀️'};
+    const MODE_LIMIT = 8;
+    let llmConnectors = [];
+    const chatModesBox = holder => {
+        const modesUrl = url.edit('/chat-mode');
+        const box = h('div', {class: 'st-modes'});
+        let modes = null, selection = '', writing = false, message = '', problem = false, adding = false;
+        const say = (text, bad = false) => { message = text; problem = bad; };
+        const load = async () => {
+            try {
+                const [list, chosen] = await Promise.all([
+                    api.json(modesUrl + '?limit=' + MODE_LIMIT + '&order=position', {signal}),
+                    api.json(modesUrl + '/selection', {signal}),
+                ]);
+                modes = Array.isArray(list.items) ? list.items : [];
+                selection = typeof chosen.selected === 'string' ? chosen.selected : '';
+            } catch (error) {
+                if (error?.name === 'AbortError') return;
+                if (modes === null) say('Chat modes could not be read. Reload Settings to edit them.', true);
+            }
+            paint();
+        };
+        // One locked write (or a pair, for a move), then a fresh read.
+        const run = async (work, done) => {
+            if (writing) return;
+            writing = true;
+            say('Saving…');
+            paint();
+            try {
+                await work();
+                say(done);
+            } catch (error) {
+                if (error?.name === 'AbortError') return;
+                say(error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, true);
+            }
+            writing = false;
+            await load();
+        };
+        const send = (target, options) => api.json(target, {...options, purpose: api.EDIT, signal});
+        const write = (target, options, done) => run(() => send(target, options), done);
+        const patch = (mode, values, done) => write(modesUrl + '/' + encodeURIComponent(mode.id), {method: 'PATCH', body: values}, done);
+        const modeRow = (mode, index) => {
+            const label = mode.name || 'chat mode';
+            const name = h('input', {type: 'text', class: 'st-mode-name', value: mode.name, maxlength: 40, required: true, 'aria-label': 'Name of ' + label});
+            name.addEventListener('change', () => {
+                const value = name.value.trim();
+                if (!value) { name.value = mode.name; say('A chat mode needs a name.', true); paint(); return; }
+                if (value !== mode.name) patch(mode, {name: value}, value + ' saved.');
+            });
+            const connector = h('select', {class: 'st-mode-connector', 'aria-label': 'Model for ' + label},
+                h('option', {value: '', text: mode.mode_key === 'standard' ? 'Not selected' : 'Use Standard'}),
+                llmConnectors.map(item => h('option', {value: String(item.id), text: item.label || item.model || 'LLM #' + item.id})));
+            connector.value = mode.connector_id === null || mode.connector_id === undefined ? '' : String(mode.connector_id);
+            connector.addEventListener('change', () => patch(mode, {connector_id: connector.value === '' ? null : Number(connector.value)}, label + ' saved.'));
+            const icon = h('select', {'aria-label': 'Icon for ' + label},
+                Object.entries(MODE_ICONS).map(([key, glyph]) => h('option', {value: key, text: glyph + ' ' + key.charAt(0).toUpperCase() + key.slice(1)})));
+            if (!Object.hasOwn(MODE_ICONS, mode.icon)) icon.prepend(h('option', {value: mode.icon, text: mode.icon}));
+            icon.value = mode.icon;
+            icon.addEventListener('change', () => patch(mode, {icon: icon.value}, label + ' saved.'));
+            const valid = /^#[0-9a-fA-F]{6}$/.test(mode.color || '');
+            const color = h('input', {type: 'color', class: 'st-mode-color', value: valid ? mode.color : '#808080', 'aria-label': 'Colour for ' + label});
+            color.addEventListener('change', () => patch(mode, {color: color.value}, label + ' saved.'));
+            const rotation = h('input', {type: 'checkbox', checked: !!mode.in_rotation});
+            rotation.addEventListener('change', () => patch(mode, {in_rotation: rotation.checked}, label + ' saved.'));
+            // Moving swaps the two positions, so the order stays as shown.
+            const move = step => {
+                const other = modes[index + step];
+                if (!other) return;
+                const at = id => modesUrl + '/' + encodeURIComponent(id);
+                run(async () => {
+                    await send(at(mode.id), {method: 'PATCH', body: {position: Number(other.position)}});
+                    if (Number(other.position) !== Number(mode.position)) {
+                        await send(at(other.id), {method: 'PATCH', body: {position: Number(mode.position)}});
+                    }
+                }, label + ' moved.');
+            };
+            const up = h('button', {type: 'button', class: 'btn-sm', text: '↑', 'aria-label': 'Move ' + label + ' up', disabled: index === 0});
+            const down = h('button', {type: 'button', class: 'btn-sm', text: '↓', 'aria-label': 'Move ' + label + ' down', disabled: index === modes.length - 1});
+            up.addEventListener('click', () => move(-1));
+            down.addEventListener('click', () => move(1));
+            const remove = mode.mode_key === 'standard' ? '' : h('button', {type: 'button', class: 'btn-sm', text: 'Delete', 'aria-label': 'Delete ' + label});
+            remove && remove.addEventListener('click', () => {
+                if (window.confirm('Delete ' + label + '? Replies that used it go back to Standard.')) {
+                    write(modesUrl + '/' + encodeURIComponent(mode.id), {method: 'DELETE'}, label + ' deleted.');
+                }
+            });
+            return h('li', {class: 'st-mode', 'data-mode-id': mode.id},
+                h('span', {class: 'st-mode-title'}, h('span', {class: 'st-mode-icon', 'aria-hidden': 'true', text: MODE_ICONS[mode.icon] || MODE_ICONS.chat,
+                    style: valid ? '--mode-color:' + mode.color : ''}), name),
+                h('span', {class: 'st-mode-controls'}, connector, icon, color,
+                    h('label', {class: 'st-mode-rotate'}, rotation, ' In Rotation'), h('span', {class: 'st-mode-actions'}, up, down, remove)));
+        };
+        // The Chat Mode in use: Model Slots (each profile's own model), one mode, or Rotate among In Rotation modes.
+        const chatModeRow = () => {
+            const choices = [['', 'Model Slots'], ...modes.map(mode => [mode.mode_key, mode.name]), ['rotate', 'Rotate']];
+            const select = h('select', {id: 'st-chat-mode'}, choices.map(([value, text]) => h('option', {value, text})));
+            if (!choices.some(([value]) => value === selection)) select.append(h('option', {value: selection, text: 'Deleted mode (uses Standard)'}));
+            select.value = selection;
+            const row = h('div', {class: 'st-row st-chat-mode'}, h('div', {class: 'st-row-head'}, h('label', {for: 'st-chat-mode', class: 'st-label', text: 'Chat Mode'})),
+                select, h('p', {class: 'st-help', text: 'Chat mode NPCs use for replies. Rotate picks one In Rotation mode at random for each exchange. Saved as you change it.'}),
+                box.contains(holder) ? '' : h('p', {class: 'st-note st-mode-status' + (problem ? ' is-error' : ''), role: 'status', text: message}));
+            window.SynthSettingControls?.enhance(select, {key: 'chat_mode', label: 'Chat Mode', choice: true});
+            select.addEventListener('change', () => write(modesUrl + '/selection', {method: 'PATCH', body: {key: select.value}},
+                (select.selectedOptions[0]?.textContent || 'Model Slots') + ' is now in use.'));
+            return row;
+        };
+        const paint = () => {
+            const focusId = document.activeElement?.closest?.('[data-mode-id]')?.dataset.modeId;
+            const parts = [];
+            if (modes !== null) {
+                const full = modes.length >= MODE_LIMIT;
+                const add = adding
+                    ? [h('input', {type: 'text', class: 'st-mode-name', 'data-mode-new': '', maxlength: 40, placeholder: 'Mode name', 'aria-label': 'New chat mode name'}),
+                        h('button', {type: 'button', class: 'btn-sm', 'data-mode-create': '', text: 'Add'}),
+                        h('button', {type: 'button', class: 'btn-sm', 'data-mode-cancel': '', text: 'Cancel'})]
+                    : [h('button', {type: 'button', class: 'btn-sm', 'data-mode-add': '', text: 'Add Mode', disabled: full})];
+                holder.replaceChildren(chatModeRow());
+                parts.push(h('div', {class: 'st-modes-head'}, h('h3', {class: 'st-group-title', id: 'st-modes-title', text: 'Chat Modes'}),
+                        h('span', {class: 'st-note', text: 'Chat modes save as you change them. With Chat Mode on Rotate, each exchange picks one In Rotation mode at random.'})),
+                    h('ul', {class: 'st-mode-list', 'aria-labelledby': 'st-modes-title'}, modes.map(modeRow)),
+                    h('div', {class: 'st-mode-add'}, ...add, h('span', {class: 'st-note', text: 'Up to ' + MODE_LIMIT + ' chat modes.'})));
+            }
+            parts.push(h('p', {class: 'st-note st-mode-status' + (problem ? ' is-error' : ''), role: 'status', text: message}));
+            box.replaceChildren(...(box.contains(holder) ? [h('div', {class: 'st-rows'}, holder)] : []), ...parts);
+            for (const control of [...box.querySelectorAll('input, select, button'), ...holder.querySelectorAll('select, button')]) control.disabled ||= writing;
+            if (adding && !writing) box.querySelector('[data-mode-new]')?.focus();
+            else if (focusId) box.querySelector('[data-mode-id="' + CSS.escape(focusId) + '"] .st-mode-name')?.focus();
+        };
+        box.addEventListener('click', event => {
+            if (event.target.closest('[data-mode-add]')) { adding = true; paint(); }
+            else if (event.target.closest('[data-mode-cancel]')) { adding = false; paint(); }
+            else if (event.target.closest('[data-mode-create]')) {
+                const name = box.querySelector('[data-mode-new]').value.trim();
+                if (!name) { say('A chat mode needs a name.', true); paint(); return; }
+                adding = false;
+                write(modesUrl, {method: 'POST', body: {name}}, name + ' added.');
+            }
+        });
+        box.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && event.target.matches('[data-mode-new]')) {
+                event.preventDefault();
+                box.querySelector('[data-mode-create]').click();
+            }
+        });
+        load();
+        return box;
+    };
+
+    // Narration fields CHIM keeps in Global Settings: [label, description]. They save with one PATCH /narrator/settings.
+    const NARRATION = {
+        inline_narration_mode: ['NPC Stage Directions', 'Hide a short action before an NPC\'s words, show it in subtitles, or speak it.'],
+        remove_asterisks_from_npc_output: ['Remove Actions From NPC Speech', 'Removes *actions* from what NPCs say aloud.'],
+        preserve_asterisks_in_context: ['Keep Stage Directions In History', 'Keeps stage directions in dialogue history so NPCs can recall them.'],
+        remove_asterisks_from_player_input: ['Remove Actions From Your Lines', 'Removes text between asterisks from what you type or say.'],
+        remove_player_autochat_asterisks: ['Remove Actions From Auto Chat', 'Removes text between asterisks from the lines Auto Chat writes for you.'],
+    };
+    const INLINE_MODES = [['disabled', 'Off'], ['text_only', 'Subtitles Only'], ['npc', 'NPC Voice'], ['narrator', 'Narrator Voice']];
+    let narration = null;
+    const narrationRow = (key, extra, category, sectionTitle, tab) => {
+        const field = key.slice('narrator:'.length);
+        if (!narration || !Object.hasOwn(narration.settings, field) || !NARRATION[field]) return null;
+        const {id} = destinations.get(key);
+        const [label, help] = NARRATION[field];
+        const value = narration.settings[field];
+        let field_, read, write;
+        if (field === 'inline_narration_mode') {
+            const modes = INLINE_MODES.filter(([mode]) => narration.modes.includes(mode));
+            field_ = h('select', {id}, modes.map(([mode, text]) => h('option', {value: mode, text})));
+            read = () => field_.value;
+            write = next => {
+                if (![...field_.options].some(option => option.value === next)) field_.append(h('option', {value: next, text: next}));
+                field_.value = next;
+            };
+        } else if (typeof value === 'boolean') {
+            field_ = h('input', {type: 'checkbox', id});
+            read = () => field_.checked;
+            write = next => { field_.checked = next === true; };
+        } else {
+            return null;
+        }
+        const node = h('div', {class: 'st-row' + (extra.more ? ' is-advanced' : ''), 'data-key': key},
+            h('div', {class: 'st-row-head'}, h('label', {for: id, class: 'st-label', text: label})), field_,
+            h('p', {class: 'st-help', text: help}), h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
+        const repaint = window.SynthSettingControls?.enhance(field_, {key, label, choice: field_.tagName === 'SELECT'}) || (() => {});
+        write(value);
+        repaint();
+        const row = {key, category, node, narration: field, read, write: next => { write(next); repaint(); }, check: () => '', saved: read()};
+        rows.push(row);
+        const where = tab.querySelector('.tab-label').textContent + ' › ' + sectionTitle;
+        catalog.push(Object.assign(row, {id, label, where, text: [label, where, help].join(' ').toLowerCase()}));
+        return row;
+    };
+
+    const render = (definitions, values, connectors, favorites, profiles, vrOff, musicConnectors) => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
+        llmConnectors = connectors;
+        const modeHolder = h('div', {class: 'st-mode-holder'});
+        let modesBox = null;
         const valueOf = Object.fromEntries(values.map(item => [item.key, item]));
         const shortcuts = h('div', {class: 'st-jumps'});
         const common = h('section', {class: 'st-panel', 'data-category': 'common', 'aria-labelledby': 'st-tab-common', hidden: true},
             h('div', {class: 'synth-card st-card'}, h('h2', {text: 'Common Settings'}),
                 h('p', {class: 'st-note', text: 'Jump to a setting in its category.'}), shortcuts));
         panelsBox.append(common);
-        for (const [category, cards] of Object.entries(LAYOUT)) {
-            if (merged.has(category)) continue;
-            const extra = [...merged].find(([, parent]) => parent === category)?.[0];
+        // Models > Voice, Vision And Music: CHIM's rows for the speech, voice and vision connectors in use, each linking to
+        // the page that chooses it. Read only; nothing here joins Save All. A connector name that cannot be read says so.
+        // Returns the group, its row list (the Bard Music Service setting row joins it) and the connector links below.
+        const voiceRows = () => {
+            const tab = name => url.ui('/configuration', {tab: name});
+            const row = (label, link, text) => {
+                const current = h('span', {class: 'st-cx-current is-muted', text: 'Loading…'});
+                const node = h('div', {class: 'st-row st-voice-row'}, h('div', {class: 'st-row-head'}, h('span', {class: 'st-label', text: label})),
+                    current, h('a', {class: 'st-cx-link', href: tab(link[0]), text: link[1]}));
+                const show = value => {
+                    current.textContent = value || 'Not selected';
+                    current.classList.toggle('is-muted', !value);
+                };
+                if (typeof text === 'string' || text === null) show(text);
+                else text.then(show, error => { if (error?.name !== 'AbortError') show('Could not be read'); });
+                return node;
+            };
+            const lists = new Map();
+            const names = entity => lists.get(entity) || lists.set(entity, api.json(url.edit('/' + entity) + '?limit=500&order=id', {signal})
+                .then(page => new Map((Array.isArray(page.items) ? page.items : []).map(item => [String(item.id), item.label || item.driver || '#' + item.id])))).get(entity);
+            const named = (entity, id) => !id || String(id) === '0' ? Promise.resolve(null) : names(entity).then(map => map.get(String(id)) || '#' + id);
+            const stt = valueOf.STTFUNCTION?.value;
+            const npcVoice = profiles.find(profile => profile.id === 1)?.tts_connector_id;
+            const player = api.json(url.root('/player/summary'), {signal}).then(answer => answer?.voice?.tts_connector_id === '' ? 'Off'
+                : named('tts-connector', answer?.voice?.tts_connector_id));
+            const list = h('div', {class: 'st-rows'},
+                row('Speech Recognition', ['sttcfg', 'STT'], typeof stt === 'string' && stt && stt !== 'none' ? stt.charAt(0).toUpperCase() + stt.slice(1) : null),
+                row('NPC Voice', ['ttscfg', 'TTS'], named('tts-connector', npcVoice)),
+                row('Player Voice', ['player', 'Player'], player),
+                row('Vision Model', ['ittcfg', 'ITT'], named('itt-connector', valueOf.GLOBAL_ITT_CONNECTOR_ID?.value)));
+            return {group: h('div', {class: 'st-group st-voice'}, list), list, links: h('p', {class: 'st-cx-links'}, h('a', {href: tab('sttcfg'), text: 'STT Connectors'}), ' · ', h('a', {href: tab('ttscfg'), text: 'TTS Connectors'}),
+                    ' · ', h('a', {href: tab('ittcfg'), text: 'ITT Connectors'}), ' · ', h('a', {href: tab('musiccfg'), text: 'Music Connectors'}))};
+        };
+        // One editor row: the label (with Common's star), CHIM's control and the description.
+        const settingRow = (key, extra, category, sectionTitle, tab) => {
+            if (key.startsWith('narrator:')) return narrationRow(key, extra, category, sectionTitle, tab);
+            const definition = byKey[key];
+            if (!definition) return null;
+            const {id, aliases} = destinations.get(key);
+            const label = labelFor(key, labels);
+            const chance = chances.has(key);
+            if (chance && (!configVersioned || definition.type !== 'integer' || definition.readonly !== false
+                || definition.default !== null || definition.global_only !== false || !validChance(valueOf[key])
+                || !validRevision(valueOf[key].revision))) return null;
+            const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors, profiles, musicConnectors);
+            const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : '') + (extra.more ? ' is-advanced' : ''), 'data-key': key},
+                h('div', {class: 'st-row-head'}, h('label', {for: id, class: 'st-label', text: label})),
+                made.control,
+                key === CONTEXT ? h('p', {class: 'st-help', text: 'Untick a section to keep it out of NPC replies.'})
+                    : definition.description ? h('p', {class: 'st-help', text: definition.description.replace(/<[^>]*>/g, ' ')}) : '',
+                h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
+            let repaint = () => {};
+            if (made.field && window.SynthSettingControls) {
+                repaint = SynthSettingControls.enhance(made.field, {key, label, choice: made.field.tagName === 'SELECT', unit: extra.unit});
+                if (made.field.parentElement?.classList.contains('sc-slider')) node.classList.add('is-wide');
+            } else if (made.connector) {
+                repaint = connectorChooser(made.control, label);
+            }
+            if (PICKERS.includes(key)) {
+                const field = h('div', {class: 'st-pick-field'});
+                made.control.replaceWith(field);
+                field.append(made.control, pickButton(key, made));
+            }
+            const item = valueOf[key];
+            made.write(chance && item.invalid_saved ? invalidSaved : item?.value ?? definition.default);
+            repaint();
+            // Lock after write, which re-enables a chance control's parts. Out of search, Common and import; flat keeps the value.
+            if (vrOff.has(key)) {
+                for (const control of node.querySelectorAll('input, select, textarea, button')) control.disabled = true;
+                node.classList.add('is-vr-unavailable');
+                node.querySelector('.st-row-head').append(h('span', {class: 'st-tag', text: 'Flat Only',
+                    title: 'Fallout 4 VR is connected and cannot use this feature.'}));
+                repaint();
+            }
+            if (configVersioned && validRevision(item?.revision) && Object.hasOwn(item, 'value')) {
+                revisions.set(key, item.revision);
+            }
+            const write = value => { made.write(value); repaint(); };
+            const row = {key, category, node, foreign: definition.type?.startsWith('foreign:'), read: made.read, write, check: made.check || (() => ''), saved: made.read()};
+            // A null default has no preset value. After input, even an empty or incomplete number must face validation.
+            if (made.control.type === 'number' && revisions.has(key) && item.source === 'default' && item.value === null) {
+                row.unsetNumber = true;
+                made.control.addEventListener('input', () => { row.unsetNumber = false; });
+            }
+            rows.push(row);
+            if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
+                const valid = accepts(key, definition.type, definition.options, extra, definition);
+                // Unset switches have a null server default and display as off.
+                if (valid && revisions.has(key) && definition.global_only === true &&
+                    (same(item.value, row.saved) || (item.value === null && definition.type === 'boolean'))) {
+                    portable.set(key, {row, valid});
+                }
+                const where = tab.querySelector('.tab-label').textContent + ' › ' + sectionTitle;
+                const text = [label, key, where, aliases, node.querySelector('.st-help')?.textContent].join(' ').toLowerCase();
+                catalog.push(Object.assign(row, {id, label, where, text}));
+            }
+            return row;
+        };
+        for (const [category, sections] of Object.entries(LAYOUT)) {
             const tab = allTabs.find(item => item.dataset.tab === category);
+            if (!tab) continue;
             const panel = h('div', {class: 'st-panel', id: 'st-panel-' + category, role: 'region', 'aria-labelledby': tab.id, 'data-category': category, hidden: true});
-            for (const section of cards.concat(LAYOUT[extra] || [])) {
-                const [title, note, keys] = section;
+            const chips = [];
+            for (const [title, icon, groups] of sections) {
                 const start = catalog.length;
-                const list = h('div', {class: 'st-rows'});
-                const editors = [];
-                for (const entry of keys) {
-                    const [key, extra] = Array.isArray(entry) ? entry : [entry, {}];
-                    const definition = byKey[key];
-                    if (!definition) continue;
-                    const {id, aliases} = destinations.get(key);
-                    const label = labelFor(key, labels);
-                    const chance = chances.has(key);
-                    if (chance && (!configVersioned || definition.type !== 'integer' || definition.readonly !== false
-                        || definition.default !== null || definition.global_only !== false || !validChance(valueOf[key])
-                        || !validRevision(valueOf[key].revision))) continue;
-                    const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors, profiles);
-                    if (PICKERS.includes(key)) made.control = h('div', {class: 'st-pick-field'}, made.control, pickButton(key, made));
-                    const scope = definition.global_only ? 'Global only' : 'Profiles can override';
-                    const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : ''), 'data-key': key},
-                        h('div', {class: 'st-row-head'},
-                            h('label', {for: id, class: 'st-label', text: label}),
-                            h('span', {class: 'st-tag' + (definition.global_only ? ' is-global' : ''), text: scope,
-                                title: definition.global_only ? 'Profile and NPC overrides do not apply to this setting.'
-                                    : 'A profile or an NPC may replace this value; clearing its override inherits it again.'})),
-                        made.control,
-                        definition.description ? h('p', {class: 'st-help', text: definition.description.replace(/<[^>]*>/g, ' ')}) : '',
-                        h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
-                    const item = valueOf[key];
-                    made.write(chance && item.invalid_saved ? invalidSaved : item?.value ?? definition.default);
-                    // Lock after write, which re-enables a chance control's parts. Out of search, Common and import; flat keeps the value.
-                    if (vrOff.has(key)) {
-                        for (const control of node.querySelectorAll('input, select, textarea, button')) control.disabled = true;
-                        node.classList.add('is-vr-unavailable');
-                        node.querySelector('.st-row-head').append(h('span', {class: 'st-tag', text: 'Flat Only',
-                            title: 'Fallout 4 VR is connected and cannot use this feature.'}));
+                const card = h('section', {class: 'synth-card st-card st-section', 'data-section': title});
+                const heading = h('h2', {text: title, tabindex: -1});
+                card.append(heading);
+                const advanced = [];
+                const voice = category === 'global-connectors' && title === VOICE ? voiceRows() : null;
+                if (voice) card.append(voice.group);
+                for (const [groupTitle, note, keys] of groups) {
+                    const list = voice ? voice.list : h('div', {class: 'st-rows'});
+                    for (const entry of keys) {
+                        const [key, extra] = Array.isArray(entry) ? entry : [entry, {}];
+                        const row = settingRow(key, extra, category, title, tab);
+                        if (!row) continue;
+                        list.append(row.node);
+                        if (extra.more) advanced.push(row);
                     }
-                    if (configVersioned && validRevision(item?.revision) && Object.hasOwn(item, 'value')) {
-                        revisions.set(key, item.revision);
-                    }
-                    const row = {key, category, node, foreign: definition.type?.startsWith('foreign:'), read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
-                    // A null default has no preset value. After input, even an empty or incomplete number must face validation.
-                    if (made.control.type === 'number' && revisions.has(key) && item.source === 'default' && item.value === null) {
-                        row.unsetNumber = true;
-                        made.control.addEventListener('input', () => { row.unsetNumber = false; });
-                    }
-                    rows.push(row);
-                    if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
-                        const valid = accepts(key, definition.type, definition.options, extra, definition);
-                        // Unset switches have a null server default and display as off.
-                        if (valid && revisions.has(key) && definition.global_only === true &&
-                            (same(item.value, row.saved) || (item.value === null && definition.type === 'boolean'))) {
-                            portable.set(key, {row, valid});
-                        }
-                        const where = tab.querySelector('.tab-label').textContent + ' › ' + title;
-                        const text = [label, key, where, aliases, node.querySelector('.st-help')?.textContent].join(' ').toLowerCase();
-                        catalog.push(Object.assign(row, {id, label, where, text}));
-                    }
-                    if (MORE.has(key)) editors.push(row);
-                    else list.append(node);
+                    if (voice || !list.children.length) continue;
+                    // Models notes follow their rows, as CHIM's connector notes do. A note may hold [text, path, query] links.
+                    const noteNode = note ? h('p', {class: 'st-note'}, ...(Array.isArray(note) ? note : [note]).map(part =>
+                        typeof part === 'string' ? part : h('a', {href: url.ui(part[1], part[2]), text: part[0]}))) : '';
+                    // Elsewhere each group is CHIM's boxed card inside the section.
+                    card.append(category === 'global-connectors'
+                        ? h('div', {class: 'st-group'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', list, noteNode)
+                        : h('div', {class: 'st-group in-section'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list));
                 }
-                if (!list.children.length && !editors.length) continue;
-                const card = h('section', {class: 'synth-card st-card'}, h('h2', {text: title}), h('p', {class: 'synth-muted st-note', text: note}), list);
-                if (editors.length && list.children.length) {
-                    const summary = h('summary');
-                    const details = h('details', {class: 'st-more'}, summary, h('div', {class: 'st-rows'}, editors.map(row => row.node)));
-                    disclosures.push({details, summary, editors});
-                    card.append(details);
-                } else {
-                    list.append(...editors.map(row => row.node));
+                if (category === 'global-connectors' && title === 'Chat') card.insertBefore(modesBox = chatModesBox(modeHolder), heading.nextSibling);
+                if (voice) card.append(voice.links);
+                if (card.children.length === 1) continue;
+                if (advanced.length) {
+                    const button = h('button', {type: 'button', class: 'st-more-toggle', 'aria-expanded': 'false'});
+                    button.addEventListener('click', () => { card.classList.toggle('is-more-open'); refresh(); });
+                    disclosures.push({button, card, editors: advanced});
+                    card.append(button);
                 }
-                if (!cards.includes(section)) card.dataset.legacy = extra;
                 if (catalog.length > start) {
                     const item = catalog[start];
                     const shortcut = h('button', {type: 'button', text: item.label});
@@ -900,17 +1236,40 @@ SynthUi.page('settings', ctx => {
                     shortcuts.append(shortcut);
                 }
                 panel.append(card);
+                chips.push([title, icon, heading]);
+                // CHIM's guide card follows Model Scheduling on Models.
+                if (category === 'global-connectors' && title === 'Model Scheduling') {
+                    const guideHeading = h('h2', {text: 'What Each Model Does', tabindex: -1});
+                    panel.append(h('section', {class: 'synth-card st-card st-guide'}, guideHeading, h('ul', {class: 'st-guide-list'},
+                        h('li', {}, h('b', {text: 'Chat model'}), ' handles NPC dialogue.'),
+                        h('li', {}, h('b', {text: 'Small tasks model'}), ' handles rewrites and player lines.'),
+                        h('li', {}, h('b', {text: 'Decision model'}), ' picks actions, speakers and moods. The small model can fill in.'),
+                        h('li', {}, h('b', {text: 'Background models'}), ' write memories, biographies, diaries, Background Life and relationships.'))));
+                }
             }
             if (category === 'context-knowledge') {
                 updatePreview = SynthUi.settingsPreview(panel, rows, contextOptions.catalog || {}, BUCKETS, ctx);
+                // CHIM has one Prompt Preview section: the saved-vs-draft comparison becomes its last part.
+                const previews = [...panel.querySelectorAll(':scope > .st-preview')];
+                const preview = previews.at(-1), compare = previews.length > 1 ? previews[0] : null;
+                const previewHeading = preview?.querySelector('h2');
+                if (previewHeading) {
+                    previewHeading.textContent = 'Prompt Preview';
+                    previewHeading.tabIndex = -1;
+                    if (compare) {
+                        compare.querySelector('h2').replaceWith(h('h3', {class: 'st-group-title', text: 'Saved Vs Draft'}));
+                        preview.append(h('div', {class: 'st-group'}, ...compare.childNodes));
+                        compare.remove();
+                    }
+                    chips.push(['Prompt Preview', '🔍', previewHeading]);
+                }
             }
-            const headings = panel.querySelectorAll('.st-card > h2');
-            if (headings.length > 1) {
-                const jumps = h('nav', {class: 'st-jumps', 'aria-label': 'Jump to section'}, 'Jump to');
-                for (const heading of headings) {
-                    heading.tabIndex = -1;
-                    const jump = h('button', {type: 'button', text: heading.textContent});
-                    if (heading === headings[0]) jump.setAttribute('aria-current', 'location');
+            if (chips.length > 1) {
+                const jumps = h('nav', {class: 'st-jumps', 'aria-label': 'Jump to section'}, h('span', {class: 'st-jumps-label', text: 'Jump To'}));
+                for (const [title, icon, heading] of chips) {
+                    const jump = h('button', {type: 'button', class: 'st-jump-chip'}, h('span', {'aria-hidden': 'true', text: icon + ' '}), title);
+                    jump.card = heading.parentElement;
+                    if (heading === chips[0][2]) jump.setAttribute('aria-current', 'location');
                     jump.addEventListener('click', () => {
                         jumps.querySelector('[aria-current]')?.removeAttribute('aria-current');
                         jump.setAttribute('aria-current', 'location');
@@ -920,7 +1279,7 @@ SynthUi.page('settings', ctx => {
                     });
                     jumps.append(jump);
                 }
-                const top = h('button', {type: 'button', text: '↑ Top'});
+                const top = h('button', {type: 'button', class: 'st-jump-top', text: '↑ Top'});
                 top.addEventListener('click', () => {
                     frame.scrollTop = 0;
                     syncSection();
@@ -934,7 +1293,8 @@ SynthUi.page('settings', ctx => {
             if (!tab.hidden) panelsBox.append(panel);
         }
         const hasCommon = validFavorites(favorites) && allTabs.some(tab => tab.dataset.tab === 'common');
-        if (hasCommon) mountCommon(common, favorites, byKey);
+        if (hasCommon) mountCommon(common, favorites, byKey, modeHolder);
+        else modesBox?.prepend(h('div', {class: 'st-rows'}, modeHolder));
         panelsBox.addEventListener('input', refresh);
         panelsBox.addEventListener('change', refresh);
         for (const link of links) {
@@ -965,8 +1325,10 @@ SynthUi.page('settings', ctx => {
     };
 
     saveAll.addEventListener('click', async () => {
-        const dirty = dirtyRows();
-        if (busy || !dirty.length || dirty.some(row => !revisions.has(row.key))) return;
+        const all = dirtyRows();
+        const dirty = all.filter(row => !row.narration);
+        const narrationDirty = all.filter(row => row.narration);
+        if (busy || !all.length || dirty.some(row => !revisions.has(row.key))) return;
         const invalid = dirty.filter(row => {
             const problem = row.check();
             const error = row.node.querySelector('.st-row-error');
@@ -981,12 +1343,11 @@ SynthUi.page('settings', ctx => {
             return;
         }
         // Keep the validated batch stable while earlier requests are in flight.
-        const submitted = new Map(dirty.map(row => [row, row.read()]));
+        const submitted = new Map(all.map(row => [row, row.read()]));
         busy = true;
-        syncPresetButtons();
         updatePreview?.invalidate?.();
         refresh();
-        status(statusLine, `Saving ${dirty.length} setting${dirty.length === 1 ? '' : 's'}…`);
+        status(statusLine, `Saving ${all.length} setting${all.length === 1 ? '' : 's'}…`);
         let failed = 0;
         for (const row of dirty) {
             const error = row.node.querySelector('.st-row-error');
@@ -1033,8 +1394,27 @@ SynthUi.page('settings', ctx => {
                 error.hidden = false;
             }
         }
+        if (narrationDirty.length) {
+            const error = narrationDirty[0].node.querySelector('.st-row-error');
+            try {
+                const answer = await api.json(url.root('/narrator/settings'), {method: 'PATCH', purpose: api.EDIT, signal,
+                    body: Object.fromEntries(narrationDirty.map(row => [row.narration, submitted.get(row)]))});
+                if (signal.aborted) return;
+                if (!answer?.settings || typeof answer.settings !== 'object') throw Object.assign(new Error(), {unknown: true});
+                narration.settings = answer.settings;
+                for (const row of narrationDirty) {
+                    row.saved = answer.settings[row.narration];
+                    if (same(row.read(), submitted.get(row))) row.write(row.saved);
+                }
+                error.hidden = true;
+            } catch (problem) {
+                if (signal.aborted || problem?.name === 'AbortError') return;
+                failed += 1;
+                error.textContent = problem.unknown ? 'Save unconfirmed. Reload to see whether it was saved.' : problem.message;
+                error.hidden = false;
+            }
+        }
         busy = false;
-        syncPresetButtons();
         refresh();
         if (failed) {
             status(statusLine, `${failed} setting${failed === 1 ? ' was' : 's were'} rejected. Each one says why.`, 'error');
@@ -1045,24 +1425,10 @@ SynthUi.page('settings', ctx => {
             toast('Settings saved. Dialogue uses them from its next request.');
         }
     });
-    discard.addEventListener('click', () => {
-        if (busy) return;
-        for (const row of dirtyRows()) { row.write(row.saved); row.node.querySelector('.st-row-error').hidden = true; }
-        // Discard also resets a typed-then-cleared number whose displayed value already matches the blank baseline.
-        for (const row of rows) {
-            if (row.unsetNumber === false && row.saved === '') {
-                row.write('');
-                row.unsetNumber = true;
-            }
-        }
-        status(statusLine, '');
-        refresh();
-    });
-
     (async () => {
-        let schema, values, connectors, favorites, profiles;
+        let schema, values, connectors, favorites, profiles, narrator, music;
         try {
-            [schema, values, connectors, favorites, profiles] = await Promise.all([
+            [schema, values, connectors, favorites, profiles, narrator, music] = await Promise.all([
                 api.json(url.edit('/config/_schema'), {signal}),
                 api.json(url.edit('/config'), {signal}),
                 api.json(url.edit('/llm-connector') + '?limit=500&order=id', {signal}).catch(error => {
@@ -1074,153 +1440,36 @@ SynthUi.page('settings', ctx => {
                     if (error?.name === 'AbortError') throw error;
                     return {items: []};
                 }),
+                api.json(url.root('/narrator/settings'), {signal}).catch(error => {
+                    if (error?.name === 'AbortError') throw error;
+                    return null;
+                }),
+                api.json(url.edit('/music-connector') + '?limit=50&order=id', {signal}).catch(error => {
+                    if (error?.name === 'AbortError') throw error;
+                    return {items: []};
+                }),
             ]);
         } catch (error) {
             if (error?.name !== 'AbortError') status(statusLine, error.message || 'The settings could not be read.', 'error');
             return;
         }
         status(statusLine, '');
+        if (narrator?.settings && typeof narrator.settings === 'object') {
+            narration = {settings: narrator.settings, modes: Array.isArray(narrator.inline_modes) ? narrator.inline_modes : []};
+        }
         configVersioned = values.revision_version === 1;
         const vr = values.runtime_lane === 'vr' && Array.isArray(values.vr_unavailable);
         if (vr) panelsBox.before(h('p', {class: 'synth-status', role: 'status',
             text: 'Fallout 4 VR is connected. Settings marked Flat Only work in flat Fallout 4 only.'}));
+        const musicOrder = ['eleven', 'suno', 'minimax', 'ace'];
+        const musicItems = (Array.isArray(music.items) ? music.items : []).slice().sort((a, b) => {
+            const ai = musicOrder.indexOf(a.driver), bi = musicOrder.indexOf(b.driver);
+            return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.id - b.id;
+        });
         render(Array.isArray(schema.entity?.settings) ? schema.entity.settings : [], Array.isArray(values.items) ? values.items : [],
             Array.isArray(connectors.items) ? connectors.items : [], favorites, Array.isArray(profiles.items) ? profiles.items : [],
-            new Set(vr ? values.vr_unavailable : []));
-        loadPresets();
+            new Set(vr ? values.vr_unavailable : []), musicItems);
     })();
-
-    // ---- Presets
-    const presetToggle = $('[data-preset-toggle]');
-    presetToggle.addEventListener('click', () => {
-        const presets = $('#st-presets');
-        presets.hidden = !presets.hidden;
-        presetToggle.setAttribute('aria-expanded', String(!presets.hidden));
-    });
-    const presetBar = $('[data-presets]');
-    const presetSelect = presetBar.querySelector('[data-preset]');
-    const presetNote = presetBar.querySelector('[data-preset-note]');
-    const presetButtons = {apply: presetBar.querySelector('[data-preset-apply]'), save: presetBar.querySelector('[data-preset-save]'),
-        overwrite: presetBar.querySelector('[data-preset-overwrite]')};
-    const presetState = {presets: [], token: '', ids: [], versioned: false};
-    const presetEndpoint = presetBar.dataset.endpoint;
-    const chosenPreset = () => presetState.presets.find(preset => preset.id === presetSelect.value) || null;
-    const syncPresetButtons = () => {
-        const preset = chosenPreset();
-        const paired = configVersioned && presetState.versioned && validRevision(preset?.revision);
-        const covered = paired && Array.isArray(preset.targets) && preset.targets.length > 0
-            && new Set(preset.targets).size === preset.targets.length && preset.targets.every(key => revisions.has(key));
-        presetSelect.disabled = busy || !presetState.token;
-        presetButtons.apply.disabled = presetSelect.disabled || favoritePending || !covered;
-        presetButtons.save.disabled = presetSelect.disabled;
-        presetButtons.overwrite.disabled = presetSelect.disabled || !paired || preset.built_in;
-        if (presetState.token) {
-            presetNote.textContent = preset?.unavailable ? 'This saved preset cannot be read. Choose another preset.'
-                : preset && !covered ? reloadHint : preset?.description
-                || 'Presets hold the global switches, limits and context selections. Prompts, connectors and profiles stay as they are.';
-        }
-    };
-    const showPresets = (presets, keep) => {
-        presetState.presets = Array.isArray(presets) ? presets : [];
-        presetSelect.replaceChildren(h('option', {value: '', text: presetState.presets.length ? 'Choose a preset…' : 'No presets yet'}),
-            ...presetState.presets.map(preset => h('option', {value: preset.id, text: preset.name + (preset.built_in ? ' (built in)' : '')})));
-        presetSelect.value = presetState.presets.some(preset => preset.id === keep) ? keep : '';
-        syncPresetButtons();
-    };
-    const loadPresets = async () => {
-        try {
-            const answer = await api.json(presetEndpoint, {signal});
-            presetState.versioned = answer.ok === true && answer.revision_version === 1;
-            presetState.token = String(answer.csrf_token || '');
-            presetState.ids = Array.isArray(answer.setting_ids) ? answer.setting_ids : [];
-            showPresets(answer.presets, '');
-            if (!signal.aborted && answer.ok === true && answer.menu_help_authorized === true) {
-                document.dispatchEvent(new Event('synth:menu-help'));
-            }
-        } catch (error) {
-            if (error?.name !== 'AbortError') { presetSelect.replaceChildren(h('option', {value: '', text: 'Presets unavailable'})); presetNote.textContent = error.message || 'The presets could not be read.'; }
-        }
-    };
-    presetSelect.addEventListener('change', syncPresetButtons);
-    // The values shown (drafts included), in the shape the classic page sent.
-    const snapshot = () => {
-        const byKey = new Map(rows.map(row => [row.key, row]));
-        const settings = {};
-        for (const id of presetState.ids) {
-            const row = byKey.get(id);
-            if (!row) continue;
-            const value = row.read();
-            if (row.unsetNumber && row.saved === '' && value === '' && !row.check()) continue;
-            settings[id] = typeof value === 'boolean' ? value : String(value ?? '');
-        }
-        let context = {};
-        try { context = JSON.parse(byKey.get(CONTEXT)?.read() || '{}'); } catch { context = {}; }
-        return {settings, prompt_context_options: context};
-    };
-    // Only Apply reloads. Freeze editors after consent so later input cannot be lost.
-    const presetPost = async body => {
-        const applying = body.action === 'apply_v2';
-        busy = true;
-        panelsBox.inert = applying;
-        syncPresetButtons();
-        refresh();
-        status(statusLine, applying ? 'Applying preset…' : 'Saving preset…');
-        try {
-            const answer = await api.json(presetEndpoint, {method: 'POST', body: {...body, csrf_token: presetState.token}, purpose: api.EDIT, signal});
-            if (signal.aborted) return;
-            if (answer.ok !== true || !answer.preset?.id || (body.preset_id && answer.preset.id !== body.preset_id)) throw new Error();
-            if (applying) {
-                if (answer.settings_updated !== Object.keys(body.expected_settings).length) throw new Error();
-                release();
-                toast(`Applied "${answer.preset.name}" (${answer.settings_updated} settings). Reloading…`);
-                window.location.reload();
-                return;
-            }
-            if (!answer.presets?.some(item => item.id === answer.preset.id)) throw new Error();
-            showPresets(answer.presets, answer.preset.id);
-            toast(`Saved "${answer.preset.name}". Active settings are unchanged.`);
-        } catch (error) {
-            if (signal.aborted) return;
-            panelsBox.inert = false;
-            if (error.unknown !== false) {
-                unknownWrite();
-                return;
-            }
-            toast(error.message, {kind: 'error'});
-        }
-        busy = false;
-        syncPresetButtons();
-        status(statusLine, '');
-        refresh();
-    };
-    presetButtons.apply.addEventListener('click', () => {
-        if (presetButtons.apply.disabled) return;
-        const preset = chosenPreset();
-        const drafts = dirtyRows().length ? ' Your unsaved changes are discarded.' : '';
-        if (window.confirm(`Apply "${preset.name}" to your global settings and reload the page?${drafts}`)) {
-            presetPost({action: 'apply_v2', preset_id: preset.id, expected_revision: preset.revision,
-                expected_settings: Object.fromEntries(preset.targets.map(key => [key, revisions.get(key)]))});
-        }
-    });
-    presetButtons.save.addEventListener('click', () => {
-        if (presetButtons.save.disabled) return;
-        const name = (window.prompt('Name the new preset. It stores the values shown here, unsaved changes included; nothing is applied.') || '').trim();
-        if (name) presetPost({action: 'save', name, ...snapshot()});
-    });
-    presetButtons.overwrite.addEventListener('click', () => {
-        if (presetButtons.overwrite.disabled) return;
-        const preset = chosenPreset();
-        const draft = snapshot();
-        // Overwrite replaces the whole snapshot. Never remove an existing target just because this page lacks its value.
-        if (!Array.isArray(preset.targets) || preset.targets.some(key => key !== CONTEXT && !Object.hasOwn(draft.settings, key))) {
-            toast('Some preset values are missing here. Fill them in or save a new preset.', {kind: 'error'});
-            return;
-        }
-        if (window.confirm(`Replace "${preset.name}" with the values shown here? Active settings are unchanged.`)) {
-            presetPost({action: 'overwrite_v2', preset_id: preset.id, expected_revision: preset.revision,
-                name: preset.name, ...draft});
-        }
-    });
 
     return release;
 });

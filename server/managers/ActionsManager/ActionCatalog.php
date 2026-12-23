@@ -125,7 +125,7 @@ final class ActionCatalog
             UsePipVision::CODE => [
                 $need('Use PipVision turned on (ACTION_USE_PIPVISION).', $settings(UsePipVision::SETTING), 'Settings',
                     $read(static fn (): bool => UsePipVision::enabled())),
-                $need('A PipVision connector.', '/configuration?tab=pipvision', 'ITT/PipVision',
+                $need('A PipVision connector.', '/configuration?tab=ittcfg', 'ITT',
                     $read(static fn (): bool => UsePipVision::connectorReady())),
                 $need('SYNTH.ini [Actions] UsePipVision=true in the game (flat only).', '', '', null),
             ],
@@ -141,6 +141,10 @@ final class ActionCatalog
                 'Settings', $read(static fn (): bool => NpcTaskActions::goToDiscoveredEnabled()), 'Places discovered on the map')],
             'SetSchedule' => [$need('Meetings turned on (NPC_MEETINGS_ENABLED).', $settings(NpcSchedules::MEETINGS_SETTING),
                 'Settings', $read(static fn (): bool => NpcSchedules::meetingsEnabled()), 'Meetings with the player')],
+            PerformSongAction::ACTION => [
+                $need('A music preset selected in Global Settings (MUSIC_CONNECTOR_ID).', $settings('MUSIC_CONNECTOR_ID'),
+                    'Settings', $read(static fn (): bool => PerformSongAction::hasMusicConnector())),
+            ],
             default => [],
         };
     }

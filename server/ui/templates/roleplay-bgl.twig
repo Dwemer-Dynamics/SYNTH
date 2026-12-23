@@ -1,29 +1,54 @@
 {#
-  Playthrough > Background Life (/ui/?section=roleplay&tab=bgl), the first slice of chevo's Background Life page: the
-  roster of one playthrough, where each NPC is now, its newest thoughts, diary entries and letters, what it does with its
-  days (drive mode, job, shop and purse), and the player's own enrolment and removal. Reads and writes go
-  through /api/v1/edit/bgl/{pt} (managers/BglManager). ui/assets/bgl-roster.js fills it.
+  Playthrough > Background Life (/ui/?section=roleplay&tab=backgroundlife), CHIM 4's Background Life tab: a map of the roster NPCs
+  over the visited places, with the Roster beside it (one NPC or one place on click), and the History sub-view
+  (&bgl_tab=history, or an npc, kind or q filter). The playthrough is the active one (the API's "current": the loaded save,
+  else the newest with NPCs); ?playthrough= from another page still picks one. Reads and writes go through
+  /api/v1/edit/bgl/{pt}, /map, /history, /run and /refresh (managers/BglManager). ui/assets/roleplay-bgl.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'bgl', class: 'control-view bgl-page', title: 'Background Life', note: 'NPCs that live their own day while you are elsewhere, and where the game last saw them.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/bgl-map.css">{% endblock %}
-{% block page_body %}
+{% set page = {key: 'bgl', class: 'bgl-page', title: 'Background Life', note: 'Where your roster NPCs are and what they do while you are away'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-bgl.css">{% endblock %}
+{% block page_head %}
 {% import 'components/ui.twig' as ui %}
-<form class="control-filters" data-pick aria-label="Choose the playthrough and add an NPC">
-    <label>Playthrough<select name="playthrough" data-playthrough></select></label>
-    <label>Add an NPC<select name="npc" data-npc></select></label>
-    <button type="submit" data-enroll>Add to roster</button>
-    <span class="synth-muted" data-switches></span>
-    <a data-history hidden target="_blank" rel="noopener">All history</a>
-</form>
-<p class="synth-status" data-status role="status">Loading the roster…</p>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Background Life roster" data-region hidden>
-    <table class="synth-table control-table">
-        <caption data-caption>Roster</caption>
-        <thead><tr><th scope="col">NPC</th><th scope="col">Joined</th><th scope="col">Where</th><th scope="col">Last read</th><th scope="col">Inner life</th><th scope="col">Days</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
-        <tbody data-rows></tbody>
-    </table>
-</div>
-{{ ui.toast() }}
+{% set head_actions %}<div class="bgl-head-actions" data-head-actions><span class="bgl-summary" data-summary></span><button type="button" class="secondary" data-refresh disabled title="No NPC is on the roster yet">Refresh Positions</button><span class="bgl-refresh-status" role="status" data-refresh-status></span></div>{% endset %}
+{{ ui.page_head(page.title, page.note, {actions_html: head_actions}) }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/bgl-roster.js?v=actor-links-2" defer></script>{% endblock %}
+{% block page_body %}
+<p role="status" data-loading>Loading Background Life…</p>
+<div class="bgl-board" data-board hidden>
+    <section class="bgl-map" aria-label="Background Life map">
+        <svg class="bgl-map-svg" data-svg role="img" aria-label="Map"></svg>
+        <p class="bgl-map-empty" data-empty hidden>No places yet.<br>The map fills as you explore.</p>
+        <nav class="bgl-map-crumbs" aria-label="Map location" data-crumbs></nav>
+        <div class="bgl-map-zoom">
+            <button type="button" data-zoom="in" title="Zoom in" aria-label="Zoom in">+</button>
+            <button type="button" data-zoom="out" title="Zoom out" aria-label="Zoom out">−</button>
+            <button type="button" data-zoom="fit" title="Whole map" aria-label="Show the whole map">⤢</button>
+        </div>
+        <div class="bgl-map-legend" data-legend><span><span class="bgl-dot bgl-travel"></span>Travelling</span><span><span class="bgl-dot bgl-stay"></span>Kept by Background Life</span><span><span class="bgl-dot bgl-own"></span>Own routine</span></div>
+        <p class="bgl-map-hint">Scroll or pinch to zoom, drag to pan. Click a place or NPC.</p>
+    </section>
+    <aside class="bgl-panel" aria-label="Background Life details" aria-live="polite" data-panel></aside>
+</div>
+<div data-history hidden>
+    <p class="bgl-back"><a data-map-link>← Map</a></p>
+    <section class="bgl-history" aria-labelledby="bgl-history-title">
+        <div class="bgl-history-header"><h2 id="bgl-history-title" data-history-title>History</h2><p class="bgl-history-status" data-history-count></p></div>
+        <form class="bgl-history-toolbar" aria-label="History filters" data-filters>
+            <select name="npc" aria-label="Filter by NPC"><option value="">All NPCs</option></select>
+            <select name="kind" aria-label="Filter by type"><option value="">All types</option></select>
+            <input name="q" type="search" maxlength="128" placeholder="Search" aria-label="Search these entries">
+            <button type="submit">Apply</button>
+            <a class="button" data-clear hidden>Clear filters</a>
+        </form>
+        <p class="bgl-empty" data-history-empty hidden>Nothing written yet.</p>
+        <div class="bgl-history-table-wrap" tabindex="0" role="region" aria-label="Background Life history" data-history-region hidden>
+            <table class="bgl-history-table">
+                <thead><tr><th scope="col">Game time</th><th scope="col">NPC</th><th scope="col">Activity</th></tr></thead>
+                <tbody data-history-rows></tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-bgl.js?v=chim-page-1" defer></script>{% endblock %}
