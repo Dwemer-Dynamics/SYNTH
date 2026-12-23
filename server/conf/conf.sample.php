@@ -44,7 +44,6 @@ $DYNAMIC_PROFILE=false; //Dynamic profile updates using a timer system.
 // NOTE: AUTO_DIARY and AUTO_DIARY_WAIT have been moved to profile-level settings. Configure them in your profile settings UI instead of here.
 $CONDITION_CONTEXT_ENABLED=true; //Add one short line about radiation, addictions, active chems/effects, crippled limbs, low health and power armor to the prompt.
 $POWER_AWARENESS_ENABLED=false; //Enable Power Awareness system. NPCs will be aware of relative power levels and react appropriately to threats.
-$MINIME_T5=false; //Legacy setting. MiniMe v2 uses MEMORY_EMBEDDING below and never selects actions.
 $WORLDKNOWLEDGE=""; //Active NPC or narrator profile knowledge tags are applied per request.
 $WORLDKNOWLEDGE_AMOUNT=1; //Number of WorldKnowledge keywords to extract from each response. More keyword extraction will mean longer response times.
 $WORLDKNOWLEDGE_RESULT_LIMIT=3; //Maximum World Knowledge articles included in one prompt after conversational and forced selection.
@@ -417,7 +416,7 @@ $STT["INWORLD"]["LANGUAGE"]="en-US"; //BCP-47 language code, blank for auto-dete
 //[Memory Configuration]
 //Memory Settings
 $FEATURES["MEMORY_EMBEDDING"]["ENABLED"]=true; //Long term memory embedding.
-$FEATURES["MEMORY_EMBEDDING"]["TXTAI_URL"]='http://127.0.0.1:8082'; //MiniMe v2 base URL. Port 8092 is reserved for notifications by default.
+$FEATURES["MEMORY_EMBEDDING"]["TXTAI_URL"]='http://127.0.0.1:8092'; //MiniMe v2 base URL.
 $FEATURES["MEMORY_EMBEDDING"]["USE_TEXT2VEC"]=true; //Use MiniMe for memory classification and embeddings.
 
 $FEATURES["MEMORY_EMBEDDING"]["MEMORY_TIME_DELAY"]=12; //Time in minutes to delay before using a memory in a prompt.

@@ -35,29 +35,14 @@ final class TurnPostRequest
         }
     }
 
-    // The topic, post-reply memory search and scene classifier (processor/postrequest.php).
+    // The post-reply memory search and scene classifier (processor/postrequest.php).
     private static function postTasks(TurnContext $turn, $memoryInjectionCtx): void
     {
         $gameRequest = &$turn->gameRequest;
 
-        $minimeEnabled = isMinimeT5Enabled();
-        $worldknowledgeInfiniumEnabled = \Synth\Managers\WorldKnowledgeManager\TurnWorldKnowledge::settingEnabled(\Synth\Bootstrap::config("WORLDKNOWLEDGE_INFINIUM") ?? false);
+        $minimeEnabled = isMinimeEnabled();
 
         $native = (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2;
-        if (!$native && $minimeEnabled) {
-            // Use the managed WORLDKNOWLEDGE_INFINIUM global setting.
-            if ($worldknowledgeInfiniumEnabled) {
-                if (in_array($gameRequest[0], ["inputtext", "inputtext_s", "rechat", "continue"])) {
-
-                    //$TEST_TEXT=lastSpeech(\Synth\Bootstrap::config("SYNTH_NAME"));
-                    //$TEST_TEXT="{\Synth\Bootstrap::config("SYNTH_NAME")}:".implode(" ",\Synth\Bootstrap::config("talkedSoFar"));
-                    $TEST_TEXT = implode(" ", \Synth\Managers\DialogueManager\TurnState::current()->talkedSoFar);
-
-                    $topic = json_decode(minimePostTopic($TEST_TEXT), true);
-
-                }
-            }
-        }
         // Native post-reply text recall remains available when the embedding service is offline.
         if ($native || $minimeEnabled) {
             if (in_array($gameRequest[0], ["inputtext", "inputtext_s"])) {
@@ -122,7 +107,6 @@ final class TurnPostRequest
                 }
 
                 $status = "default";
-                //$topic  = json_decode(minimePostScene($historyData), true);// Not working well for now.
                 $sceneClassifierEnabled = true;
                 if (\Synth\Bootstrap::exists("SCENE_CLASSIFIER_ENABLED")) {
                     $sceneClassifierEnabledValue = \Synth\Bootstrap::config("SCENE_CLASSIFIER_ENABLED");
@@ -209,7 +193,7 @@ final class TurnPostRequest
                     
                     $topic = ["generated_tags" => $detectedGenre];
 
-                    \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'minimePostScene', "Detected genre: {$topic["generated_tags"]} from buffer $buffer");
+                    \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'sceneClassifier', "Detected genre: {$topic["generated_tags"]} from buffer $buffer");
                 } else {
                     \Logger::info("[SCENE CLASSIFIER] Disabled, skipping scene genre detection");
                 }
