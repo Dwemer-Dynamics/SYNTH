@@ -117,13 +117,13 @@ player-reaction facts (`managers/ContextManager/Native/player_reaction.php`) are
 
 `EventCommentSpeaker` admits a v2 `player_reaction` or `companion_combat_comment` in place of the old shared RPG
 window (`managers/ActionsManager/TurnRpgCommentWindow.php`). Checks, in order: a 30-second gap after any unprompted line
-(player reaction, post-combat remark, bored line), at most 3 such lines per 10 minutes, the event's catalog cooldown,
+(player reaction, post-combat remark, bored line), at most 3 such lines per 10 minutes by default, the event's catalog cooldown,
 the NPC's `RPG_COMMENTS` list (and a follower for a party event), and a 90-second per-NPC cooldown. The candidates are
 scored (follower +3, last unprompted speaker -2, up to -2 for distance, +0.5 for line of sight). History is the
 session's triggers that produced a dialogue line (`ProtocolEventDao::unpromptedLinesSince`), so a declined or failed
 request never counts; a `core_config_setting` gap claim stops two concurrent requests both speaking.
-`EventCommentTuning` lets the Conversations settings change the gap, the per-NPC wait and each event's wait and chance
-(`RPG_COMMENTS_MIN_GAP_SECONDS`, `RPG_COMMENTS_NPC_WAIT_SECONDS`, `RPG_COMMENTS_QUEST_WAIT_SECONDS`, `RPG_COMMENTS_RULES`).
+`EventCommentTuning` lets the Conversations settings change the gap, the limit per 10 minutes, the per-NPC wait and each
+event's wait and chance (`RPG_COMMENTS_MIN_GAP_SECONDS`, `RPG_COMMENTS_MAX_PER_10_MINUTES`, `RPG_COMMENTS_NPC_WAIT_SECONDS`, `RPG_COMMENTS_QUEST_WAIT_SECONDS`, `RPG_COMMENTS_RULES`).
 
 EventCommentChance checks the active prompt once before the gap claim. RPG_COMMENTS_COMPANION_CHANCE
 applies to bound companion combat, RPG_COMMENTS_QUEST_CHANCE to bound quest updates. Both inherit RPG_COMMENTS_CHANCE

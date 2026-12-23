@@ -118,10 +118,19 @@ final class DatabaseLlmRequestRecorder implements LlmRequestRecorder
     {
         $dao ??= LlmRequestLogDao::current();
 
-        return $dao->prune(
-            self::setting('LLM_REQUEST_LOG_RETENTION_DAYS', self::DEFAULT_RETENTION_DAYS, 1, 3650),
-            self::setting('LLM_REQUEST_LOG_MAX_ROWS', self::DEFAULT_MAX_ROWS, 100, 1000000)
-        );
+        return $dao->prune(self::retentionDays(), self::maxRows());
+    }
+
+    /** Days a logged request is kept; MediaRequestRecorder follows it too. */
+    public static function retentionDays(): int
+    {
+        return self::setting('LLM_REQUEST_LOG_RETENTION_DAYS', self::DEFAULT_RETENTION_DAYS, 1, 3650);
+    }
+
+    /** Rows each request log keeps at most. */
+    public static function maxRows(): int
+    {
+        return self::setting('LLM_REQUEST_LOG_MAX_ROWS', self::DEFAULT_MAX_ROWS, 100, 1000000);
     }
 
     private function dao(): ?LlmRequestLogDao
@@ -132,12 +141,13 @@ final class DatabaseLlmRequestRecorder implements LlmRequestRecorder
         if (\Synth\Bootstrap::db() === null) {
             return null;
         }
-        self::$enabled ??= self::flag();
+        self::$enabled ??= self::isEnabled();
 
         return self::$enabled ? LlmRequestLogDao::current() : null;
     }
 
-    private static function flag(): bool
+    /** The switch of both request logs; on when it cannot be read. */
+    public static function isEnabled(): bool
     {
         try {
             return \Synth\Managers\ConfigManager\ConfigManager::shared()->getBool('meta', 'LLM_REQUEST_LOG_ENABLED', true);

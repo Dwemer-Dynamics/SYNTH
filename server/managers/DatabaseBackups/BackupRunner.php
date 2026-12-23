@@ -20,8 +20,8 @@ use Synth\Core\Entities\System\DatabaseAdmin;
 
 final class BackupRunner
 {
-    /** The request log is the largest table and only diagnostic, so its rows may be left out. */
-    public const REQUEST_LOG_TABLE = 'public.core_llm_request_log';
+    /** The request logs are large and only diagnostic, so their rows may be left out. */
+    public const REQUEST_LOG_TABLES = ['public.core_llm_request_log', 'public.core_media_request_log'];
 
     /** Tables counted into the manifest so the page can say what a backup holds. */
     public const COUNTED_TABLES = [
@@ -135,8 +135,8 @@ final class BackupRunner
             $counts = DatabaseAdmin::rowCounts(self::COUNTED_TABLES);
             $dump = $temporary . '/' . BackupStore::DUMP_FILE;
             $command = array_merge([PgTools::program('pg_dump'), '--format=custom', '--file=' . $dump], PgTools::connection($this->settings));
-            if (!$includeRequestLogs) {
-                $command[] = '--exclude-table-data=' . self::REQUEST_LOG_TABLE;
+            foreach ($includeRequestLogs ? [] : self::REQUEST_LOG_TABLES as $table) {
+                $command[] = '--exclude-table-data=' . $table;
             }
             PgTools::execute($command, 'pg_dump', ['PGPASSWORD' => $this->settings['password']]);
             // Reads the whole archive's table of contents; a truncated or damaged dump fails here.

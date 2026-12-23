@@ -26,11 +26,20 @@ final class DecisionRoute
             : 0;
     }
 
-    // A dedicated assignment is never used as a chat endpoint.
-    public static function connector(): int
+    // A dedicated assignment is never used as a chat endpoint. A role is one feature's own model; when it is set but
+    // unusable the feature waits for repair instead of spending another model.
+    public static function connector(?string $role = null): int
     {
         if (!self::enabled()) {
             return 0;
+        }
+        $own = $role === null ? 0 : self::id($role);
+        if ($own > 0) {
+            if (JevDecisionsDriver::connector($own) !== null) {
+                return $own;
+            }
+            $row = (new LLMConnector())->getById($own);
+            return is_array($row) && self::supportsChat($row) ? $own : 0;
         }
         $id = self::id('CORE_CONNECTOR_DECISION');
         if ($id > 0 && JevDecisionsDriver::connector($id) !== null) {
@@ -38,6 +47,19 @@ final class DecisionRoute
         }
         $small = self::chat();
         return $small === $id ? 0 : $small;
+    }
+
+    // Always Use Actions Backup sends every action choice to the chat backup while one is usable.
+    public static function actionConnector(): int
+    {
+        if (self::id('CORE_CONNECTOR_TWO_STEP') > 0
+            && filter_var(\Synth\Bootstrap::config('ACTIONS_BACKUP_ALWAYS') ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            $backup = self::chat('CORE_CONNECTOR_TWO_STEP');
+            if ($backup > 0) {
+                return $backup;
+            }
+        }
+        return self::connector();
     }
 
     // Preserve an explicit task-specific chat assignment, including when it needs repair.
@@ -66,9 +88,9 @@ final class DecisionRoute
         return self::dedicated($id) ? TypedChoice::forJevConnector($id, $floor) : TypedChoice::forChatConnector($id, $floor);
     }
 
-    // A valid Small connector cannot be a Jev model.
+    // A valid Small connector cannot be a Jev model, and a feature's own model may be one.
     public static function dedicated(int $id): bool
     {
-        return $id > 0 && $id === self::id('CORE_CONNECTOR_DECISION');
+        return $id > 0 && ($id === self::id('CORE_CONNECTOR_DECISION') || JevDecisionsDriver::connector($id) !== null);
     }
 }

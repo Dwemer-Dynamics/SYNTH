@@ -96,7 +96,7 @@ Kinds: **keep**, **hook (done)** (already a thin hook over a moved file), **mana
 | `lib/media_store.php` | 4 | hook (done) | `drivers/tts/Native/media_store.php` | done (L6) |
 | `lib/memory_helper_vectordb.php` | 4 | hook (done) | `managers/MemoryManager/Native/memory_helper_vectordb.php` | done |
 | `lib/memory_ranking.php` | 4 | hook (done) | `managers/MemoryManager/Native/memory_ranking.php` | done |
-| `lib/minimet5_service.php` | 4 | hook (done) | `drivers/llm/Native/minimet5_service.php` | done (L6) |
+| `lib/minimet5_service.php` | 4 | hook (done) | `drivers/llm/Native/minime_service.php` | done (L6) |
 | `lib/misc_ui_functions.php` | 157 | Synth\Lib class | `Synth\Lib` helpers (lazy XML, tokenizer cost, semaphore, misc UI, utils, dynamic model, legacy row management) | L11 |
 | `lib/model_dynmodel.php` | 4 | hook (done) | `drivers/llm/Native/model_dynmodel.php` | done (L11) |
 | `lib/narrator_actions.php` | 4 | hook (done) | `managers/ActionsManager/Native/narrator_actions.php` | done (L8) |

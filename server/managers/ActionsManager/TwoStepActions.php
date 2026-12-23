@@ -34,6 +34,10 @@ final class TwoStepActions
     private const MAX_CATALOG = 40;
     /** Longest accepted argument value. */
     private const MAX_VALUE_BYTES = 255;
+    /** Arguments whose choices are the people nearby; the other lists are fixed words. */
+    private const PEOPLE = ['MoveTo' => 'target', 'Inspect' => 'target'];
+    /** People still offered when neither line names them. */
+    private const UNNAMED_PEOPLE = 4;
 
     /**
      * True when the TWO_STEP_ACTIONS_ENABLED setting is on.
@@ -151,6 +155,39 @@ final class TwoStepActions
         }
 
         return CompanionOrders::supported($event, $code);
+    }
+
+    /**
+     * With ACTIONS_SHORT_CHOICES, a copy of the catalogue that lists only the people the lines name, the first few
+     * others and the player. It shortens the prompt only: answers are still read against the full catalogue.
+     *
+     * @param array<string, array<string, mixed>> $catalog From catalog().
+     * @return array<string, array<string, mixed>>
+     */
+    private static function shortened(array $catalog, string $lines): array
+    {
+        if (!filter_var(\Synth\Bootstrap::config('ACTIONS_SHORT_CHOICES') ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            return $catalog;
+        }
+        $words = static function (string $text): array {
+            preg_match_all('/\p{L}{3,}/u', mb_strtolower($text), $found);
+            return array_diff(array_map(static fn (string $word): string => mb_strlen($word) > 3 && !str_ends_with($word, 'ss')
+                ? preg_replace('/s$/u', '', $word) : $word, $found[0]), ['the', 'and', 'you', 'for']);
+        };
+        $named = $words($lines);
+        $player = strval(\Synth\Bootstrap::config('PLAYER_NAME') ?? '');
+        foreach (self::PEOPLE as $code => $argument) {
+            $people = $catalog[$code]['enums'][$argument] ?? [];
+            $unnamed = 0;
+            $kept = array_values(array_filter($people, static function (string $name) use ($words, $named, $player, &$unnamed): bool {
+                return $name === $player || array_intersect($words($name), $named) !== [] || ++$unnamed <= self::UNNAMED_PEOPLE;
+            }));
+            if ($kept !== []) {
+                $catalog[$code]['enums'][$argument] = $kept;
+            }
+        }
+
+        return $catalog;
     }
 
     /**
@@ -380,7 +417,7 @@ final class TwoStepActions
                 throw new \RuntimeException('not_configured');
             }
             \synth_protocol_assert_request_active();
-            $messages = self::messages($catalog, $state['utterance'], $reply, strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
+            $messages = self::messages(self::shortened($catalog, $state['utterance'] . ' ' . $reply), $state['utterance'], $reply, strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
             // Step one: the action code as a closed choice on the decision service's chat lane (one provider call).
             $call = $complete ?? self::complete(...);
             $result = (new TypedChoice(

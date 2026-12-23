@@ -672,17 +672,21 @@ SynthUi.page('tts-studio', ctx => {
         const fallbackCard = connector => {
             const metadata = metadataOf(connector);
             const field = (name, placeholder) => h('input', {type: 'text', maxlength: 128, autocomplete: 'off', spellcheck: 'false', placeholder,
-                value: textOf(metadata[name]), 'aria-label': connectorName(connector) + ' ' + name.replace('_', ' ')});
-            const male = field('fallback_male', 'maleadult02');
-            const female = field('fallback_female', 'femaleadult02');
+                value: textOf(metadata[name]), 'aria-label': connectorName(connector) + ' ' + name.replaceAll('_', ' ')});
+            // [metadata name, caption]. The race voices win over the two gender voices; blank ones do not apply.
+            const genders = [['fallback_male', 'Male fallback', 'maleadult02'], ['fallback_female', 'Female fallback', 'femaleadult02']];
+            const races = [['fallback_child_male', 'Boy'], ['fallback_child_female', 'Girl'], ['fallback_ghoul_male', 'Ghoul, male'],
+                ['fallback_ghoul_female', 'Ghoul, female'], ['fallback_supermutant', 'Super Mutant'], ['fallback_synth', 'Gen 1 or 2 synth'], ['fallback_robot', 'Robot']];
+            const inputs = new Map([...genders, ...races].map(([name, , placeholder]) => [name, field(name, placeholder || 'By gender')]));
+            const labelled = ([name, caption]) => h('label', {}, caption, inputs.get(name));
             const save = h('button', {type: 'button', class: 'btn-save', text: 'Save', disabled: true});
-            const changed = () => male.value.trim() !== textOf(metadata.fallback_male) || female.value.trim() !== textOf(metadata.fallback_female);
-            [male, female].forEach(input => input.addEventListener('input', () => {
+            const changed = () => [...inputs].some(([name, input]) => input.value.trim() !== textOf(metadata[name]));
+            inputs.forEach(input => input.addEventListener('input', () => {
                 save.disabled = !changed();
                 if (changed()) dirty.add(connector.id); else dirty.delete(connector.id);
             }));
             save.addEventListener('click', async () => {
-                const values = {fallback_male: male.value.trim(), fallback_female: female.value.trim()};
+                const values = Object.fromEntries([...inputs].map(([name, input]) => [name, input.value.trim()]));
                 if (Object.values(values).some(value => value !== '' && !VOICE_ID.test(value))) {
                     report('A voice ID has letters, digits, "_", "-" and "." only.', 'error');
                     return;
@@ -704,7 +708,9 @@ SynthUi.page('tts-studio', ctx => {
             });
             const card = h('section', {class: 'tts-fallback-card'},
                 h('h3', {text: connectorName(connector)}), h('p', {class: 'synth-muted', text: connector.driver || '-'}),
-                h('div', {class: 'tts-genders'}, h('label', {}, 'Male fallback', male), h('label', {}, 'Female fallback', female)), save);
+                h('div', {class: 'tts-genders'}, genders.map(labelled)),
+                h('details', {class: 'tts-races', open: races.some(([name]) => textOf(metadata[name]) !== '')}, h('summary', {text: 'By Race'}),
+                    h('div', {class: 'tts-genders'}, races.map(labelled))), save);
             return card;
         };
         body.replaceChildren(...(connectors.length ? connectors.map(fallbackCard)

@@ -11,6 +11,11 @@ call) and `TWO_STEP_ACTION_TIMEOUT_MS` (default 4000, clamped to 500..10000), un
 Connectors**. The connector must be an `openaijson` row or a non-reasoning `openrouterjson` row, the same set Auto
 Chat's player connector accepts (`PlayerRewriteDriver`); other rows fail closed.
 
+`ACTIONS_BACKUP_ALWAYS` (default `false`) sends the choices the decision model would make (Jev actions, combat first,
+companion orders, songs) to `CORE_CONNECTOR_TWO_STEP` while that row is usable. `ACTIONS_SHORT_CHOICES` (default
+`false`) shows the second call only the people named in the line or reply, the player and the first four others; the
+answer is still checked against the full catalogue.
+
 ## Behaviour
 
 - The catalogue shown to the second call is exactly the one already negotiated for the request: enabled for the
