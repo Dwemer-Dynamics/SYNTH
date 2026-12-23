@@ -41,6 +41,8 @@ use PgSql\Connection as PgSqlConnection;
 use RuntimeException;
 use Synth\Core\DbManager\Dao\NpcDao;
 use Synth\Core\DbManager\Database;
+use Synth\Core\Entities\System\MusicConnector;
+use Synth\Managers\Music\MusicProvider;
 use Synth\Managers\Notification\NotifyPublisher;
 
 final class EntityEditor
@@ -594,6 +596,9 @@ final class EntityEditor
      */
     public function create(string $name, array $values): array
     {
+        if ($name === 'music-connector') {
+            throw EditError::conflict('Music connectors are fixed presets, one per service. Change a preset instead.');
+        }
         if (in_array($name, self::LIBRARY, true)) {
             return $this->changeLibraryRow($name, null, $values, null);
         }
@@ -653,6 +658,27 @@ final class EntityEditor
      */
     public function update(string $name, array $key, array $values, ?string $expectedRevision = null): array
     {
+        if ($name === 'music-connector') {
+            return $this->inProfileTransaction(function () use ($name, $key, $values, $expectedRevision): array {
+                $this->requireWritable($name);
+                [$whereSql, $keyParams, $keyTypes] = $this->keyCondition($name, $key);
+                $locked = $this->db()->executeQuery(
+                    'SELECT ' . $this->selectList($name) . ' FROM ' . $this->table($name) . $whereSql . ' FOR UPDATE',
+                    $keyParams,
+                    $keyTypes
+                )->fetchAssociative();
+                if (!is_array($locked)) {
+                    throw EditError::notFound('No record has this key.', 'record_not_found');
+                }
+                $current = $this->toArray($name, $locked);
+                if (array_key_exists('driver', $values) && $values['driver'] !== $current['driver']) {
+                    throw EditError::invalid('A music preset keeps its service.');
+                }
+                $merged = $values + $current;
+                MusicConnector::validate($merged);
+                return $this->updateRecord($name, $key, $values, $expectedRevision);
+            });
+        }
         if (in_array($name, self::LIBRARY, true)) {
             return $this->changeLibraryRow($name, $key, $values, $expectedRevision);
         }
@@ -890,6 +916,9 @@ final class EntityEditor
      */
     public function delete(string $name, array $key, ?string $expectedRevision = null): void
     {
+        if ($name === 'music-connector') {
+            throw EditError::conflict('Music presets cannot be deleted. Turn music off in Global Settings instead.');
+        }
         if (in_array($name, self::LIBRARY, true)) {
             $this->changeLibraryRow($name, $key, null, $expectedRevision);
             return;
@@ -1559,6 +1588,10 @@ final class EntityEditor
         if ($name === 'item-description-custom' || $name === 'item-description') {
             $record['origin'] = $row['origin'];
             $record['revision'] = $row['revision'] ?? null;
+        }
+        if ($name === 'music-connector') {
+            $record['service'] = MusicConnector::SERVICES[$record['driver']] ?? $record['driver'];
+            $record['key_status'] = MusicProvider::keyStatus($record);
         }
 
         return $record;

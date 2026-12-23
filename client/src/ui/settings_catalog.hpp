@@ -28,6 +28,7 @@ enum class SettingKind : unsigned char {
     keybind,   // DirectInput scan code within [minimum, maximum]
     action,    // momentary control that sets a bool the runtime re-arms
     microphone,  // Windows recording-device endpoint ID, chosen from a list of connected devices
+    choice,    // std::uint32_t index into `options`, within [minimum, maximum]
 };
 
 struct Setting final {
@@ -41,6 +42,7 @@ struct Setting final {
     double minimum{};
     double maximum{};
     double step{};
+    std::span<const char* const> options{};  // choice labels, in index order
 
     [[nodiscard]] constexpr bool interactive() const noexcept {
         return kind != SettingKind::section && kind != SettingKind::note;
@@ -137,6 +139,9 @@ namespace detail {
 // nearest eligible NPC within hearing range for the current chat mode. The
 // visible notes say where a rebind takes effect: the framework registry only
 // mirrors SYNTH's INI for conflict checks and is never read back.
+// Theme Colour presets, in INI order. ui/theme_colour.hpp holds their colours.
+inline constexpr const char* theme_colours[] = {"Pip-Boy Green", "Amber", "Blue", "White", "Match Game HUD Colour"};
+
 inline constexpr Setting hotkeys_page[] = {
     {"Chat & Tools", "", "", "", SettingKind::section},
     {"Start here: bind Chat or Push-To-Talk, plus SYNTH Control.",
@@ -321,6 +326,9 @@ inline constexpr Setting behavior_page[] = {
     {"Recent Context", "Flat only. Show the latest conversation lines in a corner while you play. "
      "The SYNTH menu switches it too. Applies live.",
      "Menu", "RecentContext", SettingKind::toggle},
+    {"Theme Colour", "Flat only. Colour of the SYNTH menus, chat, prompts and status HUD. Match Game HUD Colour "
+     "reads your HUD colour from Fallout4Prefs.ini when a menu opens. A theme pack's override.css wins over this.",
+     "Menu", "ThemeColour", SettingKind::choice, 0, 4, 1, theme_colours},
     {"Automatic NPC Portraits", "Flat only. Upload a game view to SYNTH for a missing portrait when aiming at an NPC. "
      "Waits 15 seconds after registration and between portraits. Applies live. Manual refresh still works.",
      "PipVision", "AutoPortraits", SettingKind::toggle},
@@ -394,6 +402,7 @@ inline constexpr std::array<Page, 6> pages{{
     if (section == "PipVision" && key == "AutoPortraits") return boolean(configuration.behavior.auto_portraits);
     if (section == "Menu" && key == "UiScale") return configuration.menu_scale;
     if (section == "Menu" && key == "RecentContext") return boolean(configuration.hud_corners.recent);
+    if (section == "Menu" && key == "ThemeColour") return configuration.theme_colour;
     if (section == "Input") {
         if (key == "PushToTalkEnabled") return boolean(configuration.input.push_to_talk_enabled);
     } else if (section == "Hotkeys") {

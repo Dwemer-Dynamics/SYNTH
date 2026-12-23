@@ -264,6 +264,8 @@ struct Config {
     AudioConfig audio{};
     ToolsConfig tools{};
     std::uint32_t menu_scale{100};
+    // Theme Colour preset: 0 Pip-Boy Green, 1 Amber, 2 Blue, 3 White, 4 match the game HUD colour.
+    std::uint32_t theme_colour{0};
     HudCorners hud_corners{};
     VrHapticsConfig vr_haptics{};
     VrWristConfig vr_wrist{};
@@ -701,6 +703,11 @@ inline void apply(Config& config,
         const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), percent);
         config.menu_scale = error == std::errc{} && end == value.data() + value.size() &&
             percent >= 100 && percent <= 200 && percent % 10 == 0 ? percent : 100;
+    }
+    else if (section == "Menu" && key == "ThemeColour") {
+        // A malformed display preference falls back to Pip-Boy Green.
+        config.theme_colour = value.size() == 1 && value.front() >= '0' && value.front() <= '4'
+                                  ? static_cast<std::uint32_t>(value.front() - '0') : 0u;
     }
     else if (section == "Tools" && key == "InitializeSYNTH")
         config.tools.initialize_requested = parse_bool(value, qualified);

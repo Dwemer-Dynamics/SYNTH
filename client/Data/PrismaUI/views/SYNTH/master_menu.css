@@ -346,7 +346,7 @@
 }
 #master-modal .setting-btn:is(:hover, :focus):not(:disabled) svg { color: var(--fo-ink); }
 #master-modal header [data-close] { border: 1px solid var(--frame); background: var(--surface-raised); }
-#master-menu-server { color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+#master-menu-server { color: var(--synth-online); letter-spacing: .08em; text-transform: uppercase; }
 #master-menu-server.offline { color: var(--warn); }
 #target { color: var(--fo); text-transform: uppercase; letter-spacing: .08em; }
 #hud-layout { border-top-color: var(--frame); }

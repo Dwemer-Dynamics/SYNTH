@@ -10,7 +10,7 @@
             max-height: 92vh;
             overflow: auto;
             line-height: normal;
-            box-shadow: 0 12px 60px #0009;
+            box-shadow: 0 12px 60px rgba(var(--synth-shade), .6);
         }
         #startup header {
             padding: 14px 28px;
@@ -74,6 +74,10 @@
             #startup .connection-strip { grid-template-columns: repeat(auto-fit, minmax(min(8em, 100%), 1fr)); }
         }
     </style>
+    <link rel="stylesheet" href="theme/layout.css">
+    <link rel="stylesheet" href="theme/default.css">
+    <link rel="stylesheet" href="theme/override.css">
+    <script src="theme.js"></script>
 </head>
 <body>
     <section class="panel" id="startup" aria-labelledby="startup-title" hidden>

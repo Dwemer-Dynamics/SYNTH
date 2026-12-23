@@ -137,6 +137,7 @@ function synth_rechat_reserve_continuation($db, array $event, array $policy, ?st
             if ($preparing && ((!$bufferActions && ($policy['allow_actions'] ?? true)!==false) || ($policy['random_narration'] ?? true)!==false)) {
                 throw new SYNTHRechatWaitForReceipt();
             }
+            $parentIsSong = !empty($proof['line']['payload']['music_song']);
             $origin=synth_rechat_action_chain_origin($connection,$event,$proof['request']);
             $rootRequest=$origin['request_id'];
             $chain=synth_rechat_find_chain($connection,$event,$rootRequest);
@@ -165,7 +166,7 @@ function synth_rechat_reserve_continuation($db, array $event, array $policy, ?st
                     $policy['random_narration'] = false;
                 }
                 $mode=$policy['mode']==='random' ? ['tight','conversational','group'][random_int(0,2)] : $policy['mode'];
-                $budget=($policy['private'] || $initialTerminal!==null) ? 0 : synth_rechat_roll_budget($policy['rounds'],$policy['probability']);
+                $budget=($policy['private'] || $initialTerminal!==null || $parentIsSong) ? 0 : synth_rechat_roll_budget($policy['rounds'],$policy['probability']);
                 $terminal=$policy['private'] ? 'private' : ($initialTerminal ?? ($budget===0 ? 'budget_exhausted' : null));
                 $chain=\Synth\Core\DbManager\Dao\RechatChainDao::current()->insert([$event['session_id'],$rootRequest,$event['generation'],$event['context_sequence'],$event['turn_id'],
                      $event['runtime_variant'],$mode,json_encode($policy,JSON_THROW_ON_ERROR),$budget,$terminal]);
@@ -179,7 +180,7 @@ function synth_rechat_reserve_continuation($db, array $event, array $policy, ?st
             }
             $terminal=$chain['terminal_reason'];
             $used=intval($chain['used_rounds']); $budget=intval($chain['budget']);
-            if ($terminal===null && $used>=$budget) $terminal='budget_exhausted';
+            if ($terminal===null && ($used>=$budget || $parentIsSong)) $terminal='budget_exhausted';
             $round=$terminal===null ? $used+1 : null;
             $saved=\Synth\Core\DbManager\Dao\RechatContinuationDao::current()->insert([$event['session_id'],$event['request_id'],$chain['id'],$parent,$event['payload']['reply_to_line_id'],
                  $proof['response_sha256'],$round,$terminal===null ? 'reserved' : 'terminal',$terminal]);

@@ -1301,6 +1301,8 @@ function synth_protocol_validate_event(array $event): array
     // A described Interact action (flat wheel) rides on the wheel's grants; InteractManager owns its rules.
     $actionIssue = \Synth\Managers\InteractManager\PlayerAction::issue($event);
     if ($actionIssue !== null) synth_protocol_fail('invalid_payload', 422, [$actionIssue]);
+    $actionRefusal = \Synth\Managers\InteractManager\PlayerAction::refusal($event);
+    if ($actionRefusal !== null) synth_protocol_fail($actionRefusal, $actionRefusal === 'rate_limited' ? 429 : 409);
     $originIssue = \Synth\Managers\ListenerManager\TurnAdmission::textOriginIssue($event);
     if ($originIssue !== null) synth_protocol_fail('invalid_payload',422,[$originIssue]);
     // Daily routines are applied by the flat game only; a VR or v1 declaration is refused rather than silently ignored.

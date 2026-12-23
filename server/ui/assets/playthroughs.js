@@ -240,6 +240,9 @@ SynthUi.page('playthroughs', ctx => {
                 ].join(' · ')}));
             }
             field('more').hidden = !data.more;
+            // CHIM shows only "No copies yet." until there is a copy to restore.
+            field('copies-empty').hidden = catalogue.size > 0;
+            field('copies-form').hidden = catalogue.size === 0;
             resetTimeline();
             let message = catalogue.size + ' archives loaded.';
             if (unconfirmed && catalogue.has(unconfirmed)) {
@@ -531,7 +534,13 @@ SynthUi.page('playthroughs', ctx => {
         h('td', {}, 'Events: ' + Number(item.eventlog_count ?? 0).toLocaleString(),
             h('div', {text: 'World knowledge: ' + Number(item.worldknowledge_count ?? 0).toLocaleString()}),
             h('div', {class: 'synth-muted', text: size(item.size_bytes)})),
-        h('td', {text: item.notes ?? ''})), refreshActive);
+        h('td', {text: item.notes ?? ''})), refreshActive, total => {
+        // As in CHIM, Make A Copy shows its form only once a save is recorded; the save picker then loads.
+        const had = !field('make-form').hidden;
+        field('make-empty').hidden = total > 0;
+        field('make-form').hidden = total === 0;
+        if (total > 0 && !had && !picker.options.length) inspect('refresh');
+    });
 
     (async () => {
         try {
