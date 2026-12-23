@@ -1026,6 +1026,17 @@
                 "file": "Version20270125100100.structure.txt",
                 "entries": 8
             }
+        },
+        "Version20270126100100": {
+            "class": "Synth\\Migrations\\Version20270126100100",
+            "files": {
+                "Version20270126100100.php": "5585ac0e37b35961c16b4724d000ca8de54ac3a9c94f829c85057c55c3fcbd19",
+                "Version20270126100100.structure.txt": "0ee3e568c5c4b636653708ee11b7eb5f7435ce78129150ea92bfcd136083e77b"
+            },
+            "structure": {
+                "file": "Version20270126100100.structure.txt",
+                "entries": 20
+            }
         }
     }
 }

@@ -15,7 +15,7 @@ use Synth\Core\Entities\System\LocationPlace;
 //   near   the nearest places this playthrough has discovered or named, with a rough distance ("Known places nearby: Concord
 //          (about 300 m).").
 //   named  outdoors, the place the player named that the anchor lies in ("Red Rocket Camp is a place the player named."),
-//          with its description (LocationPlaces).
+//          with its description (LocationPlaces: this playthrough's places and the shared ones).
 //   about  the description the player gave the current game location ("Diamond City: ...", Locations page override).
 //
 // The player's game location overrides (core_location_override) apply to all of them: a shown name replaces the game's name,
@@ -246,11 +246,11 @@ final class LocationVicinity
         return $parts === [] ? '' : 'Known places nearby: '.implode(', ', $parts).'.';
     }
 
-    /** The playthrough's named places within NEAR_UNITS of the anchor, nearest first; [] when they cannot be read. */
+    /** The named places the playthrough sees within NEAR_UNITS of the anchor, nearest first; [] when they cannot be read. */
     private static function namedNear(object $db, string $playthrough, int $currentMap, array $anchor): array
     {
         try {
-            return LocationPlace::near($db, $playthrough, $currentMap, $anchor[0], $anchor[1], self::NEAR_UNITS, LocationPlace::MAX_PER_PLAYTHROUGH);
+            return LocationPlace::near($db, $playthrough, $currentMap, $anchor[0], $anchor[1], self::NEAR_UNITS);
         } catch (\Throwable) {
             return [];
         }
