@@ -114,6 +114,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         'Synth\\Migrations\\Version20270127100000',
         'Synth\\Migrations\\Version20270127100100',
         'Synth\\Migrations\\Version20270127100200',
+        'Synth\\Migrations\\Version20270223100000',
     ];
     private const BASELINE = self::SHIPPED_VERSIONS[0];
     private const LATER = 'Synth\\Migrations\\Version29990101000001';
