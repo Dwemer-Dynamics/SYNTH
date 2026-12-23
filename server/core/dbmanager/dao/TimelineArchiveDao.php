@@ -8,15 +8,58 @@ namespace Synth\Core\DbManager\Dao;
 final class TimelineArchiveDao {
     use UsesEntityManager;
 
-    /** The catalogue remains readable after the original runtime rows have gone. */
-    public function catalogue(string $after, bool $includeState = false): array {
-        return $this->connection()->fetchAllAssociative(<<<'SQL'
-            SELECT archive_id, source_scope, snapshot_id, label, created_at,
-                CASE WHEN state_copy IS NULL THEN 'transcript' WHEN jsonb_exists(state_copy, 'head') THEN 'history'
-                    WHEN jsonb_exists(state_copy, 'branch') THEN 'branch' ELSE 'state' END AS kind, jsonb_array_length(entries) AS total
+    /** What a page shows of an archive. A copy is in use while a load will follow it or its world is live. */
+    private const LISTED = <<<'SQL'
+        archive_id, source_scope, snapshot_id, label, created_at, deleted_at,
+        CASE WHEN state_copy IS NULL THEN 'transcript' WHEN jsonb_exists(state_copy, 'head') THEN 'history'
+            WHEN jsonb_exists(state_copy, 'branch') THEN 'branch' ELSE 'state' END AS kind, jsonb_array_length(entries) AS total,
+        (selected_save IS NOT NULL OR natural_state IS NOT NULL)::int AS in_use
+        SQL;
+
+    /** The catalogue remains readable after the original runtime rows have gone. $deleted lists Recovery instead. */
+    public function catalogue(string $after, bool $includeState = false, bool $deleted = false): array {
+        return $this->connection()->fetchAllAssociative('SELECT ' . self::LISTED . '
             FROM public.core_timeline_archive WHERE archive_id > CAST(? AS uuid)
-              AND (state_copy IS NULL OR CAST(? AS boolean)) ORDER BY archive_id LIMIT 51
-            SQL, [$after ?: '00000000-0000-0000-0000-000000000000', $includeState ? 'true' : 'false']);
+              AND (state_copy IS NULL OR CAST(? AS boolean)) AND deleted_at IS ' . ($deleted ? 'NOT NULL' : 'NULL') . '
+            ORDER BY archive_id LIMIT 51', [$after ?: '00000000-0000-0000-0000-000000000000', $includeState ? 'true' : 'false']);
+    }
+
+    /**
+     * Review or move unused copies to Recovery. The commit takes the lock every switch and restore takes, so a copy cannot
+     * be chosen for a load while it is deleted. One changed, used or missing copy refuses the whole set.
+     *
+     * @param list<string> $ids
+     */
+    public function remove(array $ids, ?array $review): ?array {
+        return $this->inTransaction(function () use ($ids, $review): ?array {
+            $db = $this->connection();
+            if ($review !== null) {
+                $db->executeStatement('LOCK TABLE public.core_timeline_archive IN SHARE ROW EXCLUSIVE MODE NOWAIT');
+            }
+            $chosen = json_encode($ids, JSON_THROW_ON_ERROR);
+            $rows = $db->fetchAllAssociative('SELECT ' . self::LISTED . ' FROM public.core_timeline_archive
+                WHERE deleted_at IS NULL AND archive_id::text IN (SELECT jsonb_array_elements_text(CAST(? AS jsonb)))
+                ORDER BY archive_id', [$chosen]);
+            if (count($rows) !== count($ids) || array_sum(array_column($rows, 'in_use')) !== 0) {
+                return null;
+            }
+            $digest = hash('sha256', json_encode($rows, JSON_THROW_ON_ERROR));
+            if ($review === null) {
+                return ['id' => $db->fetchOne('SELECT gen_random_uuid()'), 'digest' => $digest, 'rows' => $rows];
+            }
+            if (!hash_equals($review['digest'], $digest)) {
+                return null;
+            }
+            $db->executeStatement('UPDATE public.core_timeline_archive SET deleted_at = now()
+                WHERE archive_id::text IN (SELECT jsonb_array_elements_text(CAST(? AS jsonb)))', [$chosen]);
+            return ['id' => $review['id'], 'total' => count($rows)];
+        });
+    }
+
+    /** Put one deleted copy back in the list. Null when it is not in Recovery any more. */
+    public function recover(string $id): ?array {
+        return (int) $this->connection()->executeStatement('UPDATE public.core_timeline_archive SET deleted_at = NULL
+            WHERE archive_id = CAST(? AS uuid) AND deleted_at IS NOT NULL', [$id]) === 1 ? ['id' => $id] : null;
     }
 
     /** Page the stored projection without exposing any runtime payload. */
@@ -25,6 +68,7 @@ final class TimelineArchiveDao {
             SELECT entries->i FROM public.core_timeline_archive
             CROSS JOIN LATERAL generate_series(CAST(? AS integer), LEAST(CAST(? AS integer) + 49,
                 jsonb_array_length(entries) - 1)) AS i WHERE archive_id = CAST(? AS uuid) AND state_copy IS NULL
+                AND deleted_at IS NULL
             SQL, [$offset, $offset, $id]);
     }
 
@@ -90,7 +134,7 @@ final class TimelineArchiveDao {
             $db = $this->connection();
             $entries = $snapshot === null ? $this->chronology($source) : $db->fetchOne(<<<'SQL'
                 SELECT entries::text FROM public.core_timeline_archive WHERE archive_id = CAST(? AS uuid) AND state_copy IS NULL
-                    AND source_scope = ? AND snapshot_id IS NULL FOR SHARE
+                    AND source_scope = ? AND snapshot_id IS NULL AND deleted_at IS NULL FOR SHARE
                 SQL, [$snapshot, $source]);
             if (!$entries || strlen($entries) > 16777216) {
                 return null;
