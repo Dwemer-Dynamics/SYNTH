@@ -59,8 +59,13 @@ final class DiaryConnector
             return [self::id($global), 'global'];
         }
         if ($role === 'player') {
+            $large = (int) ($environment['CORE_CONNECTOR_LARGE'] ?? 0);
             foreach (self::PLAYER_DEFAULTS as $key) {
                 $value = trim((string) ($environment[$key] ?? ''));
+                // An unset writer model uses the Large Tasks Model everywhere else, so the player's diary does too.
+                if ($large > 0 && $key !== 'CORE_CONNECTOR_PLAYER' && ($value === '' || $value === '0')) {
+                    return [$large, $key];
+                }
                 if ($value !== '') {
                     return [(int) $value, $key];
                 }

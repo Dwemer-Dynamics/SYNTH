@@ -1027,6 +1027,12 @@
                 "entries": 8
             }
         },
+        "Version20270125110000": {
+            "class": "Synth\\Migrations\\Version20270125110000",
+            "files": {
+                "Version20270125110000.php": "18f1bd0d97ea72d69f73ae657eeab3529e06c7384dcc9dc3fbb8c2446152e5ea"
+            }
+        },
         "Version20270126100100": {
             "class": "Synth\\Migrations\\Version20270126100100",
             "files": {

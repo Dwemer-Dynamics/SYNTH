@@ -129,6 +129,7 @@ not frozen until Phase B.
 | `dialogue.animations` | `SYNTH_ANIMATIONS` | bool | true | G P ? |
 | `dialogue.inline_narration` | `INLINE_NARRATION_MODE` | enum `disabled narrator npc text_only` | disabled | G (narrator-managed today; stays out of profile/NPC, as `setOldGlobals()` skips it) |
 | `dialogue.strip_asterisks.player_input` / `.player_autochat` / `.npc_output` | `REMOVE_ASTERISKS_FROM_PLAYER_INPUT` etc. | bool | true | G (narrator-managed; as above) |
+| `dialogue.player_actions_as_typed` | `READ_PLAYER_ACTIONS_AS_TYPED` | bool | false | G (narrator-managed; as above) |
 | `dialogue.player_respeech` | `PLAYER_RESPEECH` | bool | true | G |
 | `dialogue.player_speech_style` | `PLAYER_SPEECH_STYLE` | multiline_text | `''` | G |
 | `dialogue.emotions` | `use_emotions_expression` | bool | false | G |
