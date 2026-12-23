@@ -29,12 +29,21 @@ final class FollowActorOrder
     // issue it.
     public static function supported(array $event): bool
     {
+        if (CompanionOrders::withholdsListenerOrders($event)) {
+            return false;
+        }
         return ($event['protocol_version'] ?? 1) === 2
             && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
             && ($event['runtime_variant'] !== 'vr' || in_array('dialogue.native_turn', $event['capabilities'] ?? [], true))
             && in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)
             && in_array($event['payload']['control']['mode'] ?? 'STANDARD', ['STANDARD', 'WHISPER', 'CLOSE', 'SHOUT'], true)
             && count(array_diff(['dialogue.turn_ownership', 'action.order_verified', self::CAPABILITY], $event['capabilities'] ?? [])) === 0;
+    }
+
+    // Tells whether a target names the player (who is followed via FollowPlayer, not Follow).
+    public static function namesPlayer(mixed $target, ?string $playerName = null): bool
+    {
+        return CombatDecideFirst::namesPlayer($target, $playerName);
     }
 
     // True when an emitted or recorded action is a Follow of another actor.

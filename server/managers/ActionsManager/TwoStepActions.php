@@ -17,6 +17,7 @@ declare(strict_types=1);
 namespace Synth\Managers\ActionsManager;
 
 use Synth\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
+use Synth\Drivers\Llm\Response\JsonReplyStream;
 use Synth\Managers\DecisionManager\ChoiceQuestion;
 use Synth\Managers\DecisionManager\ChoiceResult;
 use Synth\Managers\DecisionManager\TypedChoice;
@@ -38,6 +39,8 @@ final class TwoStepActions
     private const PEOPLE = ['MoveTo' => 'target', 'Inspect' => 'target'];
     /** People still offered when neither line names them. */
     private const UNNAMED_PEOPLE = 4;
+    /** Closed-choice actions whose single offered label is the only argument read (stray item/amount ignored). */
+    private const CLOSED_CHOICE_CODES = ['PickupItem', 'MoveTo', 'GoThrough', 'TravelTo', 'SetPace'];
 
     /**
      * True when the TWO_STEP_ACTIONS_ENABLED setting is on.
@@ -132,6 +135,24 @@ final class TwoStepActions
             ];
             if (count($catalog) >= self::MAX_CATALOG) {
                 break;
+            }
+        }
+        if (!isset($catalog[GoThroughAction::CODE]) && count($catalog) < self::MAX_CATALOG
+            && GoThroughAction::supported($event)) {
+            $entrances = GoThroughAction::candidates($event);
+            if ($entrances !== []) {
+                $decl = GoThroughAction::declaration();
+                $row = GoThroughAction::rowFor([
+                    'description' => $decl->description,
+                    'summary' => GoThroughAction::SUMMARY,
+                    'parameters' => $decl->parameters,
+                ], $entrances);
+                $catalog[GoThroughAction::CODE] = [
+                    'description' => mb_strcut((string) $row['description'], 0, 240, 'UTF-8'),
+                    'properties' => ['target' => mb_strcut((string) ($row['arguments']['target'] ?? ''), 0, 160, 'UTF-8')],
+                    'required' => ['target'],
+                    'enums' => ['target' => GoThroughAction::labels($entrances)],
+                ];
             }
         }
 
@@ -248,28 +269,81 @@ final class TwoStepActions
             return null;
         }
         $code = trim($answer['action']);
+        if (!isset($catalog[$code]) && strcasecmp($code, 'attack') === 0 && isset($catalog['Attack'])) {
+            $code = 'Attack';
+        }
         if (!isset($catalog[$code])) {
             return null;
         }
+        $hasArgumentsKey = array_key_exists('arguments', $answer);
         $given = $answer['arguments'] ?? [];
         if (!is_array($given) || ($given !== [] && array_is_list($given))) {
             return null;
         }
+        // #705: Attack requires exactly one target — accept nested arguments.target or flat target,
+        // and reject conflicting top-level + nested targets or duplicate JSON target keys.
+        if ($code === 'Attack') {
+            if (JsonReplyStream::hasDuplicateTopLevelKey($text, 'target')
+                || JsonReplyStream::hasDuplicateTopLevelKey($text, 'arguments')) {
+                return null;
+            }
+            if ($hasArgumentsKey && array_key_exists('target', $answer)) {
+                return null;
+            }
+            if ($hasArgumentsKey) {
+                if (JsonReplyStream::hasMultipleEntries($text, 'arguments') || array_keys($given) !== ['target']) {
+                    return null;
+                }
+            } elseif (array_key_exists('target', $answer)) {
+                $given = ['target' => $answer['target']];
+            }
+        }
         $entry = $catalog[$code];
+        // Surrender: always targets the player; a target naming the player is kept as a bare answer.
+        if ($code === 'Surrender') {
+            if (!CombatDecideFirst::acceptsSurrenderArguments($given)) {
+                return null;
+            }
+            return ['code' => 'Surrender', 'args' => []];
+        }
+        // TakeCapsFromPlayer: the player is always the source; a target naming the player is kept.
+        if ($code === 'TakeCapsFromPlayer') {
+            $normalized = PlayerExchange::normalizeTakeCapsArguments($given);
+            if ($normalized === null) {
+                return null;
+            }
+            $args = ['amount' => (string) $normalized['amount']];
+            if (isset($entry['properties']['target'])) {
+                $args['target'] = $normalized['target'];
+            }
+            return ['code' => 'TakeCapsFromPlayer', 'args' => $args];
+        }
+        $isClosedChoice = in_array($code, self::CLOSED_CHOICE_CODES, true);
         $args = [];
         foreach ($entry['properties'] as $name => $_) {
             if (!array_key_exists($name, $given)) {
                 continue;
             }
             $value = $given[$name];
+            if ($value === null) {
+                continue;
+            }
             if (is_int($value) || is_float($value)) {
                 $value = (string) $value;
             }
             if (!is_string($value)) {
+                if ($isClosedChoice && in_array($name, ['item', 'amount'], true) && !in_array($name, $entry['required'], true)) {
+                    continue;
+                }
                 return null;
             }
             $value = trim($value);
-            if ($value === '') {
+            // Ignore blank placeholders ("none", "null", "n/a") in unused/optional arguments.
+            if ($value === '' || (!in_array($name, $entry['required'], true) && ActionDeclaration::isBlankArgument($value))) {
+                continue;
+            }
+            // Closed-choice actions read only their offered label; ignore stray optional item/amount.
+            if ($isClosedChoice && in_array($name, ['item', 'amount'], true) && !in_array($name, $entry['required'], true)) {
                 continue;
             }
             if (strlen($value) > self::MAX_VALUE_BYTES || !preg_match('//u', $value)
@@ -353,6 +427,9 @@ final class TwoStepActions
             return null;
         }
         $code = trim($answer['action']);
+        if (!isset($catalog[$code]) && strcasecmp($code, 'attack') === 0 && isset($catalog['Attack'])) {
+            $code = 'Attack';
+        }
         if (isset($catalog[$code])) {
             return $code;
         }

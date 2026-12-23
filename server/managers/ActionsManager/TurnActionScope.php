@@ -54,4 +54,65 @@ final class TurnActionScope
             $gameRequest[3] = preg_replace('/^[^:]+:\s*/', '', $gameRequest[3]);
         }
     }
+
+    /**
+     * True when the addressed NPC or turn context reports an active quest scene (dialogue travel is refused then).
+     *
+     * @param array<string, mixed> $event
+     * @param array<string, mixed> $context
+     */
+    public static function inQuestScene(array $event, array $context = []): bool
+    {
+        if (($event['payload']['in_quest_scene'] ?? null) === true
+            || ($event['payload']['quest_scene_active'] ?? null) === true
+            || ($context['payload']['world']['quest_scene_active'] ?? null) === true) {
+            return true;
+        }
+        $target = $context['target'] ?? $context['payload']['target'] ?? null;
+        $targetForm = is_array($target) ? strtoupper(strval($target['form_id'] ?? '')) : '';
+        foreach ($context['payload']['actor_states'] ?? [] as $state) {
+            if (!is_array($state)) {
+                continue;
+            }
+            $stateForm = strtoupper(strval($state['actor']['form_id'] ?? ''));
+            if (($targetForm === '' || $stateForm === $targetForm)
+                && (($state['in_quest_scene'] ?? null) === true || ($state['quest_scene_active'] ?? null) === true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * TravelTo is offered to any managed NPC (with or without Background Life), starting anywhere (including
+     * interiors and walled settlements like Diamond City, Goodneighbor or Vaults), replacing active orders,
+     * and refusing only while the NPC is in an active quest scene.
+     *
+     * @param array<string, mixed> $event
+     * @param array<string, mixed> $context
+     */
+    public static function travelToAllowed(array $event, array $context = []): bool
+    {
+        return !self::inQuestScene($event, $context);
+    }
+
+    /**
+     * Withholds single-companion order offers when a group decision failed on an unaimed line.
+     */
+    public static function withholdOrderActions(): void
+    {
+        $withheld = ['FollowPlayer', 'StopFollowing', 'TakeASeat', 'SetPace', 'WaitHere', 'ReleaseWait', 'Sleep', 'Follow'];
+        $enabled = \Synth\Bootstrap::config('ENABLED_FUNCTIONS');
+        if (is_array($enabled)) {
+            \Synth\Bootstrap::set('ENABLED_FUNCTIONS', array_values(array_diff($enabled, $withheld)));
+        }
+        $functions = \Synth\Bootstrap::config('FUNCTIONS');
+        if (is_array($functions) && function_exists('getFunctionCodeName')) {
+            \Synth\Bootstrap::set('FUNCTIONS', array_values(array_filter(
+                $functions,
+                static fn ($entry): bool => !in_array(\getFunctionCodeName($entry['name'] ?? ''), $withheld, true)
+            )));
+        }
+    }
 }

@@ -30,6 +30,10 @@ final class TurnRechatPreparation
                 if (intval($ownedRound['round_number'])>=intval($ownedRound['budget'])) {
                     \Synth\Bootstrap::set('PROMPT_HEAD', \Synth\Bootstrap::config('PROMPT_HEAD') . ("\n[This is your final response in this exchange. Conclude your current thought naturally - you are not leaving, just finishing what you were saying for now.]"));
                 }
+                self::injectSealedGroupOrders(
+                    strval($ownedRound['origin_request_id'] ?? $ownedRound['chain_id'] ?? ''),
+                    is_array($ownedRound['selected_identity'] ?? null) ? $ownedRound['selected_identity'] : null
+                );
                 if ($ownedRound['role']==='narrator') {
                     $narrationRow=\Synth\Core\DbManager\Dao\PromptDao::current($db)->texts('random_narration_prompt');
                     $narrationPrompt=!empty($narrationRow['custom_prompt']) ? $narrationRow['custom_prompt'] : ($narrationRow['default_prompt'] ?? '');
@@ -314,5 +318,33 @@ final class TurnRechatPreparation
             $sqlfilter=" and type<>'prechat' "; // Will dismiss prechat entries by default. prechat are LLM responses still not displayed in-game
 
         return $sqlfilter;
+    }
+
+    /**
+     * Injects sealed opening-turn group orders (both this companion's accepted order and what the other companions
+     * accepted) into PROMPT_HEAD for subsequent Rechat turns of the same conversation.
+     *
+     * @param array<string, mixed>|null $speakerIdentity
+     */
+    public static function injectSealedGroupOrders(string $chainKey, ?array $speakerIdentity): string
+    {
+        if ($chainKey === '' || $speakerIdentity === null) {
+            return '';
+        }
+        $sealed = \Synth\Managers\ActionsManager\CompanionOrders::sealedGroupOrders($chainKey);
+        if ($sealed['accepted'] === [] && $sealed['refusals'] === []) {
+            return '';
+        }
+        $actorKey = \synth_wait_actor_key($speakerIdentity);
+        if ($actorKey === null) {
+            return '';
+        }
+        $declined = !empty($sealed['refusals'][$actorKey]);
+        $note = \Synth\Managers\ActionsManager\CompanionOrders::rechatOrderInstructions($sealed['accepted'], $actorKey, $declined);
+        if ($note !== '') {
+            \Synth\Bootstrap::set('PROMPT_HEAD', rtrim(strval(\Synth\Bootstrap::config('PROMPT_HEAD') ?? '')) . "\n" . $note);
+        }
+
+        return $note;
     }
 }

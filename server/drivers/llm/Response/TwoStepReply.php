@@ -74,6 +74,44 @@ final class TwoStepReply
         return ['choices' => [$choice], 'usage' => $usage];
     }
 
+    /**
+     * Parses a two-step action resolution JSON reply strictly, accepting a single nested attack target
+     * {"action":"attack","arguments":{"target":"..."}} while rejecting conflicting targets and duplicate keys.
+     *
+     * @param list<string> $allowedActions Action names accepted when non-empty (case-insensitive).
+     * @return array<string, mixed>|null
+     */
+    public static function parseActionReply(string $text, array $allowedActions = []): ?array
+    {
+        $reply = JsonReplyStream::completeReply($text);
+        if ($reply === null || !is_string($reply['action'] ?? null) || trim($reply['action']) === '') {
+            return null;
+        }
+        if ($allowedActions !== []) {
+            $matched = false;
+            foreach ($allowedActions as $allowed) {
+                if (strcasecmp($reply['action'], $allowed) === 0) {
+                    $matched = true;
+                    break;
+                }
+            }
+            if (!$matched) {
+                return null;
+            }
+        }
+        if (strcasecmp(trim($reply['action']), 'attack') === 0) {
+            if (!is_string($reply['target'] ?? null) || trim($reply['target']) === '') {
+                return null;
+            }
+            $extraKeys = array_diff(array_keys($reply), ['action', 'target']);
+            if ($extraKeys !== []) {
+                return null;
+            }
+        }
+
+        return $reply;
+    }
+
     // The configured reader may expect a different wire format from the fast request.
     private static function formatterFrame(string $text, string $finish, string $reader): ?string
     {
