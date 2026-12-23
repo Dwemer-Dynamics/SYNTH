@@ -1450,9 +1450,9 @@ void test_musician_performance_probe_and_runtime_seams() {
     }
 
     // Continuous live playback safety check.
-    const ContinueSafetyInput cont_ok{true, true, true, true, true, true, true, true, true, true, true, true};
+    const ContinueSafetyInput cont_ok{true, true, true, true, true, true, true, true, true, true, true, true, true, true, true};
     CHECK(can_continue_performance(cont_ok));
-    for (int fail_case = 0; fail_case < 12; ++fail_case) {
+    for (int fail_case = 0; fail_case < 15; ++fail_case) {
         auto bad = cont_ok;
         if (fail_case == 0) bad.non_player = false;
         if (fail_case == 1) bad.loaded_3d = false;
@@ -1466,6 +1466,9 @@ void test_musician_performance_probe_and_runtime_seams() {
         if (fail_case == 9) bad.actor_not_in_combat = false;
         if (fail_case == 10) bad.player_not_in_combat = false;
         if (fail_case == 11) bad.non_hostile = false;
+        if (fail_case == 12) bad.weapon_sheathed = false;
+        if (fail_case == 13) bad.not_in_power_armor = false;
+        if (fail_case == 14) bad.not_knocked_down = false;
         CHECK(!can_continue_performance(bad));
     }
 

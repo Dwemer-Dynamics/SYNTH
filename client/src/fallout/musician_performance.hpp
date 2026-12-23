@@ -76,6 +76,9 @@ struct ContinueSafetyInput final {
     bool actor_not_in_combat{};
     bool player_not_in_combat{};
     bool non_hostile{};
+    bool weapon_sheathed{};
+    bool not_in_power_armor{};
+    bool not_knocked_down{};
 };
 
 struct MusicianSignals final {
@@ -218,7 +221,8 @@ inline constexpr std::array<std::string_view, 11> stage_furniture_tokens{
 [[nodiscard]] inline bool can_continue_performance(const ContinueSafetyInput& in) noexcept {
     return in.non_player && in.loaded_3d && in.not_deleted && in.not_disabled && in.same_cell &&
            in.actor_alive && in.player_alive && in.actor_not_bleeding_out && in.player_not_bleeding_out &&
-           in.actor_not_in_combat && in.player_not_in_combat && in.non_hostile;
+           in.actor_not_in_combat && in.player_not_in_combat && in.non_hostile &&
+           in.weapon_sheathed && in.not_in_power_armor && in.not_knocked_down;
 }
 
 // Layer 3a: Case-insensitive class, faction, or actor keyword editor-ID match.
@@ -517,6 +521,9 @@ struct FlatFurnitureProbe final {
             .actor_not_in_combat = !actor->IsInCombat(),
             .player_not_in_combat = !player->IsInCombat(),
             .non_hostile = !actor->GetHostileToActor(player),
+            .weapon_sheathed = detail::actor_weapon_sheathed(*actor),
+            .not_in_power_armor = !RE::PowerArmor::ActorInPowerArmor(*actor),
+            .not_knocked_down = actor->knockState == 0,
         };
         return can_continue_performance(input);
     } catch (...) {

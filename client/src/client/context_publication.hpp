@@ -484,7 +484,7 @@ public:
             if (std::ranges::find(result, "agents.deactivate.v1") == result.end())
                 std::ranges::replace(result, "context.quests", "agents.deactivate.v1");
             if (std::ranges::find(result, "music.performance.v1") == result.end())
-                std::ranges::replace(result, "context.actor_factions", "music.performance.v1");
+                std::ranges::replace(result, "context.actor_state", "music.performance.v1");
         }
         // Advertise manual deactivation on both flat and VR from the first launch without overflowing capabilities_max.
         if (result.size() < capabilities_max && std::ranges::find(result, "agents.deactivate.v1") == result.end())
