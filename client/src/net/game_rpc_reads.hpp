@@ -2,6 +2,7 @@
 
 #include "core/snapshot.hpp"
 #include "core/quest_choices.hpp"
+#include "features/bgl/BglCourierFees.h"
 #include "features/bgl/BglLetterInbox.h"
 #include "features/bgl/BglPositions.h"
 #include "features/npcs/CharacterPlacement.h"

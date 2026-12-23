@@ -45,9 +45,9 @@ namespace synth {
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* object = RE::TESForm::GetFormByID<RE::TESBoundObject>(0xF);
             if (!player || !object) return {State::agreed, 0};
-            const auto epoch = game::FlatPickedReference::stamp();
+            const auto epoch = adapters::FlatPickedReference::stamp();
             const auto before = caps(*player, *object);
-            if (!before || game::menu_mode_active() || epoch != game::FlatPickedReference::stamp()) return {State::agreed, 0};
+            if (!before || game::menu_mode_active() || epoch != adapters::FlatPickedReference::stamp()) return {State::agreed, 0};
             if (before->items.empty()) return {State::free, 0};
             // One stack, as the confirmed caps transfer does: never more than agreed, never more than it holds.
             const auto largest = static_cast<std::size_t>(
@@ -60,7 +60,7 @@ namespace synth {
             tried = true;
             (void)player->RemoveItem(remove);
             // Native callbacks may cross a load boundary, whose save has its own caps.
-            const auto after = epoch == game::FlatPickedReference::stamp() ? caps(*player, *object) : std::nullopt;
+            const auto after = epoch == adapters::FlatPickedReference::stamp() ? caps(*player, *object) : std::nullopt;
             if (after && total(*after) == total(*before) - take) return {State::paid, take};
             if (after && total(*after) == total(*before)) return {State::free, 0};
         } catch (...) {
