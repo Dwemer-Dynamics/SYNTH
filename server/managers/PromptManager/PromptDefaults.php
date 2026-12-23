@@ -167,7 +167,7 @@ final class PromptDefaults
         'vision_npc_appearance' => [
             'Describe only how {name} looks: face, hair, build, skin, clothing, armor and anything carried, in two to four plain'
             .' sentences.',
-            'Describe appearance request for an NPC in the PipVision gallery. {name} is the NPC. "Ignore interface text,'
+            'Describe appearance request for an NPC in the PipVision gallery, and Background NPC Pictures. {name} is the NPC. "Ignore interface text,'
             .' subtitles and the HUD." and the UNSEEN answer stay fixed. Used by managers/VisualContext/PipVisionGallery.php.',
         ],
         // Memory summaries: the evidence blocks, the untrusted-data and faithfulness rules and the #Summary/#Tags answer

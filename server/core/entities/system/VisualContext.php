@@ -42,10 +42,10 @@ final class VisualContext extends AbstractVisualContext
         return VisualContextDao::current()->listRecent($limit);
     }
 
-    /** Background place captures described in this game session, or in the last real hour when $sessionId is null. */
-    public static function countPlaceDescriptions(?string $sessionId): int
+    /** Background place and NPC captures described in this game session, or in the last real hour when $sessionId is null. */
+    public static function countBackgroundDescriptions(?string $sessionId): int
     {
-        return VisualContextDao::current()->countPlaceDescriptions($sessionId);
+        return VisualContextDao::current()->countBackgroundDescriptions($sessionId);
     }
 
     /** Whether a row with this id exists. */
