@@ -89,7 +89,7 @@ Code:
 - Migrations `Version20261214100000`: `core_bgl_enrollment`, `core_bgl_position`; `Version20261215100000`:
   `core_bgl_run`, `core_bgl_entry`; `Version20261216100000`: `core_bgl_letter_delivery`, `core_bgl_player_letter`; `Version20261217100000`:
   `core_bgl_encounter`; `Version20261218100000`: `core_bgl_npc_rule`, `core_bgl_activity`; `Version20261225100000`:
-  `core_bgl_nav_graph`; `Version20270122100000`: `core_bgl_run.schedule`; `Version20270229100000`: the `plan` action.
+  `core_bgl_nav_graph`; `Version20270122100000`: `core_bgl_run.schedule`; `Version20270301100000`: the `plan` action.
 
 ## Settings
 

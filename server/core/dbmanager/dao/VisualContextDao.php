@@ -274,13 +274,42 @@ class VisualContextDao
     }
 
     /** Background place captures described in this game session, or in the last real hour when $sessionId is null. */
-    public function countPlaceDescriptions(?string $sessionId): int
+    public function countBackgroundDescriptions(?string $sessionId): int
     {
         return (int) $this->connection()->fetchOne(
-            "SELECT count(*) FROM public.core_visual_context WHERE metadata->>'interaction_mode' = 'place_describe' AND description <> ''
+            "SELECT count(*) FROM public.core_visual_context WHERE metadata->>'interaction_mode' IN ('place_describe', 'npc_describe')
+                AND (description <> '' OR provider <> '')
                 AND " . ($sessionId === null ? "captured_at > now() - INTERVAL '1 hour'" : 'session_id = ?'),
             $sessionId === null ? [] : [$sessionId]
         );
+    }
+
+    /** NPC view pictures described in the last real hour. */
+    public function countViewDescriptions(): int
+    {
+        return (int) $this->connection()->fetchOne(
+            "SELECT count(*) FROM public.core_visual_context WHERE metadata->>'interaction_mode' = 'npc_view'
+                AND (description <> '' OR provider <> '') AND captured_at > now() - INTERVAL '1 hour'"
+        );
+    }
+
+    /** Disk space of every picture a capture refers to, each counted once. */
+    public function pictureBytes(): int
+    {
+        return (int) $this->connection()->fetchOne(
+            'SELECT COALESCE(SUM(m.byte_length), 0) FROM public.core_media_object m
+              WHERE EXISTS (SELECT 1 FROM public.core_visual_context v WHERE v.media_id = m.media_id)'
+        );
+    }
+
+    /** Detaches a capture from its picture, unless it is the chosen player portrait; true when it was detached. */
+    public function clearMedia(int $id): bool
+    {
+        return $this->connection()->executeStatement(
+            'UPDATE public.core_visual_context SET media_id = NULL WHERE id = ? AND media_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM public.core_player_portrait p WHERE p.capture_row = core_visual_context.id)',
+            [$id]
+        ) > 0;
     }
 
     /** The metadata JSON text of one row, or null. */
@@ -348,7 +377,7 @@ class VisualContextDao
 
     /**
      * Up to three active, described rows for a prompt about the current place (the cell, else location and worldspace), locked ones
-     * or captured within the last $ttlMinutes; locked, then user-edited, then newest first.
+     * or captured within the last $ttlMinutes; locked, then user-edited, then newest first. What one NPC saw (npc_view) is not among them.
      *
      * @return list<array<string, mixed>>
      */
@@ -356,7 +385,7 @@ class VisualContextDao
     {
         return $this->connection()->fetchAllAssociative(
             "SELECT subject_name, description, locked, user_edited, captured_at FROM public.core_visual_context
-             WHERE active = TRUE AND BTRIM(description) <> ''
+             WHERE active = TRUE AND BTRIM(description) <> '' AND metadata->>'interaction_mode' IS DISTINCT FROM 'npc_view'
                AND ((?::text <> '' AND LOWER(cell_id) = ?::text)
                     OR ((?::text = '' OR BTRIM(cell_id) = '')
                         AND (?::text = '' OR LOWER(location_name) = LOWER(?::text))
