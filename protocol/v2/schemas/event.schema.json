@@ -118,11 +118,38 @@
   "$defs": {
     "player_action": {
       "$comment": "A described Interact action: empty, or the chosen inventory item's display name and amount",
-      "type": "object", "additionalProperties": false, "properties": {
-        "item": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": "^.*\\S.*$"},
-        "count": {"type": "integer", "minimum": 1, "maximum": 1000000}
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^.*\\S.*$"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        }
       },
-      "if": {"required": ["item"]}, "then": {"required": ["count"]}, "else": {"not": {"required": ["count"]}}
+      "if": {
+        "required": [
+          "item"
+        ]
+      },
+      "then": {
+        "required": [
+          "count"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "count"
+          ]
+        }
+      }
     },
     "name_candidates": {
       "type": "array",
@@ -131,30 +158,144 @@
       "uniqueItems": true,
       "items": {
         "allOf": [
-          {"$ref": "../../v1/schemas/identity.schema.json"},
-          {"required": ["display_name"]}
+          {
+            "$ref": "../../v1/schemas/identity.schema.json"
+          },
+          {
+            "required": [
+              "display_name"
+            ]
+          }
         ]
       }
     }
   },
   "allOf": [
     {
-      "if": {"properties": {"payload": {"type": "object", "required": ["control"], "properties": {"control": {"anyOf": [{"required": ["player_mood"]}, {"required": ["player_mood_custom"]}]}}}}},
-      "then": {"properties": {"type": {"enum": ["input_text", "input_audio"]}, "capabilities": {"contains": {"const": "control.player_mood"}}}}
+      "if": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": [
+              "control"
+            ],
+            "properties": {
+              "control": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "player_mood"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "player_mood_custom"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "enum": [
+              "input_text",
+              "input_audio"
+            ]
+          },
+          "capabilities": {
+            "contains": {
+              "const": "control.player_mood"
+            }
+          }
+        }
+      }
     },
     {
       "if": {
         "anyOf": [
-          {"properties": {"type": {"const": "control"}, "payload": {"properties": {"setting": {"const": "model_mode"}}, "required": ["setting"]}}},
-          {"properties": {"type": {"enum": ["input_text", "input_audio"]}, "payload": {"properties": {"control": {"required": ["model_mode"]}}, "required": ["control"]}}}
+          {
+            "properties": {
+              "type": {
+                "const": "control"
+              },
+              "payload": {
+                "properties": {
+                  "setting": {
+                    "const": "model_mode"
+                  }
+                },
+                "required": [
+                  "setting"
+                ]
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "input_text",
+                  "input_audio"
+                ]
+              },
+              "payload": {
+                "properties": {
+                  "control": {
+                    "required": [
+                      "model_mode"
+                    ]
+                  }
+                },
+                "required": [
+                  "control"
+                ]
+              }
+            }
+          }
         ]
       },
-      "then": {"properties": {"capabilities": {"contains": {"const": "control.chat_modes"}}}}
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "control.chat_modes"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "Stop AI Quests from the game's Utilities: the control needs capability control.ai_quests",
-      "if": {"properties": {"type": {"const": "control"}, "payload": {"properties": {"setting": {"const": "ai_quests"}}, "required": ["setting"]}}},
-      "then": {"properties": {"capabilities": {"contains": {"const": "control.ai_quests"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "control"
+          },
+          "payload": {
+            "properties": {
+              "setting": {
+                "const": "ai_quests"
+              }
+            },
+            "required": [
+              "setting"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "control.ai_quests"
+            }
+          }
+        }
+      }
     },
     {
       "if": {
@@ -343,7 +484,25 @@
         }
       },
       "then": {
-        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}}}],
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              }
+            }
+          }
+        ],
         "properties": {
           "capabilities": {
             "contains": {
@@ -567,7 +726,30 @@
         }
       },
       "then": {
-        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.vr_player_events.v1"}}}}],
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.vr_player_events.v1"
+                }
+              }
+            }
+          }
+        ],
         "properties": {
           "capabilities": {
             "allOf": [
@@ -605,7 +787,30 @@
         }
       },
       "then": {
-        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.vr_player_events.v1"}}}}],
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.vr_player_events.v1"
+                }
+              }
+            }
+          }
+        ],
         "properties": {
           "capabilities": {
             "allOf": [
@@ -648,7 +853,30 @@
         }
       },
       "then": {
-        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.world_events.vr.v1"}}}}],
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.vr.v1"
+                }
+              }
+            }
+          }
+        ],
         "properties": {
           "capabilities": {
             "allOf": [
@@ -721,7 +949,30 @@
         }
       },
       "then": {
-        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.world_events.vr.v1"}}}}],
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.vr.v1"
+                }
+              }
+            }
+          }
+        ],
         "properties": {
           "capabilities": {
             "contains": {
@@ -775,7 +1026,30 @@
         }
       },
       "then": {
-        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.vr_player_events.v1"}}}}],
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.vr_player_events.v1"
+                }
+              }
+            }
+          }
+        ],
         "properties": {
           "capabilities": {
             "contains": {
@@ -892,16 +1166,30 @@
     {
       "if": {
         "properties": {
-          "type": {"const": "context"},
+          "type": {
+            "const": "context"
+          },
           "payload": {
-            "required": ["observed_dialogue"],
-            "properties": {"observed_dialogue": {"required": ["topic_kind"]}}
+            "required": [
+              "observed_dialogue"
+            ],
+            "properties": {
+              "observed_dialogue": {
+                "required": [
+                  "topic_kind"
+                ]
+              }
+            }
           }
         }
       },
       "then": {
         "properties": {
-          "capabilities": {"contains": {"const": "context.dialogue_topic"}}
+          "capabilities": {
+            "contains": {
+              "const": "context.dialogue_topic"
+            }
+          }
         }
       }
     },
@@ -920,19 +1208,81 @@
       },
       "then": {
         "anyOf": [
-          {"properties": {"runtime_variant": {"const": "flat"}, "capabilities": {"contains": {"const": "context.reading_events"}}}},
-          {"properties": {
-            "runtime_variant": {"const": "vr"},
-            "runtime_version": {"const": "1.2.72"},
-            "capabilities": {"contains": {"const": "context.vr_observations.v1"}},
-            "payload": {"properties": {"reading_event": {"properties": {"kind": {"const": "magazine"}, "text_truncated": {"const": false}}, "not": {"required": ["text"]}}}}
-          }},
-          {"properties": {
-            "runtime_variant": {"const": "vr"},
-            "runtime_version": {"const": "1.2.72"},
-            "capabilities": {"contains": {"const": "context.vr_reading_text.v1"}},
-            "payload": {"properties": {"reading_event": {"properties": {"kind": {"enum": ["book", "magazine"]}}}}}
-          }}
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.reading_events"
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.vr_observations.v1"
+                }
+              },
+              "payload": {
+                "properties": {
+                  "reading_event": {
+                    "properties": {
+                      "kind": {
+                        "const": "magazine"
+                      },
+                      "text_truncated": {
+                        "const": false
+                      }
+                    },
+                    "not": {
+                      "required": [
+                        "text"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.vr_reading_text.v1"
+                }
+              },
+              "payload": {
+                "properties": {
+                  "reading_event": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "book",
+                          "magazine"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         ],
         "properties": {
           "protocol_version": {
@@ -956,24 +1306,133 @@
       },
       "then": {
         "anyOf": [
-          {"properties": {"runtime_variant": {"const": "flat"}, "capabilities": {"contains": {"const": "context.world_events"}}}},
-          {"properties": {
-            "runtime_variant": {"const": "vr"},
-            "runtime_version": {"const": "1.2.72"}
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events"
+                }
+              }
+            }
           },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              }
+            },
             "anyOf": [
-              {"properties": {
-                "capabilities": {"contains": {"const": "context.vr_observations.v1"}},
-                "payload": {"properties": {"world_events": {"maxItems": 1, "items": {"properties": {"kind": {"const": "mod_event"}, "source": {"const": "synthvr"}}, "oneOf": [{"properties": {"name": {"const": "sleep_completed"}, "text": {"const": "The player finished sleeping."}}}, {"properties": {"name": {"const": "sleep_interrupted"}, "text": {"const": "The player's sleep was interrupted."}}}, {"properties": {"name": {"const": "wait_completed"}, "text": {"const": "The player finished waiting."}}}, {"properties": {"name": {"const": "wait_interrupted"}, "text": {"const": "The player's wait was interrupted."}}}]}}}}
-              }},
               {
                 "properties": {
-                  "capabilities": {"allOf": [
-                    {"contains": {"const": "context.world_events"}},
-                    {"contains": {"const": "context.world_events.vr.v1"}},
-                    {"contains": {"const": "context.world_events.activation.v1"}}
-                  ]},
-                  "payload": {"properties": {"world_events": {"items": {"properties": {"kind": {"enum": ["furniture_used", "object_activated"]}}}}}}
+                  "capabilities": {
+                    "contains": {
+                      "const": "context.vr_observations.v1"
+                    }
+                  },
+                  "payload": {
+                    "properties": {
+                      "world_events": {
+                        "maxItems": 1,
+                        "items": {
+                          "properties": {
+                            "kind": {
+                              "const": "mod_event"
+                            },
+                            "source": {
+                              "const": "synthvr"
+                            }
+                          },
+                          "oneOf": [
+                            {
+                              "properties": {
+                                "name": {
+                                  "const": "sleep_completed"
+                                },
+                                "text": {
+                                  "const": "The player finished sleeping."
+                                }
+                              }
+                            },
+                            {
+                              "properties": {
+                                "name": {
+                                  "const": "sleep_interrupted"
+                                },
+                                "text": {
+                                  "const": "The player's sleep was interrupted."
+                                }
+                              }
+                            },
+                            {
+                              "properties": {
+                                "name": {
+                                  "const": "wait_completed"
+                                },
+                                "text": {
+                                  "const": "The player finished waiting."
+                                }
+                              }
+                            },
+                            {
+                              "properties": {
+                                "name": {
+                                  "const": "wait_interrupted"
+                                },
+                                "text": {
+                                  "const": "The player's wait was interrupted."
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "capabilities": {
+                    "allOf": [
+                      {
+                        "contains": {
+                          "const": "context.world_events"
+                        }
+                      },
+                      {
+                        "contains": {
+                          "const": "context.world_events.vr.v1"
+                        }
+                      },
+                      {
+                        "contains": {
+                          "const": "context.world_events.activation.v1"
+                        }
+                      }
+                    ]
+                  },
+                  "payload": {
+                    "properties": {
+                      "world_events": {
+                        "items": {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "furniture_used",
+                                "object_activated"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             ]
@@ -1298,6 +1757,44 @@
       }
     },
     {
+      "$comment": "discovery-events: location_discovered needs context.world_events.discovery.v1",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "world_events"
+            ],
+            "properties": {
+              "world_events": {
+                "contains": {
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "location_discovered"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "context.world_events.discovery.v1"
+            }
+          }
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "type": {
@@ -1311,18 +1808,61 @@
         }
       },
       "then": {
-        "if": {"properties": {"runtime_variant": {"const": "vr"}}},
+        "if": {
+          "properties": {
+            "runtime_variant": {
+              "const": "vr"
+            }
+          }
+        },
         "then": {
           "properties": {
-            "runtime_version": {"const": "1.2.72"},
-            "capabilities": {"contains": {"const": "context.actor_events.resurrected.v1"}},
-            "payload": {"properties": {"actor_events": {"properties": {"events": {"items": {
-              "properties": {"kind": {"enum": ["resurrected", "death"]},
-                "other_form_id": {"type": "null"}, "other_actor": {"type": "null"}, "item": {"type": "null"},
-                "actor": {"properties": {
-                "form_id": {"not": {"pattern": "^0x(00000014|[fF][fF])"}}
-              }}}
-            }}}}}}
+            "runtime_version": {
+              "const": "1.2.72"
+            },
+            "capabilities": {
+              "contains": {
+                "const": "context.actor_events.resurrected.v1"
+              }
+            },
+            "payload": {
+              "properties": {
+                "actor_events": {
+                  "properties": {
+                    "events": {
+                      "items": {
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "resurrected",
+                              "death"
+                            ]
+                          },
+                          "other_form_id": {
+                            "type": "null"
+                          },
+                          "other_actor": {
+                            "type": "null"
+                          },
+                          "item": {
+                            "type": "null"
+                          },
+                          "actor": {
+                            "properties": {
+                              "form_id": {
+                                "not": {
+                                  "pattern": "^0x(00000014|[fF][fF])"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "properties": {
@@ -1337,53 +1877,175 @@
     {
       "if": {
         "properties": {
-          "runtime_variant": {"const": "vr"}, "type": {"const": "context"},
-          "payload": {"required": ["actor_events"], "properties": {"actor_events": {"properties": {
-            "events": {"contains": {"properties": {"kind": {"const": "death"}}, "required": ["kind"]}}
-          }}}}
+          "runtime_variant": {
+            "const": "vr"
+          },
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "actor_events"
+            ],
+            "properties": {
+              "actor_events": {
+                "properties": {
+                  "events": {
+                    "contains": {
+                      "properties": {
+                        "kind": {
+                          "const": "death"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       },
-      "then": {"properties": {"capabilities": {"contains": {"const": "context.actor_events.observed_death.v1"}}}}
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "context.actor_events.observed_death.v1"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "actor-resurrections: a resurrected actor event needs context.actor_events.resurrected.v1",
       "if": {
         "properties": {
-          "type": {"const": "context"},
+          "type": {
+            "const": "context"
+          },
           "payload": {
-            "required": ["actor_events"],
-            "properties": {"actor_events": {"properties": {"events": {"contains": {"properties": {"kind": {"const": "resurrected"}}, "required": ["kind"]}}}}}
-          }
-        }
-      },
-      "then": {"properties": {"capabilities": {"contains": {"const": "context.actor_events.resurrected.v1"}}}}
-    },
-    {
-      "if": {
-        "properties": {
-          "type": {"const": "context"},
-          "payload": {
-            "required": ["active_quests"],
-            "properties": {"active_quests": {"contains": {"required": ["vr_journal"]}}}
+            "required": [
+              "actor_events"
+            ],
+            "properties": {
+              "actor_events": {
+                "properties": {
+                  "events": {
+                    "contains": {
+                      "properties": {
+                        "kind": {
+                          "const": "resurrected"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
       "then": {
-        "if": {"properties": {"payload": {"properties": {"active_quests": {"contains": {
-          "required": ["vr_journal"],
-          "properties": {"vr_journal": {"properties": {"rows": {"minItems": 5}}}}
-        }}}}}},
-        "then": {"properties": {"capabilities": {"contains": {"const": "context.vr_journal.v2"}}}},
         "properties": {
-          "runtime_variant": {"const": "vr"},
-          "runtime_version": {"const": "1.2.72"},
-          "capabilities": {"allOf": [
-            {"contains": {"const": "context.vr_quest_stage.v1"}},
-            {"contains": {"const": "context.vr_journal.v1"}}
-          ]},
+          "capabilities": {
+            "contains": {
+              "const": "context.actor_events.resurrected.v1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
           "payload": {
-            "required": ["active_quests_observation"],
-            "properties": {"active_quests_observation": {"const": "partial"}}
+            "required": [
+              "active_quests"
+            ],
+            "properties": {
+              "active_quests": {
+                "contains": {
+                  "required": [
+                    "vr_journal"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "if": {
+          "properties": {
+            "payload": {
+              "properties": {
+                "active_quests": {
+                  "contains": {
+                    "required": [
+                      "vr_journal"
+                    ],
+                    "properties": {
+                      "vr_journal": {
+                        "properties": {
+                          "rows": {
+                            "minItems": 5
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "capabilities": {
+              "contains": {
+                "const": "context.vr_journal.v2"
+              }
+            }
+          }
+        },
+        "properties": {
+          "runtime_variant": {
+            "const": "vr"
+          },
+          "runtime_version": {
+            "const": "1.2.72"
+          },
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "context.vr_quest_stage.v1"
+                }
+              },
+              {
+                "contains": {
+                  "const": "context.vr_journal.v1"
+                }
+              }
+            ]
+          },
+          "payload": {
+            "required": [
+              "active_quests_observation"
+            ],
+            "properties": {
+              "active_quests_observation": {
+                "const": "partial"
+              }
+            }
           }
         }
       }
@@ -1403,14 +2065,54 @@
       },
       "then": {
         "anyOf": [
-          {"properties": {"runtime_variant": {"const": "flat"}, "capabilities": {"contains": {"const": "context.quest_events"}}}},
-          {"properties": {
-            "runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"},
-            "capabilities": {"contains": {"const": "context.vr_quest_stage.v1"}},
-            "payload": {"properties": {"quest_events": {"properties": {"events": {
-              "maxItems": 1, "items": {"properties": {"kind": {"const": "stage"}, "visibility_sequence": {"const": 0}}}
-            }}}}}
-          }}
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.quest_events"
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.vr_quest_stage.v1"
+                }
+              },
+              "payload": {
+                "properties": {
+                  "quest_events": {
+                    "properties": {
+                      "events": {
+                        "maxItems": 1,
+                        "items": {
+                          "properties": {
+                            "kind": {
+                              "const": "stage"
+                            },
+                            "visibility_sequence": {
+                              "const": 0
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         ]
       }
     },
@@ -1611,7 +2313,10 @@
         "properties": {
           "capabilities": {
             "contains": {
-              "enum": ["action.transfer_inventory", "action.vr_exchange.v1"]
+              "enum": [
+                "action.transfer_inventory",
+                "action.vr_exchange.v1"
+              ]
             }
           }
         }
@@ -1751,7 +2456,25 @@
         }
       },
       "then": {
-        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}}}],
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              }
+            }
+          }
+        ],
         "properties": {
           "capabilities": {
             "contains": {
@@ -1804,7 +2527,30 @@
         }
       },
       "then": {
-        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.vr_combat_awareness.v1"}}}}],
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.vr_combat_awareness.v1"
+                }
+              }
+            }
+          }
+        ],
         "properties": {
           "capabilities": {
             "allOf": [
@@ -1866,7 +2612,30 @@
         }
       },
       "then": {
-        "anyOf": [{"properties": {"runtime_variant": {"const": "flat"}}}, {"properties": {"runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"contains": {"const": "context.vr_combat_awareness.v1"}}}}],
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.vr_combat_awareness.v1"
+                }
+              }
+            }
+          }
+        ],
         "properties": {
           "capabilities": {
             "allOf": [
@@ -2513,10 +3282,18 @@
         }
       },
       "then": {
-        "if": {"properties": {"runtime_variant": {"const": "vr"}}},
+        "if": {
+          "properties": {
+            "runtime_variant": {
+              "const": "vr"
+            }
+          }
+        },
         "then": {
           "properties": {
-            "runtime_version": {"const": "1.2.72"}
+            "runtime_version": {
+              "const": "1.2.72"
+            }
           }
         },
         "properties": {
@@ -2568,19 +3345,56 @@
         "properties": {
           "capabilities": {
             "contains": {
-              "enum": ["context.wait_state", "context.vr_wait_state.v1"]
+              "enum": [
+                "context.wait_state",
+                "context.vr_wait_state.v1"
+              ]
             }
           }
         }
       }
     },
     {
-      "if": {"properties": {"capabilities": {"contains": {"enum": ["context.wait_state", "action.wait_verified"]}}}},
-      "then": {"properties": {"runtime_variant": {"const": "flat"}}}
+      "if": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "enum": [
+                "context.wait_state",
+                "action.wait_verified"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          }
+        }
+      }
     },
     {
-      "if": {"properties": {"capabilities": {"contains": {"enum": ["context.vr_wait_state.v1", "action.vr_wait_verified.v1"]}}}},
-      "then": {"properties": {"runtime_variant": {"const": "vr"}}}
+      "if": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "enum": [
+                "context.vr_wait_state.v1",
+                "action.vr_wait_verified.v1"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "vr"
+          }
+        }
+      }
     },
     {
       "$comment": "verified-wait",
@@ -2598,21 +3412,69 @@
                   "const": "action.wait_verified"
                 }
               },
-              {"contains": {"enum": ["action.wait_here", "action.release_wait", "context.vr_wait_state.v1", "action.vr_wait_verified.v1"]}}
+              {
+                "contains": {
+                  "enum": [
+                    "action.wait_here",
+                    "action.release_wait",
+                    "context.vr_wait_state.v1",
+                    "action.vr_wait_verified.v1"
+                  ]
+                }
+              }
             ]
           }
         }
       },
       "then": {
-        "if": {"properties": {"runtime_variant": {"const": "vr"}}},
-        "then": {"properties": {"runtime_version": {"const": "1.2.72"}, "capabilities": {"allOf": [
-          {"contains": {"const": "dialogue.native_turn"}},
-          {"contains": {"const": "action.order_verified"}},
-          {"contains": {"const": "action.wait_here"}},
-          {"contains": {"const": "action.release_wait"}},
-          {"contains": {"const": "action.vr_wait_verified.v1"}},
-          {"contains": {"const": "context.vr_wait_state.v1"}}
-        ]}}},
+        "if": {
+          "properties": {
+            "runtime_variant": {
+              "const": "vr"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "runtime_version": {
+              "const": "1.2.72"
+            },
+            "capabilities": {
+              "allOf": [
+                {
+                  "contains": {
+                    "const": "dialogue.native_turn"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "action.order_verified"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "action.wait_here"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "action.release_wait"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "action.vr_wait_verified.v1"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "context.vr_wait_state.v1"
+                  }
+                }
+              ]
+            }
+          }
+        },
         "properties": {
           "capabilities": {
             "contains": {
@@ -2776,13 +3638,52 @@
     },
     {
       "$comment": "trade-confirmation-capability-vr: a VR sale pays through the VR exchange, approved once in the VR approval flow",
-      "if": {"properties": {"runtime_variant": {"const": "vr"}, "capabilities": {"contains": {"const": "action.trade_confirmation"}}}},
-      "then": {"properties": {"protocol_version": {"const": 2}, "runtime_version": {"const": "1.2.72"}, "capabilities": {"allOf": [
-        {"contains": {"const": "action.barter"}},
-        {"contains": {"const": "action.vr_exchange.v1"}},
-        {"contains": {"const": "action.inventory_observation"}},
-        {"contains": {"const": "dialogue.turn_ownership"}}
-      ]}}}
+      "if": {
+        "properties": {
+          "runtime_variant": {
+            "const": "vr"
+          },
+          "capabilities": {
+            "contains": {
+              "const": "action.trade_confirmation"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "runtime_version": {
+            "const": "1.2.72"
+          },
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "action.barter"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.vr_exchange.v1"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.inventory_observation"
+                }
+              },
+              {
+                "contains": {
+                  "const": "dialogue.turn_ownership"
+                }
+              }
+            ]
+          }
+        }
+      }
     },
     {
       "if": {
@@ -2900,68 +3801,420 @@
     },
     {
       "$comment": "conversation-capability-prerequisite",
-      "if": {"properties": {"capabilities": {"contains": {"const": "dialogue.conversation"}}}},
-      "then": {"properties": {"capabilities": {"contains": {"const": "dialogue.turn_ownership"}}}}
+      "if": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "dialogue.conversation"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "dialogue.turn_ownership"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "conversation-id-carriers",
-      "if": {"properties": {"type": {"enum": ["input_text", "input_audio", "trigger"]}, "payload": {"required": ["conversation_id"]}}},
-      "then": {"properties": {"capabilities": {"contains": {"const": "dialogue.conversation"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "input_text",
+              "input_audio",
+              "trigger"
+            ]
+          },
+          "payload": {
+            "required": [
+              "conversation_id"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "dialogue.conversation"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "conversation-cancel-extended",
-      "if": {"properties": {"type": {"const": "cancel"}, "payload": {"anyOf": [{"required": ["scope"]}, {"required": ["reason"]}, {"required": ["conversation_id"]}]}}},
-      "then": {"properties": {"capabilities": {"contains": {"const": "dialogue.conversation"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "cancel"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "required": [
+                  "scope"
+                ]
+              },
+              {
+                "required": [
+                  "reason"
+                ]
+              },
+              {
+                "required": [
+                  "conversation_id"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "dialogue.conversation"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "conversation-skipped-receipt",
-      "if": {"properties": {"type": {"const": "speech_receipt"}, "payload": {"properties": {"outcome": {"const": "skipped"}}, "required": ["outcome"]}}},
-      "then": {"properties": {"capabilities": {"contains": {"const": "dialogue.conversation"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "speech_receipt"
+          },
+          "payload": {
+            "properties": {
+              "outcome": {
+                "const": "skipped"
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "dialogue.conversation"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "narrator-guest-capability",
-      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"properties": {"kind": {"const": "guest"}}, "required": ["kind"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.conversation.v1"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "narrator_turn"
+          },
+          "payload": {
+            "properties": {
+              "kind": {
+                "const": "guest"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "narrator.conversation.v1"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "narrator-trigger-capability",
-      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"properties": {"kind": {"const": "trigger"}}, "required": ["kind"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.triggers.v1"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "narrator_turn"
+          },
+          "payload": {
+            "properties": {
+              "kind": {
+                "const": "trigger"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "narrator.triggers.v1"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "narrator-smart-wait-capability",
-      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"properties": {"trigger": {"properties": {"kind": {"const": "smart_wait"}}, "required": ["kind"]}}, "required": ["trigger"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.smart_wait.v1"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "narrator_turn"
+          },
+          "payload": {
+            "properties": {
+              "trigger": {
+                "properties": {
+                  "kind": {
+                    "const": "smart_wait"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            },
+            "required": [
+              "trigger"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "narrator.smart_wait.v1"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "narrator-offer-capability",
-      "if": {"properties": {"type": {"const": "narrator_command"}, "payload": {"properties": {"action": {"enum": ["accept_offer", "decline_offer"]}}, "required": ["action"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.offers.v1"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "narrator_command"
+          },
+          "payload": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "accept_offer",
+                  "decline_offer"
+                ]
+              }
+            },
+            "required": [
+              "action"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "narrator.offers.v1"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "narrator-reading-source: read has no capability of its own; it needs a manifest that can store a readable (flat).",
-      "if": {"properties": {"type": {"const": "narrator_command"}, "payload": {"properties": {"action": {"const": "read"}}, "required": ["action"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"anyOf": [{"contains": {"const": "context.reading_events"}}, {"contains": {"const": "note.share.v1"}}]}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "narrator_command"
+          },
+          "payload": {
+            "properties": {
+              "action": {
+                "const": "read"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "anyOf": [
+              {
+                "contains": {
+                  "const": "context.reading_events"
+                }
+              },
+              {
+                "contains": {
+                  "const": "note.share.v1"
+                }
+              }
+            ]
+          }
+        }
+      }
     },
     {
       "$comment": "narrator-chorus-capability: the chorus has no capability of its own; it rides on the conversation grant.",
-      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"required": ["group"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.conversation.v1"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "narrator_turn"
+          },
+          "payload": {
+            "required": [
+              "group"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "narrator.conversation.v1"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "narrator-speaker-choice-capability: Automatic comments have no capability of their own; they ride on the conversation grant.",
-      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"required": ["speaker_choice"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.conversation.v1"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "narrator_turn"
+          },
+          "payload": {
+            "required": [
+              "speaker_choice"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "narrator.conversation.v1"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "narrator-address-capability",
-      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"required": ["addressed"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.roster.v1"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "narrator_turn"
+          },
+          "payload": {
+            "required": [
+              "addressed"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "narrator.roster.v1"
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "narrator-roster-capability",
-      "if": {"properties": {"type": {"const": "narrator_command"}, "payload": {"properties": {"action": {"const": "retire"}}, "required": ["action"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.roster.v1"}}}}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "narrator_command"
+          },
+          "payload": {
+            "properties": {
+              "action": {
+                "const": "retire"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "narrator.roster.v1"
+            }
+          }
+        }
+      }
     },
     {
       "if": {
@@ -3020,8 +4273,16 @@
         "properties": {
           "capabilities": {
             "anyOf": [
-              {"contains": {"const": "narrator.object.v1"}},
-              {"contains": {"const": "narrator.roster.v1"}}
+              {
+                "contains": {
+                  "const": "narrator.object.v1"
+                }
+              },
+              {
+                "contains": {
+                  "const": "narrator.roster.v1"
+                }
+              }
             ]
           }
         }
@@ -3041,7 +4302,10 @@
       "then": {
         "properties": {
           "runtime_variant": {
-            "enum": ["flat", "vr"]
+            "enum": [
+              "flat",
+              "vr"
+            ]
           },
           "capabilities": {
             "contains": {
@@ -3053,8 +4317,25 @@
     },
     {
       "$comment": "player-confirm-capability-vr: VR asks in its one VR approval flow on the pinned runtime only",
-      "if": {"properties": {"runtime_variant": {"const": "vr"}, "capabilities": {"contains": {"const": "action.player_confirm"}}}},
-      "then": {"properties": {"runtime_version": {"const": "1.2.72"}}}
+      "if": {
+        "properties": {
+          "runtime_variant": {
+            "const": "vr"
+          },
+          "capabilities": {
+            "contains": {
+              "const": "action.player_confirm"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_version": {
+            "const": "1.2.72"
+          }
+        }
+      }
     },
     {
       "$comment": "player-confirm-result",
@@ -3088,7 +4369,10 @@
             "const": 2
           },
           "runtime_variant": {
-            "enum": ["flat", "vr"]
+            "enum": [
+              "flat",
+              "vr"
+            ]
           },
           "context_sequence": {
             "minimum": 1
@@ -3239,7 +4523,11 @@
         "properties": {
           "capabilities": {
             "contains": {
-              "enum": ["speech.gesture.v1", "speech.gesture.custom.v1", "npc.drunk_stumble.v1"]
+              "enum": [
+                "speech.gesture.v1",
+                "speech.gesture.custom.v1",
+                "npc.drunk_stumble.v1"
+              ]
             }
           }
         }
@@ -3256,78 +4544,388 @@
       }
     },
     {
-      "if": {"properties": {"payload": {"required": ["selected_reply"]}}, "required": ["payload"]},
-      "then": {"properties": {
-        "type": {"const": "input_text"}, "context_sequence": {"minimum": 1},
-        "payload": {"required": ["control"], "not": {"anyOf": [{"required": ["intent"]}, {"required": ["audience_intent"]}]}, "properties": {
-          "selected_reply": {"const": true}, "text_origin": {"const": "typed"},
-          "control": {"required": ["mode"], "properties": {"mode": {"const": "AUTOCHAT"}}}
-        }}
-      }, "required": ["context_sequence"], "oneOf": [
-        {"properties": {
-          "runtime_variant": {"const": "flat"},
-          "capabilities": {"allOf": [{"contains": {"const": "dialogue.suggestions.v1"}}, {"contains": {"const": "menu.profile_scene.v1"}}]}
-        }},
-        {"properties": {
-          "runtime_variant": {"const": "vr"}, "runtime_version": {"const": "1.2.72"},
-          "capabilities": {"allOf": [{"contains": {"const": "dialogue.vr_suggestions.v1"}}, {"contains": {"const": "control.menu"}}]}
-        }}
-      ]}
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "selected_reply"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "const": "input_text"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "required": [
+              "control"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "intent"
+                  ]
+                },
+                {
+                  "required": [
+                    "audience_intent"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "selected_reply": {
+                "const": true
+              },
+              "text_origin": {
+                "const": "typed"
+              },
+              "control": {
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "AUTOCHAT"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "context_sequence"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              },
+              "capabilities": {
+                "allOf": [
+                  {
+                    "contains": {
+                      "const": "dialogue.suggestions.v1"
+                    }
+                  },
+                  {
+                    "contains": {
+                      "const": "menu.profile_scene.v1"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "allOf": [
+                  {
+                    "contains": {
+                      "const": "dialogue.vr_suggestions.v1"
+                    }
+                  },
+                  {
+                    "contains": {
+                      "const": "control.menu"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
     },
     {
       "$comment": "player-action: a described Interact action from the flat wheel rides on the wheel's grants (the v2 manifest is full)",
-      "if": {"properties": {"payload": {"required": ["player_action"]}}, "required": ["payload"]},
-      "then": {"required": ["context_sequence"], "properties": {
-        "type": {"const": "input_text"}, "protocol_version": {"const": 2}, "runtime_variant": {"const": "flat"},
-        "context_sequence": {"minimum": 1},
-        "capabilities": {"allOf": [{"contains": {"const": "menu.profile_scene.v1"}}, {"contains": {"const": "action.inventory_observation"}}]},
-        "payload": {"not": {"anyOf": [{"required": ["intent"]}, {"required": ["selected_reply"]}, {"required": ["audience_intent"]}]}, "properties": {
-          "control": {"properties": {"mode": {"enum": ["STANDARD", "WHISPER", "CLOSE", "SHOUT"]}}},
-          "player_action": {"$ref": "#/$defs/player_action"}
-        }}
-      }}
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "player_action"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "required": [
+          "context_sequence"
+        ],
+        "properties": {
+          "type": {
+            "const": "input_text"
+          },
+          "protocol_version": {
+            "const": 2
+          },
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "menu.profile_scene.v1"
+                }
+              },
+              {
+                "contains": {
+                  "const": "action.inventory_observation"
+                }
+              }
+            ]
+          },
+          "payload": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "intent"
+                  ]
+                },
+                {
+                  "required": [
+                    "selected_reply"
+                  ]
+                },
+                {
+                  "required": [
+                    "audience_intent"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "control": {
+                "properties": {
+                  "mode": {
+                    "enum": [
+                      "STANDARD",
+                      "WHISPER",
+                      "CLOSE",
+                      "SHOUT"
+                    ]
+                  }
+                }
+              },
+              "player_action": {
+                "$ref": "#/$defs/player_action"
+              }
+            }
+          }
+        }
+      }
     },
     {
-      "if": {"properties": {"capabilities": {"contains": {"const": "speech.text_origin.v1"}}}},
-      "then": {"properties": {"capabilities": {"contains": {"const": "speech.name_targeting.v1"}}}}
+      "if": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "speech.text_origin.v1"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "speech.name_targeting.v1"
+            }
+          }
+        }
+      }
     },
     {
-      "if": {"properties": {"payload": {"required": ["text_origin"]}}, "required": ["payload"]},
-      "then": {"properties": {
-        "type": {"const": "input_text"},
-        "capabilities": {"contains": {"const": "speech.text_origin.v1"}},
-        "payload": {"properties": {"text_origin": {"enum": ["typed", "voice"]}}}
-      }}
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "text_origin"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "const": "input_text"
+          },
+          "capabilities": {
+            "contains": {
+              "const": "speech.text_origin.v1"
+            }
+          },
+          "payload": {
+            "properties": {
+              "text_origin": {
+                "enum": [
+                  "typed",
+                  "voice"
+                ]
+              }
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "name-targeting-capability: voice name addressing is flat v2 only",
-      "if": {"properties": {"capabilities": {"contains": {"const": "speech.name_targeting.v1"}}}},
-      "then": {"properties": {"protocol_version": {"const": 2}, "runtime_variant": {"const": "flat"}}}
+      "if": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "speech.name_targeting.v1"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "runtime_variant": {
+            "const": "flat"
+          }
+        }
+      }
     },
     {
-      "if": {"properties": {"payload": {"required": ["rechat_roster"]}}, "required": ["payload"]},
-      "then": {"properties": {
-        "type": {"enum": ["input_text", "input_audio"]},
-        "runtime_variant": {"const": "flat"},
-        "context_sequence": {"minimum": 1},
-        "capabilities": {"allOf": [{"contains": {"const": "dialogue.manual_group.v1"}}, {"contains": {"const": "dialogue.rechat.scene"}}]},
-        "payload": {"not": {"required": ["audience_intent"]}, "properties": {
-          "control": {"properties": {"mode": {"not": {"const": "WHISPER"}}}},
-          "rechat_roster": {"type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true,
-            "items": {"$ref": "../../v1/schemas/identity.schema.json"}}
-        }}
-      }}
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "rechat_roster"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "enum": [
+              "input_text",
+              "input_audio"
+            ]
+          },
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "dialogue.manual_group.v1"
+                }
+              },
+              {
+                "contains": {
+                  "const": "dialogue.rechat.scene"
+                }
+              }
+            ]
+          },
+          "payload": {
+            "not": {
+              "required": [
+                "audience_intent"
+              ]
+            },
+            "properties": {
+              "control": {
+                "properties": {
+                  "mode": {
+                    "not": {
+                      "const": "WHISPER"
+                    }
+                  }
+                }
+              },
+              "rechat_roster": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 6,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "../../v1/schemas/identity.schema.json"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     {
       "$comment": "name-candidates: two to eight named nearby listeners on a bound flat voice turn of a session that listed speech.name_targeting.v1",
-      "if": {"properties": {"payload": {"required": ["name_candidates"]}}, "required": ["payload"]},
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "name_candidates"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
       "then": {
         "properties": {
-          "type": {"const": "input_audio"},
-          "runtime_variant": {"const": "flat"},
-          "context_sequence": {"minimum": 1},
-          "capabilities": {"contains": {"const": "speech.name_targeting.v1"}},
-          "payload": {"properties": {"name_candidates": {"$ref": "#/$defs/name_candidates"}}}
+          "type": {
+            "const": "input_audio"
+          },
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "capabilities": {
+            "contains": {
+              "const": "speech.name_targeting.v1"
+            }
+          },
+          "payload": {
+            "properties": {
+              "name_candidates": {
+                "$ref": "#/$defs/name_candidates"
+              }
+            }
+          }
         }
       }
     },
@@ -3593,6 +5191,86 @@
           "capabilities": {
             "contains": {
               "const": "agents.deactivate.v1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "music-performance: performer_role on input_text, input_audio, or bored/rechat triggers requires music.performance.v1 on a bound v2 event",
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "performer_role"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "type": {
+            "enum": [
+              "input_text",
+              "input_audio",
+              "trigger"
+            ]
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "capabilities": {
+            "contains": {
+              "const": "music.performance.v1"
+            }
+          },
+          "payload": {
+            "properties": {
+              "performer_role": {
+                "enum": [
+                  "musician",
+                  "other"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "music-performance-trigger-kind: performer_role on trigger is valid only for bored and rechat",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "trigger"
+          },
+          "payload": {
+            "required": [
+              "performer_role"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "bored",
+                  "rechat"
+                ]
+              }
             }
           }
         }

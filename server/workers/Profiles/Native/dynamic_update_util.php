@@ -824,6 +824,7 @@ function processSingleDynamicProfile($npcName, $gameRequest, bool $prepareOnly =
         }
         
         synth_profile_capture_input($db,$npcName,$npcData);
+        if (!synth_profile_due($db,$npcName)) return false;
         $historyData = getDynamicProfileHistoryData($npcName);
         if ($prepareOnly) return synth_profile_prepare_fields($npcName,$fieldsToUpdate,$historyData);
         $updatedFields = [];
@@ -896,6 +897,7 @@ if (!function_exists('DataSpeechJournal') || !function_exists('buildDynamicProfi
         }
         
         synth_profile_capture_input($db,'The Narrator',array_replace($narrator->getNarratorData(),$narrator->getAll()));
+        if (!synth_profile_due($db,'The Narrator')) return false;
         // Get history data for narrator
         $historyData = getDynamicProfileHistoryData("The Narrator");
         if ($prepareOnly) return synth_profile_prepare_fields('The Narrator',$fieldsToUpdate,$historyData);
@@ -1240,6 +1242,14 @@ function synthWriteFollowerDiary($followerName, $promptCharacterName, $gameReque
     return false;
 }
 
+// Whether a native update of this character may run now (DynamicProfileGate); a legacy update always may.
+function synth_profile_due($db, string $npcName): bool {
+    if (!\Synth\Bootstrap::has('SYNTH_NATIVE_PROFILE_BINDINGS')) return true;
+    $identityId=\Synth\Bootstrap::config('SYNTH_NATIVE_PROFILE_BINDINGS')[$npcName]['actor_identity_id'] ?? null;
+    return \Synth\Managers\CharacterManager\DynamicProfileGate::allows($db,$npcName,
+        synth_protocol_history_cte($db,\Synth\Bootstrap::requestEvent()['json'],'',$identityId,$npcName==='The Narrator'));
+}
+
 function getDynamicProfileHistoryData($npcName) {
     if (\Synth\Bootstrap::has('SYNTH_NATIVE_PROFILE_BINDINGS')) {
         $db=\Synth\Bootstrap::db();synth_profile_assert_write_target($db,$npcName);
@@ -1247,8 +1257,9 @@ function getDynamicProfileHistoryData($npcName) {
         $limit=max(1,min(200,intval(\Synth\Bootstrap::config('CONTEXT_HISTORY_DYNAMIC_PROFILE') ?? \Synth\Bootstrap::config('CONTEXT_HISTORY') ?? 50)));
         $rows=(new \Synth\Core\DbManager\Dao\ProfileHistoryDao($db))->recentHistory(
             synth_protocol_history_cte($db,\Synth\Bootstrap::requestEvent()['json'],'',$identityId,$npcName==='The Narrator'),$limit);
+        $rows=\Synth\Managers\CharacterManager\DynamicProfileGate::fit($rows ?: []);
         $history=json_encode(['schema'=>'synth.profile.history.v1','scope'=>$identityId===null ? 'canonical_player' : 'canonical_actor',
-            'events'=>array_reverse($rows ?: [])],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+            'events'=>array_reverse($rows)],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         if (isset(\Synth\Bootstrap::config('SYNTH_NATIVE_PROFILE_INPUTS')[$npcName])) \Synth\Bootstrap::setPath('SYNTH_NATIVE_PROFILE_INPUTS', [$npcName, 'history'], $history);
         return $history;
     }

@@ -116,12 +116,15 @@ final class TurnCallBuilder
                 $contextData[] = ['role' => 'user', 'content' => $offer];
             }
         }
-        $contextData = synth_append_equipment_observer_context(
-            $contextData ?? [],
-            \Synth\Bootstrap::requestEvent()['json'] ?? [],
-            $equipmentPrompt,
-            $currentPlayerInput
-        );
+        // With its prompt section switched off the observation is not repeated here as unavailable either.
+        $contextData = synthPromptContextOptionEnabled('enabled_added_sections', 'current_observed_equipment')
+            ? synth_append_equipment_observer_context(
+                $contextData ?? [],
+                \Synth\Bootstrap::requestEvent()['json'] ?? [],
+                $equipmentPrompt,
+                $currentPlayerInput
+            )
+            : array_merge($contextData ?? [], $currentPlayerInput);
 
         if (isset($contextData) && is_array($contextData) && function_exists('synthApplyNarratorRoleplayNameToContext')) {
             $contextData = synthApplyNarratorRoleplayNameToContext($contextData);
