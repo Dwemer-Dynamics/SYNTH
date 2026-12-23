@@ -23,6 +23,7 @@
 #include "fallout/vr/VrStatus.h"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/musician_performance.hpp"
 #include "fallout/commonlib_item_text.hpp"
 #include "fallout/commonlib_message_box.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
@@ -331,6 +332,9 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     if (!session) return;
     session->set_actor_enricher([](const auto& snapshot, std::uint32_t form_id) {
         return runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
+    });
+    session->set_performer_role_probe([](std::uint32_t form_id) {
+        return runtime ? runtime->probe_performer_role(form_id) : std::nullopt;
     });
     next_profile_refresh = now + std::chrono::minutes{session->configuration().behavior.dynamic_profile_minutes};
     next_context_publish = now + std::chrono::seconds{2};
@@ -1394,6 +1398,9 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     synth::adapters::VrWrist::check_support();
     if (synth::adapters::commonlib::vr_speech_categories)
         runtime->set_speech_mix_pumps(synth::adapters::commonlib::speech_gain, synth::adapters::commonlib::duck_music);
+    runtime->set_musician_performance_pumps(
+        [](std::uint32_t form_id) { return synth::fallout::music::probe_performer_role_wire(form_id); },
+        [](std::uint32_t form_id) { return synth::fallout::music::can_continue_performance(form_id); });
     // Register separate stateful copies for the primary and overlapping speakers.
     const auto voice_owner = [handle = RE::ActorHandle{}](const auto& owner, bool discard) mutable {
         return synth::adapters::commonlib::maintain_vr_voice(handle, owner, discard);

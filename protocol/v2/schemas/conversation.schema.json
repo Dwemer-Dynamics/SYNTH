@@ -28,6 +28,9 @@
         },
         "conversation_id": {
           "$ref": "#/$defs/conversation_id"
+        },
+        "music_performance": {
+          "const": true
         }
       }
     },

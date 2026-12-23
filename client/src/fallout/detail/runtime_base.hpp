@@ -49,6 +49,8 @@ using ConversationActorPump =
     std::function<runtime::RuntimeConversationActorStatus(const runtime::RuntimeConversationActorRequest&)>;
 using ActionPump =
     std::function<runtime::RuntimeActionResult(const runtime::RuntimeActionRequest&)>;
+using PerformerRolePump = std::function<std::optional<std::string>(std::uint32_t)>;
+using PerformanceContinuePump = std::function<bool(std::uint32_t)>;
 
 class RuntimeBase : public runtime::IFalloutRuntime {
 public:
@@ -423,6 +425,29 @@ public:
         if (duck_) duck_(wanted);
     }
 
+    void set_musician_performance_pumps(PerformerRolePump role_pump, PerformanceContinuePump continue_pump) {
+        assert_game_thread();
+        performer_role_pump_ = std::move(role_pump);
+        performance_continue_pump_ = std::move(continue_pump);
+    }
+
+    [[nodiscard]] std::optional<std::string> probe_performer_role(std::uint32_t form_id) final {
+        assert_game_thread();
+        if (!performer_role_pump_ || form_id == 0 || form_id == 0x14) return std::nullopt;
+        const auto expected = generation();
+        auto role = performer_role_pump_(form_id);
+        return generation() == expected ? role : std::nullopt;
+    }
+
+    [[nodiscard]] bool can_continue_performance(std::uint32_t form_id) final {
+        assert_game_thread();
+        if (!performance_continue_pump_) return true;
+        if (form_id == 0 || form_id == 0x14) return false;
+        const auto expected = generation();
+        const bool ok = performance_continue_pump_(form_id);
+        return ok && generation() == expected;
+    }
+
     void set_speech_spatial_pump(std::function<std::optional<runtime::RuntimeSpeechSpatial>(const runtime::RuntimeSpeechOwner&)> pump) {
         assert_game_thread();
         speech_spatial_pump_ = std::move(pump);
@@ -556,6 +581,8 @@ private:
     std::function<bool(const std::optional<runtime::RuntimeSpeechOwner>&, bool)> speech_owner_pump_, rechat_owner_pump_;
     float (*gain_)(){};
     void (*duck_)(bool){};
+    PerformerRolePump performer_role_pump_;
+    PerformanceContinuePump performance_continue_pump_;
     std::function<std::optional<runtime::RuntimeSpeechSpatial>(const runtime::RuntimeSpeechOwner&)> speech_spatial_pump_;
     ActorDetailPump actor_detail_pump_;
     ActorDetailPump player_inventory_pump_;
