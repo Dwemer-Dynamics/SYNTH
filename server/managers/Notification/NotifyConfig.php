@@ -9,7 +9,7 @@ namespace Synth\Managers\Notification;
  *
  *   SYNTH_NOTIFY_HOST           host the plugin-facing WebSocket binds (default 127.0.0.1)
  *   SYNTH_NOTIFY_PORT           plugin-facing WebSocket port (default 8091)
- *   SYNTH_NOTIFY_INTERNAL_PORT  loopback-only publish port used by the server's own workers (default 8092)
+ *   SYNTH_NOTIFY_INTERNAL_PORT  loopback-only publish port used by the server's own workers (default 18095)
  *
  * The plugin-facing host defaults to loopback. A remote installation binds it to the address the remote-hosting
  * guide uses for the server (typically 0.0.0.0 inside WSL behind a Windows port rule) and opens only that port.
@@ -18,7 +18,7 @@ final class NotifyConfig
 {
     public const DEFAULT_HOST = '127.0.0.1';
     public const DEFAULT_PORT = 8091;
-    public const DEFAULT_INTERNAL_PORT = 8092;
+    public const DEFAULT_INTERNAL_PORT = 18095;
     public const INTERNAL_HOST = '127.0.0.1';
 
     public static function host(): string

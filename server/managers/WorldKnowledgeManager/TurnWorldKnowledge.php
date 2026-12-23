@@ -32,11 +32,11 @@ final class TurnWorldKnowledge
 
     public static function run(TurnContext $turn): void
     {
-        $minimeEnabled = function_exists('isMinimeT5Enabled') ? isMinimeT5Enabled() : false;
+        $minimeEnabled = function_exists('isMinimeEnabled') ? isMinimeEnabled() : false;
         $worldknowledgeCustomEnabled = self::settingEnabled(\Synth\Bootstrap::config('WORLDKNOWLEDGE_CUSTOM') ?? false);
         $worldknowledgeInfiniumEnabled = self::settingEnabled(\Synth\Bootstrap::config('WORLDKNOWLEDGE_INFINIUM') ?? false);
 
-        error_log('[WORLDKNOWLEDGE CHECK] MINIME_T5(auto)=' . ($minimeEnabled ? 'Y' : 'N')
+        error_log('[WORLDKNOWLEDGE CHECK] MINIME(auto)=' . ($minimeEnabled ? 'Y' : 'N')
             . ' | WORLDKNOWLEDGE_CUSTOM=' . var_export(\Synth\Bootstrap::config('WORLDKNOWLEDGE_CUSTOM') ?? null, true)
             . ' (enabled=' . ($worldknowledgeCustomEnabled ? 'Y' : 'N') . ')'
             . ' | WORLDKNOWLEDGE_INFINIUM=' . var_export(\Synth\Bootstrap::config('WORLDKNOWLEDGE_INFINIUM') ?? null, true)

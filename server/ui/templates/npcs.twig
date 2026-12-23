@@ -13,7 +13,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'npcs', class: 'npcs-page', title: 'SYNTH NPCs', note: 'Every NPC SYNTH knows: biography, profile, voice and memory settings'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/npcs.css?v=wp16-1">
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/npcs.css?v=wp23-1">
 <style>
 .npcs-page .npcs-percent { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; font-size: 12px; align-items: center; gap: 5px; }
 .npcs-page .npcs-percent input { min-width: 0; width: 100%; margin: 0; }
@@ -35,10 +35,20 @@
         <div class="npcs-filter-row">
             <strong>Show:</strong>
             <div class="npcs-pills">
-                <select name="profile" aria-label="Profile"><option value="">All Profiles</option></select>
+                <details class="npcs-profiles" data-npc-profiles>
+                    <summary>All Profiles</summary>
+                    <div class="npcs-profile-panel">
+                        <label>Profile<select name="profile"><option value="">Any profile</option></select></label>
+                        <div class="npcs-profile-pages" role="group" aria-label="Profile choice pages"><button type="button" data-prev disabled>Previous Profiles</button><button type="button" data-next disabled>Next Profiles</button><button type="button" data-refresh>Refresh Profiles</button></div>
+                        <p role="status">Choosing a profile applies it. Any profile includes NPCs with no profile.</p>
+                    </div>
+                </details>
                 <label class="npcs-check"><input type="checkbox" name="favorite" value="1"> Favorites</label>
                 <label class="npcs-check"><input type="checkbox" name="dynamic" value="1"> Dynamic Profile</label>
                 <label class="npcs-check"><input type="checkbox" name="locked" value="1"> Locked</label>
+                <label class="npcs-check" title="NPCs whose own setting turns Recollections on (inherited values do not count)"><input type="checkbox" name="recollections" value="1"> Recollections</label>
+                <label class="npcs-check" title="NPCs whose own setting turns Auto Greeting on (inherited values do not count)"><input type="checkbox" name="greeting" value="1"> Auto Greeting</label>
+                <label class="npcs-check" title="NPCs made with Create Character, or added or imported here with no game actor"><input type="checkbox" name="created" value="1"> Created Here</label>
                 <a class="button" data-clear hidden>Clear Filters</a>
             </div>
         </div>
@@ -153,4 +163,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/npc-worldknowledge-map.js" defer></script><script src="{{ ui_base_path }}/assets/npcs.js?v=wp16-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/npc-worldknowledge-map.js" defer></script><script src="{{ ui_base_path }}/assets/npcs.js?v=wp23-1" defer></script>{% endblock %}

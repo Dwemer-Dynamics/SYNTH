@@ -22,7 +22,7 @@ require_once $enginePath . "drivers/llm/Native/model_dynmodel.php";
 require_once $enginePath . "lib/chat_helper_functions.php";
 require_once $enginePath . "managers/MemoryManager/Native/memory_helper_vectordb.php";
 require_once $enginePath . "lib/data_functions.php";
-require_once $enginePath . "drivers/llm/Native/minimet5_service.php";
+require_once $enginePath . "drivers/llm/Native/minime_service.php";
 
 // Loads NpcMaster with the NPC identity, voice clone and game plugin helpers its file requires.
 class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class);
@@ -448,7 +448,6 @@ Note: Memories are stored in memory_summary table, which holds info from events/
             $profile->setOldGlobals($currentProfileData);
             $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData);
         } else {
-            \Synth\Bootstrap::set('MINIME_T5', true);
             \Synth\Bootstrap::set('SYNTH_NAME', "%");
         }
 
