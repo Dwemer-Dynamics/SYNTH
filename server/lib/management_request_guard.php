@@ -114,8 +114,9 @@ if (!function_exists('synthManagementRequestRefusal')) {
     // a same-origin request; Origin "null", same-site (another local port) and unknown values fail closed. A request
     // carrying no browser evidence at all is a native or operator HTTP client, except an unsafe request with a
     // browser User-Agent: older browsers can omit Origin on form posts and a page can suppress Referer.
-    // $getHasEffect marks a GET that does outbound or persistent work; it is then judged like a POST.
-    function synthManagementRequestRefusal(array $server, string $scope = 'browser', bool $getHasEffect = false, ?array $extraHosts = null): ?string
+    // $getHasEffect marks a GET that does outbound or persistent work; it is then judged like a POST. $page marks a
+    // dashboard page, which the in-game server page may load (synthManagementInGameFrame); API endpoints never are.
+    function synthManagementRequestRefusal(array $server, string $scope = 'browser', bool $getHasEffect = false, ?array $extraHosts = null, bool $page = false): ?string
     {
         if ($scope === 'cli-only') {
             return 'This maintenance entry runs only from the command line.';
@@ -123,8 +124,26 @@ if (!function_exists('synthManagementRequestRefusal')) {
         if (!synthManagementHostAllowed($server, $extraHosts)) {
             return synthManagementHostRefusalMessage();
         }
+        if ($page && $scope === 'browser' && !$getHasEffect && synthManagementInGameFrame($server)) {
+            return null;
+        }
         return \Synth\Lib\SameOriginRequest::refusal($server, $getHasEffect);
     }
+
+    // The in-game server page (client Data/PrismaUI/views/SYNTH/browser.html) frames a dashboard page from the game's
+    // local view, so the frame's first load is a cross-site iframe navigation. Only a plain GET or HEAD of a page is
+    // let through; the response then carries SYNTH_IN_GAME_FRAME_POLICY so a browser shows it only inside this
+    // server's own pages or a local file page such as the game's, never inside another web site.
+    function synthManagementInGameFrame(array $server): bool
+    {
+        return in_array(strtoupper(strval($server['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD'], true)
+            && ($server['HTTP_SEC_FETCH_SITE'] ?? null) === 'cross-site'
+            && ($server['HTTP_SEC_FETCH_MODE'] ?? null) === 'navigate'
+            && ($server['HTTP_SEC_FETCH_DEST'] ?? null) === 'iframe'
+            && !isset($server['HTTP_ORIGIN']);
+    }
+
+    define('SYNTH_IN_GAME_FRAME_POLICY', "frame-ancestors 'self' file:");
 }
 
 if (!function_exists('synthManagementCsrfToken')) {
@@ -240,8 +259,9 @@ if (PHP_SAPI !== 'cli' && !defined('SYNTH_MANAGEMENT_REQUEST_CHECKED')) {
     }
     $synthManagementScope = synthManagementScriptScope($synthManagementScript, realpath(dirname(__DIR__)) ?: dirname(__DIR__));
     $synthManagementPath = strtolower(str_replace(DIRECTORY_SEPARATOR, '/', $synthManagementScript));
+    $synthManagementPage = preg_match('~/ui/(api|cmd)/~', $synthManagementPath) !== 1;
     $synthManagementRefusal = $synthManagementScope === null ? null
-        : synthManagementRequestRefusal($_SERVER, $synthManagementScope);
+        : synthManagementRequestRefusal($_SERVER, $synthManagementScope, false, null, $synthManagementPage);
     if ($synthManagementRefusal === synthManagementHostRefusalMessage()) {
         // One structured line, no secrets: the Host value is control-character-stripped and truncated.
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'management_request_guard', json_encode([
@@ -251,10 +271,14 @@ if (PHP_SAPI !== 'cli' && !defined('SYNTH_MANAGEMENT_REQUEST_CHECKED')) {
             'path' => substr(preg_replace('#[^!-~]#', '?', strtok(strval($_SERVER['REQUEST_URI'] ?? ''), '?')), 0, 200),
         ], JSON_UNESCAPED_SLASHES));
     }
+    if ($synthManagementRefusal === null && $synthManagementPage && $synthManagementScope === 'browser'
+        && synthManagementInGameFrame($_SERVER)) {
+        header('Content-Security-Policy: ' . SYNTH_IN_GAME_FRAME_POLICY);
+    }
     if ($synthManagementRefusal !== null) {
         header('Vary: Host, Origin, Referer, Sec-Fetch-Site');
         synthManagementRefuse(403, $synthManagementRefusal,
-            preg_match('~/ui/(api|cmd)/~', $synthManagementPath) === 1 ? true : null);
+            $synthManagementPage ? null : true);
     }
-    unset($synthManagementScript, $synthManagementCandidate, $synthManagementScope, $synthManagementRefusal, $synthManagementPath);
+    unset($synthManagementScript, $synthManagementCandidate, $synthManagementScope, $synthManagementRefusal, $synthManagementPath, $synthManagementPage);
 }

@@ -2669,12 +2669,12 @@ public:
     enum class DashboardPage { home, plugins, life, life_history, narrators, player, models, profiles, prompts, settings, npcs };
 
     // Only native routes may extend the validated server base. Never accept a renderer URL.
-    bool open_control_panel(DashboardPage page = DashboardPage::home, std::uint64_t profile = 0) {
+    [[nodiscard]] std::string dashboard_url(DashboardPage page = DashboardPage::home, std::uint64_t profile = 0) const {
         auto target = configuration_.server.base_url +
-            (page == DashboardPage::life ? "ui/?section=roleplay&tab=bgl" :
-             page == DashboardPage::life_history ? "ui/?section=roleplay&tab=bglhistory" :
+            (page == DashboardPage::life ? "ui/?section=roleplay&tab=backgroundlife" :
+             page == DashboardPage::life_history ? "ui/?section=roleplay&tab=backgroundlife&bgl_tab=history" :
              page == DashboardPage::player ? "ui/configuration?tab=player#player-character" :
-             page == DashboardPage::narrators ? "ui/configuration?tab=narrator" :
+             page == DashboardPage::narrators ? "ui/configuration?tab=narration" :
              page == DashboardPage::models ? "ui/configuration?tab=settings&settings_tab=global-connectors" :
              page == DashboardPage::profiles ? "ui/configuration?tab=profiles" :
              page == DashboardPage::prompts ? "ui/configuration?tab=prompts" :
@@ -2682,6 +2682,11 @@ public:
              page == DashboardPage::npcs ? "ui/configuration?tab=npc" :
              page == DashboardPage::plugins ? "ui/configuration?tab=serverplugins" : "ui/");
         if (page == DashboardPage::profiles && profile) target += "&profile=" + std::to_string(profile);
+        return target;
+    }
+
+    bool open_control_panel(DashboardPage page = DashboardPage::home, std::uint64_t profile = 0) {
+        const auto target = dashboard_url(page, profile);
         const auto result = reinterpret_cast<std::intptr_t>(
             ShellExecuteA(nullptr, "open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
         const bool accepted = result > 32;
@@ -2707,16 +2712,17 @@ public:
     }
 
     // Settings retains only a native placement. Local IDs must never be treated as full load-order IDs.
-    bool open_placed_editor(const std::string& form, const std::string& playthrough,
-                            const std::string& plugin, const std::string& runtimeId = {}) {
+    // "" when the placement is not valid or the session is ending.
+    [[nodiscard]] std::string placed_editor_url(const std::string& form, const std::string& playthrough,
+                                                const std::string& plugin, const std::string& runtimeId = {}) const {
         if (terminal_.load(std::memory_order_acquire) || cancellation_.is_cancelled() ||
             !runtime::social_id(playthrough) || (!protocol_native::narrator_wire_id(form) &&
             !(form.starts_with("local-") && form.size() == 12 &&
-              form.find_first_not_of("0123456789abcdef", 6) == std::string::npos))) return false;
+              form.find_first_not_of("0123456789abcdef", 6) == std::string::npos))) return {};
         auto url = configuration_.server.base_url + "ui/configuration?tab=npc&actor=" + form +
                    "&playthrough=" + playthrough;
         if (!runtimeId.empty()) {
-            if (!core::parse_runtime_actor_id(runtimeId)) return false;
+            if (!core::parse_runtime_actor_id(runtimeId)) return {};
             url += "&runtime=" + runtimeId;
         } else {
             url += "&plugin=";
@@ -2727,6 +2733,13 @@ public:
                 url += hex[byte & 15];
             }
         }
+        return url;
+    }
+
+    bool open_placed_editor(const std::string& form, const std::string& playthrough,
+                            const std::string& plugin, const std::string& runtimeId = {}) {
+        const auto url = placed_editor_url(form, playthrough, plugin, runtimeId);
+        if (url.empty()) return false;
         const auto result = reinterpret_cast<std::intptr_t>(
             ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
         if (result <= 32) push_notification("SYNTH could not open the NPC editor");
