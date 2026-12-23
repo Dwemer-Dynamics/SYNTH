@@ -361,7 +361,8 @@ public:
                 else event.exchange_cancel = true;
                 return event;
             }
-            if (allowed_.hud_corners && (action == "hudCorners" || action == "contextCorner" || action == "infoHudCorner")) {
+            if (allowed_.hud_corners && (action == "hudCorners" || action == "contextCorner" || action == "infoHudCorner" ||
+                                         action == "recentContext")) {
                 HudAction edit{request, {}};
                 if (action == "hudCorners") {
                     if (count != 7) return {};
@@ -372,11 +373,16 @@ public:
                         const auto* id = value ? std::get_if<Id>(&value->storage()) : nullptr;
                         return id && *id == expected;
                     };
+                    const auto* shown = data->find("recentContext");
+                    const auto* flag = shown ? std::get_if<bool>(&shown->storage()) : nullptr;
+                    const bool recent = action == "recentContext";
                     const auto digit = field(*data, "value");
-                    if (count != 10 || hud_request_ || !hud_displayed_ ||
+                    if (count != 11 || hud_request_ || !hud_displayed_ ||
                         !matches("contextCorner", hud_displayed_->context) || !matches("infoHudCorner", hud_displayed_->status) ||
-                        digit.size() != 1 || digit[0] < '0' || digit[0] > '3') return {};
-                    edit.panel = action == "contextCorner" ? ui::HudPanel::context : ui::HudPanel::status;
+                        !flag || *flag != hud_displayed_->recent ||
+                        digit.size() != 1 || digit[0] < '0' || digit[0] > (recent ? '1' : '3')) return {};
+                    edit.panel = recent ? ui::HudPanel::recent :
+                        action == "contextCorner" ? ui::HudPanel::context : ui::HudPanel::status;
                     edit.expected = *hud_displayed_;
                     edit.digit = digit[0];
                 }
@@ -1080,6 +1086,7 @@ public:
         if (pair) {
             fields.emplace_back("contextCorner", Id{pair->context});
             fields.emplace_back("infoHudCorner", Id{pair->status});
+            fields.emplace_back("recentContext", pair->recent);
         }
         hud_request_ = 0;
         hud_displayed_ = pair;

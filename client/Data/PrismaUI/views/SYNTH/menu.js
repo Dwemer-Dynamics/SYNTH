@@ -184,9 +184,22 @@
     const validCorner = value => Number.isInteger(value) && value >= 0 && value <= 3;
     let hudPair, hudPending, hudTimer;
 
+    // The launcher's Recent Context switch (CHIM 4 context-window-button) shows the saved state with an On/Off badge.
+    // It rides the HUD positions read and save, so a stale pair refuses it like a corner change.
+    function showRecentToggle() {
+        const button = byId('context-window-button');
+        if (!button) return;
+        const on = hudPair?.recentContext === true;
+        button.disabled = !hudPair || Boolean(hudPending);
+        button.setAttribute('aria-pressed', String(on));
+        byId('context-window-state').textContent = on ? 'On' : 'Off';
+        button.dataset.help = (on ? 'Hide' : 'Show') + ' Recent Context';
+    }
+
     function retireHud() {
         clearTimeout(hudTimer);
         hudPending = hudPair = null;
+        showRecentToggle();
         if (!hasLayout) return;
         hudLayout.hidden = hudError.hidden = true;
         for (const select of corners) select.disabled = true;
@@ -195,11 +208,14 @@
     // Keep the confirmed pair until the host reconciles both positions.
     function requestHud(action = 'hudCorners', fields = {}, recovery = false, focus = document.activeElement) {
         const ticket = ++request;
-        hudPending = {ticket, action, recovery, focus: corners.includes(focus) && focus};
+        const toggle = byId('context-window-button');
+        hudPending = {ticket, action, recovery, focus: (corners.includes(focus) || (toggle && focus === toggle)) && focus};
         for (const select of corners) select.disabled = true;
+        showRecentToggle();
         hudTimer = setTimeout(() => {
             if (hudPending?.ticket !== ticket) return;
             hudPending = hudPair = null;
+            showRecentToggle();
             hudError.textContent = 'HUD positions unconfirmed. Reopen the menu to check.';
             hudError.hidden = false;
             if (!recovery) requestHud('hudCorners', {}, true, focus);
@@ -227,7 +243,7 @@
     function receiveHud(data) {
         if (!hudPending || data.request !== hudPending.ticket) return;
         const {action, recovery, focus} = hudPending;
-        const {status, contextCorner, infoHudCorner} = data;
+        const {status, contextCorner, infoHudCorner, recentContext} = data;
         if (status === 'unavailable') {
             retireHud();
             hudError.textContent = 'HUD positions unavailable. Reopen the menu to retry.';
@@ -237,10 +253,11 @@
         const read = action === 'hudCorners';
         const success = status === (read ? 'ready' : 'saved');
         if ((!success && (read || !['stale', 'write_failed', 'unconfirmed'].includes(status))) ||
-            !validCorner(contextCorner) || !validCorner(infoHudCorner)) return;
+            !validCorner(contextCorner) || !validCorner(infoHudCorner) || typeof recentContext !== 'boolean') return;
         clearTimeout(hudTimer);
         hudPending = null;
-        hudPair = {contextCorner, infoHudCorner};
+        hudPair = {contextCorner, infoHudCorner, recentContext};
+        showRecentToggle();
         for (const select of corners) {
             select.value = String(hudPair[select.id]);
             select.disabled = false;
@@ -249,7 +266,9 @@
         hudError.hidden = success && !recovery;
         hudError.textContent = recovery ? 'Request timed out. Showing reloaded positions.' :
             'Could not confirm the change. Showing current positions.';
-        if (focus && document.activeElement === document.body && !master.hidden) focus.focus();
+        // A menu redraw replaces the switch; return focus to the new one.
+        const target = focus?.isConnected ? focus : focus?.id && byId(focus.id);
+        if (target && document.activeElement === document.body && !master.hidden) target.focus();
     }
 
     if (hasLayout) for (const select of corners) {
@@ -1114,7 +1133,30 @@
             if (header) headerButtons[action] = button;
             else byId('shortcuts').append(button);
         }
-        // CHIM 4 ends the grid with the display switches. V209's Recent Context switch goes just before Info HUD.
+        // CHIM 4 ends the grid with the display switches: Recent Context, then Info HUD.
+        if (hasLayout && corners.every(select => can(select.id))) {
+            const button = document.createElement('button');
+            button.id = 'context-window-button';
+            button.className = 'setting-btn';
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(svg.namespaceURI, 'path');
+            path.setAttribute('d', 'M3 4h18v16H3z M3 9h18 M7 13h10 M7 16h7');
+            svg.append(path);
+            const label = document.createElement('span');
+            label.textContent = 'Recent Context';
+            const state = document.createElement('span');
+            state.id = 'context-window-state';
+            state.className = 'panel-state';
+            button.append(svg, label, state);
+            button.onclick = () => {
+                if (session !== data || !hudPair || hudPending || master.hidden || destination || disconnected || pendingClose) return;
+                requestHud('recentContext', {value: hudPair.recentContext ? '0' : '1', ...hudPair}, false, button);
+            };
+            byId('shortcuts').append(button);
+            showRecentToggle();
+        }
         if (wheelReady && can('infoHud')) {
             const button = document.createElement('button');
             button.id = 'info-hud-button';

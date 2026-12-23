@@ -51,6 +51,7 @@ use Synth\Core\Entities\Base\AbstractPlaythroughProfile;
 use Synth\Core\Entities\Base\AbstractPlugins;
 use Synth\Core\Entities\Base\AbstractProfile;
 use Synth\Core\Entities\Base\AbstractQuest;
+use Synth\Core\Entities\Base\AbstractSavePoint;
 use Synth\Core\Entities\Base\AbstractSttConnector;
 use Synth\Core\Entities\Base\AbstractTtsConnector;
 use Synth\Core\Entities\Base\AbstractWorldknowledgeArticle;
@@ -345,6 +346,12 @@ final class EntityCatalog
             'class' => AbstractPlaythroughProfile::class,
             'label' => 'Playthrough profiles',
             'description' => 'Saved playthroughs and which one is active. Read only here.',
+            'writable' => false,
+        ],
+        'save-point' => [
+            'class' => AbstractSavePoint::class,
+            'label' => 'Save points',
+            'description' => 'Moments of a playthrough at which the game was saved.',
             'writable' => false,
         ],
         'message-queue' => [
