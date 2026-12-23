@@ -43,6 +43,7 @@
 #include "client/spectator_sync.hpp"
 #include "features/director/DirectorSceneRequest.h"
 #include "client/visual_capture.hpp"
+#include "client/npc_view.hpp"
 #include "client/npc_vision.hpp"
 #include "client/place_vision.hpp"
 #include "client/auto_portraits.hpp"
@@ -217,7 +218,7 @@ public:
                           configuration_.vr_context.reading_text && core::vr_native_context::book_text.load(),
                           configuration_.vr_context.save_rollback && core::vr_native_context::message_box.load(),
                           vr_combat_awareness && configuration_.vr_context.combat_awareness,
-                          configuration_.behavior.background_npcs),
+                          configuration_.behavior.background_npcs, configuration_.behavior.npc_views),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -3175,6 +3176,40 @@ public:
             [](std::string) { return core::CancellationToken{}; });
     }
 
+    // NPC view pictures (flat): [PipVision] NpcViews and the init's npc_view grant.
+    [[nodiscard]] bool npc_view_ready() const noexcept {
+        return configuration_.behavior.npc_views && client_.npc_view_ready();
+    }
+
+    // Game thread, from the perception read: this NPC looked around for a reply.
+    void note_npc_scanned(std::uint32_t form_id) {
+        if (npc_view_ready()) views_.scanned(form_id, cancellation_.token().generation().value(), core::SnapshotClock::now());
+    }
+
+    // Game thread: true once when the camera shares the view of the NPC scanned last, under the rules of place_capture_due.
+    template <class Shares>
+    [[nodiscard]] bool npc_view_due(core::SnapshotClock::time_point now, Shares&& shares) {
+        if (!npc_view_ready() || !background_camera_idle()) return false;
+        if (const auto refusal = vision_.take_view_refusal(); refusal != VisualCapture::ViewRefusal::none)
+            views_.answered(viewed_, refusal == VisualCapture::ViewRefusal::limit, now);
+        return views_.due(cancellation_.token().generation().value(), now, std::forward<Shares>(shares));
+    }
+
+    // Freeze the picture only while the view is still shared and nothing else started.
+    template <class Shares>
+    void capture_npc_view(Snapshot snapshot, Shares&& shares) {
+        const auto form_id = views_.take();
+        if (!form_id || !snapshot || !npc_view_ready() || !background_camera_idle() || snapshot->player().in_combat()) return;
+        const auto actor = std::ranges::find(snapshot->actors(), form_id, &core::ActorSnapshot::form_id);
+        if (actor == snapshot->actors().end() || !targeting::dialogue_actor_available(*actor) || actor->origin_plugin().empty() ||
+            !std::forward<Shares>(shares)(form_id)) return;
+        const auto subject = identity(*actor);
+        viewed_ = form_id;
+        (void)vision_.submit(std::move(snapshot), "npc_view",
+            [&subject](const core::RuntimeSnapshot&) { return std::optional{subject}; },
+            [](std::string) { return core::CancellationToken{}; });
+    }
+
     // Copy the pointed actor and snapshot on the game thread; admission runs only on the network lane.
     [[nodiscard]] bool request_npc_diary(Snapshot snapshot, const integration::PromptTarget* retained = nullptr) {
         return request_diary(std::move(snapshot), protocol_native::DiaryRole::npc, retained);
@@ -3750,6 +3785,9 @@ private:
     PlaceVision places_;
     // Game thread: the NPCs this session has tried for a background look.
     NpcVision npcs_;
+    // Game thread: whose view may be pictured next, and whose was sent last.
+    NpcView views_;
+    std::uint32_t viewed_{};
     // Who replied since the last background snapshot; filled on the network lane, drained on the game thread.
     std::mutex npc_replies_mutex_;
     std::vector<std::string> npc_replies_;

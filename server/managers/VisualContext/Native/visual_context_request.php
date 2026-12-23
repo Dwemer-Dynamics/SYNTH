@@ -117,7 +117,7 @@ function synth_visual_validate_request(array $request): array
         || !in_array($request['protocol_version'] ?? null, [1, 2], true)
         || ($request['game'] ?? '') !== 'fo4'
         || !in_array($request['runtime_variant'] ?? '', ['flat', 'vr'], true)
-        || !in_array($request['interaction_mode'] ?? '', $native ? ['store_only', 'describe', 'npc_portrait', 'action_describe', 'place_describe', 'npc_describe']
+        || !in_array($request['interaction_mode'] ?? '', $native ? ['store_only', 'describe', 'npc_portrait', 'action_describe', 'place_describe', 'npc_describe', 'npc_view']
             : ['store_only', 'describe', 'npc_portrait'], true)
         || !in_array($request['perspective'] ?? '', ['first_person', 'third_person', 'hmd', 'isolated'], true)
         || ($request['runtime_variant'] === 'vr' && $request['perspective'] !== 'hmd')
@@ -141,7 +141,7 @@ function synth_visual_validate_request(array $request): array
     if (isset($request['subject'])) {
         $request['subject'] = synth_visual_validate_identity($request['subject'], 'subject', $native);
     }
-    if (($request['interaction_mode'] === 'npc_portrait' || ($native && in_array($request['interaction_mode'], ['describe', 'action_describe', 'npc_describe'], true)))
+    if (($request['interaction_mode'] === 'npc_portrait' || ($native && in_array($request['interaction_mode'], ['describe', 'action_describe', 'npc_describe', 'npc_view'], true)))
         && !isset($request['subject'])) {
         throw new SynthVisualRequestException(422, 'invalid_actor_identity', 'This visual mode requires subject.');
     }
@@ -149,9 +149,9 @@ function synth_visual_validate_request(array $request): array
     if ($request['interaction_mode'] === 'place_describe' && (isset($request['subject']) || $request['runtime_variant'] !== 'flat')) {
         throw new SynthVisualRequestException(422, 'invalid_visual_request', 'place_describe is flat only and has no subject.');
     }
-    // A background NPC look (npc_describe) is flat only.
-    if ($request['interaction_mode'] === 'npc_describe' && $request['runtime_variant'] !== 'flat') {
-        throw new SynthVisualRequestException(422, 'invalid_visual_request', 'npc_describe is flat only.');
+    // A background NPC look (npc_describe) and an NPC view picture (npc_view) are flat only.
+    if (in_array($request['interaction_mode'], ['npc_describe', 'npc_view'], true) && $request['runtime_variant'] !== 'flat') {
+        throw new SynthVisualRequestException(422, 'invalid_visual_request', $request['interaction_mode'] . ' is flat only.');
     }
     require_once dirname(__DIR__) . '/CaptureProcessor.php';
     \Synth\Managers\VisualContext\CaptureProcessor::validateIsolatedPortrait($request, $native);
@@ -231,7 +231,7 @@ function synth_visual_validate_runtime($db, array $request): array
     }
     $modeCapability = $request['interaction_mode'] === 'npc_portrait'
         ? 'visual_context.portrait'
-        : (in_array($request['interaction_mode'], ['describe', 'action_describe', 'place_describe', 'npc_describe'], true) ? 'visual_context.describe' : 'visual_context.capture');
+        : (in_array($request['interaction_mode'], ['describe', 'action_describe', 'place_describe', 'npc_describe', 'npc_view'], true) ? 'visual_context.describe' : 'visual_context.capture');
     if (!in_array($modeCapability, $capabilities, true)) {
         throw new SynthVisualRequestException(409, 'capability_not_negotiated', "Runtime did not negotiate {$modeCapability}.");
     }
@@ -246,6 +246,9 @@ function synth_visual_validate_runtime($db, array $request): array
     }
     if ($request['interaction_mode'] === 'npc_describe' && !in_array('vision.npc_background.v1', $capabilities, true)) {
         throw new SynthVisualRequestException(409, 'capability_not_negotiated', 'Runtime did not negotiate vision.npc_background.v1.');
+    }
+    if ($request['interaction_mode'] === 'npc_view' && !in_array('vision.npc_view.v1', $capabilities, true)) {
+        throw new SynthVisualRequestException(409, 'capability_not_negotiated', 'Runtime did not negotiate vision.npc_view.v1.');
     }
     if (($request['protocol_version'] ?? 1) === 2) {
         require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol_state.php';

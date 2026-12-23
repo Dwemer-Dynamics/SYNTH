@@ -30,3 +30,11 @@ over both modes; an hourly 0 still stops NPCs at 60. Otherwise the subject's vis
 and `VisionLooks::recordNpc` keeps the text; `npc_unseen` means the model could not find the NPC, which writes no look.
 The init status that grants `npc_vision` also lists `npc_vision_known`: the lowercase
 `playthrough|plugin|form id` of the NPCs that count as `npc_known`, bounded like the place list.
+
+`npc_view` (v2, flat only) is a picture of what its `subject` sees, taken while the player stands beside that NPC and looks
+the same way; it needs `vision.npc_view.v1` beside `visual_context.describe`. `CaptureProcessor` refuses it with
+`npc_view_disabled` unless `NPC_VIEW_PICTURE_MODE` is `shared` and NPC Perception is on, and answers `ok` with `code`
+`npc_unknown`, `view_no_scan` (the NPC was not scanned in this session), `view_fresh` (within
+`NPC_VIEW_PICTURE_COOLDOWN_MINUTES`) or `view_limit` (`NPC_VIEW_PICTURES_PER_HOUR`) before storing anything. Otherwise
+`NpcView::record` keeps the text beside the NPC's scan in `core_npc_perception`; `view_unseen` starts the cooldown without a
+text. Prompts about the place never use these descriptions: they are one NPC's view.

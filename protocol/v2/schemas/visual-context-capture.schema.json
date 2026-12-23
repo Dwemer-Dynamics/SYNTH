@@ -63,7 +63,8 @@
         "npc_portrait",
         "action_describe",
         "place_describe",
-        "npc_describe"
+        "npc_describe",
+        "npc_view"
       ]
     },
     "perspective": {
@@ -223,7 +224,7 @@
       "if": {
         "properties": {
           "interaction_mode": {
-            "enum": ["npc_portrait", "describe", "action_describe", "npc_describe"]
+            "enum": ["npc_portrait", "describe", "action_describe", "npc_describe", "npc_view"]
           }
         }
       },
@@ -234,8 +235,8 @@
       }
     },
     {
-      "$comment": "vision.npc_background.v1: a background NPC look is flat only",
-      "if": {"properties": {"interaction_mode": {"const": "npc_describe"}}},
+      "$comment": "vision.npc_background.v1 and vision.npc_view.v1: a background NPC look and an NPC view picture are flat only",
+      "if": {"properties": {"interaction_mode": {"enum": ["npc_describe", "npc_view"]}}},
       "then": {"properties": {"runtime_variant": {"const": "flat"}}}
     },
     {

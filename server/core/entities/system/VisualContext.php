@@ -48,6 +48,12 @@ final class VisualContext extends AbstractVisualContext
         return VisualContextDao::current()->countBackgroundDescriptions($sessionId);
     }
 
+    /** NPC view pictures described in the last real hour. */
+    public static function countViewDescriptions(): int
+    {
+        return VisualContextDao::current()->countViewDescriptions();
+    }
+
     /** Disk space of every picture a capture refers to, each counted once. */
     public static function pictureBytes(): int
     {

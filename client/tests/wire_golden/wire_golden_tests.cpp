@@ -1188,6 +1188,7 @@ json::Value describe(const pn::Payload& payload) {
                 for (const auto& key : *p.npc_vision_known) keys.emplace_back(key);
                 description.emplace_back("npc_vision_known", json::Value{std::move(keys)});
             }
+            if (p.npc_view) description.emplace_back("npc_view", true);
             if (p.spectator) description.emplace_back("spectator", json::Value{pn::object({{"epoch", p.spectator->epoch},
                 {"revision", p.spectator->revision}, {"enabled", p.spectator->enabled}, {"binding", p.spectator->binding}})});
             if (p.npc_schedules) {

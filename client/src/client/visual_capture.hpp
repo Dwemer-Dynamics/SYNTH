@@ -42,6 +42,7 @@ namespace synth::client {
 // A background place look ("place_describe", vision.place_background.v1) names no subject, shows no
 // notice on success and asks for no reaction; PlaceVision decides when the session submits one.
 // A background NPC look ("npc_describe", vision.npc_background.v1) is the same for one named NPC; NpcVision picks it.
+// An NPC view picture ("npc_view", vision.npc_view.v1) is of what its subject sees, under the same rules; NpcView picks it.
 //
 // The session keeps the flat/VR hotkey entry, selected-actor targeting, player turn replacement
 // (passed per call and invoked at most once, only for "describe") and response line routing. The
@@ -163,6 +164,10 @@ public:
             if (!client_.npc_vision_ready()) return false;
             subject = std::forward<Pointed>(pointed)(*snapshot);
             if (!subject) return false;
+        } else if (interaction_mode == "npc_view") {
+            if (!client_.npc_view_ready()) return false;
+            subject = std::forward<Pointed>(pointed)(*snapshot);
+            if (!subject) return false;
         } else if (interaction_mode != "store_only") {
             return false;
         }
@@ -173,7 +178,7 @@ public:
         if (isolated.image && (!isolated.current() || !client_.isolated_portrait_ready())) return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
-        const auto background_look = frozen->interaction_mode == "place_describe" || frozen->interaction_mode == "npc_describe";
+        const auto background_look = background_mode(frozen->interaction_mode);
         // A background look must not die on a turn an autochat departure or a failed reply already cancelled.
         auto turn = background_portrait ? automatic : frozen->interaction_mode == "describe"
             ? std::forward<BeginTurn>(begin_turn)(frozen->subject ? actor_key(*frozen->subject) : std::string{})
@@ -197,7 +202,7 @@ public:
                     const auto described = describe(frozen, cancellation, deadline, context_turn, {}, background_portrait);
                     if (background_portrait || !described || (frozen.isolated && cancellation.is_cancelled())) return;
                     if (frozen.interaction_mode == "describe" && frozen.subject && !react(frozen, *described, cancellation)) return;
-                    if (frozen.interaction_mode == "place_describe" || frozen.interaction_mode == "npc_describe") return;
+                    if (background_mode(frozen.interaction_mode)) return;
                     notify_(frozen.interaction_mode == "npc_portrait"
                                 ? "SYNTH PipVision NPC portrait updated"
                                 : frozen.interaction_mode == "describe"
@@ -228,7 +233,16 @@ public:
     // Game thread: whether a capture is still being taken, uploaded or described.
     [[nodiscard]] bool active() const noexcept { return visual_tasks_.load() != 0 || automatic_tasks_.load() != 0; }
 
+    // Game thread: the server's reason for not describing the last npc_view capture, once.
+    enum class ViewRefusal : std::uint8_t { none, fresh, limit };
+    [[nodiscard]] ViewRefusal take_view_refusal() noexcept { return view_refusal_.exchange(ViewRefusal::none); }
+
 private:
+    // A capture that shows no notice on success and asks for no reaction.
+    [[nodiscard]] static bool background_mode(std::string_view mode) noexcept {
+        return mode == "place_describe" || mode == "npc_describe" || mode == "npc_view";
+    }
+
     // Everything one capture's worker needs, copied and frozen on the game thread.
     struct Frozen final {
         Snapshot snapshot;
@@ -318,8 +332,8 @@ private:
         nearby.reserve(std::min<std::size_t>(snapshot->actors().size(), 16));
         const bool flat = snapshot->variant() == core::RuntimeVariant::flat;
         for (const auto& actor : snapshot->actors()) {
-            // Every flat portrait or background NPC look belongs to one subject. A camera fallback must not add bystanders.
-            if ((flat && (interaction_mode == "npc_portrait" || interaction_mode == "npc_describe")) || nearby.size() == 16) break;
+            // Every flat portrait, background NPC look or view belongs to one subject. A camera fallback must not add bystanders.
+            if ((flat && (interaction_mode == "npc_portrait" || interaction_mode == "npc_describe" || interaction_mode == "npc_view")) || nearby.size() == 16) break;
             if (((subject && actor_key(identity(actor)) == actor_key(*subject)) ||
                  targeting::distance(snapshot->player_pose().position(), actor.position()) <= hearing_distance) &&
                 targeting::dialogue_actor_available(actor)) {
@@ -388,6 +402,8 @@ private:
             if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) notify_("SYNTH PipVision failed: " + outcome.detail);
             return std::nullopt;
         }
+        if (frozen.interaction_mode == "npc_view" && (outcome.code == "view_fresh" || outcome.code == "view_limit"))
+            view_refusal_.store(outcome.code == "view_fresh" ? ViewRefusal::fresh : ViewRefusal::limit);
         return Described{context_outcome.context_binding, outcome.capture_id};
     }
 
@@ -454,6 +470,7 @@ private:
     std::optional<core::CancellationSource> isolated_upload_;
     // A cancelled automatic upload may drain while a manual capture takes priority.
     std::atomic_size_t visual_tasks_{}, automatic_tasks_{};
+    std::atomic<ViewRefusal> view_refusal_{ViewRefusal::none};
 };
 
 }  // namespace synth::client

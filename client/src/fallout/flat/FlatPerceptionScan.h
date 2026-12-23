@@ -18,6 +18,10 @@ namespace synth {
 
         // Game thread. Whether nothing solid stands between the player's head and this loaded NPC's, one ray.
         [[nodiscard]] static bool playerSees(std::uint32_t argFormId);
+
+        // Game thread. Whether the game camera stands near this loaded NPC's eyes, with nothing solid between the player and
+        // the NPC, and looks the same way: a picture of the screen then shows about what the NPC sees.
+        [[nodiscard]] static bool sharesView(std::uint32_t argFormId);
     };
 
 }

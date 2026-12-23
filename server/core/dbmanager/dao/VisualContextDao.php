@@ -284,6 +284,15 @@ class VisualContextDao
         );
     }
 
+    /** NPC view pictures described in the last real hour. */
+    public function countViewDescriptions(): int
+    {
+        return (int) $this->connection()->fetchOne(
+            "SELECT count(*) FROM public.core_visual_context WHERE metadata->>'interaction_mode' = 'npc_view'
+                AND (description <> '' OR provider <> '') AND captured_at > now() - INTERVAL '1 hour'"
+        );
+    }
+
     /** Disk space of every picture a capture refers to, each counted once. */
     public function pictureBytes(): int
     {
@@ -368,7 +377,7 @@ class VisualContextDao
 
     /**
      * Up to three active, described rows for a prompt about the current place (the cell, else location and worldspace), locked ones
-     * or captured within the last $ttlMinutes; locked, then user-edited, then newest first.
+     * or captured within the last $ttlMinutes; locked, then user-edited, then newest first. What one NPC saw (npc_view) is not among them.
      *
      * @return list<array<string, mixed>>
      */
@@ -376,7 +385,7 @@ class VisualContextDao
     {
         return $this->connection()->fetchAllAssociative(
             "SELECT subject_name, description, locked, user_edited, captured_at FROM public.core_visual_context
-             WHERE active = TRUE AND BTRIM(description) <> ''
+             WHERE active = TRUE AND BTRIM(description) <> '' AND metadata->>'interaction_mode' IS DISTINCT FROM 'npc_view'
                AND ((?::text <> '' AND LOWER(cell_id) = ?::text)
                     OR ((?::text = '' OR BTRIM(cell_id) = '')
                         AND (?::text = '' OR LOWER(location_name) = LOWER(?::text))

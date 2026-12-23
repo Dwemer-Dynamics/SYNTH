@@ -382,7 +382,11 @@ void bind_runtime_to_game_thread() {
     runtime->set_location_catalog_pumps(synth::adapters::commonlib::FlatLocationCatalog::list,
                                         synth::adapters::commonlib::FlatLocationCatalog::read);
     runtime->set_item_text_pump(synth::adapters::commonlib::read_item_text);
-    runtime->set_perception_pump(synth::FlatPerceptionScan::scan);
+    runtime->set_perception_pump([](std::uint32_t form_id) {
+        auto scan = synth::FlatPerceptionScan::scan(form_id);
+        if (scan && session) session->note_npc_scanned(form_id);
+        return scan;
+    });
     runtime->set_positions_pump(synth::FlatActorPositions::read);
     // NPC editor (npc.travel, npc.say): a line goes to the same exact-speech queue as SYNTHNative.SpeakExact, only for the
     // named live NPC of this playthrough.
@@ -2116,7 +2120,8 @@ void pump_runtime_impl(bool& dub_checked) {
                                      !chat_composing() && desktop_input.current();
         if (manual_vision || !background_view) {
             session->cancel_auto_portrait();
-            if (pip_vision_pending && (pip_vision_pending->automatic || pip_vision_pending->mode == "npc_describe"))
+            if (pip_vision_pending && (pip_vision_pending->automatic || pip_vision_pending->mode == "npc_describe" ||
+                                       pip_vision_pending->mode == "npc_view"))
                 drop_pip_vision_capture();
         }
         bool automatic_portrait = false;
@@ -2242,6 +2247,12 @@ void pump_runtime_impl(bool& dub_checked) {
             if (pip_vision_presentation.begin(true, 0))
                 pip_vision_pending = PendingPipVision{"npc_describe", std::nullopt, session.get(),
                     runtime->generation().value(), 2, now + std::chrono::seconds{2}};
+        } else if (!pip_vision_pending && background_view && !manual_vision &&
+                   session->npc_view_due(now, synth::FlatPerceptionScan::sharesView)) {
+            // A picture of what an NPC sees, under the same rule.
+            if (pip_vision_presentation.begin(true, 0))
+                pip_vision_pending = PendingPipVision{"npc_view", std::nullopt, session.get(),
+                    runtime->generation().value(), 2, now + std::chrono::seconds{2}};
         }
         if (!pip_vision_mode && !pip_vision_pending && background_view && !manual_vision && session->portrait_due(now)) {
             // Only the guarded flat presentation adapter can hide the HUD for an automatic photo.
@@ -2274,6 +2285,8 @@ void pump_runtime_impl(bool& dub_checked) {
                 session->capture_auto_portrait(std::move(snapshot), synth::adapters::FlatCapturePresentation::game_window);
             } else if (*pip_vision_mode == "npc_describe") {
                 session->capture_npc_look(std::move(snapshot));
+            } else if (*pip_vision_mode == "npc_view") {
+                session->capture_npc_view(std::move(snapshot), synth::FlatPerceptionScan::sharesView);
             } else {
                 // A delayed camera retry must still point at the original recipient.
                 if (camera_retry && (!snapshot || !pip_vision_retained ||

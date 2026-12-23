@@ -404,6 +404,10 @@
       "uniqueItems": true,
       "items": {"type": "string", "minLength": 2, "maxLength": 300, "pattern": "^[^|]*\\|.+$"}
     },
+    "npc_view": {
+      "$comment": "vision.npc_view.v1 (flat): the game may send npc_view captures of what an NPC sees",
+      "const": true
+    },
     "capabilities_max": {
       "$comment": "protocol.capabilities_max.v1: this server accepts up to 256 capabilities in later v2 events",
       "const": 256
