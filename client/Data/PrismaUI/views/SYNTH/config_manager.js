@@ -78,6 +78,7 @@
                 "HUD": [
                     ["Behavior.ShowAISubtitles", "Show AI Subtitles", "toggle", "Show Fallout-style subtitles while AI voices play."],
                     ["Menu.UiScale", "Menu Scale", "integer", "Enlarge the flat menu, wheel, and chat where space allows. Applies on settings reload. 100% is normal size.", 100.0, 200.0, 10.0],
+                    ["Menu.RecentContext", "Recent Context", "toggle", "Flat only. Show the latest conversation lines in a corner while you play."],
                     ["Menu.ThemeColour", "Theme Colour", "choice", "Colour of SYNTH menus, chat, prompts and the status HUD. Match Game HUD Colour follows your HUD colour from the game settings. A theme pack wins over this. Flat only.", 0.0, 4.0, 1.0, ["Pip-Boy Green", "Amber", "Blue", "White", "Match Game HUD Colour"]],
                     ["PipVision.AutoPortraits", "Automatic NPC Portraits", "toggle", "Flat only. Capture a missing portrait when aiming at an NPC. Waits 15 s between portraits."],
                     ["Server.ConnectionNotice", "Server Connection Notice", "toggle", "Show a notice when the SYNTH server disconnects or reconnects."]
@@ -1762,7 +1763,7 @@
         catch { receiveNpcs(command); }
     }
 
-    // NPC editor: CHIM 4's in-game Roleplay and Details tabs. Saves go through the web NPC editor's save path.
+    // NPC editor: CHIM 4's in-game NPC tabs. Roleplay and Details saves go through the web NPC editor's save path.
     // The view never sends a revision or placement. The host binds a save to its last read of the listed NPC.
     const npcEditor = byId('npc-editor'), npcEditorSave = byId('npc-editor-save');
     const NPC_TEXT_LIMIT = 8000, NPC_COMMAND_LIMIT = 31000;
@@ -1826,7 +1827,7 @@
             event.preventDefault();
             requestCloseNpcEditor();
         };
-        byId('npc-editor-refresh').onclick = () => readNpcEditor();
+        byId('npc-editor-refresh').onclick = () => refreshNpcTab();
         npcEditorSave.onclick = () => saveNpcEditor();
         byId('npc-editor-web').onclick = event => openWeb(event, npcEdit.web);
     }
@@ -1870,6 +1871,11 @@
     function updateNpcActions() {
         const invalid = [...npcEdit.draft.keys()].some(column => npcFieldProblem(column, npcEdit.draft.get(column)));
         npcEditorSave.disabled = !npcEdit.snapshot || !npcEdit.draft.size || invalid || !!npcEdit.work || !!npcEdit.blocked;
+        // As in CHIM 4, Save belongs to Roleplay and Details only.
+        npcEditorSave.hidden = !['roleplay', 'info'].includes(npcEdit.tab);
+        npcEditor.querySelectorAll('[data-move]').forEach(button => {
+            button.disabled = !npcCanAsk() || !!npcEdit.draft.size || npcRel.dirty;
+        });
         byId('npc-editor-refresh').disabled = !!npcEdit.work;
         byId('npc-editor-web').hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || !!npcEdit.draft.size || !!npcEdit.work;
     }
@@ -1883,8 +1889,10 @@
             button.setAttribute('aria-selected', String(active));
             button.tabIndex = active ? 0 : -1;
         });
-        byId('npc-tab-roleplay').hidden = !npcEdit.snapshot || tab !== 'roleplay';
-        byId('npc-tab-info').hidden = !npcEdit.snapshot || tab !== 'info';
+        for (const name of ['roleplay', 'info', 'relationships', 'actions', 'schedules'])
+            byId('npc-tab-' + name).hidden = !npcEdit.snapshot || tab !== name;
+        startNpcTab();
+        updateNpcActions();
     }
 
     // Show the last snapshot with any kept edits over it.
@@ -1907,6 +1915,8 @@
             npcEditor.querySelectorAll('[data-shown]').forEach(control => { control.value = npc[control.dataset.shown]; });
         }
         showNpcTab(npcEdit.tab);
+        renderRelations();
+        renderSchedules();
         updateNpcActions();
     }
 
@@ -1933,7 +1943,7 @@
         npcEditTimer = setTimeout(() => receiveNpcEditor({ ...command, ok: false }), 10000);
         try { window.synthMcmCommand(text); }
         catch { receiveNpcEditor({ ...command, ok: false }); }
-        return true;
+        return npcEdit.work === command;
     }
 
     function readNpcEditor() {
@@ -1948,7 +1958,6 @@
         if (npcEditorSave.disabled) return;
         const columns = Object.fromEntries(npcEdit.draft);
         if (!sendNpcEditor('save', { base: npcEditRequest, columns })) return;
-        npcEdit.work.columns = columns;
         npcStatus('Saving...');
         updateNpcActions();
     }
@@ -1959,6 +1968,7 @@
             data.generation !== work.generation || data.editor !== work.editor) return;
         clearTimeout(npcEditTimer);
         npcEdit.work = null;
+        if (work.editor !== 'read' && work.editor !== 'save') return receiveNpcTab(work, data);
         const npc = data.values?.npc;
         const outcomes = work.editor === 'read' ? ['read'] : ['saved', 'conflict', 'refused'];
         if (data.ok !== true || !outcomes.includes(data.outcome) || !validNpcSnapshot(npc) ||
@@ -1966,6 +1976,7 @@
             if (work.editor === 'save') {
                 // The host forgets its read after a lost reply. Only a fresh read can show what was stored.
                 npcEdit.blocked = 'unknown';
+                npcRel.bound = false;
                 npcStatus('Not sure the save worked. Press Refresh to check.', true);
             } else if (!npcEdit.snapshot) {
                 byId('npc-editor-loading').textContent = 'This NPC is unavailable. Press Refresh to try again.';
@@ -1973,6 +1984,7 @@
             } else {
                 // The host forgets its read on a failed or late reply, so a save must wait for a good read.
                 npcEdit.blocked = 'read';
+                npcRel.bound = false;
                 npcStatus('This NPC is unavailable. Press Refresh to try again.', true);
             }
             renderNpcEditor();
@@ -2008,6 +2020,7 @@
         clearTimeout(npcEditTimer);
         Object.assign(npcEdit, { target, web, snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose });
         npcEdit.draft.clear();
+        resetNpcTabs();
         byId('npc-editor-title').textContent = 'NPC Profile';
         byId('npc-editor-subtitle').textContent = byId('npc-editor-initial').textContent = '';
         hideHelp();
@@ -2036,7 +2049,8 @@
 
     function requestCloseNpcEditor() {
         if (!npcEditor.open) return;
-        if (npcEdit.work?.editor === 'save') return npcStatus('A save is still running.', true);
+        if (npcEdit.work?.editor === 'save' || npcEdit.work?.editor === 'relationSave') return npcStatus('A save is still running.', true);
+        if (npcRel.dirty) return npcStatus('Save or undo this relationship change before closing the NPC.', true);
         if (!npcEdit.draft.size) return closeNpcEditor();
         if (review.open) return;
         // The unsaved-changes review on close, as for Global Settings and profiles.
@@ -2069,6 +2083,327 @@
         first.parentElement.scrollTop = 0;
     }
 
+    // NPC editor tabs: CHIM 4's Relationships, Actions and Schedules. Every request follows the last answered one; the host
+    // keeps the placement and the shown pair's revision. A failed reply makes the host forget them until an NPC read.
+    const npcRel = { loaded: false, offset: 0, total: 0, self: null, rows: [], list: '', other: null, reversed: false,
+        pair: null, state: '', bound: false, dirty: false, conflict: false, note: '', error: false, keep: null };
+    let npcSchedules = null, npcSchedulesState = '';
+
+    function resetNpcTabs() {
+        Object.assign(npcRel, { loaded: false, offset: 0, total: 0, self: null, rows: [], list: '', other: null, reversed: false,
+            pair: null, state: '', bound: false, dirty: false, conflict: false, note: '', error: false, keep: null });
+        npcSchedules = null;
+        npcSchedulesState = '';
+        if (byId('relation-search')) byId('relation-search').value = '';
+    }
+
+    // A tab request may start only after a good NPC read and while nothing else is running.
+    function npcCanAsk() {
+        return npcEditor.open && !!npcEdit.snapshot && !npcEdit.work && !npcEdit.blocked;
+    }
+
+    // Load the shown tab's data the first time it is shown, or after a failure was cleared by a read.
+    function startNpcTab() {
+        if (!npcCanAsk()) return;
+        if (npcEdit.tab === 'relationships') {
+            if (!npcRel.loaded || npcRel.list === 'error') readRelations(npcRel.offset);
+            else if (npcRel.other !== null && (npcRel.state === 'error' || (npcRel.pair && !npcRel.bound))) readPair(true);
+        } else if (npcEdit.tab === 'schedules' && (!npcSchedules || npcSchedulesState === 'error')) {
+            readSchedules();
+        }
+    }
+
+    function refreshNpcTab() {
+        if (npcEdit.work) return;
+        if (!npcEdit.snapshot || npcEdit.blocked || !['relationships', 'schedules'].includes(npcEdit.tab)) return readNpcEditor();
+        if (npcEdit.tab === 'schedules') return readSchedules();
+        if (npcRel.other !== null) return readPair(true);
+        readRelations(npcRel.offset);
+    }
+
+    function readRelations(offset) {
+        if (!npcCanAsk()) return;
+        const query = byId('relation-search').value;
+        if (/[\x00-\x1f\x7f]/u.test(query) || utf8Bytes(query) > 64) return npcStatus('Search is too long. Shorten it.', true);
+        if (!sendNpcEditor('relations', { base: npcEditRequest, query, offset })) return;
+        Object.assign(npcRel, { loaded: true, offset, list: 'loading' });
+        renderRelations();
+    }
+
+    // keep: the typed values survive the read (Refresh), as Roleplay edits do.
+    function readPair(keep = false) {
+        if (!npcCanAsk() || npcRel.other === null) return;
+        const kept = keep && npcRel.dirty && byId('relation-type') ? relationForm() : null;
+        if (!sendNpcEditor('relation', { base: npcEditRequest, other: npcRel.other, reversed: npcRel.reversed })) return;
+        Object.assign(npcRel, { state: 'loading', dirty: false, conflict: false, note: '', error: false, keep: kept });
+        renderRelations();
+    }
+
+    function readSchedules() {
+        if (!npcCanAsk() || !sendNpcEditor('schedules', { base: npcEditRequest })) return;
+        npcSchedulesState = 'loading';
+        renderSchedules();
+    }
+
+    function relationNote(text, error = false) {
+        npcRel.note = text;
+        npcRel.error = error;
+        const note = byId('relation-note');
+        if (note) {
+            note.textContent = text;
+            note.classList.toggle('error', error);
+        }
+    }
+
+    // The form's values, as the server's fields. CHIM 4's checks, before anything is sent.
+    function relationForm() {
+        const value = id => byId(id).value;
+        const affinity = value('relation-affinity').trim();
+        return { relationType: value('relation-type').trim().toLowerCase(), affinity: affinity === '' ? NaN : Number(affinity),
+            relationDetail: value('relation-detail'), customInfo: value('relation-info'), locked: byId('relation-locked').checked };
+    }
+
+    function relationProblem(form) {
+        if (!/^[a-z][a-z0-9_-]{0,49}$/.test(form.relationType)) return 'Type: one lowercase word, like friend or rival.';
+        if (!Number.isInteger(form.affinity) || form.affinity < -100 || form.affinity > 100) return 'Affinity: a whole number from -100 to 100.';
+        if ([...form.relationDetail].length > 512) return 'Relation detail: at most 512 characters.';
+        if ([...form.customInfo].length > 4096) return 'Custom info: at most 4096 characters.';
+        if ((form.relationDetail + form.customInfo).includes('\0')) return 'The texts cannot hold a NUL character.';
+        return '';
+    }
+
+    function relationChanged() {
+        const pair = npcRel.pair, form = relationForm();
+        return !!pair && (form.relationType !== pair.type || form.affinity !== pair.affinity ||
+            form.relationDetail !== pair.relation_detail || form.customInfo !== pair.custom_info || form.locked !== pair.locked);
+    }
+
+    function updateRelationButtons() {
+        const save = byId('relation-save'), undo = byId('relation-undo');
+        if (!save) return;
+        npcRel.dirty = relationChanged();
+        undo.disabled = !npcRel.dirty || !!npcEdit.work;
+        save.disabled = !npcRel.dirty || !npcRel.bound || npcRel.conflict || !!npcEdit.work || !!npcEdit.blocked ||
+            !!relationProblem(relationForm());
+    }
+
+    function saveRelation() {
+        if (byId('relation-save').disabled) return;
+        const form = relationForm();
+        const problem = relationProblem(form);
+        if (problem) return relationNote(problem, true);
+        if (!sendNpcEditor('relationSave', { base: npcEditRequest, other: npcRel.other, reversed: npcRel.reversed, ...form })) return;
+        relationNote('Saving...');
+        updateRelationButtons();
+        updateNpcActions();
+    }
+
+    // The picker, the direction line and the pair form. The form is rebuilt only when a pair arrives or is undone.
+    function renderRelations(rebuild = false) {
+        const name = npcEdit.snapshot?.name.trim() || 'this NPC';
+        const noRecord = npcRel.list === 'ready' && npcRel.self === null;
+        byId('relation-intro').textContent = noRecord ? 'This NPC has no relationship record in this playthrough yet. Talk to them first.' :
+            npcRel.pair ? 'How these two NPCs see each other in this playthrough.' : 'Pick an NPC to see how they and ' + name + ' see each other.';
+        npcEditor.querySelector('.relation-picker').hidden = noRecord;
+        npcEditor.querySelector('.relation-paging').hidden = noRecord || npcRel.list !== 'ready';
+        const list = byId('relation-candidates');
+        const picking = list.contains(document.activeElement);
+        list.replaceChildren();
+        if (npcRel.list !== 'ready' || noRecord) {
+            if (!noRecord) list.append(element('p', 'npc-editor-note', npcRel.list === 'loading' ? 'Loading NPCs...' :
+                npcRel.list === 'error' ? 'The NPC list could not be read. Press Search to try again.' : 'Press Search to list NPCs.'));
+        } else if (!npcRel.rows.length) {
+            list.append(element('p', 'npc-editor-note', 'No NPCs match.'));
+        }
+        for (const row of npcRel.list === 'ready' ? npcRel.rows : []) {
+            const self = row.id === npcRel.self;
+            const button = element('button', 'button secondary relation-candidate', self ? row.name + ' (this NPC)' : row.name);
+            button.type = 'button';
+            button.disabled = self || !npcCanAsk();
+            button.setAttribute('aria-pressed', String(row.id === npcRel.other));
+            button.onclick = () => {
+                if (!npcCanAsk()) return;
+                if (npcRel.dirty) return relationNote('Save or undo this relationship change first.', true);
+                Object.assign(npcRel, { other: row.id, reversed: false, pair: null });
+                readPair();
+            };
+            list.append(button);
+        }
+        if (picking) (list.querySelector('[aria-pressed=true]:enabled') || list.querySelector('button:enabled') ||
+            byId('relation-search')).focus();
+        const pages = Math.max(1, Math.ceil(npcRel.total / 8));
+        byId('relation-page').textContent = npcRel.list === 'ready' && !noRecord ? 'Page ' + Math.min(npcRel.offset / 8 + 1, pages) + ' of ' + pages : '';
+        byId('relation-back').disabled = npcRel.list !== 'ready' || !npcRel.offset || !npcCanAsk();
+        byId('relation-next').disabled = npcRel.list !== 'ready' || npcRel.offset + 8 >= npcRel.total || !npcCanAsk();
+        byId('relation-search-button').disabled = !npcCanAsk();
+        const direction = byId('relation-direction');
+        direction.hidden = npcRel.other === null;
+        const pair = npcRel.pair;
+        if (pair) byId('relation-direction-label').textContent = 'How ' + (pair.source.name || 'NPC') + ' sees ' + (pair.target.name || 'NPC');
+        byId('relation-switch').disabled = !npcCanAsk() || npcRel.other === null;
+        const view = byId('relation-view');
+        if (!pair || npcRel.state !== 'ready') {
+            view.replaceChildren();
+            if (npcRel.other !== null) view.append(element('p', 'npc-editor-note' + (npcRel.state === 'loading' ? '' : ' error'),
+                npcRel.state === 'loading' ? 'Loading relationship...' : npcRel.state === 'missing' ?
+                    'Not found on the server. Talk to both NPCs, then press Refresh.' : 'The relationship could not be read. Press Refresh to try again.'));
+            return;
+        }
+        if (rebuild || !byId('relation-type')) {
+            const field = (label, control) => {
+                const box = element('label', 'npc-field');
+                box.append(element('span', '', label), control);
+                return box;
+            };
+            const input = (id, value, extra = {}) => Object.assign(document.createElement('input'), { id, value, type: 'text' }, extra);
+            const area = (id, value, rows) => Object.assign(document.createElement('textarea'), { id, value, rows });
+            const status = element('p', 'npc-editor-note');
+            status.append(element('span', pair.stored ? 'npc-pill good' : 'npc-pill', pair.stored ? 'Configured' : 'Not set'));
+            if (!pair.stored) status.append(' Not set yet. These are the default values.');
+            const grid = element('div', 'npc-editor-grid');
+            grid.append(field('Type', input('relation-type', pair.type, { maxLength: 50, placeholder: 'friend, rival, liege...' })),
+                field('Affinity', input('relation-affinity', String(pair.affinity), { type: 'number', min: -100, max: 100, step: 1,
+                    placeholder: '-100 to 100' })));
+            const lock = element('label', 'relation-lock');
+            const box = Object.assign(document.createElement('input'), { id: 'relation-locked', type: 'checkbox', checked: pair.locked });
+            lock.append(box, ' Lock automatic updates of this pair');
+            const buttons = element('div', 'relation-actions');
+            const undo = element('button', 'button secondary', 'Undo Changes');
+            const save = element('button', 'button', 'Save Relationship');
+            Object.assign(undo, { id: 'relation-undo', type: 'button', onclick: () => {
+                relationNote(npcRel.conflict ? 'Not saved. It changed on the server meanwhile. Press Refresh, check the values and save again.' : '', npcRel.conflict);
+                renderRelations(true);
+            } });
+            Object.assign(save, { id: 'relation-save', type: 'button', onclick: saveRelation });
+            const note = element('p', 'npc-editor-note relation-note');
+            note.id = 'relation-note';
+            buttons.append(note, undo, save);
+            view.replaceChildren(status, grid, field('Relation Detail', area('relation-detail', pair.relation_detail, 3)),
+                field('Custom Info', area('relation-info', pair.custom_info, 5)), lock, buttons);
+            for (const control of view.querySelectorAll('input, textarea')) control.oninput = control.onchange = () => {
+                relationNote(relationProblem(relationForm()), true);
+                updateRelationButtons();
+                updateNpcActions();
+            };
+        }
+        relationNote(npcRel.note, npcRel.error);
+        updateRelationButtons();
+    }
+
+    const ACTIVITY = { sleep: 'Sleep', work: 'Work', meet: 'Meet' };
+    function renderSchedules() {
+        const list = byId('schedules-list');
+        list.replaceChildren();
+        const entries = npcSchedules?.entries ?? [];
+        byId('schedules-count').textContent = npcSchedules?.available && entries.length ?
+            entries.length + (entries.length === 1 ? ' schedule' : ' schedules') : 'Schedules';
+        byId('schedules-web').hidden = !webLinks || webLinks.hidden || !npcSchedules || !!npcEdit.draft.size || npcRel.dirty;
+        if (npcSchedulesState !== 'ready') {
+            list.append(element('p', 'npc-editor-note' + (npcSchedulesState === 'error' ? ' error' : ''), npcSchedulesState === 'loading' ?
+                'Loading schedules...' : 'The schedules could not be read. Press Refresh to try again.'));
+            return;
+        }
+        if (!npcSchedules.available || !entries.length) {
+            list.append(element('p', 'npc-editor-note', npcSchedules.available ? 'This NPC has no schedules in this playthrough.' :
+                'Schedules are not available for this NPC.'));
+            return;
+        }
+        const hour = value => String(value).padStart(2, '0') + ':00';
+        for (const entry of entries) {
+            const card = element('article', 'npc-schedule');
+            const pills = element('div', 'npc-schedule-pills');
+            pills.append(element('span', 'npc-pill', 'SYNTH'), element('span', 'npc-pill good', ACTIVITY[entry.activity]));
+            if (entry.once) pills.append(element('span', 'npc-pill', 'Once'));
+            if (entry.activity === 'meet' && !npcSchedules.meetings) pills.append(element('span', 'npc-pill', 'Meetings Off'));
+            card.append(pills, element('strong', '', 'From ' + hour(entry.from) + ' to ' + hour(entry.to) +
+                (entry.place ? ' at ' + entry.place : '') + '.'));
+            list.append(card);
+        }
+    }
+
+    function validPair(pair) {
+        const who = item => !!item && Number.isSafeInteger(item.id) && typeof item.name === 'string';
+        return !!pair && who(pair.source) && who(pair.target) && typeof pair.stored === 'boolean' &&
+            Number.isSafeInteger(pair.revision) && typeof pair.type === 'string' && Number.isInteger(pair.affinity) &&
+            typeof pair.relation_detail === 'string' && typeof pair.custom_info === 'string' && typeof pair.locked === 'boolean';
+    }
+
+    // One tab answer. Any failed one leaves the host without its read: Refresh must read the NPC again.
+    function receiveNpcTab(work, data) {
+        const values = data.values;
+        const valid = data.ok === true && !!values && (work.editor === 'relations' ? Array.isArray(values.npcs) &&
+            values.npcs.length <= 8 && Number.isSafeInteger(values.total) && values.offset === work.offset &&
+            (values.self === null || Number.isSafeInteger(values.self)) :
+            work.editor === 'schedules' ? typeof values.available === 'boolean' && Array.isArray(values.entries) &&
+                values.entries.every(entry => ACTIVITY[entry?.activity] && Number.isInteger(entry.from) && Number.isInteger(entry.to)) :
+            work.editor !== 'move' && (values.pair === null ? data.outcome === 'refused' : validPair(values.pair)));
+        if (!valid) {
+            npcEdit.blocked = 'read';
+            npcRel.bound = false;
+            if (work.editor === 'relations') npcRel.list = 'error';
+            if (work.editor === 'relation') npcRel.state = 'error';
+            if (work.editor === 'schedules') npcSchedulesState = 'error';
+            npcStatus(work.editor === 'relationSave' ? 'Not sure the relationship was saved. Press Refresh to check.' :
+                work.editor === 'move' ? 'Not moved. Press Refresh and try again.' : 'Could not show this. Press Refresh to try again.', true);
+            if (work.editor === 'relationSave') relationNote('');
+        } else if (work.editor === 'relations') {
+            Object.assign(npcRel, { list: 'ready', self: values.self, rows: values.npcs, total: values.total });
+        } else if (work.editor === 'schedules') {
+            npcSchedules = values;
+            npcSchedulesState = 'ready';
+        } else if (values.pair === null) {
+            Object.assign(npcRel, { pair: null, state: 'missing', bound: false, dirty: false, keep: null });
+        } else {
+            const saved = work.editor === 'relationSave';
+            Object.assign(npcRel, { pair: values.pair, state: 'ready', bound: true });
+            if (!saved || data.outcome === 'saved') {
+                npcRel.conflict = false;
+                npcRel.dirty = false;
+                const kept = saved ? null : npcRel.keep;
+                npcRel.keep = null;
+                const focused = npcEditor.contains(document.activeElement) && document.activeElement.closest('#relation-view');
+                relationNote(saved ? 'Relationship saved.' : kept ? 'Refreshed. Your edits are kept.' : '');
+                renderRelations(true);
+                if (kept) {
+                    byId('relation-type').value = kept.relationType;
+                    byId('relation-affinity').value = Number.isNaN(kept.affinity) ? '' : String(kept.affinity);
+                    byId('relation-detail').value = kept.relationDetail;
+                    byId('relation-info').value = kept.customInfo;
+                    byId('relation-locked').checked = kept.locked;
+                    updateRelationButtons();
+                }
+                if (focused || document.activeElement === document.body) byId('relation-type').focus();
+                return renderNpcEditor();
+            }
+            npcRel.conflict = data.outcome === 'conflict';
+            relationNote(npcRel.conflict ? 'Not saved. It changed on the server meanwhile. Press Refresh, check the values and save again.' :
+                'Not saved. ' + data.message, true);
+        }
+        renderNpcEditor();
+    }
+
+    // Moves need the game unpaused, so Settings closes first, as CHIM 4 does for Go To NPC.
+    function npcMove(op) {
+        if (!npcCanAsk()) return;
+        if (npcEdit.draft.size || npcRel.dirty) return npcStatus('Save or undo your edits first. Settings closes for a move.', true);
+        if (sendNpcEditor('move', { base: npcEditRequest, op })) npcStatus('Closing Settings...');
+        updateNpcActions();
+    }
+
+    if (npcEditor) {
+        byId('relation-search-button').onclick = () => readRelations(0);
+        byId('relation-search').onkeydown = event => { if (event.key === 'Enter') readRelations(0); };
+        byId('relation-back').onclick = () => readRelations(Math.max(0, npcRel.offset - 8));
+        byId('relation-next').onclick = () => readRelations(npcRel.offset + 8);
+        byId('relation-switch').onclick = () => {
+            if (!npcCanAsk()) return;
+            if (npcRel.dirty) return relationNote('Save or undo this relationship change first.', true);
+            npcRel.reversed = !npcRel.reversed;
+            readPair();
+        };
+        npcEditor.querySelectorAll('[data-move]').forEach(button => { button.onclick = () => npcMove(button.dataset.move); });
+        byId('schedules-web').onclick = event => openWeb(event, npcEdit.web);
+    }
 
 
     const panelTabs = [globalsTab, profilesTab, npcTab, localTab];

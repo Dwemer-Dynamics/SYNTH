@@ -48,6 +48,13 @@ web handoff does. A save is the web NPC editor's PATCH (`CommittedEvents::editNp
 editor keeps its read open. Gender, race, base and reference IDs, goals, the profile assignment and
 every other column stay on the web NPC editor.
 
+## In-game NPC editor tabs
+
+`NativeNpcTabs` adds the Relationships and Schedules tabs (`docs/PROTOCOL.md#flat-npc-editor-tabs`). The
+picker lists the playthrough's non-player characters, eight a page. A pair save is the web editor's PUT:
+the same validation, compare-and-set revision and private notes left as stored. Schedules are read-only;
+edits stay on the web. Actions run in the game after Settings closes, as the web editor's moves do.
+
 ## Follower profile
 
 `FOLLOWER_PROFILE_ID` (general scope, global only, default 0 = None) names one profile. While an NPC is in the

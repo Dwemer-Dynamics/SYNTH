@@ -54,6 +54,15 @@ NPC's revision with `expected`. A changed NPC or placement answers
 `conflict`; any other refusal answers `refused` with the editor's message. Both carry a fresh
 snapshot.
 
+## Flat NPC editor tabs
+
+`NativeNpcTabs` answers the [tab messages](../../protocol/v2/README.md#flat-npc-editor-tabs) for the NPC at the
+host's placement. Relationships key on the NPC's `actor_identity_id` in the loaded playthrough. Reads use
+`RelationshipConfig::pair`, `::characters` and `::nonPlayerCharacters`. A save validates through the web
+editor's `AuthoredRelationshipEdit::body`, keeps the stored private notes and signals, and runs
+`RelationshipConfig::replace` (the web PUT's compare-and-set) under the Globals session guard. Schedules are
+`ScheduleEditor::owner` and `::read`, read-only in game.
+
 ## Flat chat Narrator tab
 
 The chat Scene drawer's Narrator tab lists the narrators the save applied. Talk, Talk to NPCs, Make Active,
