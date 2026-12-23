@@ -711,6 +711,15 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
     `object`, `count` or `rank`. The flat client reads the outcome from the NPC's reply line: an INFO conditioned on
     `GetSpeechChallengeSuccessLevel` (1 succeeded, 0 failed). A failure reply with no such condition sends nothing. One
     event per reply line per game hour.
+- Discovered places (2026-12-23), only with capability `context.world_events.discovery.v1` (listed last, only for a server
+  that advertised 256 capabilities) and an init status carrying `discovery_events: true`.
+  - `location_discovered`: `object` (the BGSLocation whose map marker the player can now travel to); no `actor`, `count` or
+    `rank`. The flat client compares map markers every few seconds, so one place is one event; places already found when a
+    save loads are not reported.
+- Pickup minimum (2026-12-23), only with capability `context.pickup_minimum.v1` (listed last, only for a server that
+  advertised 256 capabilities). An accepted init (`init_*_accepted`) then carries `pickup_min_caps` (0 to 100000), read
+  once per init. The flat client leaves out an `item_picked_up` whose base value times count is lower; keys, notes and
+  items without a price are always sent. Its own `[RpgEvents] PickupMinValue` still applies: the higher one wins.
 
 Any other field on a kind is refused. The server stores each event once in the observation timeline (a retry of the same
 `event_id` with the same content is a no-op; different content conflicts) and the prompt history shows one sentence per
