@@ -6,8 +6,8 @@
  * Each row is shaped for the page: place, subject, time, service, description, the locked ("keep as the look of this
  * place") and active ("use in prompts") flags, and the picture's address below the application root (the media object of
  * a native capture, or the legacy file under data/pictures/gallery). A native capture's description is the game's own
- * observation and cannot be edited here, only its flags; deleting removes the row and a legacy picture file, never shared
- * native media. Same rules as the legacy ui/pipvision_gallery.php.
+ * observation and cannot be edited here, only its flags; deleting removes the row and its picture, unless an NPC portrait or
+ * another capture still uses it. Same rules as the legacy ui/pipvision_gallery.php.
  *
  * Capture actions (P26, chevo's gallery tools): Use as portrait, Describe appearance (the only provider call, on
  * an explicit click) and Keep as place look; the looks themselves are VisionLooks.
@@ -242,13 +242,14 @@ final class PipVisionGallery
         return [$path, $width, $height];
     }
 
-    /** Deletes a capture and its legacy picture file. False when it does not exist. */
+    /** Deletes a capture and its picture, unless something else still uses it. False when it does not exist. */
     public function delete(int $id): bool
     {
         if (!VisualContext::exists($id)) {
             return false;
         }
         $relative = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, (string) (VisualContext::imagePath($id) ?? ''));
+        $media = (string) (VisualContext::row($id)['media_id'] ?? '');
         if (!VisualContext::deleteRow($id)) {
             throw new \RuntimeException('The capture could not be deleted.');
         }
@@ -256,6 +257,13 @@ final class PipVisionGallery
         $candidate = $relative === '' ? false : realpath($this->root . DIRECTORY_SEPARATOR . $relative);
         if ($galleryRoot !== false && $candidate !== false && str_starts_with($candidate, $galleryRoot . DIRECTORY_SEPARATOR)) {
             @unlink($candidate);
+        }
+        if ($media !== '') {
+            try {
+                (new GalleryStorage($this->root))->drop($media);
+            } catch (\Throwable $error) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'picture file not removed: ' . get_class($error));
+            }
         }
 
         return true;

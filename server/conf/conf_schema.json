@@ -942,6 +942,10 @@
  "VISUAL_CONTEXT_PROMPT_MAX_CHARS": {"type":"integer","default":1800,"userlvl":"basic","scope":"global","description":"Longest picture description added to a reply.","min":200,"max":12000},
  "PIPVISION_IMAGE_QUALITY": {"type":"integer","default":88,"userlvl":"pro","scope":"global","description":"JPEG quality used when SYNTH Server stores PipVision screenshots. Range: 45-95."},
  "PIPVISION_REQUEST_TIMEOUT_SECONDS": {"type":"integer","default":60,"userlvl":"pro","scope":"global","description":"Maximum time allowed for the PipVision image model request. Range: 10-180 seconds."},
+ "PIPVISION_KEEP_PICTURES": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Keeps each PipVision picture in the gallery. Off, a new picture is deleted once it was described; its description and any NPC portrait made from it stay.","_title":"Save PipVision pictures"},
+ "PIPVISION_GALLERY_MAX_MB": {"type":"integer","default":0,"min":0,"max":102400,"userlvl":"basic","scope":"global","description":"Disk space the PipVision gallery may use, in megabytes. 0 is no limit. Once it is full, new pictures are not saved. Pictures already saved are never deleted.","_title":"Gallery size limit"},
+ "PORTRAIT_APPEARANCE_MODE": {"type":"select","values":["off","created","all"],"default":"off","userlvl":"basic","scope":"global","description":"Writes an NPC's appearance from its game portrait when it has none. One vision call per NPC. Written appearances are never replaced.","_title":"Describe NPC looks from portraits"},
+ "PORTRAIT_APPEARANCE_PER_HOUR": {"type":"integer","default":20,"min":1,"max":120,"userlvl":"basic","scope":"global","description":"Most portrait appearances written per real hour. NPCs over the limit wait for a new portrait.","_title":"Portrait appearances per hour"},
  "MUSIC_CONNECTOR_ID": {"type":"foreign:core_music_connector:id:label","default":0,"min":0,"userlvl":"basic","scope":"global","description":"Music service musicians use to sing songs. Off disables songs.","_title":"Musician music service"},
  "MUSIC_RESTRICT": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Only musician NPCs, such as Magnolia, sing unless an NPC or profile overrides it.","_title":"Only musicians sing"},
  "MUSIC_PERFORMER": {"type":"select","values":["auto","allow","deny"],"default":"auto","userlvl":"basic","description":"Override musician eligibility for this profile or NPC (auto follows Only musicians sing, allow always permits singing, deny never sings).","_title":"Musician capability"},
@@ -954,6 +958,9 @@
  "INTERACT_ENABLED": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Lets you use Interact from the dialogue wheel. Off, the server turns down its actions, Compare and Give.","_title":"Interact"},
  "INTERACT_FREETEXT": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Type an action in your own words and the NPC reacts to it. Off leaves Compare and Give.","_title":"Describe your own actions"},
  "INTERACT_RATE_PER_MINUTE": {"type":"integer","default":6,"min":1,"max":30,"userlvl":"basic","scope":"global","description":"Most described actions the server accepts in one minute of a game session.","_title":"Described actions per minute"},
+ "INTERACT_MAX_RANGE": {"type":"integer","default":0,"min":0,"max":8192,"userlvl":"basic","scope":"global","description":"Farthest an NPC may stand for Interact to work, in game units. 0 uses the dialogue wheel's own reach.","_title":"Interact reach"},
+ "INTERACT_MAX_STEPS": {"type":"integer","default":5,"min":1,"max":5,"userlvl":"basic","scope":"global","description":"Most effects one Interact recipe may have. A recipe with more is not offered.","_title":"Most effects per action"},
+ "INTERACT_NPC_REACTION": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"The NPC answers the action you describe. Off, the action is only remembered, and Interact recipes do not run.","_title":"NPC reactions"},
  "STT": {
  "_title":"Speech-to-Text Service",
  "WHISPER": {
