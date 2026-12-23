@@ -12,8 +12,10 @@ std::string KnownNpcCodec::encode(const Request& argRequest) {
 // Reject partial pages and require the reply to echo the original request.
 KnownNpcCodec::Result KnownNpcCodec::decode(std::string_view argBody, const Request& argExpected) {
     auto expected = envelope(argExpected);
-    const auto limits = argExpected.filteredVersion ? json::Limits{32768, 5, 512, 64, 16}
-                                                    : json::Limits{32768, 5, 255, 6, 13};
+    const bool cardPage = argExpected.cards && argExpected.pick.empty();
+    const auto limits = cardPage ? json::Limits{655360, 5, 32768, 64, 16}
+        : argExpected.filteredVersion ? json::Limits{32768, 5, 512, 64, 16}
+                                      : json::Limits{32768, 5, 255, 6, 13};
     const auto reply = json::parse(argBody, limits);
     if (!argExpected.pick.empty()) {
         expected.pop_back(); // The selected pick is echoed only inside item.
@@ -27,10 +29,10 @@ KnownNpcCodec::Result KnownNpcCodec::decode(std::string_view argBody, const Requ
     const auto total = field(reply, "total").as_uint64();
     const auto& items = field(reply, "items").as_array();
     require(total <= MAX_SAFE && items.size() == std::min<std::uint64_t>(
-        6, total > argExpected.offset ? total - argExpected.offset : 0));
+        cardPage ? 16 : 6, total > argExpected.offset ? total - argExpected.offset : 0));
     Page page{total, {}};
     for (const auto& row : items) {
-        auto item = readItem(row);
+        auto item = cardPage ? readCard(row) : readItem(row);
         for (const auto& prior : page.items) require(prior.pick != item.pick);
         page.items.push_back(std::move(item));
     }
@@ -105,9 +107,10 @@ json::Value::Object KnownNpcCodec::envelope(const Request& argRequest) {
     const bool detail = !argRequest.pick.empty();
     require(argRequest.offset <= 100000 && (detail ? argRequest.pageRequestId < argRequest.requestId
                                                   : argRequest.pageRequestId == argRequest.requestId));
-    require(argRequest.profile <= MAX_PROFILE && (argRequest.filteredVersion || !argRequest.profile));
-    const auto type = argRequest.filteredVersion
-        ? (detail ? "settings.known.detail.v2" : "settings.known.page.v2")
+    require(argRequest.profile <= MAX_PROFILE && (argRequest.filteredVersion || !argRequest.profile) &&
+            (argRequest.filteredVersion || !argRequest.cards));
+    const auto type = argRequest.cards ? (detail ? "settings.known.detail.v3" : "settings.known.page.v3")
+        : argRequest.filteredVersion ? (detail ? "settings.known.detail.v2" : "settings.known.page.v2")
         : (detail ? "settings.known.detail.v1" : "settings.known.page.v1");
     json::Value::Object data{
         {"type", type},
@@ -140,6 +143,36 @@ KnownNpcCodec::Item KnownNpcCodec::readItem(const json::Value& argRow) {
             item.plugin.size() >= 5 && item.plugin.front() != ' ' && item.plugin.back() != ' ' &&
             item.local.size() == 6 && item.local != "000000" &&
             item.local.find_first_not_of(HEX_DIGITS) == std::string::npos);
+    return item;
+}
+
+// Decode one v3 card: the placement fields, then role, assignment, flags and an optional base64 JPEG.
+KnownNpcCodec::Item KnownNpcCodec::readCard(const json::Value& argRow) {
+    const auto& fields = argRow.as_object();
+    require(fields.size() == 9 && fields[4].first == "role" && fields[5].first == "profile" &&
+            fields[6].first == "favourite" && fields[7].first == "locked" && fields[8].first == "portrait");
+    json::Value::Object base(fields.begin(), fields.begin() + 4);
+    auto item = readItem(json::Value{std::move(base)});
+    item.role = fields[4].second.as_string();
+    checkText(item.role, 128);
+    require(item.role.empty() || (item.role.front() != ' ' && item.role.back() != ' '));
+    if (!fields[5].second.is_null()) {
+        const auto profile = fields[5].second.as_uint64();
+        require(profile && profile <= MAX_PROFILE);
+        item.profile = static_cast<std::uint32_t>(profile);
+    }
+    item.favourite = fields[6].second.as_bool();
+    item.locked = fields[7].second.as_bool();
+    if (!fields[8].second.is_null()) {
+        item.portrait = fields[8].second.as_string();
+        const auto size = item.portrait.size();
+        const auto pad = item.portrait.find('=');
+        require(size >= 4 && size <= 32768 && size % 4 == 0 &&
+                item.portrait.find_first_not_of(
+                    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") == std::string::npos &&
+                (pad == std::string::npos || pad >= size - 2) &&
+                item.portrait.find_first_not_of('=', pad == std::string::npos ? size : pad) == std::string::npos);
+    }
     return item;
 }
 

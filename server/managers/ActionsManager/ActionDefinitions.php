@@ -138,8 +138,8 @@ final class ActionDefinitions
         if ($confirming !== $expected) {
             throw new LogicException('Exactly ' . implode(', ', self::PLAYER_CONFIRM_CODES) . ' need the player to confirm.');
         }
-        if (count($seen) !== 49) {
-            throw new LogicException('SYNTH declares 49 built-in actions, found ' . count($seen) . '.');
+        if (count($seen) !== 50) {
+            throw new LogicException('SYNTH declares 50 built-in actions, found ' . count($seen) . '.');
         }
     }
 
@@ -1215,6 +1215,26 @@ final class ActionDefinitions
                         ],
                     ],
                     'required' => ['target'],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'server_action',
+            ),
+            new ActionDeclaration(
+                code: 'PerformSong',
+                family: 'conversation',
+                capability: 'action.perform_song',
+                promptName: 'PerformSong',
+                description: 'Perform a sung song now when asked for a song. Introduce its subject in one short spoken sentence using relevant public details you know. Do not write the lyrics, just indicate your intention to sing. Never select this for talk about music or a future performance.',
+                returnMessage: '#SYNTH_NAME# performs a song.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'required' => [],
+                    'properties' => [],
+                    'additionalProperties' => false,
                 ],
                 receipt: 'action_result',
                 confirmation: ActionDeclaration::CONFIRM_NONE,

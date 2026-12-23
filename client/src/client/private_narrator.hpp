@@ -80,6 +80,10 @@ public:
         bool busy{};
         bool loaded{};
         protocol_native::NarratorState state;
+        // Who typed chat goes to while routed (the chat Narrator tab's Talking row): an unselected roster narrator, else
+        // the chorus or a talking object, else the selected narrator.
+        std::string addressed;
+        bool chorus{}, object{};
     };
 
     explicit PrivateNarrator(Dependencies dependencies)
@@ -152,7 +156,8 @@ public:
         std::scoped_lock lock{mutex_};
         const bool available = ready();
         const bool routed = available && (talking_.load(std::memory_order_acquire) || address_.has_value());
-        return View{available, routed, turn_.has_value() && !turn_->is_cancelled(), known_.has_value(), state_};
+        return View{available, routed, turn_.has_value() && !turn_->is_cancelled(), known_.has_value(), state_,
+                    narrator_address_ ? narrator_address_->definition_id : std::string{}, chorus_, address_.has_value()};
     }
 
     // Game thread. Routing preference only; it never touches the network.
@@ -632,10 +637,15 @@ private:
         chorus_ = false;
     }
 
-    // A narrator this save applied: a 1-based number from the last list, else a case-insensitive name. A save may still
-    // apply a narrator the library has since retired, so its own roster names count too.
+    // A narrator this save applied: its exact definition id (the chat Narrator tab), a 1-based number from the last list,
+    // else a case-insensitive name. A save may still apply a narrator the library has since retired, so its own roster
+    // names count too.
     [[nodiscard]] static std::optional<protocol_native::NarratorRef> roster_definition(const protocol_native::NarratorState& state,
                                                                                     std::string_view argument) {
+        if (protocol_native::narrator_definition_id(argument)) {
+            const auto exact = std::ranges::find(state.definitions, argument, &protocol_native::NarratorRef::definition_id);
+            return exact == state.definitions.end() ? std::nullopt : std::optional{*exact};
+        }
         const auto lower = [](std::string_view value) {
             std::string out{value};
             std::ranges::transform(out, out.begin(), [](unsigned char ch) { return static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch); });

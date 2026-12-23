@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -184,6 +185,17 @@ public:
         return server_version_;
     }
 
+    // The newest and oldest event protocol the server's last live answer reported. Empty for a server that sent no
+    // range (an older server, which is never called incompatible on that alone).
+    struct ProtocolRange final {
+        std::uint64_t protocol{};
+        std::uint64_t min_client_protocol{};
+    };
+    [[nodiscard]] std::optional<ProtocolRange> server_protocols() const {
+        std::scoped_lock lock{queue_mutex_};
+        return server_protocols_;
+    }
+
 private:
     void probe() {
         bool reachable = false;
@@ -203,12 +215,25 @@ private:
             if (result.failure == TransportFailure::cancelled) return;
             if (reachable) {
                 std::string version;
+                std::optional<ProtocolRange> protocols;
                 try {
                     const auto body = json::parse(result.response.body, {4096, 2, 256, 1, 16});
                     if (const auto* value = body.find("version"); value && value->is_string()) version = value->as_string();
+                    const auto number = [&](const char* key) -> std::optional<std::uint64_t> {
+                        const auto* value = body.find(key);
+                        if (!value) return std::nullopt;
+                        if (const auto* u = std::get_if<std::uint64_t>(&value->storage())) return *u;
+                        if (const auto* i = std::get_if<std::int64_t>(&value->storage()); i && *i >= 0)
+                            return static_cast<std::uint64_t>(*i);
+                        return std::nullopt;
+                    };
+                    const auto high = number("protocol");
+                    const auto low = number("min_client_protocol");
+                    if (high && low && *low >= 1 && *low <= *high) protocols = ProtocolRange{*high, *low};
                 } catch (const json::Error&) {}
                 std::scoped_lock lock{queue_mutex_};
                 server_version_ = std::move(version);
+                server_protocols_ = protocols;
             }
         } catch (...) {
             reachable = false;
@@ -227,6 +252,7 @@ private:
     mutable std::mutex queue_mutex_;
     std::vector<std::string> queue_;
     std::string server_version_;
+    std::optional<ProtocolRange> server_protocols_;
 };
 
 // Owns the monitor for the current server settings. Rebuilt when the base URL or timeout changes and dropped when

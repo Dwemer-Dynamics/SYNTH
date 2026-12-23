@@ -89,7 +89,7 @@ Code:
 - Migrations `Version20261214100000`: `core_bgl_enrollment`, `core_bgl_position`; `Version20261215100000`:
   `core_bgl_run`, `core_bgl_entry`; `Version20261216100000`: `core_bgl_letter_delivery`, `core_bgl_player_letter`; `Version20261217100000`:
   `core_bgl_encounter`; `Version20261218100000`: `core_bgl_npc_rule`, `core_bgl_activity`; `Version20261225100000`:
-  `core_bgl_nav_graph`.
+  `core_bgl_nav_graph`; `Version20270122100000`: `core_bgl_run.schedule`.
 
 ## Settings
 
@@ -114,7 +114,17 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_CONVERSATIONS` | off | Two roster NPCs that met hold a short conversation (needs `BGL_ENCOUNTERS` and `BGL_LIFE_ENABLED`). |
 | `BGL_CONVERSATIONS_PER_DAY` | 2 (1 to 10) | Most conversations asked for per playthrough and game day. |
 | `BGL_DRIVE` | off | A roster NPC with a drive also answers one action in each inner-life run (needs `BGL_LIFE_ENABLED`). No extra call. |
-| `BGL_ECONOMY` | off | Driven NPCs work shifts, sell and buy off screen with caps (needs `BGL_DRIVE`). Never changes the game. |
+| `BGL_NPC_SCHEDULE` | `standard` | NPC Defaults › Schedule (CHIM 4's `bgl.schedule`): `standard` or `daily` (see Inner life). |
+| `BGL_NPC_CONTROL` | `observe` | NPC Defaults › Control (CHIM 4's `bgl.control`): `drive` drives every roster NPC without its own rules (see Drive mode). |
+| `BGL_NPC_RELATION` | `detached` | NPC Defaults › Relation to you (CHIM 4's `bgl.relation`): `companion` treats every roster NPC as a companion. |
+| `BGL_ECONOMY` | off | NPC Defaults › Economy (CHIM 4's `bgl.economy`, Off or Simulate): driven NPCs work shifts, sell and buy off screen with caps (needs `BGL_DRIVE`). Never changes the game. |
+
+**NPC Defaults.** CHIM 4's Background Life NPC Defaults card (Settings › World & Lore › Background Life). The four defaults
+match CHIM 4's, so a fresh install behaves as before. SYNTH has no per-NPC schedule or relation setting, so Schedule
+applies to every roster NPC, and Relation to every NPC the game has not marked as the player's teammate (roster reason
+`companion`, always a companion). Control applies to every NPC without a row in `core_bgl_npc_rule`; a row set on the page
+wins, even one with drive `none`. Economy is the existing global switch shown as CHIM's segments; CHIM 4's `real` mode is
+not ported.
 | `BGL_CAPS_MAX` | 2000 (100 to 20000) | Most caps one NPC's off-screen purse holds. |
 | `BGL_TRADES_PER_DAY` | 3 (1 to 10) | Most work shifts, sales and purchases of one NPC per game day. |
 | `BGL_TRADE_MAX_CAPS` | 300 (10 to 2000) | Most caps one sale or purchase moves. |
@@ -276,8 +286,16 @@ acts on history events only; inner-life rows are not offered or deleted there, t
   `life_disabled`. Turning inner life off keeps waiting requests. The page shows "Run queued…" and reads the roster again
   every 15 seconds (at most 20 times) until the run is done.
 
+**Daily schedule.** With `BGL_NPC_SCHEDULE` `daily` (CHIM 4's `daily` mode) a slot is one game day instead of
+`BGL_LIFE_PERIOD_HOURS`, and the run offers no drive action: a thought, the day's diary entry and the usual letter only.
+`core_bgl_run.schedule` records the schedule a run counted its slot in, and a slot is done only by a run of the same
+schedule, so switching schedules never skips days (CHIM 4 keeps each schedule's done slots apart too).
+
+**Companions.** A roster NPC is a companion when its roster reason is `companion`, or when `BGL_NPC_RELATION` is
+`companion` (`BglInnerLife::companion()`): it gets the recent history above and may offer a letter.
+
 Not ported from chevo's bgl-life: inception, standing orders read from the history (open P17 tasks stand in),
-actions, the `daily` schedule mode and per-NPC letter switches.
+actions and per-NPC letter switches.
 
 ## Letters
 
@@ -372,7 +390,7 @@ change):
 
 | Rule | Words | Meaning |
 | --- | --- | --- |
-| Drive | `none` (default), `work`, `trade`, `socialize`, `travel`, `rest` | What the NPC does with its days. `none` keeps it observed only (chevo's `observe`). |
+| Drive | `none` (default), `work`, `trade`, `socialize`, `travel`, `rest` | What the NPC does with its days. `none` keeps it observed only (chevo's `observe`). An NPC without a rule row takes the NPC Defaults control: `observe` is `none`, `drive` is `any` (it chooses among all actions; never stored). |
 | Job | `none` (default), `farmer`, `scavenger`, `laborer`, `guard`, `mechanic`, `doctor`, `bartender`, `caravan` | What a work shift earns. |
 | Shop | `none` (default), `general`, `weapons`, `armor`, `chems`, `food`, `clothing` | The NPC is an enrolled merchant of that kind (a Fallout vendor or a settlement shop the player chose). |
 
@@ -575,7 +593,8 @@ The graph is a structural one: no passability, locks or walking cost. Far Harbor
 - Drive mode and economy (P31): `BglActivity::rules()` per NPC; the overview's `rules`, `activity`, `purse` and `trip` (the
   newest travel or visit of 3 game days: the place its story says it went, for a map marker next to its position).
   `core_bgl_activity` rows with a `place_name` are the NPC's own moves; read them with a load.
-- No package, AI procedure or arrival detection yet; no per-NPC schedule or relation modes; no game-facing `bgl/*` route.
+- No package, AI procedure or arrival detection yet; schedule and relation are global NPC Defaults only (no per-NPC
+  override); no game-facing `bgl/*` route.
 - The map (P32): `BglMap::view()` and `BglMap::player()`; catalog points through `Location::mapPointOfRef()` and
   `Location::mapPointsByName()`.
 

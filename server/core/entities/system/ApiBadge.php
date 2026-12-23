@@ -1,7 +1,7 @@
 <?php
 
-// The read view of one API key, shared or SYNTH-only. It never carries the secret: the secret is fetched server-side with
-// ApiBadgeDao::secret().
+// The read view of one API key, shared or SYNTH-only. It never carries the secret (only a global key's masked preview): the
+// secret is fetched server-side with ApiBadgeDao::secret().
 
 declare(strict_types=1);
 
@@ -12,7 +12,10 @@ use Synth\Core\Contracts\ApiKeyRef;
 /** An API key as pages and connectors see it: a reference, a label, the provider and origin (shared keys), and whether a key is saved. */
 final class ApiBadge
 {
-    /** Holds the validated parts of one key; $revision is the shared revision, or 0 for a SYNTH-only key. */
+    /**
+     * Holds the validated parts of one key; $revision is the shared revision, or 0 for a SYNTH-only key. $preview is a global
+     * key's masked form (eight stars and its last four characters, as the API Keys page shows it), or ''.
+     */
     public function __construct(
         private readonly ApiKeyRef $ref,
         private readonly string $label,
@@ -20,6 +23,7 @@ final class ApiBadge
         private readonly string $origin,
         private readonly int $revision,
         private readonly bool $hasKey,
+        private readonly string $preview = '',
     ) {
     }
 
@@ -83,6 +87,12 @@ final class ApiBadge
     public static function storeUnavailableMessage(): string
     {
         return \Synth\Core\DbManager\Dao\ApiKeyRowsDao::unavailableMessage();
+    }
+
+    /** The global key's masked form for the API Keys page, or ''. */
+    public function preview(): string
+    {
+        return $this->preview;
     }
 
     /** The page/array form: ref (as 'id'), label, store, provider, origin, revision, configured; never the secret. */

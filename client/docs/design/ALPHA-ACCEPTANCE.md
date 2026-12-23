@@ -626,12 +626,14 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
 ## Save rollback prompt (flat)
 
 - [ ] Flat, paired server: talk to an NPC, save, talk more, then load the earlier save. Once out of combat and every
-  menu for 3 seconds, a "SYNTH" box asks Keep, Delete or Later with the number of later conversation events.
+  menu for 3 seconds, a "Timeline Warning" box offers Decide Later, Delete History or Keep History with the number of
+  later conversation events.
 - [ ] Flat: loading during combat or with the Pip-Boy, a SYNTH window or any menu open holds the box until the player is free.
-- [ ] Flat: Keep leaves the later history hidden and the same events are not offered again; Delete removes them
-  (the server log shows `[save_rollback] deleted`), and loading the newer save afterwards shows no deleted lines.
+- [ ] Flat: Keep History leaves the later history hidden and the same events are not offered again. Delete History opens
+  a second "Delete History?" box; its Delete removes them (the server log shows `[save_rollback] deleted`), and loading
+  the newer save afterwards shows no deleted lines. Its Cancel deletes nothing and the history is offered again on a later load.
 - [ ] Flat: a new game, a save without SYNTH data, or a load with no later history shows no box.
-- [ ] Flat: Later, Escape or closing the box keeps the history (never deletes); it is offered again on a later load.
+- [ ] Flat: Decide Later, Escape or closing either box keeps the history (never deletes); it is offered again on a later load.
 - [ ] VR: nothing is advertised or asked until the message box address is verified in a headset.
 
 ## In-game chat panel (P48)
@@ -823,6 +825,22 @@ confirmation mailbox only; nothing below has been seen in the game.
 - [ ] Cancel, Escape, new speech, push-to-talk, Stop and a 60 s wait run nothing and send the matching receipt.
 - [ ] Leaving the cell or loading a save while the box is open runs nothing.
 - [ ] The Menu Framework absent, and VR: the capability is never advertised and no box appears.
+
+## Give Caps confirmation (flat)
+
+- [ ] Flat with the Menu Framework, paired server: agree to pay an NPC. A "Give Caps" box names the NPC, the amount and
+  your caps, with Cancel focused. Give Caps moves exactly that amount once; the receipt is `succeeded`.
+- [ ] Cancel, Escape and closing the box move nothing; the receipt is `cancelled`/`player_declined`. New speech,
+  push-to-talk or Stop with the box open moves nothing; an unanswered box ends `timed_out`.
+- [ ] Without the Menu Framework the payment is refused and no caps move.
+
+## Startup and connection warnings (flat)
+
+- [ ] Title screen against a server whose live check reports a protocol range without 2: the startup strip shows
+  Incompatible and an "Incompatible Versions" box names which side to update, with Mod and Server versions. OK, the close
+  control and Escape dismiss only the box; Check Again against a matching server clears the state.
+- [ ] Load a save with the server stopped: once free of menus and combat, a "SYNTH Connection Warning" box shows the
+  reason and the Server Address with OK. Start the server: the HUD reports it connected again.
 
 ## NPC perception
 

@@ -10,6 +10,7 @@
 #include "fallout/flat/ExchangeTarget.h"
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_menu.hpp"
+#include "fallout/flat/flat_server_page.hpp"
 #include "fallout/flat/flat_dialogue_subtitles.hpp"
 #include "fallout/flat/flat_rest_events.hpp"
 #include "fallout/flat/flat_radio_probe.hpp"
@@ -93,6 +94,9 @@ std::unique_ptr<synth::client::PluginSessionHost> session_host;
 synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerConfig& server) {
     return std::make_unique<synth::client::WinHttpTransport>(server.base_url, server.connect_timeout_ms);
 }};
+// CHIM 4's connection warning: a server that cannot be reached when play starts (or is still down after a load) is
+// reported in the game's message box once the player is free. A loss or return mid-play stays a HUD notice. Game thread.
+std::string connection_warning;
 std::unique_ptr<synth::client::ActorEventSceneBinder> actor_event_binder;
 std::uint64_t actor_event_epoch{};
 // Dead NPCs of the current load watched for a return to life (context.actor_events.resurrected.v1).
@@ -115,6 +119,7 @@ std::uint64_t pending_session_request{};
 synth::client::PendingNoteReads pending_note_reads;
 bool runtime_disabled{};
 namespace flat_menu = synth::adapters::flat_menu;
+namespace flat_server_page = synth::adapters::flat_server_page;
 synth::input::DesktopInput desktop_input;
 #if defined(SYNTH_PRISMA_F4)
 synth::input::DesktopInput title_input;
@@ -428,7 +433,10 @@ void save_calibrated_sensitivity() {
 void publish_ui_configuration() {
     if (!local_configuration && session)
         local_configuration = std::make_shared<const synth::config::Config>(session->configuration());
-    if (local_configuration) flat_menu::set_scale(local_configuration->menu_scale);
+    if (local_configuration) {
+        flat_menu::set_scale(local_configuration->menu_scale);
+        synth::ui::theme::set(local_configuration->theme_colour);
+    }
     synth::ui::MenuFramework::publish(local_configuration);
 }
 
@@ -454,6 +462,7 @@ void retire_session(bool discard_speech = false) noexcept {
 #endif
     desktop_input.reset();
     flat_menu::close();
+    flat_server_page::close();
     cancel_control_wait();
     drop_pip_vision_capture();
     synth::ui::Chatbox::set_voice_session_available(false);
@@ -512,6 +521,7 @@ void pump_head_tracking(synth::HeadTracking::Clock::time_point now,
 
 void invalidate_sessions(bool discard_speech = false) noexcept {
     flat_menu::close();
+    flat_server_page::close();
     auto& tracking = synth::HeadTracking::get();
     if (discard_speech) tracking.forgetAll();
     else {
@@ -604,6 +614,7 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     if (local_configuration) {
         auto effective = session->configuration();
         effective.menu_scale = local_configuration->menu_scale;
+        effective.theme_colour = local_configuration->theme_colour;
         effective.hud_corners = local_configuration->hud_corners;
         effective.hotkeys = local_configuration->hotkeys;
         effective.server.connection_notice = local_configuration->server.connection_notice;
@@ -656,6 +667,7 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
             auto session_settings = session->configuration();
             // Hotkeys are game-thread-owned; active workers retain their immutable session config.
             session_settings.menu_scale = local_configuration->menu_scale;
+            session_settings.theme_colour = local_configuration->theme_colour;
             session_settings.hud_corners = local_configuration->hud_corners;
             session_settings.hotkeys = local_configuration->hotkeys;
             session_settings.behavior.auto_portraits = local_configuration->behavior.auto_portraits;
@@ -870,6 +882,7 @@ void pump_runtime_impl(bool& dub_checked) {
         if (session) session->invalidate_schedule_handoffs();
         runtime->restore_music_safely();
         flat_menu::close();
+        flat_server_page::close();
         dialogue_subtitles.present({});
         synth::adapters::FlatInventoryChanges::invalidate();
         synth::adapters::FlatActorEvents::invalidate();actor_event_binder.reset();actor_event_epoch=0;
@@ -885,6 +898,8 @@ void pump_runtime_impl(bool& dub_checked) {
         REX::INFO("SYNTH radio probe: {}", report);
     trace_pump_phase("menu and combat query");
     const auto menu_mode = synth::adapters::commonlib::menu_mode_active();
+    // The in-game server page closes with the game it was opened in and when a game menu opens.
+    if (const auto notice = flat_server_page::pump(runtime->generation(), menu_mode || !session)) present_notification(notice);
     if(menu_mode)synth::adapters::commonlib::FlatWaitPackage::note_menu_pause(now);
     else synth::adapters::FlatRestEvents::note_menu_free(); // Smart Wait: read the calendar as the Wait menu closes.
     if (!session || menu_mode) dialogue_subtitles.present({});
@@ -918,8 +933,30 @@ void pump_runtime_impl(bool& dub_checked) {
     reload_settings_if_changed(now);
     trace_pump_phase("session adoption");
     adopt_session_result(now);
-    if (local_configuration) connection_watch.pump(local_configuration->server, now, present_notification);
-    else if (session) connection_watch.pump(session->configuration().server, now, present_notification);
+    const auto present_connection = [](std::string_view message) {
+        using Notice = synth::client::ConnectionNotice;
+        if (message == Notice::unreachable || message == Notice::still_down) {
+            REX::INFO("SYNTH notification: {}", message);
+            connection_warning = message;
+            return;
+        }
+        if (message == Notice::restored) connection_warning.clear();
+        present_notification(message);
+    };
+    const auto* watched = local_configuration ? &local_configuration->server : session ? &session->configuration().server : nullptr;
+    if (watched) connection_watch.pump(*watched, now, present_connection);
+    // Set when the warning box is queued, so no other SYNTH message box opens in the same frame.
+    bool connection_box_shown = false;
+    if (!connection_warning.empty() && watched && !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured()) {
+        const auto notice = std::exchange(connection_warning, {});
+        const auto headline = notice == synth::client::ConnectionNotice::unreachable ? "Can't reach the SYNTH server."
+                                                                                     : "The SYNTH server is still not reachable.";
+        const auto body = std::string{headline} + "\nServer Address: " + watched->base_url +
+            "\n\nStart the SYNTH server and check the Server Address.";
+        // Only OK: the box tells, the connection monitor keeps checking and reports the return on the HUD.
+        connection_box_shown = synth::adapters::commonlib::show_message_box("SYNTH Connection Warning", body, {"OK"}, [](std::uint8_t) {});
+        if (!connection_box_shown) present_notification(notice);
+    }
     if (session && session->initialization_failed()) {
         session->drain_notifications(present_notification);
         invalidate_sessions();
@@ -1019,12 +1056,12 @@ void pump_runtime_impl(bool& dub_checked) {
         bool rollback_asked = false;
         try {
             if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty()) {
-                const auto clear = !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured();
+                const auto clear = !connection_box_shown && !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured();
                 session->pump_save_rollback(std::move(playthrough), runtime->generation().value(), clear,
                     [&rollback_asked](const synth::RollbackPrompt::Offer& offer) {
                         rollback_asked = true;
-                        const auto shown = synth::adapters::commonlib::show_message_box("SYNTH", synth::RollbackPrompt::message(offer),
-                            {"Keep", "Delete", "Later"}, [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
+                        const auto shown = synth::adapters::commonlib::show_message_box(synth::RollbackPrompt::title(offer), synth::RollbackPrompt::message(offer),
+                            synth::RollbackPrompt::buttons(offer), [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
                         REX::INFO("SYNTH save rollback: {} events after the loaded save {}", offer.events, shown ? "asked" : "not asked (no message box)");
                     });
             }
@@ -1038,7 +1075,8 @@ void pump_runtime_impl(bool& dub_checked) {
             auto& letters = synth::BglLetterInbox::get();
             const auto generation = playthrough.empty() ? 0 : runtime->generation().value();
             letters.bind(playthrough, generation);
-            const auto clear = !rollback_asked && !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured();
+            const auto clear = !rollback_asked && !connection_box_shown && !menu_mode && !player_in_combat &&
+                               !synth::ui::MenuFramework::input_captured();
             if (const auto box = letters.poll(generation, clear, synth::BglLetterInbox::Clock::now())) {
                 const auto shown = synth::adapters::commonlib::show_message_box(box->header, box->body, box->buttons,
                     [box = *box](std::uint8_t button) { synth::BglLetterInbox::get().answered(box, button); });
@@ -1717,11 +1755,15 @@ void pump_runtime_impl(bool& dub_checked) {
                     !synth::ui::ControlMenu::is_open() && session->connection_ready()) {
                     using Page = synth::client::PluginSession::DashboardPage;
                     if (lifeDashboard && !session->background_life_allowed()) return;
-                    session->open_control_panel(request->kind == Kind::server_life ? Page::life :
+                    const auto page = request->kind == Kind::server_life ? Page::life :
                         request->kind == Kind::server_life_history ? Page::life_history :
                         request->kind == Kind::server_player ? Page::player :
                         request->kind == Kind::server_narrators ? Page::narrators :
-                        request->kind == Kind::server_plugins ? Page::plugins : Page::home);
+                        request->kind == Kind::server_plugins ? Page::plugins : Page::home;
+                    // As in CHIM 4, the full dashboard (Server Home) opens in the web browser; the other pages open
+                    // in the in-game server page, or in the web browser when PrismaUI can't show it.
+                    if (page == Page::home || !flat_server_page::request(session->dashboard_url(page), menu_generation))
+                        session->open_control_panel(page);
                 }
                 return;
             }

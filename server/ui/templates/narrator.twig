@@ -1,5 +1,5 @@
 {#
-  World > Characters > Narration (/ui/configuration?tab=narrator): the narrator's settings, chevo's narrator page in SYNTH
+  World > Characters > Narrators (/ui/configuration?tab=narration): the narrator's settings, chevo's narrator page in SYNTH
   form (R13b). ui/assets/narrator.js reads GET /api/v1/narrator/settings and saves the changed fields with one
   PATCH /api/v1/narrator/settings (edit API write gate); the server checks every field and mirrors the narration switches
   into the general settings, as the classic page did. Narration prompts open in the Prompts Manager. Narrator actions
@@ -8,16 +8,20 @@
   POST routes (edit API write gate and the session token data-csrf).
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'narrator', class: 'settings-page narrator-page', title: 'Narration'} %}
+{% set page = {key: 'narrator', class: 'settings-page narrator-page', title: 'Narrators'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/narrator.css?v=card-open-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<a class="button" href="#private-narrators">Private Narrators</a><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'The narrator: when it speaks, who it is, and how narration text is handled.', {actions_html: actions}) }}{% endblock %}
+{# CHIM 4's narrator directory: narrator cards, each opening an editor window. The built-in narrator's card opens the
+   shared settings (with Discard and Save All); a private narrator's card opens its revision editor; New Narrator opens
+   an empty one. #}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-private-new>New Narrator</button>{% endset %}{{ ui.page_head(page.title, 'Your lead voice and the private narrators the player can select in game', {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <p class="synth-status" data-status role="status">Loading the narrator…</p>
 <section class="nr-library" id="private-narrators" aria-labelledby="nr-private-title" data-private hidden>
-    <h2 id="nr-private-title" tabindex="-1">Private Narrators</h2>
+    <h2 id="nr-private-title" class="visually-hidden" tabindex="-1">Narrators</h2>
     <p class="synth-status" data-private-status role="status"></p>
+    <div class="nr-directory" data-builtin-rows></div>
     <div data-private-list hidden>
         <div class="synth-card nr-search">
             <label>Search narrators <input type="search" data-private-search placeholder="Name, ID, profile or voice"></label>
@@ -28,12 +32,11 @@
         <p class="synth-muted st-note" data-object-heading hidden>A talking object is never selected. In game, look at a terminal, radio or other object and use <code>/narrator object bind</code>, then <code>/narrator object talk</code>. Each binding belongs to the save and never changes. Talking to an object uses one model and voice request per turn.</p>
         <div class="nr-directory" data-object-rows></div>
     </div>
-    <p class="synth-muted st-note">Named narrators that only the player hears. Each save stores the narrator revisions it applied, the selection and the private transcript, and loading it restores them. Saving here creates a new revision; select the narrator again in game to apply it. Private lines never enter NPC dialogue, diaries or memories.</p>
     <p class="synth-status" data-record-status role="status"></p>
-    <button type="button" data-private-new hidden>New Private Narrator</button>
     <dialog class="nr-editor" aria-labelledby="nr-editor-title"></dialog>
     <form class="synth-card nr-private-form" data-private-form hidden novalidate>
         <h3 id="nr-editor-title" tabindex="-1" data-private-form-title>New Private Narrator</h3>
+        <p class="synth-muted st-note nr-private-note">Private narrators are named narrators that only the player hears. Each save stores the narrator revisions it applied, the selection and the private transcript, and loading it restores them. Saving here creates a new revision; select the narrator again in game to apply it. Private lines never enter NPC dialogue, diaries or memories.</p>
         <small class="synth-muted" data-private-id hidden></small>
         <div class="nr-private-grid">
             <label>Name <input type="text" name="name" maxlength="64" required></label>
@@ -44,7 +47,7 @@
         <fieldset data-private-actions>
             <legend>Narrator Actions</legend>
             <label><input type="checkbox" name="narrator_actions_enabled" checked> Allow this narrator to suggest game actions</label>
-            <p class="synth-muted">Only actions enabled in the <a href="{{ ui_base_path }}/configuration?tab=actioncatalog" target="_blank" rel="noopener">Action Catalog</a> are available. You still confirm each action in game.</p>
+            <p class="synth-muted">Only actions enabled in the <a href="{{ ui_base_path }}/configuration?tab=actions" target="_blank" rel="noopener">Actions</a> are available. You still confirm each action in game.</p>
             <p class="synth-muted" data-private-actions-off hidden>All private narrator actions are off in the Action Catalog.</p>
         </fieldset>
         <label data-object-hint hidden>Object Hint <input type="text" name="object_hint" maxlength="200" placeholder="What the object is, for example a Vault-Tec wall terminal"></label>
@@ -54,6 +57,10 @@
         <p class="synth-muted st-note">The profile supplies the language model and text-to-speech connector. Replies need a voiced profile.</p>
         <div class="nr-private-buttons"><button type="submit" class="btn-save" data-private-save>Create Narrator</button><button type="button" data-private-cancel hidden>Cancel</button></div>
     </form>
+</section>
+<dialog class="nr-editor nr-builtin-editor" aria-labelledby="nr-builtin-title" data-builtin-editor>
+    <div class="nr-editor-bar"><h3 id="nr-builtin-title" tabindex="-1">The Narrator</h3><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button><button type="button" data-builtin-close>Close</button></div>
+    <div class="nr-builtin-body">
     <div class="synth-card nr-rosters">
     <div class="nr-private-actions"><h3>Playthrough Rosters</h3><button type="button" class="btn-sm" data-refresh-rosters>Refresh Rosters</button></div>
     <p class="synth-muted st-note">Use <code>/narrator select</code> or <code>/narrator retire</code> in game to change the roster. Request a switch here to keep the saved revision, or send a newer revision to keep the selection. Use <code>/narrator accept</code> or <code>/narrator decline</code> at this save checkpoint within ten minutes.</p>
@@ -63,9 +70,6 @@
     <button type="button" class="btn-sm" data-discard-parked hidden>Discard Edits For Other Checkpoints</button>
     <div data-roster-list hidden><div data-roster-rows></div></div>
     </div>
-</section>
-<details class="synth-card nr-shared">
-    <summary>Shared Settings, Prompts And Narrator Actions</summary>
 <div data-panels></div>
 <section class="synth-card st-card" aria-labelledby="nr-prompts-title" data-prompts hidden>
     <h2 id="nr-prompts-title">Narration Prompts</h2>
@@ -78,7 +82,8 @@
     <p class="synth-status" data-actions-status role="status"></p>
     <div class="synth-table-scroll"><table class="synth-table"><thead><tr><th scope="col">Action</th><th scope="col">Code</th><th scope="col">State</th><th scope="col"><span class="visually-hidden">Switch</span></th></tr></thead><tbody data-action-rows></tbody></table></div>
 </section>
-</details>
+    </div>
+</dialog>
 {{ ui.toast() }}
 {% endblock %}
 {% block scripts %}<script src="{{ ui_base_path }}/assets/narrator.js?v=private-actions-1" defer></script>{% endblock %}

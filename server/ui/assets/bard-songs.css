@@ -1,0 +1,57 @@
+/* Songs page: recording list, filters, favourites, and sticky player in the dashboard palette. */
+.songs-page .song-library { --gold: var(--synth-accent); --muted: var(--synth-text-muted); color: var(--synth-text); font-size: 14px; line-height: 1.45; padding: 0 0 20px; }
+.songs-page .song-library [hidden], .songs-page .song-library [data-notice]:empty { display: none !important; }
+.songs-page .song-library [data-notice] { margin: 0 0 16px; }
+.songs-page .song-library .song-tools { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 10px; margin: 0 0 16px; align-items: stretch; }
+.songs-page .song-library :is(input, select, button), .songs-page .song-library a[data-download] { margin: 0; padding: 9px 12px; height: auto; min-width: 0; width: auto; font: inherit; text-transform: none; letter-spacing: normal; color: var(--synth-text); background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: 7px; box-shadow: none; text-decoration: none; box-sizing: border-box; }
+.songs-page .song-library :is(select, input) { width: 100%; max-width: none; }
+.songs-page .song-library :is(button, a):hover { color: var(--gold); border-color: var(--synth-accent-border); cursor: pointer; }
+.songs-page .song-library button[data-favourites][aria-pressed="true"],
+.songs-page .song-library button[data-favourite][aria-pressed="true"] { color: var(--gold); border-color: var(--synth-accent); background: var(--synth-accent-selected); }
+.songs-page .song-library button[data-delete] { margin-left: auto; border-color: #bd5858; background: var(--synth-danger-dark); color: #fff; }
+.songs-page .song-library button[data-delete]:hover { border-color: #e07676; color: #fff; }
+.songs-page .song-catalogue:has(> [data-list]:empty) { display: none; }
+.songs-page .song-layout { display: grid; grid-template-columns: minmax(0, 1.36fr) minmax(350px, 1fr); gap: 18px; align-items: start; }
+.songs-page :is(.song-catalogue, .song-player) { background: var(--synth-surface-3); border: 1px solid var(--synth-border); border-radius: 10px; overflow: hidden; min-width: 0; }
+.songs-page .song-library :is(.song-columns, .song-row) { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 150px 52px; text-align: left; gap: 10px; padding: 13px 17px; }
+.songs-page :is(.song-columns, .song-player h3) { color: var(--muted); font: 600 11px/1.5 var(--synth-font-body) !important; letter-spacing: 1.4px; text-transform: uppercase; margin: 0; }
+.songs-page .song-row strong { display: block; color: var(--synth-text); font-size: 15px; margin-bottom: 3px; }
+.songs-page .song-row[aria-current="true"] strong { color: var(--gold); }
+.songs-page .song-row span { overflow-wrap: anywhere; }
+.songs-page :is(.song-row, .song-columns) span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.songs-page :is(.song-pages, .song-actions) { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.songs-page .song-pages { justify-content: space-between; padding: 10px; }
+.songs-page .song-player { position: sticky; top: 12px; }
+.songs-page .song-art { background: linear-gradient(#2d2324, #9c5833); position: relative; isolation: isolate; display: flex; align-items: flex-end; min-height: 142px; padding: 24px 20px 16px; }
+.songs-page .song-art svg, .songs-page .song-art::after { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.songs-page .song-art::after { content: ''; background: linear-gradient(90deg, #191615c4, transparent 85%), linear-gradient(transparent 22%, #211c19d9); }
+.songs-page .song-library .song-art h2 { font: 600 26px/1.15 Georgia, serif; color: #fff3d9; overflow-wrap: anywhere; margin: 0 0 6px; text-shadow: 0 2px 4px #191310; text-transform: none; letter-spacing: normal; }
+.songs-page .song-art span { color: #f6c998; overflow-wrap: anywhere; }
+.songs-page .song-content { padding: 16px 20px 20px; }
+.songs-page .song-library audio { display: block; width: 100%; height: 42px; color-scheme: dark; margin-bottom: 14px; }
+.songs-page .song-actions { margin-bottom: 22px; }
+.songs-page .song-library .song-actions :is(button, a) { padding: 7px 10px; font-size: 13px; }
+.songs-page .song-content [data-lyrics] { white-space: pre-line; font: italic 17px/1.7 Georgia, serif; color: #f3e6d2; margin: 8px 0 16px; overflow-wrap: anywhere; }
+.songs-page .song-content dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 15px; font-size: 13px; margin: 0; padding-top: 14px; border-top: 1px solid var(--synth-border); }
+.songs-page .song-content dt { color: var(--muted); font-weight: 400; }
+.songs-page .song-content dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+@media (max-width: 960px) {
+    .songs-page .song-layout { grid-template-columns: minmax(0, 1fr); }
+    .songs-page .song-player { position: static; grid-row: 1; }
+    .songs-page .song-library .song-tools { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .songs-page .song-library [data-search] { grid-column: 1 / -1; }
+    .songs-page .song-library [data-favourites] { grid-column: 1 / -1; }
+}
+@media (max-width: 530px) {
+    .songs-page .song-library :is(.song-columns, .song-row) { grid-template-columns: minmax(0, 1fr) 50px; }
+    .songs-page :is(.song-columns, .song-row) span:nth-child(2) { display: none; }
+    .songs-page .song-library .song-tools { grid-template-columns: minmax(0, 1fr); }
+    .songs-page .song-library button[data-delete] { margin-left: 0; }
+}
+.songs-page .song-library button.song-row {
+    width: 100%; margin: 0 !important; padding: 14px 17px !important; border: 0 !important; border-top: 1px solid var(--synth-border-soft) !important;
+    border-radius: 0 !important; color: var(--muted) !important; background: transparent !important; font-size: 13px; line-height: 1.45;
+    min-height: 0; text-transform: none; letter-spacing: normal;
+}
+.songs-page .song-library button.song-row:hover { background: var(--synth-surface-2) !important; }
+.songs-page .song-library button.song-row[aria-current="true"] { background: var(--synth-accent-selected) !important; box-shadow: inset 3px 0 var(--synth-accent) !important; }

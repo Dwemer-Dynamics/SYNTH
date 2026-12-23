@@ -10,7 +10,7 @@
             max-height: 92vh;
             overflow: auto;
             line-height: normal;
-            box-shadow: 0 12px 60px #0009;
+            box-shadow: 0 12px 60px rgba(var(--synth-shade), .6);
         }
         #startup header {
             padding: 14px 28px;
@@ -42,12 +42,42 @@
         #startup label { display: block; margin: 14px 0 6px; font-size: .875em; color: var(--accent); }
         #startup .address-row { display: flex; gap: 10px; }
         #startup .address-row input { flex: 1; min-width: 0; padding: 8px 10px; }
-        #startup-health[data-state=unreachable], #startup-health[data-state=unavailable] { color: var(--warn); }
+        #startup-health[data-state=unreachable], #startup-health[data-state=unavailable],
+        #startup-health[data-state=mismatch] { color: var(--warn); }
+        /* CHIM 4's Incompatible Versions confirmation: title and close control, the message, OK at the right. */
+        #startup-incompatible {
+            width: min(440px, 90vw);
+            padding: 0;
+            background: var(--panel-bg);
+            border: 1px solid var(--frame);
+            border-radius: 0;
+            color: var(--text);
+        }
+        #startup-incompatible::backdrop { background: var(--panel-bg); opacity: .8; }
+        #startup-incompatible:not([open]) { display: none; }
+        #startup-incompatible .notice-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 18px;
+            border-bottom: 1px solid var(--frame);
+        }
+        #startup-incompatible h2 { margin: 0; padding: 0; border: 0; color: var(--warn); }
+        #startup-incompatible-close { min-width: 34px; padding: 2px; font-size: 1.4375em; }
+        #startup-incompatible-message { margin: 16px 18px; white-space: pre-line; color: var(--muted); line-height: 1.45; }
+        #startup-incompatible-message strong { color: var(--text); }
+        #startup-incompatible .notice-actions { display: flex; justify-content: flex-end; padding: 0 18px 16px; }
+        #startup-incompatible-ok { min-width: 124px; padding: 9px 12px; }
         @media (max-width: 620px) {
             #startup-body, #startup header { padding: 14px; }
             #startup .connection-strip { grid-template-columns: repeat(auto-fit, minmax(min(8em, 100%), 1fr)); }
         }
     </style>
+    <link rel="stylesheet" href="theme/layout.css">
+    <link rel="stylesheet" href="theme/default.css">
+    <link rel="stylesheet" href="theme/override.css">
+    <script src="theme.js"></script>
 </head>
 <body>
     <section class="panel" id="startup" aria-labelledby="startup-title" hidden>
@@ -80,6 +110,17 @@
             </div>
         </div>
     </section>
+    <dialog id="startup-incompatible" aria-labelledby="startup-incompatible-title"
+            aria-describedby="startup-incompatible-message">
+        <div class="notice-header">
+            <h2 id="startup-incompatible-title">Incompatible Versions</h2>
+            <button id="startup-incompatible-close" aria-label="Dismiss" title="Dismiss (Esc)">&times;</button>
+        </div>
+        <p id="startup-incompatible-message"></p>
+        <div class="notice-actions">
+            <button id="startup-incompatible-ok">OK</button>
+        </div>
+    </dialog>
     <script src="startup.js"></script>
 </body>
 </html>

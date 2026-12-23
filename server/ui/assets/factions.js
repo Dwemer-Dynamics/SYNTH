@@ -57,9 +57,13 @@ SynthUi.page('factions', ctx => {
         const names = plugins.includes(state.filters.plugin) || !state.filters.plugin ? plugins : [...plugins, state.filters.plugin];
         select.innerHTML = '<option value="">Any plugin</option>' + names.map(name => `<option value="${escape(name)}">${escape(name)}</option>`).join('');
         select.value = state.filters.plugin;
+        // As CHIM: with no rows the empty table head, the bulk change and the pager are hidden; the status line says why.
+        el.list.closest('.factions-table').hidden = state.items.length === 0;
+        el.bulk.closest('.factions-bulk').hidden = state.items.length === 0;
+        el.range.closest('.factions-pages').hidden = state.total <= PAGE;
         const stored = counts.public + counts.secret + counts.hidden;
         el.status.textContent = stored === 0
-            ? 'No identified factions yet. Register actors or refresh base-game records and the plugin manifest.'
+            ? 'No factions yet. They arrive when the game registers an NPC.'
             : `${state.total} found of ${stored} (${counts.public} public, ${counts.secret} secret, ${counts.hidden} hidden).`;
     };
     const load = async (note = '', previous = document.activeElement) => {

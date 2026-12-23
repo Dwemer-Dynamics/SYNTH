@@ -15,7 +15,7 @@ them. The Apache `Require local` rule still limits the client address.
 | Request | Meaning | 200 when | Otherwise |
 | --- | --- | --- | --- |
 | `health.php` | Full readiness (database, UTF8 encoding, runtime schema, migration ledger, shipped catalog tables, advisory background processor). `catalog` is `ok`, `empty` or `unavailable`. | everything is ready | 503 with one `error` ([SCHEMA-MIGRATIONS.md](SCHEMA-MIGRATIONS.md#readiness)) |
-| `health.php?check=live` | Liveness: the web server and PHP answer. Reads no configuration and opens no connection. The client polls this. | always | none |
+| `health.php?check=live` | Liveness: the web server and PHP answer. Reads no configuration and opens no connection. Also reports `version`, plus `protocol` and `min_client_protocol` (the newest and oldest event protocol it accepts), which the client's startup page compares with its own. The client polls this. | always | none |
 | `health.php?check=db` | The database accepts a query and uses a supported encoding. | yes | 503 |
 | `health.php?check=api-keys` | `api_keys_configured`: how many stored API keys are non-empty (a count, never a key). Counted by the database through the existing `ApiBadge` facade (`countWithKeys()`), so no key is ever read into memory. | the store was read | 503 |
 | `health.php?check=npcs` | `npcs_available`: how many NPC profiles exist (`CharacterRepository::availableCount()`). | the table was read | 503 |

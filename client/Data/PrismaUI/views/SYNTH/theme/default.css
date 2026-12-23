@@ -1,0 +1,79 @@
+/*
+ * SYNTH default theme: the Fallout 4 Pip-Boy look shared by the SYNTH views. Each page links its own
+ * stylesheet first, then theme/layout.css, this file and theme/override.css, which ships with no rules so a
+ * theme pack can replace it. This file holds colours and type only. Sizes, positions, layout, hidden states
+ * and pointer behaviour stay with each page's own stylesheet, which reads the tokens below.
+ *
+ * One hue drives the look. --synth-hue is an "r, g, b" triple; text, lines, fills and focus are that hue at
+ * a lower strength. The dark surfaces and inks are green-tinted near-blacks: theme.js recomputes them from
+ * the hue whenever it is not the default green, so `:root { --synth-hue: r, g, b; }` alone recolours every
+ * page. Danger, warning, error and caps colours keep their meaning and do not follow the hue.
+ */
+:root {
+    /* The hue: Pip-Boy default green. The in-game Theme Colour setting replaces it; override.css wins over both. */
+    --synth-hue: 26, 255, 128;
+    --synth-fo: rgb(var(--synth-hue));
+    --synth-text: rgba(var(--synth-hue), .94);
+    --synth-muted: rgba(var(--synth-hue), .70);
+    --synth-frame: rgba(var(--synth-hue), .55);
+    --synth-line: rgba(var(--synth-hue), .26);
+    --synth-wash: rgba(var(--synth-hue), .12);
+    --synth-surface-hover: rgba(var(--synth-hue), .16);
+    --synth-focus: var(--synth-fo);
+    /* Connected server state. */
+    --synth-online: rgba(var(--synth-hue), .70);
+
+    /* Tinted surfaces and inks (theme.js follows the hue for these; a pack may set them directly). */
+    --synth-ink: #020a05;
+    --synth-surface: #010603;
+    --synth-surface-raised: #03100a;
+    --synth-panel: rgba(1, 8, 4, .92);
+    --synth-panel-strong: rgba(1, 8, 4, .95);
+    --synth-panel-soft: #020c06;
+    --synth-panel-raised: #03120a;
+    --synth-backdrop: #000a04d9;
+    --synth-wheel-backdrop: rgba(0, 5, 2, .58);
+    --synth-dialog-backdrop: rgba(0, 4, 2, .72);
+    --synth-dialog-backdrop-soft: rgba(0, 4, 2, .66);
+    --synth-portrait: #04180c;
+    --synth-button-top: #293931;
+    --synth-button-bottom: #18231e;
+    --synth-life-surface: #0c1212f7;
+    --synth-life-text: #e5f6e8;
+    --synth-life-popover: rgba(20, 20, 24, .95);
+    --synth-map-frame: #030a06;
+    --synth-map-ground: #06140c;
+    --synth-map-halo: rgba(2, 10, 5, .92);
+
+    /* Meaning: fixed colours that never follow the hue. */
+    --synth-warn: #ffc25a;
+    --synth-error: #ff8a6a;
+    --synth-danger-bright: #ff6a4d;
+    --synth-danger-border: #c2503c;
+    --synth-danger-fill: #2a0b06;
+    --synth-danger-hover: #4a160c;
+    --synth-danger-text: #ffd8cf;
+    --synth-caps: #e2c48d;
+    /* Drop shadows and dim layers stay black: an "r, g, b" triple used with an alpha. */
+    --synth-shade: 0, 0, 0;
+
+    /* Type. */
+    --synth-font: "Roboto Condensed", "Arial Narrow", "Bahnschrift SemiCondensed", sans-serif;
+}
+
+/* Background Life map (index.html #life-map): life_map.js reads these for the canvas. */
+#life-map {
+    --life-map-frame: var(--synth-map-frame);
+    --life-map-ground: var(--synth-map-ground);
+    --life-map-grid: rgba(var(--synth-hue), .07);
+    --life-map-edge: rgba(var(--synth-hue), .35);
+    --life-map-halo: var(--synth-map-halo);
+    --life-map-text: var(--synth-text);
+    --life-map-place: rgba(var(--synth-hue), .5);
+    --life-map-building: rgba(var(--synth-hue), .16);
+    --life-map-accent: var(--synth-fo);
+    --life-map-travel: var(--synth-fo);
+    --life-map-stay: rgba(var(--synth-hue), .55);
+    --life-map-own: rgba(var(--synth-hue), .2);
+    --life-map-dead: var(--synth-warn);
+}

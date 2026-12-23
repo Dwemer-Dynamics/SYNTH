@@ -1,395 +1,595 @@
 /**
- * PipVision Gallery (templates/roleplay-pipvision.twig): every capture from GET /api/v1/roleplay/pipvision, locked ones
- * first, filtered in the page by use and text (?show=, ?q=). A card opens the capture; Save
- * sends PATCH /api/v1/edit/pipvision/{id} with the changed values (a native capture's description is never sent), Delete
- * sends DELETE. The capture's actions post to /api/v1/edit/pipvision/{id}/portrait|appearance|place-look; the person is
- * picked by name from GET /api/v1/edit/npc. The Descriptions view (?view=looks) lists GET /api/v1/roleplay/looks and edits one
- * description through /api/v1/edit/looks/{id}.
+ * PipVision (templates/roleplay-pipvision.twig): the Gallery and Descriptions views of CHIM's Soulgaze page.
+ *
+ * Gallery: one grid of PipVision captures (GET /api/v1/roleplay/pipvision), the player's portrait captures
+ * (GET /api/v1/player/portrait) and the image gallery's files (GET /api/v1/gallery/files), newest first, filtered in the
+ * page by source and text. A capture's description and flags go through PATCH /api/v1/edit/pipvision/{id} (a native
+ * capture's description is never sent), its actions through POST …/{id}/portrait|appearance|place-look and Delete through
+ * DELETE. Use as player portrait sends PATCH /api/v1/player/portrait {selected, revision}. A gallery file's NPC portrait is
+ * POST /api/v1/npcs/{id}/picture; upload, delete, Reimagine and Animate are POST /api/v1/gallery/*, which take the session
+ * token. The NPC is picked by name from GET /api/v1/edit/npc. ?portrait_for=<npc id>&npc=<name> opens the portrait picker.
+ *
+ * Descriptions (?view=looks): GET /api/v1/roleplay/looks; Edit and Lock send PATCH /api/v1/edit/looks/{id}
+ * {authored, locked, expected}, Forget POST …/{id}/forget and Delete DELETE …/{id}.
  */
 SynthUi.page('roleplay-pipvision', ctx => {
     'use strict';
-    const {root, h, api, status, signal, url, toast} = ctx;
-    const form = root.querySelector('[data-filters]');
-    const line = root.querySelector('[data-status]');
-    const grid = root.querySelector('[data-grid]');
-    const dialog = root.querySelector('[data-dialog]');
-    const editForm = root.querySelector('[data-form]');
-    const dialogStatus = dialog.querySelector('[data-dialog-status]');
-    const image = dialog.querySelector('[data-image]');
+    const {root, h, api, signal, url, toast} = ctx;
+    const csrf = root.dataset.csrf || '';
     // Pictures are served below the application root (media.php/… or data/pictures/gallery/…), one level above /ui.
-    const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui$/, '');
-    const SHOWS = {'': () => true, looks: item => item.locked, prompts: item => item.active, unused: item => !item.active};
-
-    const looksBox = root.querySelector('[data-looks]');
-    const npcOptions = root.querySelector('[data-npc-options]');
-
+    const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui\/?$/, '');
+    const GALLERY_PREFIX = 'data/pictures/gallery/';
+    const PAGE = 60;
+    const UPLOAD_MAX = 20 * 1024 * 1024;
     const params = new URLSearchParams(window.location.search);
-    const state = {view: params.get('view') === 'looks' ? 'looks' : '', show: Object.hasOwn(SHOWS, params.get('show') ?? '') ? params.get('show') ?? '' : '', q: (params.get('q') ?? '').trim().slice(0, 200)};
-    form.elements.view.value = state.view;
-    form.elements.show.value = state.show;
-    form.elements.q.value = state.q;
-    let items = [];
-    let looks = null;
+    const when = value => SynthUi.formatLocalTime(value);
+    const report = (node, text) => {
+        node.textContent = text || '';
+        node.hidden = !text;
+    };
+    const failed = error => error?.name !== 'AbortError';
 
-    const formatLocalTimeFallback = value => {
-        if (value === null || value === undefined || value === '') return '';
-        const text = String(value).trim();
-        if (!text) return '';
-        const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(text);
-        const date = iso ? new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00') : `${iso[1]}T${iso[2]}Z`) : new Date(text);
-        if (Number.isNaN(date.getTime())) return text;
-        const d = date.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'}).replace(/\s/g, '\u00a0');
-        const t = date.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
-        return `${d} ${t}`;
+    // Gallery / Descriptions switch; the choice is kept in the address so a reload stays on it.
+    let looksLoaded = false;
+    const showView = (view, push) => {
+        root.querySelectorAll('[data-pv-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.pvView === view)));
+        root.querySelectorAll('[data-pv-panel]').forEach(panel => { panel.hidden = panel.dataset.pvPanel !== view; });
+        if (push) history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'pipvision', view: view === 'looks' ? 'looks' : ''}));
+        if (view === 'looks' && !looksLoaded) {
+            looksLoaded = true;
+            loadLooks();
+        }
     };
-    const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
-    // Upgrade capture and description dialogs to shared .synth-dialog-head / .synth-dialog-close / .synth-dialog-foot.
-    const upgradeFormDialog = (dlg, closeAttr) => {
-        const formEl = dlg?.querySelector('form');
-        const head = formEl?.querySelector('.control-dialog-head');
-        if (!head || !formEl) return;
-        head.classList.add('synth-dialog-head');
-        const actionsBox = head.querySelector('.control-dialog-actions');
-        const buttons = actionsBox ? [...actionsBox.querySelectorAll('button')] : [];
-        const saveBtn = buttons.find(b => b.type === 'submit');
-        const closeBtn = buttons.find(b => b.hasAttribute(closeAttr));
-        const extras = buttons.filter(b => b !== saveBtn && b !== closeBtn);
-        actionsBox?.remove();
-        const closeX = h('button', {type: 'button', class: 'synth-dialog-close', [closeAttr]: true, 'aria-label': 'Close', text: '×'});
-        head.append(closeX);
-        const foot = h('div', {class: 'synth-dialog-foot'}, ...extras, closeBtn || null, saveBtn || null);
-        formEl.append(foot);
+    root.querySelectorAll('[data-pv-view]').forEach(button => button.addEventListener('click', () => showView(button.dataset.pvView, true)));
+
+    // ---- Gallery ----
+    const gallery = root.querySelector('[data-pv-gallery]');
+    const grid = gallery.querySelector('[data-pv-grid]');
+    const empty = gallery.querySelector('[data-pv-empty]');
+    const loading = gallery.querySelector('[data-pv-loading]');
+    const more = gallery.querySelector('[data-pv-more]');
+    const alertBox = gallery.querySelector('[data-pv-alert]');
+    const viewer = gallery.querySelector('[data-pv-viewer]');
+    const viewerStatus = viewer.querySelector('[data-pv-viewer-status]');
+    const description = viewer.querySelector('[data-pv-description]');
+    const npcInput = viewer.querySelector('[data-pv-npc]');
+    const npcList = viewer.querySelector('[data-pv-npc-list]');
+    const toolSelect = viewer.querySelector('[data-pv-tool]');
+    const LABELS = {player: 'Player portrait', actor: 'Portrait', location: 'Place', scene: 'Scene', upload: 'Upload', tools: 'Reimagined', video: 'Animated', other: 'Picture'};
+    const TOOLS = {gpt: 'GPT Reimagine', replicate: 'Replicate Reimagine', openrouter: 'OpenRouter Reimagine', animate: 'Animate'};
+
+    let entries = [];
+    let shown = [];
+    let limit = PAGE;
+    let source = '';
+    let query = '';
+    let current = -1;
+    let player = null;
+    let pickFor = /^[1-9][0-9]{0,9}$/.test(params.get('portrait_for') || '') ? params.get('portrait_for') : null;
+    const pickName = (params.get('npc') || '').slice(0, 128);
+
+    const megabytes = bytes => bytes >= 1073741824 ? Number((bytes / 1073741824).toFixed(1)) + ' GB'
+        : !bytes ? '0 MB' : (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + ' MB';
+    const fileUrl = path => appBase + '/' + GALLERY_PREFIX + path.split('/').map(encodeURIComponent).join('/');
+
+    // One shape for captures and gallery files: what the grid, the filters and the viewer need.
+    const fromCapture = capture => {
+        const legacy = capture.image?.startsWith(GALLERY_PREFIX) ? capture.image.slice(GALLERY_PREFIX.length) : null;
+        return {
+            key: 'c' + capture.id, capture, path: legacy, video: false,
+            src: capture.image ? appBase + '/' + capture.image : '',
+            kind: capture.subject_type === 'actor' || capture.subject_type === 'location' ? capture.subject_type : 'scene',
+            title: capture.subject_name || capture.location_name || 'Scene',
+            time: Date.parse(String(capture.captured_at).replace(' ', 'T')) || 0,
+            text: [capture.subject_name, capture.location_name, capture.worldspace_name, capture.description].join('\n').toLowerCase(),
+        };
     };
-    upgradeFormDialog(dialog, 'data-close');
-    upgradeFormDialog(root.querySelector('[data-look-dialog]'), 'data-look-close');
-    const where = item => [item.worldspace_name, item.location_name].filter(Boolean).join(' / ');
-    const subject = item => item.subject_name || (item.subject_type ? item.subject_type[0].toUpperCase() + item.subject_type.slice(1) : 'Scene');
+    const fromFile = file => {
+        const kind = file.path.startsWith('uploads/') ? 'upload' : file.type === 'mp4' ? 'video'
+            : /^image_[a-z]+_/.test(file.name) ? 'tools' : 'other';
+        return {key: 'f' + file.path, file, path: file.path, video: file.type === 'mp4', src: fileUrl(file.path), kind,
+            title: file.name, time: file.modified * 1000, text: file.path.toLowerCase()};
+    };
+    const isPlayer = entry => !!entry.capture && !!player?.items?.some(row => String(row.id) === String(entry.capture.id));
+    const matchesSource = entry => source === '' ? true
+        : source === 'captures' ? !!entry.capture
+        : source === 'player' ? isPlayer(entry)
+        : source === 'tools' ? entry.kind === 'tools' || (entry.video && !entry.path.startsWith('uploads/'))
+        : source === 'video' ? entry.video : entry.kind === source;
+
+    const renderCard = (entry, index) => {
+        const label = isPlayer(entry) ? LABELS.player : LABELS[entry.kind];
+        const media = !entry.src ? h('span', {class: 'pv-missing', text: 'Picture unavailable'})
+            : entry.video ? h('video', {src: entry.src, muted: true, loop: true, preload: 'metadata', playsinline: true})
+            : h('img', {src: entry.src, alt: '', loading: 'lazy', decoding: 'async'});
+        const button = h('button', {type: 'button', class: 'pv-thumb', 'aria-label': 'Open ' + entry.title}, media);
+        if (entry.video) {
+            button.addEventListener('mouseenter', () => media.play().catch(() => {}));
+            button.addEventListener('mouseleave', () => { media.pause(); media.currentTime = 0; });
+        }
+        button.addEventListener('click', () => (pickFor ? choosePortrait(entry) : openViewer(index)));
+        return h('li', {class: 'pv-card' + (entry.kind === 'actor' || isPlayer(entry) ? ' pv-portrait' : '') + (entry.capture?.locked ? ' is-locked' : '')},
+            button,
+            h('div', {class: 'pv-caption'},
+                h('span', {class: 'pv-kind', text: label}),
+                h('b', {class: 'pv-name', text: entry.title}),
+                entry.capture?.locked ? h('span', {class: 'pv-badge', text: 'Locked'}) : null,
+                entry.capture && !entry.capture.active ? h('span', {class: 'pv-badge pv-badge-plain', text: 'Not in prompts'}) : null,
+                player?.selected && entry.capture && String(entry.capture.id) === String(player.selected) ? h('span', {class: 'pv-badge', text: 'Player portrait'}) : null));
+    };
+
     const render = () => {
-        grid.hidden = state.view === 'looks';
-        looksBox.hidden = state.view !== 'looks';
-        root.querySelector('[data-show-filter]').hidden = state.view === 'looks';
-        if (state.view === 'looks') {
-            renderLooks();
-            return;
-        }
-        const words = state.q.toLowerCase();
-        const shown = items.filter(SHOWS[state.show]).filter(item => !words
-            || [item.location_name, item.worldspace_name, item.subject_name, item.description].some(text => String(text ?? '').toLowerCase().includes(words)));
-        history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'pipvision', show: state.show, q: state.q}));
-        grid.replaceChildren(...shown.map(item => {
-            const card = h('button', {type: 'button', class: 'pipvision-card' + (item.locked ? ' is-locked' : ''), 'aria-label': 'Open capture ' + item.id + ': ' + subject(item)},
-                item.image ? h('img', {src: appBase + '/' + item.image, alt: '', loading: 'lazy'}) : h('span', {class: 'pipvision-missing', text: 'Picture unavailable'}),
-                h('span', {class: 'pipvision-card-body'},
-                    h('strong', {text: subject(item)}),
-                    h('span', {class: 'synth-muted', text: where(item)}),
-                    h('span', {class: 'pipvision-flags'},
-                        item.locked ? h('span', {class: 'synth-pill is-ok', text: 'Locked'}) : '',
-                        item.active ? '' : h('span', {class: 'synth-pill', text: 'Not in prompts'}))));
-            if (item === current) opener = card;
-            card.addEventListener('click', () => open(item, card));
-            return card;
-        }));
-        status(line, !items.length ? 'No captures yet. Use the PipVision hotkey in game to capture the scene in front of you.'
-            : shown.length ? `${shown.length} of ${items.length} captures.` : 'No captures match these filters.');
+        shown = entries.filter(entry => matchesSource(entry) && (!query || entry.text.includes(query) || entry.title.toLowerCase().includes(query)));
+        grid.replaceChildren(...shown.slice(0, limit).map(renderCard));
+        grid.hidden = shown.length === 0;
+        empty.hidden = shown.length !== 0;
+        empty.textContent = source || query ? 'Nothing matches.' : 'The gallery is empty. Use PipVision in game, or upload a picture.';
+        more.hidden = shown.length <= limit;
     };
-    form.addEventListener('input', () => {
-        state.view = form.elements.view.value;
-        state.show = form.elements.show.value;
-        state.q = form.elements.q.value.trim().slice(0, 200);
+
+    const load = async () => {
+        report(alertBox, '');
+        const [captures, files, portrait] = await Promise.allSettled([
+            api.json(url.root('/roleplay/pipvision'), {signal}),
+            api.json(url.root('/gallery/files'), {signal}),
+            api.json(url.root('/player/portrait'), {signal}),
+        ]);
+        if (signal.aborted) return;
+        const errors = [captures, files].filter(result => result.status === 'rejected' && failed(result.reason)).map(result => result.reason.message);
+        player = portrait.status === 'fulfilled' ? portrait.value.portrait : null;
+        const captureList = captures.status === 'fulfilled' ? captures.value.items ?? [] : [];
+        const fileList = files.status === 'fulfilled' ? files.value.items ?? [] : [];
+        const capturePaths = new Set();
+        const next = captureList.map(capture => {
+            const entry = fromCapture(capture);
+            if (entry.path) capturePaths.add(entry.path);
+            return entry;
+        });
+        // A legacy capture's picture is a gallery file too; it shows once, as the capture.
+        next.push(...fileList.filter(file => !capturePaths.has(file.path)).map(fromFile));
+        entries = next.sort((a, b) => b.time - a.time);
+        const bytes = fileList.reduce((sum, file) => sum + (file.size || 0), 0);
+        const usage = gallery.querySelector('[data-pv-usage]');
+        usage.textContent = fileList.length + (fileList.length === 1 ? ' file · ' : ' files · ') + megabytes(bytes) + ' used'
+            + (captureList.length ? ' · ' + captureList.length + (captureList.length === 1 ? ' capture' : ' captures') : '');
+        usage.title = 'Image gallery files on this server. PipVision captures are kept with the game media and are not in this size.';
+        loading.hidden = true;
+        if (errors.length) report(alertBox, errors.join(' '));
         render();
-    });
-    form.addEventListener('submit', event => event.preventDefault());
+    };
+    const reload = async keepKey => {
+        await load();
+        if (!viewer.open) return;
+        const index = shown.findIndex(entry => entry.key === keepKey);
+        if (index >= 0) openViewer(index);
+        else viewer.close();
+    };
 
-    // A write belongs to one capture, even when the dialog is reused for another.
-    const pending = new Set();
-    const setPending = (capture, busy) => {
-        if (busy) pending.add(capture);
-        else pending.delete(capture);
-        if (current !== capture) return;
-        for (const field of editForm.querySelectorAll('input, textarea, button:not([data-close])')) field.disabled = busy;
-    };
-    let captureSession = 0;
-    let current = null;
-    let opener = null;
-    const open = (item, from) => {
-        if (pending.has(item)) {
-            toast('This capture is still updating. Try again shortly.');
-            return;
-        }
-        captureSession++;
-        npcQuery = null;
-        npcIds.clear();
-        npcOptions.replaceChildren();
-        current = item;
-        opener = from;
-        setPending(item, false);
-        dialog.querySelector('[data-dialog-title]').textContent = subject(item);
-        image.hidden = !item.image;
-        if (item.image) {
-            image.src = appBase + '/' + item.image;
-            image.alt = 'PipVision capture of ' + subject(item);
-        }
-        const metaNode = dialog.querySelector('[data-meta]');
-        metaNode.textContent = [where(item), item.captured_at ? formatLocalTime(item.captured_at) : '', [item.provider, item.model].filter(Boolean).join(' / ')].filter(Boolean).join(' · ');
-        metaNode.title = item.captured_at || '';
-        editForm.elements.description.value = item.description;
-        editForm.elements.description.readOnly = item.native;
-        dialog.querySelector('[data-native-note]').hidden = !item.native;
-        editForm.elements.locked.checked = item.locked;
-        editForm.elements.active.checked = item.active;
-        editForm.elements.npc.value = item.subject_type === 'actor' ? item.subject_name : '';
-        status(dialogStatus, '');
-        dialog.showModal();
-    };
-    const close = () => {
-        dialog.close();
-        (opener?.isConnected ? opener : root).focus?.();
-    };
-    dialog.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', close));
-    // A gallery redraw can replace the card remembered by native Escape.
-    dialog.addEventListener('cancel', event => {
-        event.preventDefault();
-        close();
-    });
-    editForm.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (!current || pending.has(current)) return;
-        const changes = {};
-        if (editForm.elements.locked.checked !== current.locked) changes.locked = editForm.elements.locked.checked;
-        if (editForm.elements.active.checked !== current.active) changes.active = editForm.elements.active.checked;
-        if (!current.native && editForm.elements.description.value !== current.description) changes.description = editForm.elements.description.value;
-        if (!Object.keys(changes).length) {
-            close();
-            return;
-        }
-        const capture = current;
-        setPending(capture, true);
-        status(dialogStatus, 'Saving…');
-        try {
-            await api.json(url.edit('/pipvision/' + capture.id), {method: 'PATCH', body: changes, purpose: api.EDIT, signal});
-            Object.assign(capture, changes);
-            if (state.view !== 'looks') render();
-            if (dialog.open && current === capture) close();
-            toast('Capture saved.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') {
-                const message = error.message || 'The capture could not be saved.';
-                if (dialog.open && current === capture) status(dialogStatus, message, 'error');
-                else toast(message);
-            }
-        } finally {
-            setPending(capture, false);
-        }
-    });
-    dialog.querySelector('[data-delete]').addEventListener('click', async () => {
-        if (!current || pending.has(current) || !window.confirm('Delete this capture across saves? NPCs stop seeing it. This cannot be undone.')) return;
-        const capture = current;
-        setPending(capture, true);
-        try {
-            await api.json(url.edit('/pipvision/' + capture.id), {method: 'DELETE', purpose: api.EDIT, signal});
-            items = items.filter(item => item !== capture);
-            if (current === capture) {
-                current = null;
-                dialog.close();
-            }
-            toast('Capture deleted.');
-            if (state.view !== 'looks') render();
-        } catch (error) {
-            if (error?.name !== 'AbortError') {
-                const message = error.message || 'The capture could not be deleted.';
-                if (dialog.open && current === capture) status(dialogStatus, message, 'error');
-                else toast(message);
-            }
-        } finally {
-            setPending(capture, false);
-        }
-    });
+    const entry = () => shown[current];
+    const say = text => { viewerStatus.textContent = text || ''; };
 
-    // The person for Use as portrait and Describe appearance, picked by name from the NPC list.
-    const npcIds = new Map();
-    let npcQuery = null;
-    const findNpcs = async text => {
-        const words = text.trim().slice(0, 128);
-        if (words === npcQuery?.words) return npcQuery.request;
-        const query = new URLSearchParams({limit: '20', offset: '0', order: 'npc_name'});
-        if (words) query.set('q', words);
-        const request = api.json(url.edit('/npc') + '?' + query.toString(), {signal});
-        npcQuery = {words, request};
-        let found;
-        try {
-            found = (await request).items ?? [];
-        } catch (error) {
-            if (npcQuery?.request === request) npcQuery = null;
-            throw error;
+    const setBusy = on => {
+        viewer.querySelectorAll('button, select, textarea, input').forEach(control => { control.disabled = on; });
+        viewer.querySelector('[data-pv-close]').disabled = false;
+        const it = entry();
+        if (on || !it) return;
+        const picture = !!it.src && !it.video;
+        description.readOnly = !!it.capture?.native;
+        viewer.querySelector('[data-pv-save]').disabled = !!it.capture?.native;
+        viewer.querySelector('[data-pv-player]').disabled = !isPlayer(it);
+        viewer.querySelector('[data-pv-portrait]').disabled = !picture;
+        viewer.querySelector('[data-pv-appearance]').disabled = !it.capture || !picture;
+        viewer.querySelector('[data-pv-place]').disabled = !it.capture;
+        // Reimagine and Animate read a JPEG or PNG from the image gallery; a native capture lives in the game media.
+        const toolable = !!it.path && /\.(jpe?g|png)$/i.test(it.path);
+        toolSelect.disabled = !toolable;
+        viewer.querySelector('[data-pv-run]').disabled = !toolable;
+        toolSelect.title = toolable ? '' : 'Only JPEG and PNG pictures in the image gallery can go to the tools.';
+        viewer.querySelector('[data-pv-prev]').disabled = current <= 0;
+        viewer.querySelector('[data-pv-next]').disabled = current >= shown.length - 1;
+    };
+
+    const openViewer = index => {
+        current = index;
+        const it = entry();
+        const media = viewer.querySelector('[data-pv-media]');
+        media.replaceChildren(!it.src ? h('span', {class: 'pv-missing', text: 'Picture unavailable'})
+            : it.video ? h('video', {src: it.src, controls: true, autoplay: true, loop: true})
+            : h('img', {src: it.src, alt: it.capture?.description || it.title}));
+        viewer.querySelector('[data-pv-title]').textContent = it.title;
+        const capture = it.capture;
+        const meta = [isPlayer(it) ? LABELS.player : LABELS[it.kind], when(capture ? capture.captured_at : it.file.modified)];
+        if (capture) {
+            const where = [capture.worldspace_name, capture.location_name].filter(Boolean).join(' / ');
+            if (where && where !== it.title) meta.push(where);
+            const service = [capture.provider, capture.model].filter(Boolean).join(' / ');
+            if (service) meta.push(service);
+        } else {
+            meta.push(megabytes(it.file.size));
         }
-        if (!dialog.open || npcQuery?.request !== request) return;
-        for (const npc of found) npcIds.set(String(npc.npc_name).toLowerCase(), Number(npc.id));
-        npcOptions.replaceChildren(...found.map(npc => h('option', {value: npc.npc_name})));
+        viewer.querySelector('[data-pv-meta]').textContent = meta.filter(Boolean).join(' · ');
+        viewer.querySelector('[data-pv-capture-only]').hidden = !capture;
+        if (capture) {
+            description.value = capture.description;
+            viewer.querySelector('[data-pv-native]').hidden = !capture.native;
+            viewer.querySelector('[data-pv-locked]').checked = capture.locked;
+            viewer.querySelector('[data-pv-active]').checked = capture.active;
+            if (capture.subject_type === 'actor' && !npcInput.value) npcInput.value = capture.subject_name;
+        }
+        viewer.querySelector('[data-pv-saved]').textContent = '';
+        viewer.querySelector('[data-pv-portraits]').textContent = player?.selected && capture && String(capture.id) === String(player.selected)
+            ? 'Player portrait of this playthrough' : '';
+        const open = viewer.querySelector('[data-pv-open]');
+        const download = viewer.querySelector('[data-pv-download]');
+        open.hidden = download.hidden = !it.src;
+        open.href = download.href = it.src || '#';
+        say('');
+        setBusy(false);
+        if (!viewer.open) viewer.showModal();
     };
-    editForm.elements.npc.addEventListener('input', () => findNpcs(editForm.elements.npc.value).catch(() => {}));
-    const npcId = async () => {
-        const name = editForm.elements.npc.value.trim();
-        if (!name) return null;
-        if (!npcIds.has(name.toLowerCase())) await findNpcs(name);
-        return npcIds.get(name.toLowerCase()) ?? null;
-    };
-    const ACTIONS = {
-        portrait: {busy: 'Making the portrait…', done: () => 'Portrait updated.'},
-        appearance: {busy: 'Asking the vision connector…', done: answer => answer.stored
-            ? "Saved this person's description." : "This person's description is locked. The new text was not saved."},
-        'place-look': {busy: 'Locking the description…', done: () => "Saved and locked this place's description. See Descriptions."},
-    };
-    for (const button of dialog.querySelectorAll('[data-action]')) {
-        button.addEventListener('click', async () => {
-            if (!current || pending.has(current)) return;
-            const session = captureSession;
-            const capture = current;
-            const active = () => dialog.open && session === captureSession;
-            const reportFailure = message => {
-                status(dialogStatus, message, 'error');
-                if (document.activeElement === document.body || document.activeElement === button) {
-                    dialogStatus.tabIndex = -1;
-                    dialogStatus.focus();
-                    dialogStatus.scrollIntoView({block: 'nearest'});
-                }
-            };
-            const action = button.dataset.action;
-            const body = {};
-            if (action !== 'place-look') {
-                const person = editForm.elements.npc.value;
-                const id = await npcId().catch(() => null);
-                if (!active() || pending.has(capture) || person !== editForm.elements.npc.value) return;
-                if (id === null) {
-                    reportFailure('Pick the person in the picture from the NPC list first.');
-                    return;
-                }
-                body.npc_id = id;
+
+    viewer.querySelector('[data-pv-close]').addEventListener('click', () => viewer.close());
+    viewer.querySelector('[data-pv-prev]').addEventListener('click', () => { if (current > 0) openViewer(current - 1); });
+    viewer.querySelector('[data-pv-next]').addEventListener('click', () => { if (current < shown.length - 1) openViewer(current + 1); });
+    viewer.addEventListener('keydown', event => {
+        if (event.target.matches('textarea, input, select')) return;
+        if (event.key === 'ArrowLeft' && current > 0) openViewer(current - 1);
+        if (event.key === 'ArrowRight' && current < shown.length - 1) openViewer(current + 1);
+    });
+    viewer.querySelector('[data-pv-media]').addEventListener('click', () => { if (entry()?.src) window.open(entry().src, '_blank', 'noopener'); });
+
+    // A capture write: PATCH the changes and keep them on the entry.
+    const patchCapture = async (it, changes, done) => {
+        setBusy(true);
+        try {
+            await api.json(url.edit('/pipvision/' + it.capture.id), {method: 'PATCH', body: changes, purpose: api.EDIT, signal});
+            Object.assign(it.capture, changes);
+            render();
+            if (entry() === it) done();
+        } catch (error) {
+            if (failed(error)) say(error.message || 'The capture could not be saved.');
+        } finally {
+            if (entry() === it) {
+                viewer.querySelector('[data-pv-locked]').checked = it.capture.locked;
+                viewer.querySelector('[data-pv-active]').checked = it.capture.active;
+                setBusy(false);
             }
-            if (action === 'appearance'
-                && !window.confirm('Send this picture to your vision connector once to describe this person’s appearance? This may be a paid call.')) return;
-            status(dialogStatus, ACTIONS[action].busy);
-            setPending(capture, true);
-            try {
-                const answer = await api.json(url.edit('/pipvision/' + capture.id + '/' + action), {method: 'POST', body, purpose: api.EDIT, signal});
-                looks = null;
-                if (action === 'place-look') {
-                    capture.locked = true;
-                    if (active()) editForm.elements.locked.checked = true;
-                    if (state.view !== 'looks') render();
-                }
-                if (!active()) return;
-                status(dialogStatus, action === 'appearance' ? answer.description ?? '' : '');
-                toast(ACTIONS[action].done(answer));
-            } catch (error) {
-                if (active() && error?.name !== 'AbortError') reportFailure(error.message || 'That did not work.');
-            } finally {
-                setPending(capture, false);
-            }
+        }
+    };
+    viewer.querySelector('[data-pv-save]').addEventListener('click', () => {
+        const it = entry();
+        if (!it?.capture || it.capture.native) return;
+        patchCapture(it, {description: description.value}, () => { viewer.querySelector('[data-pv-saved]').textContent = 'Saved.'; });
+    });
+    for (const flag of ['locked', 'active']) {
+        const box = viewer.querySelector('[data-pv-' + flag + ']');
+        box.addEventListener('change', () => {
+            const it = entry();
+            if (it?.capture) patchCapture(it, {[flag]: box.checked}, () => say(flag === 'locked'
+                ? (box.checked ? 'Kept as this place\'s description.' : 'No longer kept as this place\'s description.')
+                : (box.checked ? 'Used in prompts.' : 'Left out of prompts.')));
         });
     }
 
-    // Descriptions: one card per place (every playthrough) and per person (one playthrough).
-    const lookDialog = root.querySelector('[data-look-dialog]');
-    const lookForm = root.querySelector('[data-look-form]');
-    const lookStatus = lookDialog.querySelector('[data-look-status]');
-    let look = null;
-    let lookOpener = null;
-    const loadLooks = async () => {
+    viewer.querySelector('[data-pv-player]').addEventListener('click', async () => {
+        const it = entry();
+        if (!it?.capture || !player || !window.confirm('Use this capture as the player\'s portrait in the loaded playthrough?')) return;
+        setBusy(true);
         try {
-            looks = (await api.json(url.root('/roleplay/looks'), {signal})).items ?? [];
-            if (state.view === 'looks') render();
+            const answer = await api.json(url.root('/player/portrait'), {method: 'PATCH', purpose: api.EDIT, signal,
+                body: {selected: String(it.capture.id), revision: player.revision}});
+            player = answer.portrait;
+            render();
+            if (entry() === it) openViewer(current);
+            say('Player portrait selected.');
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'Descriptions could not be read.', 'error');
-        }
-    };
-    function renderLooks() {
-        history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'pipvision', view: 'looks', q: state.q}));
-        if (looks === null) {
-            status(line, 'Loading descriptions…');
-            loadLooks();
-            return;
-        }
-        const words = state.q.toLowerCase();
-        const shown = looks.filter(item => !words
-            || [item.name, item.worldspace, item.description, item.authored].some(text => String(text ?? '').toLowerCase().includes(words)));
-        looksBox.replaceChildren(...shown.map(item => {
-            const row = h('button', {type: 'button', class: 'pipvision-look' + (item.locked ? ' is-locked' : ''), 'aria-label': 'Open the description of ' + item.name},
-                h('span', {class: 'pipvision-flags'},
-                    h('span', {class: 'pipvision-kind', text: item.kind === 'npc' ? 'Person' : 'Place'}),
-                    h('strong', {text: item.name}),
-                    item.locked ? h('span', {class: 'synth-pill is-ok', text: 'Locked'}) : '',
-                    item.authored ? h('span', {class: 'synth-pill', text: 'Your text'}) : ''),
-                h('span', {class: 'pipvision-look-text', text: item.authored || item.description || 'No description yet.'}),
-                h('span', {class: 'synth-muted', text: item.kind === 'npc' ? (item.worn ? 'Seen wearing: ' + item.worn : '') : item.worldspace}));
-            row.addEventListener('click', () => openLook(item, row));
-            return row;
-        }));
-        status(line, !looks.length ? "No descriptions yet. Use Describe in game for a place or Describe appearance on a capture for a person."
-            : shown.length ? `${shown.length} of ${looks.length} descriptions.` : 'No descriptions match this search.');
-    }
-    const openLook = (item, from) => {
-        look = item;
-        lookOpener = from;
-        lookDialog.querySelector('[data-look-title]').textContent = item.name;
-        const lookMeta = lookDialog.querySelector('[data-look-meta]');
-        lookMeta.textContent = [item.kind === 'npc' ? 'Person' : 'Place: ' + item.worldspace,
-            item.described_at ? 'described ' + formatLocalTime(item.described_at) : 'not described yet', item.worn ? 'seen wearing ' + item.worn : ''].filter(Boolean).join(' · ');
-        lookMeta.title = item.described_at || '';
-        lookForm.elements.description.value = item.description;
-        lookForm.elements.authored.value = item.authored ?? '';
-        lookForm.elements.locked.checked = item.locked;
-        lookDialog.querySelector('[data-forget]').disabled = item.locked || !item.description;
-        status(lookStatus, '');
-        lookDialog.showModal();
-    };
-    const closeLook = () => {
-        lookDialog.close();
-        (lookOpener?.isConnected ? lookOpener : root).focus?.();
-    };
-    const lookChanged = message => {
-        closeLook();
-        toast(message);
-        looks = null;
-        render();
-    };
-    lookDialog.querySelectorAll('[data-look-close]').forEach(btn => btn.addEventListener('click', closeLook));
-    lookForm.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (!look) return;
-        status(lookStatus, 'Saving…');
-        try {
-            await api.json(url.edit('/looks/' + look.id), {method: 'PATCH', purpose: api.EDIT, signal,
-                body: {authored: lookForm.elements.authored.value, locked: lookForm.elements.locked.checked, expected: look.updated_at}});
-            lookChanged('Description saved.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(lookStatus, error.message || 'The description could not be saved.', 'error');
-        }
-    });
-    lookDialog.querySelector('[data-forget]').addEventListener('click', async () => {
-        if (!look) return;
-        try {
-            await api.json(url.edit('/looks/' + look.id + '/forget'), {method: 'POST', body: {}, purpose: api.EDIT, signal});
-            lookChanged('Description forgotten. The next capture describes it again.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(lookStatus, error.message || 'The description could not be forgotten.', 'error');
-        }
-    });
-    lookDialog.querySelector('[data-look-delete]').addEventListener('click', async () => {
-        if (!look || !window.confirm('Delete this description, including your text? This cannot be undone.')) return;
-        try {
-            await api.json(url.edit('/looks/' + look.id), {method: 'DELETE', purpose: api.EDIT, signal});
-            lookChanged('Description deleted.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(lookStatus, error.message || 'The description could not be deleted.', 'error');
+            if (failed(error)) say(error.message || 'The player portrait could not be changed.');
+            setBusy(false);
         }
     });
 
-    (async () => {
-        try {
-            items = (await api.json(url.root('/roleplay/pipvision'), {signal})).items ?? [];
-            render();
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'Captures could not be read.', 'error');
+    // NPC suggestions for Use as NPC portrait and Describe appearance, from the NPC list.
+    const npcIds = new Map();
+    let npcTimer = null;
+    const findNpcs = async text => {
+        const query2 = new URLSearchParams({limit: '20', offset: '0', order: 'npc_name'});
+        if (text) query2.set('q', text);
+        const found = (await api.json(url.edit('/npc') + '?' + query2.toString(), {signal})).items ?? [];
+        for (const npc of found) npcIds.set(String(npc.npc_name).toLowerCase(), Number(npc.id));
+        npcList.replaceChildren(...found.map(npc => h('option', {value: npc.npc_name})));
+    };
+    npcInput.addEventListener('input', () => {
+        clearTimeout(npcTimer);
+        const text = npcInput.value.trim().slice(0, 128);
+        if (text.length < 2) return;
+        npcTimer = setTimeout(() => findNpcs(text).catch(() => {}), 200);
+    });
+    const chosenNpc = async () => {
+        const name = npcInput.value.trim();
+        if (name && !npcIds.has(name.toLowerCase())) await findNpcs(name).catch(() => {});
+        const id = npcIds.get(name.toLowerCase());
+        if (!id) {
+            say('Pick an NPC from the suggestions first.');
+            return null;
         }
-    })();
+        return {id, name};
+    };
+
+    // Use as NPC portrait: a capture is cropped by the PipVision action; a gallery file is copied by the NPCs page's route.
+    const setPortrait = (it, npcId) => it.capture
+        ? api.json(url.edit('/pipvision/' + it.capture.id + '/portrait'), {method: 'POST', body: {npc_id: npcId}, purpose: api.EDIT, signal})
+        : api.json(url.root('/npcs/' + npcId + '/picture'), {method: 'POST', body: {csrf_token: csrf, source: it.path}, purpose: api.EDIT, signal});
+    viewer.querySelector('[data-pv-portrait]').addEventListener('click', async () => {
+        const it = entry();
+        const npc = it && await chosenNpc();
+        if (!npc || entry() !== it) return;
+        setBusy(true);
+        say('Making the portrait…');
+        try {
+            await setPortrait(it, npc.id);
+            say('This is now ' + npc.name + '’s portrait.');
+        } catch (error) {
+            if (failed(error)) say(error.message || 'The portrait could not be set.');
+        } finally {
+            if (entry() === it) setBusy(false);
+        }
+    });
+
+    viewer.querySelector('[data-pv-appearance]').addEventListener('click', async () => {
+        const it = entry();
+        const npc = it?.capture && await chosenNpc();
+        if (!npc || entry() !== it) return;
+        if (!window.confirm('Send this picture to your vision connector once to describe ' + npc.name + '’s appearance? This may be a paid call.')) return;
+        setBusy(true);
+        say('Asking the vision connector…');
+        try {
+            const answer = await api.json(url.edit('/pipvision/' + it.capture.id + '/appearance'), {method: 'POST', body: {npc_id: npc.id}, purpose: api.EDIT, signal});
+            looksLoaded = false;
+            if (entry() === it) say((answer.stored ? 'Saved ' + npc.name + '’s description: ' : npc.name + '’s description is locked. The new text was not saved: ') + (answer.description ?? ''));
+        } catch (error) {
+            if (failed(error)) say(error.message || 'The appearance could not be described.');
+        } finally {
+            if (entry() === it) setBusy(false);
+        }
+    });
+
+    viewer.querySelector('[data-pv-place]').addEventListener('click', async () => {
+        const it = entry();
+        if (!it?.capture || !window.confirm('Store this as the description of ' + (it.capture.location_name || 'this place') + ' and lock it across saves?')) return;
+        setBusy(true);
+        try {
+            await api.json(url.edit('/pipvision/' + it.capture.id + '/place-look'), {method: 'POST', body: {}, purpose: api.EDIT, signal});
+            it.capture.locked = true;
+            looksLoaded = false;
+            render();
+            if (entry() === it) {
+                viewer.querySelector('[data-pv-locked]').checked = true;
+                say('Stored and locked as the description of ' + (it.capture.location_name || 'this place') + '. See Descriptions.');
+            }
+        } catch (error) {
+            if (failed(error)) say(error.message || 'The description could not be stored.');
+        } finally {
+            if (entry() === it) setBusy(false);
+        }
+    });
+
+    const galleryPost = (path, body) => api.json(url.root('/gallery/' + path), {method: 'POST', purpose: api.EDIT, body: {...body, csrf_token: csrf}, signal});
+
+    viewer.querySelector('[data-pv-run]').addEventListener('click', async () => {
+        const it = entry();
+        const tool = toolSelect.value;
+        if (!it?.path) return;
+        if (!TOOLS[tool]) { say('Choose a tool first.'); return; }
+        const notice = tool === 'animate'
+            ? 'Animate sends this picture to OpenRouter and Replicate and is billed to both keys. It can take several minutes.'
+            : TOOLS[tool] + ' sends this picture to ' + toolSelect.selectedOptions[0].textContent.replace(/ Reimagine.*$/, '') + ' and is billed to your key.';
+        if (!window.confirm(notice + ' The result is added to the gallery. Continue?')) return;
+        const hint = window.prompt('Anything to add for the tool? (optional)', '');
+        if (hint === null) return;
+        setBusy(true);
+        say('Running ' + TOOLS[tool] + '… this can take a few minutes.');
+        try {
+            const result = await galleryPost(tool === 'animate' ? 'animate' : 'reimagine/' + tool, {path: it.path, hint: hint.slice(0, 1000)});
+            source = '';
+            gallery.querySelectorAll('[data-pv-source]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.pvSource === '')));
+            await reload('f' + result.path);
+            say('Done: the result was added to the gallery.');
+        } catch (error) {
+            if (failed(error)) say(error.message || 'The tool did not return a result.');
+            setBusy(false);
+        }
+    });
+
+    viewer.querySelector('[data-pv-delete]').addEventListener('click', async () => {
+        const it = entry();
+        if (!it || !window.confirm(it.capture ? 'Delete this capture across saves? NPCs stop seeing it. This cannot be undone.'
+            : 'Delete this ' + (it.video ? 'video' : 'picture') + ' for good? There is no recycle bin. NPCs that use it as a portrait keep their own copy.')) return;
+        setBusy(true);
+        try {
+            if (it.capture) await api.json(url.edit('/pipvision/' + it.capture.id), {method: 'DELETE', purpose: api.EDIT, signal});
+            else await galleryPost('delete', {path: it.path});
+            viewer.close();
+            toast('Deleted.');
+            await load();
+        } catch (error) {
+            if (failed(error)) say(error.message || 'It could not be deleted.');
+            setBusy(false);
+        }
+    });
+
+    // The portrait picker opened for an NPC: one click makes the picture that NPC's portrait.
+    const picker = gallery.querySelector('[data-pv-picker]');
+    const choosePortrait = async it => {
+        if (!it.src || it.video) { report(alertBox, 'A video cannot be a portrait.'); return; }
+        try {
+            await setPortrait(it, Number(pickFor));
+            picker.textContent = 'Portrait set for ' + (pickName || 'the NPC') + '.';
+            pickFor = null;
+        } catch (error) {
+            if (failed(error)) report(alertBox, error.message || 'The portrait could not be set.');
+        }
+    };
+    if (pickFor) {
+        picker.hidden = false;
+        picker.textContent = 'Choose a picture to be the portrait of ' + (pickName || 'this NPC') + '.';
+    }
+
+    // Uploads: JPEG or PNG, at most 20 MB each, one multipart POST per file with the session token.
+    gallery.querySelector('[data-pv-upload]').addEventListener('change', async event => {
+        const files = [...(event.target.files || [])];
+        event.target.value = '';
+        try {
+            for (const file of files) {
+                if (!/\.(jpe?g|png)$/i.test(file.name)) throw new Error(file.name + ': only JPG and PNG pictures can be uploaded.');
+                if (file.size > UPLOAD_MAX) throw new Error(file.name + ': the picture must be at most 20 MB.');
+                report(alertBox, 'Uploading ' + file.name + '…');
+                const form = new FormData();
+                form.append('csrf_token', csrf);
+                form.append('picture', file);
+                const response = await fetch(url.root('/gallery/upload'), {method: 'POST', body: form, credentials: 'same-origin', cache: 'no-store', signal,
+                    headers: {Accept: 'application/json', 'X-Synth-Request': api.EDIT}});
+                const data = await response.json().catch(() => null);
+                if (!response.ok || !data?.ok) throw new Error(data?.error || file.name + ' could not be uploaded.');
+            }
+            report(alertBox, '');
+        } catch (error) {
+            if (failed(error)) report(alertBox, error.message);
+        }
+        if (!signal.aborted) load();
+    });
+
+    gallery.querySelectorAll('[data-pv-source]').forEach(button => button.addEventListener('click', () => {
+        source = button.dataset.pvSource;
+        gallery.querySelectorAll('[data-pv-source]').forEach(other => other.setAttribute('aria-pressed', String(other === button)));
+        limit = PAGE;
+        render();
+    }));
+    gallery.querySelector('[data-pv-search]').addEventListener('input', event => {
+        query = event.target.value.trim().toLowerCase();
+        limit = PAGE;
+        render();
+    });
+    more.addEventListener('click', () => {
+        limit += PAGE;
+        render();
+    });
+
+    // ---- Descriptions: the stored looks of NPCs (one playthrough) and places (every playthrough) ----
+    const looksRoot = root.querySelector('[data-pv-looks]');
+    const list = looksRoot.querySelector('[data-pv-list]');
+    const looksEmpty = looksRoot.querySelector('[data-pv-empty]');
+    const looksLoading = looksRoot.querySelector('[data-pv-loading]');
+    const looksAlert = looksRoot.querySelector('[data-pv-alert]');
+    let looks = [];
+    let kind = 'all';
+    let looksQuery = '';
+
+    const renderLooks = () => {
+        const visible = looks.filter(item => (kind === 'all' || item.kind === kind) && (!looksQuery
+            || [item.name, item.worldspace, item.description, item.authored].some(text => String(text ?? '').toLowerCase().includes(looksQuery))));
+        list.replaceChildren(...visible.map(renderLook));
+        list.hidden = visible.length === 0;
+        looksEmpty.hidden = visible.length !== 0;
+        looksEmpty.textContent = looks.length === 0
+            ? 'No descriptions are stored yet. Use PipVision in game, or Describe appearance on a capture.'
+            : 'No descriptions match.';
+    };
+    const loadLooks = async () => {
+        try {
+            looks = (await api.json(url.root('/roleplay/looks'), {signal})).items ?? [];
+            looksLoading.hidden = true;
+            renderLooks();
+        } catch (error) {
+            looksLoading.hidden = true;
+            if (failed(error)) report(looksAlert, error.message || 'Descriptions could not be read.');
+        }
+    };
+    const busy = (buttons, on) => buttons.forEach(button => { button.disabled = on; });
+    const lookWrite = async (path, options, buttons) => {
+        report(looksAlert, '');
+        busy(buttons, true);
+        try {
+            await api.json(url.edit('/looks/' + path), {...options, purpose: api.EDIT, signal});
+            await loadLooks();
+            return true;
+        } catch (error) {
+            if (failed(error)) {
+                report(looksAlert, error.status === 409 ? 'This description changed in the meantime; the list was reloaded. Check it and try again.' : error.message);
+                if (error.status === 409) loadLooks();
+            }
+            busy(buttons, false);
+            return false;
+        }
+    };
+    const saveLook = (item, authored, locked, buttons) => lookWrite(String(item.id),
+        {method: 'PATCH', body: {authored: authored || null, locked, expected: item.updated_at}}, buttons);
+
+    function renderLook(item) {
+        const shownText = item.authored?.trim() ? item.authored : item.description;
+        const edit = h('button', {type: 'button', text: 'Edit'});
+        const lock = h('button', {type: 'button', text: item.locked ? 'Unlock' : 'Lock',
+            title: item.locked ? 'Let new captures change this description again' : 'Keep this description: new captures will not change it'});
+        const forget = h('button', {type: 'button', text: 'Forget description', disabled: item.locked || !item.description,
+            title: 'Drop the text described from a capture, so the next capture describes it again'});
+        const remove = h('button', {type: 'button', class: 'danger', text: 'Delete', title: 'Delete this description, including your text'});
+        const buttons = [edit, lock, forget, remove];
+        const meta = item.kind === 'npc' ? (item.worn ? 'Seen wearing ' + item.worn : '') : item.worldspace;
+        const li = h('li', {class: 'pv-item' + (item.locked ? ' is-locked' : '')},
+            h('div', {class: 'pv-item-head'},
+                h('span', {class: 'pv-kind', text: item.kind === 'npc' ? 'NPC' : 'Place'}),
+                h('b', {class: 'pv-name', text: item.name || (item.kind === 'npc' ? 'NPC #' : 'Place #') + item.id}),
+                item.locked ? h('span', {class: 'pv-badge', text: 'Locked'}) : null,
+                item.authored ? h('span', {class: 'pv-badge pv-badge-plain', text: 'Authored'}) : null),
+            h('p', {class: 'pv-text' + (shownText ? '' : ' is-empty'), text: shownText || 'No text yet.'}),
+            item.authored && item.description
+                ? h('details', {class: 'pv-described'}, h('summary', {text: 'Described from a capture' + (item.described_at ? ' · ' + when(item.described_at) : '')}), h('p', {class: 'pv-text', text: item.description}))
+                : item.described_at ? h('p', {class: 'pv-meta', text: 'Described ' + when(item.described_at)}) : null,
+            meta ? h('p', {class: 'pv-meta', text: meta}) : null,
+            h('div', {class: 'pv-actions'}, ...buttons));
+        lock.addEventListener('click', () => saveLook(item, item.authored, !item.locked, buttons));
+        forget.addEventListener('click', () => {
+            if (window.confirm('Forget the description of ' + (item.name || 'this subject') + '? The next capture describes it again.')) {
+                lookWrite(item.id + '/forget', {method: 'POST', body: {}}, buttons);
+            }
+        });
+        remove.addEventListener('click', () => {
+            if (window.confirm('Delete this description, including your text? This cannot be undone.')) lookWrite(String(item.id), {method: 'DELETE'}, buttons);
+        });
+        edit.addEventListener('click', () => openEditor(li, item));
+        return li;
+    }
+
+    const openEditor = (li, item) => {
+        if (li.querySelector('.pv-editor')) return;
+        const area = h('textarea', {rows: 4, maxlength: 12000});
+        area.value = item.authored || item.description || '';
+        const check = h('input', {type: 'checkbox'});
+        check.checked = item.locked || !item.authored;
+        const submit = h('button', {type: 'submit', class: 'btn-primary', text: 'Save'});
+        const cancel = h('button', {type: 'button', text: 'Cancel'});
+        const form = h('form', {class: 'pv-editor'},
+            h('label', {}, 'Authored description (shown in prompts instead of the described text; empty uses the described text)', area),
+            h('label', {class: 'pv-check'}, check, ' Lock, so captures do not change it'),
+            h('div', {class: 'pv-actions'}, submit, cancel));
+        li.append(form);
+        area.focus();
+        cancel.addEventListener('click', () => form.remove());
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            saveLook(item, area.value.trim(), check.checked, [submit, cancel]);
+        });
+    };
+
+    looksRoot.querySelectorAll('[data-pv-kind]').forEach(button => button.addEventListener('click', () => {
+        kind = button.dataset.pvKind;
+        looksRoot.querySelectorAll('[data-pv-kind]').forEach(other => other.setAttribute('aria-pressed', String(other === button)));
+        renderLooks();
+    }));
+    looksRoot.querySelector('[data-pv-search]').addEventListener('input', event => {
+        looksQuery = event.target.value.trim().toLowerCase();
+        renderLooks();
+    });
+
+    showView(params.get('view') === 'looks' ? 'looks' : 'gallery', false);
+    load();
 });

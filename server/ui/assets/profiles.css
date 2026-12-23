@@ -47,3 +47,8 @@
     .profiles-page .pf-side:not([open]) > summary { margin: 0; }
     .profiles-page .pf-editor-head { position: static; }
 }
+/* WP4: CHIM's side panel: the small-caps search label, the profile list pager and Delete in red. */
+.profiles-page .pf-find-label { display: block; margin: 4px 0; color: var(--synth-text-muted); font: 600 11px/1.2 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.profiles-page .pf-pager { display: flex; flex-wrap: wrap; gap: 8px; }
+.profiles-page .pf-tools [hidden] { display: none; }
+.profiles-page .pf-slots div div > span:first-child { font-weight: 700; }
