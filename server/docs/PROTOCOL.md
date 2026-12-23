@@ -981,7 +981,8 @@ other field), create (name, description?, radius 256 to 20000, tags?), update (p
 description, radius, tags; an empty description clears it) and remove (place_id). tags are at most 8 of home, camp,
 settlement, city, bar, shop, farm and landmark. The answer is place_result (detail: the outcome) with place_state {outcome:
 found, none, created, updated or removed; here: the place whose radius holds the player's spot, or null; count; limit}, or
-place_refused (also not_found). place_state is only ever sent with place_result.
+place_refused (also not_found). here and count cover this playthrough's own places; places shared by every playthrough are
+managed on the Locations page, and an update or remove of one is not_found. place_state is only ever sent with place_result.
 
 Flat sessions that register context.reading_events receive status.reading_events and may send one
 optional context.reading_event: the bounded title and text of something the player read. The server
