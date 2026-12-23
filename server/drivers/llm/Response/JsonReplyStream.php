@@ -95,14 +95,196 @@ final class JsonReplyStream
         return $event;
     }
 
-    // The incremental decoder repairs unfinished strings and objects. Never use those repairs for a command.
-    public static function completeReply(string $body): ?array
+    /**
+     * Strips optional markdown code fences and a single-element outer array wrapper around a JSON object.
+     */
+    public static function unwrapJsonObject(string $body): string
     {
         $body = trim($body, " \t\r\n");
         if (str_starts_with($body, '```') && str_ends_with($body, '```')) {
             $body = trim(substr($body, 3, -3));
-            if (strncasecmp($body, 'json', 4) === 0) $body = substr($body, 4);
+            if (strncasecmp($body, 'json', 4) === 0) {
+                $body = trim(substr($body, 4), " \t\r\n");
+            }
         }
+        if (str_starts_with($body, '[') && str_ends_with($body, ']')) {
+            $inner = trim(substr($body, 1, -1), " \t\r\n");
+            if (str_starts_with($inner, '{') && str_ends_with($inner, '}')) {
+                $body = $inner;
+            }
+        }
+
+        return $body;
+    }
+
+    /**
+     * Inspects the raw JSON object before json_decode collapses duplicate keys.
+     * Returns whether top-level $field appears more than once, or whether its nested object/array value contains
+     * multiple top-level entries (commas at depth 1 inside that value).
+     *
+     * @return array{top_count: int, multiple_nested: bool}
+     */
+    public static function inspectObjectField(string $rawJson, string $field): array
+    {
+        $json = self::unwrapJsonObject($rawJson);
+        $len = strlen($json);
+        $topCount = 0;
+        $multipleNested = false;
+        if ($len < 2 || $json[0] !== '{') {
+            return ['top_count' => 0, 'multiple_nested' => false];
+        }
+
+        $i = 1;
+        $depth = 1;
+        $expectKey = true;
+        $currentKey = null;
+        $trackingField = false;
+        $fieldDepth = 0;
+
+        while ($i < $len) {
+            $ch = $json[$i];
+            if ($ch === ' ' || $ch === "\t" || $ch === "\r" || $ch === "\n") {
+                $i++;
+                continue;
+            }
+            if ($ch === '"') {
+                $start = $i;
+                $i++;
+                $escaped = false;
+                while ($i < $len) {
+                    $c = $json[$i];
+                    if ($escaped) {
+                        $escaped = false;
+                    } elseif ($c === '\\') {
+                        $escaped = true;
+                    } elseif ($c === '"') {
+                        $i++;
+                        break;
+                    }
+                    $i++;
+                }
+                if ($depth === 1 && $expectKey) {
+                    $decodedKey = json_decode(substr($json, $start, $i - $start), true);
+                    $currentKey = is_string($decodedKey) ? $decodedKey : null;
+                    if ($currentKey === $field) {
+                        $topCount++;
+                    }
+                    $expectKey = false;
+                }
+                continue;
+            }
+            if ($depth === 1) {
+                if ($ch === ':') {
+                    $trackingField = ($currentKey === $field);
+                    $fieldDepth = 0;
+                    $i++;
+                    continue;
+                }
+                if ($ch === ',') {
+                    $trackingField = false;
+                    $currentKey = null;
+                    $expectKey = true;
+                    $i++;
+                    continue;
+                }
+                if ($ch === '}') {
+                    break;
+                }
+            }
+            if ($ch === '{' || $ch === '[') {
+                $depth++;
+                if ($trackingField) {
+                    $fieldDepth++;
+                }
+                $i++;
+                continue;
+            }
+            if ($ch === '}' || $ch === ']') {
+                if ($trackingField && $fieldDepth > 0) {
+                    $fieldDepth--;
+                    if ($fieldDepth === 0) {
+                        $trackingField = false;
+                    }
+                }
+                $depth--;
+                $i++;
+                if ($depth <= 0) {
+                    break;
+                }
+                continue;
+            }
+            if ($ch === ',' && $trackingField && $fieldDepth === 1) {
+                $multipleNested = true;
+            }
+            $i++;
+        }
+
+        return ['top_count' => $topCount, 'multiple_nested' => $multipleNested];
+    }
+
+    /**
+     * True when top-level $field holds a nested object/array with more than one entry in raw JSON
+     * (catching duplicate keys such as {"target":"A","target":"B"} before json_decode collapses them).
+     */
+    public static function hasMultipleEntries(string $rawJson, string $field): bool
+    {
+        return self::inspectObjectField($rawJson, $field)['multiple_nested'];
+    }
+
+    /**
+     * True when top-level $field appears more than once in the raw JSON object.
+     */
+    public static function hasDuplicateTopLevelKey(string $rawJson, string $field): bool
+    {
+        return self::inspectObjectField($rawJson, $field)['top_count'] > 1;
+    }
+
+    /**
+     * Normalizes a nested {"action":"attack","arguments":{"target":"..."}} reply into the flat target path
+     * while rejecting conflicting top-level/nested targets and duplicate JSON keys.
+     *
+     * @param array<string, mixed> $reply
+     * @return array<string, mixed>|null
+     */
+    public static function normalizeNestedAttackTarget(array $reply, string $rawJson = ''): ?array
+    {
+        $action = is_string($reply['action'] ?? null) ? trim($reply['action']) : '';
+        if (strcasecmp($action, 'attack') !== 0) {
+            return $reply;
+        }
+        if ($rawJson !== '' && self::hasDuplicateTopLevelKey($rawJson, 'target')) {
+            return null;
+        }
+        if (!array_key_exists('arguments', $reply)) {
+            return $reply;
+        }
+        // Reject conflicting top-level target alongside arguments, or duplicate arguments/nested target keys.
+        if (array_key_exists('target', $reply)) {
+            return null;
+        }
+        if ($rawJson !== '' && (self::hasDuplicateTopLevelKey($rawJson, 'arguments')
+            || self::hasMultipleEntries($rawJson, 'arguments'))) {
+            return null;
+        }
+        $arguments = $reply['arguments'];
+        if ($arguments instanceof \stdClass) {
+            $arguments = (array) $arguments;
+        }
+        if (!is_array($arguments) || array_keys($arguments) !== ['target']
+            || !is_string($arguments['target']) || trim($arguments['target']) === ''
+            || preg_match('/[\x00-\x1F\x7F]/', $arguments['target']) === 1) {
+            return null;
+        }
+        unset($reply['arguments']);
+        $reply['target'] = $arguments['target'];
+
+        return $reply;
+    }
+
+    // The incremental decoder repairs unfinished strings and objects. Never use those repairs for a command.
+    public static function completeReply(string $body): ?array
+    {
+        $body = self::unwrapJsonObject($body);
         // Keep objects distinct from lists until the envelope and its message have been checked.
         $decoded = json_decode($body);
         if (is_array($decoded) && count($decoded) === 1) $decoded = $decoded[0];
@@ -114,6 +296,8 @@ final class JsonReplyStream
         foreach (['action', 'listener', 'target', 'mood', 'lang'] as $field) {
             if (isset($reply[$field]) && !is_string($reply[$field])) return null;
         }
+        $reply = self::normalizeNestedAttackTarget($reply, $body);
+        if ($reply === null) return null;
         if (($reply['action'] ?? '') === 'Inspect' && (!is_string($reply['target'] ?? null)
             || trim($reply['target']) === '' || preg_match('/[\x00-\x1F\x7F]/', $reply['target']))) return null;
         return $reply;

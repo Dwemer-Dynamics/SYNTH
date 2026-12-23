@@ -82,11 +82,12 @@ final class TypedChoice
      * Creates a Jev lane for one decision connector (openrouterjson with a typesafe/jev-* model). A missing or
      * unusable connector makes every asked choice the fallback with reason "no_connector".
      */
-    public static function forJevConnector(int $connectorId, float $confidenceFloor = self::CONFIDENCE_FLOOR, bool $enabled = true): self
+    public static function forJevConnector(int $connectorId, float $confidenceFloor = self::CONFIDENCE_FLOOR, bool $enabled = true, bool $record = true): self
     {
+        $recorder = $record ? new DatabaseLlmRequestRecorder() : null;
         $connector = JevDecisionsDriver::connector($connectorId);
         if ($connector === null) {
-            return new self(enabled: $enabled, confidenceFloor: $confidenceFloor, recorder: new DatabaseLlmRequestRecorder(), connectorId: $connectorId);
+            return new self(enabled: $enabled, confidenceFloor: $confidenceFloor, recorder: $recorder, connectorId: $connectorId);
         }
         $decide = static fn (ChoiceQuestion $question, int $limitMs): array => JevDecisionsDriver::post(
             JevDecisionsDriver::requestBody($question, $connector['model']),
@@ -95,15 +96,16 @@ final class TypedChoice
         );
 
         return new self(enabled: $enabled, confidenceFloor: $confidenceFloor, decide: $decide,
-            recorder: new DatabaseLlmRequestRecorder(), model: $connector['model'], connectorId: $connectorId);
+            recorder: $recorder, model: $connector['model'], connectorId: $connectorId);
     }
 
     /**
      * Creates a chat lane for one stored chat connector, sent through the same bounded driver path as dialogue.
      * A missing or unsupported connector makes every asked choice the fallback with reason "call_failed".
      */
-    public static function forChatConnector(int $connectorId, float $confidenceFloor = self::CONFIDENCE_FLOOR, bool $enabled = true): self
+    public static function forChatConnector(int $connectorId, float $confidenceFloor = self::CONFIDENCE_FLOOR, bool $enabled = true, bool $record = true): self
     {
+        $recorder = $record ? new DatabaseLlmRequestRecorder() : null;
         $complete = static function (array $messages, int $limitMs, ChoiceQuestion $question) use ($connectorId): string {
             $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
             $row = $connectorId > 0 ? $connectors->getById($connectorId) : null;
@@ -116,7 +118,7 @@ final class TypedChoice
         };
 
         return new self(complete: $complete, enabled: $enabled, confidenceFloor: $confidenceFloor,
-            recorder: new DatabaseLlmRequestRecorder(), connectorId: $connectorId);
+            recorder: $recorder, connectorId: $connectorId);
     }
 
     /**

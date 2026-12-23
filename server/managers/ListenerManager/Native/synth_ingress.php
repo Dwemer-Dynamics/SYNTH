@@ -710,7 +710,19 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             synth_protocol_fail('invalid_control', 422);
     } elseif ($type === 'input_text') {
         synth_protocol_expect_exact_keys($payload, ['text'],
-            $version === 2 ? ['rechat_roster', 'control', 'intent', 'text_origin', 'selected_reply', 'audience_intent', 'audience_reset_epoch', 'player_action', 'performer_role', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+            $version === 2 ? ['rechat_roster', 'control', 'intent', 'text_origin', 'selected_reply', 'audience_intent', 'audience_reset_epoch', 'player_action', 'performer_role', 'group_roster_selected', 'routing', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+        if (array_key_exists('group_roster_selected', $payload) && !is_bool($payload['group_roster_selected'])) {
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.group_roster_selected', 'issue' => 'boolean_required']]);
+        }
+        if (array_key_exists('routing', $payload)) {
+            if (!synth_protocol_is_object($payload['routing'])) {
+                synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.routing', 'issue' => 'object_required']]);
+            }
+            synth_protocol_expect_exact_keys($payload['routing'], ['reason'], [], 'payload.routing');
+            if (!in_array($payload['routing']['reason'] ?? null, ['crosshair', 'chosen', 'nearest', 'named', 'direct'], true)) {
+                synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.routing.reason', 'issue' => 'invalid']]);
+            }
+        }
         if (!is_string($payload['text']) || trim($payload['text']) === '' || strlen($payload['text']) > 4096) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.text', 'issue' => 'invalid']]);
         }
@@ -722,7 +734,19 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         }
     } elseif ($type === 'input_audio') {
         synth_protocol_expect_exact_keys($payload, ['media'],
-            $version === 2 ? ['rechat_roster', 'control', 'audience_intent', 'audience_reset_epoch', 'name_candidates', 'performer_role', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+            $version === 2 ? ['rechat_roster', 'control', 'audience_intent', 'audience_reset_epoch', 'name_candidates', 'performer_role', 'group_roster_selected', 'routing', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+        if (array_key_exists('group_roster_selected', $payload) && !is_bool($payload['group_roster_selected'])) {
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.group_roster_selected', 'issue' => 'boolean_required']]);
+        }
+        if (array_key_exists('routing', $payload)) {
+            if (!synth_protocol_is_object($payload['routing'])) {
+                synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.routing', 'issue' => 'object_required']]);
+            }
+            synth_protocol_expect_exact_keys($payload['routing'], ['reason'], [], 'payload.routing');
+            if (!in_array($payload['routing']['reason'] ?? null, ['crosshair', 'chosen', 'nearest', 'named', 'direct'], true)) {
+                synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.routing.reason', 'issue' => 'invalid']]);
+            }
+        }
         $payload['media'] = synth_protocol_validate_media($payload['media'] ?? null, 'payload.media');
         if (array_key_exists('performer_role', $payload) && !in_array($payload['performer_role'], ['musician', 'other'], true)) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.performer_role', 'issue' => 'invalid']]);
@@ -746,7 +770,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             $payload,
             ['playthrough_id', 'snapshot_sequence', 'player', 'audience', 'active_quests',
              'nearby_items', 'points_of_interest'],
-            $version === 2 ? ['target', 'actor_states', 'world', 'loaded_context', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation', 'quest_events', 'player_event', 'actor_events', 'observed_dialogue', 'reading_event', 'world_events', 'schedule_arrival']
+            $version === 2 ? ['target', 'actor_states', 'world', 'loaded_context', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation', 'quest_events', 'player_event', 'actor_events', 'observed_dialogue', 'reading_event', 'world_events', 'schedule_arrival', 'ways_out']
                 : ['target', 'actor_states', 'world', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation'],
             'payload'
         );
@@ -850,6 +874,13 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             && !\Synth\Managers\NpcTaskManager\NpcSchedules::validArrival($payload['schedule_arrival'])) {
             synth_protocol_fail('invalid_payload',422,[['field'=>'payload.schedule_arrival','issue'=>'invalid']]);
         }
+        if (array_key_exists('ways_out', $payload)) {
+            $waysOut = $payload['ways_out'];
+            if (!is_array($waysOut) || !array_is_list($waysOut)
+                || count($waysOut) > \Synth\Managers\ActionsManager\GoThroughAction::MAX_TARGETS) {
+                synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.ways_out', 'issue' => 'invalid']]);
+            }
+        }
         if (array_key_exists('reading_event',$payload)) {
             require_once dirname(__DIR__, 3).'/lib'.'/../managers/ReadingManager/ReadingEvent.php';
             try {$payload['reading_event']=\Synth\Managers\ReadingManager\ReadingEvent::validate($payload['reading_event']);}
@@ -917,7 +948,21 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         }
     } elseif ($type === 'trigger') {
         synth_protocol_expect_exact_keys($payload, ['kind', 'actor'],
-            $version === 2 ? ['game_time_ticks', 'instruction', 'text', 'capture_id', 'previous_context_sequence', 'event_id', 'candidates', 'reply_to_request_id', 'reply_to_line_id', 'scene_context_sequence', 'performer_role', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : ['game_time_ticks', 'instruction', 'text'], 'payload');
+            $version === 2 ? ['game_time_ticks', 'instruction', 'text', 'capture_id', 'previous_context_sequence', 'event_id', 'candidates', 'reply_to_request_id', 'reply_to_line_id', 'scene_context_sequence', 'performer_role', 'last_interaction_gamets', 'meeting_place', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : ['game_time_ticks', 'instruction', 'text'], 'payload');
+        if (array_key_exists('last_interaction_gamets', $payload)
+            && (($payload['kind'] ?? null) !== 'auto_greeting'
+                || !is_int($payload['last_interaction_gamets'])
+                || $payload['last_interaction_gamets'] < 0
+                || $payload['last_interaction_gamets'] > 9007199254740991)) {
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.last_interaction_gamets', 'issue' => 'invalid']]);
+        }
+        if (array_key_exists('meeting_place', $payload)
+            && (($payload['kind'] ?? null) !== 'auto_greeting'
+                || !is_string($payload['meeting_place'])
+                || trim($payload['meeting_place']) === ''
+                || strlen($payload['meeting_place']) > 255)) {
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.meeting_place', 'issue' => 'invalid']]);
+        }
         $payload['actor'] = synth_protocol_validate_identity($payload['actor'] ?? null, 'payload.actor');
         if (!in_array($payload['kind'] ?? null, [
             'auto_greeting', 'bored', 'combat_bark', 'rechat',

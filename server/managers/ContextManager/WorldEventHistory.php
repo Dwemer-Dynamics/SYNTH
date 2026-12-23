@@ -72,6 +72,9 @@ final class WorldEventHistory
             }
             $metadata = ['schema' => 'synth.world.event.v1', 'event_id' => $world['event_id'], 'player' => $player,
                 'input_event' => $input, 'capture_age_ms' => $world['age_ms'], 'snapshot_sequence' => $payload['snapshot_sequence']];
+            if (($world['trade'] ?? false) === true) {
+                $metadata['trade'] = true;
+            }
             if ($world['kind'] === 'items_harvested') {
                 $new = self::newlyHarvested($db, (string) $payload['playthrough_id'], $world['items']);
                 if ($new === []) {

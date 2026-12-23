@@ -8,6 +8,53 @@ namespace Synth\Managers\ActionsManager;
 use Synth\Core\Entities\System\RuntimeContext;
 
 final class PlayerExchange {
+    /**
+     * Normalizes TakeCapsFromPlayer arguments: accepts an empty target or any target naming the player
+     * (player name, player, the player, you, me, 0x00000014) alongside a valid caps amount (1..1000000),
+     * while rejecting any other target, non-blank item/mode or invalid amount.
+     *
+     * @param array<string, mixed> $arguments
+     * @return array{target: string, amount: int}|null
+     */
+    public static function normalizeTakeCapsArguments(array $arguments, ?string $playerName = null): ?array {
+        $allowedKeys = ['item', 'action_item', 'mode', 'target', 'action_target', 'amount'];
+        if (array_diff(array_keys($arguments), $allowedKeys) !== []) {
+            return null;
+        }
+        foreach (['item', 'action_item', 'mode'] as $field) {
+            if (array_key_exists($field, $arguments)) {
+                $value = $arguments[$field];
+                if (is_string($value)) {
+                    if (!ActionDeclaration::isBlankArgument($value)) {
+                        return null;
+                    }
+                } elseif ($value !== null) {
+                    return null;
+                }
+            }
+        }
+        foreach (['target', 'action_target'] as $field) {
+            if (!array_key_exists($field, $arguments) || $arguments[$field] === null) {
+                continue;
+            }
+            if (!is_string($arguments[$field])) {
+                return null;
+            }
+            if (!ActionDeclaration::isBlankArgument($arguments[$field]) && !CombatDecideFirst::namesPlayer($arguments[$field], $playerName)) {
+                return null;
+            }
+        }
+        $rawAmount = $arguments['amount'] ?? null;
+        if (is_string($rawAmount) && preg_match('/^[1-9][0-9]{0,6}$/D', trim($rawAmount)) === 1) {
+            $rawAmount = (int) trim($rawAmount);
+        }
+        if (!is_int($rawAmount) || $rawAmount < 1 || $rawAmount > 1000000) {
+            return null;
+        }
+        $canonicalPlayer = trim($playerName ?? strval(\Synth\Bootstrap::config('PLAYER_NAME') ?? ''));
+        return ['target' => $canonicalPlayer !== '' ? $canonicalPlayer : 'Player', 'amount' => $rawAmount];
+    }
+
     // Only an explicit Give can claim a transfer. Comparison remains read-only.
     public static function read(array $input): array {
         $keys = ['type', 'session_id', 'playthrough_id', 'context_request_id', 'generation', 'context_sequence',

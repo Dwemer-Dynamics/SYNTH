@@ -921,7 +921,36 @@ function synthActionCatalogGetResolvedFollowupConfig($codeName, $row = null)
     }
 
     \Synth\Managers\PromptManager\PromptControls::applyFollowUp($codeName, $resolvedConfig, $customConfig);
+    if ($codeName === 'InspectSurroundings' && !empty($resolvedConfig['prompt'])) {
+        $resolvedConfig['prompt'] = synthInspectSurroundingsFollowUpPrompt(strval($resolvedConfig['prompt']));
+    }
     return synthActionCatalogNormalizeFollowupConfig($resolvedConfig);
+}
+
+/**
+ * Fixed non-editable rule appended after InspectSurroundings editable wording so the follow-up builds on
+ * the NPC's earlier line rather than repeating or rephrasing it.
+ */
+function synthInspectSurroundingsFollowUpRules(): string
+{
+    return 'Your last line, already in the history, answered the player before you looked around. '
+        . 'Do not repeat or rephrase it: build on it with what the result shows that you have not said yet. '
+        . 'Do not ask follow-up questions.';
+}
+
+function synthInspectSurroundingsFollowUpPrompt(string $editablePrompt): string
+{
+    $rules = synthInspectSurroundingsFollowUpRules();
+    $prompt = trim($editablePrompt);
+    if ($prompt === '') {
+        return $rules;
+    }
+    if (str_contains($prompt, 'Do not repeat or rephrase it')) {
+        return $prompt;
+    }
+    $prompt = trim((string) preg_replace('/\s*Do not ask follow-up questions\.?\s*$/i', '', $prompt));
+
+    return $prompt === '' ? $rules : $prompt . ' ' . $rules;
 }
 
 function synthActionCatalogGetLastIssuedActionFollowupChainDepth($codeName)

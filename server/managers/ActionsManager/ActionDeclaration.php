@@ -84,6 +84,55 @@ final class ActionDeclaration
     }
 
     /**
+     * Tells whether a string argument is empty. Some models write "none", "null" or "n/a" in a
+     * field the action does not use, often copying the "none" action name, so those count as empty.
+     */
+    public static function isBlankArgument(string $value): bool
+    {
+        return in_array(strtolower(trim($value)), ['', 'none', 'null', 'n/a'], true);
+    }
+
+    /**
+     * Replaces blank placeholder strings ("none", "null", "n/a") in string arguments with "".
+     *
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
+    public static function normalizeBlankArguments(array $arguments): array
+    {
+        foreach ($arguments as $key => $value) {
+            if (is_string($value) && self::isBlankArgument($value)) {
+                $arguments[$key] = '';
+            }
+        }
+
+        return $arguments;
+    }
+
+    /**
+     * True when this action takes no model-supplied arguments (all properties absent or blank-only).
+     */
+    public function forbidsModelArguments(): bool
+    {
+        if (($this->parameters['required'] ?? []) !== []) {
+            return false;
+        }
+        $properties = $this->parameters['properties'] ?? [];
+        if (!is_array($properties) || $properties === []) {
+            return true;
+        }
+        foreach ($properties as $property) {
+            $desc = is_array($property) ? strtolower(trim((string) ($property['description'] ?? ''))) : '';
+            if ($desc !== '' && !str_contains($desc, 'keep blank') && !str_contains($desc, 'keep it blank')
+                && !str_contains($desc, 'leave empty')) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * The catalog metadata of the built-in row, exactly as the shipped seed stored it.
      *
      * @return array<string, mixed>
