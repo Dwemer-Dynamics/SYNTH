@@ -26,9 +26,13 @@ use Synth\Managers\WorldKnowledgeManager\GameplayLearning;
 final class BglDrive
 {
     public const DRIVES = ['none', 'work', 'trade', 'socialize', 'travel', 'rest'];
+    // The drive of a roster NPC without its own rules while the NPC Defaults control is Drive (CHIM 4's bgl.control); never
+    // stored, so the page cannot set it.
+    public const DEFAULT_DRIVE = 'any';
     public const ACTIONS = ['work', 'sell', 'buy', 'travel', 'socialize', 'rest'];
     public const DRIVE_TEXT = ['work' => 'working at their job', 'trade' => 'trading: buying, selling and making a profit',
-        'socialize' => 'seeing the people they know', 'travel' => 'travelling the Commonwealth', 'rest' => 'resting and keeping to themselves'];
+        'socialize' => 'seeing the people they know', 'travel' => 'travelling the Commonwealth', 'rest' => 'resting and keeping to themselves',
+        self::DEFAULT_DRIVE => 'living their own life: working, trading, seeing people, travelling or resting as they see fit'];
     public const MAX_REASON = 200;
     // Game hours before a visit or deal between the same two is a new meeting.
     public const MEETING_GAP_HOURS = 4;
@@ -48,6 +52,19 @@ final class BglDrive
     public static function enabled(): bool
     {
         return BglInnerLife::enabled() && BglRoster::setting('BGL_DRIVE') === true;
+    }
+
+    /**
+     * The rules that apply to one roster NPC: its own row from the Background Life page, else the NPC Defaults (BGL_NPC_CONTROL
+     * Drive gives DEFAULT_DRIVE; no job, no shop).
+     *
+     * @param array<string, array{drive: string, job: string, merchant: string}> $rules BglActivity::rules()
+     * @return array{drive: string, job: string, merchant: string}
+     */
+    public static function ruleOf(array $rules, string $npcFormId): array
+    {
+        return $rules[$npcFormId] ?? ['drive' => BglRoster::setting('BGL_NPC_CONTROL') === 'drive' ? self::DEFAULT_DRIVE : 'none',
+            'job' => 'none', 'merchant' => 'none'];
     }
 
     /** The lists a rule takes its words from. @return array{drive: list<string>, job: list<string>, merchant: list<string>} */
@@ -91,7 +108,7 @@ final class BglDrive
         $formId = (string) $npc['npc_form_id'];
         $name = (string) $npc['npc_name'];
         $rules = BglActivity::rules(null, $playthroughId);
-        $rule = $rules[$formId] ?? ['drive' => 'none', 'job' => 'none', 'merchant' => 'none'];
+        $rule = self::ruleOf($rules, $formId);
         if (!self::enabled() || $rule['drive'] === 'none') {
             return null;
         }

@@ -79,7 +79,7 @@ unset keeps that part of the default.
 | Hue | `--synth-hue` (`26, 255, 128`, an `r, g, b` triple, no `rgb()`) |
 | From the hue | `--synth-fo` (full hue), `--synth-text` (.94), `--synth-muted` (.70), `--synth-frame` (.55), `--synth-line` (.26), `--synth-surface-hover` (.16), `--synth-wash` (.12), `--synth-focus`, `--synth-online` (connected server state, .70) |
 | Tinted surfaces and inks | `--synth-ink` (text on a filled highlight), `--synth-surface`, `--synth-surface-raised`, `--synth-panel`, `--synth-panel-strong`, `--synth-panel-soft`, `--synth-panel-raised`, `--synth-backdrop` (dimmed game behind the menu), `--synth-wheel-backdrop`, `--synth-dialog-backdrop`, `--synth-dialog-backdrop-soft`, `--synth-portrait`, `--synth-button-top`, `--synth-button-bottom`, `--synth-life-surface`, `--synth-life-text`, `--synth-life-popover`, `--synth-map-frame`, `--synth-map-ground`, `--synth-map-halo` |
-| Meaning (never follow the hue) | `--synth-warn` (`#ffc25a`), `--synth-error` (`#ff8a6a`), `--synth-danger-bright` (`#ff6a4d`), `--synth-danger-border`, `--synth-danger-fill`, `--synth-danger-hover`, `--synth-danger-text`, `--synth-caps` (`#e2c48d`) |
+| Meaning (never follow the hue) | `--synth-warn` (`#ffc25a`; `#ff7a3d` with an amber hue, see below), `--synth-error` (`#ff8a6a`), `--synth-danger-bright` (`#ff6a4d`), `--synth-danger-border`, `--synth-danger-fill`, `--synth-danger-hover`, `--synth-danger-text`, `--synth-caps` (`#e2c48d`) |
 | Shadows | `--synth-shade` (`0, 0, 0`, a triple used with an alpha for drop shadows and dim layers) |
 | Type | `--synth-font` (a condensed list ending in `sans-serif`) |
 | Sizing (`layout.css`) | `--synth-scrollbar` (8px), `--synth-scrollbar-thin` (6px) |
@@ -118,7 +118,7 @@ These are documentation snippets, not shipped files. Save one as `theme/override
 /* SYNTH amber pack: the hue alone recolours every page; theme.js tints the surfaces. */
 :root {
     --synth-hue: 255, 182, 66;
-    /* Warnings are amber by default too: move them to orange-red so they stay distinct. */
+    /* theme.js already moves warnings to orange-red (#ff7a3d) for an amber hue; set it to choose another. */
     --synth-warn: #ff7a3d;
 }
 ```
@@ -144,8 +144,11 @@ not set `display`, `visibility`, `position`, sizes, margins, padding, `font-size
 
 ## Meaning, focus and contrast
 
-- Keep red for danger and stop, and keep warnings distinct from the hue. With the amber preset, warnings are
-  amber like the hue; their words (Offline, Unreachable) still mark them. A pack may set `--synth-warn`.
+- Keep red for danger and stop, and keep warnings distinct from the hue. Warnings are amber by default, so an
+  amber hue moves them to orange-red (`#ff7a3d`). That covers the Amber preset, Match Game HUD Colour when the
+  HUD colour is near amber, and a pack's amber `--synth-hue`. The rule: hue 25 to 55 degrees, at least 45%
+  saturation, and red as the brightest channel at 128 or more. The native prompts, Control menu and settings
+  pages use the same rule. A pack's own `--synth-warn` still wins in the SYNTH pages.
 - Keep the focused control readable: SYNTH inverts it (hue fill, `--synth-ink` text). A light hue such as
   White keeps `--synth-ink` dark, so inverted text stays readable.
 - Keep panel text at least 4.5:1 against its background.

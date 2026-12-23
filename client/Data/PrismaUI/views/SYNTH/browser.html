@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- In-game server page shell; the framed server page never receives the native close listener. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src http: https:; img-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SYNTH Server Page</title>
+    <link rel="stylesheet" href="menu.css?group=1">
+    <link rel="stylesheet" href="browser.css">
+    <link rel="stylesheet" href="theme/layout.css">
+    <link rel="stylesheet" href="theme/default.css">
+    <link rel="stylesheet" href="theme/override.css">
+    <script src="theme.js"></script>
+    <script defer src="browser.js"></script>
+</head>
+<body>
+    <main id="browser-container" class="panel" hidden aria-label="SYNTH Server Page">
+        <header>
+            <p id="browser-status" role="status">Opening page...</p>
+            <button id="browser-close" data-close type="button" title="Close (Esc)" aria-label="Close Server Page">&times;</button>
+        </header>
+        <div id="frame-slot"></div>
+        <div id="browser-confirm" hidden role="dialog" aria-modal="true" aria-labelledby="browser-confirm-title" aria-describedby="browser-confirm-text">
+            <section class="panel">
+                <h2 id="browser-confirm-title">Close Server Page?</h2>
+                <p id="browser-confirm-text">Any unsaved changes will be lost.</p>
+                <div class="row"><button id="browser-cancel" type="button">Keep Open</button><button id="browser-discard" type="button">Close Page</button></div>
+            </section>
+        </div>
+    </main>
+</body>
+</html>
