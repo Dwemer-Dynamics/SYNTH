@@ -33,6 +33,15 @@ final class NpcProfileRefreshRequestDao
         );
     }
 
+    /** Whether the NPC's request was sent with this protocol request. */
+    public function sentWith(int $npcId, string $requestId): bool
+    {
+        return (bool) $this->connection()->fetchOne(
+            'SELECT 1 FROM public.core_npc_profile_refresh_request WHERE npc_id = ? AND sent_request_id = ?',
+            [$npcId, $requestId]
+        );
+    }
+
     /**
      * Marks the waiting requests of these NPCs as sent with this protocol request and returns their NPC ids. A request is
      * waiting when it is newer than its last answer and younger than LIFETIME_MINUTES; a retry of the request that

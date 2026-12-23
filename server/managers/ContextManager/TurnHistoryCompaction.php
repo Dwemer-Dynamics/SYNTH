@@ -35,11 +35,14 @@ final class TurnHistoryCompaction
         $compactHistoryBlock = '';
         $compactHistoryEnabled = synthShouldCompactNpcContextHistory(\Synth\Bootstrap::config("SYNTH_NAME") ?? "");
         // Keep live dialogue verbatim. A summary only enters the prompt when the current
-        // profile enables short-term memory and the global compact-history gate permits it.
+        // profile enables short-term memory and the global compact-history gate permits it. Compact history takes
+        // SHORT_TERM_MEMORY_SCENES of them, line-by-line history BRIDGING_MEMORIES.
         if (!synth_protocol_response_is_narrator()
             && (!$compactHistoryEnabled || filter_var(\Synth\Bootstrap::config('SHORT_TERM_MEMORY_IN_COMPACT_CHAT') ?? true, FILTER_VALIDATE_BOOLEAN))) {
             $contextDataHistoric = array_merge(
-                DataShortTermMemoryFor(\Synth\Bootstrap::config('SYNTH_NAME'), intval(\Synth\Bootstrap::config('CONTEXT_WINDOW_FLOOR') ?? 0)),
+                DataShortTermMemoryFor(\Synth\Bootstrap::config('SYNTH_NAME'), intval(\Synth\Bootstrap::config('CONTEXT_WINDOW_FLOOR') ?? 0),
+                    intval(\Synth\Managers\ConfigManager\ConfigManager::shared()->effective(
+                        $compactHistoryEnabled ? 'SHORT_TERM_MEMORY_SCENES' : 'BRIDGING_MEMORIES') ?? 1)),
                 $contextDataHistoric
             );
         }
