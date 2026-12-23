@@ -235,11 +235,15 @@ const synthSettingsLayout = (() => {
                     ['BGL_TRACK_MINUTES', {min: 1, max: 60, unit: 'minutes', more: true, help: 'Real minutes between two position reads of one NPC while the game runs.'}],
                     ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10, more: true, help: 'Most talks between Background Life NPCs in one game day.'}],
                     ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, unit: 'NPCs', more: true, help: 'Most NPCs that think in one run. The others wait for the next.'}]]],
-                // CHIM 4's bgl.schedule, bgl.control, bgl.relation, bgl.economy and bgl.job; SYNTH has no Real economy, job item or home field.
+                // CHIM 4's bgl.schedule, bgl.control, bgl.relation, bgl.economy, bgl.job, bgl.job_item and bgl.home; SYNTH's economy has no Real mode yet.
                 ['Background Life NPC Defaults', 'Defaults for every Background Life NPC; an NPC can set its own.', ['BGL_NPC_SCHEDULE',
                     'BGL_NPC_CONTROL', 'BGL_NPC_RELATION', ['BGL_ECONOMY', {choices: ['Off', 'Simulate'], help: 'Off: no trading. Simulate: NPCs set to Drive work and trade caps off screen. Nothing changes in your game. Needs Allow Drive Control.'}],
-                    ['BGL_NPC_JOB', {help: 'The job an NPC works at. It sets what a work shift earns. Needs Allow Drive Control and Economy.'}]]],
-                ['Background Life Trade', '', [['BGL_CAPS_MAX', {min: 100, max: 20000, unit: 'caps', more: true}],
+                    ['BGL_NPC_JOB', {help: 'The job an NPC works at. It sets what a work shift earns. Needs Allow Drive Control and Economy.'}],
+                    ['BGL_NPC_JOB_ITEM', {help: 'What a farmer or scavenger brings back. Caps: the shift earns caps instead.'}],
+                    ['BGL_NPC_HOME', {help: 'Where an NPC set to Drive calls home, by place name. An NPC with its own sleeping place uses that.'}],
+                    ['BGL_MAX_AWAKE_HOURS', {min: 0, max: 72, unit: 'hours', help: 'Game hours an NPC set to Drive may stay awake. After that it only rests or goes home. 0 is no limit.'}]]],
+                ['Background Life Trade', '', [['BGL_SALE_PRICE', {more: true, help: 'Share of an item\'s worth an NPC gets when selling. 0.5 is half.'}],
+                    ['BGL_PURCHASE_PRICE', {more: true, help: 'Times an item\'s worth an NPC pays when buying from a merchant.'}], ['BGL_CAPS_MAX', {min: 100, max: 20000, unit: 'caps', more: true}],
                     ['BGL_TRADES_PER_DAY', {min: 1, max: 10, more: true, help: 'Most work shifts, sales and purchases one NPC may make in a game day.'}],
                     ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000, unit: 'caps', more: true, help: 'Most caps one sale or purchase may be worth. Bigger ones are refused.'}],
                     ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000, unit: 'caps', more: true, help: 'Most caps of sales and purchases one NPC may make in 24 game hours.'}],
@@ -250,7 +254,8 @@ const synthSettingsLayout = (() => {
                     ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72, unit: 'hours', help: 'Game hours a letter travels before it arrives.'}],
                     ['BGL_LETTERS_PER_DAY', {min: 0, max: 100, unit: 'letters'}],
                     ['BGL_LETTER_ROUTES', {more: true, help: 'Your letters take longer when the NPC is far away, up to 72 game hours. Flat only.'}]]],
-                ['NPC Plans', '', ['NPC_ROUTINES_IN_CONVERSATION', 'NPC_ROUTINES_CHANGE_YOURS', ['NPC_ROUTINES_NOTICES', {help: 'Shows a notice in game when an NPC changes a routine. Flat only.'}], 'NPC_MEETINGS_ENABLED']]]],
+                ['NPC Plans', '', ['NPC_ROUTINES_IN_CONVERSATION',
+                    ['NPC_ROUTINES_BACKGROUND', {help: 'NPCs set to Drive may change their own sleep and work hours while you are away. Uses the same model call.'}], 'NPC_ROUTINES_CHANGE_YOURS', ['NPC_ROUTINES_NOTICES', {help: 'Shows a notice in game when an NPC changes a routine. Flat only.'}], 'NPC_MEETINGS_ENABLED']]]],
             // CHIM's Live mode and its three rows are left out: no safe way to run a game quest line in Fallout 4 is known.
             ['Quests', '🗺️', [['', ['AI quests. The quests themselves are on the ', ['AI Quests', '/', {section: 'roleplay', tab: 'questgen'}], ' page.'], [
                 ['QUEST_AUTHORED_ENABLED', {help: 'Runs the AI quests you activated. Off pauses them; nothing is deleted.'}],
@@ -406,6 +411,8 @@ const synthSettingsLayout = (() => {
             BGL_LIFE_PERIOD_HOURS: 'Time Between Runs', BGL_LIFE_CALLS_PER_HOUR: 'AI Requests Per Hour', BGL_ENCOUNTERS: 'NPCs Meet Each Other',
             BGL_CONVERSATIONS: 'NPCs Talk To Each Other', BGL_CONVERSATIONS_PER_DAY: 'NPC Talks Per Day', BGL_DRIVE: 'Allow Drive Control',
             BGL_ROSTER_MAX: 'Most Background Life NPCs', BGL_TRACK_MINUTES: 'Time Between Position Reads', BGL_LIFE_NPCS_PER_RUN: 'NPCs Per Run',
+            BGL_NPC_JOB_ITEM: 'Job Item', BGL_NPC_HOME: 'Home Place', BGL_MAX_AWAKE_HOURS: 'Longest Time Awake', BGL_SALE_PRICE: 'Sale Price',
+            BGL_PURCHASE_PRICE: 'Purchase Price', NPC_ROUTINES_BACKGROUND: 'Plans In Background Life',
             BGL_NPC_JOB: 'Job', BGL_CAPS_MAX: 'Most Caps An NPC Can Hold', BGL_TRADES_PER_DAY: 'Deals Per Day', BGL_TRADE_MAX_CAPS: 'Largest Single Deal',
             BGL_TRADE_BUDGET_CAPS: 'Daily Trade Limit', BGL_SUSPEND_NET_CAPS: 'Daily Caps Change Limit', BGL_LIFE_LETTERS: 'NPC Letters',
             BGL_LETTER_TRAVEL_HOURS: 'Letter Travel Time', BGL_LETTERS_PER_DAY: 'Letters Per Day', BGL_LETTER_ROUTES: 'Distance Slows Letters',
