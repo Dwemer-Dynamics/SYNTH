@@ -89,8 +89,10 @@ class ApproachGameplayTests(unittest.TestCase):
 
     def test_separate_original_quest_has_exact_optional_ownership_slots(self):
         rr = list(records(gameplay.build_plugin()))
-        self.assertTrue(all(kind in (b'TES4', b'STAT', b'PACK', b'QUST', b'CELL', b'REFR') for kind, _, _ in rr))
+        self.assertTrue(all(kind in (b'TES4', b'STAT', b'NPC_', b'PACK', b'QUST', b'CELL', b'REFR') for kind, _, _ in rr))
         self.assertEqual(len({form for _, form, _ in rr}), len(rr))
+        creators = [form for kind, form, _ in rr if kind == b'NPC_']
+        self.assertEqual(creators, [gameplay.CREATOR_FIRST + i for i in range(3 * len(gameplay.creator_faces()))])
         quests = {form: data for kind, form, data in rr if kind == b'QUST'}
         self.assertEqual(set(quests), {gameplay.WAIT_QUEST, gameplay.APPROACH_QUEST, gameplay.VISIT_QUEST,
                                        gameplay.ORDER_QUEST, 0x01000B50})
@@ -118,7 +120,7 @@ class ApproachGameplayTests(unittest.TestCase):
         header = dict(fields(rr[0][2]))
         _, count, next_id = struct.unpack('<fII', header[b'HEDR'])
         self.assertEqual(count, len(rr) - 1)
-        self.assertEqual(next_id, 0xC44)
+        self.assertEqual(next_id, (gameplay.CREATOR_FIRST & 0xFFFFFF) + 3 * len(gameplay.creator_faces()))
         self.assertEqual([value for tag, value in fields(rr[0][2]) if tag == b'MAST'], [b'Fallout4.esm\0'])
 
     def test_packages_navigate_to_player_without_combat_or_completion_override(self):

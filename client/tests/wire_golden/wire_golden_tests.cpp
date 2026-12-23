@@ -7,6 +7,8 @@
 // Intentional wire changes: rerun with SYNTH_UPDATE_GOLDEN=1, review the golden diff, and update the protocol fixture
 // and its server peer in the same change.
 #include "protocol/item_describe_codec.hpp"
+#include "protocol/player_menu_voice_codec.hpp"
+#include "protocol/silent_line_codec.hpp"
 #include "protocol/v1_codec.hpp"
 #include "net/game_rpc.hpp"
 #include "net/notify_wake.hpp"
@@ -948,6 +950,7 @@ const std::map<std::string, Encoder>& encoders() {
          }},
         {"place_name", [](const json::Value& f, const pn::EventContext& c) {
              const auto& p = req(f, "payload");
+             if (p.find("action") != nullptr) return pn::encode_place_action(c, p.as_object());
              return pn::encode_place_name(c, str(p, "name"), str_or(p, "description"));
          }},
     };
@@ -1093,6 +1096,37 @@ void check_item_describe(const std::string& rel) {
     if (const auto diff = same(json::parse(encoded), fixture); !diff.empty()) { fail(rel + ": item describe differs at " + diff); return; }
     pin_bytes("protocol/v2/fixtures/notify/" + rel, bytes, encoded);
     covered["item.describe"]++;
+}
+
+// Voice Silent Game Lines request the client posts (POST /api/v1/npc/silent-line).
+void check_silent_line(const std::string& rel) {
+    const auto bytes = read_file(repo_root / "protocol/v2/fixtures/notify" / rel);
+    const auto fixture = json::parse(bytes);
+    pn::SilentLineRequest request{form(str(fixture, "form_id")), str(fixture, "origin_plugin"),
+        str(fixture, "playthrough_id"), str(fixture, "text")};
+    const auto encoded = pn::encode_silent_line(str(fixture, "session_id"), u64(fixture, "generation"), request);
+    if (const auto diff = same(json::parse(encoded), fixture); !diff.empty()) { fail(rel + ": silent line differs at " + diff); return; }
+    pin_bytes("protocol/v2/fixtures/notify/" + rel, bytes, encoded);
+    covered["npc_voice.silent_line"]++;
+}
+
+// Player Menu Voice request the client posts (POST /api/v1/player/menu-voice).
+void check_player_menu_voice(const std::string& rel) {
+    const auto bytes = read_file(repo_root / "protocol/v2/fixtures/notify" / rel);
+    const auto fixture = json::parse(bytes);
+    pn::PlayerMenuVoiceRequest request;
+    request.probe = str(fixture, "kind") == "probe";
+    if (!request.probe) {
+        const auto text = str(fixture, "info_form_id");
+        if (text.size() != 8) throw std::invalid_argument{"player menu voice info form hex"};
+        request.info_form_id = static_cast<std::uint32_t>(std::stoul(text, nullptr, 16));
+        request.text = str(fixture, "text");
+        request.goodbye = boolean(fixture, "goodbye");
+    }
+    const auto encoded = pn::encode_player_menu_voice(str(fixture, "session_id"), u64(fixture, "generation"), request);
+    if (const auto diff = same(json::parse(encoded), fixture); !diff.empty()) { fail(rel + ": player menu voice differs at " + diff); return; }
+    pin_bytes("protocol/v2/fixtures/notify/" + rel, bytes, encoded);
+    covered["player_voice.menu_line"]++;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1384,6 +1418,17 @@ void check_notify_inbound(const std::string& rel, bool valid) {
             return json::Value{pn::object({{"outcome", pn::decode_item_describe_result(compact)}})};
         });
         kind = "item_describe_result";
+    } else if (kind == "synth.npc_voice.silent_line.result.v1") {
+        entry = decode_entry([&] {
+            return json::Value{pn::object({{"outcome", pn::decode_silent_line_result(compact)}})};
+        });
+        kind = "npc_silent_line_result";
+    } else if (kind == "synth.player_voice.menu_line.result.v1") {
+        entry = decode_entry([&] {
+            const auto r = pn::decode_player_menu_voice_result(compact);
+            return json::Value{pn::object({{"outcome", r.outcome}, {"skip_goodbye", r.skip_goodbye}})};
+        });
+        kind = "player_menu_voice_result";
     } else if (kind == "synth.notify.hint.v1") {
         entry = decode_entry([&] {
             const auto hint = synth::transport::parse_notify_frame(compact);
@@ -1494,6 +1539,8 @@ int main(int argc, char** argv) {
             if (schema && schema->is_string() && schema->as_string() == "synth.message.ack.v1") check_message_ack("valid/" + name);
             else if (schema && schema->is_string() && schema->as_string() == "synth.spectator.sync.v1") check_spectator_sync("valid/" + name);
             else if (schema && schema->is_string() && schema->as_string() == "synth.item.describe.v1") check_item_describe("valid/" + name);
+            else if (schema && schema->is_string() && schema->as_string() == "synth.npc_voice.silent_line.v1") check_silent_line("valid/" + name);
+            else if (schema && schema->is_string() && schema->as_string() == "synth.player_voice.menu_line.v1") check_player_menu_voice("valid/" + name);
             else if (client_frame) check_rpc_frame("valid/" + name);
             else check_notify_inbound("valid/" + name, true);
         }
@@ -1506,7 +1553,8 @@ int main(int argc, char** argv) {
                 if (const auto* s = doc.find("schema"); s && s->is_string()) schema = s->as_string();
             } catch (...) {}
             // Invalid client-written frames have no encoder path to refuse them; the server tests own those.
-            if (type == "hello" || type == "response" || schema == "synth.message.ack.v1" || schema == "synth.spectator.sync.v1" || schema == "synth.item.describe.v1") continue;
+            if (type == "hello" || type == "response" || schema == "synth.message.ack.v1" || schema == "synth.spectator.sync.v1" ||
+                schema == "synth.item.describe.v1" || schema == "synth.npc_voice.silent_line.v1" || schema == "synth.player_voice.menu_line.v1") continue;
             check_notify_inbound("invalid/" + name, false);
         }
         check_orphans();

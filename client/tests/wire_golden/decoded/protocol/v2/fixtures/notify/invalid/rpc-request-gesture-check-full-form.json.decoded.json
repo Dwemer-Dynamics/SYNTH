@@ -1,0 +1,1 @@
+[{"accepted":true,"decoded":{"type":"request","id":24,"method":"gesture.check","params":{"session_id":"session:flat:7f3a","request_id":"req-gesture-check-1","plugin":"DLCworkshop03.esm","form_ids":["0x005E21","0x01005E1F"]},"deadline_ms":4000}}]

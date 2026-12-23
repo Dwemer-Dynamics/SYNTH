@@ -714,12 +714,12 @@ void test_scoped_scene_capture_reuse() {
             const auto batch=runtime.capture_batch();
             const auto prior=runtime.capture_snapshot(now);
             const auto count=captures;
+            const auto observed_at=now+std::chrono::milliseconds{1};
+            const auto actor_scene=runtime.capture_snapshot(observed_at,Purpose::actor_events);
+            CHECK(actor_scene!=prior && actor_scene->captured_at()==observed_at && actor_scene->frame()>prior->frame());
+            CHECK(captures==count+1 && purposes.back()==Purpose::actor_events);
+            CHECK(runtime.capture_snapshot(observed_at,Purpose::background)!=actor_scene && captures==count+2);
             if (descriptor->variant==RuntimeVariant::flat) {
-                const auto observed_at=now+std::chrono::milliseconds{1};
-                const auto actor_scene=runtime.capture_snapshot(observed_at,Purpose::actor_events);
-                CHECK(actor_scene!=prior && actor_scene->captured_at()==observed_at && actor_scene->frame()>prior->frame());
-                CHECK(captures==count+1 && purposes.back()==Purpose::actor_events);
-                CHECK(runtime.capture_snapshot(observed_at,Purpose::background)!=actor_scene && captures==count+2);
                 const auto subset=actor_scene->with_event_actors({core::ActorSnapshot{999,"Corpse",{},"Actors.esm","save-a",false}});
                 CHECK(subset.actors().size()==1 && subset.actors()[0].form_id()==999 && !subset.actors()[0].alive());
                 CHECK(subset.frame()==actor_scene->frame() && subset.captured_at()==actor_scene->captured_at());
@@ -732,8 +732,8 @@ void test_scoped_scene_capture_reuse() {
                     CHECK(refused);
                 }
             } else {
-                bool refused=false;try{(void)runtime.capture_snapshot(now,Purpose::actor_events);}catch(const std::invalid_argument&){refused=true;}
-                CHECK(refused && captures==count && runtime.capture_snapshot(now)==prior);
+                bool refused=false;try{(void)actor_scene->with_event_actors({core::ActorSnapshot{999,"Corpse",{},"Actors.esm","save-a",false}});}catch(const std::invalid_argument&){refused=true;}
+                CHECK(refused);
             }
             const auto before_inventory = captures;
             if (descriptor->variant == RuntimeVariant::flat) {
