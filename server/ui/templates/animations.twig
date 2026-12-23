@@ -8,7 +8,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'animations', class: 'library-page animations-page', title: 'Animations', note: 'Choose which gestures NPCs can play during conversation'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/animations.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css?v=wp16-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/animations.css?v=wp16-1">{% endblock %}
 {% block page_body %}
 <h2 class="visually-hidden" tabindex="-1">Gesture Catalog</h2>
 {% if gestures is empty %}
@@ -19,7 +19,7 @@
         <div class="library-filter">
             <strong class="library-filter-label" id="anim-category-label">Filter By Category:</strong>
             <div class="library-filter-buttons" role="group" aria-labelledby="anim-category-label" data-anim-categories>
-                <button type="button" aria-pressed="true" data-anim-category="">All categories</button>
+                <button type="button" aria-pressed="true" data-anim-category="">All Categories</button>
                 {% for g in gestures %}<button type="button" aria-pressed="false" data-anim-category="{{ g.cue }}">{{ g.cue|replace({'_': ' '})|title }}</button>{% endfor %}
             </div>
         </div>
@@ -35,7 +35,7 @@
     </div>
     <div class="library-search-row">
         <form class="library-search" role="search" data-anim-search>
-            <input type="search" name="q" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Category, mood or ID" aria-label="Search category, mood, editor ID, plugin or FormID">
+            <input type="search" name="q" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Category, mood, mod or ID" aria-label="Search category, mood, editor ID, plugin or FormID">
             <button type="submit">Search</button>
             <button type="button" data-anim-reset>Clear</button>
         </form>

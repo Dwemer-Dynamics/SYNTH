@@ -394,7 +394,7 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
             if (in_array($wkView, ['gameplay', 'rumors', 'facts', 'people'], true)) {
                 $listMode = is_string($query['list'] ?? null) && in_array($query['list'], ['rumors', 'learned'], true)
                     ? $query['list']
-                    : ($wkView === 'facts' || $wkView === 'people' ? 'learned' : 'rumors');
+                    : ($wkView === 'rumors' ? 'rumors' : 'learned');
                 return $renderPage($request, $response, [
                     'template' => 'worldknowledge-play.twig', 'menu' => 'world', 'tab' => 'worldknowledge',
                     'no_store' => true, 'vars' => ['knowledge_view' => 'gameplay', 'knowledge_list' => $listMode],

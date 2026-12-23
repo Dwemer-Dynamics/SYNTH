@@ -191,9 +191,22 @@
     const validCorner = value => Number.isInteger(value) && value >= 0 && value <= 3;
     let hudPair, hudPending, hudTimer;
 
+    // The launcher's Recent Context switch (CHIM 4 context-window-button) shows the saved state with an On/Off badge.
+    // It rides the HUD positions read and save, so a stale pair refuses it like a corner change.
+    function showRecentToggle() {
+        const button = byId('context-window-button');
+        if (!button) return;
+        const on = hudPair?.recentContext === true;
+        button.disabled = !hudPair || Boolean(hudPending);
+        button.setAttribute('aria-pressed', String(on));
+        byId('context-window-state').textContent = on ? 'On' : 'Off';
+        button.dataset.help = (on ? 'Hide' : 'Show') + ' Recent Context';
+    }
+
     function retireHud() {
         clearTimeout(hudTimer);
         hudPending = hudPair = null;
+        showRecentToggle();
         if (!hasLayout) return;
         hudLayout.hidden = hudError.hidden = true;
         for (const select of corners) select.disabled = true;
@@ -202,11 +215,14 @@
     // Keep the confirmed pair until the host reconciles both positions.
     function requestHud(action = 'hudCorners', fields = {}, recovery = false, focus = document.activeElement) {
         const ticket = ++request;
-        hudPending = {ticket, action, recovery, focus: corners.includes(focus) && focus};
+        const toggle = byId('context-window-button');
+        hudPending = {ticket, action, recovery, focus: (corners.includes(focus) || (toggle && focus === toggle)) && focus};
         for (const select of corners) select.disabled = true;
+        showRecentToggle();
         hudTimer = setTimeout(() => {
             if (hudPending?.ticket !== ticket) return;
             hudPending = hudPair = null;
+            showRecentToggle();
             hudError.textContent = 'HUD positions unconfirmed. Reopen the menu to check.';
             hudError.hidden = false;
             if (!recovery) requestHud('hudCorners', {}, true, focus);
@@ -234,7 +250,7 @@
     function receiveHud(data) {
         if (!hudPending || data.request !== hudPending.ticket) return;
         const {action, recovery, focus} = hudPending;
-        const {status, contextCorner, infoHudCorner} = data;
+        const {status, contextCorner, infoHudCorner, recentContext} = data;
         if (status === 'unavailable') {
             retireHud();
             hudError.textContent = 'HUD positions unavailable. Reopen the menu to retry.';
@@ -244,10 +260,11 @@
         const read = action === 'hudCorners';
         const success = status === (read ? 'ready' : 'saved');
         if ((!success && (read || !['stale', 'write_failed', 'unconfirmed'].includes(status))) ||
-            !validCorner(contextCorner) || !validCorner(infoHudCorner)) return;
+            !validCorner(contextCorner) || !validCorner(infoHudCorner) || typeof recentContext !== 'boolean') return;
         clearTimeout(hudTimer);
         hudPending = null;
-        hudPair = {contextCorner, infoHudCorner};
+        hudPair = {contextCorner, infoHudCorner, recentContext};
+        showRecentToggle();
         for (const select of corners) {
             select.value = String(hudPair[select.id]);
             select.disabled = false;
@@ -256,7 +273,9 @@
         hudError.hidden = success && !recovery;
         hudError.textContent = recovery ? 'Request timed out. Showing reloaded positions.' :
             'Could not confirm the change. Showing current positions.';
-        if (focus && document.activeElement === document.body && !master.hidden) focus.focus();
+        // A menu redraw replaces the switch; return focus to the new one.
+        const target = focus?.isConnected ? focus : focus?.id && byId(focus.id);
+        if (target && document.activeElement === document.body && !master.hidden) target.focus();
     }
 
     if (hasLayout) for (const select of corners) {
@@ -691,6 +710,8 @@
         }
         byId('quests-stop').disabled = false;
         clearPlace();
+        hideItemNpc();
+        itemNpc.pending = 0;
         life.clear();
         diaries.clear();
         endSaved('', false);
@@ -842,8 +863,90 @@
         if (post(pendingClose)) reset();
     }
 
+    // Item NPC (CHIM 4 screen 03): the panel replaces the menu's buttons until Back. The plugin sends the item list at
+    // opening; Create NPC sends the chosen position, a queued NPC closes the menu, and a refusal comes back as itemNpcState.
+    const itemNpc = {
+        panel: byId('object-npc-panel'), item: byId('object-npc-item'), itemField: byId('object-npc-item-field'),
+        missing: byId('object-npc-missing'), name: byId('object-npc-name'), bio: byId('object-npc-bio'),
+        voice: byId('object-npc-voice'), private: byId('object-npc-private'), create: byId('object-npc-create'),
+        status: byId('object-npc-status'), items: [], pending: 0
+    };
+    const MAX_ITEM_NPC_ITEMS = 24;
+
+    function itemNpcStatus(text) {
+        itemNpc.status.textContent = text;
+        itemNpc.status.hidden = !text;
+    }
+
+    function hideItemNpc() {
+        master.classList.remove('item-npc-open');
+        itemNpc.panel.hidden = true;
+    }
+
+    function showItemNpc() {
+        window.synthDropdown?.close(false);
+        master.classList.add('item-npc-open');
+        itemNpc.panel.hidden = false;
+        showHelp();
+        const any = itemNpc.items.length > 0;
+        itemNpc.itemField.hidden = !any;
+        itemNpc.missing.hidden = any;
+        itemNpc.create.disabled = !any || itemNpc.pending !== 0;
+        (any ? itemNpc.name : byId('object-npc-back')).focus();
+    }
+
+    function fillItemNpc(state) {
+        const items = state?.items;
+        itemNpc.items = Array.isArray(items) && items.length <= MAX_ITEM_NPC_ITEMS && items.every(name => typeof name === 'string')
+            ? items.map(name => name.slice(0, 160)) : [];
+        itemNpc.item.replaceChildren(...itemNpc.items.map((name, index) => {
+            const option = document.createElement('option');
+            option.value = String(index);
+            option.textContent = name;
+            return option;
+        }));
+        itemNpc.name.value = itemNpc.bio.value = itemNpc.voice.value = '';
+        itemNpc.private.checked = false;
+        itemNpc.pending = 0;
+        itemNpcStatus('');
+    }
+
+    function itemNpcState(data) {
+        if (!itemNpc.pending || data.request !== itemNpc.pending || typeof data.message !== 'string') return;
+        itemNpc.pending = 0;
+        itemNpc.create.disabled = itemNpc.items.length === 0;
+        itemNpcStatus(data.message.slice(0, 300));
+        if (!itemNpc.panel.hidden) (itemNpc.create.disabled ? itemNpc.name : itemNpc.create).focus();
+    }
+
+    byId('object-npc-back').onclick = () => {
+        hideItemNpc();
+        byId('object-npc-button')?.focus();
+    };
+    itemNpc.name.oninput = () => itemNpcStatus('');
+    itemNpc.create.onclick = () => {
+        if (!session || session.type !== 'masterMenuSetState' || itemNpc.panel.hidden || destination || disconnected ||
+            pendingClose || itemNpc.pending || !can('itemNpc')) return;
+        const index = Number(itemNpc.item.value);
+        if (!Number.isInteger(index) || index < 0 || index >= itemNpc.items.length) return;
+        const name = itemNpc.name.value.trim();
+        if (!name) {
+            itemNpcStatus('Type a name first.');
+            itemNpc.name.focus();
+            return;
+        }
+        const ticket = ++request;
+        itemNpc.pending = ticket;
+        itemNpc.create.disabled = true;
+        itemNpcStatus('');
+        command('itemNpcCreate', {item: index, name, bio: itemNpc.bio.value.trim(), voice: itemNpc.voice.value,
+            private: itemNpc.private.checked}, ticket);
+    };
+
     function showMenu(data) {
         if (hasLayout && corners.every(select => can(select.id))) requestHud();
+        hideItemNpc();
+        fillItemNpc(can('itemNpc') ? data.itemNpc : null);
         const npc = data.npc;
         wheelNpc = npc || null;
         const wheelReady = npc?.managed === true;
@@ -932,6 +1035,24 @@
             };
             if (slot === settingsSlot) settingsShortcut = shortcut;
             else byId('shortcuts').append(shortcut);
+        }
+        if (wheelReady && can('itemNpc')) {
+            const button = document.createElement('button');
+            button.id = 'object-npc-button';
+            button.className = 'setting-btn';
+            const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            icon.setAttribute('viewBox', '0 0 24 24');
+            icon.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(icon.namespaceURI, 'path');
+            path.setAttribute('d', 'M12 2 2 7v10l10 5 10-5V7z M2 7l10 5 10-5 M12 12v10 M7 4.5l10 5');
+            icon.append(path);
+            button.append(icon, 'Item NPC');
+            button.dataset.help = 'Turn a nearby item into an NPC you can talk to';
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                showItemNpc();
+            };
+            byId('shortcuts').append(button);
         }
         const books = {player: can('diary.player'), narrator: can('diary.narrator'), npc: can('diary.npc')};
         if (wheelReady && (books.player || books.narrator || books.npc)) {
@@ -1025,7 +1146,30 @@
             if (header) headerButtons[action] = button;
             else byId('shortcuts').append(button);
         }
-        // CHIM 4 ends the grid with the display switches. V209's Recent Context switch goes just before Info HUD.
+        // CHIM 4 ends the grid with the display switches: Recent Context, then Info HUD.
+        if (hasLayout && corners.every(select => can(select.id))) {
+            const button = document.createElement('button');
+            button.id = 'context-window-button';
+            button.className = 'setting-btn';
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(svg.namespaceURI, 'path');
+            path.setAttribute('d', 'M3 4h18v16H3z M3 9h18 M7 13h10 M7 16h7');
+            svg.append(path);
+            const label = document.createElement('span');
+            label.textContent = 'Recent Context';
+            const state = document.createElement('span');
+            state.id = 'context-window-state';
+            state.className = 'panel-state';
+            button.append(svg, label, state);
+            button.onclick = () => {
+                if (session !== data || !hudPair || hudPending || master.hidden || destination || disconnected || pendingClose) return;
+                requestHud('recentContext', {value: hudPair.recentContext ? '0' : '1', ...hudPair}, false, button);
+            };
+            byId('shortcuts').append(button);
+            showRecentToggle();
+        }
         if (wheelReady && can('infoHud')) {
             const button = document.createElement('button');
             button.id = 'info-hud-button';
@@ -1398,7 +1542,9 @@
     // Keep pointer help temporary so keyboard navigation restores the focused hint.
     function showHelp(node) {
         byId('hover-description').textContent = node?.closest('[data-help]')?.dataset.help ||
-            document.activeElement?.dataset.help || 'Choose a shortcut or return to the NPC wheel.';
+            document.activeElement?.dataset.help ||
+            // Item NPC shows no default line, as in CHIM 4.
+            (master.classList.contains('item-npc-open') ? '' : 'Choose a shortcut or return to the NPC wheel.');
     }
     master.onmouseover = event => showHelp(event.target);
     master.onmouseleave = () => showHelp();
@@ -2850,6 +2996,7 @@
         if (data.type === 'locationProgress') return locationProgress(data);
         if (data.type === 'questStopState') return questStopState(data);
         if (data.type === 'placeState') return placeState(data);
+        if (data.type === 'itemNpcState') return itemNpcState(data);
         if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'bglWrite') return life.receiveWrite(data);
         if (data.type === 'bglMap') return life.receiveMap(data);

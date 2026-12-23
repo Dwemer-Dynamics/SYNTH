@@ -24,14 +24,14 @@ final class ActionDefinitions
     /** The families in prompt order, with a label and one line on what they cover. */
     public const FAMILIES = [
         'movement' => ['label' => 'Movement', 'about' => 'Moving the NPC around the scene and setting its pace.'],
-        'orders' => ['label' => 'Companion orders', 'about' => 'Joining, leaving, waiting, sitting, relaxing, sleeping and going home.'],
+        'orders' => ['label' => 'Companion Orders', 'about' => 'Joining, leaving, waiting, sitting, relaxing, sleeping and going home.'],
         'observation' => ['label' => 'Observation', 'about' => 'Reading the scene, an actor, the NPC\'s own pack or the quest log. Nothing in the game changes.'],
         'gear' => ['label' => 'Gear', 'about' => 'The NPC\'s own equipment and consumables.'],
-        'transfers' => ['label' => 'Transfers and trade', 'about' => 'Items and caps moving between the NPC and someone else.'],
+        'transfers' => ['label' => 'Transfers And Trade', 'about' => 'Items and caps moving between the NPC and someone else.'],
         'combat' => ['label' => 'Combat', 'about' => 'Starting a fight or giving one up.'],
         'conversation' => ['label' => 'Conversation', 'about' => 'Ending the conversation or reading a text aloud.'],
-        'tasks' => ['label' => 'Tasks and routine', 'about' => 'Taking on and closing tasks, remembering places, going back to one and keeping a daily routine.'],
-        'cheats' => ['label' => 'Narrator and Cheat Mode', 'about' => 'Narrator-only actions that create things or change the world. The player confirms each one first.'],
+        'tasks' => ['label' => 'Tasks And Routine', 'about' => 'Taking on and closing tasks, remembering places, going back to one and keeping a daily routine.'],
+        'cheats' => ['label' => 'Narrator And Cheat Mode', 'about' => 'Narrator-only actions that create things or change the world. The player confirms each one first.'],
     ];
 
     /** The actions the player confirms before the game carries them out (owner decision, 2026-12-08). */

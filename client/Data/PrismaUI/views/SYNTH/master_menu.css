@@ -373,3 +373,28 @@
 @media (max-width: 840px) {
     #master-modal .menu-header-actions { flex-wrap: wrap; justify-content: flex-end; }
 }
+/* Item NPC (CHIM 4 screen 03): the panel replaces the menu's buttons until Back. Colours come from the theme tokens. */
+#master-modal.item-npc-open .choices > :not(#object-npc-panel), #master-modal.item-npc-open #target { display: none !important; }
+#object-npc-panel { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+#object-npc-panel .object-npc-toolbar { display: flex; align-items: center; gap: 16px; margin-bottom: 6px; }
+#object-npc-panel .object-npc-toolbar h2 {
+    margin-right: auto;
+    color: var(--accent);
+    font: 700 1.1em var(--fo-font);
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+#object-npc-panel .object-npc-field { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: .9em; }
+#object-npc-panel .object-npc-field :is(input, select, textarea) { width: 100%; padding: 8px 10px; color: var(--text); font-size: 1rem; }
+#object-npc-panel .object-npc-field textarea { resize: vertical; min-height: 72px; }
+#object-npc-panel .object-npc-field input::placeholder { color: var(--muted); }
+#object-npc-panel .object-npc-missing { color: var(--warn); }
+#object-npc-panel .object-npc-check { display: flex; align-items: baseline; gap: 8px; color: var(--text); font-size: .9em; }
+#object-npc-panel .object-npc-check input { flex: none; margin: 0; align-self: center; }
+#object-npc-panel .object-npc-check small { color: var(--muted); font-size: .95em; }
+#object-npc-panel .object-npc-actions { display: flex; gap: 8px; }
+#object-npc-panel :is(.object-npc-toolbar, .object-npc-actions) button { padding: 8px 14px; letter-spacing: .08em; text-transform: uppercase; }
+#object-npc-create { background: var(--wash); border-color: var(--accent); }
+#object-npc-create:is(:hover, :focus):not(:disabled) { background: var(--fo); border-color: var(--fo); }
+#object-npc-create:disabled { opacity: .55; cursor: default; }
+#object-npc-panel .object-npc-status { color: var(--warn); font-size: .9em; }

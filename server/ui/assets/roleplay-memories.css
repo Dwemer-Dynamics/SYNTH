@@ -13,8 +13,8 @@
 [data-page="roleplay-memories"] #roleplay-content .memory-filters button[type=submit] { background: var(--synth-surface-3) !important; border-color: var(--synth-border) !important; color: var(--synth-text) !important; }
 [data-page="roleplay-memories"] .memory-filters [data-filter-error] { flex-basis: 100%; margin: 0; color: var(--synth-danger); }
 [data-page="roleplay-memories"] .memory-filters [data-filter-error]:empty { display: none; }
-[data-page="roleplay-memories"] .memory-modebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-[data-page="roleplay-memories"] .memory-modebar .rd-views { display: inline-flex; gap: 4px; }
+[data-page="roleplay-memories"] .memory-modebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 !important; }
+[data-page="roleplay-memories"] .memory-modebar .rd-views { display: inline-flex; gap: 8px; padding: 2px; }
 [data-page="roleplay-memories"] .memory-modebar button { min-height: 36px; }
 [data-page="roleplay-memories"] .rd-views button[aria-pressed="true"] { color: var(--synth-accent) !important; border-color: var(--synth-accent) !important; }
 [data-page="roleplay-memories"] .memory-overview.is-book .memory-filter-row + .memory-filter-row { display: none; }
@@ -140,5 +140,7 @@
     [data-page="roleplay-memories"] .memory-npc-chosen { white-space: normal; }
 }
 /* WP9: CHIM's space above the view toolbar and above the no-save notice. */
-[data-page="roleplay-memories"] .memory-modebar { margin-top: 22px; }
+@media (min-width: 901px) {
+    [data-page="roleplay-memories"] .memory-filters { margin-top: 31px !important; }
+}
 [data-page="roleplay-memories"] .memory-notice { margin-top: 26px; }

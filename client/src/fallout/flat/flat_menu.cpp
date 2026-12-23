@@ -11,6 +11,7 @@
 #include "features/settings/NpcDirectory.h"
 #include "features/settings/KnownNpcBridge.h"
 #include "features/settings/NativeNpcEditor.h"
+#include "fallout/flat/FlatNpcTravel.h"
 #include "client/menu_diary.hpp"
 #include "features/bgl/MenuLife.h"
 #include "features/narrator/MenuNarrator.h"
@@ -169,6 +170,14 @@ client::SynthClient::ContextReceipt npcEditorReader, npcEditorBaseOwner;
 std::uint64_t npcEditorRequest{};
 Clock::time_point npcEditorDeadline{};
 bool settings_open_npc{};
+// An NPC editor move waiting for Settings to close, then for the script's answer.
+struct PendingMove {
+    NpcTravel::Request request;
+    core::CancellationToken session;
+    std::string ticket;
+    Clock::time_point until;
+};
+std::optional<PendingMove> pending_move;
 Clock::time_point settings_timeout{};
 bool settings_inbox{}, edit_queued{}; // protected by gate
 PrismaView settings_dom{};
@@ -197,6 +206,8 @@ bool listening{}, focused{}, companion_orders_ready{};
 std::optional<MenuRequest> host_request;
 std::optional<Codec::ControlChange> control_change;
 std::optional<Codec::Controls> controls_sent;
+// The items the Item NPC panel listed at this opening, in the page's order (PluginSession::item_npc_choices).
+std::vector<core::TalkingObjectIdentity> itemNpcChoices;
 
 // A reply is valid only on the opening and recent context that requested it.
 struct Suggestions {
@@ -595,6 +606,22 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             scene->player().playthrough_id() != target.playthrough_id)) return false;
         allowed.initial_utilities = utilities;
         allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
+        // Item NPC (CHIM 4 screen 03): the aimed or held item first, then named single items nearby, nearest first.
+        itemNpcChoices.clear();
+        if (!utilities && owner->connection_ready() && owner->object_npcs_ready()) {
+            std::vector<std::string> labels;
+            const auto scan = core::scan_talking_object(*scene);
+            for (const auto& item : owner->item_npc_choices(*scene)) {
+                const bool aimed = labels.empty() && scan.object && scan.object->identity == item.identity;
+                // About 70 game units to the metre.
+                const auto metres = std::max<long long>(1, std::llround(item.distance / 70.0));
+                labels.push_back(item.display_name + (item.held ? " (held)" : aimed ? " (aimed at)"
+                    : ", " + std::to_string(metres) + " m away"));
+                itemNpcChoices.push_back(item.identity);
+            }
+            codec.item_npc_items(std::move(labels));
+            allowed.item_npc = true;
+        }
         allowed.place_stored = owner->place_stored(*scene);
         const auto info_hud = ui::MenuFramework::status_hud_shown();
         allowed.info_hud = info_hud.has_value();
@@ -750,6 +777,22 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
         // A press the card cannot take now (busy, or for a place no longer shown) still gets the state shown again.
         if (!owner->place_action(std::move(request))) codec.place_resend();
+        return true;
+    }
+    if (event.item_npc) {
+        // A refused Create NPC keeps the panel open with the reason; a queued one closes the menu, and the HUD tells the
+        // result once the server answers.
+        const auto& press = *event.item_npc;
+        std::string refusal;
+        if (!owner->connection_ready() || !owner->object_npcs_ready() || target.session.is_cancelled() ||
+            press.item >= itemNpcChoices.size() || scene->player().playthrough_id() != target.playthrough_id)
+            refusal = "Item NPCs are not available right now. Close the menu and try again.";
+        else if (auto created = client::ObjectNpcs::menu_command(press.name, press.bio, press.is_private, press.voice); !created)
+            refusal = "Type a name of up to 64 characters and a description of up to 1000 characters.";
+        else
+            refusal = owner->make_item_npc(scene, std::move(*created), itemNpcChoices[press.item]);
+        if (!refusal.empty()) return publish(epoch, codec.item_npc_state(press.request, std::move(refusal)));
+        close();
         return true;
     }
     if (event.settings) {
@@ -1280,6 +1323,7 @@ void close() noexcept {
     picker.reset();
     compareOffer.reset();
     compareReady = false;
+    itemNpcChoices.clear();
     (void)codec.close(true);
     portraits.close();
     exchange.reset();
@@ -1527,7 +1571,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         const auto editor = commonView.lock();
         if (!utilities_return || settings_timeout != Clock::time_point{} ||
             (editor && editor->bridge.busy()) || (profileInspection && !profileInspection->expected.empty()) ||
-            (npcEditorWork && npcEditorWork->editor == "save") ||
+            (npcEditorWork && (npcEditorWork->editor == "save" || npcEditorWork->editor == "relationSave")) ||
             !mcm::leave_for_utilities(page, settings_revision, event.command)) return true;
         auto back = std::move(*utilities_return);
         close();
@@ -1617,7 +1661,22 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
             const auto receipt = argOwner.globalsReceipt(*settings_session);
             // Ignore duplicates without retiring a newer request or consuming its sequence.
             if (!work->accept(event.command, npcEditorBase.get())) return true;
-            bool valid = work->editor == "save" ? receipt == npcEditorBaseOwner : false;
+            bool valid = work->editor != "read" && receipt == npcEditorBaseOwner;
+            // Moves need the game unpaused (CHIM 4 closes the window for Go To NPC). Close Settings, then the pump runs it.
+            if (work->editor == "move") {
+                const auto form = valid && receipt ? FlatNpcTravel::placedForm(work->actor, work->plugin) : 0;
+                // Leave only as Utilities does: no Settings, Globals or profile write may still be waiting.
+                const auto editor = commonView.lock();
+                if (!form || settings_timeout != Clock::time_point{} || (editor && editor->bridge.busy()) ||
+                    (profileInspection && !profileInspection->expected.empty()) || !mcm::leave_for_move(page)) return true;
+                using Action = NpcTravel::Action;
+                const auto session = *settings_session;
+                close();
+                pending_move = PendingMove{{form, work->plugin, receipt->playthrough_id,
+                    work->move == "visit" ? Action::VISIT : work->move == "teleport" ? Action::TELEPORT : Action::RETURN},
+                    session, {}, now + std::chrono::seconds{5}};
+                return true;
+            }
             // A read names a listed NPC. Resolve it to the placement the web handoff would open.
             if (work->editor == "read" && receipt) {
                 if (knownSettings.receipt && knownSettings.bridge && knownBound.value_or(false) &&
@@ -2106,11 +2165,143 @@ void pump_startup(core::RuntimeGeneration generation, const config::ServerConfig
     (void)pump_view(nullptr, generation, false, nullptr, nullptr, &server, nullptr);
 }
 
+// Game thread. Start an NPC editor move once Settings has closed and the game is free, then report the script's answer
+// with CHIM 4's texts. A load or a new game retires it.
+static void pump_move(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked) {
+    if (!pending_move || view) return;
+    auto& move = *pending_move;
+    // A load or a new game retires the move silently; NpcTravel drops its job on reset.
+    if (move.session.generation() != argGeneration) return pending_move.reset();
+    const auto now = Clock::now();
+    const auto finish = [&](std::string_view argText) {
+        argOwner.notify("SYNTH: " + std::string{argText});
+        pending_move.reset();
+    };
+    if (move.session.is_cancelled()) return pending_move.reset();
+    using Outcome = NpcTravel::Outcome;
+    const auto report = [&](Outcome argOutcome) {
+        const auto action = move.request.action;
+        switch (argOutcome) {
+        case Outcome::DONE:
+            return finish(action == NpcTravel::Action::VISIT ? "You travelled to this NPC." :
+                action == NpcTravel::Action::TELEPORT ? "This NPC was brought to you." : "This NPC was moved back.");
+        case Outcome::NO_RETURN: return finish("Not moved. Nothing to send back. This NPC was not brought here.");
+        case Outcome::FULL: return finish("Not moved. Too many NPCs are away from home. Send some of them back first.");
+        case Outcome::BLOCKED: break;
+        }
+        finish("Not moved. This NPC cannot be moved right now.");
+    };
+    if (move.ticket.empty()) {
+        if (argBlocked) {
+            if (now >= move.until) finish("Not moved. This NPC cannot be moved right now.");
+            return;
+        }
+        const auto start = FlatNpcTravel::start(move.request);
+        if (!start) return finish("Not moved. This NPC is not in the world right now.");
+        if (start->outcome) return report(*start->outcome);
+        move.ticket = start->ticket;
+        move.until = now + std::chrono::seconds{10};
+        return;
+    }
+    if (const auto result = NpcTravel::get().result(move.ticket)) return report(result->outcome);
+    if (now >= move.until) finish("The move did not answer in time. It may still happen.");
+}
+
 std::optional<Fallback> pump(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked, Capture argCapture, Submit argSubmit, Capture argIdleCapture) {
+    pump_move(argOwner, argGeneration, argBlocked);
     // Release cancelled work after the view has gone, without publishing to another document.
     if (auto editor = argOwner.commonEditor().lock(); editor && !editor->opening->load())
         (void)editor->bridge.pump();
     return pump_view(&argOwner, argGeneration, argBlocked, argCapture, argSubmit, nullptr, argIdleCapture);
 }
+
+// Recent Context viewer (CHIM 4 chat.html #chim-chatbox-viewer): a second, never focused view that shows the
+// load's recent lines in the chosen corner while the game has the keyboard. It reads the same ChatPanel buffer
+// as the chat's Recent Context and the native caption, which hides while this view is on screen.
+namespace recent {
+namespace {
+PrismaView overlay{};
+bool shown{};
+std::optional<ChatPanel::Recent> sent;
+std::uint64_t sent_generation{};
+unsigned sent_corner{4};
+std::string sent_theme;
+
+void hide() noexcept {
+    synth::ui::prisma_recent_shown.store(false, std::memory_order_relaxed);
+    if (shown && overlay && available() && views.IsValid(overlay)) views.Hide(overlay);
+    shown = false;
+}
+
+// Oldest first, as the page appends them. Escaped text over the limit clears the rows rather than keep stale ones.
+std::string lines_message(const ChatPanel::Recent& lines, unsigned corner, bool appear) {
+    using Value = json::Value;
+    Value::Array rows;
+    for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+        if (!*it) continue;
+        rows.emplace_back(Value::Object{{"speaker", (*it)->speaker}, {"text", (*it)->text}, {"vanilla", (*it)->vanilla}});
+    }
+    const auto write = [&](Value::Array list) {
+        try {
+            return json::write(Value::Object{{"version", 1}, {"type", "recentSet"}, {"corner", std::uint64_t{corner}},
+                                             {"appear", appear}, {"lines", std::move(list)}},
+                               {131072, 8, 131072, 64, 16});
+        } catch (const json::Error&) { return std::string{}; }
+    };
+    auto message = write(std::move(rows));
+    return message.empty() ? write({}) : message;
+}
+}  // namespace
+
+void pump(bool show, std::uint64_t generation, unsigned corner) noexcept {
+    try {
+        if (!show || !generation || corner > 3 || !available()) return hide();
+        if (overlay && !views.IsValid(overlay)) {
+            overlay = 0;
+            shown = false;
+        }
+        if (!overlay) {
+            overlay = views.CreateView("SYNTH/recent.html", nullptr);
+            sent.reset();
+            sent_theme.clear();
+            if (!overlay) return hide();
+            views.Hide(overlay);
+        }
+        // A page that failed to load never counts as shown, so the native caption stays available.
+        const auto health = views.GetViewHealth(overlay);
+        if (health < api::ViewHealth::kDomReady || health >= api::ViewHealth::kLoadFailed) return hide();
+        // The same Theme Colour as every other SYNTH page, applied by theme.js.
+        if (auto hue = ui::theme::css(); hue != sent_theme) {
+            interop.InteropCall(overlay, "synthTheme", hue.c_str());
+            sent_theme = std::move(hue);
+        }
+        const auto lines = ChatPanel::get().recent(generation);
+        const bool appear = !shown;
+        if (appear || !sent || *sent != lines || sent_generation != generation || sent_corner != corner) {
+            const auto message = lines_message(lines, corner, appear);
+            if (message.empty()) return hide();
+            interop.InteropCall(overlay, "synthRecentSet", message.c_str());
+            sent = lines;
+            sent_generation = generation;
+            sent_corner = corner;
+        }
+        if (!shown) {
+            // Show only. A focused view would take the mouse and keyboard from the game.
+            views.Show(overlay);
+            shown = true;
+        }
+        synth::ui::prisma_recent_shown.store(true, std::memory_order_relaxed);
+    } catch (...) {
+        hide();
+    }
+}
+
+void close() noexcept {
+    hide();
+    const auto old = std::exchange(overlay, 0);
+    sent.reset();
+    if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) views.Destroy(old);
+}
+}  // namespace recent
 }  // namespace synth::adapters::flat_menu
 #endif

@@ -4,9 +4,9 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: 30px;
-    margin-bottom: 30px;
+    margin-bottom: 24px;
 }
-.biographies-page .library-card { margin: 0; padding: 12px 25px; overflow-wrap: anywhere; }
+.biographies-page .library-card { margin: 0; padding: 13px 25px; overflow-wrap: anywhere; }
 .biographies-page .library-card[open] { padding-block: 25px; }
 .biographies-page .library-card > summary { color: var(--synth-accent); }
 .biographies-page .library-card > summary h2 { font-size: 1.4rem; line-height: 1.125; }
@@ -30,23 +30,16 @@
 .biographies-page .library-filter-label { padding-top: 7px; white-space: nowrap; color: var(--synth-accent); }
 /* Override the legacy theme's important button defaults inside this toolbar only. */
 .biographies-page .library-toolbar button { margin: 0 !important; }
-.biographies-page .library-filter-buttons button {
-    min-height: 30px !important;
-    padding: 2px 8px !important;
-}
-.biographies-page [data-library-letters] button { min-height: 26px !important; min-width: 22px; padding: 2px 5px !important; }
 .biographies-page .library-filter-buttons button.is-active {
     background: var(--synth-accent-selected) !important;
     border-color: var(--synth-accent) !important;
     color: var(--synth-accent) !important;
 }
-.biographies-page .library-source .synth-pill { background: var(--synth-surface-2); border: 1px solid var(--synth-border); }
-.biographies-page .library-source-stock { color: var(--synth-text); }
 .biographies-page .library-search-row { padding-top: 10px; border-top: 1px solid var(--synth-border); }
-.biographies-page .library-search { margin-left: auto; flex: 0 1 380px; min-width: 0; }
+.biographies-page .library-search { margin-left: auto; flex: 0 1 380px; gap: 8px; min-width: 0; }
 .biographies-page .synth-table-scroll { margin-top: 20px; max-height: clamp(240px, 100vh - 450px, 540px); overflow: auto; }
 .biographies-page .library-table { table-layout: fixed; min-width: 850px; width: 100%; }
-.biographies-page .library-table th { position: sticky; top: 0; z-index: 1; text-align: left; box-sizing: border-box; height: 40px; }
+.biographies-page .library-table th { text-align: left; box-sizing: border-box; height: 40px; }
 .biographies-page .library-table :is(th, td) { padding: 9px 10px; font-size: .8rem; line-height: 1.5; vertical-align: top; overflow-wrap: anywhere; }
 .biographies-page .library-table tbody tr { height: 62px; }
 .biographies-page .library-table th:nth-child(1) { width: 14%; }
@@ -67,9 +60,8 @@
 @container (max-width: 560px) {
     .biographies-page .library-filters > .library-filter { flex-direction: column; flex-basis: 100%; }
     .biographies-page .library-filter-label { padding-top: 0; line-height: 1.5; }
-    .biographies-page .library-search-row button { min-height: 30px !important; padding-block: 4px !important; }
     .biographies-page .library-search-row { flex-direction: column; align-items: stretch; gap: 10px; }
-    .biographies-page .library-search { flex-basis: auto; flex-wrap: wrap; gap: 7px; margin: 0; }
+    .biographies-page .library-search { flex-basis: auto; flex-wrap: wrap; gap: 8px; margin: 0; }
     .biographies-page .library-search input { flex-basis: 100%; max-width: none; }
     .biographies-page .library-search button { flex: 1; }
 }
