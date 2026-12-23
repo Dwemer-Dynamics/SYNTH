@@ -118,7 +118,7 @@ final class ActionCatalog
             ['text' => $text, 'href' => $href, 'link' => $link, 'ready' => $ready, 'part' => $part];
         // The game lists these capabilities only with [Actions] CompanionOrders=true (client order_action.hpp).
         $orders = $need('SYNTH.ini [Actions] CompanionOrders=true in the game (flat only).', '', '', null);
-        $groupOrders = $need('Group companion orders turned on. No page sets it yet.', '', '',
+        $groupOrders = $need('Group Orders turned on.', $settings('GROUP_ORDER_COMMANDS'), 'Settings',
             $read(static fn (): bool => CompanionOrders::groupEnabled()), 'Group orders ("Both of you, follow me")');
 
         return match ($code) {
