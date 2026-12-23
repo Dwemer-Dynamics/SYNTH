@@ -528,6 +528,9 @@ public:
         // Settings > Conversations timing in the init acknowledgement. Last, so a full manifest keeps everything older.
         if (result.size() < capabilities_max)
             result.push_back("dialogue.conversation_tuning.v1");
+        // Settings > Conversations spoken line timing, same place and reason.
+        if (result.size() < capabilities_max)
+            result.push_back("dialogue.speech_timing.v1");
         return result;
     }
 

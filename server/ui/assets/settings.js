@@ -113,7 +113,11 @@ const synthSettingsLayout = (() => {
                 ['GROUP_ORDER_COMMANDS', {more: true, help: 'Orders such as "Both of you, follow me" reach every companion nearby. Needs companion orders on in the game. Flat only.'}],
                 ['GROUP_ORDER_LIMIT', {more: true}],
                 ['GROUP_ORDER_WILLINGNESS', {more: true, help: 'Your decision model first lets each NPC accept, refuse or ask what you mean. Adds one model call to each group order.'}],
-                ['CONVERSATIONS_QUIET_SNEAKING', {more: true}], ['BORED_EVENT_SERVERSIDE', {more: true}], ['RECHAT_ALLOW_ACTIONS', {more: true}],
+                ['CONVERSATIONS_LINE_GAP', {more: true, unit: 'seconds'}], ['CONVERSATIONS_TIMING_VARIATION', {more: true, unit: 'percent'}],
+                ['CONVERSATIONS_OVERLAP_CHANCE', {more: true, control: 'chance', unit: 'percent'}], ['CONVERSATIONS_OVERLAP_MS', {more: true, unit: 'ms'}],
+                ['CONVERSATIONS_VOICES', {more: true}],
+                ['CONVERSATIONS_QUIET_SNEAKING', {more: true}],
+                ['CONVERSATIONS_CANCEL_COMBAT', {more: true, names: {game: 'Game Setting', on: 'On', off: 'Off'}}], ['BORED_EVENT_SERVERSIDE', {more: true}], ['RECHAT_ALLOW_ACTIONS', {more: true}],
                 ['ENFORCE_STRICT_RECHAT_RESPONSE', {more: true, help: 'Each follow-up answers the NPC who just spoke.'}]]]]],
             ['How NPCs Reply', '🗨️', [
                 ['', '', ['REPLY_IN_VOICE_LANGUAGE', ['PRIVATE_THOUGHTS_ENABLED', {help: 'Each reply also keeps one short unspoken thought. Only that NPC reads it back later. Works with OpenAI JSON and OpenRouter JSON connectors.'}],

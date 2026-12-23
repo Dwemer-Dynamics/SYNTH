@@ -10,7 +10,7 @@
 }
 .sc-control { flex: 1 1 auto; width: 100%; font-size: 12px; }
 .sc-control [hidden] { display: none !important; }
-.sc-control > :is(input, select, textarea) { max-width: 100%; min-width: 0; margin: 0; }
+:is(.sc-control, .sc-entry) > :is(input, select, textarea) { max-width: 100%; min-width: 0; margin: 0; }
 body .sc-control :is(input[type=number], select.sc-presets, .sc-add) {
     flex: 0 1 auto;
     box-sizing: border-box;
@@ -25,6 +25,7 @@ body .sc-control input[type=number] { width: 6.6rem !important; }
 body .sc-control.sc-slider input[type=number] { width: 5rem !important; }
 body .sc-control :is(select.sc-presets, select.sc-add) { padding-right: 24px !important; }
 body .sc-control :is(input,select,button,textarea):focus-visible, body button.sc-reset:focus-visible,
+.sc-entry { display: inline-flex; align-items: center; gap: 6px; }
 .sc-unit, .sc-state, .sc-option small { color: var(--synth-text-muted); }
 .sc-word { color: var(--synth-gold); font-size: 11.5px; flex-basis: 100%; }
 .sc-ticks { flex-basis: 100%; justify-content: space-between; }
