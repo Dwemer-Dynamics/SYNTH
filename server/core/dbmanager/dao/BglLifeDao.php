@@ -494,6 +494,21 @@ final class BglLifeDao
             $rows);
     }
 
+    /**
+     * How many letters the player sent to any NPC since game time $from, visible from the load.
+     *
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     */
+    public function countPlayerLetters(string $playthroughId, array $load, int $from): int
+    {
+        return (int) $this->connection()->fetchOne(
+            self::lineage() . ' SELECT count(*) FROM public.core_bgl_player_letter mail
+              WHERE mail.playthrough_id = :playthrough AND mail.gamets >= :from AND ' . self::visible('mail'),
+            self::loadParameters($playthroughId, $load) + ['from' => $from],
+            ['from' => ParameterType::INTEGER]
+        );
+    }
+
     /** How many diary entries have no core_memory copy yet (memory-sources worker). */
     public function countUncopiedDiaries(): int
     {

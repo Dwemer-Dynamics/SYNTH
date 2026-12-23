@@ -11,7 +11,8 @@ use Doctrine\DBAL\ParameterType;
 /**
  * At most one sleep, one work and one meet entry per NPC and playthrough; a change raises the revision. A meet entry is
  * one meeting with the player on game day once_day; its outcome is written once after the window (closeMeetings). Sleep
- * and work may not overlap; a meeting may overlap either.
+ * and work may not overlap; a meeting may overlap either. authored marks an entry the player set or edited; the NPC's
+ * next own change clears it (null in rows and saved timelines from before the column).
  */
 final class NpcScheduleDao
 {
@@ -21,7 +22,8 @@ final class NpcScheduleDao
     public const GAMETS_PER_DAY = 10000000;
 
     private const COLUMNS = 'id, npc_form_id, npc_plugin, npc_name, activity, start_minute, end_minute, place_name,
-        location_form_id, location_plugin, revision, once_day, meeting_outcome, meeting_outcome_gamets, meeting_arrived_gamets';
+        location_form_id, location_plugin, revision, once_day, meeting_outcome, meeting_outcome_gamets, meeting_arrived_gamets,
+        authored IS TRUE AS authored';
 
     /** Player inputs addressed to the NPC (the context's target) inside a window, in the reader's load ancestry. */
     private const MET_SQL = "SELECT 1 FROM public.core_history_event h
@@ -56,16 +58,33 @@ final class NpcScheduleDao
     }
 
     /**
+     * The newest entries the NPCs changed themselves within the last $minutes real minutes, without decided meetings.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function recentOwnChanges(string $playthroughId, int $minutes, int $limit): array
+    {
+        return $this->rows(
+            'SELECT ' . self::COLUMNS . " FROM public.core_npc_schedule WHERE playthrough_id = ? AND authored IS NOT TRUE
+               AND meeting_outcome IS NULL AND updated_at > now() - (CAST(? AS integer) * INTERVAL '1 minute')
+             ORDER BY updated_at DESC, id DESC LIMIT " . max(1, $limit),
+            [$playthroughId, $minutes]
+        );
+    }
+
+    /**
      * Sets the NPC's entry for one activity; an existing entry that changes gets the next revision. $onceDay is the game
-     * day of a meet entry (null for sleep and work); a changed meeting starts undecided again.
+     * day of a meet entry (null for sleep and work); a changed meeting starts undecided again. $authored tells
+     * that the player set it.
      */
     public function set(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $activity,
-        int $startMinute, int $endMinute, ?array $place, ?string &$overlap = null, ?int $onceDay = null): bool
+        int $startMinute, int $endMinute, ?array $place, ?string &$overlap = null, ?int $onceDay = null,
+        bool $authored = false): bool
     {
         $overlap = null;
         $db = $this->connection();
         $write = function () use ($db, $playthroughId, $npcFormId, $npcPlugin, $npcName, $activity,
-            $startMinute, $endMinute, $place, &$overlap, $onceDay): bool {
+            $startMinute, $endMinute, $place, &$overlap, $onceDay, $authored): bool {
             // Lock both slots even before the first insert. The following read needs a fresh snapshot after waiting.
             $isolation = $db->fetchOne("SELECT current_setting('transaction_isolation')
                 FROM pg_advisory_xact_lock(hashtextextended('synth-schedule:' || ? || ':' || ?, 0))",
@@ -92,7 +111,7 @@ final class NpcScheduleDao
             }
 
             return $this->upsert($playthroughId, $npcFormId, $npcPlugin, $npcName, $activity, $startMinute, $endMinute, $place,
-                $onceDay);
+                $onceDay, $authored);
         };
 
         return TimelineStateDao::using($this->entityManager)->editWorld($playthroughId, $write);
@@ -100,24 +119,26 @@ final class NpcScheduleDao
 
     /** Write the checked activity while the transaction still holds both routine slots. */
     private function upsert(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $activity,
-        int $startMinute, int $endMinute, ?array $place, ?int $onceDay): bool
+        int $startMinute, int $endMinute, ?array $place, ?int $onceDay, bool $authored): bool
     {
         $changed = $this->connection()->executeStatement(
             'INSERT INTO public.core_npc_schedule (playthrough_id, npc_form_id, npc_plugin, npc_name, activity, start_minute,
-                end_minute, place_name, location_form_id, location_plugin, once_day)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                end_minute, place_name, location_form_id, location_plugin, once_day, authored)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS boolean))
              ON CONFLICT (playthrough_id, npc_form_id, activity) DO UPDATE SET start_minute = EXCLUDED.start_minute,
                 end_minute = EXCLUDED.end_minute, place_name = EXCLUDED.place_name, location_form_id = EXCLUDED.location_form_id,
                 location_plugin = EXCLUDED.location_plugin, npc_name = EXCLUDED.npc_name, once_day = EXCLUDED.once_day,
-                meeting_outcome = NULL, meeting_outcome_gamets = NULL, meeting_arrived_gamets = NULL,
+                authored = EXCLUDED.authored, meeting_outcome = NULL, meeting_outcome_gamets = NULL, meeting_arrived_gamets = NULL,
                 revision = core_npc_schedule.revision + 1, updated_at = now()
              WHERE lower(core_npc_schedule.npc_plugin) = lower(EXCLUDED.npc_plugin)
-               AND (core_npc_schedule.start_minute, core_npc_schedule.end_minute, core_npc_schedule.place_name,
+               AND ((EXCLUDED.authored AND core_npc_schedule.authored IS NOT TRUE)
+                 OR (core_npc_schedule.start_minute, core_npc_schedule.end_minute, core_npc_schedule.place_name,
                     core_npc_schedule.location_form_id, core_npc_schedule.location_plugin, core_npc_schedule.once_day)
                 IS DISTINCT FROM (EXCLUDED.start_minute, EXCLUDED.end_minute, EXCLUDED.place_name,
-                    EXCLUDED.location_form_id, EXCLUDED.location_plugin, EXCLUDED.once_day)',
+                    EXCLUDED.location_form_id, EXCLUDED.location_plugin, EXCLUDED.once_day))',
             [$playthroughId, $npcFormId, $npcPlugin, $npcName, $activity, $startMinute, $endMinute,
-             $place['name'] ?? null, $place['location_form_id'] ?? null, $place['location_plugin'] ?? null, $onceDay]
+             $place['name'] ?? null, $place['location_form_id'] ?? null, $place['location_plugin'] ?? null, $onceDay,
+             $authored ? 'true' : 'false']
         );
         if ($changed > 0) {
             return true;
@@ -135,18 +156,23 @@ final class NpcScheduleDao
         return false;
     }
 
-    /** Removes the NPC's entry for one activity, or every entry when $activity is null; returns how many went. */
-    public function clear(string $playthroughId, string $npcFormId, string $npcPlugin, ?string $activity): int
+    /**
+     * Removes the NPC's entry for one activity, or every entry when $activity is null; $keepAuthored leaves the player's
+     * own entries. Returns how many went.
+     */
+    public function clear(string $playthroughId, string $npcFormId, string $npcPlugin, ?string $activity,
+        bool $keepAuthored = false): int
     {
         $db = $this->connection();
-        $clear = function () use ($db, $playthroughId, $npcFormId, $npcPlugin, $activity): int {
+        $clear = function () use ($db, $playthroughId, $npcFormId, $npcPlugin, $activity, $keepAuthored): int {
             // Take the same lock as set and hours before DELETE can visit the slots in either order.
             $db->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-schedule:' || ? || ':' || ?, 0))",
                 [$playthroughId, $npcFormId]);
 
             return $db->executeStatement(
                 'DELETE FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ?
-                   AND lower(npc_plugin) = lower(?) AND (CAST(? AS text) IS NULL OR activity = ?)',
+                   AND lower(npc_plugin) = lower(?) AND (CAST(? AS text) IS NULL OR activity = ?)'
+                   . ($keepAuthored ? ' AND authored IS NOT TRUE' : ''),
                 [$playthroughId, $npcFormId, $npcPlugin, $activity, $activity]
             );
         };
@@ -256,6 +282,7 @@ final class NpcScheduleDao
             'meeting_outcome' => $row['meeting_outcome'] === null ? null : (string) $row['meeting_outcome'],
             'meeting_outcome_gamets' => $row['meeting_outcome_gamets'] === null ? null : (int) $row['meeting_outcome_gamets'],
             'meeting_arrived_gamets' => $row['meeting_arrived_gamets'] === null ? null : (int) $row['meeting_arrived_gamets'],
+            'authored' => in_array($row['authored'], [true, 't', 1, '1'], true),
         ], $this->connection()->fetchAllAssociative($sql, $params));
     }
 }

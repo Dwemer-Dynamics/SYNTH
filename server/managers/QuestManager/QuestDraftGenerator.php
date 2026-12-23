@@ -70,10 +70,10 @@ final class QuestDraftGenerator
     public static function generate(string $playthroughId, array $body, array $settings, ?Closure $completion = null): array
     {
         if (!$settings['enabled']) {
-            throw EditError::conflict('Quest drafts are off. Turn on AI Quest Drafts in Global Settings.', 'creation_disabled');
+            throw EditError::conflict('Quest drafts are off. Turn on AI Writes New Quests in Settings, World & Lore.', 'creation_disabled');
         }
         if ($settings['connector_id'] === null) {
-            throw EditError::conflict('Quest drafts need a JSON chat connector. Choose one for AI Quest Drafts Connector or Summaries.', 'no_connector');
+            throw EditError::conflict('Quest drafts need a JSON chat connector. Choose one for Quest Writing Model or Summaries.', 'no_connector');
         }
         if (array_diff(array_keys($body), ['idea', 'character_ids']) !== []) {
             throw EditError::invalid('The draft request has unexpected fields.', 'bad_body');
