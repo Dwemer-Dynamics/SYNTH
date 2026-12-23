@@ -602,6 +602,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         allowed.narrator = owner->narrator_menu_ready();
         allowed.narrator_address = allowed.narrator && owner->narrator_address_ready();
         allowed.narrator_chorus = allowed.narrator && owner->narrator_chorus_ready();
+        // With no NPC, Chat opens only to talk to the private narrator, as CHIM 4's no-target chat does.
+        if (untargeted()) allowed.chat = allowed.send = allowed.narrator;
         if (owner->connection_ready()) {
             allowed.voice_ticket = ui::detail::voice_import.ticket();
             allowed.locations = owner->location_readback().phase != utilities::LocationReadback::Phase::unavailable;
@@ -970,15 +972,18 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!event.dispatch) return true;
 
     const auto& ticket = *event.dispatch;
-    if (ticket.command.action != core::MenuBridge::Action::send) {
+    const bool narrator = ticket.command.action == core::MenuBridge::Action::narrator;
+    if (ticket.command.action != core::MenuBridge::Action::send && !narrator) {
         const auto reply = panels.dispatch(codec, scene, ticket, target.session, owner->menu_receipt(target.session),
             [&](auto work) { return owner->queue_menu_panel(std::move(work)); });
         return reply.empty() || publish(epoch, reply);
     }
     bool accepted;
     try {
-        const auto* chosen = event.listener && *event.listener ? choice(*event.listener) : &target;
+        const auto* chosen = narrator ? nullptr : event.listener && *event.listener ? choice(*event.listener) : &target;
         accepted = false;
+        // The chat opened with no NPC: its line goes to the private narrator and never to an NPC.
+        if (narrator) accepted = untargeted() && owner->submit_narrator_text(scene, ticket.command.text);
         const bool approved = !event.pair || (suggestions && suggestions->displayed &&
             suggestions->request == event.pair && suggestions->opening == previous.serial &&
             suggestions->recent == ChatPanel::get().recent(target.session.generation().value()) &&

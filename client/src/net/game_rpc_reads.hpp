@@ -231,6 +231,23 @@ using NpcSayer = std::function<std::pair<GameReadStatus, bool>(NpcTravel::Reques
     };
 }
 
+// The imported gesture check (gesture.check; flat only): one state per local FormID of the plugin.
+using GestureChecker = std::function<std::pair<GameReadStatus, std::optional<std::vector<std::string_view>>>(
+    std::string plugin, std::vector<std::uint32_t> local_ids, std::chrono::milliseconds deadline)>;
+
+[[nodiscard]] inline GestureChecker dispatched_gesture_check(runtime::GameThreadDispatcher& dispatcher,
+                                                             std::function<core::RuntimeGeneration()> generation,
+                                                             std::function<bool()> stopping) {
+    return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping)](
+               std::string plugin, std::vector<std::uint32_t> local_ids, std::chrono::milliseconds deadline) {
+        return game_rpc_detail::run_on_game_thread<std::optional<std::vector<std::string_view>>>(
+            dispatcher, generation(), stopping, deadline,
+            [plugin = std::move(plugin), local_ids = std::move(local_ids)](runtime::IFalloutRuntime& fallout) {
+                return fallout.check_gestures(plugin, local_ids);
+            });
+    };
+}
+
 // Create Character (character.spawn; flat only): the game-thread step that starts a placement, and the one that names the
 // placed actor and gives its items.
 struct CharacterSpawner final {
@@ -585,6 +602,7 @@ struct GameRpcReads final {
     bool letters{};                          // Whether bgl.letter.deliver is offered (flat only; VR has no message box yet).
     NpcTravelStarter travel;                 // Empty: npc.travel is not offered (flat only; VR moves no one).
     NpcSayer say;                            // Empty: npc.say is not offered (flat only, like npc.travel).
+    GestureChecker gestures;                 // Empty: gesture.check is not offered (flat only; VR plays no gesture).
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     RpcMethodTable::Method snapshot{};
 #endif
@@ -970,6 +988,38 @@ namespace game_rpc_detail {
             auto echo = npc_editor_echo(params);
             echo.emplace_back("state", std::string{sent ? "sent" : "not_sent"});
             return RpcResult::success(json::Value{std::move(echo)});
+        });
+    }
+    if (reads.gestures) {
+        // The Animations page's Batch Upload: whether each IDLE of one plugin exists in this game and an NPC can play it.
+        table.add("gesture.check", [check = reads.gestures, session = reads.session_id](const json::Value& params,
+                                                                                       std::chrono::milliseconds deadline) {
+            const auto* session_id = params.find("session_id");
+            const auto* request = params.find("request_id");
+            const auto* plugin = params.find("plugin");
+            const auto* forms = params.find("form_ids");
+            if (params.as_object().size() != 4 || !session_id || !valid_scoped_id(*session_id) || session_id->as_string() != session ||
+                !request || !valid_scoped_id(*request) || !plugin || !plugin->is_string() ||
+                !protocol_native::gesture_plugin(plugin->as_string()) || !forms || !forms->is_array() || forms->as_array().empty() ||
+                forms->as_array().size() > 32)
+                return RpcResult::failure("invalid_params");
+            std::vector<std::uint32_t> local_ids;
+            for (const auto& form : forms->as_array()) {
+                // `0x` and six hex digits: the FormID inside the plugin, without the load order byte.
+                const auto text = form.is_string() ? form.as_string() : std::string{};
+                const auto local = text.size() == 8 && text.starts_with("0x") ? parse_hex_form("0x00" + text.substr(2)) : std::nullopt;
+                if (!local) return RpcResult::failure("invalid_params");
+                local_ids.push_back(*local);
+            }
+            const auto [status, states] = check(plugin->as_string(), local_ids, deadline);
+            if (status != GameReadStatus::ok) return read_failure(status);
+            if (!states || states->size() != local_ids.size()) return RpcResult::failure("failed");
+            json::Value::Array rows;
+            for (std::size_t index = 0; index < local_ids.size(); ++index)
+                rows.emplace_back(json::Value::Object{{"form_id", forms->as_array()[index].as_string()},
+                                                      {"state", std::string{(*states)[index]}}});
+            return RpcResult::success(json::Value{json::Value::Object{{"session_id", session_id->as_string()},
+                {"request_id", request->as_string()}, {"plugin", plugin->as_string()}, {"states", std::move(rows)}}});
         });
     }
     if (reads.spawn) {

@@ -347,6 +347,9 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     // Take Held Item publishes with no target only while the captured scene holds exactly one item the player holds.
     if ($capability===\Synth\Managers\ActionsManager\TakeHeldItem::CAPABILITY
         && !\Synth\Managers\ActionsManager\TakeHeldItem::offered($db,$event)) return null;
+    // Interact Recipe publishes only on a described wheel action while a recipe is switched on.
+    if ($capability===\Synth\Managers\ActionsManager\InteractRecipe::CAPABILITY
+        && !\Synth\Managers\ActionsManager\InteractRecipe::offered($db,$event)) return null;
     $actor = synth_protocol_response_speaker(strval($line['speaker'] ?? ''));
     // A group wait order (WAIT_GROUP_COMMANDS) names each planned member in turn; Wait validation re-checks the order.
     if (($serverCode==='WaitHere' || $serverCode==='ReleaseWait') && ($event['protocol_version'] ?? 1)===2)
@@ -390,7 +393,11 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     $place = $capability === 'action.go_to_place'
         ? \Synth\Managers\NpcTaskManager\NpcTaskActions::wireArguments($db, $actor, $targetName) : null;
     if ($capability === 'action.go_to_place' && $place === null) return null;
-    if ($bare || $place !== null || $pace !== null || $capability === 'action.pickup_item') $targetName = '';
+    // Interact_Recipe names one switched-on recipe; the game gets that recipe's stored steps, never a free effect.
+    $recipe = $capability === \Synth\Managers\ActionsManager\InteractRecipe::CAPABILITY
+        ? \Synth\Managers\ActionsManager\InteractRecipe::wireArguments($db, $targetName) : null;
+    if ($capability === \Synth\Managers\ActionsManager\InteractRecipe::CAPABILITY && $recipe === null) return null;
+    if ($bare || $place !== null || $recipe !== null || $pace !== null || $capability === 'action.pickup_item') $targetName = '';
     $target = $targetName === '' || $nativeTarget
         ? null : synth_protocol_resolve_speaker_identity($db, $targetName);
     // CheckInventory's legacy target slot is an item filter, not an actor to resolve.
@@ -434,6 +441,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     }
     if ($bare) $arguments = [];
     if ($place !== null) $arguments = $place;
+    if ($recipe !== null) $arguments = $recipe;
     if ($pace !== null) $arguments = ['pace' => $pace];
     if ($capability === 'action.pickup_item') {
         if (!isset($arguments['item'])) return null;
@@ -1198,7 +1206,7 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                 }
                 // speech.gesture.v1: one per direct reply without an action, on its first NPC line whose mood is known.
                 $gesture = \Synth\Managers\DialogueManager\GestureCatalog::forLine(\Synth\Bootstrap::requestEvent()['json'] ?? [],
-                    $line, $gestureStreamed, $batchHasCommand);
+                    $line, $gestureStreamed, $batchHasCommand, $speaker);
                 if ($gesture !== null) $payload['gesture'] = $gesture;
                 $until = \Synth\Managers\CharacterManager\DrunkState::stumbleUntil(
                     \Synth\Bootstrap::requestEvent()['json'] ?? [], $line, $speaker

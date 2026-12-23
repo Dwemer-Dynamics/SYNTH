@@ -3239,7 +3239,7 @@
         "properties": {
           "capabilities": {
             "contains": {
-              "enum": ["speech.gesture.v1", "npc.drunk_stumble.v1"]
+              "enum": ["speech.gesture.v1", "speech.gesture.custom.v1", "npc.drunk_stumble.v1"]
             }
           }
         }

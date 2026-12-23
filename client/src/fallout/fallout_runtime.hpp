@@ -77,6 +77,8 @@ enum class RuntimeActionName : unsigned char {
     move_to,
     // A SYNTH order: follow one named nearby actor (form = that actor's FormID), never the player.
     follow_actor,
+    // Interact Recipe (recipe_steps): restores the NPC's own Health or crippled limbs and reports each step; flat only.
+    interact_recipe,
 };
 
 enum class RuntimeActionStatus : unsigned char {
@@ -179,6 +181,13 @@ struct RuntimeActionRequest final {
         bool recipient_teammate;
     };
     std::optional<SelectedStack> selected_stack{};
+    // interact_recipe only: 1 to 5 steps in order. A step runs only when every earlier step it needs applied.
+    struct RecipeStep {
+        enum class Effect : unsigned char { heal, restore_limbs } effect{};
+        float value{};
+        std::vector<std::size_t> needs;
+    };
+    std::vector<RecipeStep> recipe_steps{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.
@@ -542,6 +551,12 @@ public:
     [[nodiscard]] virtual bool npc_say(const NpcTravel::Request&, std::string_view) {
         assert_game_thread();
         return false;
+    }
+    // Game thread: whether an NPC can play each IDLE of a plugin (local FormIDs) as an imported gesture (game RPC
+    // gesture.check), one state per id. Flat only, like start_npc_travel.
+    [[nodiscard]] virtual std::optional<std::vector<std::string_view>> check_gestures(std::string_view, std::span<const std::uint32_t>) {
+        assert_game_thread();
+        return std::nullopt;
     }
 };
 

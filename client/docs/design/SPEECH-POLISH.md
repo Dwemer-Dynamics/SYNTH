@@ -169,6 +169,11 @@ With both gesture switches on, experimental `[Speech] GestureExpressions=true` a
 mouth accent. Visible text fallback for these lines uses the caption reading clock and existing text mouth shapes.
 Lip intensity zero disables accents. Native dialogue, busy mouths and unavailable playback checks suppress effects.
 No emotion channel is written. There is no voice replacement for game subtitles or change to delivery receipts.
+
+Imported gestures (Animations page, Batch Upload) are flat only and need `speech.gesture.custom.v1`. The server asks the
+running game through `gesture.check` before it saves a row, and the client runs the same record check again before it plays
+one: an IDLE of the named plugin on the human behaviour graph, started by a reviewed one-shot event, with no parent idle,
+no conditions and a third-person human clip. The same live checks and limits as the built-in cues apply after that.
 Source: `server/managers/DialogueManager/GestureCatalog.php`, `src/fallout/flat/flat_gesture.hpp`.
 
 ## Not verified

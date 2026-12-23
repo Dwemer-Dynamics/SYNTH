@@ -174,7 +174,7 @@
   },
   "$defs": {
     "gesture": {
-      "$comment": "speech.gesture.v1 (flat): one Fallout4.esm IDLE the speaker plays as this line of a direct reply starts, at most once per reply",
+      "$comment": "speech.gesture.v1 (flat): one IDLE the speaker plays as this line of a direct reply starts, at most once per reply. Any record but the reviewed Fallout4.esm ones needs speech.gesture.custom.v1 in the request",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -188,11 +188,12 @@
           "pattern": "^[a-z][a-z0-9_]{0,47}$"
         },
         "plugin": {
-          "const": "Fallout4.esm"
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,118}\\.(esm|esp|esl)$"
         },
         "form_id": {
           "type": "string",
-          "pattern": "^0x[0-9A-F]{6}$"
+          "pattern": "^0x(?!000000)[0-9A-F]{6}$"
         }
       }
     }
@@ -300,6 +301,66 @@
                   },
                   "arguments": {
                     "maxProperties": 0
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "action"
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "interact_recipe"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "properties": {
+              "action": {
+                "not": {
+                  "required": [
+                    "target"
+                  ]
+                },
+                "properties": {
+                  "capability": {
+                    "const": "action.interact_recipe"
+                  },
+                  "arguments": {
+                    "required": [
+                      "recipe",
+                      "revision",
+                      "steps"
+                    ],
+                    "maxProperties": 3
                   }
                 }
               }

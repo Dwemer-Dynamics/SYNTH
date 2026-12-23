@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The 49 built-in SYNTH actions, one declaration each, grouped by family.
+ * The 51 built-in SYNTH actions, one declaration each, grouped by family.
  *
  * This file is the single source for every built-in action: synthCanonicalActionCodes(), the prompt rows, the
  * Action Editor's base rows, the resolver and the receipts all read it through ActionRegistry. Prompt names, scopes,
@@ -882,6 +882,32 @@ final class ActionDefinitions
                         'target' => [
                             'type' => 'string',
                             'description' => 'Keep blank.',
+                        ],
+                    ],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'plugin_command',
+            ),
+            // Off by default. Offered only when the player describes an action on the wheel (InteractRecipe). The model names a
+            // recipe; the server supplies its effects and the flat game applies them to the answering NPC.
+            new ActionDeclaration(
+                code: 'InteractRecipe',
+                family: 'gear',
+                capability: 'action.interact_recipe',
+                promptName: 'Interact_Recipe',
+                description: 'Let what #PLAYER_NAME# just did treat your injuries. Use it only when #PLAYER_NAME# physically tends to you (bandages you, sets a limb, gives you medicine) and you accept. It affects only you. Put the exact name of the one treatment that matches in target.',
+                returnMessage: '#SYNTH_NAME# lets #PLAYER_NAME# treat their injuries.',
+                scopes: ['npc', 'follower'],
+                activated: false,
+                parameters: [
+                    'type' => 'object',
+                    'required' => ['target'],
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'The exact name of one listed treatment.',
                         ],
                     ],
                 ],

@@ -1,6 +1,6 @@
 #pragma once
 
-// Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item and Go To Place. The server only names the action; the
+// Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item, Go To Place and Interact Recipe. The server only names the action; the
 // game applies it through one owned Papyrus call and reports what it observed. Nothing here touches an actor:
 // validation is engine-free, the adapter (FlatNpcAction, or VrNpcAction on VR) owns the physical action.
 
@@ -9,6 +9,7 @@
 #include "fallout/fallout_runtime.hpp"
 #include "targeting/targeting.hpp"
 #include <charconv>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <utility>
@@ -18,16 +19,18 @@ namespace synth::client {
 
 [[nodiscard]] inline bool is_npc_action(std::string_view name) noexcept {
     return name == "come_closer" || name == "move_to" || name == "surrender" || name == "return_home" || name == "sleep" ||
-        name == "make_follower" || name == "pickup_item" || name == "go_to_place" || name == "take_held_item";
+        name == "make_follower" || name == "pickup_item" || name == "go_to_place" || name == "take_held_item" ||
+        name == "interact_recipe";
 }
 
-// VR runs every NPC action but Sleep (no VR bed scan) and Take Held Item (no VR held item) through VrNpcAction.
+// VR runs every NPC action but Sleep (no VR bed scan), Take Held Item (no VR held item) and Interact Recipe (its described
+// wheel action is flat) through VrNpcAction.
 [[nodiscard]] inline bool is_vr_npc_action(std::string_view name) noexcept {
-    return is_npc_action(name) && name != "sleep" && name != "take_held_item";
+    return is_npc_action(name) && name != "sleep" && name != "take_held_item" && name != "interact_recipe";
 }
 
 // Flat always lists these; VR lists its subset only once its adapter is ready (vr_adapter_ready), so the server never
-// sends VR an action it cannot run. Take Held Item is listed on its own at the end of the manifest
+// sends VR an action it cannot run. Take Held Item and Interact Recipe are listed on their own at the end of the manifest
 // (ContextPublication::capabilities).
 inline void append_npc_action_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant,
                                            bool vr_adapter_ready = false) {
@@ -62,9 +65,44 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
     return std::pair{form_id, file};
 }
 
+// Interact Recipe's arguments: the recipe's id, the revision the server read, and 1 to 5 closed steps. A step may need
+// only earlier steps.
+[[nodiscard]] inline std::optional<std::vector<runtime::RuntimeActionRequest::RecipeStep>> interact_recipe_steps(const json::Value& arguments) {
+    using Step = runtime::RuntimeActionRequest::RecipeStep;
+    if (!arguments.is_object() || arguments.as_object().size() != 3) return std::nullopt;
+    const auto* recipe = arguments.find("recipe");
+    const auto* revision = arguments.find("revision");
+    const auto* list = arguments.find("steps");
+    const auto whole = [](const json::Value* value, double maximum) {
+        return value && value->is_number() && value->as_double() >= 0.0 && value->as_double() <= maximum &&
+            value->as_double() == std::floor(value->as_double());
+    };
+    if (!recipe || !recipe->is_string() || recipe->as_string().empty() || recipe->as_string().size() > 51 ||
+        !whole(revision, 2147483647.0) || !list || !list->is_array() || list->as_array().empty() || list->as_array().size() > 5)
+        return std::nullopt;
+    std::vector<Step> steps;
+    for (const auto& item : list->as_array()) {
+        if (!item.is_object() || item.as_object().size() != 3) return std::nullopt;
+        const auto* effect = item.find("effect");
+        const auto* value = item.find("value");
+        const auto* needs = item.find("requires");
+        if (!effect || !effect->is_string() || (effect->as_string() != "heal" && effect->as_string() != "restore_limbs") ||
+            !value || !value->is_number() || !(value->as_double() >= 1.0 && value->as_double() <= 100.0) ||
+            !needs || !needs->is_array() || needs->as_array().size() > steps.size()) return std::nullopt;
+        Step step{effect->as_string() == "heal" ? Step::Effect::heal : Step::Effect::restore_limbs,
+            static_cast<float>(value->as_double()), {}};
+        for (const auto& index : needs->as_array()) {
+            if (!whole(&index, 3.0) || index.as_double() >= static_cast<double>(steps.size())) return std::nullopt;
+            step.needs.push_back(static_cast<std::size_t>(index.as_double()));
+        }
+        steps.push_back(std::move(step));
+    }
+    return steps;
+}
+
 // The NPC must be the addressed, live, non-player actor of this playthrough. Pick Up Item names one exact observed world
 // item; Move To names one captured NPC as its target; every other action carries no target and no argument. Take Held
-// Item takes the one item the player held in this turn's captured scene.
+// Item takes the one item the player held in this turn's captured scene. Interact Recipe carries its steps.
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_npc_action(const core::RuntimeSnapshot& snapshot,
     const protocol_native::Action& action, const core::CancellationToken& turn, core::SnapshotClock::time_point deadline) {
     if (action.name == "pickup_item") {
@@ -82,6 +120,7 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         !is_npc_action(action.name) || action.capability != "action." + action.name ||
         action.action_id.empty() || action.action_id.size() > 128 || (action.name == "move_to") != action.target.has_value() ||
         (action.name == "go_to_place" ? !go_to_place_arguments(action.arguments)
+            : action.name == "interact_recipe" ? !interact_recipe_steps(action.arguments)
             : !action.arguments.is_object() || !action.arguments.as_object().empty()))
         throw std::invalid_argument{"invalid NPC action owner, deadline or arguments"};
     (void)protocol_native::identity(protocol_native::identity_value(action.actor));
@@ -101,8 +140,9 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         performer = &actor;
     }
     if (!performer) throw std::invalid_argument{"NPC action actor is absent from the captured scene"};
-    // Only Surrender belongs to a fight; the others wait until the NPC is calm. The adapter checks again live.
-    const bool fighting = performer->in_combat() || performer->hostile_to_player();
+    // Only Surrender belongs to a fight; the others wait until the NPC is calm. A friend may be treated mid-fight. The
+    // adapter checks again live.
+    const bool fighting = (performer->in_combat() && action.name != "interact_recipe") || performer->hostile_to_player();
     if (action.name == "surrender" ? !performer->in_combat() : fighting)
         throw std::invalid_argument{action.name == "surrender" ? "Surrender requires an NPC in combat" : "the NPC is in combat or hostile"};
     // Move To: one captured, live, calm NPC of this playthrough near the performer, never the player or the performer.
@@ -134,6 +174,7 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         : action.name == "return_home" ? runtime::RuntimeActionName::return_home
         : action.name == "sleep" ? runtime::RuntimeActionName::sleep
         : action.name == "go_to_place" ? runtime::RuntimeActionName::go_to_place
+        : action.name == "interact_recipe" ? runtime::RuntimeActionName::interact_recipe
         : action.name == "take_held_item" ? runtime::RuntimeActionName::take_held_item : runtime::RuntimeActionName::make_follower;
     runtime::RuntimeActionRequest request{name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn,
         deadline, action.action_id};
@@ -143,6 +184,7 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         request.form = place->first;
         request.form_plugin = place->second;
     }
+    if (action.name == "interact_recipe") request.recipe_steps = *interact_recipe_steps(action.arguments);
     return request;
 }
 

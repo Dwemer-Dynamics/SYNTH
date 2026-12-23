@@ -235,8 +235,8 @@ struct Action {
 };
 // conversation_id is the request's own id echoed by the server (dialogue.conversation); empty when none.
 struct Start { std::string server_version; std::string conversation_id; };
-// One Fallout4.esm IDLE (local FormID) named by its reviewed cue.
-struct DialogueGesture { std::string cue; std::uint32_t idle_form_id{}; };
+// One IDLE (its plugin and local FormID) named by its cue: a reviewed Fallout4.esm one, or an imported one.
+struct DialogueGesture { std::string cue; std::string plugin; std::uint32_t idle_form_id{}; };
 struct Dialogue {
     Speaker speaker;
     std::string text;
@@ -800,22 +800,30 @@ inline NarratorState narrator_state(const json::Value& value) {
     }
     return out;
 }
+// A plugin file name an imported gesture may come from (response-line.schema.json $defs/gesture).
+[[nodiscard]] inline bool gesture_plugin(std::string_view plugin) noexcept {
+    const auto alnum = [](unsigned char ch) { return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'); };
+    return plugin.size() >= 5 && plugin.size() <= 123 && alnum(static_cast<unsigned char>(plugin.front())) &&
+           std::ranges::all_of(plugin, [&](unsigned char ch) { return alnum(ch) || ch == ' ' || ch == '.' || ch == '_' || ch == '-'; }) &&
+           (plugin.ends_with(".esm") || plugin.ends_with(".esp") || plugin.ends_with(".esl"));
+}
 // speech.gesture.v1: a malformed gesture is refused on its own; the line that carries it is still delivered.
 [[nodiscard]] inline std::optional<DialogueGesture> dialogue_gesture(const json::Value& value) noexcept {
     try {
         closed_object(value, {"cue", "plugin", "form_id"});
         auto cue = text(value, "cue");
+        auto plugin = text(value, "plugin");
         const auto form = text(value, "form_id");
         const auto upper_hex = [](unsigned char ch) { return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F'); };
         if (cue.empty() || cue.size() > 48 || cue.front() < 'a' || cue.front() > 'z' ||
             !std::ranges::all_of(cue, [](unsigned char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_'; }) ||
-            text(value, "plugin") != "Fallout4.esm" || form.size() != 8 || !form.starts_with("0x") ||
+            !gesture_plugin(plugin) || form.size() != 8 || !form.starts_with("0x") ||
             !std::ranges::all_of(std::string_view{form}.substr(2), upper_hex))
             return std::nullopt;
         std::uint32_t idle{};
         std::from_chars(form.data() + 2, form.data() + form.size(), idle, 16);
         if (idle == 0) return std::nullopt;
-        return DialogueGesture{std::move(cue), idle};
+        return DialogueGesture{std::move(cue), std::move(plugin), idle};
     } catch (...) {
         return std::nullopt;
     }
@@ -938,7 +946,7 @@ inline Line decode_line(std::string_view wire) {
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
         closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
                                   "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument", "location_form_id", "location_origin_plugin",
-                                  "pace", "worn"});
+                                  "pace", "worn", "recipe", "revision", "steps"});
         Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                        text(a,"capability"),identity(required(a,"actor")),std::move(target),
                        arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
@@ -974,6 +982,9 @@ inline Line decode_line(std::string_view wire) {
                 worn->as_array().size() < 2 || worn->as_array().size() > 10)
                 throw std::invalid_argument{"invalid worn gear selection"};
         }
+        // Interact Recipe alone carries a recipe; prepare_npc_action checks its closed steps.
+        if (decoded.name != "interact_recipe" && (arguments.find("recipe") || arguments.find("revision") || arguments.find("steps")))
+            throw std::invalid_argument{"recipe arguments on another action"};
         // Set Pace alone carries a pace; the order adapter checks the closed word.
         if (arguments.find("pace") && decoded.name != "set_pace") throw std::invalid_argument{"pace argument on another action"};
         // A plugin action (action.plugin) names only the registered id and its one text argument; no other action may.

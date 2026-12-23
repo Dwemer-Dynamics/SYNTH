@@ -23,6 +23,8 @@
     const message = byId('chat-input');
     // True while the chat shows CHIM 4's no-target state (showNobodyChat).
     let nobodyChat = false;
+    // True in the chat opened with no NPC while the private narrator can answer (showNarratorChat).
+    let narratorChat = false;
     const note = byId('note');
     const discard = byId('discard-chat');
     let lastEditor = null;
@@ -162,8 +164,10 @@
     function syncControls() {
         syncSuggestions();
         const busy = savingNote || !!pendingSend;
-        message.disabled = busy;
-        byId('send').disabled = busy || controlsBusy || groupUnavailable();
+        // The no-NPC chat has nobody to hear a line until a narrator is Talking.
+        const silent = narratorChat && !narratorTab.answering();
+        message.disabled = busy || silent;
+        byId('send').disabled = busy || silent || controlsBusy || groupUnavailable();
         chat.querySelectorAll('#chat-controls :is(button,select,input), #advanced-ai :is(button,select)').forEach(node => {
             node.disabled = controlsBusy || !!pendingSend || (node.id === 'chat-model' && !node.querySelector('option:not([disabled])'));
         });
@@ -783,7 +787,7 @@
         showScene(false);
         byId('lines').textContent = byId('chat-target-list').textContent = '';
         byId('recipient').classList.remove('is-nobody');
-        nobodyChat = false;
+        nobodyChat = narratorChat = false;
         message.value = note.value = '';
         byId('send-status').textContent = byId('note-status').textContent = '';
         message.disabled = byId('send').disabled = byId('send').hidden = false;
@@ -993,6 +997,42 @@
         chat.querySelector('.thread [data-close]').focus();
     }
 
+    // The chat opened with no NPC while the private narrator can answer (CHIM 4 screen 42 with a narrator). The Narrator
+    // tab leads; Talk on a narrator enables the line box, and Send goes to that narrator only.
+    function showNarratorChat() {
+        narratorChat = true;
+        const empty = document.createElement('li');
+        empty.className = 'scene-empty';
+        empty.textContent = 'No NPCs nearby.';
+        byId('chat-target-list').replaceChildren(empty);
+        const quiet = document.createElement('p');
+        quiet.className = 'chat-empty';
+        quiet.textContent = 'Nothing said yet.';
+        if (!byId('lines').childElementCount) byId('lines').replaceChildren(quiet);
+        showScene(true);
+        showDescription(false);
+        showNarratorTab();
+        syncNarratorChat();
+        byId('chat-scene-toggle').focus();
+    }
+
+    // Who the no-NPC chat's line goes to, kept in step with the Narrator tab's Talking row.
+    function syncNarratorChat() {
+        if (!narratorChat) return;
+        const answering = narratorTab.answering();
+        const recipient = byId('recipient');
+        recipient.textContent = recipient.title = answering || 'Nobody';
+        recipient.classList.toggle('is-nobody', !answering);
+        const available = narratorTab.available();
+        message.placeholder = answering ? 'Say something to ' + answering + '...' : available === false ?
+            'Nobody nearby can hear you. Look at an NPC and open the chat again.' : narratorTab.empty() ?
+            'Nobody nearby can hear you. Create a narrator under Edit Narrators, then Make Active.' :
+            'Nobody nearby can hear you. Press Talk on a narrator to speak to it.';
+        // A server without the narrator keeps the plain no-target state.
+        if (available === false && byId('show-npcs').getAttribute('aria-pressed') !== 'true') showDescription(false);
+        syncControls();
+    }
+
     function showMenu(data) {
         if (hasLayout && corners.every(select => can(select.id))) requestHud();
         hideItemNpc();
@@ -1096,10 +1136,12 @@
             path.setAttribute('d', 'M4 5h16v11H9l-5 4z');
             icon.append(path);
             button.append(icon, 'Chat');
-            button.dataset.help = 'Open SYNTH Chat to type a line';
+            button.dataset.help = can('chat') ? 'Open SYNTH Chat to talk to the narrator' : 'Open SYNTH Chat to type a line';
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
-                showNobodyChat();
+                // As in CHIM 4, the narrator can still be talked to with nobody in range; without one the chat stays silent.
+                if (can('chat')) enterWheelSlot('talk');
+                else showNobodyChat();
             };
             byId('shortcuts').append(button);
         }
@@ -2189,6 +2231,8 @@
         (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
         if (can('standingNoteRead')) readNote();
         byId('context-bar').hidden = false;
+        // Only the chat opened with no NPC has no name; it talks to the narrator.
+        if (!data.name && can('narrator')) showNarratorChat();
     }
 
     const captions = byId('lines');
@@ -2239,6 +2283,8 @@
 
     // Keep the first surviving visible row stable across eviction or snapshot replacement.
     function updateCaptions(earlier, live) {
+        // The no-NPC chat's "Nothing said yet." gives way to the first caption.
+        if (live || earlier.length) captions.querySelector('.chat-empty')?.remove();
         const follow = nearEnd();
         const rows = Array.from(captions.children);
         const top = captions.scrollTop;
@@ -3005,6 +3051,7 @@
         clearSuggestions(!selected);
         pendingSend = ++request;
         syncControls();
+        if (narratorChat) return command('narratorSend', {text}, pendingSend);
         if (selected) return command('sendSuggestion', {rid: 1, pair: selected, text: speech}, pendingSend);
         const action = directRow === undefined ? 'send' : directRow ? 'sendDirect' : 'sendAuto';
         command(action, {rid: directRow || 1, text}, pendingSend);
@@ -3318,7 +3365,7 @@
                 talk.className = 'scene-direct';
                 talk.textContent = talking ? '✓ Talking' : 'Talk';
                 talk.setAttribute('aria-pressed', String(talking));
-                talk.title = talking ? 'Talk to the NPCs again' :
+                talk.title = talking ? (narratorChat ? 'Stop talking to ' + entry.name : 'Talk to the NPCs again') :
                     everyone ? 'Talk to every narrator in the chorus. Start a line with a name to choose who answers.' : 'Talk to ' + entry.name;
                 // Talking to a narrator that is not the active one needs a newer server.
                 talk.disabled = !state.available || (!talking && !everyone && entry.id !== state.selected && !can('narratorAddress'));
@@ -3451,12 +3498,13 @@
             if (wasTalking !== null && wasTalking !== state.talking && !chat.hidden && byId('notes').hidden && !dirty()) {
                 const inside = tab.contains(document.activeElement);
                 if (state.talking) showNarratorTab();
-                else {
+                else if (!narratorChat) {
                     showDescription(false);
                     if (inside) byId('show-npcs').focus();
                 }
             }
             wasTalking = state.talking;
+            syncNarratorChat();
         }
 
         function receiveLibrary(data) {
@@ -3627,6 +3675,13 @@
 
         return {
             dirty,
+            // Who a line goes to while a narrator is Talking, else ''.
+            answering: () => !state?.talking ? '' : state.chorus ? 'Narrator Chorus' : state.object ? 'Object' :
+                name(state.addressed || state.selected) || 'Narrator',
+            // False once the host says the narrator is unavailable; null until it says.
+            available: () => state ? state.available : null,
+            // True once the host says this save has no narrator yet.
+            empty: () => !!state?.loaded && !state.roster.length,
             state: receiveState,
             library: data => receiveLibrary(data),
             // Show the tab; the list and Talking rows stay as the host last said.
@@ -3680,7 +3735,7 @@
         const available = can('standingNoteRead') || !!note.value || !!note.dataset.saved;
         byId('description').hidden = !available;
         const fallback = byId('description-unavailable');
-        if (fallback) fallback.hidden = available || nobodyChat;
+        if (fallback) fallback.hidden = available || nobodyChat || narratorChat;
         const expanded = open && available;
         byId('chat-target-list').hidden = expanded;
         if (groupTools) groupTools.hidden = expanded || !can('manualGroup');
