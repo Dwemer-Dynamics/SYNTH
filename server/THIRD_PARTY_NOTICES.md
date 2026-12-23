@@ -71,13 +71,11 @@ The full-size `synth.png` stays the unchanged source and is not loaded by the UI
 panorama supplied by the project's human maintainer on 2026-10-06. No author, source or license
 is recorded for the supplied original here.
 
-`ui/images/synth-navbar-banner-seamless.png` (2170x725 PNG, SHA-256
-`a5cb72539ce082a0b285d510de023b8d94cc0f0d538380b975b11723f65ebf14`) is an AI-generated derivative
-created at the maintainer's request to blend the horizontal repeat boundary. It includes black
-padding above and below the panoramic strip. `ui/css/navbar.css` displays it at native width,
-centre-cropped inside the navbar so that padding is outside the visible area. The scene repeats
-horizontally under a dark overlay, moving right to left by one image width every 120 seconds.
-The animation is off when the viewer asks for reduced motion.
+`ui/assets/navbar-panorama.jpg` (9290x128 JPEG) is the navbar background since 2026-12-22. It
+joins ten original AI-generated oil paintings of Fallout 4 places, made at the maintainer's request
+from in-game screenshots and concept art on the Fallout Wiki (fallout.fandom.com). The scenes and
+every reference picture are listed in `ui/assets/navbar-panorama.md`. It replaced the earlier
+`ui/images/synth-navbar-banner-seamless.png`, an AI-generated seamless derivative of the banner above.
 
 ## Removed for missing provenance
 
@@ -92,7 +90,7 @@ These inherited images were removed for the same reason: the Fallout-style defau
 `ui/images/worldknowledge_infinium.png`, the game-scene navbar strip `ui/images/navbarback.png`,
 and the unused Dialectic wordmarks `ui/images/serverlogo.png` and `serverlogodev.png`. Original
 SVG primitives (`ui/images/npc/portrait-*.svg`, `ui/images/worldknowledge.svg`) replace the
-active ones, and the navbar uses the maintainer-supplied banner described above. The release audit rejects the old files and any
+active ones, and the navbar uses the panorama described above. The release audit rejects the old files and any
 UI reference to them.
 
 The unused `ui/images/DwemerDynamics.png` was also removed in the inspector-backend cleanup;

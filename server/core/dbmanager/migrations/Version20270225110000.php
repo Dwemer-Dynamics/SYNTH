@@ -8,7 +8,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 // A save restores a narrator's own switches and prompts with the voice and personality it applied.
-final class Version20270223100000 extends AbstractMigration
+final class Version20270225110000 extends AbstractMigration
 {
     // Describe the additive change in the migration ledger.
     public function getDescription(): string
