@@ -2,6 +2,7 @@
 
 namespace Synth\Drivers\Llm;
 
+require_once dirname(__DIR__, 2).'/drivers/llm/Native/provider_stream.php';
 
 
 // Auto Chat's player connector (CORE_CONNECTOR_PLAYER) as one bounded plain-text completion. Unlike
