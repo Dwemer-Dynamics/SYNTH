@@ -345,6 +345,12 @@
     outline: none;
 }
 #master-modal .setting-btn:is(:hover, :focus):not(:disabled) svg { color: var(--fo-ink); }
+/* CHIM 4 display switch badge: On or Off at the tile's right edge, lit while on. */
+#master-modal .setting-btn .panel-state { margin-left: auto; color: var(--muted); font-size: .8em; letter-spacing: .04em; }
+#master-modal .setting-btn[aria-pressed="true"] { border-color: var(--fo); }
+#master-modal .setting-btn[aria-pressed="true"] .panel-state { color: var(--fo); }
+#master-modal .setting-btn:is(:hover, :focus):not(:disabled) .panel-state { color: var(--fo-ink); }
+#master-modal .setting-btn[aria-busy="true"] .panel-state { opacity: .55; }
 #master-modal header [data-close] { border: 1px solid var(--frame); background: var(--surface-raised); }
 #master-menu-server { color: var(--synth-online); letter-spacing: .08em; text-transform: uppercase; }
 #master-menu-server.offline { color: var(--warn); }
@@ -367,8 +373,3 @@
 @media (max-width: 840px) {
     #master-modal .menu-header-actions { flex-wrap: wrap; justify-content: flex-end; }
 }
-/* Recent Context switch (CHIM 4 context-window-button): an On/Off badge at the end of the row, lit while on. */
-#master-modal .setting-btn .panel-state { margin-left: auto; font-size: .8em; letter-spacing: .1em; color: var(--muted); }
-#master-modal .setting-btn[aria-pressed="true"] { border-color: var(--frame); }
-#master-modal .setting-btn[aria-pressed="true"] .panel-state { color: var(--fo); }
-#master-modal .setting-btn:is(:hover, :focus):not(:disabled) .panel-state { color: var(--fo-ink); }

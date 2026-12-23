@@ -87,12 +87,24 @@ public:
             auto current = store.load();
             std::string code;
             Value::Object defaultConflict;
+            std::optional<std::string> addressNotice;
             if (request) {
                 if (!matches(message, "revision", revision_) || current != acknowledged_) {
                     code = "stale";
                 } else if (op == "read" && message.as_object().size() == 6) {
                     ready_ = argReady;
                     refreshed_ = true;
+                } else if (op == "address" && message.as_object().size() == 7) {
+                    // The Status tab's Server Address card: the title page's check and write, then a readback.
+                    const auto typed = message.find("value");
+                    if (!typed || !typed->is_string()) {
+                        code = "invalid";
+                    } else {
+                        const auto saved = store.save_address(typed->as_string());
+                        addressNotice = saved.notice;
+                        if (!saved.saved) code = "address";
+                        current = store.load();
+                    }
                 } else {
                     code = edit(message, op, devices, current, store, valid, defaultConflict);
                 }
@@ -116,7 +128,8 @@ public:
                 })) build = "unknown";
             Value::Object status{
                 {"asOf", refreshed_ ? "refresh" : "opening"}, {"build", std::string{build}},
-                {"session", !ready_ ? "unknown" : *ready_ ? "ready" : "not_ready"}};
+                {"session", !ready_ ? "unknown" : *ready_ ? "ready" : "not_ready"},
+                {"server", current.server.base_url.size() <= 512 ? current.server.base_url : std::string{}}};
             Value::Object reply{
                 {"schema", 1}, {"opening", std::to_string(page_.opening)},
                 {"generation", std::to_string(page_.generation)}, {"request", request},
@@ -124,6 +137,7 @@ public:
                 {"code", code}, {"status", std::move(status)},
                 {"values", std::move(values)}, {"devices", std::move(choices)}};
             if (!defaultConflict.empty()) reply.emplace_back("defaultConflict", std::move(defaultConflict));
+            if (addressNotice) reply.emplace_back("addressNotice", std::move(*addressNotice));
             return json::write(std::move(reply),
                 {65536, 5, 1024, 33, 64});
         } catch (...) {

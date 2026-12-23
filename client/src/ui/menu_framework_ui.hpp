@@ -1643,6 +1643,14 @@ public:
 #endif
     }
 
+    // The main menu's Info HUD switch shows this flag; empty when the framework cannot draw the status card.
+    [[nodiscard]] static std::optional<bool> status_hud_shown() noexcept {
+#if SYNTH_HAS_MENU_FRAMEWORK
+        if (F4SEMenuFramework::IsInstalled()) return detail::status_hud_visible.load(std::memory_order_relaxed);
+#endif
+        return std::nullopt;
+    }
+
     // `IsInstalled` is a plain `GetModuleHandleW` probe: it resolves no framework
     // export and reads no renderer-owned state, so it is the one framework entry
     // point with no owning thread. It is still not for the per-frame pump - the
