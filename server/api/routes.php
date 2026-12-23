@@ -161,10 +161,10 @@ if (preg_match('#^tts/cloning/[a-z]+(?:/[a-z]+)?$#D', $route) === 1) {
     $synthApiRoutes[$route] = [str_contains(substr($route, strlen('tts/cloning/')), '/') ? ['POST'] : ['GET', 'HEAD'], 'tts/cloning.php'];
 }
 
-// The library pages' CSV tools (R13c): downloads (GET) and import, delete all and catalog sync (POST); the handler checks the rest.
+// The library pages' file tools (R13c): downloads and Recently Deleted (GET); import, restore, delete all and catalog sync (POST); the handler checks the rest.
 if (preg_match('#^library/[a-z]+/[a-z.-]+$#D', $route) === 1
     || in_array($route, ['library/npcbio/import/review', 'library/items/import/review'], true)) {
-    $synthApiRoutes[$route] = [str_ends_with($route, '.csv') ? ['GET'] : ['POST'], 'library/files.php'];
+    $synthApiRoutes[$route] = [preg_match('#\.(?:csv|json)$|/removed$#D', $route) === 1 ? ['GET'] : ['POST'], 'library/files.php'];
 }
 
 // The SYNTH NPCs page's admin routes (R13c): gallery pictures, bulk actions and an NPC's picture; R13d added the template

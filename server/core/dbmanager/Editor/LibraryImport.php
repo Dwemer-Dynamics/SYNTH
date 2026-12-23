@@ -45,7 +45,7 @@ final class LibraryImport
              ) s ON s.normalized = lower(btrim(r.data->>'npc_name', $2))";
         $fields = $this->items
             ? 't.origin'
-            : "lower(btrim(r.data->>'npc_name', $2)) AS normalized, t.npc_name,
+            : "t.origin, lower(btrim(r.data->>'npc_name', $2)) AS normalized, t.npc_name,
                s.stock_matches, s.stock_name, s.stock_version, s.stock_location,
                count(t.npc_name) OVER (PARTITION BY r.position) AS matches";
         $result = $this->query(
@@ -68,7 +68,7 @@ final class LibraryImport
     {
         $keys = $this->items ? 'plugin, baseid' : 'npc_name';
         $values = $this->items ? 'name, description, origin'
-            : 'core, worldknowledge_tags, npc_static_bio, personality, appearance, relationships, occupation, skills, speechstyle, goals, voiceid, gender, race, refid';
+            : 'core, worldknowledge_tags, npc_static_bio, personality, appearance, relationships, occupation, skills, speechstyle, goals, voiceid, gender, race, refid, origin';
         $result = $this->query(
             "INSERT INTO {$this->table} ($keys, $values)
              SELECT $keys, $values FROM jsonb_populate_recordset(NULL::{$this->table}, $1::jsonb)
