@@ -458,7 +458,7 @@ final class HistoryRollbackDao
             WHERE h.request_id IS NULL AND e.type='npc_editor' AND e.delivery_state='derived'
               AND e.sess=h.playthrough_id AND e.synth_session_id=h.session_id AND e.synth_generation=h.generation
               AND e.synth_context_sequence=h.context_sequence AND e.synth_request_id IS NULL
-              AND e.data='Private event' AND e.people='' AND e.party='' AND e.location=''
+              AND e.data IN ('Private event','Private sighting') AND e.people='' AND e.party='' AND e.location=''
               AND e.utterance_id IS NULL AND e.gamets>0")) {
             return ['status' => 'too_large'];
         }

@@ -94,15 +94,15 @@ final class WorldManager
 
     /**
      * The `<world>` block of a prompt, with a leading blank line, or an empty string when nothing is known. A fallback is used
-     * only when the payload has no location (or weather); it is the caller's older lookup.
+     * only when the payload has no location (or weather); it is the caller's older lookup. $extra adds more lines, tag => text.
      */
-    public function promptBlock(string $fallbackLocation = '', string $fallbackWeather = ''): string
+    public function promptBlock(string $fallbackLocation = '', string $fallbackWeather = '', array $extra = []): string
     {
         $lines = [];
         $worldspace = $this->worldspace();
         $location = trim($this->location()) !== '' ? trim($this->location()) : trim($fallbackLocation);
         $weather = $this->weather() !== '' ? $this->weather() : trim($fallbackWeather);
-        foreach (['worldspace' => $worldspace, 'location' => $location, 'weather' => $weather, 'date' => $this->date(), 'time' => $this->time()] as $tag => $value) {
+        foreach (['worldspace' => $worldspace, 'location' => $location, 'weather' => $weather, 'date' => $this->date(), 'time' => $this->time()] + $extra as $tag => $value) {
             if ($value !== '') {
                 $lines[] = '  <'.$tag.'>'.htmlspecialchars(trim($value), ENT_QUOTES | ENT_XML1, 'UTF-8').'</'.$tag.'>';
             }
