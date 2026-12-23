@@ -1607,6 +1607,260 @@ void test_music_performance_client_round_trip_and_timeout_protection() {
     }
 }
 
+
+void test_object_npc_all_kinds_presence_lifecycle_and_cancel() {
+    using namespace synth;
+    using synth::client::ObjectNpcs;
+
+    // 1. ONPC store backward compatibility + previous_name encode/decode/remove.
+    {
+        const core::ObjectNpcBinding b1{"Fallout4.esm", 0x0001F2A3U, "Fallout4.esm", 0x00059B02U};
+        const core::ObjectNpcBinding b2{"Fallout4.esm", 0x0001F2A4U, "Fallout4.esm", 0x00059B03U};
+        const std::vector<core::ObjectNpcRecord> recs{
+            {b1, 0xFF004321U, "Skully", "Desk Fan"},
+            {b2, std::nullopt, "Console Nine", ""},
+        };
+        const auto bytes = core::encode_object_npc_records(recs);
+        CHECK(bytes.has_value());
+        const auto decoded = core::decode_object_npc_records(*bytes);
+        CHECK(decoded.has_value() && decoded->size() == 2);
+        CHECK((*decoded)[0].previous_name == "Desk Fan");
+        CHECK((*decoded)[0].moved == 0xFF004321U);
+        CHECK((*decoded)[1].previous_name.empty());
+
+        core::ObjectNpcStore store;
+        store.restore(*decoded);
+        CHECK(store.previous_name_for(b1) == "Desk Fan");
+        CHECK(!store.previous_name_for(b2).has_value());
+        CHECK(store.set_previous_name(b2, "Vault-Tec Terminal"));
+        CHECK(store.previous_name_for(b2) == "Vault-Tec Terminal");
+        CHECK(store.remove(b1));
+        CHECK(store.size() == 1 && !store.previous_name_for(b1).has_value());
+    }
+
+    // 2. All Fallout 4 object kinds (terminal, activator/radio, container, furniture, flora, loose item) + 1024u look ray.
+    const auto gen = core::RuntimeGeneration::initial();
+    const core::WorldPose pose{{0, 0, 0}, core::UnitVector3::from({1, 0, 0}),
+                               core::UnitVector3::from({0, 0, 1})};
+    const std::vector<core::LoadedPlugin> plugins{{"Fallout4.esm", false, 0, 0, 0, "00"}};
+
+
+    const core::NearbyItemSnapshot fan_item{0x0001F2A3U, 0x00059B02U, 0x00001000U, std::string{"Fallout4.esm"},
+        "Fallout4.esm", "Fallout4.esm", "Desk Fan", {180, 0, 0}, 180.0, 2.0, 1, 10, 0x23, false, false, false};
+    const core::PointOfInterestSnapshot term_poi{0x0002A001U, 0x0003A001U, 0x00001000U, std::string{"Fallout4.esm"},
+        "Fallout4.esm", "Fallout4.esm", "Vault-Tec Terminal", "terminal", {500, 0, 0}, 500.0, false, true};
+    const core::PointOfInterestSnapshot radio_poi{0x0002A002U, 0x0003A002U, 0x00001000U, std::string{"Fallout4.esm"},
+        "Fallout4.esm", "Fallout4.esm", "Diamond City Radio", "activator", {260, 0, 0}, 260.0, false, false};
+    const core::PointOfInterestSnapshot chest_poi{0x0002A003U, 0x0003A003U, 0x00001000U, std::string{"Fallout4.esm"},
+        "Fallout4.esm", "Fallout4.esm", "Steamer Trunk", "container", {310, 0, 0}, 310.0, false, false};
+    const core::PointOfInterestSnapshot chair_poi{0x0002A004U, 0x0003A004U, 0x00001000U, std::string{"Fallout4.esm"},
+        "Fallout4.esm", "Fallout4.esm", "Patio Chair", "furniture", {340, 0, 0}, 340.0, false, false};
+    const core::PointOfInterestSnapshot flora_poi{0x0002A005U, 0x0003A005U, 0x00001000U, std::string{"Fallout4.esm"},
+        "Fallout4.esm", "Fallout4.esm", "Mutfruit Plant", "flora", {380, 0, 0}, 380.0, false, false};
+    const core::PointOfInterestSnapshot door_poi{0x0002A006U, 0x0003A006U, 0x00001000U, std::string{"Fallout4.esm"},
+        "Fallout4.esm", "Fallout4.esm", "Vault Door", "door", {120, 0, 0}, 120.0, false, false};
+
+    auto make_snap = [&](std::vector<core::NearbyItemSnapshot> items,
+                         std::vector<core::PointOfInterestSnapshot> pois,
+                         std::vector<core::InventoryItemSnapshot> inv = {}) {
+        core::ActorSnapshot pl{0x14, "Sole Survivor", {0, 0, 0}, "Fallout4.esm", "save:obj-all"};
+        if (!inv.empty()) pl = pl.with_inventory(std::move(inv), "complete");
+        return std::make_shared<const core::RuntimeSnapshot>(
+            core::Game::fallout4, core::RuntimeVariant::flat, gen, 1, core::SnapshotClock::now(), pose,
+            std::nullopt, std::nullopt, std::nullopt, std::move(pl), std::vector<core::ActorSnapshot>{},
+            100, std::nullopt, plugins, std::vector<core::QuestSnapshot>{},
+            std::move(items), std::move(pois), std::string{}, std::string{"complete"}, std::string{"complete"});
+    };
+
+    // aimed_bound_object finds the 500u terminal via 1024u look ray; door is excluded from candidates.
+    const auto all_snap = make_snap({fan_item}, {term_poi, radio_poi, chest_poi, chair_poi, flora_poi, door_poi});
+    const auto all_candidates = core::talking_object_candidates(*all_snap);
+    CHECK(all_candidates.size() == 6);  // item + terminal + activator + container + furniture + flora (no door)
+    const auto ray_hit = core::aimed_bound_object(*all_snap, [](const core::TalkingObjectIdentity& id) {
+        return id.ref_id == 0x0002A001U;
+    });
+    CHECK(ray_hit.has_value() && ray_hit->kind == core::TalkingObjectKind::terminal);
+
+    // 3. Full ObjectNpcs workflow: register terminal + list (public terminal + private radio) -> delete -> refresh_world_names restore.
+    struct ObjLifecycleWire final : client::IHttpTransport {
+        std::atomic_int list_stage{0};
+        client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+            const auto event = json::parse(request.body);
+            const auto type = protocol_native::text(event, "type");
+            const auto req_id = protocol_native::text(event, "request_id");
+            const auto turn_id = protocol_native::text(event, "turn_id");
+            const auto g = protocol_native::integer(event, "generation");
+            auto mk = [&](std::string ltype, std::string lid, json::Value payload) {
+                return json::write(json::Value{protocol_native::object({
+                    {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                    {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                    {"request_id", req_id}, {"turn_id", turn_id}, {"generation", g},
+                    {"game", "fo4"}, {"runtime_variant", "flat"}, {"context_sequence", std::uint64_t{0}},
+                    {"payload", std::move(payload)}})}) + "\n";
+            };
+            std::string body = mk("response_start", req_id + ":s",
+                json::Value{protocol_native::object({{"server_version", "0.1.0"}})});
+            if (type == "init") {
+                body += mk("status", req_id + ":st",
+                    json::Value{protocol_native::object({{"code", "init_accepted"}, {"object_npcs", true}})});
+            } else if (type == "npc_add") {
+                const auto& payload = protocol_native::required(event, "payload");
+                const auto op = protocol_native::text(payload, "action");
+                if (op == "register") {
+                    const auto actor = protocol_native::required(payload, "actor");
+                    const auto binding = protocol_native::required(payload, "binding");
+                    const auto d = json::write(json::Value{protocol_native::object({
+                        {"character_id", std::uint64_t{801}},
+                        {"binding", binding},
+                        {"name", protocol_native::text(actor, "display_name")},
+                        {"private", false}, {"talk_while_carried", true}})});
+                    body += mk("status", req_id + ":reg",
+                        json::Value{protocol_native::object({{"code", "object_npc_registered"}, {"detail", d}})});
+                } else if (op == "list") {
+                    const auto stage = list_stage.load();
+                    const auto term_detail = json::write(json::Value{protocol_native::object({
+                        {"binding", json::Value{protocol_native::object({
+                            {"ref_plugin", "Fallout4.esm"}, {"ref_id", "0x0002A001"},
+                            {"base_plugin", "Fallout4.esm"}, {"base_id", "0x0003A001"}})}},
+                        {"name", "Console Nine"}, {"private", false}, {"talk_while_carried", true}})});
+                    const auto radio_detail = json::write(json::Value{protocol_native::object({
+                        {"binding", json::Value{protocol_native::object({
+                            {"ref_plugin", "Fallout4.esm"}, {"ref_id", "0x0002A002"},
+                            {"base_plugin", "Fallout4.esm"}, {"base_id", "0x0003A002"}})}},
+                        {"name", "Secret Radio"}, {"private", true}, {"talk_while_carried", true}})});
+                    if (stage == 0) {
+                        body += mk("status", req_id + ":l1",
+                            json::Value{protocol_native::object({{"code", "object_npc_listed"}, {"detail", term_detail}})});
+                        body += mk("status", req_id + ":l2",
+                            json::Value{protocol_native::object({{"code", "object_npc_listed"}, {"detail", radio_detail}})});
+                    } else if (stage == 1) {
+                        // Stage 1: Console Nine deleted on server; only Secret Radio remains.
+                        body += mk("status", req_id + ":l2",
+                            json::Value{protocol_native::object({{"code", "object_npc_listed"}, {"detail", radio_detail}})});
+                    }
+                }
+            }
+            body += mk("response_end", req_id + ":e", json::Value{protocol_native::object({{"status", "complete"}})});
+            return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+        }
+        void cancel_all() noexcept override {}
+    };
+
+    ObjLifecycleWire wire;
+    client::SynthClient synth_client{wire, client::SessionOptions{
+        .runtime_session_id = "session:obj-all", .runtime_variant = "flat",
+        .client_version = "0.1.0", .runtime_version = "1.11.240",
+        .capabilities = {"npc.object.v1"}, .protocol_version = 2}};
+    CHECK(synth_client.initialize(gen.value(), false).status == client::RequestStatus::complete);
+    tasks::TaskLanes lanes{{tasks::LaneConfig{"network", 8, 1, 3}}, 1};
+    std::atomic_bool terminal{false};
+    core::CancellationSource session{gen};
+    core::ObjectNpcStore store;
+    std::vector<std::string> notices;
+    ObjectNpcs object_npcs{{synth_client, lanes, terminal, session.token(),
+        [&](std::string msg) { notices.push_back(std::move(msg)); }, &store}};
+
+    // Before listing, menu_items offers all 6 eligible non-door objects, aimed 500u terminal FIRST!
+    const auto menu = object_npcs.menu_items(*all_snap, {});
+    CHECK(menu.size() == 6);
+    CHECK(menu.front().identity.ref_id == 0x0002A001U && menu.front().kind == core::TalkingObjectKind::terminal);
+
+    // /npc make works on the 500u aimed terminal (not rejected as non-item!).
+    const auto make_cmd = ObjectNpcs::parse("/npc make Console Nine | Helpful vault computer");
+    CHECK(make_cmd.has_value() && !make_cmd->malformed);
+    object_npcs.make(all_snap, *make_cmd, {});
+    for (int i = 0; i < 40 && notices.empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    CHECK(!notices.empty() && notices.back().find("Console Nine") != std::string::npos);
+
+    // Pump list stage 0 (Console Nine public + Secret Radio private).
+    object_npcs.request_refresh();
+    object_npcs.pump("save:obj-all");
+    for (int i = 0; i < 60 && object_npcs.around(*all_snap, 1024.0, true).size() < 2; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+
+    const auto all_around = object_npcs.around(*all_snap, 1024.0, true);
+    const auto public_around = object_npcs.around(*all_snap, 1024.0, false);
+    CHECK(all_around.size() == 2);
+    CHECK(public_around.size() == 1 && public_around[0].speaker_form_id == 0x0002A001U);
+
+    // Nearest fallback picks closest world Item NPC (Secret Radio at 260u < Console Nine at 500u) even when not aimed.
+    bool nearest_priv{};
+    const auto nearest_world = object_npcs.nearest(*all_snap, 1024.0, &nearest_priv);
+    CHECK(nearest_world.has_value() && nearest_world->name() == "Secret Radio" && nearest_priv);
+
+    // find_speaker resolves both; public_rechat_speaker admits Console Nine and strictly blocks Secret Radio.
+    const protocol_native::Identity term_id{"0x0002A001", "Fallout4.esm", "save:obj-all", "Console Nine", ""};
+    const protocol_native::Identity radio_id{"0x0002A002", "Fallout4.esm", "save:obj-all", "Secret Radio", ""};
+    const auto found_term = object_npcs.find_speaker(*all_snap, term_id);
+    CHECK(found_term.has_value() && found_term->location_form_id == 0x0002A001U && !found_term->carried);
+    CHECK(object_npcs.public_rechat_speaker(*all_snap, term_id).has_value());
+    CHECK(!object_npcs.public_rechat_speaker(*all_snap, radio_id).has_value());
+
+    // refresh_world_names applies custom names and captures previous_name into store.
+    std::vector<std::pair<std::uint32_t, std::string>> applied_names;
+    object_npcs.refresh_world_names(*all_snap, [&](std::uint32_t ref_id, std::string_view wanted, std::string* prev_out) {
+        if (prev_out && prev_out->empty()) {
+            *prev_out = (ref_id == 0x0002A001U) ? "Vault-Tec Terminal" : "Diamond City Radio";
+        }
+        applied_names.emplace_back(ref_id, std::string{wanted});
+        return true;
+    });
+    CHECK(applied_names.size() == 2);
+    const core::ObjectNpcBinding term_store_binding{"Fallout4.esm", 0x0002A001U, "Fallout4.esm", 0x0003A001U};
+    CHECK(store.previous_name_for(term_store_binding) == "Vault-Tec Terminal");
+
+    // Stage 1: Console Nine deleted on server -> refresh_world_names restores "Vault-Tec Terminal" & removes from store!
+    wire.list_stage.store(1);
+    object_npcs.request_refresh();
+    object_npcs.pump("save:obj-all");
+    for (int i = 0; i < 60 && object_npcs.around(*all_snap, 1024.0, true).size() != 1; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    CHECK(object_npcs.around(*all_snap, 1024.0, true).size() == 1);
+
+    applied_names.clear();
+    object_npcs.refresh_world_names(*all_snap, [&](std::uint32_t ref_id, std::string_view wanted, std::string*) {
+        applied_names.emplace_back(ref_id, std::string{wanted});
+        return true;
+    });
+    CHECK(std::ranges::any_of(applied_names, [](const auto& pair) {
+        return pair.first == 0x0002A001U && pair.second == "Vault-Tec Terminal";
+    }));
+    CHECK(!store.previous_name_for(term_store_binding).has_value());
+
+    // 4. 120s watch_reply + on_object_changed cancellation (ref match, moved 0xFF match, base match, expiry, line end).
+    std::uint32_t hook_cancelled_speaker{};
+    object_npcs.set_cancel_reply_hook([&](std::uint32_t spk) { hook_cancelled_speaker = spk; });
+    const auto t0 = core::SnapshotClock::now();
+    object_npcs.watch_reply(0x0001F2A3U, 0x00059B02U, 0xFF001234U, gen, t0);
+    CHECK(object_npcs.has_active_reply_watch());
+    // Unrelated ID does not cancel.
+    CHECK(!object_npcs.on_object_changed(0x00099999U, 0x00088888U, gen, t0 + std::chrono::seconds{5}).matched);
+    CHECK(object_npcs.has_active_reply_watch());
+    // Moved 0xFF reference unload cancels within 120s and fires hook.
+    const auto cancel_hit = object_npcs.on_object_changed(0xFF001234U, 0U, gen, t0 + std::chrono::seconds{30});
+    CHECK(cancel_hit.matched && cancel_hit.speaker_form_id == 0x0001F2A3U && hook_cancelled_speaker == 0x0001F2A3U);
+    CHECK(!object_npcs.has_active_reply_watch());
+
+    // Container change of base form cancels too.
+    hook_cancelled_speaker = 0;
+    object_npcs.watch_reply(0x0001F2A3U, 0x00059B02U, 0U, gen, t0);
+    const auto base_hit = object_npcs.on_object_changed(0U, 0x00059B02U, gen, t0 + std::chrono::seconds{119});
+    CHECK(base_hit.matched && base_hit.speaker_form_id == 0x0001F2A3U && hook_cancelled_speaker == 0x0001F2A3U);
+
+    // Expired (>= 120s) watch clears silently without cancelling.
+    hook_cancelled_speaker = 0;
+    object_npcs.watch_reply(0x0001F2A3U, 0x00059B02U, 0U, gen, t0);
+    CHECK(!object_npcs.on_object_changed(0x0001F2A3U, 0U, gen, t0 + std::chrono::seconds{120}).matched);
+    CHECK(hook_cancelled_speaker == 0 && !object_npcs.has_active_reply_watch());
+
+    // on_line_ended clears active watch cleanly.
+    object_npcs.watch_reply(0x0001F2A3U, 0x00059B02U, 0U, gen, t0);
+    object_npcs.on_line_ended(0x0001F2A3U);
+    CHECK(!object_npcs.has_active_reply_watch());
+
+    lanes.shutdown();
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -1626,6 +1880,7 @@ int main() {
         test_object_npc_travel_drop_and_settings_refresh();
         test_musician_performance_probe_and_runtime_seams();
         test_music_performance_client_round_trip_and_timeout_protection();
+        test_object_npc_all_kinds_presence_lifecycle_and_cancel();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

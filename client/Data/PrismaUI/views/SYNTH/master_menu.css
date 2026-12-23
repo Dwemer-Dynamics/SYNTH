@@ -389,12 +389,25 @@
 #object-npc-panel .object-npc-field textarea { resize: vertical; min-height: 72px; }
 #object-npc-panel .object-npc-field input::placeholder { color: var(--muted); }
 #object-npc-panel .object-npc-missing { color: var(--warn); }
-#object-npc-panel .object-npc-check { display: flex; align-items: baseline; gap: 8px; color: var(--text); font-size: .9em; }
-#object-npc-panel .object-npc-check input { flex: none; margin: 0; align-self: center; }
-#object-npc-panel .object-npc-check small { color: var(--muted); font-size: .95em; }
+#object-npc-panel .object-npc-check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: .9em; }
+#object-npc-panel .object-npc-check input { flex: none; margin: 0; }
+#object-npc-panel .object-npc-hint { margin: -4px 0 0 22px; color: var(--muted); font-size: .85em; line-height: 1.35; }
 #object-npc-panel .object-npc-actions { display: flex; gap: 8px; }
 #object-npc-panel :is(.object-npc-toolbar, .object-npc-actions) button { padding: 8px 14px; letter-spacing: .08em; text-transform: uppercase; }
 #object-npc-create { background: var(--wash); border-color: var(--accent); }
 #object-npc-create:is(:hover, :focus):not(:disabled) { background: var(--fo); border-color: var(--fo); }
 #object-npc-create:disabled { opacity: .55; cursor: default; }
 #object-npc-panel .object-npc-status { color: var(--warn); font-size: .9em; }
+/* Scene drawer Item NPC choices (no Group checkbox or actor Profile). */
+#chat-object-list { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+#chat-object-list[hidden] { display: none; }
+#chat-object-list .scene-object-heading { color: var(--muted); font-size: .78em; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: 0 4px 2px; }
+#chat-object-list .scene-object-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); background: var(--surface-raised); }
+#chat-object-list .scene-object-row.is-selected { border-color: var(--fo); background: var(--wash); }
+#chat-object-list .scene-object-label { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#chat-object-list .scene-object-name { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chat-object-list .scene-object-meta { display: flex; flex-wrap: wrap; gap: 4px; color: var(--muted); font-size: .78em; }
+#chat-object-list .scene-object-badge { padding: 0 5px; border: 1px solid var(--line); font-size: .9em; text-transform: uppercase; letter-spacing: .04em; }
+#chat-object-list .scene-object-distance { color: var(--muted); font-size: .8em; white-space: nowrap; }
+#chat-object-list .scene-object-talk { padding: 4px 10px; font-size: .82em; letter-spacing: .06em; text-transform: uppercase; }
+#chat-object-list .scene-object-talk[aria-pressed="true"] { background: var(--fo); border-color: var(--fo); color: var(--fo-ink); }

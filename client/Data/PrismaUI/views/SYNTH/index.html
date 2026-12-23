@@ -120,7 +120,7 @@
                 <label class="object-npc-field" id="object-npc-item-field">Item
                     <select id="object-npc-item"></select>
                 </label>
-                <p class="object-npc-missing" id="object-npc-missing" hidden>No item nearby can become an NPC. Move closer to one, or hold it, then open the menu again.</p>
+                <p class="object-npc-missing" id="object-npc-missing" hidden>No object nearby can become an NPC. Look at an item, terminal, radio, container, or furniture, or hold an item, then open the menu again.</p>
                 <label class="object-npc-field">Name
                     <input id="object-npc-name" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Required">
                 </label>
@@ -143,7 +143,8 @@
                         <option value="femaleyoungeager">Female Young Eager</option>
                     </select>
                 </label>
-                <label class="object-npc-check"><input id="object-npc-private" type="checkbox"> Private <small>Only you hear it. Other NPCs never know it exists.</small></label>
+                <label class="object-npc-check"><input id="object-npc-private" type="checkbox" aria-describedby="object-npc-private-help"> Private</label>
+                <p class="object-npc-hint" id="object-npc-private-help">Only you hear it. Other NPCs never know it exists.</p>
                 <div class="object-npc-actions">
                     <button type="button" id="object-npc-create">Create NPC</button>
                 </div>
@@ -342,6 +343,7 @@
                         <small id="group-hint" role="status"></small>
                     </div>
                     <ul id="chat-target-list"></ul>
+                    <ul id="chat-object-list" aria-label="Item NPCs" hidden></ul>
                     <section id="notes" hidden>
                         <label for="note" class="visually-hidden">Scene Note</label>
                         <textarea id="note" rows="4" placeholder="Describe the scene all NPCs should know about."></textarea>

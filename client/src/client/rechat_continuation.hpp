@@ -72,6 +72,20 @@ public:
     using RouteLine = std::function<void(const protocol_native::Line&, const Snapshot&, const core::CancellationToken&,
                                          bool, const std::shared_ptr<RechatPrefetch>&)>;
 
+    // Present Item NPC resolved for public Rechat participation (private objects are strictly refused).
+    struct ObjectRechatParticipant final {
+        std::uint32_t form_id{};
+        std::uint32_t base_form_id{};
+        std::uint32_t location_form_id{};
+        std::string origin_plugin;
+        std::string base_origin_plugin;
+        std::string playthrough_id;
+        std::string name;
+        bool is_private{};
+    };
+    using ObjectRechatResolver = std::function<std::optional<ObjectRechatParticipant>(
+        const core::RuntimeSnapshot&, const protocol_native::Identity&)>;
+
     struct Dependencies final {
         const config::Config& configuration;
         SynthClient& client;
@@ -117,6 +131,43 @@ public:
     void set_performer_role_probe(PerformerRoleProbe probe) {
         std::scoped_lock lock{mutex_};
         performer_role_probe_ = std::move(probe);
+    }
+
+    // Any thread: installs the Item NPC resolver that allows public Item NPCs to open and join Rechat
+    // while keeping private Item NPCs strictly excluded.
+    void set_object_npc_resolver(ObjectRechatResolver resolver) {
+        std::scoped_lock lock{mutex_};
+        object_resolver_ = std::move(resolver);
+    }
+
+    // Any thread, plain IDs only: ends a pending, captured, or prefetched Rechat exchange whose object speaker
+    // or watched object reference unloaded, moved, or changed containers.
+    [[nodiscard]] bool on_object_changed(std::uint32_t ref_form_id, std::uint32_t base_form_id) {
+        if (ref_form_id == 0 && base_form_id == 0) return false;
+        const auto matches = [&](const PendingRechat& item) {
+            if (!item.is_object) return false;
+            const bool ref_hit = ref_form_id != 0 &&
+                (item.target.form_id == ref_form_id || item.object_location_form_id == ref_form_id);
+            const bool base_hit = base_form_id != 0 && item.object_base_form_id == base_form_id;
+            return ref_hit || base_hit;
+        };
+        bool cancelled{};
+        std::scoped_lock lock{mutex_};
+        if (pending_ && matches(*pending_)) {
+            pending_.reset();
+            cancelled = true;
+        }
+        if (capture_ && matches(*capture_)) {
+            if (capture_->prefetch) capture_->prefetch->cancel();
+            capture_.reset();
+            cancelled = true;
+        }
+        if (prefetched_ && matches(*prefetched_)) {
+            if (prefetched_->prefetch) prefetched_->prefetch->cancel();
+            prefetched_.reset();
+            cancelled = true;
+        }
+        return cancelled;
     }
 
     // Turn replacement and hard halt drop every parent, capture and speculative child.
@@ -212,6 +263,29 @@ public:
             if (core::runtime_form_id(current_actor->form_id())) {
                 pending_->target.runtime_id = core::runtime_actor_store().id_for(current_actor->form_id());
                 if (pending_->target.runtime_id.empty()) pending_.reset();
+            }
+            return;
+        }
+        // Public Item NPCs open and participate in Rechat like NPCs; private Item NPCs stay strictly excluded.
+        // Objects also never open Rechat while a manual Group Conversation is active.
+        if (current_actor == snapshot->actors().end() && dialogue_.group_size() == 0) {
+            const auto obj = resolve_public_object(*snapshot, actor);
+            if (obj && !obj->is_private &&
+                !dialogue_.consume_rechat_suppression(actor_key(actor)) &&
+                !dialogue_.on_cooldown(actor_key(actor), core::SnapshotClock::now())) {
+                std::scoped_lock lock{mutex_};
+                pending_ = PendingRechat{actor, snapshot,
+                    std::move(binding),
+                    {line.request_id, line.line_id}, caption};
+                const auto* said = std::get_if<protocol_native::Dialogue>(&line.payload);
+                pending_->receipt_gated = said && (said->receipt_required || said->native_turn);
+                pending_->prepare = said && said->receipt_required && !said->native_turn && caption->on_terminal &&
+                    said->timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready();
+                pending_->target = {cancellation, obj->form_id, obj->base_form_id,
+                    obj->origin_plugin, obj->base_origin_plugin, obj->playthrough_id, obj->name, true};
+                pending_->is_object = true;
+                pending_->object_base_form_id = obj->base_form_id;
+                pending_->object_location_form_id = obj->location_form_id;
             }
         }
     }
@@ -374,7 +448,9 @@ public:
             !snapshot->world() || !previous.world() ||
             !presentation::same_presentation_scene(*previous.world(),*snapshot->world()) ||
             actor_key(identity(snapshot->player()))!=actor_key(identity(previous.player())) ||
-            target.form_id!=rechat->target.form_id || !retained_target(*snapshot,rechat->target)) {
+            target.form_id!=rechat->target.form_id ||
+            (rechat->is_object ? !resolve_public_object(*snapshot, rechat->actor).has_value()
+                               : !retained_target(*snapshot,rechat->target))) {
             trace_.record(diagnostics::ConversationStage::continuation_scene_rejected,rechat->binding.generation,
                 rechat->binding.sequence,rechat->parent.request_id,rechat->parent.line_id);
             if (rechat->prefetch) rechat->prefetch->cancel();
@@ -393,7 +469,9 @@ public:
                 const auto found = std::ranges::find_if(previous.actors(), [&](const auto& candidate) {
                     return actor_key(identity(candidate)) == key;
                 });
-                if (found == previous.actors().end()) return false;
+                if (found == previous.actors().end()) {
+                    return resolve_public_object(*snapshot, actor).has_value();
+                }
                 integration::PromptTarget retained{rechat->binding.cancellation,found->form_id(),found->base_form_id(),
                     found->origin_plugin(),found->base_origin_plugin(),found->playthrough_id(),found->name(),true};
                 if (core::runtime_form_id(found->form_id())) {
@@ -504,7 +582,23 @@ private:
         std::unordered_map<std::uint32_t, std::string> runtime_ids;
         std::uint64_t pause_revision{};
         std::optional<std::string> performer_role;
+        bool is_object{};
+        std::uint32_t object_base_form_id{};
+        std::uint32_t object_location_form_id{};
     };
+
+    [[nodiscard]] std::optional<ObjectRechatParticipant> resolve_public_object(
+        const core::RuntimeSnapshot& snapshot, const protocol_native::Identity& actor) {
+        ObjectRechatResolver resolver;
+        {
+            std::scoped_lock lock{mutex_};
+            resolver = object_resolver_;
+        }
+        if (!resolver) return std::nullopt;
+        auto found = resolver(snapshot, actor);
+        if (!found || found->is_private) return std::nullopt;
+        return found;
+    }
 
     [[nodiscard]] std::optional<std::string> probe_performer_role(std::uint32_t form_id) {
         if (!client_.uses_music_performance_contract() || form_id == 0 || form_id == 0x14) return std::nullopt;
@@ -706,6 +800,7 @@ private:
     std::optional<PendingRechat> capture_;
     std::optional<PendingRechat> prefetched_;
     PerformerRoleProbe performer_role_probe_;
+    ObjectRechatResolver object_resolver_;
 };
 
 } // namespace synth::client

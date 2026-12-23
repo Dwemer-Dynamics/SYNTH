@@ -3665,6 +3665,258 @@ int main() {
             const auto cancelled_out = music_client.send_text("Interrupted request", {}, cancelled_binding, sel);
             CHECK(cancelled_out.status == synth::client::RequestStatus::cancelled);
         }
+
+#if defined(_WIN32)
+        { // A107-OBJ-3: P0 carried & moved 0xFF caption admission + Recent Context, 3D spatial owner,
+          // Chat opening, Scene drawer objectChoices/selectedObject, nearest-world fallback, and name-addressing/retarget.
+            const auto gen = synth::core::RuntimeGeneration::initial();
+            const synth::core::WorldPose pose{{0, 0, 0}, synth::core::UnitVector3::from({1, 0, 0}),
+                                              synth::core::UnitVector3::from({0, 0, 1})};
+            const std::vector<synth::core::LoadedPlugin> plugins{{"Fallout4.esm", false, 0, 0, 0, "00"}};
+            const synth::core::InventoryItemSnapshot carried_fan{0x00059B02U, "Fallout4.esm", "Skully", 1, 10, 2.0, 0x23, false};
+            const auto pl = synth::core::ActorSnapshot{0x14, "Sole Survivor", {0, 0, 0}, "Fallout4.esm", "save:obj3"}
+                .with_inventory({carried_fan}, "complete");
+            const synth::core::ActorSnapshot piper{0x00002F1FU, "Piper", {120, 0, 0}, "Fallout4.esm", "save:obj3", true, false, false, false, false, 10,
+                "HumanRace", "female", "FemaleEvenToned", false, 100, 100, {}, std::nullopt, {}, "unavailable", "alive", "normal",
+                false, 0, false, false, false, {}, 0x00002F1EU, "Fallout4.esm", "unavailable", "unavailable", true, true, true};
+            const synth::core::PointOfInterestSnapshot terminal_poi{0x0002A001U, 0x0003A001U, 0x00001000U,
+                std::string{"Fallout4.esm"}, "Fallout4.esm", "Fallout4.esm", "Console Nine", "terminal",
+                {180, 40, 0}, 184.0, false, false};
+            const synth::core::NearbyItemSnapshot dropped_ff{0xFF001234U, 0x00059B02U, 0x00001000U, std::nullopt,
+                "Fallout4.esm", "Fallout4.esm", "Skully", {90, -20, 0}, 92.0, 2.0, 1, 10, 0x23, false, false, false};
+
+            const auto snap_with_piper = std::make_shared<const synth::core::RuntimeSnapshot>(
+                synth::core::Game::fallout4, synth::core::RuntimeVariant::flat, gen, 1, synth::core::SnapshotClock::now(),
+                pose, std::nullopt, std::nullopt, std::nullopt, pl, std::vector<synth::core::ActorSnapshot>{piper},
+                100, std::nullopt, plugins, std::vector<synth::core::QuestSnapshot>{},
+                std::vector<synth::core::NearbyItemSnapshot>{dropped_ff},
+                std::vector<synth::core::PointOfInterestSnapshot>{terminal_poi},
+                std::string{}, std::string{"complete"}, std::string{"complete"});
+            const auto snap_no_actors = std::make_shared<const synth::core::RuntimeSnapshot>(
+                synth::core::Game::fallout4, synth::core::RuntimeVariant::flat, gen, 1, synth::core::SnapshotClock::now(),
+                pose, std::nullopt, std::nullopt, std::nullopt, pl, std::vector<synth::core::ActorSnapshot>{},
+                100, std::nullopt, plugins, std::vector<synth::core::QuestSnapshot>{},
+                std::vector<synth::core::NearbyItemSnapshot>{dropped_ff},
+                std::vector<synth::core::PointOfInterestSnapshot>{terminal_poi},
+                std::string{}, std::string{"complete"}, std::string{"complete"});
+
+            // 1. P0 SpeechDelivery admission & Recent Context + 3D spatial owner for carried, moved 0xFF, and world POI speakers.
+            synth::core::CancellationSource sess{gen};
+            const synth::protocol_native::Identity skully_id{"0x0001F2A3", "Fallout4.esm", "save:obj3", "Skully", ""};
+            const synth::protocol_native::Identity term_id{"0x0002A001", "Fallout4.esm", "save:obj3", "Console Nine", ""};
+            const synth::protocol_native::Identity ghost_id{"0x00099999", "Fallout4.esm", "save:obj3", "Missing", ""};
+            synth::protocol_native::Line line_meta{};
+            line_meta.generation = gen.value();
+            line_meta.request_id = "req-obj-1";
+            line_meta.turn_id = "turn-obj-1";
+            line_meta.line_id = "line-obj-1";
+            line_meta.runtime_variant = "flat";
+
+            const auto make_dialogue = [&](const synth::protocol_native::Identity& spk) {
+                synth::protocol_native::Dialogue d{};
+                d.speaker = spk;
+                d.text = "Bzzzt, ready to talk!";
+                d.speech = synth::protocol_native::Speech{"utt-obj-1", "k1", "ready", 30000, std::nullopt, 0};
+                return d;
+            };
+
+            // Carried Item NPC reply -> admitted, recent_npc = true, RuntimeSpeechOwner object_carried = true, location = 0.
+            const synth::client::SpeechDelivery::ObjectSpeakerResolver carried_resolver =
+                [&](const synth::core::RuntimeSnapshot&, const synth::protocol_native::Identity& actor)
+                    -> std::optional<synth::client::SpeechDelivery::ObjectSpeakerLocation> {
+                    if (actor.form_id == "0x0001F2A3") {
+                        return synth::client::SpeechDelivery::ObjectSpeakerLocation{
+                            0x0001F2A3U, 0U, {0, 0, 0}, true, true};
+                    }
+                    return std::nullopt;
+                };
+            const auto carried_adm = synth::client::SpeechDelivery::build_caption_admission(
+                make_dialogue(skully_id), sess.token(), snap_no_actors, false, false, std::nullopt, carried_resolver);
+            CHECK(!carried_adm.admission->rejected.load());
+            CHECK(carried_adm.recent_npc);
+            CHECK(carried_adm.is_object_speaker);
+            const auto carried_loc = synth::client::SpeechDelivery::resolve_object_speaker(*snap_no_actors, skully_id, carried_resolver);
+            CHECK(carried_loc.has_value() && carried_loc->carried && carried_loc->location_form_id == 0U);
+            const auto carried_owner = synth::client::SpeechDelivery::build_object_speech_owner(
+                line_meta, make_dialogue(skully_id), skully_id, *carried_loc, sess.token());
+            CHECK(carried_owner.has_value() && carried_owner->object_speaker && carried_owner->object_carried &&
+                  carried_owner->object_location_form_id == 0U && carried_owner->speaker.form_id == 0x0001F2A3U);
+
+            // Dropped (moved 0xFF) Item NPC reply -> admitted, recent_npc = true, location_form_id = 0xFF001234!
+            const synth::client::SpeechDelivery::ObjectSpeakerResolver moved_resolver =
+                [&](const synth::core::RuntimeSnapshot&, const synth::protocol_native::Identity& actor)
+                    -> std::optional<synth::client::SpeechDelivery::ObjectSpeakerLocation> {
+                    if (actor.form_id == "0x0001F2A3") {
+                        return synth::client::SpeechDelivery::ObjectSpeakerLocation{
+                            0x0001F2A3U, 0xFF001234U, {90, -20, 0}, false, true};
+                    }
+                    return std::nullopt;
+                };
+            const auto moved_adm = synth::client::SpeechDelivery::build_caption_admission(
+                make_dialogue(skully_id), sess.token(), snap_no_actors, false, false, std::nullopt, moved_resolver);
+            CHECK(!moved_adm.admission->rejected.load());
+            CHECK(moved_adm.recent_npc);
+            CHECK(moved_adm.is_object_speaker);
+            const auto moved_loc = synth::client::SpeechDelivery::resolve_object_speaker(*snap_no_actors, skully_id, moved_resolver);
+            CHECK(moved_loc.has_value() && !moved_loc->carried && moved_loc->location_form_id == 0xFF001234U);
+            const auto moved_owner = synth::client::SpeechDelivery::build_object_speech_owner(
+                line_meta, make_dialogue(skully_id), skully_id, *moved_loc, sess.token());
+            CHECK(moved_owner.has_value() && moved_owner->object_speaker && !moved_owner->object_carried &&
+                  moved_owner->object_location_form_id == 0xFF001234U);
+
+            // World POI (terminal) reply admitted even via snapshot fallback (no resolver) + recent_npc = true!
+            const auto term_adm = synth::client::SpeechDelivery::build_caption_admission(
+                make_dialogue(term_id), sess.token(), snap_no_actors, false, false, std::nullopt, {});
+            CHECK(!term_adm.admission->rejected.load() && term_adm.recent_npc && term_adm.is_object_speaker);
+
+            // Unknown non-object speaker is still rejected with recent_npc = false.
+            const auto ghost_adm = synth::client::SpeechDelivery::build_caption_admission(
+                make_dialogue(ghost_id), sess.token(), snap_no_actors, false, false, std::nullopt, moved_resolver);
+            CHECK(ghost_adm.admission->rejected.load() && !ghost_adm.recent_npc && !ghost_adm.is_object_speaker);
+
+            // 2. PlayerDialogue: Chat opening on Item NPC, Scene drawer objectChoices/selectedObject,
+            //    nearest-world fallback, name-addressing, and voice retargeting.
+            struct ObjPDTransport final : synth::client::IHttpTransport {
+                synth::client::HttpResult send(const synth::client::HttpRequest& req, const synth::client::Cancelled&) override {
+                    const auto ev = synth::json::parse(req.body);
+                    const auto req_id = synth::protocol_native::text(ev, "request_id");
+                    const auto turn_id = synth::protocol_native::text(ev, "turn_id");
+                    const auto g = synth::protocol_native::integer(ev, "generation");
+                    auto mk = [&](std::string ltype, std::string lid, synth::json::Value payload) {
+                        return synth::json::write(synth::json::Value{synth::protocol_native::object({
+                            {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                            {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                            {"request_id", req_id}, {"turn_id", turn_id}, {"generation", g},
+                            {"game", "fo4"}, {"runtime_variant", "flat"}, {"context_sequence", std::uint64_t{0}},
+                            {"payload", std::move(payload)}})}) + "\n";
+                    };
+                    std::string body = mk("response_start", req_id + ":s",
+                        synth::json::Value{synth::protocol_native::object({{"server_version", "0.1.0"}})}) +
+                        mk("status", req_id + ":st", synth::json::Value{synth::protocol_native::object({
+                            {"code", "init_accepted"}, {"manual_group", true}, {"name_targeting", true}, {"object_npcs", true}})}) +
+                        mk("response_end", req_id + ":e", synth::json::Value{synth::protocol_native::object({{"status", "complete"}})});
+                    return {synth::client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+                }
+                void cancel_all() noexcept override {}
+            };
+            ObjPDTransport pd_transport;
+            synth::client::SynthClient pd_client{pd_transport, synth::client::SessionOptions{
+                .runtime_session_id = "session:obj3-pd", .runtime_variant = "flat",
+                .client_version = "0.1.0", .runtime_version = "1.11.240",
+                .capabilities = {"dialogue.text", "dialogue.manual_group", "dialogue.name_targeting", "npc.object.v1"},
+                .protocol_version = 2}};
+            CHECK(pd_client.initialize(gen.value(), false).status == synth::client::RequestStatus::complete);
+
+            synth::config::Config cfg{};
+            cfg.behavior.name_addressing = true;
+            synth::tasks::TaskLanes control_lane{{synth::tasks::LaneConfig{"control", 4, 4, 4}}, 1};
+            auto trace = std::make_shared<synth::diagnostics::ConversationTrace>();
+            std::vector<std::string> pd_notices;
+            synth::client::PlayerDialogue pd{cfg, pd_client, control_lane, sess.token(), trace,
+                [&](std::string msg) { pd_notices.push_back(std::move(msg)); }};
+
+            const synth::context::TargetContext skully_target{
+                synth::context::ActorIdentity{synth::context::FormIdentity{0x0001F2A3U, "Fallout4.esm"},
+                                              synth::context::PlaythroughIdentity{"save:obj3"}},
+                "Skully", {90, -20, 0}, 92.0, gen, 1};
+            const synth::context::TargetContext term_target{
+                synth::context::ActorIdentity{synth::context::FormIdentity{0x0002A001U, "Fallout4.esm"},
+                                              synth::context::PlaythroughIdentity{"save:obj3"}},
+                "Console Nine", {180, 40, 0}, 184.0, gen, 1};
+
+            bool aiming_at_term = false;
+            pd.route_object_npcs({
+                [&](const synth::core::RuntimeSnapshot&, bool* priv) -> std::optional<synth::context::TargetContext> {
+                    if (priv) *priv = false;
+                    return aiming_at_term ? std::optional{term_target} : std::nullopt;
+                },
+                [&](const synth::core::RuntimeSnapshot&, const synth::context::ActorIdentity& id, bool* priv)
+                    -> std::optional<synth::context::TargetContext> {
+                    if (priv) *priv = (id.form().form_id() == 0x0001F2A3U);
+                    if (id.form().form_id() == 0x0001F2A3U) return skully_target;
+                    if (id.form().form_id() == 0x0002A001U) return term_target;
+                    return std::nullopt;
+                },
+                [&](const synth::protocol_native::Identity& actor) { return actor.form_id == "0x0001F2A3"; },
+                nullptr,
+                [&](const synth::core::RuntimeSnapshot&, double, bool include_priv) {
+                    std::vector<synth::client::PlayerDialogue::ObjectChoice> choices;
+                    if (include_priv) choices.push_back({skully_target, 0x00059B02U, "Fallout4.esm", true, false});
+                    choices.push_back({term_target, 0x0003A001U, "Fallout4.esm", false, false});
+                    return choices;
+                },
+                [&](const synth::core::RuntimeSnapshot&, double, bool* priv) -> std::optional<synth::context::TargetContext> {
+                    if (priv) *priv = false;
+                    return term_target;
+                }
+            });
+
+            const synth::protocol_native::ControlSelection standard{"STANDARD", 1};
+            const auto controls = [&] { return standard; };
+
+            // Opening Chat with zero human actors falls back to nearest world Item NPC (Console Nine).
+            const auto chat_fallback = pd.prepare_chat_target(snap_no_actors, controls);
+            CHECK(chat_fallback.has_value() && chat_fallback->form_id == 0x0002A001U && chat_fallback->display_name == "Console Nine");
+
+            // Opening Chat while aiming at an Item NPC selects that Item NPC even when Piper is nearby.
+            aiming_at_term = true;
+            const auto chat_aimed = pd.prepare_chat_target(snap_with_piper, controls);
+            CHECK(chat_aimed.has_value() && chat_aimed->form_id == 0x0002A001U && !chat_aimed->nearest_fallback);
+            aiming_at_term = false;
+
+            // Scene drawer (prepare_chat_targets) includes both Piper AND present Item NPCs!
+            const auto drawer_targets = pd.prepare_chat_targets(snap_with_piper, controls);
+            CHECK(drawer_targets.size() == 3);
+            CHECK(std::ranges::any_of(drawer_targets, [](const auto& t) { return t.form_id == 0x00002F1FU; }));
+            CHECK(std::ranges::any_of(drawer_targets, [](const auto& t) { return t.form_id == 0x0001F2A3U; }));
+            CHECK(std::ranges::any_of(drawer_targets, [](const auto& t) { return t.form_id == 0x0002A001U; }));
+
+            // Scene drawer choose_listener pins Item NPC; toggle_member refuses Item NPC (barred from Group Conversations).
+            const synth::integration::PromptTarget skully_prompt{sess.token(), 0x0001F2A3U, 0x00059B02U,
+                "Fallout4.esm", "Fallout4.esm", "save:obj3", "Skully", true, "STANDARD", 1, false};
+            CHECK(!pd.toggle_member(*snap_with_piper, skully_prompt, standard));
+            CHECK(pd.choose_listener(*snap_with_piper, &skully_prompt, standard));
+            const auto pinned_obj = pd.selected_object(*snap_with_piper, standard);
+            CHECK(pinned_obj.has_value() && pinned_obj->target.name() == "Skully" && pinned_obj->is_private);
+
+            // Typing while Skully is pinned routes directly to private Skully with private_object = true!
+            const auto pinned_turn = pd.admit_text(*snap_with_piper, "What do you think?", nullptr, true, controls);
+            CHECK(pinned_turn.has_value() && pinned_turn->object_npc && pinned_turn->object_npc_private &&
+                  pinned_turn->controls.private_object && pinned_turn->target->name() == "Skully");
+
+            // Clearing pin via Auto (choose_listener nullptr) restores actor-first default (Piper).
+            CHECK(pd.choose_listener(*snap_with_piper, nullptr, standard));
+            CHECK(!pd.selected_object(*snap_with_piper, standard).has_value());
+
+            // Untargeted name-addressing ("Skully, hello!") overrides nearest actor (Piper) and marks private_object!
+            const auto named_turn = pd.admit_text(*snap_with_piper, "Skully, hello there!", nullptr, true, controls);
+            CHECK(named_turn.has_value() && named_turn->object_npc && named_turn->object_npc_private &&
+                  named_turn->controls.private_object && named_turn->target->name() == "Skully");
+
+            // Public Item NPC name-addressing ("Console Nine, report status") routes publicly!
+            const auto named_term = pd.admit_text(*snap_with_piper, "Console Nine, report status.", nullptr, true, controls);
+            CHECK(named_term.has_value() && named_term->object_npc && !named_term->object_npc_private &&
+                  !named_term->controls.private_object && named_term->target->name() == "Console Nine");
+
+            // Nearest world Item NPC fallback on admit_text when no human actor is in snapshot!
+            const auto world_fallback_turn = pd.admit_text(*snap_no_actors, "Anyone home?", nullptr, true, controls);
+            CHECK(world_fallback_turn.has_value() && world_fallback_turn->object_npc &&
+                  !world_fallback_turn->object_npc_private && world_fallback_turn->target->name() == "Console Nine");
+
+            // Voice retarget_listener switches from Piper to named Item NPC (Console Nine).
+            bool kept = true;
+            bool retarget_is_obj = false;
+            bool retarget_is_priv = true;
+            const auto piper_wire = synth::client::wire_identity(piper);
+            const auto retargeted = pd.retarget_listener(*snap_with_piper, standard, term_id, piper_wire,
+                kept, &retarget_is_obj, &retarget_is_priv);
+            CHECK(retargeted.has_value() && !kept && retarget_is_obj && !retarget_is_priv &&
+                  retargeted->name() == "Console Nine");
+
+            control_lane.shutdown();
+        }
+#endif
+
         std::cout << "fake server tests passed (" << checks << " checks)\n";
         return 0;
     } catch (const std::exception& error) {
