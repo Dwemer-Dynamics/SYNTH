@@ -765,5 +765,175 @@ int main() try {
         CHECK(checkpoint.revision()==revision && !checkpoint.due() && replacement.revision()==0 && !replacement.due());
         network.shutdown(tasks::ShutdownMode::cancel_pending);
     }
+    { // music.performance.v1: full-duration WAV playback (no trim), fail-closed audio failure, no rechat overlap cut, ducking & live safety interrupt.
+        fake_xaudio::reset();
+        core::CancellationSource cancellation{generation};
+        audio::NativeAudioPlayback playback;
+        const audio::SpeechOwnerPump owner = [](const auto&, bool) { return true; };
+
+        // Full-duration playback: even with non-zero skip_begin_ms/skip_end_ms, music_song plays full PlayBegin=0, PlayLength=total_samples.
+        auto song = clip(cancellation.token(), "song-full");
+        song.music_song = true;
+        song.skip_begin_ms = 500;
+        song.skip_end_ms = 500;
+        auto song_caption = std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
+            .generation = generation.value(), .speaker = "Magnolia", .text = "Goodneighbor Blues",
+            .cancellation = cancellation.token(), .request_id = "request", .line_id = "song-1",
+            .context_sequence = 3, .music_song = true});
+        song.caption = song_caption;
+        CHECK(playback.enqueue(song));
+        CHECK(pump_until(playback, generation.value(), owner, true));
+        CHECK(fake_xaudio::last_play_begin == 0U && fake_xaudio::last_play_length == 16U);
+        CHECK(playback.playing_music_song(generation.value()));
+        CHECK(playback.active_music_song_speaker(generation.value()) == std::optional<std::uint32_t>{0x101U});
+
+        // No speculative rechat overlap cut while a song is playing.
+        audio::NativeAudioPlayback rechat_lane;
+        auto rechat_clip = clip(cancellation.token(), "rechat-child");
+        rechat_clip.request_id = "request-child";
+        rechat_clip.speaker_id = "0x00000102";
+        rechat_clip.speech_owner->speaker.form_id = 0x102U;
+        rechat_clip.timed_parent = song_caption;
+        CHECK(playback.enqueue(rechat_clip));
+        playback.offer_rechat(rechat_lane, generation.value());
+        CHECK(rechat_lane.idle());
+
+        // Live continuity interruption halts active song and marks caption discarded (never spoken/text_complete).
+        playback.interrupt_music_song(generation.value());
+        CHECK(!playback.playing_music_song(generation.value()));
+        CHECK(song_caption->delivery->load() == presentation::DialogueDelivery::discarded);
+        CHECK(playback.stop_on_game_thread(owner));
+    }
+    { // music.performance.v1: fail-closed on audio failure (never downgrades music_song to text-only fallback).
+        fake_xaudio::reset();
+        fake_xaudio::fail_create = true;
+        core::CancellationSource cancellation{generation};
+        audio::NativeAudioPlayback playback;
+        const audio::SpeechOwnerPump owner = [](const auto&, bool) { return true; };
+        auto song = clip(cancellation.token(), "song-fail");
+        song.music_song = true;
+        auto song_caption = std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
+            .generation = generation.value(), .speaker = "Magnolia", .text = "Never silent subtitles",
+            .cancellation = cancellation.token(), .request_id = "request", .line_id = "song-fail-1",
+            .context_sequence = 3, .music_song = true});
+        song.caption = song_caption;
+        CHECK(playback.enqueue(song));
+        presentation::DialogueCaptions::Caption failed_caption;
+        for (unsigned i = 0; i < 100000 && !playback.idle(); ++i) {
+            (void)playback.pump(generation.value(), owner, &failed_caption);
+            std::this_thread::yield();
+        }
+        CHECK(playback.idle());
+        CHECK(!failed_caption);
+        CHECK(song_caption->delivery->load() == presentation::DialogueDelivery::discarded);
+    }
+    { // music.performance.v1: SpeechDelivery::pump ducks BGM unconditionally during song, respects menu pause, and interrupts on combat/cell-change/unload.
+        fake_xaudio::reset();
+        core::CancellationSource session_src{generation};
+        std::atomic_bool terminal{false};
+        ScriptedTransport wire;
+        client::SynthClient synth_client{wire, {
+            .runtime_session_id = "session:song-delivery", .runtime_variant = "flat",
+            .client_version = "0.1.0", .runtime_version = "1.11.240",
+            .capabilities = {"dialogue.text", "dialogue.audio", "music.performance.v1"},
+            .protocol_version = 2}};
+        CHECK(synth_client.initialize(generation.value(), "en-US").status == client::RequestStatus::complete);
+        tasks::TaskLanes network{{{"network", 4, 1, 1}}, 1};
+        config::Config cfg;
+        cfg.audio.duck_music = false; // Song playback must duck BGM even when regular speech ducking is disabled.
+        cfg.audio.spatial_playback = false;
+        cfg.audio.pre_clip_ms = 250;
+        cfg.audio.post_clip_ms = 250;
+        auto trace = std::make_shared<diagnostics::ConversationTrace>();
+        client::SpeechDelivery delivery{cfg, {synth_client, network, session_src.token(), terminal, trace, [](std::string) {}}};
+        runtime::FakeFalloutRuntime rt{core::RuntimeVariant::flat};
+        // Failed speech on music_song must fail closed (discarded, never enqueued to text captions).
+        protocol_native::Line failed_line{"song-failed", "req-s-1", "turn-s-1", "flat", generation.value(), protocol_native::Start{}, 2, 1};
+        protocol_native::Dialogue failed_dlg{protocol_native::Identity{"0x00000101", "Fallout4.esm", "save:a", "Magnolia"},
+            "Broken track", std::nullopt,
+            protocol_native::Speech{"utt-bad", "0123456789abcdef0123456789abcdef", "failed", 30000, std::nullopt}};
+        failed_dlg.music_song = true;
+        failed_line.payload = failed_dlg;
+        client::ConversationHolds holds;
+        const auto snapshot = rt.capture_snapshot(core::SnapshotClock::now());
+        auto bad_cap = delivery.make_caption(failed_line, failed_dlg, session_src.token(), snapshot, false, holds);
+        delivery.deliver(failed_line, failed_dlg, snapshot, session_src.token(), bad_cap);
+        CHECK(delivery.captions_idle());
+        CHECK(bad_cap->delivery->load() == presentation::DialogueDelivery::discarded);
+        // Live song playback through SpeechDelivery: ducks BGM, respects menu pause, and halts cleanly on can_continue_performance=false.
+        auto song_bytes = wave(1);
+        // Make one non-zero sample so wave_is_silent returns false.
+        auto non_silent = std::make_shared<std::vector<std::byte>>(*song_bytes);
+        (*non_silent)[44] = std::byte{0x40};
+        const auto song_sha = media_fetch::sha256_hex(*non_silent);
+        struct SongMediaTransport final : client::IHttpTransport {
+            std::string body;
+            client::HttpResult send(const client::HttpRequest& req, const client::Cancelled&) override {
+                if (req.method == client::HttpMethod::get && req.target.starts_with("/media.php/"))
+                    return {client::TransportFailure::none, {200, "audio/wav", body}};
+                const auto ev = json::parse(req.body);
+                const auto mk = [&](std::string t, json::Value pl) {
+                    return json::write(json::Value{protocol_native::object({
+                        {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                        {"type", std::move(t)}, {"line_id", "l-" + std::to_string(rand())},
+                        {"request_id", protocol_native::text(ev, "request_id")}, {"turn_id", protocol_native::text(ev, "turn_id")},
+                        {"generation", protocol_native::integer(ev, "generation")}, {"game", "fo4"},
+                        {"runtime_variant", protocol_native::text(ev, "runtime_variant")},
+                        {"context_sequence", protocol_native::integer(ev, "context_sequence")},
+                        {"payload", std::move(pl)}})}) + "\n";
+                };
+                std::string resp = mk("response_start", json::Value{protocol_native::object({{"server_version", "test"}})});
+                resp += mk("status", json::Value{protocol_native::object({{"code", "init_accepted"}, {"music_performance", true}})});
+                resp += mk("response_end", json::Value{protocol_native::object({{"status", "complete"}})});
+                return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(resp)}};
+            }
+            void cancel_all() noexcept override {}
+        } media_wire;
+        media_wire.body.assign(reinterpret_cast<const char*>(non_silent->data()), non_silent->size());
+        client::SynthClient media_client{media_wire, {
+            .runtime_session_id = "session:song-live", .runtime_variant = "flat",
+            .client_version = "0.1.0", .runtime_version = "1.11.240",
+            .capabilities = {"dialogue.text", "dialogue.audio", "music.performance.v1"},
+            .protocol_version = 2}};
+        CHECK(media_client.initialize(generation.value(), "en-US").status == client::RequestStatus::complete);
+        client::SpeechDelivery live_delivery{cfg, {media_client, network, session_src.token(), terminal, trace, [](std::string) {}}};
+        rt.set_speech_owner_admitted(true);
+        rt.set_actors({core::ActorSnapshot{0x101, "Magnolia", {10.0, 0.0, 0.0}, "Fallout4.esm", "fake-playthrough"}});
+        const auto live_snap = rt.capture_snapshot(core::SnapshotClock::now());
+        protocol_native::Line song_line{"song-live-1", "req-live-1", "turn-live-1", "flat", generation.value(), protocol_native::Start{}, 2, 1};
+        protocol_native::Dialogue song_dlg{protocol_native::Identity{"0x00000101", "Fallout4.esm", "fake-playthrough", "Magnolia"},
+            "Goodneighbor Rain", std::nullopt,
+            protocol_native::Speech{"utt-live-song", "0123456789abcdef0123456789abcdef", "ready", 60000,
+                protocol_native::Media{"media/" + song_sha, "audio/wav", song_sha, static_cast<std::uint64_t>(non_silent->size())}}};
+        song_dlg.music_song = true;
+        song_line.payload = song_dlg;
+        auto live_cap = live_delivery.make_caption(song_line, song_dlg, session_src.token(), live_snap, false, holds);
+        live_cap->admission->accept(core::SnapshotClock::now());
+        live_delivery.deliver(song_line, song_dlg, live_snap, session_src.token(), live_cap);
+        for (unsigned i = 0; i < 200000 && !live_delivery.playback_frame(); ++i) {
+            live_delivery.pump(generation.value(), rt, false);
+            std::this_thread::yield();
+        }
+        CHECK(live_delivery.playback_frame().has_value());
+        CHECK(fake_xaudio::last_play_begin == 0U && fake_xaudio::last_play_length == 16U);
+        CHECK(rt.music_ducked()); // Song playback ducks BGM even when cfg.audio.duck_music == false.
+
+        // Menu pause is respected cleanly (does not falsely interrupt the song while menu is open).
+        rt.set_can_continue_performance(0x101, false);
+        live_delivery.set_paused(true);
+        live_delivery.pump(generation.value(), rt, true);
+        CHECK(!live_delivery.playback_idle());
+
+        // Resuming from menu with can_continue_performance == false (combat/death/cell-change/unload) immediately halts song and releases duck.
+        live_delivery.set_paused(false);
+        live_delivery.pump(generation.value(), rt, false);
+        CHECK(live_delivery.playback_idle());
+        CHECK(live_cap->delivery->load() == presentation::DialogueDelivery::discarded);
+        CHECK(!rt.music_ducked());
+        CHECK(live_delivery.captions_idle()); // Never fell back to text-only subtitles.
+        CHECK(live_delivery.stop_on_game_thread(rt, false));
+        CHECK(delivery.stop_on_game_thread(rt, false));
+        network.shutdown(tasks::ShutdownMode::cancel_pending);
+    }
     std::cout<<"native playback tests passed: deferred spatial start/resume, sample preservation, text timeout/failure fallback, destination-major channel mixing, heard receipt ACKs and lifecycle fences\n";
 } catch(const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }

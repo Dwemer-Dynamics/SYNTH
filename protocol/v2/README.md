@@ -1,5 +1,21 @@
 # SYNTH protocol v2
 
+## Musician performance
+
+`music.performance.v1` is an additive v2 capability for both flat and VR clients. Protocol v1 and older v2 clients
+that omit it remain unchanged.
+
+- **Advertisement and optional mirror.** Both flat and VR clients list `music.performance.v1` in `capabilities` on
+  `init` and bound dialogue turns. The server may mirror `music_performance: true` in `response_start` or an accepted
+  `init` status payload.
+- **Live performer role.** When `music.performance.v1` is present on a bound v2 `input_text`, `input_audio`, or
+  `bored` / `rechat` `trigger` event (`context_sequence >= 1`), `payload.performer_role` may be `"musician"` or
+  `"other"`. Events without `music.performance.v1` or unsupported trigger kinds must omit `performer_role`.
+- **Song response lines.** On bound v2 `dialogue` response lines, the server may mark spoken introductions with
+  `payload.music_song_intro: true` and the sung performance line with `payload.music_song: true` alongside required
+  `payload.speech` audio media. Song lines play full WAV duration without silence trimming, engage background music
+  ducking, disable speculative Rechat overlap cuts, and discard rather than downgrade to silent text if audio fails.
+
 ## Player dialogue-menu voice (2026-12-22)
 
 Voice My Dialogue Choices, flat only. `POST /api/v1/player/menu-voice` takes `synth.player_voice.menu_line.v1`
