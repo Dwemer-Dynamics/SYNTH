@@ -5,7 +5,8 @@ recent history to the selected diary connector without the player asking, so it 
 for that exact destination first. Manual diaries, the player's diary and the narrator's diary need none.
 
 The saved NPC settings read explains master and wait separately through NpcDiarySettings.
-A wait needs both switches. Neither switch grants consent.
+A wait of a party member needs both switches. An NPC near the player but not in the party (after a wait or a sleep) needs
+Auto Diary and `AUTO_DIARY_NEARBY_ENABLED` (Nearby Waits & Sleeps, on by default; profile or global). No switch grants consent.
 
 ## Diary model
 
@@ -32,9 +33,9 @@ defaults. The saved general setting is `CORE_CONNECTOR_DIARY`. Profile and NPC m
 
 | Scope | Granted for | Written today |
 | --- | --- | --- |
-| `party_wait` | diaries after the player waits (`diary_request` reason `wait`) | yes |
+| `party_wait` | party members' diaries after the player waits (`diary_request` reason `wait`) | yes |
 | `nearby_sleep` | diaries after the player sleeps (`diary_request` reason `sleep`) | yes |
-| `nearby_wait` | reserved for nearby NPCs after a wait | no writer yet |
+| `nearby_wait` | diaries of NPCs near the player but not in the party after a wait; at most four per wait | yes |
 
 ## How it works
 
@@ -48,8 +49,8 @@ defaults. The saved general setting is `CORE_CONNECTOR_DIARY`. Profile and NPC m
 - Automatic NPC admission requires a grant. At claim time the worker freezes the approved settings in memory.
   The native and legacy writers both recheck selection, forced Player2 policy, grant and credential immediately
   before the driver call. Any mismatch blocks the call. Only the original settings can be sent, outside transactions.
-- Until the client reports wait completion, jobs are queued from the existing `diary_request` (wait maps to
-  `party_wait`, sleep to `nearby_sleep`) in `core_worker_job`. Published diaries reach memory through the existing
+- Until the client reports wait completion, jobs are queued from the existing `diary_request` (a wait maps to
+  `party_wait`, or `nearby_wait` outside the party; a sleep to `nearby_sleep`) in `core_worker_job`. Published diaries reach memory through the existing
   diary store and memory sources.
 
 ## Upgrade

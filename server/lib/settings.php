@@ -451,6 +451,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'DIARY_COOLDOWN' => 'Time Between Diary Entries',
             'AUTO_DIARY_ENABLED' => 'Auto Diary',
             'AUTO_DIARY_WAIT_ENABLED' => 'Auto Diary Wait',
+            'AUTO_DIARY_NEARBY_ENABLED' => 'Nearby Waits & Sleeps',
             'WORLDKNOWLEDGE_RUMORS_IN_PROMPT' => 'Rumors An NPC Mentions',
             'WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS' => 'Rumor Age Limit',
             'AUTHORED_RELATIONSHIPS_ENABLED' => 'Authored Relationships',

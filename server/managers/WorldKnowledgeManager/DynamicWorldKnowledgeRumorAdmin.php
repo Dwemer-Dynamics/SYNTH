@@ -326,8 +326,8 @@ final class DynamicWorldKnowledgeRumorAdmin
     }
 
     /**
-     * Extends a live rumor by 1..365 game days past its latest expiry, once per game day and at most 365 game days
-     * after it was made.
+     * Extends a live rumor: it is told 1..365 more game days from now, once per game day. A rumor that already lives longer,
+     * or has no expiry, stays as it is.
      *
      * @param array<string, mixed> $input
      * @return array<string, mixed>
@@ -383,10 +383,7 @@ final class DynamicWorldKnowledgeRumorAdmin
             if ($currentExpires !== null && $currentExpires < $now) {
                 throw EditError::notFound('This rumor has already expired.');
             }
-            $newExpires = min(
-                (int) $row['gamets'] + self::MAX_DAYS * GameplayKnowledge::GAMETS_PER_DAY,
-                ($currentExpires ?? $now) + $days * GameplayKnowledge::GAMETS_PER_DAY
-            );
+            $newExpires = $now + $days * GameplayKnowledge::GAMETS_PER_DAY;
 
             $todayBucket = intdiv($now, GameplayKnowledge::GAMETS_PER_DAY);
             $alreadyRenewedToday = $conn->fetchOne(
@@ -398,8 +395,8 @@ final class DynamicWorldKnowledgeRumorAdmin
                 throw EditError::conflict('This rumor was already renewed today (game time).', 'renewed_today');
             }
 
-            if ($currentExpires !== null && $newExpires <= $currentExpires) {
-                throw EditError::conflict('A rumor is told for at most ' . self::MAX_DAYS . ' game days.', 'max_days');
+            if ($currentExpires === null || $newExpires <= $currentExpires) {
+                throw EditError::conflict('This rumor already lives longer.', 'lives_longer');
             }
             $conn->executeStatement(
                 "INSERT INTO public.core_worldknowledge_update
