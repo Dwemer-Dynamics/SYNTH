@@ -104,7 +104,7 @@ final class NpcHypnosis
             throw new DomainException(self::DISABLED);
         }
         $instruction = self::instructionOf($instruction);
-        $connectorId = $this->connectorId ?? (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_PROFILES') ?? 0);
+        $connectorId = $this->connectorId ?? \Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PROFILES');
         if ($connectorId < 1) {
             throw new DomainException(self::NO_CONNECTOR);
         }

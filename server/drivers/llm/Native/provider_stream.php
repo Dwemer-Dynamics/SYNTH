@@ -16,11 +16,13 @@ final class SynthProviderStream
     private int $received = 0;
     private int $nextGuard = 0;
     private int $status = 0;
+    private ?\Synth\Drivers\Llm\FirstTextDeadline $firstText = null;
 
     // $assertActive is an extra explicit owner check for callers that hold no global request claim.
     public function __construct(string $url, $context, private int $maxBytes = 16 * 1024 * 1024,
         private ?Closure $assertActive = null, ?int $connectorId = null, private ?Closure $beforeTransport = null)
     {
+        $this->firstText = \Synth\Drivers\Llm\FirstTextDeadline::take();
         $this->assertActive();
         if (!in_array(strtolower(strval(parse_url($url, PHP_URL_SCHEME))), ['http','https'], true)) {
             throw new InvalidArgumentException('Provider URL must use HTTP or HTTPS');
@@ -111,6 +113,12 @@ final class SynthProviderStream
                     $this->done = true;
                     $this->failed = $info['result'] !== CURLE_OK;
                 }
+            }
+            // A backup model is waiting. End the silent transfer the way a failed one ends.
+            if (!$this->done && $this->firstText?->expired()) {
+                $this->failed = true;
+                $this->done = true;
+                $this->buffer = '';
             }
             if (!$this->done) {
                 $start = hrtime(true);

@@ -8,7 +8,7 @@ over queued tools, ambient captures and repeatable work. A busy slot never selec
 existing timeout. A dispatched diary with an unknown outcome stops until reviewed. Relationships retain their retry cap.
 
 Unassigned summaries, recollections, profile generation and Director tasks can use Standard. This can incur provider
-charges. Check saved assignments before enabling it. Dedicated Decisions and Small Background retain their own routing
+charges. Check saved assignments before enabling it. Decision Model and Small Tasks Model retain their own routing
 and feature switches. PipVision still requires a vision connector. Unnamed vision endpoints have no shared model identity.
 
 ## Runtime lane

@@ -280,26 +280,29 @@ if (!function_exists('synthPrettySettingLabel')) {
 
         $customLabels = [
             'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' => 'Short-Term Memory (Compact)',
-            'CORE_CONNECTOR_PLAYER' => 'Player Respeech',
-            'CORE_CONNECTOR_DIARY' => 'Diary model',
+            'CORE_CONNECTOR_PLAYER' => 'Reword And Auto Chat Model',
+            'CORE_CONNECTOR_DIARY' => 'Diary Model',
             'FOLLOWER_PROFILE_ID' => 'Follower profile',
-            'CORE_CONNECTOR_SUMMARY' => 'Summaries',
-            'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections model',
-            'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier',
+            'CORE_CONNECTOR_SUMMARY' => 'Event Summaries Model',
+            'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections Model',
+            'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Mood Model',
             'JEV_ACTIONS_ENABLED' => 'Decision Actions',
             'SINGLE_MODEL_MODE' => 'Single Model Mode',
             'DECISIONS_ENABLED' => 'Enable Decisions',
-            'CORE_CONNECTOR_SMALL' => 'Small Background',
-            'CORE_CONNECTOR_DECISION' => 'Dedicated Decision Connector',
+            'CORE_CONNECTOR_SMALL' => 'Small Tasks Model',
+            'CORE_CONNECTOR_LARGE' => 'Large Tasks Model',
+            'CORE_CONNECTOR_CHAT_BACKUP' => 'Backup Chat Model',
+            'CHAT_BACKUP_AFTER_SECONDS' => 'Switch To Backup After',
+            'CORE_CONNECTOR_DECISION' => 'Decision Model',
             'JEV_ACTION_TIMEOUT_MS' => 'Decision Time Budget (ms)',
             'JEV_ACTION_MIN_CONFIDENCE' => 'Decision Minimum Confidence',
-            'TWO_STEP_ACTIONS_ENABLED' => 'Two-Step Actions',
-            'CORE_CONNECTOR_TWO_STEP' => 'Two-Step Action Connector',
-            'TWO_STEP_ACTION_TIMEOUT_MS' => 'Two-Step Time Budget (ms)',
+            'TWO_STEP_ACTIONS_ENABLED' => 'Use Actions Backup',
+            'CORE_CONNECTOR_TWO_STEP' => 'Actions Backup',
+            'TWO_STEP_ACTION_TIMEOUT_MS' => 'Actions Backup Time Limit (ms)',
             'COMBAT_DECIDE_FIRST' => 'Combat Orders First',
-            'SCENE_CLASSIFIER_ENABLED' => 'Scene Classifier',
+            'SCENE_CLASSIFIER_ENABLED' => 'Scene Mood',
             'CONDITION_CONTEXT_ENABLED' => 'Condition Awareness',
-            'CORE_CONNECTOR_PROFILES' => 'Dynamic Profile',
+            'CORE_CONNECTOR_PROFILES' => 'Biography Model',
             'BIOGRAPHY_AUTOFILL_ENABLED' => 'Automatic First Biography',
             'BIOGRAPHY_AUTOFILL_MIN_LINES' => 'First Biography After (lines)',
             'ITEM_AUTO_DESCRIPTIONS_ENABLED' => 'Automatic Item Descriptions',
@@ -311,8 +314,8 @@ if (!function_exists('synthPrettySettingLabel')) {
             'NPC_DRUNK_DURATION_HOURS' => 'Drunk Duration (game hours)',
             'NPC_DRUNK_VOICE' => 'Drunk Voice',
             'NPC_DRUNK_STUMBLE' => 'Drunk Stumble',
-            'CORE_CONNECTOR_DIRECTOR' => 'Director Mode',
-            'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'World Knowledge Fallback Connector',
+            'CORE_CONNECTOR_DIRECTOR' => 'Director Model',
+            'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Lore Lookup Model',
             'WORLDKNOWLEDGE_INFINIUM' => 'World Knowledge Enabled',
             'WORLDKNOWLEDGE_AMOUNT' => 'World Knowledge Amount',
             'WORLDKNOWLEDGE_RESULT_LIMIT' => 'World Knowledge Result Limit',
@@ -321,7 +324,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'FACTION_WORLDKNOWLEDGE' => 'Force Faction World Knowledge',
             'WORLDKNOWLEDGE_EXTRACTOR_FALLBACK' => 'Explicit Request Fallback',
             'WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS' => 'Fallback Timeout (ms)',
-            'RELLLM_CONNECTOR' => 'Relationship Management',
+            'RELLLM_CONNECTOR' => 'Relationship Model',
             'EMOTEMOODS' => 'Emote Moods',
             'RECHAT_H' => 'Rechat Rounds',
             'RECHAT_P' => 'Rechat Probability',
@@ -332,12 +335,26 @@ if (!function_exists('synthPrettySettingLabel')) {
             'CONVERSATIONS_NEARBY_VOLUME' => 'Nearby Talk Volume',
             'CONVERSATIONS_INTERRUPT' => 'NPCs Interrupt',
             'CONVERSATIONS_TALK_OVER' => 'NPCs Talk Over',
+            'CONVERSATIONS_NEARBY_SIZE' => 'Nearby Conversation Size',
+            'CONVERSATIONS_YOUR_SIZE' => 'Your Conversation Size',
+            'CONVERSATIONS_QUIET_SNEAKING' => 'Quiet While Sneaking',
+            'REPLY_IN_VOICE_LANGUAGE' => 'Match Voice Language',
+            'TTS_VOICE_SOUNDS' => 'Voice Sounds',
+            'TTS_BUILTIN_PRONUNCIATIONS' => 'Built-In Pronunciations',
+            'SPEECH_ECHO_GUARD' => 'Ignore NPC Echo',
+            'SPEECH_FILLER_FILTER' => 'Ignore Phantom Phrases',
+            'RPG_COMMENTS_RULES' => 'Per-Event Chance And Wait',
+            'RPG_COMMENTS_NPC_WAIT_SECONDS' => 'Per-NPC Event Comment Wait',
+            'RPG_COMMENTS_MIN_GAP_SECONDS' => 'Gap Between Unprompted Lines',
+            'RPG_COMMENTS_QUEST_WAIT_SECONDS' => 'Quest Comment Wait',
+            'COMBAT_BARK_COOLDOWN' => 'Combat Callout Wait',
+            'GROUP_ORDER_LIMIT' => 'Companions Per Group Order',
             'SHORTER_NEARBY_ITEM_LIST' => 'Shorter Nearby Item List',
             'WORLD_EVENTS_IGNORED' => 'Small events NPCs do not remember',
             'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY' => 'Focus Chat Context',
             'CONTEXT_HISTORY_MAX_TOKENS' => 'History Token Budget',
-            'GLOBAL_STT_CONNECTOR_ID' => 'Speech To Text Connector',
-            'GLOBAL_ITT_CONNECTOR_ID' => 'PipVision Connector',
+            'GLOBAL_STT_CONNECTOR_ID' => 'Speech Recognition',
+            'GLOBAL_ITT_CONNECTOR_ID' => 'Vision Model',
             'VISUAL_CONTEXT_SCENE_TTL_MINUTES' => 'PipVision Scene Lifetime',
             'VISUAL_CONTEXT_PROMPT_MAX_CHARS' => 'PipVision Prompt Limit',
             'PIPVISION_IMAGE_QUALITY' => 'PipVision Image Quality',
@@ -381,7 +398,7 @@ if (!function_exists('synthGetOverrideableGeneralSettingCategory')) {
             return 'Prompt';
         }
 
-        if (strpos($flatId, 'JEV_ACTION') === 0 || strpos($flatId, 'TWO_STEP_ACTION') === 0 || in_array($flatId, ['CORE_CONNECTOR_TWO_STEP', 'SINGLE_MODEL_MODE', 'DECISIONS_ENABLED'], true)) return 'Global Connectors';
+        if (strpos($flatId, 'JEV_ACTION') === 0 || strpos($flatId, 'TWO_STEP_ACTION') === 0 || in_array($flatId, ['CORE_CONNECTOR_TWO_STEP', 'CHAT_BACKUP_AFTER_SECONDS', 'SINGLE_MODEL_MODE', 'DECISIONS_ENABLED'], true)) return 'Global Connectors';
 
         if (strpos($flatId, 'RECHAT') === 0) {
             return 'Rechat';
@@ -475,6 +492,9 @@ if (!function_exists('synthGetGlobalOnlySettingIds')) {
             'SINGLE_MODEL_MODE',
             'DECISIONS_ENABLED',
             'CORE_CONNECTOR_SMALL',
+            'CORE_CONNECTOR_LARGE',
+            'CORE_CONNECTOR_CHAT_BACKUP',
+            'CHAT_BACKUP_AFTER_SECONDS',
             'FOLLOWER_PROFILE_ID',
             'NEVER_CLEAR_RELATIONSHIP_DATA',
             'PROMPT_CONTEXT_OPTIONS',
@@ -509,7 +529,7 @@ if (!function_exists('synthDescribeInheritedSettings')) {
             $decoded = json_decode(strval($npcRow['metadata'] ?? '{}'), true);
             $npcMetadata = is_array($decoded) ? $decoded : [];
             foreach (['REMOVE_ASTERISKS_FROM_PLAYER_INPUT', 'REMOVE_ASTERISKS_FROM_NPC_OUTPUT', 'INLINE_NARRATION_MODE',
-                'REMOVE_PLAYER_AUTOCHAT_ASTERISKS', 'PRESERVE_ASTERISKS_IN_CONTEXT'] as $narratorKey) {
+                'REMOVE_PLAYER_AUTOCHAT_ASTERISKS', 'READ_PLAYER_ACTIONS_AS_TYPED', 'PRESERVE_ASTERISKS_IN_CONTEXT'] as $narratorKey) {
                 unset($npcMetadata[$narratorKey]);
             }
             $moods = $npcRow['emote_moods'] ?? null;

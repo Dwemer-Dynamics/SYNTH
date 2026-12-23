@@ -192,6 +192,9 @@ function synthTtsPronunciationEntries(
             $cachedRows = (new SynthTtsPronunciationDictionary())->getRows();
         }
         $rows = $cachedRows;
+        if (!(\Synth\Bootstrap::config('TTS_BUILTIN_PRONUNCIATIONS') ?? true)) {
+            $rows = array_filter($rows, static fn(array $row): bool => !synthTtsPronunciationBoolean($row['is_builtin'] ?? false));
+        }
     }
 
     return \Synth\Lib\PronunciationDictionary::resolve($rows, $knowledgeTags, $npcName, $race);

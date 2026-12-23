@@ -9,6 +9,7 @@ use Synth\Core\LlmDriver;
 use Synth\Core\PlacedCharacter;
 use Synth\Core\TurnRejected;
 use Synth\Core\TurnRequest;
+use Synth\Managers\DialogueManager\BackupChat;
 
 require_once dirname(__DIR__, 2).'/core/contracts/dialogue.php';
 require_once dirname(__DIR__, 2).'/core/entities/dialogue.php';
@@ -58,11 +59,13 @@ final class CharacterManager
             $activeConnector = $id === null ? null : $this->characters->connector($id);
             if ($activeConnector === null) throw new TurnRejected('llm_connector_unavailable');
         }
-        // The profile's opted-in backup connectors; one removed since it was chosen is simply skipped.
+        // The profile's opted-in backup connectors, then the global Backup Chat Model; one removed since it was chosen is simply skipped.
         $fallbacks = [];
         $fallbackProfile = $profile;
         if ($choice !== null) $fallbackProfile['llm_primary_id'] = $activeConnector['id'];
-        foreach (Profile::dialogueFallbackConnectorIds($fallbackProfile) as $connectorId) {
+        $backups = BackupChat::ids(Profile::dialogueFallbackConnectorIds($fallbackProfile),
+            $fallbackProfile['metadata'] ?? null, intval($activeConnector['id'] ?? 0));
+        foreach ($backups as $connectorId) {
             $connector = $this->characters->connector($connectorId);
             if ($connector !== null) $fallbacks[] = $connector;
         }
