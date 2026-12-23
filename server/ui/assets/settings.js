@@ -241,14 +241,19 @@ const synthSettingsLayout = (() => {
                 ['NPC_DRUNK_DURATION_HOURS', {min: 1, max: 24, unit: 'hours', help: 'Game hours an NPC stays drunk after its last drink.'}],
                 ['NPC_DRUNK_VOICE', {help: 'Drunk NPCs speak slower, with a swaying voice. Needs a voice service that supports audio filters.'}],
                 ['NPC_DRUNK_STUMBLE', {help: 'Drunk NPCs near you sometimes sway on their feet. Also needs Stumbles under Speech in SYNTH.ini. Flat only.'}]]]]],
-            // CHIM's background NPC looks, gallery limits, portrait and item pictures are left out: SYNTH's game captures only the place.
+            // CHIM's item pictures are left out: Fallout 4 has no verified way to draw one item alone.
             ['Vision', '👁️', [
                 ['Background Vision', 'Limits and refresh times on this card are real hours, not game hours.', [
                     ['VISION_BACKGROUND_PLACES', {help: 'Describes each new place you settle in from one picture without the HUD. One vision call per place. Flat only.'}],
                     ['VISION_PLACES_PER_HOUR', {min: 0, max: 60, help: 'Most background descriptions per real hour. 0 is no limit. A place over the limit waits for a later game session.'}],
                     ['VISION_PLACES_PER_SESSION', {min: 0, max: 500, help: 'Most places described in one game session. 0 is no limit.'}],
                     ['VISION_PLACE_REFRESH_HOURS', {min: 0, max: 720, unit: 'hours', help: 'Real hours before a place is described again. 0 describes it once. Locked places and your own text are kept.'}]]],
-                ['PipVision', '', [['ACTION_USE_PIPVISION', {help: 'NPCs can look at your screen when you ask them to. Each look is one vision call. Flat only.'}]]]]],
+                ['PipVision', '', [['ACTION_USE_PIPVISION', {help: 'NPCs can look at your screen when you ask them to. Each look is one vision call. Flat only.'}],
+                    ['PIPVISION_KEEP_PICTURES', {help: 'Saves each PipVision picture in the gallery. Off, a new picture is deleted once it was described. Its description and any NPC portrait made from it stay.'}],
+                    ['PIPVISION_GALLERY_MAX_MB', {min: 0, max: 102400, unit: 'MB', more: true, help: 'Disk space the gallery may use, in megabytes. 0 is no limit. New pictures are not saved once it is full. A lower limit never deletes pictures you already have.'}]]],
+                ['Portrait Appearance', '', [
+                    ['PORTRAIT_APPEARANCE_MODE', {names: {off: 'Off', created: 'Created Characters', all: 'Every NPC'}, help: 'Writes an NPC\'s appearance from its game portrait when it has none. One vision call per NPC. Written appearances are never replaced.'}],
+                    ['PORTRAIT_APPEARANCE_PER_HOUR', {min: 1, max: 120, more: true, help: 'Most portrait appearances per real hour. NPCs over the limit wait for a new portrait.'}]]]]],
             ['World Knowledge', '📖', [['', '', [['WORLDKNOWLEDGE_INFINIUM', {help: 'NPCs use Commonwealth lore articles they would know when they reply.'}],
                 ['WORLDKNOWLEDGE_UPDATES_ENABLED', {help: 'Lore articles gain what this playthrough changed, such as finished quests.'}],
                 ['WORLDKNOWLEDGE_CUSTOM', {more: true}], ['WORLDKNOWLEDGE_EXTRACTOR_FALLBACK', {more: true}],
@@ -347,7 +352,9 @@ const synthSettingsLayout = (() => {
             RECHAT_P: 'Follow-Up Chance', RECHAT_H: 'Follow-Up Rounds', GROUP_ORDER_COMMANDS: 'Group Orders',
             GROUP_ORDER_WILLINGNESS: 'Companions May Refuse Group Orders', ENFORCE_STRICT_RECHAT_RESPONSE: 'Answer The Last Speaker', RECHAT_ALLOW_ACTIONS: 'Actions In Follow-Ups',
             VISION_BACKGROUND_PLACES: 'Background Place Pictures', RELATIONSHIPS_UPDATE_CHANCE: 'Relationship Update Chance',
-            ACTION_USE_PIPVISION: 'NPCs Look Through PipVision', WORLDKNOWLEDGE_GAMEPLAY: 'NPCs Learn From Play',
+            PIPVISION_KEEP_PICTURES: 'Save PipVision Pictures', PIPVISION_GALLERY_MAX_MB: 'Gallery Size Limit',
+            PORTRAIT_APPEARANCE_MODE: 'Describe NPC Looks From Portraits', PORTRAIT_APPEARANCE_PER_HOUR: 'Portrait Appearances Per Hour',
+            ACTION_USE_PIPVISION: 'Allow PipVision', WORLDKNOWLEDGE_GAMEPLAY: 'NPCs Learn From Play',
             WORLDKNOWLEDGE_RUMOR_SCANNER: 'Daily Rumor Scan', WORLDKNOWLEDGE_RUMOR_JUDGE: 'Judge New Rumors',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR: 'Minor: Days Told', WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE: 'Notable: Days Told',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR: 'Major: Days Told', WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY: 'Legendary: Days Told',
