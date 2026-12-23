@@ -1204,10 +1204,10 @@
                 const intro = element('div', 'settings-section common-intro');
                 intro.append(element('span', '', 'Starred Settings'), element('small', '', ticket
                     ? (snapshot.favorites.length ? 'The settings you star here and on the web Settings page. Press a star to add or remove one immediately.'
-                        : 'No starred settings yet. Press a star in Background Life. Favorites save immediately.')
+                        : 'No Background Life setting is starred. Press a star there to add one immediately. Your other starred settings are on the web Settings page.')
                     : snapshot.favorites.length
                     ? 'These are the switches you starred on the web Settings page. Manage your favorites there.'
-                    : 'No starred settings are available here. Choose favorites on the web Settings page.'));
+                    : 'No Background Life setting is starred. Your other starred settings are on the web Settings page.'));
                 globalRows.append(intro);
                 groups = snapshot.favorites.length ? [['Background Life', snapshot.favorites]] : [];
             }
