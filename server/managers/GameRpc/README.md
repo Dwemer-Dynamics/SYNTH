@@ -9,7 +9,7 @@ Bounded calls from the server to the running game (chevo: `GameRpcClient` over t
   `GameTimeoutException`, `GameCallFailedException` (`errorCode`) or `GameRpcException`.
 - `GameRpcMethods`: the closed method list (`ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`,
   `quests.active`, `actor.inventory`, `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`,
-  `npc.travel`, `npc.say`, `gesture.check`), parameter bounds and the closed error codes. Unknown parameter keys are refused. A method on
+  `npc.travel`, `npc.say`, `gesture.check`, `character.spawn`, `bgl.travel`), parameter bounds and the closed error codes. Unknown parameter keys are refused. A method on
   the list is only a request the game may answer; the client answers `method_unavailable` for a feature it does not have.
 - `AdvertisedMethods`: the methods the connected game lists in `session.info` `methods`. Every server caller checks it first; a
   client that does not list methods is treated as answering `ping` and `session.info` only.
@@ -53,6 +53,9 @@ for a request this bridge sent on that same connection. A malformed response clo
 - `BglManager\BglLetters` (worker `bgl-letters`): hands a roster NPC's letter to the player with `bgl.letter.deliver`
   (1500 ms) and asks its state back; refuses an answer that does not echo the playthrough and letter. See
   `managers/BglManager/README.md`, "Letters".
+- `BglManager\BglTravel` (worker `bgl-life`): moves an automatically added roster NPC to a discovered place after a done trip with
+  `bgl.travel` (6000 ms), for the run's exact load only, never retried; off unless `BGL_AUTO_DRIVE`. See
+  `managers/BglManager/README.md`, "Moving in the game". Flat only.
 - `ContextManager\NpcTravel` (edit API `POST /edit/npc/{id}/travel` and `/say`, the NPC editor's In game section): Visit,
   Bring here and Send back with `npc.travel` (6000 ms) and Say a line with `npc.say` (2000 ms) for the loaded session only, when
   the channel holds exactly that session and `GameStateGuard` does not see it paused. The answer must echo the playthrough,

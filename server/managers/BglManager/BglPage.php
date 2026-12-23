@@ -157,7 +157,7 @@ final class BglPage
         $day = (int) round(NpcTaskActions::GAMETS_PER_HOUR * 24);
 
         return ['load' => $load, 'minute' => $gamets === null ? null : intdiv(($gamets % $day) * 1440, $day),
-            'rules' => BglActivity::rules(null, $pt), 'runs' => $load === null ? [] : BglLife::lastRuns(null, $pt, $load),
+            'rules' => BglDrive::rules(null, $pt), 'runs' => $load === null ? [] : BglLife::lastRuns(null, $pt, $load),
             'pending' => array_fill_keys(BglLife::waitingRunRequests(null, $pt), true), 'journal' => new AdventureJournal()];
     }
 

@@ -65,7 +65,7 @@ final class BglLifePrompt
             // Drive mode and the caps economy (BglDrive, BglEconomy): what it did lately, its purse and its shop.
             $since = $owner['gamets'] - self::RECENT_DAYS * BglInnerLife::GAMETS_PER_DAY;
             $done = BglActivity::recent($db, $owner['playthrough'], $owner['form_id'], $load, $since, self::ACTIVITY_SHOWN);
-            $rule = BglDrive::ruleOf(BglActivity::rules($db, $owner['playthrough']), $owner['form_id']);
+            $rule = BglDrive::ruleOf(BglDrive::rules($db, $owner['playthrough']), $owner['form_id']);
             $trading = BglEconomy::enabled() && ($rule['drive'] !== 'none' || $rule['merchant'] !== 'none');
             $caps = $trading
                 ? BglEconomy::purse($owner['playthrough'], $owner['form_id'], $rule, $load + ['gamets' => $owner['gamets']])['caps'] : null;

@@ -61,6 +61,12 @@ final class Location extends AbstractLocation
         return LocationDao::current($db)->mapPointsByName($names);
     }
 
+    /** @param list<string> $plugins @return array{plugin: string, baseid: int}|null */
+    public static function discoveredByName(?object $db, string $playthroughId, string $name, array $plugins): ?array
+    {
+        return LocationDao::current($db)->discoveredByName($playthroughId, $name, $plugins);
+    }
+
     /** The map worldspace of the worldspace with this plugin-local identity, or null when the catalog has never seen it. */
     public static function mapOfWorldspace(?object $db, string $plugin, int $baseid): ?int
     {

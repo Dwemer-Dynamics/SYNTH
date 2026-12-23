@@ -3,6 +3,8 @@
 #include "fallout/flat/FlatNpcTravel.h"
 
 #include "fallout/commonlib_actions.hpp"
+#include "fallout/flat/flat_npc_action.hpp"
+#include "targeting/targeting.hpp"
 
 #include <bit>
 #include <charconv>
@@ -53,6 +55,31 @@ namespace synth {
             }
             return false;
         }
+
+        // Background Life: the map marker argActor may be moved to now, or null. The Location must come from the named plugin
+        // and its marker be enabled and discovered. Neither end may be loaded, so nobody sees the move. An essential or
+        // protected NPC, an animal or monster, one moved by hand from the NPC editor, and one another SYNTH feature or package
+        // holds stay put.
+        RE::TESObjectREFR* placeMarker(RE::Actor& argActor, const NpcTravel::Request& argRequest) {
+            using Flags = RE::Actor::BOOL_FLAGS;
+            const auto* base = argActor.GetNPC();
+            if (!base || base->IsEssential() || base->IsProtected() || argActor.boolFlags.any(Flags::kEssential, Flags::kProtected) ||
+                !argActor.race || !targeting::automatic_actor_class_supported(argActor.race->formEditorID.c_str(), false) ||
+                argActor.Get3D() || argActor.lifeState != 0 || argActor.knockState != 0 || argActor.inSyncAnim ||
+                NpcTravel::get().hasReturn(argActor.GetFormID()) || !adapters::commonlib::FlatNpcAction::free_for_schedule(argActor)) {
+                return nullptr;
+            }
+            auto* location = RE::TESForm::GetFormByID<RE::BGSLocation>(argRequest.locationForm);
+            const auto* file = location ? location->GetFile(0) : nullptr;
+            if (!file || !adapters::commonlib::plugin_name_equal(file->GetFilename(), argRequest.locationPlugin)) return nullptr;
+            const auto marker = location->worldLocMarker.get();
+            if (!marker || marker->IsDeleted() || marker->IsDisabled() || marker->Get3D()) return nullptr;
+            const auto* extra = marker->extraList ? marker->extraList->GetByType<RE::ExtraMapMarker>() : nullptr;
+            const auto* data = extra ? extra->mapMarkerData : nullptr;
+            // The marker's "can travel to" bit, read as the player's fast travel reads it (commonlib_actions.hpp).
+            constexpr std::uint8_t canTravelTo = 0x02;
+            return data && (reinterpret_cast<const std::uint8_t*>(data)[0x10] & canTravelTo) != 0 ? marker.get() : nullptr;
+        }
     }
 
     bool FlatNpcTravel::bind(RE::BSScript::IVirtualMachine& argVm) {
@@ -74,22 +101,28 @@ namespace synth {
         }
         auto& book = NpcTravel::get();
         const auto npc = actor->GetFormID();
-        const auto marker = book.marker(npc);
+        auto marker = book.marker(npc);
         if (argRequest.action != Action::VISIT && held(*actor)) return blocked;
         if (argRequest.action == Action::RETURN && marker == 0) return NpcTravel::Start{Outcome::NO_RETURN, {}};
         if (argRequest.action == Action::TELEPORT && book.full(npc)) return NpcTravel::Start{Outcome::FULL, {}};
+        if (argRequest.action == Action::PLACE) {
+            const auto* place = placeMarker(*actor, argRequest);
+            if (!place) return blocked;
+            marker = place->GetFormID();
+        }
         auto ticket = book.begin(npc, argRequest.action);
         if (!ticket) return blocked;
         auto* game = RE::GameVM::GetSingleton();
         const auto vm = game ? game->GetVM() : nullptr;
         const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
-        const std::int32_t mode = argRequest.action == Action::VISIT ? 0 : argRequest.action == Action::TELEPORT ? 1 : 2;
+        const std::int32_t mode = argRequest.action == Action::VISIT ? 0 : argRequest.action == Action::TELEPORT ? 1
+            : argRequest.action == Action::RETURN ? 2 : 3;
         if (!vm || !vm->DispatchStaticCall("SYNTHWait", "TravelByFormIds", callback, *ticket, mode,
                                            std::bit_cast<std::int32_t>(npc), std::bit_cast<std::int32_t>(marker))) {
             book.finished(*ticket, NpcTravel::SCRIPT_BLOCKED, 0);
             return blocked;
         }
-        REX::INFO("SYNTH NPC editor: travel {} queued for {:08X}", mode, npc);
+        REX::INFO("SYNTH NPC move: travel {} queued for {:08X}", mode, npc);
         return NpcTravel::Start{std::nullopt, std::move(*ticket)};
     }
 

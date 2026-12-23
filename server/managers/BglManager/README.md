@@ -100,6 +100,8 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_ENABLED` | off | Background Life runs: automatic enrolment and position reads. Off keeps the roster; the page still edits it. |
 | `BGL_AUTO_ENROLL` | off | Automatic enrolment (needs `BGL_ENABLED`). |
 | `BGL_AUTO_ENROLL_MIN_LINES` | 10 (3 to 200) | Delivered replies to the player that make an NPC "met". |
+| `BGL_AUTO_DRIVE` | off | "Let SYNTH move added NPCs" (CHIM 4's `bgl.auto_drive.enabled`, needs `BGL_DRIVE`): drives the NPCs automatic enrolment added and moves them in the game (see Drive mode, "Moving in the game"). |
+| `BGL_AUTO_DRIVE_MIN_LINES` | 15 (3 to 200) | Delivered replies before SYNTH may move an NPC (CHIM 4's `bgl.auto_drive.min_events`); never fewer than `BGL_AUTO_ENROLL_MIN_LINES`. |
 | `BGL_ROSTER_MAX` | 20 (1 to 50) | Most enrolled NPCs per playthrough, automatic and by hand. |
 | `BGL_TRACK_MINUTES` | 5 (1 to 60) | Real minutes between two position reads of one NPC. |
 | `BGL_LIFE_ENABLED` | off | The inner life (needs `BGL_ENABLED`). |
@@ -441,10 +443,20 @@ travel choices in a row, with no rest and no period without a record between the
 rest and marks `rest` so. It is a preference: nothing is refused, no run is added or skipped, and a choice says nothing
 about how long the NPC worked, travelled or slept. Observed NPCs (`none`) are not told.
 
-**Fallout 4.** The game does not move an unloaded NPC on the server's word, and SYNTH adds no package for it, so a trip is the
+**Fallout 4.** SYNTH adds no travel package, so a trip is the
 NPC's own story: for its next run (one inner-life period) it is where it went (`BglDrive::tripPlace()`, "went there on their
 own"), and the page and prompts tell it. The game's position reads go on saying where its body is. The P17 routine steers the
 days: a work shift happens only inside the NPC's work window (`off_shift` outside it), at the routine's place.
+
+**Moving in the game.** With `BGL_AUTO_DRIVE` on (off by default), an NPC that automatic enrolment added (reason `companion` or
+`met`) and that gave the player `BGL_AUTO_DRIVE_MIN_LINES` replies is driven without a rule of its own; its own rule wins, `none`
+too. After its run is stored with a done `travel`, `BglTravel` asks the loaded flat game once, with `bgl.travel` (6000 ms), to put
+it at the map marker of that place, when exactly one discovered game location has the name. The game refuses an essential or
+protected NPC, an animal or monster, a companion, one a quest, scene, wait or another SYNTH feature holds, one brought by hand
+from the NPC editor, and any move while the NPC or the marker is loaded. Nothing is retried, and the load's generation is checked,
+so a reload never moves anyone. NPCs added by hand are not moved. The NPC's own packages go on and may take it back; the move is
+in the save like any other. Turning the setting off stops further moves and returns NPCs without a rule to the NPC Defaults
+control; it does not bring anyone back.
 
 **Meetings.** A done visit, and a done deal with an enrolled merchant, is a meeting of the two (`BglDrive::meet()`, after the
 run is stored, through `BglEncounter::record()`: once per pair and 4 game hours, the load's day cap of conversations), so both

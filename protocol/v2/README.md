@@ -776,7 +776,7 @@ server that runs the channel and its RPC bridge answers the init status with `rp
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
   `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`,
   `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`, `npc.travel`, `npc.say`,
-  `gesture.check`, `character.spawn`. A client
+  `gesture.check`, `character.spawn`, `bgl.travel`. A client
   answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
   `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
   `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
@@ -788,6 +788,8 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   `form_id` and `origin_plugin`, then `action` (`visit`, `teleport` or `return`) or `text` (1 to 500 characters). The
   two NPC methods also accept an optional positive safe integer `errand_generation`. Errands require it and its
   exact echo. The dispatcher uses that generation or rejects the call. Older clients reject the extra key.
+  `bgl.travel` takes exactly `playthrough_id`, `session_id`, `request_id`, `errand_generation` (required), `form_id`,
+  `origin_plugin`, and the place as `location_form_id` and `location_origin_plugin`.
   `gesture.check` takes exactly `session_id`, `request_id`, `plugin` (as in a line's `gesture`) and `form_ids` (1 to 32
   local FormIDs, `0x` and six uppercase hex digits), so a request stays within the client's 1024-byte receive limit.
   The snapshot parameters are defined below. `character.spawn` is defined below. The others take none.
@@ -862,6 +864,13 @@ Results (`$defs/result`, each a closed object):
   (no marker is kept, or it is gone) or `full` (16 NPCs already have one). A load or new game forgets every marker. Another
   session, the player, an `0xFF` form, an unknown NPC or another playthrough is `invalid_params` or `failed`; a move whose
   script did not answer before the deadline is `failed` and may still happen, so a server never retries it.
+- `bgl.travel` (flat only; VR never lists it; Background Life, 2026-12-23): the request's keys echoed and `outcome`. Moves the
+  NPC to the map marker of a Location with the game's own Papyrus `MoveTo`, only while neither the NPC nor the marker is
+  loaded, so the player never sees it. `outcome` is `done` or `blocked`: a menu is open, or the player is fighting; the NPC
+  is essential or protected, an animal or monster, dead, a companion, held by a quest alias, scene, wait or another SYNTH
+  feature, or was brought by hand from the NPC editor; the marker is missing, disabled or not discovered. No marker is kept
+  and the NPC's own packages go on. Another session, generation, NPC or playthrough is `invalid_params` or `failed`; an
+  unanswered move is `failed` and may still happen, so a server never retries it.
 - `npc.say` (flat only; VR never lists it; NPC editor, 2026-12-18): the five ids echoed and `state`: `sent` when the
   exact-speech queue (the one `SYNTHNative.SpeakExact` fills) took the line for the named NPC, loaded and alive in this
   playthrough; `not_sent` otherwise. Voice, subtitles and lip movement then follow the `external_tts` trigger route.
