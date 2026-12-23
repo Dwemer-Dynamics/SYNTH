@@ -1,6 +1,6 @@
 # Private narrator
 
-Create named definitions under **Private Narrators** on the server Narrator page. A definition has a name,
+Create named definitions with **New Narrator** on the server's Narrators page. A definition has a name,
 personality, background, speaking style, voice and optional profile. Saving an edit creates an immutable revision.
 The profile supplies the model and voice provider; a blank profile uses the server's default narrator profile.
 
@@ -31,10 +31,34 @@ selection changes and session replacement invalidate pending output. Text-only p
 Provider settings and profile contents are read live. Voice input uses the definition, private history and authored
 player background; typed turns may add copied scene facts. Private content stays outside NPC history and journals.
 
+## One narrator's own settings
+
+The narrator's editor can set these for one narrator. A setting left on **Shared setting** follows
+**When It Speaks** on the built-in narrator's **Behaviour** tab, so a narrator that sets nothing behaves as before.
+
+- **Automatic comments**: each switch, chance and cooldown of the automatic lines below. The lead voice's values decide
+  whether a line happens.
+- **Automatic comment prompts**: a short text that leads the request when this narrator speaks that line. The built-in
+  rules still follow.
+- **Reading**: lines in one passage (1 to 8) and the remark after a passage.
+- **Reads all narrators** (off): it also reads recent shared lines of the other narrators in this save. Lines from
+  `/narrator talk <name>` and talking objects stay private.
+- **World Knowledge** (off): its replies to you get the articles that match the place and your line. Knowledge tags limit
+  which articles it knows; no tags means all of them. This is a database search, not a model call.
+- **Author direction** and **Goals**: added to every turn of this narrator.
+
+They are saved with the revision, so a save uses the ones it applied. Send the new revision to the game to use an edit.
+
+## Import and export
+
+**Export** saves narrators to a JSON file: text, voice, profile name and own settings, with no keys and no dialogue.
+**Import** adds every narrator in such a file, or none when one is invalid or the library has no room. A profile is
+matched by its exact name; without a match the narrator uses the default narrator profile. A file is at most 1 MiB.
+
 ## Automatic lines
 
-The selected private narrator can also speak on its own. The **When it speaks** card on the Narration page switches
-each kind on; all are off by default:
+The selected private narrator can also speak on its own. **When It Speaks** on the built-in narrator's **Behaviour** tab
+switches each kind on; all are off by default:
 
 | Kind | When the game offers it | Server check |
 | --- | --- | --- |
@@ -63,8 +87,8 @@ keeps its automatic lines, reading and Smart Wait. `/narrator transcript` shows 
 
 ## Talking to the chorus
 
-The chorus is the selected narrator, the **lead voice**, and every narrator invited under **Conversation guests**
-that is in the save's roster. With two or more members, `/narrator chorus` sends typed chat and push-to-talk to the
+The chorus is the selected narrator, the **lead voice**, and every narrator ticked **In the chorus** on the
+Narrators page that is in the save's roster. With two or more members, `/narrator chorus` sends typed chat and push-to-talk to the
 whole chorus for this game session. The selection never changes.
 
 - A line that opens with a member's name, or one capitalised word of it, followed by a comma, a colon or the end of
@@ -75,13 +99,13 @@ whole chorus for this game session. The selection never changes.
 - After each line the **chance to join** roll decides whether another member reacts. With the switch on and a usable
   decision connector, a passed roll asks the decision model who would speak next, or nobody. Otherwise a member is
   drawn at random, as for guests. In the chorus any other member may react, the lead voice too.
-- **Max replies** (1 to 3) caps the reactions after one player line. A new line, a change of place or a load cuts the
+- **Extra replies** (1 to 3) caps the reactions after one player line. A new line, a change of place or a load cuts the
   chain, as for any narrator reply.
 - Only the lead voice may offer a typed narrator action. `/narrator transcript` shows the chorus's shared lines, each
   with its speaker.
 - `/narrator talk`, `/narrator talk <name>`, `/narrator npcs` or talking to an object leaves the chorus.
 
-**Automatic comments** under **Conversation guests** decides who makes the chorus's welcome, random, bored, quest and
+**Automatic comments** in the **Chorus** card (a narrator's **Behaviour** tab) decides who makes the chorus's welcome, random, bored, quest and
 note comments. **Lead voice only** (the default) keeps them with the lead voice, as before. With **Decision model
 picks** and two or more members, the lead voice's switches, chances and cooldowns still decide whether a comment
 happens. Then the decision model picks the member who fits the moment, and that member speaks with its own prompt,
@@ -96,7 +120,7 @@ rides on the conversation grant (`narrator.conversation.v1`) and needs no new cl
 ## Smart Wait (flat)
 
 Describe what happens while you wait, then wait, and the selected narrator tells only you what happened. Switch
-**Smart Wait** on in the **When it speaks** card first; it is off by default and costs one model call per described
+**Smart Wait** on under **When It Speaks** first; it is off by default and costs one model call per described
 wait.
 
 1. Type `/narrator wait <what happens>` in SYNTH chat: one line of up to 500 bytes.
@@ -123,7 +147,7 @@ line such as "(reads Field Report, part 2 of 5)" to the private transcript.
 
 ## Actions (flat)
 
-Under **Private narrators**, clear **Allow this narrator to suggest game actions** to turn off all action
+On the narrator's **Behaviour** tab, switch **Narrator actions** off to turn off all action
 offers for that narrator. Save the edit, then apply the new revision to the playthrough with **Send rev … to game**
 or `/narrator select <number or name>`. Switching to a revision already in the save keeps that revision's setting.
 Older revisions follow the Action Catalog. Editing with an older dashboard preserves the previous choice.
@@ -153,22 +177,22 @@ The narrators a save applied are its roster. `/narrator retire <number or name>`
 selection clears when it was the selected one, its transcript stays, and the library and older saves keep it. The
 next save stores the smaller roster.
 
-Under **Playthrough rosters**, **Request switch** selects a narrator at the revision already in the save.
-**Send rev … to game** updates a revision while keeping the selection. Answer either offer in game with
+On the Narrators page, choose the save beside the letters. **Make active** selects a narrator at the revision already
+in the save. **Send rev …** updates a revision while keeping the selection. Answer either offer in game with
 `/narrator accept` or `/narrator decline` within ten minutes. An offer follows its exact narrator checkpoint.
-If the conversation moved on, refresh the roster and send a new offer.
+If the conversation moved on, refresh the page and send a new offer.
 
-**Conversation guests** starts empty. Choose guests from the roster, set the chance and a limit of one to three
-extra replies, then **Save guests**. The guests also make up the chorus (`/narrator chorus`). These preferences apply across the playthrough. Only invited narrators
+The chorus starts empty. Tick **In the chorus** on a narrator's card to let it join as a guest. The **Chorus** card on a
+narrator's **Behaviour** tab sets the chance and a limit of one to three extra replies. Each change saves at once. The guests also make up the chorus (`/narrator chorus`). These preferences apply across the playthrough. Only invited narrators
 present in the loaded roster can join. The selected narrator and guests share recent private conversation on
 this save branch. Each guest uses its own model and voice after the previous line finishes playing. Guests
-cannot offer game actions. Use **Clear all** and **Save guests** to stop sharing.
+cannot offer game actions. Use **Clear the chorus** to stop sharing.
 
 This capability is separate from the legacy **Narrator** chat mode. Older servers keep that mode and refuse the
 private controls. Flat gameplay, VR headset presentation and actual microphone/provider quality require separate
 acceptance; builds and disposable HTTP tests do not establish those results.
 
-**Talking objects.** Choose **Scope: Talking object** on Create, and optionally add an **Object hint** (what the
+**Talking objects.** Choose **Scope: Talking Object** on Create, and optionally add an **Object hint** (what the
 thing is, up to 200 characters). The scope cannot change later. Talking objects are listed under their own heading and
 are never selectable or offered. In game, look at a terminal, radio or other object, run `/narrator object bind <number
 or name>`, then `/narrator object talk`. The object answers in its own voice, with its own private transcript in the

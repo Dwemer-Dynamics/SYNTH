@@ -11,6 +11,7 @@
 #include "client/wire_identity.hpp"
 #include "client/synth_client.hpp"
 #include "features/speech/FillerAdmission.h"
+#include "features/speech/LineTiming.h"
 #include "core/config.hpp"
 #include "core/conversation_trace.hpp"
 #include "media_fetch/media_fetch.hpp"
@@ -339,15 +340,25 @@ public:
         playback_.set_game_mix(mixing_ ? gain * 0.5F : gain, menu_open, audio_.muffle);
         rechat_voice_.set_game_mix(gain, menu_open, audio_.muffle);
         MouthBusy::get().open(generation);
+        const auto timing = client_.speech_timing();
+        line_timing_.configure(timing ? LineTiming::Settings{timing->gap_ms, timing->variation_percent,
+            timing->overlap_chance, timing->overlap_ms, timing->voices} : LineTiming::Settings{});
         captions_.enqueue_failed(failed_playback_caption_);
         if (!failed_playback_caption_ && !playback_.pump(generation,
             [&runtime](const auto& owner, bool discard) { return runtime.set_speech_owner(owner, discard); },
-            &failed_playback_caption_, core::SnapshotClock::now(), !rechat_voice_.idle())) {
+            &failed_playback_caption_, core::SnapshotClock::now(), !rechat_voice_.idle(),
+            !line_timing_.ready(LineTiming::Clock::now()))) {
             notify_(failed_playback_caption_ ? "SYNTH voice playback failed; dialogue remains available as text"
                                              : "SYNTH voice playback failed");
         }
         if (!menu_open) refresh_active_speech_spatial(playback_, primary_pose_, generation, runtime);
-        if (!menu_open && client_.timed_rechat_ready()) playback_.offer_rechat(rechat_voice_, generation);
+        // Settings > Conversations timing: when the last line became audible decides the gap, and each line draws once
+        // whether its reply may start over its end. A reply not offered here waits in the ordinary queue.
+        const auto line = playback_.started_token();
+        line_timing_.heard(0, line, LineTiming::Clock::now());
+        if (!menu_open && client_.timed_rechat_ready() && line_timing_.secondVoice())
+            playback_.offer_rechat(rechat_voice_, generation,
+                line_timing_.ready(LineTiming::Clock::now()) ? line_timing_.overlap(line) : 0);
         if (!rechat_voice_.pump(generation,
             [&runtime](const auto& owner, bool discard) { return runtime.set_rechat_owner(owner, discard); }))
             notify_("SYNTH reply playback failed");
@@ -356,6 +367,7 @@ public:
             const auto [speaker, interrupted] = playback_.commit_rechat(rechat_voice_);
             if (speaker && interrupted) notify_(speaker->speaker + " interrupts " + interrupted->speaker);
         }
+        line_timing_.heard(1, rechat_voice_.started_token(), LineTiming::Clock::now());
         if (playback_.take_hold_skipped() || rechat_voice_.take_hold_skipped()) notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
         // If menu pause is disabled, keep the running mix. Never capture actors in a menu.
         const bool original = playback_.audible_foreground(generation);
@@ -828,6 +840,7 @@ private:
     std::atomic_size_t speech_jobs_{};
     std::shared_ptr<SpeechReceiptOutbox> speech_receipts_{std::make_shared<SpeechReceiptOutbox>()};
     audio::NativeAudioPlayback playback_;
+    LineTiming line_timing_; // Game thread only.
     audio::NativeAudioPlayback rechat_voice_{1}; // Borrower must retire before playback_ releases XAudio2.
     std::mutex filler_mutex_;
     std::atomic<std::shared_ptr<FillerAdmission>> filler_{};

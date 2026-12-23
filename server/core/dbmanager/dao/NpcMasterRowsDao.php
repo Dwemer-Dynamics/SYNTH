@@ -387,7 +387,7 @@ persistent AS (
             SELECT jsonb_object_agg(entry.key, entry.value)
             FROM jsonb_each(COALESCE(d.current_extended_data, '{}'::jsonb)) AS entry
             WHERE entry.key = ANY (ARRAY[
-                'individual_memory_enabled', 'middle_term_enabled',
+                'individual_memory_enabled', 'middle_term_enabled', 'salutation_after_a_while',
                 'auto_diary_enabled', 'auto_diary_wait_enabled', 'relationships_locked'
             ])
         ), '{}'::jsonb) AS persistent_settings,
@@ -426,7 +426,7 @@ restore AS (
         h.dynamic_profile,
         (
             (COALESCE(h.extended_data, '{}'::jsonb) - '_synth_history_source') - ARRAY[
-                'individual_memory_enabled', 'middle_term_enabled',
+                'individual_memory_enabled', 'middle_term_enabled', 'salutation_after_a_while',
                 'auto_diary_enabled', 'auto_diary_wait_enabled', 'relationships_locked'
             ]::text[]
             - CASE WHEN {$preserveRelationshipDataSql} THEN ARRAY[

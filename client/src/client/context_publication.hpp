@@ -151,7 +151,9 @@ public:
                                                              bool vr_equipment = false, bool vr_exchange = false, bool vr_wait = false,
                                                              bool vr_npc_actions = false,
                                                              bool vr_reading_text = false, bool vr_save_rollback = false,
-                                                             bool vr_combat_awareness = false) {
+                                                             bool vr_combat_awareness = false,
+                                                             bool background_npcs = false,
+                                                             bool npc_views = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -471,6 +473,16 @@ public:
         // [VRContext] SaveRollback: the Keep or Delete question, in the game's message box at its verified VR address.
         if (variant == core::RuntimeVariant::vr && vr_save_rollback && result.size() < capabilities_max)
             result.push_back("session.save_rollback");
+        // Background NPC looks ([PipVision] BackgroundNpcs): the server grants npc_vision only while VISION_BACKGROUND_NPCS
+        // is on. Only for a server that took 256 capabilities, last in the guarded tail; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && background_npcs && capabilities_max >= 256 &&
+            result.size() < capabilities_max)
+            result.push_back("vision.npc_background.v1");
+        // NPC view pictures ([PipVision] NpcViews): the server grants npc_view only while NPC_VIEW_PICTURE_MODE is shared.
+        // The same rule as the background looks.
+        if (variant == core::RuntimeVariant::flat && npc_views && capabilities_max >= 256 &&
+            result.size() < capabilities_max)
+            result.push_back("vision.npc_view.v1");
         // Never list more than the server takes: 128 unless it advertised 256 in an earlier init (capabilities_max_for).
         // The guarded tail above never overfills, so only the unconditional part can: drop the opt-in first, so a full
         // manifest keeps every capability it listed before the opt-in existed.
@@ -528,6 +540,9 @@ public:
         // Settings > Conversations timing in the init acknowledgement. Last, so a full manifest keeps everything older.
         if (result.size() < capabilities_max)
             result.push_back("dialogue.conversation_tuning.v1");
+        // Settings > Conversations spoken line timing, same place and reason.
+        if (result.size() < capabilities_max)
+            result.push_back("dialogue.speech_timing.v1");
         return result;
     }
 
