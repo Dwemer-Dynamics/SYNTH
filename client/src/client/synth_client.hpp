@@ -260,6 +260,12 @@ public:
             std::ranges::find(options_.capabilities, "dialogue.delivery_receipts") != options_.capabilities.end() &&
             std::ranges::find(options_.capabilities, "dialogue.turn_ownership") != options_.capabilities.end();
     }
+    // The server's Next Conversation Delay and Nearby Talk Volume from this session's accepted init, or none.
+    [[nodiscard]] std::optional<protocol_native::ConversationTuning> conversation_tuning() const noexcept {
+        const auto packed = conversation_tuning_.load(std::memory_order_acquire);
+        if (packed == 0) return std::nullopt;
+        return protocol_native::ConversationTuning{(packed >> 8) & 0x3FFU, packed & 0xFFU};
+    }
     [[nodiscard]] bool timed_rechat_ready() const noexcept {
         return timed_rechat_.load() && rechat_scene_ready() && delivery_receipts_ready();
     }
@@ -718,6 +724,7 @@ public:
             vr_wait_negotiated_.store(false, std::memory_order_release);
             native_turn_negotiated_.store(false, std::memory_order_release);
             timed_rechat_.store(false);
+            conversation_tuning_.store(0, std::memory_order_release);
             delivery_receipts_negotiated_.store(false, std::memory_order_release);
             conversation_negotiated_.store(false, std::memory_order_release);
             // A new generation is a load or reconnect: the old conversation never carries over.
@@ -850,6 +857,10 @@ public:
                 std::memory_order_release);
             timed_rechat_.store((supported_init || vr_runtime) && status->rechat_timing &&
                 std::ranges::find(options_.capabilities, "speech.rechat_timing.v1") != options_.capabilities.end());
+            conversation_tuning_.store(framed_init && status->conversation_tuning &&
+                std::ranges::find(options_.capabilities, "dialogue.conversation_tuning.v1") != options_.capabilities.end()
+                ? 0x80000000U | (status->conversation_tuning->delay_seconds << 8) | status->conversation_tuning->volume_percent : 0U,
+                std::memory_order_release);
             conversation_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->conversation && uses_conversation_contract(),
                 std::memory_order_release);
@@ -3516,6 +3527,7 @@ private:
     std::atomic_bool filler_negotiated_{};
     std::atomic_bool native_turn_negotiated_{}, vr_wait_negotiated_{};
     std::atomic_bool timed_rechat_{};
+    std::atomic<std::uint32_t> conversation_tuning_{}; // 0, or 1 << 31 | delay_seconds << 8 | volume_percent.
     std::atomic_bool delivery_receipts_negotiated_{};
     std::atomic_bool conversation_negotiated_{};
     ConversationContinuity conversation_;

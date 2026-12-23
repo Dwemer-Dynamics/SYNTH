@@ -49,7 +49,8 @@ const synthSettingsLayout = (() => {
         ],
         'prompt-rechat': [
             ['NPC Conversations', '💬', [['', ['Follow-up rounds, follow-up chance, bored chatter and actions in follow-ups can also be set per profile on the ',
-                ['Profiles', '/configuration', {tab: 'profiles'}], ' page.'], [['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}],
+                ['Profiles', '/configuration', {tab: 'profiles'}], ' page.'], ['CONVERSATIONS_DELAY_SECONDS', 'CONVERSATIONS_NEARBY_VOLUME',
+                ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'CONVERSATIONS_INTERRUPT', 'CONVERSATIONS_TALK_OVER',
                 ['BORED_EVENT', {min: 0, max: 100}], ['RECHAT_P', {min: 0, max: 100}], 'RECHAT_H', 'ENFORCE_STRICT_RECHAT_RESPONSE',
                 ['BORED_EVENT_SERVERSIDE', {more: true}], ['RECHAT_ALLOW_ACTIONS', {more: true}]]]]],
             ['How NPCs Reply', '🗨️', [
@@ -150,7 +151,8 @@ const synthSettingsLayout = (() => {
             WORLDKNOWLEDGE_RUMOR_SCANNER: 'Daily Rumor Scan', WORLDKNOWLEDGE_RUMOR_JUDGE: 'Rumor Judge',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR: 'Minor Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE: 'Notable Rumor Days',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR: 'Major Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY: 'Legendary Rumor Days',
-            RECHAT_MODE: 'Who Speaks Next', BORED_EVENT_SERVERSIDE: 'Smart Bored Events', PROMPT_CONTEXT_OPTIONS: 'Prompt Sections',
+            RECHAT_MODE: 'Who Speaks Next', CONVERSATIONS_DELAY_SECONDS: 'Next Conversation Delay',
+            CONVERSATIONS_NEARBY_VOLUME: 'Nearby Talk Volume', CONVERSATIONS_INTERRUPT: 'NPCs Interrupt', CONVERSATIONS_TALK_OVER: 'NPCs Talk Over', BORED_EVENT_SERVERSIDE: 'Smart Bored Events', PROMPT_CONTEXT_OPTIONS: 'Prompt Sections',
             QUEST_AUTHORED_PROGRESSION_ENABLED: 'AI Quest Progression', QUEST_AUTHORED_REWARDS_ENABLED: 'AI Quest Rewards',
             QUEST_AUTHORED_NOTICES: 'AI Quest HUD Notices', QUEST_DRAFTS_ENABLED: 'AI Quest Drafts', QUEST_DRAFTS_CONNECTOR: 'AI Quest Drafts Model',
             QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Quest Shadow Decisions',

@@ -354,6 +354,12 @@ class ConfigManager
         if ($key === 'MUSIC_DAILY_LIMIT' && (!is_int($normalised) || $normalised < 0 || $normalised > 1000)) {
             throw new InvalidArgumentException('Use 0 to 1000 for the daily song limit.');
         }
+        if ($key === 'CONVERSATIONS_DELAY_SECONDS' && (!is_int($normalised) || $normalised < 0 || $normalised > 900)) {
+            throw new InvalidArgumentException('Use 0 to 900 seconds for the next conversation delay.');
+        }
+        if ($key === 'CONVERSATIONS_NEARBY_VOLUME' && (!is_int($normalised) || $normalised < 1 || $normalised > 60)) {
+            throw new InvalidArgumentException('Use 1 to 60 percent for nearby talk volume.');
+        }
         if ($key === 'MUSIC_PERFORMER' && !in_array($normalised, ['auto', 'allow', 'deny'], true)) {
             throw new InvalidArgumentException('Choose auto, allow or deny for musician capability.');
         }

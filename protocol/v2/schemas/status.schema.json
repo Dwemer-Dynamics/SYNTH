@@ -16,6 +16,7 @@
     "deactivated_actors": {"properties": {"code": {"const": "context_accepted"}}},
     "retarget": {"properties": {"code": {"const": "speech_retarget"}}},
     "isolated_render": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
+    "conversation_tuning": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "place_vision_known": {"required": ["place_vision"]},
     "agents_deactivate": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}},
     "capabilities_max": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}}
@@ -72,6 +73,15 @@
       "type": "boolean"
     },
     "rechat_timing_enabled": {"type": "boolean"},
+    "conversation_tuning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["delay_seconds", "volume_percent"],
+      "properties": {
+        "delay_seconds": {"type": "integer", "minimum": 0, "maximum": 900},
+        "volume_percent": {"type": "integer", "minimum": 1, "maximum": 60}
+      }
+    },
     "delivery_receipts": {
       "type": "boolean"
     },
