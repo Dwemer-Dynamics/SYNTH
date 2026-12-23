@@ -26,6 +26,12 @@ final class NpcProfileRefreshRequest extends AbstractNpcProfileRefreshRequest
         return NpcProfileRefreshRequestDao::current()->find($npcId)?->toArray();
     }
 
+    /** Whether the NPC's request was sent with this protocol request. */
+    public static function sentWith(int $npcId, string $requestId): bool
+    {
+        return NpcProfileRefreshRequestDao::current()->sentWith($npcId, $requestId);
+    }
+
     /** Stores a new request for the NPC. */
     public static function request(int $npcId): void
     {

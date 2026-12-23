@@ -1,6 +1,7 @@
 <?php
 
-// The notes the NPC editor told the speaking NPC (History > Add Event), read back into its prompt so it remembers them.
+// The notes the NPC editor told the speaking NPC (History > Add Event) and what it noticed itself (NotableSights), read back
+// into its prompt so it remembers them.
 
 declare(strict_types=1);
 
@@ -12,6 +13,8 @@ final class EditorNotes
 {
     // As many recent notes as CHIM 4's memory recall would bring back for a short conversation.
     private const LIMIT = 10;
+    // Counted apart from the notes, so a sight never pushes one out.
+    private const SIGHTS = 5;
 
     /**
      * The block for the speaking NPC on a native turn, or ''. The read follows the loaded save's history ancestry, so a note
@@ -23,6 +26,10 @@ final class EditorNotes
         if (!function_exists('synth_npc_native_request') || !synth_npc_native_request() || synth_protocol_response_is_narrator()) {
             return '';
         }
+        // Switched off in Events NPCs Learn About: the notes stay stored and come back with it.
+        if (HistorySources::hides(HistorySources::EDITOR_NOTE)) {
+            return '';
+        }
         // Only the NPC that speaks, as PrivateThoughts checks: never another responder, the player's voice or a narrator.
         $role = \Synth\Bootstrap::config('SYNTH_SPEECH_ROLE');
         $actor = trim((string) (\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
@@ -31,13 +38,20 @@ final class EditorNotes
             return '';
         }
         // The actor also requires the published context's target to be this NPC.
-        $notes = $db->withNativeRequestLock(static fn ($connection, array $event): array =>
-            NpcRecentHistory::notesForReader($db, synth_protocol_history_cte($db, $event, $actor), self::LIMIT), 2000);
-        if (!is_array($notes) || $notes === []) {
-            return '';
-        }
+        [$notes, $sights] = $db->withNativeRequestLock(static function ($connection, array $event) use ($db, $actor): array {
+            $cte = synth_protocol_history_cte($db, $event, $actor);
+
+            return [NpcRecentHistory::notesForReader($db, $cte, self::LIMIT), NpcRecentHistory::sightsForReader($db, $cte, self::SIGHTS)];
+        }, 2000) ?: [[], []];
+
+        return self::block('things_you_learned', 'You learned these and remember them, oldest first:', $notes)
+            . self::block('things_you_noticed', 'You noticed these earlier and remember them, oldest first:', $sights);
+    }
+
+    private static function block(string $tag, string $intro, array $notes): string
+    {
         $lines = array_map(static fn (string $note): string => '- ' . str_replace(["\r", "\n"], ' ', $note), $notes);
-        return "\n\n<things_you_learned>\nYou learned these and remember them, oldest first:\n" . implode("\n", $lines)
-            . "\n</things_you_learned>";
+
+        return $lines === [] ? '' : "\n\n<{$tag}>\n{$intro}\n" . implode("\n", $lines) . "\n</{$tag}>";
     }
 }

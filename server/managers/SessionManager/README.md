@@ -14,7 +14,8 @@ Session admission for the v2 wire and inactive timeline reviews.
   its save will load, or whose world is live, cannot be deleted. Nothing purges Recovery.
 - Other Timelines (`TimelineBranchDao`) lists history that the newest load of a playthrough cannot see, one row for each
   line of play an older load left behind. It only reads. A history bookmark in that line can switch the save back to it.
-  Deleting that history stays with the in-game rollback offer, which is bound to the live load.
+  Deleting that history stays with the in-game rollback offer, which is bound to the live load, and with
+  `SAVED_TIMELINES_KEPT` (see `SaveState`).
 
 - A history bookmark pairs a frozen dialogue parent with a mutable copy of the three branch sets plus named map places.
   The first context transaction parks outgoing edits, restores and checks the destination, and records
