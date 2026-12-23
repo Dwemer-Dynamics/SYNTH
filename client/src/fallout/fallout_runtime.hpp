@@ -380,6 +380,8 @@ struct RuntimeSpeechOwner final {
     core::CancellationToken cancellation;
     // The NPC the line addresses, when it is an NPC; never part of ownership identity.
     std::optional<RuntimeActorIdentity> listener{};
+    // SYNTH voices a silent game line (Voice Silent Game Lines): the NPC's own next line is never stopped for it.
+    bool game_line{};
 };
 
 // Fresh immutable coordinates for one owning clip, copied only on the game thread.

@@ -40,6 +40,7 @@
 #include "client/location_catalog_sync.hpp"
 #include "client/item_description_sync.hpp"
 #include "client/player_menu_voice.hpp"
+#include "client/silent_line_voice.hpp"
 #include "client/spectator_sync.hpp"
 #include "features/director/DirectorSceneRequest.h"
 #include "client/visual_capture.hpp"
@@ -408,6 +409,7 @@ public:
         locations_.shutdown(tasks::ShutdownMode::cancel_pending);
         items_.shutdown(tasks::ShutdownMode::cancel_pending);
         menu_voice_lane_.shutdown(tasks::ShutdownMode::cancel_pending);
+        silent_line_lane_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.join_jobs();
         control_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.halt_playback();
@@ -1813,6 +1815,21 @@ public:
         return menu_voice_.observe(generation, player_info, text, goodbye, npc_line, PlayerMenuVoice::Clock::now());
     }
 
+    // Game thread (flat pump): whether Voice Silent Game Lines needs the dialogue sampler (SilentLineVoice).
+    [[nodiscard]] bool silent_lines_wanted(std::uint64_t generation) const {
+        return generation == cancellation_.token().generation().value() && connection_ready() && client_.silent_lines();
+    }
+
+    // Game thread (flat pump), only while wanted: true while Hold Next Choice must hold new dialogue menu presses.
+    [[nodiscard]] bool observe_silent_line(std::uint64_t generation, SilentLineVoice::Observed seen) {
+        const auto grant = client_.silent_lines();
+        if (!grant) return false;
+        if (seen.line && dubs_.covers(*seen.line)) seen.silent.reset();
+        const bool free = !halting() && !composing_.load() && !dialogue_.recording() && !requests_.responses() &&
+            !speech_.jobs_active() && speech_.captions_idle();
+        return silent_lines_.observe(generation, *grant, seen, free, SilentLineVoice::Clock::now());
+    }
+
     // Game thread, with a periodic snapshot: reports one item without a known description (ItemDescriptionSync).
     void note_item_descriptions(runtime::IFalloutRuntime& runtime, const Snapshot& snapshot) {
         if (snapshot && snapshot->generation() == cancellation_.token().generation())
@@ -1913,6 +1930,7 @@ public:
     void stop_dialogue() {
         if (terminal_.load(std::memory_order_acquire)) return;
         speech_.stop_dub();
+        silent_lines_.clear();
         observations_.clear_enemy_awareness();
         cancel_voice_capture();
         actions_.stop_wait();
@@ -3666,6 +3684,18 @@ private:
             speech_.play_player_menu_line(std::move(audio), generation, dialogue_.background_turn(),
                                           "menu-voice-" + std::to_string(++menu_voice_lines_));
         }}};
+    // Voice Silent Game Lines (flat): its own two workers, so the next line is prepared while one is still on its way.
+    tasks::TaskLanes silent_line_lane_{{tasks::LaneConfig{std::string{SilentLineVoice::lane}, 4, 0, 1}}, 2};
+    std::uint64_t silent_line_count_{};
+    std::optional<core::CancellationSource> silent_line_clip_; // Ends one line without ending the player's turn.
+    SilentLineVoice silent_lines_{{client_, silent_line_lane_, cancellation_.token(),
+        [this](SilentLineVoice::Audio audio, const core::DialogueLine& line, std::uint64_t generation) {
+            silent_line_clip_.emplace(dialogue_.background_turn());
+            return speech_.play_silent_line(std::move(audio), line, generation, silent_line_clip_->token(),
+                                            "silent-line-" + std::to_string(++silent_line_count_));
+        },
+        [this] { if (silent_line_clip_) silent_line_clip_->cancel(); },
+        [this] { return speech_.playback_idle(); }}};
     ConversationHolds conversation_holds_;
     // A86-4: the NPC a player line was sent to, looking at the player until its reply starts. Any thread.
     PlayerAttention attention_;

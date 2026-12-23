@@ -145,7 +145,10 @@ const synthSettingsLayout = (() => {
             ['NPC Voice', '🔊', [
                 ['', '', ['TTS_VOICE_SOUNDS']],
                 ['Pronunciation', ['Words NPC voices say differently are on the ', ['Pronunciations', '/tts-studio/pronunciations'],
-                    ' page. Subtitles keep the written word.'], ['TTS_BUILTIN_PRONUNCIATIONS']]]],
+                    ' page. Subtitles keep the written word.'], ['TTS_BUILTIN_PRONUNCIATIONS']],
+                ['Silent NPC Lines', '', ['SILENT_LINES_VOICE', ['SILENT_LINES_SCOPE', {more: true,
+                    names: {menu: 'Dialogue Menu Replies', menu_and_scenes: 'Dialogue Menu Replies And Scenes'}}],
+                    ['SILENT_LINES_WAIT', {unit: 'ms', more: true}], ['SILENT_LINES_HOLD_CHOICE', {more: true}]]]]],
             ['Player Voice', '🎙️', [
                 ['Speech Input', '', [['SPEECH_ECHO_GUARD', {more: true}], ['SPEECH_FILLER_FILTER', {more: true}]]],
                 ['Open Mic', '', [['SPEECH_OPEN_MIC', {names: {game: 'Game Setting', on: 'On', off: 'Off'}}],

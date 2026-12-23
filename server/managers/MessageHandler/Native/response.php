@@ -987,6 +987,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         && ($timing = \Synth\Managers\Conversation\SpeechTiming::grant($event)) !== null) $statusPayload['speech_timing'] = $timing;
     if (str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && ($openMic = \Synth\Managers\Conversation\OpenMicSettings::grant($event)) !== null) $statusPayload['open_mic'] = $openMic;
+    if (str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && ($silentLines = \Synth\Managers\Conversation\SilentLineVoice::grant($event)) !== null) $statusPayload['silent_lines'] = $silentLines;
     if ($status === 'init_accepted' && \Synth\Managers\Conversation\ConversationManager::initGranted($event)) $statusPayload['conversation'] = true;
     if ($actorStats) $statusPayload['actor_stats'] = true;
     if ($actorCondition) $statusPayload['actor_condition'] = true;
