@@ -7,7 +7,8 @@
  * the checkout and is never created here: until it exists and is writable, the page lists nothing and every write
  * answers not_ready. A backup is made in a hidden .partial- folder and renamed into place only when complete, so a
  * failed backup never appears in the list. Two installs that share one folder see each other's backups; a restore
- * refuses a backup whose manifest names another database.
+ * refuses a backup whose manifest names another database. A backup is protected while an empty file named `protected`
+ * sits in its folder: a protected backup is never pruned and never deleted.
  */
 declare(strict_types=1);
 
@@ -23,12 +24,14 @@ final class BackupStore
 
     public const MANIFEST_FILE = 'manifest.json';
 
+    public const PROTECTED_FILE = 'protected';
+
     public const KINDS = ['manual', 'pre-restore', 'pre-reset', 'pre-delete', 'uploaded', 'scheduled'];
 
-    /** Scheduled backups keep the newest KEEP_SCHEDULED; manual and uploaded backups are never pruned. */
+    /** Scheduled backups keep the newest KEEP_SCHEDULED; manual, uploaded and protected backups are never pruned. */
     public const KEEP_SCHEDULED = 7;
 
-    /** Safety backups kept per kind; older ones are pruned after a new one. Manual backups are never pruned. */
+    /** Safety backups kept per kind; older ones are pruned after a new one, except protected ones. */
     public const KEEP_SAFETY = 5;
 
     public const LIST_LIMIT = 200;
@@ -149,17 +152,21 @@ final class BackupStore
         $rows = [];
         foreach (array_slice($ids, 0, self::LIST_LIMIT) as $id) {
             $manifest = $this->manifest($id);
-            $rows[] = $manifest === null ? ['id' => $id, 'readable' => false] : BackupManifest::publicFields($manifest) + ['readable' => true];
+            $rows[] = $manifest === null ? ['id' => $id, 'readable' => false, 'protected' => $this->isProtected($id)]
+                : BackupManifest::publicFields($manifest) + ['readable' => true, 'protected' => $this->isProtected($id)];
         }
 
         return $rows;
     }
 
-    /** Deletes all but the newest $keep backups of one safety kind. */
-    public function prune(string $kind, int $keep): void
+    /**
+     * Deletes all but the newest $keep backups of one kind. Protected backups stay and do not count towards $keep, and
+     * neither does $except, the backup a running restore is reading.
+     */
+    public function prune(string $kind, int $keep, string $except = ''): void
     {
-        $ids = array_values(array_filter(scandir($this->directory) ?: [], static fn (string $name): bool
-            => self::isId($name) && str_contains($name, '-' . $kind . '-')));
+        $ids = array_values(array_filter(scandir($this->directory) ?: [], fn (string $name): bool
+            => self::isId($name) && str_contains($name, '-' . $kind . '-') && $name !== $except && !$this->isProtected($name)));
         rsort($ids);
         foreach (array_slice($ids, max(1, $keep)) as $id) {
             $this->discard($this->directory . '/' . $id);
@@ -203,11 +210,35 @@ final class BackupStore
         return $file !== null && $this->manifest($id) !== null && is_file($file) && !is_link($file) && is_readable($file) ? $file : null;
     }
 
-    /** Deletes one backup; false when it does not exist. */
-    public function delete(string $id): bool
+    public function isProtected(string $id): bool
+    {
+        $folder = $this->folder($id);
+
+        return $folder !== null && file_exists($folder . '/' . self::PROTECTED_FILE);
+    }
+
+    /** Protects one backup or lifts its protection; false when it does not exist. */
+    public function protect(string $id, bool $protected): bool
     {
         $folder = $this->folder($id);
         if ($folder === null) {
+            return false;
+        }
+        $file = $folder . '/' . self::PROTECTED_FILE;
+        $protected ? @touch($file) : @unlink($file);
+        clearstatcache(true, $file);
+        if (file_exists($file) !== $protected) {
+            throw new RuntimeException('The protection of the backup could not be changed.');
+        }
+
+        return true;
+    }
+
+    /** Deletes one backup; false when it does not exist or is protected. */
+    public function delete(string $id): bool
+    {
+        $folder = $this->folder($id);
+        if ($folder === null || $this->isProtected($id)) {
             return false;
         }
         $this->discard($folder);

@@ -89,6 +89,7 @@
         button.setAttribute('aria-selected', index === select.selectedIndex ? 'true' : 'false');
         button.textContent = option.label || option.text;
         button.disabled = optionDisabled(option);
+        if (option.title) button.title = option.title;
         button.addEventListener('click', function (event) {
             event.stopPropagation();
             choose(select, index, option);

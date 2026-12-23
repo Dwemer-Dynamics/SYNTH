@@ -8,7 +8,7 @@
 {% extends 'layouts/library.twig' %}
 {% set page = {key: 'descriptions', class: 'library-page descriptions-page', title: 'Items', note: 'Manage the item descriptions NPCs use in dialogue'} %}
 {% set library = {noun: 'items', add_label: 'Add Item', search_label: 'Search items...', kind: 'items', delete_words: 'DELETE ALL DESCRIPTIONS'} %}
-{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/descriptions.css">{% endblock %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/descriptions.css?v=wp16-1">{% endblock %}
 {% block library_cards %}
 <div class="item-cards" data-library-files data-kind="{{ library.kind }}" data-delete-words="{{ library.delete_words }}">
     <details class="synth-card library-card">
@@ -18,17 +18,17 @@
             <button type="submit" class="btn-primary" disabled>Preview CSV</button>
         </form>
         <div class="library-files">
-            <a class="button" href="{{ api_root_path }}/library/items/example.csv" download>Example CSV</a>
-            <a class="button" href="{{ api_root_path }}/library/items/export.csv" download>Export yours</a>
+            <a class="button" href="{{ api_root_path }}/library/items/example.csv" download>Download Example CSV</a>
+            <a class="button" href="{{ api_root_path }}/library/items/export.csv" download>Export My Items</a>
         </div>
         <p>Use the header <code>plugin,baseid,name,description</code>. Each row replaces your description for the same plugin and base ID.</p>
     </details>
     <details class="synth-card library-card">
         <summary><h2>Database Management</h2></summary>
-        <p>Stock, game and picture descriptions are read-only. Use <strong>Edit copy</strong> to save your own text.
-            Descriptions marked <strong>Auto</strong> were written for items that had none; edit one to keep it as yours, or delete it.</p>
+        <p>Stock, game and picture descriptions are read-only. Use <strong>Edit</strong> to save your own text.
+            Descriptions marked <strong>automatic</strong> were written for items that had none; edit one to keep it as yours, or delete it.</p>
         <p>Deleting all your manual and imported descriptions cannot be undone. Supplied text stays.</p>
-        <div class="library-files"><button type="button" class="danger" data-library-delete-all>Delete all of yours</button></div>
+        <div class="library-files"><button type="button" class="btn-danger" data-library-delete-all>Remove All Custom &amp; Manual Items</button></div>
     </details>
 </div>
 <p class="synth-status" data-library-files-status role="status"></p>

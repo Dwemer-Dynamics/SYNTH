@@ -17,15 +17,20 @@
         if (!root || !sec || !window.SynthUi) return;
 
         const {h, api, status, toast} = SynthUi;
+        const {filterRow, countBar, pager, tags, badge, words, playerText, empty} = WkList;
+        const PAGE_SIZE = 50;
+        const filter = {source: '', status: '', offset: 0};
         const url = SynthUi.url.for(root);
         const controller = new AbortController();
         const signal = controller.signal;
         window.addEventListener('pagehide', event => { if (!event.persisted) controller.abort(); });
 
-        const filterForm = sec.querySelector('[data-manual-filters]');
+        const filterHost = sec.querySelector('[data-manual-filters]');
+        const searchForm = sec.querySelector('[data-manual-search]');
         const statusLine = sec.querySelector('[data-manual-status]');
-        const tbody = sec.querySelector('[data-manual-rows]');
-        const addBtn = sec.querySelector('[data-manual-add]');
+        const listHost = sec.querySelector('[data-manual-list]');
+        const pagerHost = sec.querySelector('[data-manual-pager]');
+        const addBtn = root.querySelector('[data-manual-add]');
         const refreshBtn = sec.querySelector('[data-manual-refresh]');
 
         const dialog = root.querySelector('[data-manual-dialog]');
@@ -34,15 +39,10 @@
         const dialogFields = dialog.querySelector('[data-manual-fields]');
         const dialogSave = dialog.querySelector('[data-manual-save]');
 
-        // Adopt the shared dialog frame on the manual-fact dialog and clarify save-rollback behavior.
+        // Adopt the shared dialog frame on the manual-fact dialog.
         dialog.querySelector('.library-dialog-head')?.classList.add('synth-dialog-head');
         dialog.querySelector('[data-manual-close]')?.classList.add('synth-dialog-close');
         dialog.querySelector('.library-dialog-actions')?.classList.add('synth-dialog-foot');
-        const sectionLead = sec.querySelector('.wk-section-head p.synth-muted');
-        if (sectionLead) {
-            sectionLead.textContent = 'Inspect active-save updates and manage manual facts. Loading an earlier save discards gameplay-learned facts from after that load point, while manually added facts stay unless suppressed or deleted here.';
-        }
-
         let editingUpdate = null;
 
         const openFactModal = (item = null) => {
@@ -125,6 +125,7 @@
                     toast(`Added manual fact on ${topic}.`);
                 }
                 dialog.close();
+                sec.open = true;
                 await load();
             } catch (err) {
                 if (err?.name === 'AbortError') return;
@@ -169,62 +170,74 @@
             }
         };
 
+        const updateRow = item => {
+            const suppressed = item.status === 'suppressed';
+            const action = (text, onClick, cls = null) => {
+                const button = h('button', {type: 'button', class: cls, text, 'aria-label': `${text} the update on ${item.topic}`});
+                button.addEventListener('click', onClick);
+                return button;
+            };
+            const text = value => (value ? h('td', {class: 'wk-text'}, playerText(value)) : h('td', {class: 'wk-none', text: 'None'}));
+            return h('tr', {class: suppressed ? 'is-off' : null, 'data-update-id': String(item.update_id)},
+                h('td', {title: item.rule_id ? `Rule ID: ${item.rule_id}` : null}, h('strong', {text: item.topic})),
+                text(item.basic_text),
+                h('td', {}, tags(item.basic_tags)),
+                text(item.advanced_text),
+                h('td', {}, tags(item.advanced_tags)),
+                h('td', {}, h('span', {class: `wk-source-pill is-${item.source === 'manual' ? 'manual' : 'stock'}`, text: item.source === 'rule' ? 'World rule' : words(item.source)})),
+                h('td', {}, badge(suppressed ? 'Suppressed' : 'Active', suppressed ? 'off' : 'on')),
+                h('td', {}, h('div', {class: 'wk-row-actions'},
+                    item.source === 'manual' ? action('Edit', () => openFactModal(item)) : null,
+                    action(suppressed ? 'Restore' : 'Suppress', () => toggleVisibility(item, !suppressed)),
+                    item.source === 'manual' ? action('Delete', () => removeManual(item), 'danger') : null)));
+        };
         const render = res => {
             const items = Array.isArray(res.items) ? res.items : [];
+            const total = Number(res.total || items.length);
+            status(statusLine, '');
+            pagerHost.replaceChildren(...(items.length ? pager({offset: filter.offset, total, size: PAGE_SIZE, onGo: offset => { filter.offset = offset; load(); }}) : []));
             if (!items.length) {
-                status(statusLine, res.playthrough_id
-                    ? 'No updates found for this save.'
-                    : 'No save is active yet. Load a save in Fallout 4 first.');
-                tbody.replaceChildren(h('tr', {}, h('td', {colspan: 5, class: 'synth-muted', text: 'No updates recorded for this save.'})));
+                listHost.replaceChildren(res.playthrough_id
+                    ? empty('No updates match.', h('p', {text: 'Reached rules, things learned in play and facts you add are listed here.'}))
+                    : empty('No save is active.', h('p', {text: 'Load a save in the game first.'})));
                 return;
             }
-            status(statusLine, `Showing ${items.length.toLocaleString('en-US')} of ${Number(res.total || items.length).toLocaleString('en-US')} updates for this save.`);
-            tbody.replaceChildren(...items.map(item => {
-                const suppressed = item.status === 'suppressed';
-                const visBtn = h('button', {
-                    type: 'button',
-                    class: 'btn-sm',
-                    'data-update-vis': String(item.update_id),
-                    text: suppressed ? 'Restore' : 'Suppress',
-                });
-                visBtn.addEventListener('click', () => toggleVisibility(item, !suppressed));
+            const columns = ['Article', 'Basic Text', 'Known To (Basic)', 'Advanced Text', 'Known To (Advanced)', 'Source', 'State', 'Actions'];
+            listHost.replaceChildren(
+                countBar({offset: filter.offset, shown: items.length, total, size: PAGE_SIZE, noun: total === 1 ? 'update' : 'updates'}),
+                h('div', {class: 'wk-pane', tabindex: '0', role: 'region', 'aria-label': "This save's updates"},
+                    h('table', {class: 'synth-table wk-updates-table'},
+                        h('thead', {}, h('tr', {}, columns.map(text => h('th', {scope: 'col', text})))),
+                        h('tbody', {}, items.map(updateRow)))));
+        };
 
-                const actions = [visBtn];
-                if (item.source === 'manual') {
-                    const editBtn = h('button', {type: 'button', class: 'btn-sm', text: 'Edit'});
-                    editBtn.addEventListener('click', () => openFactModal(item));
-                    const delBtn = h('button', {type: 'button', class: 'btn-sm danger', text: 'Delete'});
-                    delBtn.addEventListener('click', () => removeManual(item));
-                    actions.push(editBtn, delBtn);
-                }
-
-                const lines = [];
-                if (item.basic_text) lines.push(h('div', {class: 'wk-dyn-level'}, h('span', {class: 'wk-dyn-label', text: 'BASIC'}), item.basic_text));
-                if (item.advanced_text) lines.push(h('div', {class: 'wk-dyn-level'}, h('span', {class: 'wk-dyn-label', text: 'ADVANCED'}), item.advanced_text));
-                if (item.basic_tags || item.advanced_tags) {
-                    lines.push(h('div', {class: 'wk-dyn-tags', text: [item.basic_tags && `basic tags: ${item.basic_tags}`, item.advanced_tags && `advanced tags: ${item.advanced_tags}`].filter(Boolean).join(' · ')}));
-                }
-
-                return h('tr', {class: suppressed ? 'is-suppressed' : '', 'data-update-id': String(item.update_id)},
-                    h('td', {class: 'synth-mono', title: item.rule_id ? `Rule ID: ${item.rule_id}` : ''}, item.topic),
-                    h('td', {}, h('span', {class: 'wk-source-pill is-' + (item.source === 'manual' ? 'manual' : 'stock'), text: item.source + (item.gameplay_kind ? `/${item.gameplay_kind}` : '')})),
-                    h('td', {}, h('span', {class: 'synth-pill' + (suppressed ? '' : ' is-ok'), text: item.status})),
-                    h('td', {}, ...(lines.length ? lines : [h('span', {class: 'synth-muted', text: '—'})])),
-                    h('td', {class: 'library-actions'}, ...actions)
-                );
-            }));
+        const renderFilters = () => {
+            const row = (label, key, options) => filterRow({label, options, value: filter[key], onPick: value => {
+                filter[key] = value;
+                filter.offset = 0;
+                renderFilters();
+                load();
+            }});
+            filterHost.replaceChildren(
+                row('Source', 'source', [['', 'All'], ['rule', 'World Rules'], ['gameplay', 'From Play'], ['manual', 'Written By Hand']]),
+                row('State', 'status', [['', 'All'], ['active', 'Active'], ['suppressed', 'Suppressed']]));
         };
 
         const load = async () => {
-            status(statusLine, 'Loading active save updates…');
+            status(statusLine, 'Loading updates…');
             try {
                 const qs = SynthUi.url.query({
-                    source: filterForm.elements.source.value,
-                    status: filterForm.elements.status.value,
-                    q: filterForm.elements.q.value.trim(),
-                    limit: 50,
+                    ...filter,
+                    q: searchForm.elements.q.value.trim(),
+                    limit: PAGE_SIZE,
                 });
                 const res = await api.json(url.edit('/worldknowledge-updates/updates') + (qs ? '?' + qs : ''), {signal});
+                // A page emptied by a delete steps back to the previous page.
+                if (!res.items?.length && filter.offset > 0) {
+                    filter.offset = Math.max(0, filter.offset - PAGE_SIZE);
+                    await load();
+                    return;
+                }
                 render(res);
             } catch (err) {
                 if (err?.name === 'AbortError') return;
@@ -232,10 +245,11 @@
             }
         };
 
-        filterForm.addEventListener('submit', event => { event.preventDefault(); load(); });
+        searchForm.addEventListener('submit', event => { event.preventDefault(); filter.offset = 0; load(); });
         addBtn.addEventListener('click', () => openFactModal(null));
         refreshBtn.addEventListener('click', load);
         window.addEventListener('wk:dynamic-changed', load);
+        renderFilters();
         load();
     };
 

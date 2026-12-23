@@ -136,8 +136,8 @@ final class Dispatcher
         }
     }
 
-    // The player made a save. SessionManager owns the meaning (SaveState holds the save policy); nothing is stored yet, so
-    // the acknowledgement only confirms the signal was accepted for the named playthrough.
+    // The player made a save. SessionManager owns the meaning (SaveState holds the save policy and keeps the
+    // save point); the acknowledgement only confirms the signal was accepted for the named playthrough.
     private static function saveCreated(Bootstrap $app, ProtocolOutput $output, array $event): void
     {
         $app->sessions()->saveCreated($event);

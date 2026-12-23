@@ -614,7 +614,7 @@ final class TimelineStateDao {
                     continue;
                 }
                 $row = $db->fetchAssociative('SELECT state_copy::text AS copy, state_digest FROM public.core_timeline_archive
-                    WHERE archive_id = ? AND source_scope = ? AND state_copy IS NOT NULL', [$id, $source]);
+                    WHERE archive_id = ? AND source_scope = ? AND state_copy IS NOT NULL AND deleted_at IS NULL', [$id, $source]);
                 if (!$row || !hash_equals($row['state_digest'], hash('sha256', 'history:' . $id . $row['copy']))) {
                     return null;
                 }
@@ -745,7 +745,7 @@ final class TimelineStateDao {
             if ($archive !== null) {
                 $row = $db->fetchAssociative(<<<'SQL'
                     SELECT state_copy::text AS payload, state_digest FROM public.core_timeline_archive
-                    WHERE archive_id = ? AND source_scope = ? AND state_copy IS NOT NULL FOR SHARE
+                    WHERE archive_id = ? AND source_scope = ? AND state_copy IS NOT NULL AND deleted_at IS NULL FOR SHARE
                     SQL, [$archive, $source]);
                 if (!$row || !hash_equals($row['state_digest'], hash('sha256', $archive . $binding['owner'] . $row['payload']))) {
                     return null;

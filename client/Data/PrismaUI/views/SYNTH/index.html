@@ -110,6 +110,45 @@
                 <label>Info HUD Position<select id="infoHudCorner" disabled></select></label>
             </section>
             <p id="hud-layout-error" role="alert" hidden></p>
+            <!-- Item NPC (CHIM 4 screen 03): one item from the list the plugin sent at opening becomes an NPC. It replaces the
+                 menu's buttons until Back. The voices are the Fallout 4 generic voices the server accepts. -->
+            <section id="object-npc-panel" aria-labelledby="object-npc-title" hidden>
+                <div class="object-npc-toolbar">
+                    <button type="button" id="object-npc-back" data-help="Return to the SYNTH menu">Back</button>
+                    <h2 id="object-npc-title">Item NPC</h2>
+                </div>
+                <label class="object-npc-field" id="object-npc-item-field">Item
+                    <select id="object-npc-item"></select>
+                </label>
+                <p class="object-npc-missing" id="object-npc-missing" hidden>No item nearby can become an NPC. Move closer to one, or hold it, then open the menu again.</p>
+                <label class="object-npc-field">Name
+                    <input id="object-npc-name" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Required">
+                </label>
+                <label class="object-npc-field">Description
+                    <textarea id="object-npc-bio" rows="4" maxlength="1000" spellcheck="true"></textarea>
+                </label>
+                <label class="object-npc-field">Voice
+                    <select id="object-npc-voice">
+                        <option value="">Random</option>
+                        <option value="maleeventoned">Male Even-Toned</option>
+                        <option value="maleboston">Male Boston</option>
+                        <option value="malerough">Male Rough</option>
+                        <option value="maleold">Male Old</option>
+                        <option value="maleyoungeager">Male Young Eager</option>
+                        <option value="malebrute">Male Brute</option>
+                        <option value="femaleeventoned">Female Even-Toned</option>
+                        <option value="femaleboston">Female Boston</option>
+                        <option value="femalerough">Female Rough</option>
+                        <option value="femaleold">Female Old</option>
+                        <option value="femaleyoungeager">Female Young Eager</option>
+                    </select>
+                </label>
+                <label class="object-npc-check"><input id="object-npc-private" type="checkbox"> Private <small>Only you hear it. Other NPCs never know it exists.</small></label>
+                <div class="object-npc-actions">
+                    <button type="button" id="object-npc-create">Create NPC</button>
+                </div>
+                <p class="object-npc-status" id="object-npc-status" role="status" aria-live="polite" hidden></p>
+            </section>
         </div>
         <section id="creator-panel" hidden aria-labelledby="creator-title">
             <div class="cc-toolbar">
@@ -413,6 +452,7 @@
                             </details>
                         </div>
                         <div id="mood-editor" class="row" role="group" aria-label="Custom mood" hidden>
+                            <span class="mood-editor-title" aria-hidden="true">Custom Mood</span>
                             <input id="mood-draft" aria-label="Custom mood" autocomplete="off" placeholder="e.g. tired but hopeful">
                             <button type="button" id="mood-cancel">Cancel</button>
                             <button type="button" id="mood-use">Use</button>
@@ -429,7 +469,11 @@
                         <button id="reply-refresh">Suggest Replies</button>
                         <output id="reply-status" role="status"></output>
                     </div>
-                    <output id="send-status"></output>
+                    <!-- The status line, with Undo Hypnosis at its right end once a Hypnosis can be undone (CHIM 4). -->
+                    <div id="send-row" class="row">
+                        <output id="send-status"></output>
+                        <button id="chat-hypnosis-undo" type="button" hidden>Undo Hypnosis</button>
+                    </div>
                     <output id="controls-status"></output>
                     <div class="row toolbar">
                         <div id="context-bar" class="row" hidden>
