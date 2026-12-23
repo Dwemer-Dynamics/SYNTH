@@ -107,6 +107,9 @@ not frozen until Phase B.
 | `context.game_start_date` | `GAME_START_DATE` | date (YYYY-MM-DD) | 2287-10-23 | G |
 | `context.location_beside_metres` | `LOCATION_BESIDE_METRES` | int 0-1000 (0 = always give the distance) | 0 | G |
 | `context.event_type_filter` | `EVENT_TYPE_FILTER` | list | `[]` | G |
+| `context.small_gameplay_events` | `SMALL_GAMEPLAY_EVENTS` | bool | `true` | G |
+| `context.player_consume_repeat_seconds` | `PLAYER_CONSUME_REPEAT_SECONDS` | int 0-3600 | `30` | G |
+| `context.harvest_repeat_seconds` | `HARVEST_REPEAT_SECONDS` | int 0-3600 | `0` | G |
 | `context.hide_ambient_combat` | `HIDE_AMBIENT_COMBAT` | bool | false | G |
 | `context.location_blacklist` | `LOCATION_BLACKLIST` | list | `[Glowing Sea, Mass Fusion Building]` | G |
 | `context.item_blacklist` | `ITEM_BLACKLIST` | list | `[]` | G |

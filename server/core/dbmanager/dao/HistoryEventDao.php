@@ -576,6 +576,30 @@ class HistoryEventDao
     }
 
     /**
+     * The base forms ("FORM|plugin") a playthrough's items_harvested lines told in the last $seconds real seconds; false when
+     * they cannot be read. Newest 16 lines only.
+     *
+     * @return list<string>|false
+     */
+    public function recentHarvestedItems(string $playthroughId, int $seconds): array|false
+    {
+        try {
+            return $this->connection()->fetchFirstColumn(
+                "SELECT DISTINCT upper(item->>'form_id')||'|'||lower(item->>'origin_plugin')
+                 FROM (SELECT (event_payload->>'party')::jsonb AS party FROM public.core_history_event
+                        WHERE playthrough_id = :playthrough AND event_payload->>'type' = 'world_event'
+                          AND recorded_at > clock_timestamp() - make_interval(secs => :seconds)
+                          AND (event_payload->>'party')::jsonb->'input_event'->>'kind' = 'items_harvested'
+                        ORDER BY id DESC LIMIT 16) h,
+                      jsonb_array_elements(COALESCE(h.party->'told_items', h.party->'input_event'->'items')) item",
+                ['playthrough' => $playthroughId, 'seconds' => $seconds]
+            );
+        } catch (\Doctrine\DBAL\Exception) {
+            return false;
+        }
+    }
+
+    /**
      * Visible public player-witnessed history rows from [$fromGamets, $toGamets] before a Smart Wait, newest first.
      * Reuses the claimed snapshot's saved ancestry and player-perspective visibility; excludes events at or after the
      * wait snapshot, private whispers, legacy narrator lines, pending/hidden rows and internal observation records.
