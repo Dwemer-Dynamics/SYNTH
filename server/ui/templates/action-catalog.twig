@@ -11,7 +11,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'action-catalog', class: 'action-catalog-page', title: 'Actions', note: 'Choose which actions NPCs can take, and how each one reads to the model'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/action-catalog.css?v=action-needs-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/action-catalog.css?v=wp16-1">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
 {% block page_body %}
 <p class="synth-status" data-status role="status" tabindex="-1">Loading actions…</p>
@@ -89,4 +89,4 @@
 {% import 'components/ui.twig' as ui %}
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/action-catalog.js?v=action-needs-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/action-catalog.js?v=wp16-1" defer></script>{% endblock %}

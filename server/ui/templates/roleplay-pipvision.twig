@@ -12,7 +12,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'roleplay-pipvision', class: 'control-view roleplay-view pipvision-page', title: 'PipVision', note: 'Pictures and descriptions PipVision captured of NPCs and places'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=descriptions-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-pipvision.css?v=soulgaze-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=descriptions-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-pipvision.css?v=wp16-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -83,7 +83,7 @@
             <button type="button" data-pv-run>Run tool</button>
             <a class="button pv-link" data-pv-open target="_blank" rel="noopener">Open</a>
             <a class="button pv-link" data-pv-download download>Download</a>
-            <button type="button" class="danger" data-pv-delete>Delete</button>
+            <button type="button" class="btn-danger" data-pv-delete>Delete</button>
         </div>
         <div role="status" class="pv-viewer-status" data-pv-viewer-status></div>
         <div class="pv-actions pv-nav">
@@ -110,4 +110,4 @@
 </section>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-pipvision.js?v=soulgaze-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-pipvision.js?v=wp16-1" defer></script>{% endblock %}
