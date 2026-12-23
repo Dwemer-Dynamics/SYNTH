@@ -227,7 +227,8 @@ if(SYNTH_BUILD_VR)
   target_sources(SYNTHVR PRIVATE
     src/fallout/vr/VrObservationQueue.h src/fallout/vr/VrObservationQueue.cpp
     src/fallout/vr/VrObservations.h src/fallout/vr/VrObservations.cpp
-    src/fallout/vr/VrWorldEvents.h src/fallout/vr/VrWorldEvents.cpp)
+    src/fallout/vr/VrWorldEvents.h src/fallout/vr/VrWorldEvents.cpp
+    src/fallout/vr/VrDetailEvents.h src/fallout/vr/VrDetailEvents.cpp)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrEquipment.h src/fallout/vr/VrEquipment.cpp
     src/fallout/vr/VrExchange.h src/fallout/vr/VrExchange.cpp)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrInput.h src/fallout/vr/VrInput.cpp)

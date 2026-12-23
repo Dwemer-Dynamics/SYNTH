@@ -30,6 +30,9 @@ final class WorldEvent
     // Kinds only a client that listed DETAIL_CAPABILITY may send; the init grants them as detail_events.
     public const DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'location_cleared'];
     public const DETAIL_CAPABILITY = 'context.world_events.detail.v1';
+    // VR 1.2.72 detail kinds behind context.world_events.vr_detail.v1 (init grant vr_detail_events).
+    public const VR_DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'settlement_built', 'player_perk_gained'];
+    public const VR_DETAIL_CAPABILITY = 'context.world_events.vr_detail.v1';
     // Kinds only a client that listed DETAIL_V2_CAPABILITY may send; the init grants them as detail_events_v2.
     public const DETAIL_V2_KINDS = ['settlement_built', 'items_harvested'];
     public const DETAIL_V2_CAPABILITY = 'context.world_events.detail.v2';
@@ -169,9 +172,10 @@ final class WorldEvent
         $pair = in_array('context.world_events', $caps, true)
             && in_array('context.world_events.vr.v1', $caps, true)
             && in_array(self::ACTIVATION_CAPABILITY, $caps, true);
+        $vrDetail = $pair && in_array(self::VR_DETAIL_CAPABILITY, $caps, true);
         foreach ($caps as $cap) {
             if (str_starts_with($cap, 'context.world_events.')
-                && (!$pair || !in_array($cap, ['context.world_events.vr.v1', self::ACTIVATION_CAPABILITY], true))) {
+                && (!$pair || !in_array($cap, ['context.world_events.vr.v1', self::ACTIVATION_CAPABILITY, self::VR_DETAIL_CAPABILITY], true))) {
                 return false;
             }
         }
@@ -190,15 +194,23 @@ final class WorldEvent
             }
             $seen = [];
             foreach ($batch as $entry) {
+                $kind = $entry['kind'] ?? '';
+                if ($vrDetail && in_array($kind, self::VR_DETAIL_KINDS, true)) {
+                    $objId = strtolower($entry['object']['form_id'] ?? '');
+                    if ($objId !== '' && str_starts_with($objId, '0xff')) {
+                        return false;
+                    }
+                    continue;
+                }
                 $id = strtolower($entry['object']['form_id'] ?? '');
                 if ($id === '' || str_starts_with($id, '0xff') || isset($seen[$id])) {
                     return false;
                 }
                 $seen[$id] = true;
-                if (($entry['kind'] ?? '') === 'object_activated') {
+                if ($kind === 'object_activated') {
                     continue;
                 }
-                if (($entry['kind'] ?? '') !== 'furniture_used'
+                if ($kind !== 'furniture_used'
                     || ($entry['actor']['form_id'] ?? '') !== $player['form_id']
                     || ($entry['actor']['origin_plugin'] ?? '') !== $player['origin_plugin']
                     || ($entry['actor']['display_name'] ?? '') !== ($player['display_name'] ?? '')) {
@@ -223,6 +235,23 @@ final class WorldEvent
     }
 
     /**
+     * Tells whether a VR 1.2.72 init asks for the five VR detail world-event kinds.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isVrDetailOffered(array $event): bool
+    {
+        return ($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72'
+            && self::isOffered($event) && in_array(self::VR_DETAIL_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    private static function hasVrDetail(array $event): bool
+    {
+        return ($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72'
+            && in_array(self::VR_DETAIL_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /**
      * Tells whether an init asks for the small deeds on a lane that may have world events.
      *
      * @param array<string, mixed> $event The decoded wire event.
@@ -233,15 +262,18 @@ final class WorldEvent
     }
 
     /**
-     * Tells whether a validated list carries a small deed its event did not list DETAIL_CAPABILITY for.
+     * Tells whether a validated list carries a small deed its event did not list DETAIL_CAPABILITY (or VR_DETAIL_CAPABILITY) for.
      *
      * @param list<array<string, mixed>> $events Validated world events.
      * @param array<string, mixed> $event The decoded wire event that carries them.
      */
     public static function needsDetail(array $events, array $event): bool
     {
-        return !in_array(self::DETAIL_CAPABILITY, $event['capabilities'] ?? [], true)
-            && array_intersect(array_column($events, 'kind'), self::DETAIL_KINDS) !== [];
+        if (in_array(self::DETAIL_CAPABILITY, $event['capabilities'] ?? [], true)) {
+            return false;
+        }
+        $kinds = self::hasVrDetail($event) ? ['location_cleared'] : self::DETAIL_KINDS;
+        return array_intersect(array_column($events, 'kind'), $kinds) !== [];
     }
 
     /**
@@ -255,15 +287,18 @@ final class WorldEvent
     }
 
     /**
-     * Tells whether a validated list carries settlement work or gathering its event did not list DETAIL_V2_CAPABILITY for.
+     * Tells whether a validated list carries settlement work or gathering its event did not list DETAIL_V2_CAPABILITY (or VR_DETAIL_CAPABILITY) for.
      *
      * @param list<array<string, mixed>> $events Validated world events.
      * @param array<string, mixed> $event The decoded wire event that carries them.
      */
     public static function needsDetailV2(array $events, array $event): bool
     {
-        return !in_array(self::DETAIL_V2_CAPABILITY, $event['capabilities'] ?? [], true)
-            && array_intersect(array_column($events, 'kind'), self::DETAIL_V2_KINDS) !== [];
+        if (in_array(self::DETAIL_V2_CAPABILITY, $event['capabilities'] ?? [], true)) {
+            return false;
+        }
+        $kinds = self::hasVrDetail($event) ? ['items_harvested'] : self::DETAIL_V2_KINDS;
+        return array_intersect(array_column($events, 'kind'), $kinds) !== [];
     }
 
     /**
@@ -329,6 +364,7 @@ final class WorldEvent
     public static function needsPerk(array $events, array $event): bool
     {
         return !in_array(self::PERK_CAPABILITY, $event['capabilities'] ?? [], true)
+            && !self::hasVrDetail($event)
             && array_intersect(array_column($events, 'kind'), self::PERK_KINDS) !== [];
     }
 

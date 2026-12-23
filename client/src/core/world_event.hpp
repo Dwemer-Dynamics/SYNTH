@@ -123,6 +123,13 @@ enum class WorldSpeechOutcome : std::uint8_t { succeeded, failed };
     return kind == WorldEventKind::location_discovered;
 }
 
+// The five VR detail kinds listed under context.world_events.vr_detail.v1 and its vr_detail_events grant.
+[[nodiscard]] constexpr bool world_event_vr_detail_kind(WorldEventKind kind) noexcept {
+    return kind == WorldEventKind::lock_picked || kind == WorldEventKind::terminal_hacked ||
+        kind == WorldEventKind::items_crafted || kind == WorldEventKind::settlement_built ||
+        kind == WorldEventKind::player_perk_gained;
+}
+
 // The kinds that carry an items list: what one station visit made, one workshop visit built or one gathering picked.
 [[nodiscard]] constexpr bool world_event_items_kind(WorldEventKind kind) noexcept {
     return kind == WorldEventKind::items_crafted || kind == WorldEventKind::settlement_built ||

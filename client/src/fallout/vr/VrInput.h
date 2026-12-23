@@ -41,7 +41,9 @@ public:
     };
 
     // One poll per game frame. Every binding must read released once before it can press again.
-    [[nodiscard]] Frame sample(const config::VrInputConfig& bindings, bool read_proximity, Clock::time_point now);
+    // While suppressed (e.g. FRIK wrist Pip-Boy open), controller bindings are cleared and must re-arm.
+    [[nodiscard]] Frame sample(const config::VrInputConfig& bindings, bool read_proximity, Clock::time_point now,
+                               bool suppressed = false);
     void reset() noexcept;
     [[nodiscard]] VrHand talk_hand() const noexcept;
     // "left Touch, right absent" from the last binding check; empty before the first one.

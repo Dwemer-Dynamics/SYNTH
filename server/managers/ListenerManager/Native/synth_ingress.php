@@ -1330,9 +1330,15 @@ function synth_protocol_validate_event(array $event): array
     if (isset($seen[\Synth\Managers\CharacterManager\DrunkState::STUMBLE_CAPABILITY])
         && ($event['protocol_version'] !== 2 || $event['runtime_variant'] !== 'flat'))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_drunk_stumble_required']]);
-    // Sleep needs a bed scan the VR adapter does not have, so VR never lists it; the other NPC actions run on both.
-    if (isset($seen['action.sleep']) && $event['runtime_variant'] !== 'flat')
+    // Sleep runs on flat and VR 1.2.72 (VrNpcAction cell bed scan + VR SYNTHWait.pex SleepByFormIds).
+    if (isset($seen['action.sleep']) && $event['runtime_variant'] !== 'flat'
+        && ($event['runtime_variant'] !== 'vr' || ($event['runtime_version'] ?? '') !== '1.2.72'))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_sleep_capability_required']]);
+    if (isset($seen[\Synth\Managers\ContextManager\WorldEvent::VR_DETAIL_CAPABILITY])
+        && ($event['protocol_version'] !== 2 || $event['runtime_variant'] !== 'vr' || ($event['runtime_version'] ?? '') !== '1.2.72'))
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'vr_detail_capability_required']]);
+    if (isset($seen['runtime.frik']) && $event['runtime_variant'] !== 'vr')
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'vr_frik_capability_required']]);
     // Gesture idles are flat-only; a VR or v1 declaration is refused rather than silently ignored.
     if ((isset($seen[\Synth\Managers\DialogueManager\GestureCatalog::CAPABILITY])
         || isset($seen[\Synth\Managers\DialogueManager\GestureCatalog::CUSTOM_CAPABILITY])) && !\Synth\Managers\DialogueManager\GestureCatalog::supported($event))

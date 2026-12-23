@@ -675,9 +675,14 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             if rest and (not vr_observations or len(rows) != 1):
                 raise ValidationError(f"{path}: invalid VR rest observation")
             player = payload["player"]
-            allowed = {"context.world_events.vr.v1", "context.world_events.activation.v1"}
+            base_allowed = {"context.world_events.vr.v1", "context.world_events.activation.v1"}
+            detail_cap = "context.world_events.vr_detail.v1"
+            vr_detail_kinds = {"lock_picked", "terminal_hacked", "items_crafted", "settlement_built", "player_perk_gained"}
             extensions = {cap for cap in caps if cap.startswith("context.world_events.")}
-            pair = extensions == allowed and "context.world_events" in caps
+            vr_detail = detail_cap in extensions
+            pair = "context.world_events" in caps and (
+                extensions == base_allowed or extensions == (base_allowed | {detail_cap})
+            )
             if (extensions and not pair) or (not rest and not pair):
                 raise ValidationError(f"{path}: incomplete VR world offer")
             if not rest and (value.get("runtime_version") != "1.2.72" or player["form_id"] != "0x00000014"
@@ -685,10 +690,18 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
                 raise ValidationError(f"{path}: invalid VR world event contract")
             seen_bases = set()
             for event in ([] if rest else rows):
-                if (event["kind"] not in ("furniture_used", "object_activated")
+                kind = event["kind"]
+                if kind in vr_detail_kinds:
+                    if not vr_detail:
+                        raise ValidationError(f"{path}: VR detail world event requires context.world_events.vr_detail.v1")
+                    obj = event.get("object")
+                    if obj is not None and obj["form_id"].lower().startswith("0xff"):
+                        raise ValidationError(f"{path}: VR detail world event object must not be 0xFF")
+                    continue
+                if (kind not in ("furniture_used", "object_activated")
                         or event["object"]["form_id"].lower().startswith("0xff")
                         or event["object"]["form_id"].lower() in seen_bases
-                        or (event["kind"] == "furniture_used" and any(
+                        or (kind == "furniture_used" and any(
                             event["actor"][key] != player[key] for key in ("form_id", "origin_plugin", "display_name")))):
                     raise ValidationError(f"{path}: unsupported VR world event or actor")
                 seen_bases.add(event["object"]["form_id"].lower())

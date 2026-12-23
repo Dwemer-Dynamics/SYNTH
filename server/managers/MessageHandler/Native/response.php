@@ -744,6 +744,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     // Small deeds (lock picked, terminal hacked, items crafted, location cleared): only for a client that listed them, since
     // older clients refuse the unknown status key.
     $detailEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isDetailOffered($event);
+    $vrDetailEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isVrDetailOffered($event);
     // Settlement work and gathering (settlement_built, items_harvested): only for a client that listed detail.v2.
     $detailEventsV2=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isDetailV2Offered($event);
     // The player getting addicted (player_addicted): only for a client that listed detail.v3.
@@ -906,6 +907,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($readingEvents && \Synth\Managers\ReadingManager\ReadingEvent::isVrTextOffered($event)) $statusPayload['vr_reading_text'] = true;
     if ($worldEvents) $statusPayload['world_events'] = true;
     if ($detailEvents) $statusPayload['detail_events'] = true;
+    if ($vrDetailEvents) $statusPayload['vr_detail_events'] = true;
     if ($detailEventsV2) $statusPayload['detail_events_v2'] = true;
     if ($detailEventsV3) $statusPayload['detail_events_v3'] = true;
     if (($event['type'] ?? '') === 'init' && in_array($status, ['init_accepted','init_action_inventory_accepted'], true)

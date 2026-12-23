@@ -156,10 +156,10 @@ function synth_visual_validate_request(array $request): array
     require_once dirname(__DIR__) . '/CaptureProcessor.php';
     \Synth\Managers\VisualContext\CaptureProcessor::validateIsolatedPortrait($request, $native);
     \Synth\Managers\VisualContext\CaptureProcessor::validateAutomaticPortrait($request);
-    // Use PipVision (action_describe) names the issued action it answers, on flat only; no other mode names one.
+    // Use PipVision (action_describe) names the issued action it answers, on flat or VR (perspective hmd); no other mode names one.
     if (($request['interaction_mode'] === 'action_describe') !== array_key_exists('action_id', $request)
-        || (isset($request['action_id']) && (!synth_visual_valid_id($request['action_id']) || $request['runtime_variant'] !== 'flat'))) {
-        throw new SynthVisualRequestException(422, 'invalid_visual_request', 'action_id is required for action_describe on flat and refused otherwise.');
+        || (isset($request['action_id']) && !synth_visual_valid_id($request['action_id']))) {
+        throw new SynthVisualRequestException(422, 'invalid_visual_request', 'action_id is required for action_describe and refused otherwise.');
     }
     $nearby = $request['nearby_actors'] ?? [];
     if (!is_array($nearby) || !array_is_list($nearby) || count($nearby) > 20) {

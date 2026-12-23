@@ -16,6 +16,7 @@
 #include "fallout/vr/VrExchange.h"
 #include "fallout/vr/vr_resurrections.hpp"
 #include "fallout/vr/VrWorldEvents.h"
+#include "fallout/vr/VrDetailEvents.h"
 #include "fallout/vr/VrContextSources.h"
 #include "fallout/vr/VrHaptics.h"
 #include "fallout/vr/VrSubtitles.h"
@@ -77,6 +78,8 @@ synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerCo
 }};
 std::optional<synth::config::ServerConfig> watched_server;
 synth::adapters::VrWorldEvents world_events;
+// [VRContext] DetailEvents: lock, terminal hack, crafting, settlement building and perks from verified VR IDs.
+synth::adapters::VrDetailEvents detail_events;
 // [VRContext] ReadingText: books the player opens in the world, read from their forms.
 synth::adapters::VrBookReads book_reads;
 std::uint64_t pending_session_request{};
@@ -268,7 +271,9 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     exchange_receipt.reset();
     returns.reset();
     world_events.reset();
+    detail_events.reset();
     book_reads.reset();
+    synth::adapters::commonlib::reset_vr_capture_cache();
     synth::adapters::vrJournal.enable(false);
     synth::adapters::vrObservations.enable(false, false);
     vr_readings.clear();
@@ -301,8 +306,15 @@ void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot
         std::ranges::any_of(snapshot->loaded_plugins(), [](const auto& plugin) {
             return !plugin.light && plugin.name == "SYNTHVRObservations.esp";
         });
-    // Before the session lists its capabilities: book text is offered only once its sink is registered.
+    // Before the session lists its capabilities: resolve FRIK, Bring NPC travel readiness, book text and detail events.
+    try {
+        synth::adapters::vrFrik.configure(synth::client::PluginSession::load_configuration().vr_frik.enabled);
+    } catch (const std::exception&) {}
+    synth::core::vr_native_context::frik_present.store(synth::adapters::vrFrik.present(), std::memory_order_release);
+    synth::core::vr_native_context::bring_npc.store(synth::adapters::commonlib::VrNpcAction::travel_ready(),
+                                                    std::memory_order_release);
     (void)book_reads.install();
+    (void)detail_events.install();
     pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
         observer, observer && synth::adapters::vrJournalBound.load(), true, false, observer, false, world_events.install(), false,
         runtime && runtime->orders_ready(),
@@ -559,6 +571,7 @@ void pump_runtime_impl() {
     if (!session || lifecycle.state() != synth::adapters::LifecycleState::ready) runtime->restore_music_safely();
     if (lifecycle.state() != synth::adapters::LifecycleState::ready) {
         world_events.reset();
+        detail_events.reset();
         synth::adapters::vrJournal.enable(false);
         synth::adapters::vrObservations.enable(false, false);
         synth::integration::external_requests.set_available(false);
@@ -570,6 +583,7 @@ void pump_runtime_impl() {
         returns.reset();
         if (session) session->observe_player_events(std::nullopt);
         world_events.arm(false, false);
+        detail_events.reset();
         synth::adapters::vrJournal.enable(false);
         synth::adapters::vrObservations.enable(false, false);
         runtime->restore_music_safely();
@@ -600,6 +614,7 @@ void pump_runtime_impl() {
         const auto runtime_paused = configuration.behavior.pause_dialogue_in_menus && menu_mode;
         session->set_runtime_paused(runtime_paused);
         synth::adapters::vrFrik.configure(configuration.vr_frik.enabled);
+        synth::core::vr_native_context::frik_present.store(synth::adapters::vrFrik.present(), std::memory_order_release);
         synth::adapters::commonlib::VrCombatAwareness::enable(configuration.vr_context.combat_awareness);
         session->observe_game_frame(menu_mode);
         track_control_status();
@@ -663,6 +678,26 @@ void pump_runtime_impl() {
                 }
             }
         }
+        // [VRContext] DetailEvents (context.world_events.vr_detail.v1): poll even across crafting/workshop/level-up
+        // menus so open->close transitions are observed; flush and publish only once granted and opted in.
+        if (session->vr_detail_events_ready() && configuration.vr_context.detail_events) {
+            std::vector<synth::core::WorldEvent> detail_batch;
+            detail_events.poll(now, detail_batch);
+            if (!detail_batch.empty() && session->world_event_capture_ready()) {
+                const auto* owner = session.get();
+                const auto generation = runtime->generation();
+                auto scene = runtime->capture_snapshot(now, synth::runtime::RuntimeCapturePurpose::actor_events);
+                if (session.get() != owner || runtime->generation() != generation) return;
+                if (scene && scene->generation() == generation && scene->player().form_id() == 0x14 &&
+                    scene->player().playthrough_id() == synth::adapters::commonlib::playthrough_id() &&
+                    session->vr_detail_events_ready()) {
+                    for (auto& event : detail_batch) event.serial = session->next_world_event_serial();
+                    (void)session->observe_world_events(scene, std::move(detail_batch));
+                }
+            }
+        } else {
+            detail_events.reset();
+        }
         // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
         synth::adapters::commonlib::pump_runtime_actors();
         try {
@@ -718,6 +753,7 @@ void pump_runtime_impl() {
         if (session->halting()) {
             exchange_receipt.reset();
             world_events.reset();
+            detail_events.reset();
             synth::adapters::vrJournal.enable(false);
             synth::adapters::vrObservations.enable(false, false);
             synth::integration::external_requests.set_available(false);
@@ -823,10 +859,11 @@ void pump_runtime_impl() {
             }
             return snapshot;
         };
-        // [VRInput] controller bindings work alongside the keyboard hotkeys.
+        // [VRInput] controller bindings work alongside the keyboard hotkeys; suppressed while FRIK's wrist Pip-Boy is open.
+        const bool frik_pipboy_open = synth::adapters::vrFrik.wristPipboyOpen();
         const bool read_proximity = session->open_mic_enabled() &&
                                     configuration.vr_input.pause_open_mic_when_headset_off;
-        const auto pad = vr_input.sample(configuration.vr_input, read_proximity, now);
+        const auto pad = vr_input.sample(configuration.vr_input, read_proximity, now, frik_pipboy_open);
         if (VrInput::talk_status().state == TalkState::recording &&
             session->capture_owner() == synth::client::PluginSession::CaptureOwner::none)
             VrInput::publish(TalkState::cancelled);
@@ -949,19 +986,22 @@ void pump_runtime_impl() {
         // [VRInput] Confirm and Decline answer the inventory review without a dashboard binding.
         DWORD vr_process{};
         const bool vr_review = (configuration.vr_input.confirm || configuration.vr_input.decline) && !interrupted &&
-                               !menu_mode && window && GetWindowThreadProcessId(window, &vr_process) &&
+                               !menu_mode && !frik_pipboy_open && window &&
+                               GetWindowThreadProcessId(window, &vr_process) &&
                                vr_process == GetCurrentProcessId();
         if (interrupted) {
             VrInventory::cancel();
             dashboard.reset();
             exchange_receipt.reset();
         }
+        if (frik_pipboy_open) dashboard.reset();
         // Every VR approval (exchange, confirmed action, sale) gets the question cue when it opens.
         const bool asking = VrApproval::pending();
         if (asking && !exchange_prompting) VrHaptics::play(VrHaptics::Cue::question, configuration.vr_haptics);
         exchange_prompting = asking;
         const auto haltSession = [&] {
             world_events.reset();
+            detail_events.reset();
             synth::adapters::vrJournal.enable(false);
             synth::adapters::vrObservations.enable(false, false);
             synth::adapters::commonlib::FlatOrderAction::retire();
@@ -975,13 +1015,14 @@ void pump_runtime_impl() {
             haltSession();
             return;
         }
-        if (!interrupted && (keyboard || button) && !menu_mode &&
+        if (!interrupted && (keyboard || button) && !menu_mode && !frik_pipboy_open &&
             window && GetWindowThreadProcessId(window, &process) &&
             process == GetCurrentProcessId()) {
             const bool dashboardDown = keyboard && (GetAsyncKeyState(static_cast<int>(dashboardKey)) & 0x8000) != 0;
             const auto sample = synth::core::SnapshotClock::now();
             const auto binding = keyboard ? keys.synth_control | (dashboardKey << 8) : 0U;
-            auto choice = dashboard.sample(binding, dashboardDown, button, sample, VrApproval::pending() ? nullptr : session.get());
+            auto choice = dashboard.sample(binding, dashboardDown, button, sample,
+                                           VrApproval::pending() ? nullptr : session.get(), frik_pipboy_open);
             using Local = synth::adapters::VrDashboard::Local;
             if (choice.local == Local::capture) {
                 const auto* owner = session.get();
@@ -1136,6 +1177,7 @@ void pump_runtime_impl() {
         exchange_receipt.reset();
         returns.reset();
         world_events.reset();
+        detail_events.reset();
         synth::adapters::vrJournal.enable(false);
         synth::adapters::vrObservations.enable(false, false);
         present_notification(std::string{"SYNTHVR runtime: "} + error.what());
@@ -1154,6 +1196,7 @@ void pump_runtime() noexcept {
         exchange_receipt.reset();
         returns.reset();
         world_events.reset();
+        detail_events.reset();
         synth::adapters::vrJournal.enable(false);
         synth::adapters::vrObservations.enable(false, false);
         spdlog::warn("SYNTHVR runtime pump failed: {}", error.what());
@@ -1164,6 +1207,7 @@ void pump_runtime() noexcept {
         exchange_receipt.reset();
         returns.reset();
         world_events.reset();
+        detail_events.reset();
         synth::adapters::vrJournal.enable(false);
         synth::adapters::vrObservations.enable(false, false);
         spdlog::warn("SYNTHVR runtime pump failed with an unknown exception");
@@ -1385,8 +1429,10 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     synth::adapters::commonlib::FlatOrderAction::check_mappings();
     synth::adapters::commonlib::VrNpcAction::check_mappings();
     synth::adapters::commonlib::VrCombatAwareness::check_mappings();
+    synth::adapters::VrDetailEvents::check_mappings();
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatOrderAction::wait_observation;
     runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::verified);
+    runtime->set_npc_travel_pump(synth::adapters::commonlib::VrNpcAction::start_travel);
     runtime->set_item_text_pump(synth::adapters::commonlib::read_item_text);
     exchange_receipt.check_support();
     synth::adapters::commonlib::VrConfirm::checkSupport();

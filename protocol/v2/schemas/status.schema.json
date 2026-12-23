@@ -450,6 +450,10 @@
     "detail_events": {
       "type": "boolean"
     },
+    "vr_detail_events": {
+      "$comment": "context.world_events.vr_detail.v1 (VR 1.2.72): lock_picked, terminal_hacked, items_crafted, settlement_built and player_perk_gained world events",
+      "const": true
+    },
     "detail_events_v2": {
       "$comment": "context.world_events.detail.v2 (flat): settlement_built and items_harvested world events",
       "type": "boolean"

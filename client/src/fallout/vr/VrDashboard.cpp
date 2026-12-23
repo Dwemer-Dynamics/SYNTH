@@ -101,7 +101,12 @@ VrDashboard::Controller readController(std::uint32_t argButton) noexcept {
 // Only one device owns a pending tap, hold or selection. Neither a lost sample
 // nor a newly assigned hand may provide the release edge of an old gesture.
 VrDashboard::Result VrDashboard::sample(std::uint32_t argKeyboard, bool argKeyDown,
-                                        std::uint32_t argButton, Clock::time_point argNow, client::PluginSession* argSession) {
+                                        std::uint32_t argButton, Clock::time_point argNow, client::PluginSession* argSession,
+                                        bool argSuppressed) {
+    if (argSuppressed) {
+        reset();
+        return {};
+    }
     const auto pad = readController(argButton);
     // Tracking changes invalidate motion gestures without stealing an unrelated keyboard tap.
     const bool trackingChanged = pad.token != previous_.token || pad.device != previous_.device;
