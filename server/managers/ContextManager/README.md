@@ -86,6 +86,11 @@ match gets the terminal note. A loose item takes its stored description (`ItemDe
 cut to 100 characters. People, creatures and doors get no note, and any failure leaves the line as it was. Notes ride
 `NPC_PERCEPTION_ENABLED`; there is no separate setting and no model call.
 
+A view picture (`VisualContext/NpcView`, `NPC_VIEW_PICTURE_MODE`, off by default, flat only) adds one line to the section:
+what a picture of the NPC's own view showed. It is used while it is from the same session and generation and at most
+`NPC_PERCEPTION_MAX_AGE_SECONDS` old, never in a Spectator turn. The picture is taken after a scan, so it helps the NPC's
+next reply; no reply waits for it.
+
 ## NearbyPublicProfiles
 
 What everyone knows about the saved NPCs standing near the answering NPC, as `<nearby_public_profiles>` in its prompt

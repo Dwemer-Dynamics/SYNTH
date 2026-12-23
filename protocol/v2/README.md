@@ -366,6 +366,33 @@ that already have a look (described, authored or locked), newest first, at most 
 compares its trimmed, lowercased location key with the list and captures none of them; a status without the list
 leaves every place due as before. A place described after the init still captures once and is answered `place_known`.
 
+## Background NPC looks (2026-12-23)
+
+`vision.npc_background.v1` is an optional flat-only capability, listed only while the player leaves `[PipVision]
+BackgroundNpcs` on, last in the guarded tail and only once the server advertised `capabilities_max` 256. An accepted flat
+v2 init carries `npc_vision: true` only while the server's `VISION_BACKGROUND_NPCS` is on. The game then posts a v2
+visual capture with `interaction_mode` `npc_describe` and the NPC as `subject`, at most once per NPC per session (once
+more after its first reply, when it has a stored character) and once every two minutes, while the player stands still
+with that NPC in view. The server answers `ok: true` with `code`
+`npc_unknown`, `npc_known` or `npc_limit` without a provider call; otherwise it describes the NPC and keeps the text as
+its look, or answers `npc_unseen` when the picture does not show it. No reaction follows. Refusals are
+`capability_not_negotiated` and `npc_vision_disabled`. VR never advertises the capability.
+
+Beside `npc_vision` the status may carry `npc_vision_known`: the lowercase `playthrough_id|origin_plugin|form_id`
+keys of the NPCs that already have a look, newest first, at most 512 keys of at most 300 bytes. The game captures none
+of them.
+
+## NPC view pictures (2026-12-23)
+
+`vision.npc_view.v1` is an optional flat-only capability, listed only while the player leaves `[PipVision] NpcViews` on,
+under the same guard as `vision.npc_background.v1` and after it. An accepted flat v2 init carries `npc_view: true` only while
+the server's `NPC_VIEW_PICTURE_MODE` is `shared` and NPC Perception is on. After an `actor.perception` read of an NPC, the
+game may post one v2 visual capture with `interaction_mode` `npc_view` and that NPC as `subject`: the picture is the player's
+camera, taken only while it stands near the NPC's eyes and looks the same way, so it shows about what the NPC sees. The
+server answers `ok: true` with `code` `npc_unknown`, `view_no_scan`, `view_fresh` or `view_limit` without a provider call;
+otherwise it describes the view and keeps the text beside the NPC's scan, or answers `view_unseen`. No reaction follows.
+Refusals are `capability_not_negotiated` and `npc_view_disabled`. VR never advertises the capability.
+
 ## Take Held Item (2026-12-19)
 
 `action.take_held_item` is an optional flat-only capability. The client lists it in the guarded tail after
@@ -1795,6 +1822,8 @@ The first three orders address only the captured NPC and have an empty arguments
 `dialogue.ambient_npc` opts an existing `bored` trigger into a public NPC-to-NPC origin. It requires `dialogue.turn_ownership`, `dialogue.rechat.ownership`, `dialogue.rechat.scene` and `dialogue.listener_identity`, plus explicit init acknowledgements `ambient_npc: true` and `rechat_scene: true`. It adds no trigger payload fields and does not fabricate a continuation parent. Older bored triggers retain their earlier behavior.
 
 `dialogue.conversation_tuning.v1` (flat and VR) asks for the server's Settings > Conversations timing. An accepted init (`init_*_accepted`) answers with `conversation_tuning`: exactly `delay_seconds` (0 to 900, Next Conversation Delay) and `volume_percent` (1 to 60, Nearby Talk Volume). The client then waits that long after the last activity before a `bored` trigger (at least 5 seconds) instead of `[BoredEvents] TimerSeconds`, and plays an ambient exchange at that volume while the open microphone hears the player. Values are read once per init. Without the capability the field is never sent and older clients keep their INI timer.
+
+`dialogue.speech_timing.v1` (flat and VR) asks for the server's spoken line timing. An accepted init (`init_*_accepted`) answers with `speech_timing`: `gap_ms` (0 to 3000, least time between two lines becoming audible), `variation_percent` (0 to 50, random change to that gap either way and to an overlap downwards), `overlap_chance` (0 to 100, how often a reply offered as `overlap` may start before its parent ends), `overlap_ms` (0 to 400, the most it may start early) and `voices` (1 or 2, NPC voices at once). `cancel_on_combat` is present only when the server setting replaces the game's own `[Behavior] CancelDialogueOnCombat`. The player's own lines never wait for the gap, and a reply that cuts its parent off ignores the gap, the chance and `overlap_ms`. A reply that may not overlap plays after its parent. Values are read once per init. Without the capability the field is never sent; without the field the client uses no gap, chance 100, 400 ms and two voices.
 
 The client admits at most one idle origin after its configured activity interval, with current nearby eligible NPCs, no active player input, action, response or speech, and ordinary Stop/pause/cancellation controls. The server independently requires an exact claimed owner and context received within ten seconds of its claim, current profiles for both distinct captured NPCs, calm living participants and a calm player, public Standard mode and a sixty-second same-session origin cooldown. Unknown visibility requires proximity within 784 world units; observed blocked sight is excluded. Participants must also be within 784 units of one another. These are proximity checks, not proof that all walls or vanilla speech are observable.
 

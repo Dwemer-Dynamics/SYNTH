@@ -97,10 +97,24 @@ final class NarratorDefinitionDao
     {
         return $this->connection()->fetchAllAssociative(
             'SELECT DISTINCT ON (d.definition_id) d.definition_id,d.scope,d.object_hint,r.revision_id,r.name,r.personality,
-                r.background,r.style,r.voice,r.profile_id,r.narrator_actions_enabled,r.created_at,
+                r.background,r.style,r.voice,r.profile_id,r.narrator_actions_enabled,r.behaviour,r.created_at,
                 (SELECT COUNT(*) FROM public.core_narrator_definition_revision x WHERE x.definition_id=d.definition_id) AS revisions
             FROM public.core_narrator_definition d JOIN public.core_narrator_definition_revision r USING(definition_id)
             WHERE d.retired_at IS NULL ORDER BY d.definition_id,r.revision_id DESC'
+        );
+    }
+
+    /** The last revision of the narrators retired most recently, newest first, at most $limit. @return list<array<string, mixed>> */
+    public function retired(int $limit): array
+    {
+        return $this->connection()->fetchAllAssociative(
+            "SELECT d.definition_id,d.retired_at,r.revision_id,r.name,r.personality,r.background,r.style,r.voice,r.profile_id,
+                r.narrator_actions_enabled,r.behaviour
+            FROM (SELECT definition_id,retired_at FROM public.core_narrator_definition
+                  WHERE retired_at IS NOT NULL AND scope='narrator' ORDER BY retired_at DESC,definition_id LIMIT ".max(1, $limit).") d
+            JOIN LATERAL (SELECT * FROM public.core_narrator_definition_revision x
+                  WHERE x.definition_id=d.definition_id ORDER BY x.revision_id DESC LIMIT 1) r ON true
+            ORDER BY d.retired_at DESC,d.definition_id"
         );
     }
 }

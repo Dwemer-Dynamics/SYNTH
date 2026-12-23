@@ -89,6 +89,12 @@ final class RuntimeContext extends AbstractRuntimeContext
         return RuntimeContextDao::current()->globalsRevision($request, $lock, $scope, $keys);
     }
 
+    /** How far the snapshot's target stood from the player, in game units; null when the snapshot does not say. */
+    public static function targetDistance(string $sessionId, int $generation, int $sequence, ?object $db = null): ?float
+    {
+        return RuntimeContextDao::current($db)->targetDistance($sessionId, $generation, $sequence);
+    }
+
     /** The canonical player matching the snapshot's saved identity, or zero. */
     public static function savedPlayerIdentityId(string $sessionId, int $generation, int $sequence): int
     {
