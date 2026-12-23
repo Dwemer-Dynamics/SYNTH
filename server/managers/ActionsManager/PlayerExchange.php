@@ -76,6 +76,11 @@ final class PlayerExchange {
                 throw new \InvalidArgumentException();
             }
         }
+        // Interact Option off turns down the wheel's Interact offer, Compare and Give. A receipt still records a finished give.
+        if (str_starts_with($type, 'interact.') && !$terminal
+            && \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('INTERACT_ENABLED') === false) {
+            throw new \DomainException();
+        }
         if ($give) {
             RuntimeContext::recordInteract($input, $terminal);
         } elseif (!RuntimeContext::allowsExchange($input)) {

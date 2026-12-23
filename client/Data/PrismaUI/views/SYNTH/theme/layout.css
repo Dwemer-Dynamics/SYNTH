@@ -1,0 +1,5 @@
+/* SYNTH owns the control geometry. These are the shared sizes the page stylesheets read. */
+:root {
+    --synth-scrollbar: 8px;
+    --synth-scrollbar-thin: 6px;
+}

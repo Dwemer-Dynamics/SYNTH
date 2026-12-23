@@ -18,6 +18,8 @@ final class TurnResponse
         $gameRequest = &$turn->gameRequest;
         $startTime = $turn->startTime;
 
+        \Synth\Managers\ActionsManager\PerformSongAction::fulfillBufferedTurn($turn, $talkedSoFar);
+
         if (sizeof($talkedSoFar) == 0) {
             if (sizeof($alreadysent) > 0) { // AI only issued commands
 

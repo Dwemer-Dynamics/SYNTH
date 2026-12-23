@@ -66,7 +66,8 @@ final class PlaythroughProfileDao
                 (SELECT count(*) FROM public.core_bgl_npc_rule WHERE playthrough_id = eligible.playthrough_id) AS bgl_npc_rule,
                 (SELECT count(*) FROM public.core_worldknowledge_fact WHERE playthrough_id = eligible.playthrough_id) AS worldknowledge_fact,
                 (SELECT count(*) FROM public.core_worldknowledge_acquaintance WHERE playthrough_id = eligible.playthrough_id) AS worldknowledge_acquaintance,
-                (SELECT count(*) FROM public.core_plugin_manifest_revision WHERE playthrough_id = eligible.playthrough_id) AS plugin_manifest_revision
+                (SELECT count(*) FROM public.core_plugin_manifest_revision WHERE playthrough_id = eligible.playthrough_id) AS plugin_manifest_revision,
+                (SELECT count(*) FROM public.core_song WHERE playthrough_id = eligible.playthrough_id) AS song
             FROM (
                 SELECT playthrough_id FROM public.core_runtime_session WHERE playthrough_id = ?
                 GROUP BY playthrough_id HAVING bool_and(state IN ('halted', 'expired'))

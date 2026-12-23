@@ -1037,6 +1037,15 @@ function call_llm_internal() {
             $pluginOutputLogLines = [];
             // Queue actions for the JSON response and mirror the structured records to output_to_plugin.log.
             foreach ($actions as $action) {
+                $decodedCheck = synthDecodeActionLine((string)$action);
+                $normalizedCheck = function_exists('synthNormalizeActionCodeName')
+                    ? synthNormalizeActionCodeName((string)($decodedCheck['action'] ?? ''))
+                    : trim((string)($decodedCheck['action'] ?? ''));
+                if ($normalizedCheck === \Synth\Managers\ActionsManager\PerformSongAction::ACTION) {
+                    // PerformSong is fulfilled server-side as a sung audio segment; never emit a client action frame.
+                    \Synth\Bootstrap::set('SYNTH_PENDING_PERFORM_SONG', true);
+                    continue;
+                }
                 Logger::info("Echoing action to plugin: {$action}");
                 if (function_exists('synth_buffer_command_response_line')) {
                     $decodedActionLine = synthDecodeActionLine((string)$action);

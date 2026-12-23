@@ -81,7 +81,8 @@ SynthUi.page('profiles', ctx => {
     };
     // Metadata keys with their own controls on this or the classic page; never offered as setting overrides.
     const RESERVED = new Set([...chanceKeys, ...SWITCHES.flatMap(([, rows]) => rows.map(([key]) => key)), 'LLM_FALLBACK_2_ID', 'LLM_FALLBACK_3_ID',
-        'RPG_COMMENTS', 'RPG_COMMENTS_CHANCE', 'DYNAMIC_PROFILE_FIELDS', 'TTSFUNCTION', 'ENFORCE_ACTIONS_PROMPT', 'RECHAT_H', 'RECHAT_P', 'RECHAT_ALLOW_ACTIONS']);
+        'RPG_COMMENTS', 'RPG_COMMENTS_CHANCE', 'DYNAMIC_PROFILE_FIELDS', 'TTSFUNCTION', 'ENFORCE_ACTIONS_PROMPT', 'RECHAT_H', 'RECHAT_P', 'RECHAT_ALLOW_ACTIONS',
+        'MUSIC_PERFORMER', 'MUSIC_SINGING_VOICE']);
 
     let profiles = [];
     // Keep the unloaded count separate so local additions and deletions still update the total.
@@ -397,6 +398,16 @@ SynthUi.page('profiles', ctx => {
                 metaFields[key] = () => diary && box.checked === initial ? metadata[key] : (box.checked ? '1' : undefined);
                 return h('label', {class: 'pf-check', for: box.id}, box, h('span', {text: name}), h('span', {class: 'st-help', text: help}));
             })))));
+        const musicPerformer = h('select', {id: 'pf-meta-MUSIC_PERFORMER'},
+            h('option', {value: '', text: 'Inherit'}),
+            h('option', {value: 'auto', text: 'Follow Only musicians sing'}),
+            h('option', {value: 'allow', text: 'Always'}),
+            h('option', {value: 'deny', text: 'Never'}));
+        musicPerformer.value = ['auto', 'allow', 'deny'].includes(metadata.MUSIC_PERFORMER) ? metadata.MUSIC_PERFORMER : '';
+        metaFields.MUSIC_PERFORMER = () => (musicPerformer.value === '' ? undefined : musicPerformer.value);
+        const musicSection = h('section', {class: 'pf-section', 'data-pf-music': ''}, h('h3', {text: 'Music & Singing'}),
+            h('div', {class: 'pf-grid'}, h('div', {}, h('label', {for: musicPerformer.id, text: 'Musician Capability'}), musicPerformer,
+                h('p', {class: 'st-help', text: 'Override musician eligibility for NPCs using this profile. Individual NPC settings can override this choice.'}))));
 
         const connectorSection = values => {
             const chat = modes.map(mode => {
@@ -574,7 +585,7 @@ SynthUi.page('profiles', ctx => {
         const assigned = h('a', {href: url.ui('/configuration', {tab: 'npc', profile: id}),
             target: '_blank', rel: 'noopener', text: 'View assigned NPCs (new tab)'});
         const actions = h('div', {class: 'pf-actions'}, metadataButton, testButton, assigned);
-        editorBox.replaceChildren(head, actions, core, connectors, switches, chanceSection, overrides);
+        editorBox.replaceChildren(head, actions, core, connectors, switches, musicSection, chanceSection, overrides);
         syncPicker();
         editorBox.oninput = changed;
         editorBox.onchange = changed;

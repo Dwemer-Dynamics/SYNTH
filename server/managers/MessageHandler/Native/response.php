@@ -1141,7 +1141,19 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                     'speaker' => $speaker,
                     'text' => substr($text, 0, 4096),
                 ];
-                $textOnly = !empty($line['text_only']) || !empty($line['metadata']['text_only']);
+                $turnEvent = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+                $musicCapable = is_array($turnEvent) && \Synth\Managers\ActionsManager\PerformSongAction::eventHasCapability($turnEvent);
+                if ($musicCapable && !empty($line['metadata']['music_song_intro'])) {
+                    $payload['music_song_intro'] = true;
+                }
+                if ($musicCapable && !empty($line['metadata']['music_song'])) {
+                    $payload['music_song'] = true;
+                }
+                $prebuiltSpeech = ($musicCapable && is_array($line['metadata']['prebuilt_speech'] ?? null)) ? $line['metadata']['prebuilt_speech'] : null;
+                if ($prebuiltSpeech !== null) {
+                    $payload['speech'] = $prebuiltSpeech;
+                }
+                $textOnly = $prebuiltSpeech !== null || !empty($line['text_only']) || !empty($line['metadata']['text_only']);
                 $cacheKey = $textOnly ? '' : synth_npc_tts_status_key(strval($line['tts_cache_key'] ?? ''));
                 $autoMessage = $line['metadata']['autochat_message_id'] ?? null;
                 if ($cacheKey !== '' && ($line['speech_role'] ?? '') === 'player' && is_int($autoMessage)

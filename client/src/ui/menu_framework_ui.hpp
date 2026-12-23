@@ -94,6 +94,7 @@
 #if SYNTH_HAS_MENU_FRAMEWORK
 #include "fallout/native_microphone.hpp"
 #include "ui/settings_store.hpp"
+#include "ui/theme_colour.hpp"
 
 // The consumer header declares an input-event callback over `RE::InputEvent`,
 // so the CommonLibF4 types must be visible first.
@@ -750,6 +751,19 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
         if (!defaults && ImGuiMCP::IsItemDeactivatedAfterEdit()) commit(setting, snap(setting, value), true);
         break;
     }
+    case SettingKind::choice: {
+        const auto index = static_cast<std::size_t>(shown + 0.5);
+        if (ImGuiMCP::BeginCombo(identifier.c_str(), index < setting.options.size() ? setting.options[index] : "")) {
+            for (std::size_t option = 0; option < setting.options.size(); ++option) {
+                if (ImGuiMCP::Selectable(setting.options[option], option == index) && option != index &&
+                    commit(setting, static_cast<double>(option)))
+                    note_pending(setting, static_cast<double>(option));
+            }
+            ImGuiMCP::EndCombo();
+        }
+        describe(setting);
+        break;
+    }
     case SettingKind::decimal: {
         auto value = static_cast<float>(shown);
         if (ImGuiMCP::SliderFloat(identifier.c_str(), &value, static_cast<float>(setting.minimum),
@@ -785,6 +799,7 @@ inline void draw_page(const Page& page) {
         for (const auto& setting : rows) {
 #if defined(SYNTH_WITH_F4SEVR)
             if (setting.section == "PipVision" && setting.key == "AutoPortraits") continue;
+            if (setting.section == "Menu" && setting.key == "ThemeColour") continue;
 #endif
 #if !defined(SYNTH_PRISMA_F4) || defined(SYNTH_WITH_F4SEVR)
             if (setting.section == "Menu" && setting.key == "UiScale") continue;
@@ -871,8 +886,8 @@ inline void draw_voice_import_controls() {
     const float buttons_y = top + (wide ? (row - height) * 0.5f : row + gap);
     const float bottom = wide ? top + row : buttons_y + height + (stack ? height + gap : 0.0f);
 
-    // Fallout 4 HUD green (Pip-Boy default 26,255,128) at full strength for headings, dimmer for readback.
-    constexpr float hue_r = 26.0f / 255.0f, hue_g = 1.0f, hue_b = 128.0f / 255.0f;
+    // The Theme Colour (Pip-Boy green by default) at full strength for headings, dimmer for readback.
+    [[maybe_unused]] const auto [hue_r, hue_g, hue_b, hue_a] = theme::colour(1.0f);
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{hue_r, hue_g, hue_b, 1.0f});
     ImGuiMCP::SetCursorPos(ImGuiMCP::ImVec2{left, top + (wide ? (row - title.y) * 0.5f : 0.0f)});
     ImGuiMCP::PushTextWrapPos(left + inner);
@@ -1408,11 +1423,12 @@ inline void __stdcall render_status_hud() {
     ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{width, card.height}, ImGuiMCP::ImGuiCond_Always);
     ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowPadding, ImGuiMCP::ImVec2{10.0f, 9.0f});
     ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_ItemSpacing, ImGuiMCP::ImVec2{6.0f, 5.0f});
-    // Fallout 4 HUD look: one green hue (Pip-Boy default 26,255,128), square card with a thin line.
-    const auto hue = [](float alpha) { return ImGuiMCP::ImVec4{26.0f / 255.0f, 1.0f, 128.0f / 255.0f, alpha}; };
+    // Fallout 4 HUD look: one hue (the Theme Colour, Pip-Boy green by default), square card with a thin line.
+    const auto hue = [](float alpha) { const auto c = theme::colour(alpha); return ImGuiMCP::ImVec4{c[0], c[1], c[2], c[3]}; };
+    const auto ground = theme::shade(0.0f, 0.02f, 0.01f, 0.62f);
     ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowRounding, 0.0f);
     ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowBorderSize, 1.0f);
-    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_WindowBg, ImGuiMCP::ImVec4{0.0f, 0.02f, 0.01f, 0.62f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_WindowBg, ImGuiMCP::ImVec4{ground[0], ground[1], ground[2], ground[3]});
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, hue(1.0f));
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Border, hue(0.45f));
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Separator, hue(0.45f));

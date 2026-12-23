@@ -78,6 +78,7 @@
                 "HUD": [
                     ["Behavior.ShowAISubtitles", "Show AI Subtitles", "toggle", "Show Fallout-style subtitles while AI voices play."],
                     ["Menu.UiScale", "Menu Scale", "integer", "Enlarge the flat menu, wheel, and chat where space allows. Applies on settings reload. 100% is normal size.", 100.0, 200.0, 10.0],
+                    ["Menu.ThemeColour", "Theme Colour", "choice", "Colour of SYNTH menus, chat, prompts and the status HUD. Match Game HUD Colour follows your HUD colour from the game settings. A theme pack wins over this. Flat only.", 0.0, 4.0, 1.0, ["Pip-Boy Green", "Amber", "Blue", "White", "Match Game HUD Colour"]],
                     ["PipVision.AutoPortraits", "Automatic NPC Portraits", "toggle", "Flat only. Capture a missing portrait when aiming at an NPC. Waits 15 s between portraits."],
                     ["Server.ConnectionNotice", "Server Connection Notice", "toggle", "Show a notice when the SYNTH server disconnects or reconnects."]
                 ],
@@ -321,11 +322,13 @@
     function validSnapshot(data) {
         if (!data.values || Object.keys(data.values).length !== rows.length || !Array.isArray(data.devices) ||
             !data.devices.every(d => d && typeof d.id === 'string' && typeof d.name === 'string')) return false;
-        return rows.every(([key, , kind]) => {
+        return rows.every(row => {
+            const [key, , kind] = row;
             const value = data.values[key];
             if (kind === 'microphone') return typeof value === 'string';
             if (kind === 'toggle' || kind === 'action') return typeof value === 'boolean';
             if (kind === 'keybind') return Number.isInteger(value) && value >= 0 && value <= 255;
+            if (kind === 'choice') return Number.isInteger(value) && value >= 0 && value < row[7].length;
             return kind === 'integer' ? Number.isSafeInteger(value) : Number.isFinite(value);
         });
     }
@@ -519,7 +522,7 @@
         return text;
     }
 
-    function rowControl([key, label, kind, help, min, max, step]) {
+    function rowControl([key, label, kind, help, min, max, step, choices]) {
         const value = confirmed.values[key];
         const row = element('div', 'field mcm-row');
         row.dataset.help = help;
@@ -554,7 +557,7 @@
         } else if (kind === 'action') {
             button(value ? 'Requested' : label, () => send('run', key), value);
         } else {
-            const control = element(kind === 'microphone' ? 'select' : 'input', '');
+            const control = element(kind === 'microphone' || kind === 'choice' ? 'select' : 'input', '');
             control.disabled = locked;
             control.setAttribute('aria-label', label);
             control.setAttribute('aria-description', help);
@@ -576,6 +579,11 @@
                 control.onchange = () => {
                     if (confirmed.devices.some(d => d.id === control.value)) set(control.value);
                 };
+                line.append(control);
+            } else if (kind === 'choice') {
+                choices.forEach((name, index) => control.add(new Option(name, String(index))));
+                control.value = String(value);
+                control.onchange = () => set(Number(control.value));
                 line.append(control);
             } else {
                 const output = element('output', 'mcm-value', numberText(key, kind, value));
@@ -610,7 +618,7 @@
         if (drafts.has(key)) {
             const draft = drafts.get(key);
             const text = kind === 'keybind' ? keyName(draft) : kind === 'microphone' ?
-                confirmed.devices.find(d => d.id === draft)?.name || 'Disconnected device' :
+                confirmed.devices.find(d => d.id === draft)?.name || 'Disconnected device' : kind === 'choice' ? choices[draft] :
                 typeof draft === 'number' ? numberText(key, kind, draft) : typeof draft === 'boolean' ? (draft ? 'On' : 'Off') : String(draft);
             row.append(element('small', '', 'Unconfirmed change: ' + text));
         }
