@@ -21,6 +21,8 @@
     const settings = byId('settings');
     const select = byId('profile-select');
     const message = byId('chat-input');
+    // True while the chat shows CHIM 4's no-target state (showNobodyChat).
+    let nobodyChat = false;
     const note = byId('note');
     const discard = byId('discard-chat');
     let lastEditor = null;
@@ -780,6 +782,8 @@
         document.body.classList.remove('open');
         showScene(false);
         byId('lines').textContent = byId('chat-target-list').textContent = '';
+        byId('recipient').classList.remove('is-nobody');
+        nobodyChat = false;
         message.value = note.value = '';
         byId('send-status').textContent = byId('note-status').textContent = '';
         message.disabled = byId('send').disabled = byId('send').hidden = false;
@@ -963,6 +967,32 @@
             private: itemNpc.private.checked}, ticket);
     };
 
+    // CHIM 4 screen 42: the chat opened with nobody in range. The plugin already falls back to the nearest NPC who can
+    // hear the player, so there is nobody to pick and nothing can be sent; Close or Esc closes the menu.
+    function showNobodyChat() {
+        nobodyChat = true;
+        master.hidden = true;
+        chat.hidden = false;
+        byId('recipient').textContent = byId('recipient').title = 'Nobody';
+        byId('recipient').classList.add('is-nobody');
+        byId('chat-continue').hidden = byId('chat-advanced-toggle').hidden = true;
+        if (groupTools) groupTools.hidden = true;
+        byId('composer').hidden = false;
+        message.disabled = byId('send').disabled = true;
+        message.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
+        const empty = document.createElement('li');
+        empty.className = 'scene-empty';
+        empty.textContent = 'No NPCs nearby.';
+        byId('chat-target-list').replaceChildren(empty);
+        const quiet = document.createElement('p');
+        quiet.className = 'chat-empty';
+        quiet.textContent = 'Nothing said yet.';
+        byId('lines').replaceChildren(quiet);
+        showScene(true);
+        showDescription(false);
+        chat.querySelector('.thread [data-close]').focus();
+    }
+
     function showMenu(data) {
         if (hasLayout && corners.every(select => can(select.id))) requestHud();
         hideItemNpc();
@@ -978,7 +1008,6 @@
         const modVersion = typeof data.modVersion === 'string' && data.modVersion.length <= 64 ? data.modVersion : '';
         byId('plugin-version').textContent = modVersion ? 'Mod ' + modVersion : '';
         byId('target').hidden = !wheelReady;
-        byId('fallback').hidden = wheelReady;
         byId('target-name').textContent = byId('npc-wheel-name').textContent = npc?.name || '';
         // CHIM 4 detail line: race · location, each shown only when the host sends it.
         const race = typeof npc?.race === 'string' && npc.race.length <= 64 ? npc.race : '';
@@ -1056,21 +1085,21 @@
             if (slot === settingsSlot) settingsShortcut = shortcut;
             else byId('shortcuts').append(shortcut);
         }
-        if (wheelReady && can('itemNpc')) {
+        if (!npc) {
             const button = document.createElement('button');
-            button.id = 'object-npc-button';
+            button.id = 'nobody-chat-button';
             button.className = 'setting-btn';
             const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             icon.setAttribute('viewBox', '0 0 24 24');
             icon.setAttribute('aria-hidden', 'true');
             const path = document.createElementNS(icon.namespaceURI, 'path');
-            path.setAttribute('d', 'M12 2 2 7v10l10 5 10-5V7z M2 7l10 5 10-5 M12 12v10 M7 4.5l10 5');
+            path.setAttribute('d', 'M4 5h16v11H9l-5 4z');
             icon.append(path);
-            button.append(icon, 'Item NPC');
-            button.dataset.help = 'Turn a nearby item into an NPC you can talk to';
+            button.append(icon, 'Chat');
+            button.dataset.help = 'Open SYNTH Chat to type a line';
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
-                showItemNpc();
+                showNobodyChat();
             };
             byId('shortcuts').append(button);
         }
@@ -1092,8 +1121,26 @@
             };
             byId('shortcuts').append(button);
         }
+        if (can('itemNpc')) {
+            const button = document.createElement('button');
+            button.id = 'object-npc-button';
+            button.className = 'setting-btn';
+            const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            icon.setAttribute('viewBox', '0 0 24 24');
+            icon.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(icon.namespaceURI, 'path');
+            path.setAttribute('d', 'M12 2 2 7v10l10 5 10-5V7z M2 7l10 5 10-5 M12 12v10 M7 4.5l10 5');
+            icon.append(path);
+            button.append(icon, 'Item NPC');
+            button.dataset.help = 'Turn a nearby item into an NPC you can talk to';
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                showItemNpc();
+            };
+            byId('shortcuts').append(button);
+        }
         const books = {player: can('diary.player'), narrator: can('diary.narrator'), npc: can('diary.npc')};
-        if (wheelReady && (books.player || books.narrator || books.npc)) {
+        if (books.player || books.narrator || books.npc) {
             const button = document.createElement('button');
             button.id = 'open-diaries';
             button.className = 'setting-btn';
@@ -1112,7 +1159,7 @@
             };
             byId('shortcuts').append(button);
         }
-        if (wheelReady && can('backgroundLife')) {
+        if (can('backgroundLife')) {
             const button = document.createElement('button');
             button.id = 'open-life';
             button.className = 'setting-btn';
@@ -1132,10 +1179,10 @@
             byId('shortcuts').append(button);
         }
         for (const [action, id, label, help, icon] of [
-            ['voiceUtilities', 'utilities-button', 'Utilities', 'Import game voices or stop an import.',
-                'M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M8 15v6'],
             ['placeUtilities', 'custom-location-button', 'Custom Location', "Name, rename or clear the place you're standing in.",
                 'M12 22s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z'],
+            ['voiceUtilities', 'utilities-button', 'Utilities', 'Import game voices or stop an import.',
+                'M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M8 15v6'],
             ['browserHome', 'browser-home-button', 'Server Home', 'View the target and Background Life here, or open the full dashboard in your browser.',
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
             ['serverNarrators', 'narrators-button', 'Narrators', 'Edit narrators on the server page without changing the current speaker.',
@@ -1145,7 +1192,7 @@
             ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins on the server page.',
                 'M9 2v6 M15 2v6 M6 8h12v4a6 6 0 0 1-12 0z M12 18v4']
         ]) {
-            if (!wheelReady || !can(action)) continue;
+            if (!can(action)) continue;
             const button = document.createElement('button');
             button.id = id;
             button.dataset.help = help;
@@ -1166,9 +1213,9 @@
                 if (session !== data || master.hidden || destination || disconnected || pendingClose || !can(action)) return;
                 // Home stays inside the current master opening until an explicit handoff.
                 if (action === 'browserHome') {
-                    if (!chat.hidden || !dialog.hidden || !wheelReady || !document.hasFocus()) return;
+                    if (!chat.hidden || !dialog.hidden || !document.hasFocus()) return;
                     master.hidden = true;
-                    life.open(true, {name: npc.name, read: can('backgroundLife'), click: event});
+                    life.open(true, {name: npc?.name || '', read: can('backgroundLife'), click: event});
                     return;
                 }
                 if (action === 'voiceUtilities' || action === 'placeUtilities') {
@@ -1208,7 +1255,7 @@
             byId('shortcuts').append(button);
             showRecentToggle();
         }
-        if (wheelReady && can('infoHud')) {
+        if (can('infoHud')) {
             const button = document.createElement('button');
             button.id = 'info-hud-button';
             button.className = 'setting-btn';
@@ -1260,6 +1307,7 @@
             if (headerButtons[key]) headerActions.insertBefore(headerButtons[key], master.querySelector('[data-close]'));
         }
         byId('shortcuts').hidden = byId('shortcuts').childElementCount === 0;
+        byId('fallback').hidden = wheelReady || !byId('shortcuts').hidden;
         for (const slot of slots) {
             slot.dataset.available = slot.hasAttribute('data-other') ? 'true' : String(!slot.hidden);
         }
@@ -1268,7 +1316,7 @@
         byId('locations-card').hidden = !can('locationUtilities');
         byId('quests-card').hidden = !can('questStopUtilities');
         byId('place-card').hidden = !can('placeUtilities');
-        if (wheelReady && can('initialUtilities') && can('voiceUtilities')) {
+        if (can('initialUtilities') && can('voiceUtilities')) {
             // A new DOM cannot compare click coordinates with the Settings launcher.
             utilitiesOpenedAt = performance.now();
             byId('voice-send').disabled = byId('voice-stop').disabled = true;
@@ -3632,7 +3680,7 @@
         const available = can('standingNoteRead') || !!note.value || !!note.dataset.saved;
         byId('description').hidden = !available;
         const fallback = byId('description-unavailable');
-        if (fallback) fallback.hidden = available;
+        if (fallback) fallback.hidden = available || nobodyChat;
         const expanded = open && available;
         byId('chat-target-list').hidden = expanded;
         if (groupTools) groupTools.hidden = expanded || !can('manualGroup');
@@ -3823,7 +3871,7 @@
                 showAdvanced(false);
                 byId('chat-advanced-toggle').focus();
             }
-            else if (!drawer.hidden) {
+            else if (!drawer.hidden && !nobodyChat) {
                 showScene(false);
                 byId('chat-scene-toggle').focus();
             } else if (!wheel.hidden && inOther) {
