@@ -116,6 +116,7 @@ not frozen until Phase B.
 | `context.small_gameplay_events` | `SMALL_GAMEPLAY_EVENTS` | bool | `true` | G |
 | `context.player_consume_repeat_seconds` | `PLAYER_CONSUME_REPEAT_SECONDS` | int 0-3600 | `30` | G |
 | `context.harvest_repeat_seconds` | `HARVEST_REPEAT_SECONDS` | int 0-3600 | `0` | G |
+| `context.pickup_min_caps` | `PICKUP_MIN_CAPS` | int 0-100000 | `0` | G |
 | `context.hide_ambient_combat` | `HIDE_AMBIENT_COMBAT` | bool | false | G |
 | `context.location_blacklist` | `LOCATION_BLACKLIST` | list | `[Glowing Sea, Mass Fusion Building]` | G |
 | `context.item_blacklist` | `ITEM_BLACKLIST` | list | `[]` | G |

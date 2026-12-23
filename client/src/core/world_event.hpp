@@ -38,7 +38,10 @@ enum class WorldEventKind : std::uint8_t {
     player_magazine_read,
     // A Charisma speech challenge the player passed or failed, with the NPC (context.world_events.speech.v1): sent only
     // once the server granted speech_events.
-    player_speech_challenge
+    player_speech_challenge,
+    // A place whose map marker the player discovered (context.world_events.discovery.v1): sent only once the server
+    // granted discovery_events.
+    location_discovered
 };
 enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
 // How a speech challenge went, as the NPC's reply line was conditioned.
@@ -65,6 +68,7 @@ enum class WorldSpeechOutcome : std::uint8_t { succeeded, failed };
         case WorldEventKind::player_illness: return "player_illness";
         case WorldEventKind::player_magazine_read: return "player_magazine_read";
         case WorldEventKind::player_speech_challenge: return "player_speech_challenge";
+        case WorldEventKind::location_discovered: return "location_discovered";
     }
     return {};
 }
@@ -112,6 +116,11 @@ enum class WorldSpeechOutcome : std::uint8_t { succeeded, failed };
 // The kinds listed only under context.world_events.speech.v1 and its speech_events grant.
 [[nodiscard]] constexpr bool world_event_speech_kind(WorldEventKind kind) noexcept {
     return kind == WorldEventKind::player_speech_challenge;
+}
+
+// The kinds listed only under context.world_events.discovery.v1 and its discovery_events grant.
+[[nodiscard]] constexpr bool world_event_discovery_kind(WorldEventKind kind) noexcept {
+    return kind == WorldEventKind::location_discovered;
 }
 
 // The kinds that carry an items list: what one station visit made, one workshop visit built or one gathering picked.
@@ -188,7 +197,7 @@ struct WorldEvent final {
     // furniture_used (the furniture), item_picked_up (the item), lock_picked (the locked thing, optional), terminal_hacked
     // (the terminal, optional), items_crafted (the station, optional), location_cleared (the location), settlement_built
     // (the settlement, optional), player_addicted (the addiction), object_activated (the activator), player_perk_gained
-    // (the perk), player_illness (the illness item), player_magazine_read (the magazine's BOOK)
+    // (the perk), player_illness (the illness item), player_magazine_read (the magazine's BOOK), location_discovered (the location)
     std::optional<WorldForm> object;
     std::uint32_t count{};            // item_picked_up
     std::uint32_t rank{};             // player_perk_gained: ranks now held in the perk's chain
@@ -250,6 +259,7 @@ struct WorldEvent final {
                 return !actor && !object && count == 0 && given.empty() && taken.empty() && !items.empty() && !crime &&
                     witnesses.empty() && no_travel;
             case WorldEventKind::location_cleared:
+            case WorldEventKind::location_discovered:
             case WorldEventKind::player_addicted:
             case WorldEventKind::object_activated:
             case WorldEventKind::player_illness:
