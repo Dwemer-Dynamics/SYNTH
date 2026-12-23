@@ -4,7 +4,7 @@
   ui/assets/server-plugins.js fills it. Installed lists the server extensions (GET /api/v1/extensions, switched through
   POST /api/v1/extensions/{id}/enable|disable, with their settings inline as chevo does) and the recorded package
   installations (GET ui/api/plugin_packages.php?action=inventory). The Plugin Browser reads GitHub repositories tagged
-  synth-plugin (?action=browser) and links each to its releases page.
+  dwemer-synth-plugin (?action=browser) and links each to its releases page.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'server-plugins', class: 'plugins-page', title: 'Server Plugins', note: 'Plugins install automatically when you launch Fallout 4 with the plugin\'s mod enabled'} %}
