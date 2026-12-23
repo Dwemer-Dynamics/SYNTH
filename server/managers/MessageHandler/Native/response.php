@@ -1009,6 +1009,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         if ($routines !== null) $statusPayload['npc_schedules'] = $routines;
         // Recent authored AI quest events for the flat HUD (QuestManager); a hint only, never part of the turn.
         $questNotices = \Synth\Managers\QuestManager\AuthoredQuestNotices::forStatus(\Synth\Bootstrap::db() ?? null, $event);
+        $questNotices = \Synth\Managers\NpcTaskManager\PlanNotices::prepend(\Synth\Bootstrap::db() ?? null, $event, $questNotices);
         if ($questNotices !== null) $statusPayload['authored_quest_notices'] = $questNotices;
         if (function_exists('synth_protocol_deactivated_actors_for_status')) {
             $deactivatedActors = synth_protocol_deactivated_actors_for_status(\Synth\Bootstrap::db() ?? null, $event);

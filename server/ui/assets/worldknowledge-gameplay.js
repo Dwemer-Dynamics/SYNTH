@@ -42,8 +42,9 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
     };
     const STATES = {live: 'Live', pending: 'Pending', lore: 'Lore', suppressed: 'Suppressed', expired: 'Expired'};
     const SEVERITIES = {minor: 'Minor', notable: 'Notable', major: 'Major', legendary: 'Legendary'};
-    const KINDS = {knows: 'Who Knows Whom', fact: 'Facts'};
-    const LEARNED_STATES = {active: 'Active', suppressed: 'Suppressed'};
+    const KINDS = {knows: 'Who Knows Whom', fact: 'Facts', spread: 'Rumors Spread'};
+    const KIND_BADGES = {knows: 'Knows', fact: 'Fact', spread: 'Rumor'};
+    const LEARNED_STATES = {active: 'Active', pending: 'Pending', suppressed: 'Suppressed'};
     const JUDGE = {pending: 'Waiting', score: 'By score', spread: 'Spread', none: 'Not news', unsure: 'Unsure', lore: 'Lore'};
     const RULES = {
         talk: 'Talked together', party: 'Travelled together', relationship: 'Strong relationship', heard_of: 'Heard of in a line', death: 'Death',
@@ -135,14 +136,16 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
     const severityCell = (severity, score) => (SEVERITIES[severity]
         ? h('td', {}, badge(SEVERITIES[severity], severity), score === null || score === undefined ? null : h('div', {class: 'wk-gp-sub', text: `score ${score}`}))
         : muted('—'));
-    const judgeCell = judge => (judge ? h('td', {}, badge(JUDGE[judge] || words(judge), {score: 'off'}[judge] || judge)) : muted('—'));
+    const judgeCell = (judge, confidence) => (judge ? h('td', {}, badge(JUDGE[judge] || words(judge), {score: 'off'}[judge] || judge),
+        typeof confidence === 'number' ? h('div', {class: 'wk-gp-sub', text: `${Math.round(confidence * 100)}% sure`}) : null) : muted('—'));
+    const sourceName = type => (type === 'manual' ? 'Written by hand' : (RULES[type] || words(type) || 'From play'));
 
     const guard = (err, node, fallback) => {
         if (err?.name === 'AbortError') return;
         status(node, err?.message || fallback, 'error');
     };
 
-    // Summary strip: state badges, the worker's last pass and four counts that open the matching list.
+    // Summary strip: state badges, the worker's last and next pass and five counts that open the matching list.
     const showList = (mode, values) => {
         viewMode = mode;
         resetFilters(values);
@@ -162,7 +165,10 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
             const counts = save.counts || {};
             nowGamets = Number(save.gamets) > 0 ? Number(save.gamets) : null;
             const state = !res.enabled ? ['off', 'Off'] : (res.shadow ? ['shadow', 'Shadow mode'] : ['on', 'Running']);
-            const last = res.worker?.last_run ? `Last checked ${SynthUi.formatLocalTime(res.worker.last_run) || res.worker.last_run}` : 'Waiting for the first check';
+            const worker = res.worker || {};
+            const clock = value => SynthUi.formatLocalTime(value) || value;
+            const last = (worker.last_run ? `Last checked ${clock(worker.last_run)}` : 'Waiting for the first check')
+                + (worker.next_run_at ? ` · next ${clock(worker.next_run_at)}` : '') + (worker.failed ? ` · ${number(worker.failed)} failed` : '');
             const days = Number(counts.contact_days || 0);
             const pill = (tone, text) => h('span', {class: `wk-gp-pill is-${tone}`, text});
             summaryHost.replaceChildren(
@@ -175,6 +181,7 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
                 h('div', {class: 'wk-gp-tiles'},
                     tile(counts.knows, 'Names Known', () => showList('learned', {kind: 'knows'})),
                     tile(counts.active_facts, 'Facts', () => showList('learned', {kind: 'fact'})),
+                    tile(counts.rumors_spread, 'Rumors Spread', () => showList('learned', {kind: 'spread'})),
                     tile(counts.live_rumors, 'Live Rumors', () => showList('rumors', {status: 'live'})),
                     tile(counts.suppressed_rumors, 'Suppressed', () => showList('rumors', {status: 'suppressed'}))));
         } catch (err) {
@@ -215,9 +222,8 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
     const act = async (button, path, body, message) => {
         button.disabled = true;
         try {
-            const result = await api.json(url.edit(path), {method: 'POST', body, purpose: api.EDIT, signal});
-            // The days count from today, so a rumor told for longer already is left as it is.
-            toast(result?.extended === false ? 'This rumor is already told for longer than that.' : message);
+            await api.json(url.edit(path), {method: 'POST', body, purpose: api.EDIT, signal});
+            toast(message);
             await Promise.all([loadStatus(), loadList()]);
         } catch (err) {
             button.disabled = false;
@@ -263,10 +269,10 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
         const renewals = (Array.isArray(item.renewal_history) ? item.renewal_history : []).filter(entry => entry.gamets).map(entry => dayText(entry.gamets));
         return h('tr', {class: off || item.state === 'expired' ? 'is-off' : null, 'data-happening-id': item.id},
             h('td', {}, h('div', {}, playerText(item.text)), h('div', {class: 'wk-gp-articles', title: 'Filed under'}, tags((item.topics || []).map(tagName), ''))),
-            h('td', {}, h('div', {text: item.by_hand ? 'Written by hand' : (RULES[item.rumor_type] || words(item.rumor_type) || 'From play')}),
+            h('td', {}, h('div', {text: sourceName(item.by_hand ? 'manual' : item.rumor_type)}),
                 detail.length ? h('div', {class: 'wk-gp-sub', title: renewals.length ? `Renewed: ${renewals.join(', ')}` : null, text: detail.join(' · ')}) : null),
             severityCell(item.severity, item.score),
-            judgeCell(item.judge),
+            judgeCell(item.judge, item.judge_confidence),
             h('td', {}, badge(STATES[item.state] || words(item.state), item.state)),
             reachCell(item),
             whoCell(item),
@@ -275,12 +281,15 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
             h('td', {}, h('div', {class: 'wk-row-actions'},
                 actionButton(off ? 'Restore' : 'Suppress', `${off ? 'Restore' : 'Suppress'} the rumor "${label}"`, button => act(button,
                     `/worldknowledge/rumor/${item.id}/${off ? 'restore' : 'suppress'}`, {...scopeOf(item), revision: item.revision}, off ? 'Rumor restored.' : 'Rumor suppressed.')),
-                item.state === 'live' ? actionButton(`+${EXTEND_DAYS} days`, `Tell the rumor "${label}" for ${EXTEND_DAYS} game days from today`, button => act(button,
-                    `/worldknowledge/rumor/${item.id}/extend`, {...scopeOf(item), days: EXTEND_DAYS}, `Rumor told for ${EXTEND_DAYS} game days from today.`)) : null)));
+                item.state === 'live' ? actionButton(`+${EXTEND_DAYS} days`, `Tell the rumor "${label}" for ${EXTEND_DAYS} more game days`, button => act(button,
+                    `/worldknowledge/rumor/${item.id}/extend`, {...scopeOf(item), days: EXTEND_DAYS}, `Rumor told for ${EXTEND_DAYS} more game days.`)) : null)));
     };
 
     // What was learned, as a sentence: "Piper Wright knows Nick Valentine well", or the fact itself.
     const learnedCell = (item, rule) => {
+        if (item.gameplay_kind === 'spread') {
+            return h('td', {}, `The rumor about ${tagName(item.topic)} reached `, h('strong', {text: tagList(item.audience_tags).map(tagName).join(', ')}));
+        }
         if (item.gameplay_kind !== 'knows') return h('td', {}, playerText(item.basic_text || item.advanced_text));
         const reader = h('strong', {text: tagList(item.advanced_tags || item.basic_tags).map(tagName).join(', ')});
         return h('td', {}, reader, tagList(item.advanced_tags).length ? ` knows ${tagName(item.topic)} well` : ` ${KNOWS_VERBS[rule] || 'has met'} ${tagName(item.topic)}`);
@@ -288,13 +297,15 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
     const learnedRow = item => {
         const off = item.status === 'suppressed';
         const why = item.provenance && typeof item.provenance === 'object' ? item.provenance : {};
-        const rule = String(why.rule || '');
+        const rule = String(why.rule || (item.gameplay_kind === 'spread' ? 'spread' : ''));
         const known = tagList(item.audience_tags || item.advanced_tags || item.basic_tags).map(tagName);
-        const detail = [Number(why.days) > 0 ? `${why.days} game ${Number(why.days) === 1 ? 'day' : 'days'}` : '', why.crime ? words(why.crime) : '', why.rumor_type || ''].filter(Boolean);
+        const detail = [Number(why.days) > 0 ? `${why.days} game ${Number(why.days) === 1 ? 'day' : 'days'}` : '', why.crime ? words(why.crime) : '', why.rumor_type || '',
+            why.step ? `to ${(STEPS[why.step] || words(why.step)).replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase())}` : ''].filter(Boolean);
         return h('tr', {class: off ? 'is-off' : null},
             h('td', {}, h('div', {class: 'wk-gp-article', text: tagName(item.topic || '')}), h('div', {class: 'wk-gp-topic', text: item.topic || ''}),
-                h('div', {class: 'wk-gp-badges'}, badge(item.gameplay_kind === 'knows' ? 'Knows' : 'Fact', item.gameplay_kind === 'knows' ? 'knows' : 'fact'),
-                    item.source === 'manual' || why.by_hand ? badge('By hand', 'on') : null, off ? badge('Suppressed', 'off') : null)),
+                h('div', {class: 'wk-gp-badges'}, badge(KIND_BADGES[item.gameplay_kind] || 'Fact', item.gameplay_kind === 'spread' ? 'on' : item.gameplay_kind),
+                    item.source === 'manual' || why.by_hand ? badge('By hand', 'on') : null, off ? badge('Suppressed', 'off') : null,
+                    item.status === 'pending' ? h('span', {title: 'Nobody has heard it yet; it waits for the rumor judge'}, badge('Pending', 'pending')) : null)),
             learnedCell(item, rule),
             h('td', {}, known.length ? tags(known) : h('span', {class: 'wk-none', text: 'no named witnesses'})),
             h('td', {}, h('div', {text: RULES[rule] || words(rule) || '—'}), detail.length ? h('div', {class: 'wk-gp-sub', text: detail.join(' · ')}) : null),
@@ -358,6 +369,9 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
                 nowGamets = Number(res.gamets) > 0 ? Number(res.gamets) : nowGamets;
                 stateTiles.replaceChildren(...Object.entries(STATES).map(([state, text]) => tile(res.summary?.[state], text,
                     () => showList('rumors', {status: state}), filters.status === state)));
+                const today = Object.entries(res.summary?.today || {}).sort((a, b) => b[1] - a[1]);
+                stateTiles.append(h('p', {class: 'wk-gp-today', text: today.length
+                    ? `Made today: ${today.map(([source, count]) => `${sourceName(source)} ${number(count)}`).join(' · ')}` : 'No rumors made today.'}));
             }
             const filtered = rumors ? Number(res.summary?.total || 0) > 0 : Boolean(query.q || query.status || query.kind);
             listHost.replaceChildren(...(items.length ? [

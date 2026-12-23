@@ -1,14 +1,22 @@
 <?php
 
 /**
- * The library pages' CSV tools (managers/LibraryManager/LibraryCsv, R13c); included by routes.php. {kind} is npcbio
+ * The library pages' file tools (managers/LibraryManager/LibraryCsv, R13c); included by routes.php. {kind} is npcbio
  * (NPC Biographies), items (Descriptions) or worldknowledge (World Knowledge).
  *
  * - GET  library/{kind}/export.csv    your entries as CSV (the import's columns).
  * - GET  library/{kind}/example.csv   the example file.
- * - POST library/{items|npcbio}/import/review   multipart csrf_token, file, action=preview|apply and review_token on apply.
+ * - GET  library/{items|npcbio}/export.json   your entries as a JSON transfer file the import takes back; 400 when there are
+ *                                     none, or more than one file may hold.
+ * - GET  library/{items|npcbio}/removed       Recently Deleted: {rows: [...]}, newest first, long text cut.
+ * - POST library/{items|npcbio}/restore       {csrf_token, key: [npc_name] or [plugin, baseid]}: puts one deleted entry back.
+ * - POST library/{items|npcbio}/restore-all   {csrf_token}: puts every deleted entry back. A clash with a current entry of
+ *                                     yours restores nothing (409).
+ * - POST library/{items|npcbio}/import/review   multipart csrf_token, file, action=preview|apply and review_token on apply;
+ *                                     a .csv file, or a .json file from export.json.
  * - POST library/worldknowledge/import          multipart csrf_token and file.
- * - POST library/{kind}/delete-all    {csrf_token, confirm}: deletes all your entries; confirm must be the typed words
+ * - POST library/{kind}/delete-all    {csrf_token, confirm}: deletes all your entries (biographies and descriptions move
+ *                                     to Recently Deleted); confirm must be the typed words
  *                                     (DELETE ALL BIOGRAPHIES, DELETE ALL DESCRIPTIONS or DELETE ALL ARTICLES). Stock stays.
  * - POST library/worldknowledge/catalog-sync  {csrf_token}: reinstalls the shipped World Knowledge catalog; your articles stay.
  * - POST library/items/auto-delete    {csrf_token, plugin, baseid}: deletes one automatic item description (origin auto).
@@ -24,6 +32,7 @@ require_once dirname(__DIR__, 3) . '/lib/management_request_guard.php';
 require_once dirname(__DIR__, 3) . '/lib/RequestBody.php';
 require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
+use Synth\Core\Entities\System\LibraryRemoved;
 use Synth\Managers\LibraryManager\LibraryCsv;
 
 if (!isset($route, $method)) {
@@ -43,8 +52,8 @@ if (!isset($route, $method)) {
     $authored = $action === 'import/review' && $kind !== 'worldknowledge';
     $known = $isWrite
         ? ($kind === 'worldknowledge' ? ['import', 'delete-all', 'catalog-sync']
-            : ['import/review', 'delete-all', ...($kind === 'items' ? ['auto-delete'] : [])])
-        : ['export.csv', 'example.csv'];
+            : ['import/review', 'delete-all', 'restore', 'restore-all', ...($kind === 'items' ? ['auto-delete'] : [])])
+        : ['export.csv', 'example.csv', ...($kind === 'worldknowledge' ? [] : ['export.json', 'removed'])];
     if (!isset($words[$kind]) || !in_array($action, $known, true)) {
         synthApiRefuse(404, 'Unknown library route.', 'unknown_route');
         return;
@@ -74,11 +83,16 @@ if (!isset($route, $method)) {
         $allowed = match ($action) {
             'delete-all' => ['csrf_token', 'confirm'],
             'auto-delete' => ['csrf_token', 'plugin', 'baseid'],
+            'restore' => ['csrf_token', 'key'],
             default => ['csrf_token'],
         };
         $key = static fn (mixed $part): bool => is_string($part) && $part !== '' && strlen($part) <= 512
             && preg_match('/[\x00-\x1f\x7f]/', $part) !== 1;
-        if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []
+        // A stored key may be odd (an old upload, or an item without a plugin); it only has to be text.
+        $parts = $action === 'restore' ? $body['key'] ?? null : [];
+        $badKey = $action === 'restore' && (!is_array($parts) || !array_is_list($parts) || count($parts) !== ($kind === 'items' ? 2 : 1)
+            || array_filter($parts, static fn (mixed $part): bool => !is_string($part) || str_contains($part, "\0")) !== []);
+        if (!is_array($body) || array_diff(array_keys($body), $allowed) !== [] || $badKey
             || ($action === 'auto-delete' && (!$key($body['plugin'] ?? null) || !$key($body['baseid'] ?? null)))) {
             synthApiRefuse(400, 'Send a JSON object with ' . implode(' and ', $allowed) . '.', 'bad_body');
             return;
@@ -116,7 +130,7 @@ if (!isset($route, $method)) {
     if ($authored || $action === 'import') {
         $upload = $_FILES['file'] ?? null;
         if (!is_array($upload) || !is_string($upload['name'] ?? null) || !is_string($upload['tmp_name'] ?? null)) {
-            synthApiRefuse(400, 'Choose one .csv file.', 'bad_body');
+            synthApiRefuse(400, $kind === 'worldknowledge' ? 'Choose one .csv file.' : 'Choose a CSV or JSON file.', 'bad_body');
             return;
         }
         if ((int) ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || (PHP_SAPI !== 'cli' && !is_uploaded_file($upload['tmp_name']))) {
@@ -142,6 +156,27 @@ if (!isset($route, $method)) {
         } elseif ($action === 'delete-all') {
             $library->deleteAll();
             synthApiSend(200, ['ok' => true]);
+        } elseif ($action === 'restore' || $action === 'restore-all') {
+            $noun = $kind === 'npcbio' ? ['biography', 'biographies'] : ['description', 'descriptions'];
+            $result = LibraryRemoved::restore(\Synth\Bootstrap::db(), $kind, $action === 'restore' ? $body['key'] : null);
+            if ($result['clashes'] !== []) {
+                synthApiRefuse(409, "Nothing was restored. These clash with a current or another deleted {$noun[0]}: "
+                    . implode(', ', $result['clashes']) . '. Delete or rename the current one, or restore them one at a time.', 'clash');
+                return;
+            }
+            if ($result['restored'] === 0) {
+                synthApiRefuse(404, $action === 'restore' ? "That deleted {$noun[0]} is no longer in Recently Deleted."
+                    : "There are no deleted {$noun[1]} to restore.", 'not_found');
+                return;
+            }
+            synthApiSend(200, ['ok' => true, 'restored' => $result['restored']]);
+        } elseif ($action === 'removed') {
+            synthApiSend(200, ['rows' => LibraryRemoved::listed(\Synth\Bootstrap::db(), $kind)]);
+        } elseif ($action === 'export.json') {
+            $json = $library->exportTransfer();
+            header('Content-Type: application/json; charset=utf-8');
+            header('Content-Disposition: attachment; filename="synth_' . $kind . '_custom.json"');
+            echo $json;
         } elseif ($action === 'auto-delete') {
             if (!\Synth\Core\Entities\System\ItemDescriptionCustom::deleteAuto(\Synth\Bootstrap::db(), $body['plugin'], $body['baseid'])) {
                 synthApiRefuse(404, 'That automatic description no longer exists.', 'not_found');

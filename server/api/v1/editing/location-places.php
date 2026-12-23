@@ -3,18 +3,19 @@
 declare(strict_types=1);
 
 /**
- * Serves the Locations page's Custom places tab (managers/LocationManager/LocationPlaces): the places the player named in one
- * playthrough. The playthrough id is percent-encoded in the path; places belong to the playthrough, not to a save.
+ * Serves the Locations page's custom locations (managers/LocationManager/LocationPlaces): the places the player named in one
+ * playthrough and those shared by every one ("shared": true). The playthrough id is percent-encoded in the path.
  *
  * - GET    edit/locations/places/{pt}         {"playthroughs", "loaded_playthrough_id", "playthrough_id", "places", "limit"}:
- *          every named place of the playthrough, by name. "current" (or an unknown id) picks the loaded, else the newest,
- *          playthrough with actors.
- * - POST   edit/locations/places/{pt}/here    body {"name", "radius"?, "description"?}: names the spot the player stands on.
+ *          every named place the playthrough sees, by name. "current" (or an unknown id) picks the loaded, else the newest,
+ *          playthrough with actors; with none, only shared places are listed.
+ * - POST   edit/locations/places/{pt}/here    body {"name", "radius"?, "description"?, "shared"?}: names the spot the player stands on.
  *          The server asks the running flat game bound to this playthrough where the player is (one actors.positions call,
  *          never stored). 201 {"place"}. 409 no_game (no game bound), no_position (no answer, or a worldspace the catalog
- *          does not know), interior, name_taken or limit (LocationPlace::MAX_PER_PLAYTHROUGH places).
- * - PATCH  edit/locations/places/{pt}/{id}    body {"name"?, "radius"?, "description"?, "expected_updated_at"}: 200 {"place"};
- *          404 not_found, 409 stale (changed since it was read) or name_taken.
+ *          does not know), interior, name_taken, limit (LocationPlace::MAX_PER_PLAYTHROUGH places) or shared_limit (MAX_SHARED).
+ * - PATCH  edit/locations/places/{pt}/{id}    body {"name"?, "radius"?, "description"?, "shared"?, "expected_updated_at"}: 200
+ *          {"place"}; "shared": true gives it to every playthrough, for good. 404 not_found, 409 stale (changed since it was
+ *          read), name_taken, one_way ("shared": false) or shared_limit.
  * - DELETE edit/locations/places/{pt}/{id}    200 {"removed": true}; 404 not_found.
  *
  * A name is 1 to 80 characters without control characters, a radius 256 to 20000 game units (default 2048), a description at
@@ -112,7 +113,7 @@ if (!isset($route, $method)) {
             $loaded = AiQuest::loadedPlaythroughId();
             $chosen = in_array($pt, $known, true) ? $pt : (in_array($loaded, $known, true) ? $loaded : ($known[0] ?? null));
             synthApiSend(200, ['ok' => true, 'playthroughs' => $playthroughs, 'loaded_playthrough_id' => $loaded,
-                'playthrough_id' => $chosen, 'places' => $chosen === null ? [] : LocationPlaces::all($chosen),
+                'playthrough_id' => $chosen, 'places' => LocationPlaces::all($chosen),
                 'limit' => LocationPlace::MAX_PER_PLAYTHROUGH]);
             return;
         }
@@ -138,7 +139,9 @@ if (!isset($route, $method)) {
                 'no_game' => 'No running game is connected for this playthrough. Load the game first.',
                 'no_position' => 'The game did not say where the player is, or that map is not in the location catalog yet.',
                 'interior' => 'The player is indoors. Places can only be named outdoors.',
-                'name_taken' => 'This playthrough already has a place with that name.',
+                'name_taken' => 'Another custom location already has that name.',
+                'one_way' => 'A shared custom location cannot be moved back into one save.',
+                'shared_limit' => 'There are already ' . LocationPlace::MAX_SHARED . ' shared places. Delete one first.',
                 'limit' => 'This playthrough already has ' . LocationPlace::MAX_PER_PLAYTHROUGH . ' places. Delete one first.',
                 default => 'The place could not be saved.',
             }, $outcome);

@@ -16,8 +16,8 @@ use Synth\Managers\GameRpc\RpcLoopback;
 //
 // The Locations page names the spot the player stands on: the server asks the running flat game where the player is (one
 // actors.positions call, BglTracker::player, never stored) and keeps the outdoor point with its map worldspace, a name and a
-// radius (core_location_place). A place belongs to the playthrough, not to a save. Names and descriptions are the player's own
-// text: checked here, and in a prompt only as bounded JSON values (LocationVicinity). Nothing calls a model.
+// radius (core_location_place). A place belongs to the playthrough, not to a save, or is shared by every playthrough
+// (core_location_place_shared); sharing is one-way. Names and descriptions are the player's own text: checked here, and in a prompt only as bounded JSON values (LocationVicinity). Nothing calls a model.
 
 final class LocationPlaces
 {
@@ -34,8 +34,8 @@ final class LocationPlaces
     private const MAX_COORDINATE = 1000000.0;
     private const STAMP = '/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z\z/';
 
-    /** @return list<array<string, mixed>> */
-    public static function all(string $playthroughId): array
+    /** The playthrough's own places and the shared ones, or only the shared ones for null. @return list<array<string, mixed>> */
+    public static function all(?string $playthroughId): array
     {
         return LocationPlace::all(null, $playthroughId);
     }
@@ -43,13 +43,15 @@ final class LocationPlaces
     /**
      * Names the spot the player stands on. Returns the stored place, or an error code: bad_body, no_game (no running game is
      * bound to this playthrough), no_position (the game did not answer for the player, or its worldspace is not in the
-     * catalog), interior, name_taken or limit. tags are optional place types (tags()). $client replaces the bound game (for probes).
+     * catalog), interior, name_taken, limit or shared_limit. tags are optional place types (tags()); shared gives the
+     * place to every playthrough. $client replaces the bound game (for probes).
      *
      * @return array<string, mixed>|string
      */
     public static function here(string $playthroughId, array $body, ?GameRpcClient $client = null): array|string
     {
-        if (array_diff(array_keys($body), ['name', 'radius', 'description', 'tags']) !== [] || !array_key_exists('name', $body)) {
+        if (array_diff(array_keys($body), ['name', 'radius', 'description', 'tags', 'shared']) !== [] || !array_key_exists('name', $body)
+            || !is_bool($body['shared'] ?? false)) {
             return 'bad_body';
         }
         $name = self::name($body['name']);
@@ -64,12 +66,12 @@ final class LocationPlaces
             return $spot;
         }
 
-        return LocationPlace::create(null, $playthroughId, $name, $description, $radius, $spot['map'], $spot['x'], $spot['y'], $tags);
+        return LocationPlace::create(null, $playthroughId, $name, $description, $radius, $spot['map'], $spot['x'], $spot['y'], $tags, $body['shared'] ?? false);
     }
 
     /**
-     * The place whose radius holds the player's spot (the nearest centre when several do), null when none does, or the error
-     * code of position(). $client replaces the bound game (for probes).
+     * The playthrough's own place whose radius holds the player's spot (the nearest centre when several do), null when none
+     * does, or the error code of position(). $client replaces the bound game (for probes).
      *
      * @return array<string, mixed>|string|null
      */
@@ -79,9 +81,9 @@ final class LocationPlaces
         if (is_string($spot)) {
             return $spot;
         }
-        $near = LocationPlace::near(null, $playthroughId, $spot['map'], $spot['x'], $spot['y'], self::MAX_RADIUS, LocationPlace::MAX_PER_PLAYTHROUGH);
+        $near = LocationPlace::near(null, $playthroughId, $spot['map'], $spot['x'], $spot['y'], self::MAX_RADIUS);
         foreach ($near as $candidate) {
-            if ($candidate['distance'] > $candidate['radius']) continue;
+            if ($candidate['shared'] || $candidate['distance'] > $candidate['radius']) continue;
             foreach (self::all($playthroughId) as $place) {
                 if ($place['place_id'] === $candidate['place_id']) return $place;
             }
@@ -91,8 +93,9 @@ final class LocationPlaces
     }
 
     /**
-     * Changes a place's name, radius, description or types. Returns the changed place, or bad_body, not_found, stale or
-     * name_taken. The Locations page names the revision it read; the game ($fromGame) names none.
+     * Changes a place's name, radius, description or types, or shares it (shared: true). Returns the changed place, or
+     * bad_body, one_way (shared: false), not_found, stale, name_taken or shared_limit. The Locations page
+     * names the revision it read; the game ($fromGame) names none and changes only the playthrough's own places.
      *
      * @return array<string, mixed>|string
      */
@@ -102,8 +105,12 @@ final class LocationPlaces
         unset($body['expected_updated_at']);
         // The game's Custom Location card holds no revision: its change applies to the place as it is now.
         $revisionOk = $fromGame ? $expected === null : is_string($expected) && preg_match(self::STAMP, $expected) === 1;
-        if (!$revisionOk || $body === [] || array_diff(array_keys($body), ['name', 'radius', 'description', 'tags']) !== []) {
+        if (!$revisionOk || $body === [] || !is_bool($body['shared'] ?? false)
+            || array_diff(array_keys($body), ['name', 'radius', 'description', 'tags', ...($fromGame ? [] : ['shared'])]) !== []) {
             return 'bad_body';
+        }
+        if (($body['shared'] ?? null) === false) {
+            return 'one_way';
         }
         $changes = [];
         if (array_key_exists('name', $body)) {
@@ -123,12 +130,12 @@ final class LocationPlaces
             return 'bad_body';
         }
 
-        return LocationPlace::update(null, $playthroughId, $placeId, $changes, $expected);
+        return LocationPlace::update(null, $playthroughId, $placeId, $changes, $expected, $body['shared'] ?? false);
     }
 
-    public static function delete(string $playthroughId, int $placeId): bool
+    public static function delete(string $playthroughId, int $placeId, bool $fromGame = false): bool
     {
-        return LocationPlace::delete(null, $playthroughId, $placeId);
+        return LocationPlace::delete(null, $playthroughId, $placeId, $fromGame);
     }
 
     /** A place name with runs of spaces made one, 1 to 80 characters, no control characters; null when unusable. */

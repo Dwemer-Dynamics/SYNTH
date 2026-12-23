@@ -13,13 +13,14 @@
  * - Native /talk and legacy turns (talk & party encounters -> basic knows -> advanced knows)
  * - Relationship progression (core_relationship_revision -> advanced knows)
  * - Lore heard in conversation -> unlocks matching catalog topic articles (basic) for listeners
- * - Books/readables read -> unlocks up to 3 topic articles per book for present companions
+ * - Books/readables read -> unlocks topic articles per book for present companions
  * - Followers joined / left party
  * - Places / locations discovered (when WORLDKNOWLEDGE_GAMEPLAY_FACTS_PLACE_ARTICLES is on)
  * - Background Life encounters/fights & delivered letters
  * - Deaths (with weapon suffix), resurrected, downed, location_cleared, and crimes
  * - Rumor spread progression (witnesses -> region -> faction -> neighbours -> commonwealth)
  * - Shadow mode (WORLDKNOWLEDGE_GAMEPLAY_SHADOW tags rows as shadow without prompt leakage)
+ * - A switch for lore, books, followers and Background Life, and a limit per line and per book
  * - Per-NPC learns/tracked gating via WorldKnowledgeGameplaySettings
  */
 declare(strict_types=1);
@@ -48,8 +49,6 @@ final class GameplayWorldKnowledgeBatch
     private const KIND_TALK = 'talk';
     private const KIND_PARTY = 'party';
     private const DEFAULT_BATCH = 500;
-    private const MAX_BOOK_TOPICS = 3;
-    private const MAX_LORE_PER_LINE = 3;
 
     /** @var array<string, array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> indexed by lowercase name */
     private array $npcsByName = [];
@@ -556,10 +555,10 @@ final class GameplayWorldKnowledgeBatch
         int $eventId,
         int $gamets
     ): void {
-        if ($listeners === [] || trim($text) === '') {
+        if ($this->settings->lorePerLine === 0 || $listeners === [] || trim($text) === '') {
             return;
         }
-        $loreTopics = WorldKnowledgeGameplayRules::matchNamedTopics($text, $this->loreTopicNames(), self::MAX_LORE_PER_LINE);
+        $loreTopics = WorldKnowledgeGameplayRules::matchNamedTopics($text, $this->loreTopicNames(), $this->settings->lorePerLine);
         if ($loreTopics === []) {
             return;
         }
@@ -589,10 +588,10 @@ final class GameplayWorldKnowledgeBatch
         int $eventId,
         int $gamets
     ): void {
-        if ($readers === [] || ($title === '' && $body === '')) {
+        if ($this->settings->bookTopics === 0 || $readers === [] || ($title === '' && $body === '')) {
             return;
         }
-        $topics = WorldKnowledgeGameplayRules::bookTopics($title, $body, $this->allTopicNames(), self::MAX_BOOK_TOPICS);
+        $topics = WorldKnowledgeGameplayRules::bookTopics($title, $body, $this->allTopicNames(), $this->settings->bookTopics);
         if ($topics === []) {
             return;
         }
@@ -629,6 +628,9 @@ final class GameplayWorldKnowledgeBatch
         $currentNpcs = $this->resolvePartyNpcs($event, $meta);
         $currentIds = array_values(array_unique(array_map(static fn (array $n): int => $n['id'], $currentNpcs)));
 
+        if (!$this->settings->followers) {
+            return $currentIds;
+        }
         $joined = array_diff($currentIds, $lastParty);
         $left = array_diff($lastParty, $currentIds);
         $witnessTags = $this->witnessTags($currentNpcs);
@@ -966,13 +968,13 @@ final class GameplayWorldKnowledgeBatch
         $a = $this->lookupNpcByName($aName);
         $b = $this->lookupNpcByName($bName);
 
-        if ($this->settings->knows && $this->settings->bglCounts && $a !== null && $b !== null) {
+        if ($this->settings->knows && $this->settings->bgl && $this->settings->bglCounts && $a !== null && $b !== null) {
             $this->grantNpcKnowsNpc($conn, $a, $b, 'basic', 'bgl_encounter', null, $gamets);
             $this->grantNpcKnowsNpc($conn, $b, $a, 'basic', 'bgl_encounter', null, $gamets);
         }
 
         // Write fight fact if encounter summary/conversation indicates a fight or brawl.
-        if (preg_match('/\b(fight|fought|brawl|duel|attacked|ambush|shootout|skirmish)\b/i', $summary) === 1
+        if ($this->settings->bglFacts && preg_match('/\b(fight|fought|brawl|duel|attacked|ambush|shootout|skirmish)\b/i', $summary) === 1
             && $aName !== '' && $bName !== '') {
             $regionTag = WorldKnowledgeGameplayRules::regionTag($place) ?? 'commonwealth';
             $text = WorldKnowledgeGameplayRules::fightText($aName, $bName, $place !== '' ? $place : null);
@@ -1015,12 +1017,12 @@ final class GameplayWorldKnowledgeBatch
         $author = $this->lookupNpcByName($authorName);
         $recipient = $this->lookupNpcByName($recipientName);
 
-        if ($this->settings->knows && $this->settings->bglCounts && $author !== null && $recipient !== null) {
+        if ($this->settings->knows && $this->settings->bgl && $this->settings->bglCounts && $author !== null && $recipient !== null) {
             $this->grantNpcKnowsNpc($conn, $author, $recipient, 'basic', 'bgl_letter', null, $gamets);
             $this->grantNpcKnowsNpc($conn, $recipient, $author, 'basic', 'bgl_letter', null, $gamets);
         }
 
-        if ($authorName !== '' && $recipientName !== '') {
+        if ($this->settings->bglLetters && $authorName !== '' && $recipientName !== '') {
             $regionTag = WorldKnowledgeGameplayRules::regionTag($place) ?? 'commonwealth';
             $text = WorldKnowledgeGameplayRules::letterText($authorName, $recipientName, $place !== '' ? $place : null);
             $audience = array_values(array_filter([$author['tag'] ?? '', $recipient['tag'] ?? ''], static fn (string $t): bool => $t !== '' && WorldKnowledgeGameplayRules::validTag($t)));

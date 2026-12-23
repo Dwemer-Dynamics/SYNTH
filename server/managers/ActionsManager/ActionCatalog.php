@@ -145,7 +145,8 @@ final class ActionCatalog
                 }), 'Describe Your Own Actions')],
             'GoToPlace' => [$need('Discovered places turned on.', $settings(NpcTaskActions::GO_TO_DISCOVERED_SETTING),
                 'Settings', $read(static fn (): bool => NpcTaskActions::goToDiscoveredEnabled()), 'Places discovered on the map')],
-            'SetSchedule' => [$need('Meetings turned on.', $settings(NpcSchedules::MEETINGS_SETTING),
+            'SetSchedule' => [$need('Plans In Conversation turned on.', $settings(NpcSchedules::CONVERSATION_SETTING), 'Settings',
+                $read(static fn (): bool => NpcSchedules::inConversation())), $need('Meetings turned on.', $settings(NpcSchedules::MEETINGS_SETTING),
                 'Settings', $read(static fn (): bool => NpcSchedules::meetingsEnabled()), 'Meetings with the player')],
             PerformSongAction::ACTION => [
                 $need('A music preset selected in Global Settings.', $settings('MUSIC_CONNECTOR_ID'),

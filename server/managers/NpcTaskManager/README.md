@@ -32,7 +32,7 @@ another NPC.
 | ResolveTask | `Resolve_Task` | server | `target` (the number in `<npc_tasks>`, or the exact text), `outcome` (`done`, `failed`, `dropped`) | Closes that open task. |
 | RememberPlace | `Remember_Place` | server | `target` (1 to 60 characters) | Remembers the scene's game location (`world.location_ref`) under that name; the same name again moves it. At most 8 per NPC. |
 | GoToPlace | `Go_To_Place` | game (flat) | `target` (a remembered place, or a listed discovered place while `NPC_GO_TO_DISCOVERED` is on) | The flat game walks the NPC to that location's marker. |
-| SetSchedule | `Set_Schedule` | server | `activity` (`sleep`, `work`, `meet`, `clear`), `target` (a remembered place; work and meet need one), `from_hour`, `to_hour` (0 to 23, different), `day` (meet only: `today`, `tomorrow`) | Sets the NPC's sleep, work or meet entry (one each), or clears all. Sleep and work may not overlap; a meeting may overlap either and takes precedence on its day. Meet is offered only while `NPC_MEETINGS_ENABLED` is on. |
+| SetSchedule | `Set_Schedule` | server | `activity` (`sleep`, `work`, `meet`, `clear`), `target` (a remembered place; work and meet need one), `from_hour`, `to_hour` (0 to 23, different), `day` (meet only: `today`, `tomorrow`) | Sets the NPC's sleep, work or meet entry (one each), or clears all. Sleep and work may not overlap; a meeting may overlap either and takes precedence on its day. Meet is offered only while `NPC_MEETINGS_ENABLED` is on. With `NPC_ROUTINES_CHANGE_YOURS` off, an entry the player set is neither changed nor cleared. |
 
 A server action leaves one receipt in `core_action_receipt`: `applied`, or `refused` / `command_refused` with the reason
 in the log only. They are shown in the NPC's next `<action_outcomes>` like any other receipt. Nothing is written into
@@ -40,7 +40,8 @@ history, memories or NPC metadata.
 
 Offers: CreateTask while the NPC has fewer than 5 open tasks, ResolveTask while it has one, RememberPlace when the scene
 has a game location, GoToPlace while it remembers a place (or is offered a discovered place) and the game lists
-`action.go_to_place`, SetSchedule when a flat game lists `npc.schedules`. Every offer needs a v2 request of a placed NPC.
+`action.go_to_place`, SetSchedule when a flat game lists `npc.schedules` and
+`NPC_ROUTINES_IN_CONVERSATION` is on (default on). Every offer needs a v2 request of a placed NPC.
 
 ## Travel to discovered places
 
@@ -101,7 +102,7 @@ runtime-created (`0xFF`) actors answer 404.
 | Route | Effect |
 | --- | --- |
 | GET `edit/npc-schedules/{pt}/{npc}` | `{ok, npc, entries, places, meetings_enabled}`: entries with `schedule_id`, `revision`, `activity`, `from_hour`, `to_hour`, `place`, `once_day`, `meeting_outcome`; the NPC's remembered places. |
-| PUT `edit/npc-schedules/{pt}/{npc}/{sleep\|work\|meet}` | Body `{from_hour, to_hour, place?, day?}`. Same checks as Set_Schedule (`NpcTaskActions::scheduleEntry`), the same overlap rule under `NpcSchedule::set`'s lock. A meeting's day counts from the playthrough's newest saved game time. |
+| PUT `edit/npc-schedules/{pt}/{npc}/{sleep\|work\|meet}` | Body `{from_hour, to_hour, place?, day?}`. Same checks as Set_Schedule (`NpcTaskActions::scheduleEntry`), the same overlap rule under `NpcSchedule::set`'s lock. A meeting's day counts from the playthrough's newest saved game time. The entry is marked `authored` (the player's own) until the NPC changes it. |
 | DELETE `edit/npc-schedules/{pt}/{npc}/{sleep\|work\|meet\|all}` | Removes that entry or all of them: `{ok, removed}`. |
 | POST `edit/npc-schedules/{pt}/{npc}/places` | Body `{name, location_id}`: remembers a catalog location this playthrough discovered, stored as Go_To_Place's discovered places are (runtime form id under the playthrough's plugin manifest, catalog plugin). |
 
@@ -142,6 +143,12 @@ per-NPC lock), `no_clock` (a deadline before any saved game time), `stale_revisi
 Loading an earlier save keeps authored tasks: they are stored with `created_gamets` 0, because `<npc_tasks>` hides a task
 created after the loaded game time and the editor's clock is the newest save, not the loaded one. A deadline and a close
 by the editor still use the newest saved game time.
+
+## Plan changes in the HUD
+
+With `NPC_ROUTINES_NOTICES` on (default off), a flat game that lists `npc.schedules` and `context.quest_events` gets the
+two newest sleep, work or meet entries NPCs changed themselves in the last ten real minutes, in the same
+`authored_quest_notices` list as the AI quest news (`PlanNotices`, at most 4 in all). The game shows each once.
 
 ## Meetings with the player
 

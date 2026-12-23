@@ -56,7 +56,7 @@ final class BglDrive
 
     /**
      * The rules that apply to one roster NPC: its own row from the Background Life page, else the NPC Defaults (BGL_NPC_CONTROL
-     * Drive gives DEFAULT_DRIVE; no job, no shop).
+     * Drive gives DEFAULT_DRIVE; BGL_NPC_JOB gives the job; no shop).
      *
      * @param array<string, array{drive: string, job: string, merchant: string}> $rules BglActivity::rules()
      * @return array{drive: string, job: string, merchant: string}
@@ -64,7 +64,7 @@ final class BglDrive
     public static function ruleOf(array $rules, string $npcFormId): array
     {
         return $rules[$npcFormId] ?? ['drive' => BglRoster::setting('BGL_NPC_CONTROL') === 'drive' ? self::DEFAULT_DRIVE : 'none',
-            'job' => 'none', 'merchant' => 'none'];
+            'job' => isset(BglEconomy::JOBS[BglRoster::setting('BGL_NPC_JOB')]) ? BglRoster::setting('BGL_NPC_JOB') : 'none', 'merchant' => 'none'];
     }
 
     /** The lists a rule takes its words from. @return array{drive: list<string>, job: list<string>, merchant: list<string>} */

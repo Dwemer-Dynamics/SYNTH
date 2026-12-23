@@ -167,6 +167,16 @@ final class AuthoredQuests
         throw EditError::notFound('Route not found', 'not_found');
     }
 
+    /** Whether AI quests run: prompts, progress and HUD notices (default on; on when settings are unreadable). */
+    public static function running(): bool
+    {
+        try {
+            return \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('QUEST_AUTHORED_ENABLED') !== false;
+        } catch (Throwable) {
+            return true;
+        }
+    }
+
     /**
      * The <authored_quests> section for the current v2 turn: the narrator sees every active quest's current objective, an
      * NPC only the quests that name it. '' when there is nothing to tell or the read fails.
@@ -178,7 +188,8 @@ final class AuthoredQuests
     {
         $event = \Synth\Bootstrap::requestEvent()['json'] ?? null;
         $playthrough = $player['playthrough_id'] ?? null;
-        if (!is_array($event) || ($event['protocol_version'] ?? 1) !== 2 || !is_string($playthrough) || $playthrough === '') {
+        if (!is_array($event) || ($event['protocol_version'] ?? 1) !== 2 || !is_string($playthrough) || $playthrough === ''
+            || !self::running()) {
             return '';
         }
         try {
