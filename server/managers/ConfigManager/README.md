@@ -38,6 +38,16 @@ and gives no evidence that the NPC is nearby.
 playthrough, plugin and six-digit local placement ID. The dashboard resolves a unique linked
 row before redirecting. No session, selection handle or page witness goes in the link.
 
+## In-game NPC editor
+
+Settings > NPCs opens CHIM 4's NPC editor for a Known NPC or a wheel group member. Its Roleplay
+and Details tabs edit ten text columns through `NativeNpcEditor` on the profiles route (see
+`docs/PROTOCOL.md#flat-npc-editor`). The placement is resolved by `Npc::editorIdForActor`, as the
+web handoff does. A save is the web NPC editor's PATCH (`CommittedEvents::editNpc` around
+`EntityEditor::update`), with a revision check inside that locked transaction because the in-game
+editor keeps its read open. Gender, race, base and reference IDs, goals, the profile assignment and
+every other column stay on the web NPC editor.
+
 ## Follower profile
 
 `FOLLOWER_PROFILE_ID` (general scope, global only, default 0 = None) names one profile. While an NPC is in the

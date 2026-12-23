@@ -123,6 +123,10 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .mcm-slider { flex: 1 1 120px; min-width: 0; accent-color: var(--accent); }
 :where(.synth-mcm) .mcm-status-value { color: var(--accent); font-size: .8rem; }
 :where(.synth-mcm) .mcm-status-value.off { color: var(--muted); }
+/* CHIM 4's Server Address field: the address takes the row's width beside Save; the save outcome sits under it. */
+:where(.synth-mcm) .mcm-address { flex: 1 1 220px; min-width: 0; }
+:where(.synth-mcm) .mcm-address-note { color: var(--accent); }
+:where(.synth-mcm) .mcm-address-note.error { color: var(--error); }
 :where(.synth-mcm) .mcm-unbind, :where(.synth-mcm) .mcm-value { flex: none; width: 84px; min-width: 0; }
 :where(.synth-mcm) .mcm-value { color: var(--accent); font-size: .78rem; }
 :where(.synth-mcm) .mcm-default { flex: none; min-width: 72px; margin-left: auto; }
@@ -487,7 +491,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm .npc-toolbar { background: var(--panel-raised); }
 .synth-mcm .npc-initial { background: var(--synth-portrait); color: var(--muted); }
 .synth-mcm #known-dialog, .synth-mcm #global-review, .synth-mcm .mcm-confirm { background: var(--panel); border-color: var(--accent-soft); }
-.synth-mcm #known-dialog::backdrop, .synth-mcm #global-review::backdrop { background: var(--synth-dialog-backdrop); }
+.synth-mcm #known-dialog::backdrop, .synth-mcm #global-review::backdrop, .synth-mcm #npc-editor::backdrop { background: var(--synth-dialog-backdrop); }
 .synth-mcm #mcm-help-tip { background: var(--panel-soft); border-color: var(--fo); color: var(--text); }
 .synth-dropdown { border-color: var(--fo); font-family: var(--fo-font); }
 .synth-dropdown .synth-dropdown-option[aria-selected="true"] { background: var(--active-fill); border-color: var(--accent-soft); color: var(--fo); }
@@ -593,4 +597,44 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm #profile-save:enabled { background: var(--active-fill); border-color: var(--fo); }
 @media (max-width: 950px) {
     .synth-mcm .profile-core-grid, .synth-mcm .override-field { grid-template-columns: minmax(0, 1fr); }
+}
+/* NPC editor: CHIM 4's header, six-slot tab bar, Roleplay and Details fields and Refresh/Close/Save footer. */
+.synth-mcm #npc-editor {
+    --npc-editor-ready: 1;
+    z-index: 700;
+    width: min(1180px, 94vw); height: min(860px, 92vh); max-width: none; max-height: none; padding: 0; overflow: hidden;
+    color: var(--text); background: var(--panel-soft); border: 1px solid var(--accent-soft);
+}
+.synth-mcm #npc-editor[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.synth-mcm #npc-editor .panel-header { padding: 10px 14px; }
+.synth-mcm .npc-editor-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.synth-mcm .npc-editor-identity .npc-initial { flex: none; width: 58px; height: 64px; font-size: 1.6rem; }
+.synth-mcm .npc-editor-identity > div { min-width: 0; }
+.synth-mcm #npc-editor #npc-editor-title { margin: 0 0 4px; padding: 0; border: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.25rem; letter-spacing: .12em; text-transform: uppercase; }
+.synth-mcm #npc-editor-subtitle { color: var(--muted); font-size: .8rem; }
+.synth-mcm .npc-editor-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.synth-mcm .npc-editor-tab { padding: 8px; border: 1px solid var(--line); background: var(--panel-raised); color: var(--text); font: inherit; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+.synth-mcm .npc-editor-tab.active { background: var(--active-fill); border-color: var(--fo); color: var(--fo); box-shadow: inset 0 -2px var(--fo); }
+.synth-mcm .npc-editor-tab:is(:hover, :focus) { background: var(--fo); border-color: var(--fo); color: var(--fo-ink); outline: none; }
+.synth-mcm .npc-editor-content { overflow: auto; padding: 12px 14px; }
+.synth-mcm #npc-editor-loading { padding: 24px 0; color: var(--muted); }
+.synth-mcm .npc-editor-note { margin-bottom: 8px; color: var(--muted); font-size: .75rem; }
+.synth-mcm .npc-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+.synth-mcm .npc-field { display: grid; gap: 4px; margin-bottom: 10px; color: var(--muted); font-size: .78rem; }
+.synth-mcm .npc-field > span { font-weight: 700; letter-spacing: .06em; }
+.synth-mcm .npc-field :is(input, textarea) { width: 100%; padding: 8px 10px; border: 1px solid var(--input-border); background: var(--input-bg); color: var(--text); font: inherit; font-size: .88rem; line-height: 1.4; outline: none; }
+.synth-mcm .npc-field textarea { resize: vertical; }
+.synth-mcm .npc-field :is(input, textarea):focus { border-color: var(--fo); box-shadow: inset 0 0 0 1px var(--fo); }
+.synth-mcm .npc-field :is(input, textarea):is(:disabled, [readonly]) { opacity: .65; }
+.synth-mcm .npc-field.is-dirty > span::after { content: " (edited)"; font-weight: 400; }
+.synth-mcm .npc-field.has-error :is(input, textarea) { border-color: var(--error); }
+.synth-mcm .npc-field-note:empty { display: none; }
+.synth-mcm .npc-field.has-error .npc-field-note { color: var(--error); }
+.synth-mcm .npc-editor-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel-raised); }
+.synth-mcm #npc-editor-status { margin-right: auto; color: var(--muted); font-size: .8rem; }
+.synth-mcm #npc-editor-status.error { color: var(--error); }
+.synth-mcm #npc-editor-save:enabled { background: var(--active-fill); border-color: var(--fo); }
+@media (max-width: 760px) {
+    .synth-mcm .npc-editor-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .synth-mcm .npc-editor-grid { grid-template-columns: minmax(0, 1fr); }
 }

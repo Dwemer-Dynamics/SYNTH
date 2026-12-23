@@ -303,6 +303,7 @@
             showGlobals();
         }
         if (setting) pending.setting = setting;
+        if (op === 'address') pending.value = value;
         if (op === 'set') {
             pending.value = value;
             drafts.set(setting, value);
@@ -342,6 +343,7 @@
         try { data = JSON.parse(json); } catch { return; }
         if (data?.type === 'settings.known.v1') return receiveKnown(data);
         if (data?.type === 'settings.npcs.v1') return receiveNpcs(data);
+        if (data?.type === 'settings.npc.v1') return receiveNpcEditor(data);
         if (data?.type === 'settings.profiles.v1') return receiveProfiles(data);
         if (data?.type === 'settings.draft.result.v1') return receiveDraft(data);
         if (data?.type === 'settings.common.result.v1') return receiveCommon(data);
@@ -369,6 +371,8 @@
         if (!confirmed) {
             if (byId('web-links')) byId('web-links').hidden = data.web !== true;
             scope.hidden = data.knownNpcs !== true;
+            npcEditorReady = data.npcEditor === true;
+            npcOpenPending = npcEditorReady && data.openNpc === true;
             knownProfiles = !scope.hidden && data.knownProfiles === true && !!profileField?.contains(profileFilter) &&
                 getComputedStyle(profileFilter).getPropertyValue('--known-profiles-ready').trim() === '1';
             knownCards = knownProfiles && data.knownCards === true &&
@@ -390,7 +394,16 @@
             restoreFocus = { key: keyConflict.owner[0], index: 0 };
             keyConflict = null;
         }
-        if (data.outcome === 'error') {
+        if (command?.op === 'address') {
+            // The Server Address card shows the native answer under its field and keeps the typing on failure.
+            const notice = typeof data.addressNotice === 'string' && data.addressNotice.length <= 200 ? data.addressNotice : '';
+            const saved = data.outcome === 'ok';
+            if (saved) addressDraft = null;
+            // Save disables once the field matches, so focus returns to the field.
+            restoreFocus = { key: 'Server.BaseUrl', index: 0 };
+            addressNote = { text: notice || (saved ? 'Server address saved.' : 'SYNTH could not save the address (' + data.code + ').'), error: !saved };
+            message(saved ? 'Changes save automatically.' : 'Server address not saved.', !saved);
+        } else if (data.outcome === 'error') {
             if (command?.op === 'default' && command.setting?.startsWith('Hotkeys.') && data.code === 'conflict') {
                 const hint = data.defaultConflict;
                 if (page === 'Controls' && Number.isInteger(hint?.scan) && hint.scan > 0 && data.values[command.setting] !== hint.scan) {
@@ -411,6 +424,8 @@
                 'Changes save automatically.');
         }
         render();
+        // Opened from the wheel Profile slot: show the menu target in the NPC editor.
+        if (!command && npcOpenPending) selectPanel(npcTab);
         if (document.activeElement === document.body) {
             if (!command) localTab.focus();
             else if (command.op === 'read') refresh.focus({ preventScroll: true });
@@ -650,6 +665,46 @@
         return card;
     }
 
+    // CHIM 4's Server Address card: the title page's address check and write (V221), with a note under the field.
+    let addressDraft = null, addressNote = null;
+    function serverAddressCard() {
+        const stored = typeof confirmed.status?.server === 'string' ? confirmed.status.server : '';
+        const card = element('section', 'settings-section');
+        const row = element('div', 'field mcm-row');
+        row.dataset.setting = 'Server.BaseUrl';
+        row.dataset.help = 'SYNTH defaults to http://127.0.0.1:8087/synth/. For a separate server, use its address and port. Press Save after typing.';
+        const line = element('div', 'mcm-control');
+        const input = element('input', 'mcm-address');
+        input.type = 'text';
+        input.maxLength = 512;
+        input.spellcheck = false;
+        input.placeholder = 'http://127.0.0.1:8087/synth/';
+        input.setAttribute('aria-label', 'Server Address');
+        input.value = addressDraft ?? stored;
+        // Typing is held while a save is pending, so nothing typed during the round trip is lost.
+        input.readOnly = !!pending;
+        const save = element('button', 'button secondary compact', 'Save');
+        const ready = () => !expired && !pending && input.value.trim() !== '' && input.value.trim() !== stored;
+        save.disabled = !ready();
+        input.oninput = () => {
+            addressDraft = input.value;
+            addressNote = null;
+            save.disabled = !ready();
+        };
+        const submit = () => { if (ready()) send('address', '', input.value.trim()); };
+        input.onkeydown = event => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            submit();
+        };
+        save.onclick = submit;
+        line.append(input, save);
+        row.append(element('span', '', 'Server'), line);
+        if (addressNote) row.append(element('small', addressNote.error ? 'mcm-address-note error' : 'mcm-address-note', addressNote.text));
+        card.append(element('h2', '', 'Server Address'), row);
+        return card;
+    }
+
     // Navigation retires the editor. Leave unconfirmed values intact until the player agrees.
     function catalogCard() {
         const card = element('section', 'settings-section');
@@ -730,6 +785,12 @@
             opening.append(sessionStatusCard());
             if (origin?.utilities === true) opening.append(catalogCard());
             sections.append(opening);
+            // CHIM 4 keeps the Server Address card in its own column beside Status.
+            if (typeof confirmed.status?.server === 'string') {
+                const address = element('div', 'mcm-column');
+                address.append(serverAddressCard());
+                sections.append(address);
+            }
         }
         for (const column of pages[page]) {
             const holder = element('div', 'mcm-column');
@@ -1484,6 +1545,12 @@
         const label = value => typeof value === 'string' && value.trim().length > 0;
         const { rows, total } = data;
         if (data.state === 'detail' && command.action === 'detail' && label(data.label)) {
+            // The editor replaces the read-only dialog. Closing it returns to the results.
+            if (knownDialog?.open && npcEditorAvailable()) {
+                knownDialog.close();
+                if (openNpcEditor('known:' + knownRequest, 'known:' + knownRequest, returnToResults)) return;
+                knownDialog.showModal();
+            }
             if (knownDialog?.open) {
                 identity.textContent = data.label;
                 addEditor(identity, 'known:' + knownRequest);
@@ -1598,6 +1665,7 @@
     };
 
     function clearNpcs() {
+        resetNpcEditor();
         if (knownActive) {
             clearKnown();
             setScope(false);
@@ -1640,6 +1708,8 @@
                 for (const item of npcGrid.children) item.setAttribute('aria-pressed', String(item === card));
                 npcDetail.textContent = row.name + ' · ' + role.textContent + ' · Read-only';
                 addEditor(npcDetail, 'group:' + npcRequest + ':' + row.index);
+                const target = 'group:' + npcRequest + ':' + row.index;
+                openNpcEditor(target, target, () => { if (card.isConnected) card.focus(); });
             };
             npcGrid.append(card);
         }
@@ -1662,6 +1732,8 @@
             (!npcPending && !(data.ok === false && npcRows.length))) return;
         // Revocation can remove the focused card or disable the search and pager.
         if (npcPanel.contains(document.activeElement)) restoreRefresh = true;
+        const openFirst = npcOpenPending;
+        npcOpenPending = false;
         clearNpcs();
         restoreReadFocus();
         if (data.ok !== true || !Array.isArray(data.names) || !data.names.length || data.names.length > 16 ||
@@ -1673,6 +1745,8 @@
         npcSearch.disabled = false;
         drawNpcs();
         message('Read-only · Select an NPC to inspect its place in the group.');
+        // The wheel's own NPC is row 0. Closing an editor opened from the wheel closes Settings, as in CHIM 4.
+        if (openFirst) openNpcEditor('group:' + npcRequest + ':0', 'group:' + npcRequest + ':0', () => send('close'));
     }
 
     function readNpcs() {
@@ -1687,6 +1761,314 @@
         try { window.synthMcmCommand(JSON.stringify(command)); }
         catch { receiveNpcs(command); }
     }
+
+    // NPC editor: CHIM 4's in-game Roleplay and Details tabs. Saves go through the web NPC editor's save path.
+    // The view never sends a revision or placement. The host binds a save to its last read of the listed NPC.
+    const npcEditor = byId('npc-editor'), npcEditorSave = byId('npc-editor-save');
+    const NPC_TEXT_LIMIT = 8000, NPC_COMMAND_LIMIT = 31000;
+    const NPC_FIELDS = [
+        ['core', 'Identity', 4, 'roleplay'], ['npc_static_bio', 'Biography', 5, 'roleplay'],
+        ['appearance', 'Appearance', 4, 'roleplay'], ['personality', 'Personality', 4, 'roleplay'],
+        ['occupation', 'Occupation', 3, 'roleplay'], ['speechstyle', 'Speech Style', 4, 'roleplay'],
+        ['voiceid', 'Voice Type', 0, 'info'], ['tags', 'Tags', 2, 'info'],
+        ['worldknowledge_tags', 'World Knowledge Tags', 3, 'info'], ['emote_moods', 'Emote Moods', 3, 'info'],
+    ];
+    const NPC_SHOWN = [['gender', 'Gender'], ['race', 'Race'], ['base', 'Base ID'], ['refid', 'Reference ID']];
+    const NPC_WEB_NOTE = 'Too long or not text: not editable here. Edit it in the SYNTH web settings.';
+    let npcEditorReady = false, npcOpenPending = false, npcEditRequest = 0, npcEditTimer;
+    // target: the listed NPC; work: the unanswered command; blocked: a save outcome that needs a fresh read.
+    const npcEdit = { target: '', web: '', snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose: null,
+        draft: new Map(), inputs: new Map() };
+
+    // Build the field controls once. Text inputs keep their caret; renders only change values and states.
+    if (npcEditor) {
+        for (const [column, label, rows, tab] of NPC_FIELDS) {
+            const field = element('label', 'npc-field');
+            const control = rows ? document.createElement('textarea') : document.createElement('input');
+            if (rows) control.rows = rows;
+            else control.type = 'text';
+            control.dataset.column = column;
+            const note = element('small', 'npc-field-note');
+            field.append(element('span', '', label), control, note);
+            byId(tab === 'roleplay' ? 'npc-roleplay-fields' : 'npc-info-fields').append(field);
+            npcEdit.inputs.set(column, { field, control, note, label });
+            control.oninput = () => {
+                const stored = npcEdit.snapshot?.texts[column];
+                if (typeof stored !== 'string') return;
+                if (control.value === stored) npcEdit.draft.delete(column);
+                else npcEdit.draft.set(column, control.value);
+                markNpcField(column);
+                updateNpcActions();
+            };
+        }
+        const shown = byId('npc-info-shown');
+        for (const [key, label] of NPC_SHOWN) {
+            const field = element('label', 'npc-field');
+            const control = document.createElement('input');
+            control.type = 'text';
+            control.readOnly = true;
+            control.dataset.shown = key;
+            field.append(element('span', '', label), control);
+            shown.append(field);
+        }
+        npcEditor.querySelectorAll('.npc-editor-tab').forEach(tab => {
+            tab.onclick = () => showNpcTab(tab.dataset.tab);
+            tab.onkeydown = event => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                const tabs = [...npcEditor.querySelectorAll('.npc-editor-tab')];
+                const next = tabs[(tabs.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+                showNpcTab(next.dataset.tab);
+                next.focus();
+            };
+        });
+        byId('npc-editor-close').onclick = byId('npc-editor-cancel').onclick = () => requestCloseNpcEditor();
+        npcEditor.oncancel = event => {
+            event.preventDefault();
+            requestCloseNpcEditor();
+        };
+        byId('npc-editor-refresh').onclick = () => readNpcEditor();
+        npcEditorSave.onclick = () => saveNpcEditor();
+        byId('npc-editor-web').onclick = event => openWeb(event, npcEdit.web);
+    }
+
+    // The editor needs a host that answers settings.npc.v1 and a dialog the page can show.
+    function npcEditorAvailable() {
+        return npcEditorReady && !!npcEditor?.showModal &&
+            getComputedStyle(npcEditor).getPropertyValue('--npc-editor-ready').trim() === '1';
+    }
+
+    function npcStatus(text, error = false) {
+        const status = byId('npc-editor-status');
+        status.textContent = text;
+        status.classList.toggle('error', error);
+    }
+
+    function utf8Bytes(text) {
+        return new TextEncoder().encode(text).length;
+    }
+
+    // A value the host and server accept: at most 8000 bytes; the voice type is one line of 256 characters.
+    function npcFieldProblem(column, value) {
+        if (value.includes('\0')) return 'Remove the NUL character.';
+        if (column === 'voiceid') {
+            if ([...value].length > 256) return 'At most 256 characters.';
+            if (/[\x00-\x1f\x7f]/u.test(value)) return 'One line, without control characters.';
+            return '';
+        }
+        return utf8Bytes(value) > NPC_TEXT_LIMIT ? 'Too long. Shorten it to save here, or edit it on the web.' : '';
+    }
+
+    function markNpcField(column) {
+        const { field, note, control } = npcEdit.inputs.get(column);
+        const stored = npcEdit.snapshot?.texts[column];
+        const problem = npcEdit.draft.has(column) ? npcFieldProblem(column, control.value) : '';
+        field.classList.toggle('is-dirty', npcEdit.draft.has(column));
+        field.classList.toggle('has-error', !!problem);
+        note.textContent = problem || (npcEdit.snapshot && stored === null ? NPC_WEB_NOTE : '');
+    }
+
+    function updateNpcActions() {
+        const invalid = [...npcEdit.draft.keys()].some(column => npcFieldProblem(column, npcEdit.draft.get(column)));
+        npcEditorSave.disabled = !npcEdit.snapshot || !npcEdit.draft.size || invalid || !!npcEdit.work || !!npcEdit.blocked;
+        byId('npc-editor-refresh').disabled = !!npcEdit.work;
+        byId('npc-editor-web').hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || !!npcEdit.draft.size || !!npcEdit.work;
+    }
+
+    function showNpcTab(tab) {
+        if (npcEdit.tab !== tab) npcEditor.querySelector('.npc-editor-content').scrollTop = 0;
+        npcEdit.tab = tab;
+        npcEditor.querySelectorAll('.npc-editor-tab').forEach(button => {
+            const active = button.dataset.tab === tab;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-selected', String(active));
+            button.tabIndex = active ? 0 : -1;
+        });
+        byId('npc-tab-roleplay').hidden = !npcEdit.snapshot || tab !== 'roleplay';
+        byId('npc-tab-info').hidden = !npcEdit.snapshot || tab !== 'info';
+    }
+
+    // Show the last snapshot with any kept edits over it.
+    function renderNpcEditor() {
+        const npc = npcEdit.snapshot;
+        const loading = byId('npc-editor-loading');
+        loading.hidden = !!npc;
+        if (npc) {
+            byId('npc-editor-title').textContent = npc.name.trim() || 'NPC Profile';
+            byId('npc-editor-initial').textContent = String.fromCodePoint((npc.name.trim() || '?').codePointAt(0)).toUpperCase();
+            byId('npc-editor-subtitle').textContent = [npc.race.trim(), npc.profile].filter(Boolean).join(' · ');
+            for (const [column, { control }] of npcEdit.inputs) {
+                const stored = npc.texts[column];
+                control.disabled = stored === null;
+                control.value = npcEdit.draft.has(column) ? npcEdit.draft.get(column) : stored ?? '';
+                markNpcField(column);
+            }
+            byId('npc-goals').value = npc.goals ?? '';
+            byId('npc-goals').nextElementSibling.textContent = npc.goals === null ? NPC_WEB_NOTE : 'Goals are read-only here.';
+            npcEditor.querySelectorAll('[data-shown]').forEach(control => { control.value = npc[control.dataset.shown]; });
+        }
+        showNpcTab(npcEdit.tab);
+        updateNpcActions();
+    }
+
+    function validNpcSnapshot(npc) {
+        const text = (value, limit) => typeof value === 'string' && value.length <= limit;
+        return !!npc && Number.isSafeInteger(npc.id) && npc.id > 0 && /^[a-f0-9]{64}$/.test(npc.revision) &&
+            ['name', 'gender', 'race', 'base', 'refid'].every(key => text(npc[key], 512)) &&
+            (npc.profile === null || text(npc.profile, 512)) && (npc.goals === null || text(npc.goals, NPC_TEXT_LIMIT)) &&
+            !!npc.texts && NPC_FIELDS.every(([column]) => npc.texts[column] === null || text(npc.texts[column], NPC_TEXT_LIMIT));
+    }
+
+    function sendNpcEditor(op, fields) {
+        if (!confirmed || npcEdit.work) return false;
+        const command = { type: 'settings.npc.v1', opening: confirmed.opening, generation: confirmed.generation,
+            request: npcEditRequest + 1, editor: op, ...fields };
+        let text;
+        try { text = JSON.stringify(command); } catch { return false; }
+        if (op === 'save' && utf8Bytes(text) > NPC_COMMAND_LIMIT) {
+            npcStatus('This batch is too large. Shorten or undo some edits, then save again.', true);
+            return false;
+        }
+        npcEditRequest = command.request;
+        npcEdit.work = command;
+        npcEditTimer = setTimeout(() => receiveNpcEditor({ ...command, ok: false }), 10000);
+        try { window.synthMcmCommand(text); }
+        catch { receiveNpcEditor({ ...command, ok: false }); }
+        return true;
+    }
+
+    function readNpcEditor() {
+        if (!npcEditor.open || npcEdit.work) return;
+        npcStatus(npcEdit.snapshot ? 'Refreshing...' : '');
+        if (!npcEdit.snapshot) byId('npc-editor-loading').textContent = 'Loading NPC...';
+        sendNpcEditor('read', { target: npcEdit.target });
+        updateNpcActions();
+    }
+
+    function saveNpcEditor() {
+        if (npcEditorSave.disabled) return;
+        const columns = Object.fromEntries(npcEdit.draft);
+        if (!sendNpcEditor('save', { base: npcEditRequest, columns })) return;
+        npcEdit.work.columns = columns;
+        npcStatus('Saving...');
+        updateNpcActions();
+    }
+
+    function receiveNpcEditor(data) {
+        const work = npcEdit.work;
+        if (!work || !npcEditor.open || data.request !== work.request || data.opening !== work.opening ||
+            data.generation !== work.generation || data.editor !== work.editor) return;
+        clearTimeout(npcEditTimer);
+        npcEdit.work = null;
+        const npc = data.values?.npc;
+        const outcomes = work.editor === 'read' ? ['read'] : ['saved', 'conflict', 'refused'];
+        if (data.ok !== true || !outcomes.includes(data.outcome) || !validNpcSnapshot(npc) ||
+            (npcEdit.snapshot && npc.id !== npcEdit.snapshot.id)) {
+            if (work.editor === 'save') {
+                // The host forgets its read after a lost reply. Only a fresh read can show what was stored.
+                npcEdit.blocked = 'unknown';
+                npcStatus('Not sure the save worked. Press Refresh to check.', true);
+            } else if (!npcEdit.snapshot) {
+                byId('npc-editor-loading').textContent = 'This NPC is unavailable. Press Refresh to try again.';
+                npcStatus('');
+            } else {
+                // The host forgets its read on a failed or late reply, so a save must wait for a good read.
+                npcEdit.blocked = 'read';
+                npcStatus('This NPC is unavailable. Press Refresh to try again.', true);
+            }
+            renderNpcEditor();
+            return;
+        }
+        npcEdit.snapshot = npc;
+        if (data.outcome === 'read') {
+            npcEdit.blocked = '';
+            // Kept edits that now match the stored value are no longer changes.
+            let dropped = 0;
+            for (const [column, value] of npcEdit.draft) {
+                if (npc.texts[column] === null) dropped++;
+                if (npc.texts[column] === value || npc.texts[column] === null) npcEdit.draft.delete(column);
+            }
+            npcStatus(dropped ? (dropped === 1 ? '1 edit' : dropped + ' edits') + ' dropped: now too long to edit here. Edit it on the web.' :
+                npcEdit.draft.size ? 'Refreshed. Your edits are kept.' : '', dropped > 0);
+        } else if (data.outcome === 'saved') {
+            const saved = Object.keys(work.columns).length;
+            for (const [column, value] of Object.entries(work.columns)) if (npcEdit.draft.get(column) === value) npcEdit.draft.delete(column);
+            npcStatus(saved === 1 ? 'Saved 1 change.' : 'Saved ' + saved + ' changes.');
+        } else if (data.outcome === 'conflict') {
+            npcEdit.blocked = 'conflict';
+            npcStatus('Not saved. It changed on the server meanwhile. Press Refresh, check the value and save again.', true);
+        } else {
+            npcStatus('Not saved. ' + data.message, true);
+        }
+        renderNpcEditor();
+    }
+
+    // Open the editor over the NPC list. onClose returns focus or re-reads the list behind it.
+    function openNpcEditor(target, web, onClose) {
+        if (!npcEditorAvailable() || npcEditor.open || !confirmed || expired || retired || pending) return false;
+        clearTimeout(npcEditTimer);
+        Object.assign(npcEdit, { target, web, snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose });
+        npcEdit.draft.clear();
+        byId('npc-editor-title').textContent = 'NPC Profile';
+        byId('npc-editor-subtitle').textContent = byId('npc-editor-initial').textContent = '';
+        hideHelp();
+        npcEditor.showModal();
+        npcEditor.querySelector('.npc-editor-content').scrollTop = 0;
+        readNpcEditor();
+        renderNpcEditor();
+        npcEditor.querySelector('.npc-editor-tab.active')?.focus();
+        return true;
+    }
+
+    // Close without a callback when the list itself is being cleared.
+    function resetNpcEditor() {
+        clearTimeout(npcEditTimer);
+        npcEdit.work = npcEdit.snapshot = npcEdit.onClose = null;
+        npcEdit.draft.clear();
+        if (review?.open && npcEditor?.open) review.close();
+        if (npcEditor?.open) npcEditor.close();
+    }
+
+    function closeNpcEditor() {
+        const onClose = npcEdit.onClose;
+        resetNpcEditor();
+        onClose?.();
+    }
+
+    function requestCloseNpcEditor() {
+        if (!npcEditor.open) return;
+        if (npcEdit.work?.editor === 'save') return npcStatus('A save is still running.', true);
+        if (!npcEdit.draft.size) return closeNpcEditor();
+        if (review.open) return;
+        // The unsaved-changes review on close, as for Global Settings and profiles.
+        const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
+        const name = npcEdit.snapshot?.name.trim() || 'NPC';
+        byId('review-summary').textContent = (npcEdit.draft.size === 1 ? '1 unsaved change' : npcEdit.draft.size + ' unsaved changes') +
+            ' will be lost.';
+        first.replaceChildren();
+        rest.replaceChildren();
+        [...npcEdit.draft.keys()].forEach((column, index) => {
+            const item = element('li', '', npcEdit.inputs.get(column).label);
+            item.append(element('span', '', ' · ' + name));
+            (index < 3 ? first : rest).append(item);
+        });
+        more.hidden = !rest.childElementCount;
+        const expand = expanded => {
+            rest.hidden = !expanded;
+            more.setAttribute('aria-expanded', String(expanded));
+            more.textContent = expanded ? 'Show Fewer' : 'Show ' + rest.childElementCount + ' More';
+        };
+        expand(false);
+        more.onclick = () => expand(rest.hidden);
+        byId('review-keep').onclick = () => review.close();
+        byId('review-discard').onclick = () => {
+            if (!review.open) return;
+            review.close();
+            closeNpcEditor();
+        };
+        review.showModal();
+        first.parentElement.scrollTop = 0;
+    }
+
 
 
     const panelTabs = [globalsTab, profilesTab, npcTab, localTab];
@@ -2779,7 +3161,8 @@
         if (!event.isTrusted || !event.currentTarget.isConnected || !document.hasFocus() || !webLinks ||
             webLinks.hidden || !confirmed || retired || expired) return;
         if (pending || capture || keyConflict || drafts.size || profileDirty || profileSaving || profileUncertain ||
-            saving || dirtyGlobals() || starWork || waiting || uncertain || recovery || npcPending || awaitingProfile) {
+            saving || dirtyGlobals() || starWork || waiting || uncertain || recovery || npcPending || awaitingProfile ||
+            npcEdit.draft.size || npcEdit.work) {
             message('Finish or discard your changes before opening the browser.', true);
             return;
         }
@@ -2856,6 +3239,7 @@
         if (!capture && event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
+        if (npcEditor?.open) return review?.open ? review.close() : requestCloseNpcEditor();
         if (detailIndex !== null) return returnToResults();
         if (review?.open) return review.close();
         if (byId('cancel-utilities')) return byId('cancel-utilities').click();
