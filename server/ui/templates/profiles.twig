@@ -15,7 +15,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'profiles', class: 'profiles-page', title: 'Profiles'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/profiles.css?v=wp4-1">
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/profiles.css?v=wp14">
 <style>
 @media (max-width: 900px) { .profiles-page [data-pf-rules-dialog] { box-sizing: border-box; } }
 .profiles-page [data-pf-rules-dialog] .synth-table-scroll { position: relative; }
@@ -84,7 +84,7 @@
         </form>
         <form data-pf-search>
             <label class="pf-find-label" for="pf-search">Find A Profile</label>
-            <div class="pf-add"><input type="search" id="pf-search" placeholder="Name"><button type="submit">Search</button></div>
+            <div class="pf-add"><input type="search" id="pf-search" placeholder="Name"><button type="submit" class="btn-secondary">Search</button></div>
         </form>
         <section class="pf-slots"><h2>Profile Slots</h2><div data-pf-slots></div></section>
         <p class="st-help" data-pf-count role="status"></p>
@@ -143,4 +143,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js?v=wp4-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js?v=wp14" defer></script>{% endblock %}

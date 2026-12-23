@@ -30,6 +30,7 @@
     <h2 id="db-backups-title" class="db-heading">Backups On This Server</h2>
     <p class="db-meta" data-facts></p>
     <details class="db-advanced" data-schema hidden><summary>Schema Version</summary><p class="synth-mono" data-schema-text></p></details>
+    <p class="db-empty" data-empty hidden>No backups yet.</p>
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Backups" data-region hidden>
         <table class="synth-table control-table">
             <caption class="visually-hidden">Backups on this server, newest first</caption>
@@ -37,7 +38,7 @@
             <tbody data-rows></tbody>
         </table>
     </div>
-    <p class="db-meta db-next">Restoring replaces the whole SYNTH database with the backup. A safety backup of the current database is made first. Scheduled backups keep the newest seven; manual and uploaded backups are never pruned.</p>
+    <p class="db-meta db-next">Restoring replaces the whole SYNTH database with the backup. A safety backup of the current database is made first.</p>
 </section>
 <section class="db-section" aria-labelledby="db-kept-title">
     <h2 id="db-kept-title" class="db-heading">Previous Databases Kept After A Restore</h2>

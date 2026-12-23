@@ -89,7 +89,7 @@ SynthUi.page('database', ctx => {
             notReady.textContent = data.ready ? '' : (reasons[data.reason] || 'Backups are not available on this server.');
             createButton.disabled = !data.ready || busy;
             const facts = root.querySelector('[data-facts]');
-            facts.replaceChildren('Folder: ', h('code', {text: data.directory}), ' Scheduled backups keep the newest ' + (data.keep_scheduled ?? 7)
+            facts.replaceChildren('Folder: ', h('code', {text: data.directory}), ' · Scheduled backups keep the newest ' + (data.keep_scheduled ?? 7)
                 + '; safety backups the newest ' + data.keep_safety + ' of each kind; manual, uploaded and protected backups are never pruned.');
             const schema = root.querySelector('[data-schema]');
             schema.hidden = !data.schema_version;
@@ -103,11 +103,12 @@ SynthUi.page('database', ctx => {
             root.querySelector('[data-kept-rows]').replaceChildren(...kept.map(row));
             root.querySelector('[data-kept-list]').hidden = kept.length === 0;
             root.querySelector('[data-kept-empty]').hidden = kept.length !== 0;
-            root.querySelector('[data-kept-note]').textContent = 'Each is a backup of the whole database as it was just before a restore. The newest '
-                + data.keep_safety + ' are kept; protect one to keep it until you delete it.';
+            root.querySelector('[data-kept-note]').textContent = 'Each is a backup of the whole database as it was just before a restore. '
+                + 'Protect one to keep it until you delete it.';
             root.querySelector('[data-rows]').replaceChildren(...backups.map(row));
             root.querySelector('[data-region]').hidden = backups.length === 0;
-            if (!keepStatus) status(line, backups.length ? '' : data.ready ? 'No backups yet. Press Back Up Now to make the first one.' : '');
+            root.querySelector('[data-empty]').hidden = backups.length > 0 || !data.ready;
+            if (!keepStatus) status(line, '');
         } catch (error) {
             if (error?.name !== 'AbortError') status(line, error.message || 'The backups could not be read.', 'error');
         }
