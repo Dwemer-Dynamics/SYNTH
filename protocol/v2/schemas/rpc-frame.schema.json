@@ -293,6 +293,22 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "gesture.check"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/gesture.check"
+              }
+            }
+          }
         }
       ]
     },
@@ -362,6 +378,9 @@
             },
             {
               "$ref": "#/$defs/result/npc_say"
+            },
+            {
+              "$ref": "#/$defs/result/gesture_check"
             }
           ]
         },
@@ -422,7 +441,8 @@
         "bgl.letter.deliver",
         "actors.positions.snapshot",
         "npc.travel",
-        "npc.say"
+        "npc.say",
+        "gesture.check"
       ]
     },
     "form_id": {
@@ -881,6 +901,36 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          }
+        }
+      },
+      "gesture.check": {
+        "title": "Imported gestures (flat only): whether an NPC of this game can play each IDLE record of one plugin, by local FormID.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "request_id",
+          "plugin",
+          "form_ids"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "plugin": {
+            "$ref": "response-line.schema.json#/$defs/gesture/properties/plugin"
+          },
+          "form_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "$ref": "response-line.schema.json#/$defs/gesture/properties/form_id"
+            }
           }
         }
       }
@@ -1635,6 +1685,55 @@
               "sent",
               "not_sent"
             ]
+          }
+        }
+      },
+      "gesture_check": {
+        "title": "gesture.check: the request echoed and one state per asked-for FormID, in order",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "request_id",
+          "plugin",
+          "states"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "plugin": {
+            "$ref": "response-line.schema.json#/$defs/gesture/properties/plugin"
+          },
+          "states": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "form_id",
+                "state"
+              ],
+              "properties": {
+                "form_id": {
+                  "$ref": "response-line.schema.json#/$defs/gesture/properties/form_id"
+                },
+                "state": {
+                  "enum": [
+                    "ok",
+                    "plugin_missing",
+                    "record_missing",
+                    "not_idle",
+                    "not_playable"
+                  ]
+                }
+              }
+            }
           }
         }
       }

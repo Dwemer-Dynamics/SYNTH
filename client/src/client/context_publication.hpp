@@ -496,6 +496,11 @@ public:
             result.push_back("speech.rechat_actions.v1");
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("dialogue.suggestions.v1");
+        // Imported gesture idles from any plugin (the Animations page's Batch Upload), beside the reviewed ones. Without it
+        // the server sends the reviewed Fallout4.esm gestures only.
+        if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() < capabilities_max &&
+            std::ranges::contains(result, "speech.gesture.v1"))
+            result.push_back("speech.gesture.custom.v1");
         // Fitted mod FormIDs on equipped gear, for the legendary effect in the equipment prompt: sent only after the
         // server's item_effects grant. VR never lists it (its inventory capture reads no instance extra data).
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)

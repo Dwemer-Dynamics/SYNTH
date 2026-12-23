@@ -24,9 +24,12 @@ final class GameRpcMethods
     public const ACTORS_POSITIONS_SNAPSHOT = 'actors.positions.snapshot';
     public const NPC_TRAVEL = 'npc.travel';
     public const NPC_SAY = 'npc.say';
+    public const GESTURE_CHECK = 'gesture.check';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
         self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER,
-        self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY];
+        self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY, self::GESTURE_CHECK];
+    /** Most IDLE records one gesture.check may name; keeps the frame within the client's 1024-byte receive limit. */
+    public const MAX_GESTURE_FORMS = 32;
     /** The NPC editor's moves (npc.travel `action`). */
     public const TRAVEL_ACTIONS = ['visit', 'teleport', 'return'];
     /** Longest npc.say line, in characters; it also stays within MAX_SAY_BYTES. */
@@ -155,6 +158,22 @@ final class GameRpcMethods
         }
         if ($method === self::NPC_TRAVEL || $method === self::NPC_SAY) {
             return self::cleanNpcEditor($method, $params);
+        }
+        if ($method === self::GESTURE_CHECK) {
+            $forms = $params['form_ids'] ?? null;
+            unset($params['form_ids']);
+            $clean = self::cleanScoped($params, ['session_id', 'request_id', 'plugin'], []);
+            if ($clean === null || preg_match('/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,118}\.(esm|esp|esl)$/D', $clean['plugin']) !== 1
+                || !is_array($forms) || !array_is_list($forms) || $forms === [] || count($forms) > self::MAX_GESTURE_FORMS) {
+                return null;
+            }
+            foreach ($forms as $form) {
+                if (!is_string($form) || preg_match('/^0x(?!000000)[0-9A-F]{6}$/D', $form) !== 1) {
+                    return null;
+                }
+            }
+
+            return $clean + ['form_ids' => $forms];
         }
         if ($method === self::NEARBY_ITEMS) {
             $clean = [];

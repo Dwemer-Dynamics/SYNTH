@@ -324,7 +324,7 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         # Spectator (dialogue.spectator.v1): an NPC line addressed to the player, with its request's admitted policy revision.
         payload_schema["properties"]["player_directed"] = {"const": True}
         payload_schema["properties"]["spectator_revision"] = {"$ref": "../../v2/schemas/spectator-sync.schema.json#/$defs/revision"}
-        # Gesture idles (speech.gesture.v1): the first line of a direct NPC reply may name one Fallout4.esm IDLE.
+        # Gesture idles (speech.gesture.v1): the first line of a direct NPC reply may name one IDLE.
         payload_schema["properties"]["gesture"] = {"$ref": "../../v2/schemas/response-line.schema.json#/$defs/gesture"}
         payload_schema["properties"]["drunk_until_ticks"] = {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
     if value.get("schema") == "synth.event.v2" and payload_type == "context":

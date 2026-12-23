@@ -390,6 +390,7 @@ void bind_runtime_to_game_thread() {
         return actor && synth::integration::submit_papyrus_request(synth::integration::external_requests, SYNTH_EXTERNAL_SPEAK_EXACT,
                             std::bit_cast<std::int32_t>(actor->GetFormID()), text) == SYNTH_EXTERNAL_ACCEPTED;
     });
+    runtime->set_gesture_check_pump(synth::adapters::commonlib::FlatGesture::check);
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     runtime->set_position_snapshot_pump(synth::FlatActorPositions::snapshot);
 #endif
