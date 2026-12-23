@@ -41,8 +41,8 @@ a period or exclamation mark with no question mark skips the initial search. Que
 input always search. Voice turns use text only before and after the reply. A missing label permits search. Invalid or missing 384-dimensional `minime-384`
 vectors leave text ranking available. Neither endpoint controls actions. Explicit queries, narrator turns,
 owned rechat origins and the independent post-reply search bypass classification.
-Set `TXTAI_URL` to the service base address. The local default is `http://127.0.0.1:8082` because
-SYNTH uses 8092 for internal notifications. Quickstart checks the local default only. An empty line or absent game clock skips the automatic offer. The existing reader, save, revision and
+Set `TXTAI_URL` to the service base address. The local default is `http://127.0.0.1:8092`, where the distro runs
+MiniMe v2. Quickstart checks the local default only. An empty line or absent game clock skips the automatic offer. The existing reader, save, revision and
 diary checks run before ranking. The search uses at most one embedding per phase, 32 terms, 50 hybrid and
 50 text-only candidates, and offers at most one memory outside recent history.
 
