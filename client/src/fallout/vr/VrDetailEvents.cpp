@@ -16,10 +16,11 @@ void VrDetailEvents::check_mappings() {
     // 1368313 Actor::GetPerkRank, 711558 TESDataHandler::GetSingleton, 594991 LocksPicked::GetEventSource,
     // 425579 TerminalHacked::GetEventSource, 1320496 ItemCrafted::RegisterSink, 1054567 ItemCrafted::UnregisterSink,
     // 849008 Workshop::RegisterForItemPlaced, 1135470 TESObjectREFR::GetCurrentLocation,
-    // plus player (303410), UI & menu map lock (548587, 578487), form map & lock (422985, 691815), plugin getter (1376557).
-    constexpr std::array<std::uint64_t, 14> ids{
+    // plus player (303410), UI & menu map lock (548587, 578487), form map & lock (422985, 691815), plugin getter (1376557),
+    // and TESFullName::GetSparseFullNameMap (226372).
+    constexpr std::array<std::uint64_t, 15> ids{
         1368313u, 711558u, 594991u, 425579u, 1320496u, 1054567u, 849008u, 1135470u,
-        303410u, 548587u, 578487u, 422985u, 691815u, 1376557u};
+        303410u, 548587u, 578487u, 422985u, 691815u, 1376557u, 226372u};
     const bool ok = std::ranges::all_of(ids, [&](std::uint64_t id) {
         return std::ranges::any_of(mappings, [id](const auto& entry) { return entry.id == id && entry.offset != 0; });
     });
