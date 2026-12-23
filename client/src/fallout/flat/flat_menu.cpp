@@ -19,6 +19,7 @@
 #include "ui/menu_framework_ui.hpp"
 #include <PrismaUI_F4_Modern_API.h>
 
+#include <cmath>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -448,25 +449,7 @@ constexpr std::uint64_t session_protocol = 2;
 // Saves the title page's Server Address as Server.BaseUrl in SYNTH_custom.ini, the file SYNTH Settings writes.
 // The settings watcher reloads it, and the startup page checks the new address on its next pump.
 static std::string save_address(std::string_view typed) {
-    auto candidate = config::Config{};
-    candidate.server = startup_server;
-    candidate.server.base_url = config::detail::trim(typed);
-    if (candidate.server.base_url.empty()) return "Enter the server address.";
-    if (candidate.server.base_url.size() > 512) return "Enter a shorter address.";
-    try {
-        config::detail::validate(candidate);
-    } catch (const config::ConfigError&) {
-        try {
-            const auto url = config::detail::parse_url(candidate.server.base_url);
-            if (!config::detail::is_loopback_host(url.host))
-                return "A remote server needs an https:// address and AllowRemote=true under [Server] in SYNTH_custom.ini.";
-        } catch (const config::ConfigError&) {}
-        return "Enter a full address, like http://127.0.0.1:8087/synth/.";
-    }
-    std::scoped_lock lock{ui::detail::settings_write_mutex};
-    if (!ui::write_setting("Server", "BaseUrl", candidate.server.base_url))
-        return "SYNTH could not write BaseUrl to SYNTH_custom.ini.";
-    return "Server address saved.";
+    return ui::save_server_address(startup_server, typed).notice;
 }
 
 // Capture again before focus or dispatch, retaining the hotkey recipient even when
@@ -523,6 +506,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         const bool npc_active = !npc_dead && owner->wheel_npc_active(*scene, target);
         const bool npc_follower = target_actor != scene->actors().end() && target_actor->teammate();
         const std::string npc_location = scene->world() ? scene->world()->location : std::string{};
+        // The snapshot keeps the race's editor ID for targeting; the wheel shows its displayed name, or nothing.
+        std::string npc_race;
+        if (const auto* actor = RE::TESForm::GetFormByID<RE::Actor>(target.form_id); actor && actor->race) {
+            const char* name = actor->race->GetFullName();
+            if (name && *name) npc_race.assign(name, std::min<std::size_t>(std::strlen(name), 64));
+        }
         Codec::Permissions allowed{.chat = npc_active, .send = npc_active, .activate = !npc_dead,
                                    .deactivate = npc_active && owner->can_deactivate_npc(*scene, target),
                                    .portrait = npc_active,
@@ -584,8 +573,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             scene->player().playthrough_id() != target.playthrough_id)) return false;
         allowed.initial_utilities = utilities;
         allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
+        allowed.place_stored = owner->place_stored(*scene);
+        const auto info_hud = ui::MenuFramework::status_hud_shown();
+        allowed.info_hud = info_hud.has_value();
         const auto state = codec.open(*scene, target.session, token, rows, allowed, true,
-                                      npc_location, npc_follower, npc_active, npc_dead, mod_version());
+                                      npc_location, npc_follower, npc_active, npc_dead, mod_version(), npc_race,
+                                      info_hud.value_or(false));
         if (state.empty()) return false;
         if (!focus_view()) return false;
         if (wheelDirectoryOwner && scene->player().playthrough_id() == target.playthrough_id) {
@@ -645,6 +638,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (mcm::owner.load() != mcm::Owner::render) return false;
         hud::submit(previous, target.session, *event.hud);
         return true;
+    }
+    if (event.info_hud) {
+        // The same switch as the Status HUD hotkey; the menu stays open and shows the new state.
+        ui::MenuFramework::toggle_status_hud();
+        const auto shown = ui::MenuFramework::status_hud_shown();
+        return shown && publish(epoch, codec.info_hud_reply(*scene, previous, event.info_hud, *shown));
     }
     if (event.narrator) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
@@ -1071,11 +1070,10 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
                     protocol_native::player_mood_mode(controls.selection.mode) &&
                     owner.submit_text(scene, std::move(picker->text), &draft, nullptr, false, &*picker->action);
                 if (!view || epoch != serial) return true;
-                if (sent) {
-                    close();
-                    return true;
-                }
-                return publish(epoch, codec.interactState("refused")) || fail();
+                // CHIM 4 shows a result card instead of closing. A sent card closes after a moment, since speech waits
+                // while this menu is open.
+                if (sent) exchange->expires = Clock::now() + std::chrono::milliseconds{1500};
+                return publish(epoch, codec.interactState(sent ? "sent" : "refused")) || fail();
             }
             picker->step = Step::resume;
             // Require a document echo sent after the menu close, including on a fast server.
@@ -1331,12 +1329,21 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
     native_choices = nearby;
     scene_id = scene.world()->scene;
     frozen = {*recipient};
-    rows = {{target.form_id, target.display_name, {}}};
+    // Straight-line game units from the player, as CHIM 4's scene list shows; zero when the actor is not in this capture.
+    const auto distance = [&](std::uint32_t form) -> std::uint32_t {
+        const auto it = std::ranges::find(scene.actors(), form, &core::ActorSnapshot::form_id);
+        if (it == scene.actors().end()) return 0;
+        const auto& a = it->position();
+        const auto& b = scene.player().position();
+        const double units = std::hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+        return std::isfinite(units) && units < 1e9 ? static_cast<std::uint32_t>(units) : 0;
+    };
+    rows = {{target.form_id, target.display_name, {}, true, distance(target.form_id)}};
     for (const auto& other : nearby) {
         if (rows.size() >= 16) break;
         if (other.display_name.empty() || std::ranges::find(rows, other.form_id, &Codec::Row::form) != rows.end()) continue;
         frozen.push_back(other);
-        rows.push_back({other.form_id, other.display_name, {}});
+        rows.push_back({other.form_id, other.display_name, {}, true, distance(other.form_id)});
     }
     return create_view();
 }

@@ -31,6 +31,10 @@ public:
         bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
+        // The main menu's Info HUD switch: the Status HUD hotkey's flag, offered when that card can be drawn.
+        bool info_hud{};
+        // The chat's PipVision dot for the current place: true stored, false missing, empty unknown.
+        std::optional<bool> place_stored{};
         // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
         bool locations{}, initialize{}, quest_stop{}, custom_location{};
         // The chat Scene drawer's Narrator tab: the private narrator, and talking to an unselected roster narrator.
@@ -56,6 +60,8 @@ public:
         std::uint32_t form{};
         std::string name, role;
         bool profile{true};
+        // Game units from the player when the menu opened; the chat shows it in metres as CHIM 4 does.
+        std::uint32_t distance{};
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
     enum class HostAction { none, activate, deactivate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history };
@@ -129,6 +135,7 @@ public:
         std::optional<std::uint32_t> toggle_member{}; // Zero ends the group.
         std::optional<std::uint32_t> listener{}; // Zero is Auto, otherwise a frozen row.
         Id exchange_confirm{};
+        Id info_hud{};
         Id suggest{}, pair{};
         bool dismiss_suggestions{};
         bool exchange_cancel{}, interact{};
@@ -222,7 +229,8 @@ public:
     [[nodiscard]] std::string open(const Snapshot& now, core::CancellationToken session, std::string token,
                                    std::span<const Row> rows, Permissions allowed, bool server,
                                    std::string location = {}, bool follower = false,
-                                   bool active = true, bool dead = false, std::string mod_version = {}) {
+                                   bool active = true, bool dead = false, std::string mod_version = {},
+                                   std::string race = {}, bool info_hud_visible = false) {
         if (page_.empty() || opening_.serial || !text(token, 4096) || rows.empty() || rows.size() > 16)
             return {};
         std::vector<std::uint32_t> forms;
@@ -230,7 +238,8 @@ public:
         for (const auto& row : rows) {
             if (!text(row.name, 4096)) return {};
             forms.push_back(row.form);
-            targets.emplace_back(Object{{"rid", static_cast<int>(forms.size())}, {"name", row.name}, {"role", row.role}, {"profile", row.profile}});
+            targets.emplace_back(Object{{"rid", static_cast<int>(forms.size())}, {"name", row.name}, {"role", row.role}, {"profile", row.profile},
+                                        {"distance", Id{row.distance}}});
         }
         auto wheel = bridge_.open(now, session, forms);
         if (!wheel) return {};
@@ -242,7 +251,8 @@ public:
         group_ = std::move(targets);
         // The footer shows this as "Mod {version}".
         auto result = message("masterMenuSetState", {{"server", server}, {"modVersion", std::move(mod_version)}, {"capabilities", capabilities()},
-            {"npc", Object{{"name", name_}, {"location", location}, {"managed", true},
+            {"infoHudVisible", allowed_.info_hud && info_hud_visible},
+            {"npc", Object{{"name", name_}, {"race", std::move(race)}, {"location", location}, {"managed", true},
                            {"active", active}, {"dead", dead}, {"follower", follower}}}});
         if (result.empty()) close();
         return result;
@@ -323,6 +333,12 @@ public:
             if (action == "interact" && count == 7 && bridge_.wheel(now, opening_)) {
                 Event event;
                 event.interact = true;
+                return event;
+            }
+            if (allowed_.info_hud && action == "infoHud" && count == 7) {
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.info_hud = request;
                 return event;
             }
             if (action == "exchangeConfirm" || action == "exchangeCancel") {
@@ -500,7 +516,8 @@ public:
             for (std::uint32_t row = 1; row <= group_.size(); ++row)
                 if (!bridge_.refresh(now, opening_, row)) return revoke();
             chat_ = true;
-            auto target = message("chatSetTarget", {{"parent", chat_parent_}, {"name", name_}, {"capabilities", capabilities()}});
+            auto target = message("chatSetTarget", {{"parent", chat_parent_}, {"name", name_}, {"capabilities", capabilities()},
+                {"vision", !allowed_.place_stored ? "unknown" : *allowed_.place_stored ? "stored" : "missing"}});
             auto group = message("chatSetGroup", {{"targets", group_}});
             if (target.empty() || group.empty()) return revoke();
             Event event{{}, {target, group}};
@@ -1007,6 +1024,12 @@ public:
         return message("bglWrite", {{"request", action.request}, {"act", action.act}, {"outcome", std::move(outcome)}});
     }
 
+    // The Info HUD switch's answer: the state after the host flipped it. The menu stays open.
+    [[nodiscard]] std::string info_hud_reply(const Snapshot& now, Bridge::Opening page, Id request, bool visible) {
+        if (!request || page != opening_ || !allowed_.info_hud || chat_ || !bridge_.wheel(now, page)) return {};
+        return message("infoHud", {{"request", request}, {"visible", visible}});
+    }
+
     [[nodiscard]] std::string hud_reply(const Snapshot& now, Bridge::Opening page, Id request,
                                         const char* status, std::optional<config::HudCorners> pair) {
         if (!request || hud_request_ != request || page != opening_ || !allowed_.hud_corners ||
@@ -1094,6 +1117,7 @@ private:
             if (allowed_.quest_stop) result.emplace_back("questStopUtilities");
             if (allowed_.custom_location) result.emplace_back("placeUtilities");
         }
+        if (!chat_ && allowed_.info_hud) result.emplace_back("infoHud");
         if (!chat_ && allowed_.hud_corners) {
             result.emplace_back("contextCorner");
             result.emplace_back("infoHudCorner");
