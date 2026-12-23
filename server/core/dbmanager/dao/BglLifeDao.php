@@ -442,28 +442,29 @@ final class BglLifeDao
 
     /**
      * Stores a letter from the player to a roster NPC, arriving at $arrives, unless a letter of the player to that NPC that
-     * the NPC has not read is visible from the load. Returns the new id, or null when one is still waiting.
+     * the NPC has not read is visible from the load. With a $fee the letter leaves only once the courier's fee is settled
+     * (postage()). Returns the new id, or null when one is still waiting.
      *
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
      */
     public function writePlayerLetter(string $playthroughId, string $npcFormId, string $npcName, string $body, array $load,
-        int $arrives): ?int
+        int $arrives, int $fee = 0): ?int
     {
         $connection = $this->connection();
 
-        return $this->inTransaction(function () use ($connection, $playthroughId, $npcFormId, $npcName, $body, $load, $arrives): ?int {
+        return $this->inTransaction(function () use ($connection, $playthroughId, $npcFormId, $npcName, $body, $load, $arrives, $fee): ?int {
             $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-letter:' || ? || ':' || ?, 0))",
                 [$playthroughId, $npcFormId]);
             foreach ($this->playerLetters($playthroughId, $npcFormId, $load, 5) as $letter) {
-                if (!$letter['read']) {
+                if (!$letter['read'] && $letter['postage'] !== 'not_sent') {
                     return null;
                 }
             }
             $id = $connection->fetchOne(
                 'INSERT INTO public.core_bgl_player_letter (playthrough_id, npc_form_id, npc_name, body, gamets, arrives_gamets,
-                    session_id, generation, context_sequence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
-                [$playthroughId, $npcFormId, $npcName, $body, $load['gamets'], $arrives, $load['session_id'], $load['generation'],
-                    $load['sequence']]
+                    fee, session_id, generation, context_sequence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+                [$playthroughId, $npcFormId, $npcName, $body, $load['gamets'], $arrives, $fee, $load['session_id'],
+                    $load['generation'], $load['sequence']]
             );
 
             return $id === false ? null : (int) $id;
@@ -471,18 +472,19 @@ final class BglLifeDao
     }
 
     /**
-     * The player's letters to one NPC visible from the load, newest first, each with whether a visible run of the NPC read it.
+     * The player's letters to one NPC visible from the load, newest first, each with whether a visible run of the NPC read it,
+     * where its fee stands and when it arrives (postage()).
      *
      * @param array{session_id: string, generation: int, sequence: int} $load
-     * @return list<array{id: int, body: string, gamets: int, arrives_gamets: int, read: bool}>
+     * @return list<array{id: int, body: string, gamets: int, arrives_gamets: int, postage: string, read: bool}>
      */
     public function playerLetters(string $playthroughId, string $npcFormId, array $load, int $limit): array
     {
         $rows = $this->connection()->fetchAllAssociative(
             self::lineage() . "
-             SELECT mail.id, mail.body, mail.gamets, mail.arrives_gamets,
+             SELECT mail.id, mail.body, mail.gamets, postage.state AS postage, postage.arrives_gamets,
                     EXISTS (SELECT 1 FROM public.core_bgl_run r WHERE r.id = mail.read_run_id AND " . self::visible('r') . ") AS read
-               FROM public.core_bgl_player_letter mail
+               FROM public.core_bgl_player_letter mail " . self::postage('mail') . "
               WHERE mail.playthrough_id = :playthrough AND mail.npc_form_id = :npc AND " . self::visible('mail') . '
               ORDER BY mail.gamets DESC, mail.id DESC LIMIT :limit',
             self::loadParameters($playthroughId, $load) + ['npc' => $npcFormId, 'limit' => max(1, $limit)],
@@ -490,22 +492,79 @@ final class BglLifeDao
         );
 
         return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'body' => (string) $row['body'],
-            'gamets' => (int) $row['gamets'], 'arrives_gamets' => (int) $row['arrives_gamets'], 'read' => self::flag($row['read'])],
-            $rows);
+            'gamets' => (int) $row['gamets'], 'arrives_gamets' => (int) $row['arrives_gamets'], 'postage' => (string) $row['postage'],
+            'read' => self::flag($row['read'])], $rows);
     }
 
     /**
-     * How many letters the player sent to any NPC since game time $from, visible from the load.
+     * How many letters the player sent to any NPC since game time $from, visible from the load; those the player would not pay
+     * the courier for do not count.
      *
      * @param array{session_id: string, generation: int, sequence: int} $load
      */
     public function countPlayerLetters(string $playthroughId, array $load, int $from): int
     {
         return (int) $this->connection()->fetchOne(
-            self::lineage() . ' SELECT count(*) FROM public.core_bgl_player_letter mail
-              WHERE mail.playthrough_id = :playthrough AND mail.gamets >= :from AND ' . self::visible('mail'),
+            self::lineage() . " SELECT count(*) FROM public.core_bgl_player_letter mail " . self::postage('mail') . "
+              WHERE mail.playthrough_id = :playthrough AND mail.gamets >= :from AND postage.state <> 'not_sent' AND "
+                . self::visible('mail'),
             self::loadParameters($playthroughId, $load) + ['from' => $from],
             ['from' => ParameterType::INTEGER]
+        );
+    }
+
+    /**
+     * The player's letters whose courier fee is not settled as the load sees it, oldest first. `asked` is how many real seconds
+     * ago the game of this very load was asked for it, null when it was not; `asked_elsewhere` says another load was asked and
+     * its answer never came.
+     *
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return list<array{id: int, npc_name: string, fee: int, asked: ?int, asked_elsewhere: bool}>
+     */
+    public function unpaidLetters(string $playthroughId, array $load, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            self::lineage() . "
+             SELECT mail.id, mail.npc_name, mail.fee, asked.seconds, COALESCE(asked.elsewhere, false) AS elsewhere
+               FROM public.core_bgl_player_letter mail " . self::postage('mail') . "
+               CROSS JOIN LATERAL (
+                   SELECT CAST(floor(extract(epoch FROM now() - min(f.created_at)
+                              FILTER (WHERE f.session_id = :lsession AND f.generation = :lgeneration))) AS bigint) AS seconds,
+                          bool_or(f.session_id <> :lsession OR f.generation <> :lgeneration) AS elsewhere
+                     FROM public.core_bgl_letter_fee f
+                    WHERE f.letter_id = mail.id AND f.state = 'asked' AND " . self::visible('f') . "
+               ) asked
+              WHERE mail.playthrough_id = :playthrough AND postage.state = 'courier' AND " . self::visible('mail') . '
+              ORDER BY mail.id LIMIT :limit',
+            self::loadParameters($playthroughId, $load) + ['limit' => max(1, $limit)],
+            ['limit' => ParameterType::INTEGER]
+        );
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'npc_name' => (string) $row['npc_name'],
+            'fee' => (int) $row['fee'], 'asked' => $row['seconds'] === null ? null : max(0, (int) $row['seconds']),
+            'asked_elsewhere' => self::flag($row['elsewhere'])], $rows);
+    }
+
+    /**
+     * Stores a step of one letter's courier fee in the load: `asked` before the game is asked, then once how it ended (`paid`,
+     * `free` or `declined`). A step already visible from the load is not stored again, and a settled fee never changes. One
+     * statement, so it needs no transaction.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     */
+    public function recordFee(string $playthroughId, int $letterId, string $state, int $caps, array $load): void
+    {
+        $this->connection()->executeStatement(
+            self::lineage() . "
+             INSERT INTO public.core_bgl_letter_fee (letter_id, playthrough_id, state, caps, gamets, session_id, generation,
+                    context_sequence)
+             SELECT CAST(:letter AS bigint), CAST(:playthrough AS text), CAST(:state AS text), CAST(:caps AS integer),
+                    CAST(:gamets AS bigint), CAST(:lsession AS text), CAST(:lgeneration AS bigint), CAST(:lsequence AS bigint)
+              WHERE NOT EXISTS (SELECT 1 FROM public.core_bgl_letter_fee f WHERE f.letter_id = CAST(:letter AS bigint)
+                    AND (f.state <> 'asked' OR CAST(:state AS text) = 'asked') AND " . self::visible('f') . ')',
+            self::loadParameters($playthroughId, $load) + ['letter' => $letterId, 'state' => $state, 'caps' => $caps,
+                'gamets' => $load['gamets']],
+            ['letter' => ParameterType::INTEGER, 'caps' => ParameterType::INTEGER, 'gamets' => ParameterType::INTEGER]
         );
     }
 
@@ -623,6 +682,25 @@ final class BglLifeDao
     {
         return "EXISTS (SELECT 1 FROM bgl_lineage l WHERE l.session_id = {$alias}.session_id AND l.generation = {$alias}.generation
             AND {$alias}.context_sequence <= l.snapshot_sequence)";
+    }
+
+    /**
+     * A join that adds `postage.state` and `postage.arrives_gamets` to a player letter $alias read with lineage(): `sent` for a
+     * free letter or one whose fee is settled, which then travels from that moment; `courier` while the fee is open;
+     * `not_sent` when the player told the courier no.
+     */
+    public static function postage(string $alias): string
+    {
+        return "CROSS JOIN LATERAL (
+                   SELECT CASE WHEN {$alias}.fee = 0 OR settled.state IN ('paid', 'free') THEN 'sent'
+                               WHEN settled.state = 'declined' THEN 'not_sent' ELSE 'courier' END AS state,
+                          {$alias}.arrives_gamets + CASE WHEN {$alias}.fee > 0 AND settled.gamets > {$alias}.gamets
+                               THEN settled.gamets - {$alias}.gamets ELSE 0 END AS arrives_gamets
+                     FROM (SELECT 1) one LEFT JOIN LATERAL (
+                         SELECT f.state, f.gamets FROM public.core_bgl_letter_fee f
+                          WHERE f.letter_id = {$alias}.id AND f.state <> 'asked' AND " . self::visible('f') . "
+                          ORDER BY f.id LIMIT 1) settled ON true
+               ) postage";
     }
 
     /** A boolean column as either PostgreSQL driver returns it. */

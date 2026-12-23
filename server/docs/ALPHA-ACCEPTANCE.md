@@ -414,7 +414,10 @@ See `managers/BglManager/README.md`, "Letters".
   answer; a second letter waits until the first is read.
 - [ ] Conversation: `<background_life>` says whether the courier brought the NPC's letter and the player read it, and
   quotes the player's letter once the NPC read it.
-- [ ] VR: `bgl.letter.deliver` is not listed and `bgl-letters` makes no call.
+- [ ] Courier fee: with `BGL_COURIER_FEE` 0 a letter leaves at once and no box asks. With a fee, Pay takes exactly the caps
+  the box names, once; Don't send marks the letter not sent; no answer in `BGL_COURIER_WAIT_SECONDS` sends it free; loading a
+  save from before the payment gives the caps back and asks again.
+- [ ] VR: `bgl.letter.deliver` and `bgl.letter.collect` are not listed; `bgl-letters` makes no call and a letter with a fee goes free.
 
 ## Background Life encounters and conversations
 

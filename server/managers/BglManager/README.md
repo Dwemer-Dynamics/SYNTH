@@ -111,6 +111,8 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_LIFE_CALLS_PER_HOUR` | 12 (1 to 120) | Most runs (model calls) in one real hour, all playthroughs together. |
 | `BGL_LIFE_CONNECTOR` | none | The connector; none uses the Dynamic Profile connector (`CORE_CONNECTOR_PROFILES`). A JSON driver (as the first-biography writer) is needed. |
 | `BGL_LETTER_TRAVEL_HOURS` | 6 (0 to 72) | Game hours a letter travels, either way. |
+| `BGL_COURIER_FEE` | 0 (0 to 10000) | Caps the courier takes for each letter the player sends; 0 is free. Flat only. |
+| `BGL_COURIER_WAIT_SECONDS` | 180 (30 to 3600) | Seconds the courier waits for the fee before the letter goes free. |
 | `BGL_LETTERS_PER_DAY` | 0 (0 to 100) | Most letters the player may send in one game day, all NPCs together. 0 is no limit. |
 | `BGL_LETTER_ROUTES` | off | A player's letter takes the routed walk to the NPC when that is longer (see Letters). |
 | `BGL_ENCOUNTERS` | off | Meetings of roster NPCs with each other and the player are recorded after each position read (needs `BGL_ENABLED`). |
@@ -319,8 +321,8 @@ see `managers/GameRpc/README.md`), at most 5 calls a run, oldest letter first. T
 out of combat and every menu for a few seconds, then its message box says a courier hands over a letter from that NPC:
 Read opens it page by page, Later offers it again 10 real minutes later (3 offers at most). Later runs ask the state back
 (`mode` `status`) and store the receipts in `core_bgl_letter_delivery`, keyed by the entry id: `delivered` once the
-courier's box was shown, `read` once the player opened the letter. A run that stored no receipt counts as no work, so
-a letter waiting to be read is asked again on the supervisor's idle back-off (at most every 5 minutes), not in a loop.
+courier's box was shown, `read` once the player opened the letter. The worker runs 5 seconds after each run, so a letter
+waiting to be read is asked again then.
 
 Only letters of the loaded save's ancestry that are not read and at most 14 game days old are carried, so switching the
 courier on does not bury the player in old mail. The courier runs while `BGL_ENABLED` and `BGL_LIFE_LETTERS` are on, for
@@ -336,6 +338,21 @@ game day are refused (`daily_limit`). Once it has arrived, the NPC's next inner-
 most 3 at once) and stores that run as `read_run_id`; with `BGL_LIFE_LETTERS` on that run may answer with a letter to
 the player, whatever the NPC's roster reason and the 3-day letter gap. The answer travels back by courier.
 
+**The courier's fee.** With `BGL_COURIER_FEE` set, a player's letter keeps that fee and does not leave until it is settled.
+`bgl-letters` asks the loaded flat game with `bgl.letter.collect`, whatever `BGL_LIFE_LETTERS` says. The game asks the
+player in a message box (Pay or Don't send) and takes the caps; a player who carries less pays what they have.
+`core_bgl_letter_fee` keeps what happened, with its load:
+
+| State | Letter |
+| --- | --- |
+| `asked` | Waits. After `BGL_COURIER_WAIT_SECONDS` without an answer the game is told to stop asking and it goes free. |
+| `paid` | Leaves, with the caps the game took and read back. |
+| `free` | Leaves: no caps carried, no answer in time, fee switched off, no such call (VR), or caps the game could not verify. |
+| `declined` | Is not sent; the NPC never reads it and another may be written. |
+
+A letter is never charged twice for one save. An earlier save has its caps back and hides the later receipt, so it is asked
+again. A load that sees an `asked` of another load does not know whether the caps went, so the letter goes free.
+
 **Routed letter times.** With `BGL_LETTER_ROUTES` on, a player's letter takes the walk from the player to the NPC when that
 is longer than `BGL_LETTER_TRAVEL_HOURS` (at most 72 game hours). When it is sent, the running flat game is asked where the
 player is (`actors.positions`, as the map asks), and the NPC's newest position sample is the other end. `BglRoutes::hours()`
@@ -348,12 +365,13 @@ applies. The answer and the page's notice give the letter's travel hours. Letter
 
 **In the prompt.** `<background_life>` says, for the NPC's own newest letter, whether the courier brought it and the
 player read it, and for the player's newest letter to the NPC (last 7 game days) its text once the NPC read it, else
-that one is on its way. The page lists each letter's courier state and the player's letters (on its way, arrived, read).
+that one is on its way. The page lists each letter's courier state and the player's letters (waiting
+for the courier, not sent, on its way, arrived, read).
 
 **Save rollback.** Receipts and the player's letters record their load like runs and entries, so an earlier save hides
 them; a hidden `delivered` receipt makes the letter deliverable again in that save.
 
-Not ported: the courier's fee and actor (chevo's courier walks up and takes gold), a note item in the inventory, the
+Not ported: the courier's actor (chevo's courier walks up to the player), a note item in the inventory, the
 `discussed` receipt and `<letter_correspondence>`, Send Letter on request, the daily letter limit and letter memories.
 
 ## Encounters
@@ -542,7 +560,8 @@ without that yes. The off-screen purse never pays or takes the player's caps.
 
 The page lists each NPC's activity under "Inner life", and its purse, pack and newest trip under "Days".
 
-Not ported from chevo: `real` mode and `bgl.transfer` (moving gold and items in the game), `bgl.item.find` job items,
+Not ported from chevo: `real` mode and `bgl.transfer` (moving gold and items in the game; it needs unloaded inventories,
+which the confirmed trade in `docs/CONFIRMED-TRADE.md` does not reach and no other verified path writes), `bgl.item.find` job items,
 `bgl.merchant.get`/`bgl.merchant.list` (shop hours and the game's merchant catalog: merchants are the
 roster NPCs the player gives a shop), chained decisions, needs (the 8/8/8 day and sleep), `bgl.drive` packages, arrival
 detection, return home, find by game search and standing orders.
@@ -639,6 +658,7 @@ The graph is a structural one: no passability, locks or walking cost. Far Harbor
   `place` marker of an interior lands on its location's map point, and that the flat game answers `actors.positions` for the
   player (its `origin_plugin` must be `Fallout4.esm`) are untested; the page has not been opened against a database.
 - Nothing here has run against a live database or in game, and no model answer of `bgl-life` has been seen.
+- The courier's fee: that the box takes exactly the caps it names.
 - The courier's message box: that it shows a 900-byte page in full, and that a box closed by a load screen answers.
 - That unloaded NPCs' samples move enough off screen for two of them ever to share a place; no conversation answer has
   been seen.

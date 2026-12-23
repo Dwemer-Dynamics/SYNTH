@@ -5,7 +5,8 @@
 // BGL_LETTER_TRAVEL_HOURS game hours; then the bgl-letters worker hands it to the running game with `bgl.letter.deliver`,
 // whose courier shows it to the player, and records the `delivered` and `read` receipts the game reports. A letter the
 // player writes on the Background Life page travels as long the other way; the NPC reads it on its next inner-life run and
-// may answer. Rules, settings and caps: README.md.
+// may answer. With BGL_COURIER_FEE the game first asks the player for the courier's caps (`bgl.letter.collect`), and the
+// letter leaves once that is settled. Rules, settings and caps: README.md.
 
 declare(strict_types=1);
 
@@ -15,6 +16,7 @@ use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\BglLife;
 use Synth\Core\Entities\System\BglPosition;
 use Synth\Managers\GameRpc\AdvertisedMethods;
+use Synth\Managers\GameRpc\GameCallFailedException;
 use Synth\Managers\GameRpc\GameRpcClient;
 use Synth\Managers\GameRpc\GameRpcMethods;
 use Synth\Managers\NpcTaskManager\NpcTaskActions;
@@ -29,6 +31,8 @@ final class BglLetters
     public const MAX_AGE_DAYS = 14;
     /** The game's answers; `unknown` only to a status call. */
     public const STATES = ['queued', 'delivered', 'read', 'unknown'];
+    /** What a `bgl.letter.collect` answer may say; `waiting` settles nothing. */
+    public const FEE_STATES = ['waiting', 'paid', 'free', 'declined', 'unknown'];
     /** Longest routed walk a player's letter takes, in game hours. */
     private const MAX_ROUTED_HOURS = 72;
 
@@ -57,6 +61,94 @@ final class BglLetters
     public static function routesEnabled(): bool
     {
         return BglRoster::setting('BGL_LETTER_ROUTES') === true;
+    }
+
+    /** Caps the courier takes for a letter the player sends (BGL_COURIER_FEE). 0, the default, is free. */
+    public static function fee(): int
+    {
+        return BglRoster::bounded('BGL_COURIER_FEE', 0, 0, GameRpcMethods::MAX_LETTER_FEE);
+    }
+
+    /** What a letter from the player shows on the page. */
+    public static function sentStatus(string $postage, bool $read, bool $arrived): string
+    {
+        return match (true) {
+            $read => 'read',
+            $postage === 'not_sent' => 'not sent',
+            $postage === 'courier' => 'waiting for the courier',
+            default => $arrived ? 'arrived' : 'travelling',
+        };
+    }
+
+    /**
+     * Player letters of one connected game that wait for the courier's fee, with the load they are read in; null when the
+     * playthrough has no game time yet.
+     *
+     * @return array{load: array<string, mixed>, letters: list<array<string, mixed>>}|null
+     */
+    public static function unpaid(string $sessionId, string $playthroughId, int $limit): ?array
+    {
+        $load = BglLife::load(null, $sessionId, $playthroughId);
+
+        return $load === null || $load['gamets'] <= 0 ? null
+            : ['load' => $load, 'letters' => BglLife::unpaidLetters(null, $playthroughId, $load, $limit)];
+    }
+
+    /**
+     * One step of the courier's fee for one letter of unpaid(): asks the game to take the caps, or, after
+     * BGL_COURIER_WAIT_SECONDS or once the fee is switched off, tells it to stop asking. Returns how the fee ended (`paid`,
+     * `free` or `declined`), which is stored, or null while it is open. The letter goes free when this game has no such call, or
+     * when an earlier load was asked and its answer never came: the caps may have been taken there, so they are never asked
+     * twice. Throws GameRpcException when the call fails and UnexpectedValueException when the answer does not echo the call.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int, player: string} $load
+     * @param array{id: int, npc_name: string, fee: int, asked: ?int, asked_elsewhere: bool} $letter a row of unpaid()
+     */
+    public static function collect(GameRpcClient $client, string $playthroughId, array $load, array $letter): ?string
+    {
+        $settle = static function (string $state, int $caps = 0) use ($playthroughId, $load, $letter): string {
+            BglLife::recordFee(null, $playthroughId, $letter['id'], $state, $caps, $load);
+
+            return $state;
+        };
+        if ($letter['asked_elsewhere'] || ($letter['asked'] === null && self::fee() === 0)
+            || !(new AdvertisedMethods($client))->supports(GameRpcMethods::BGL_LETTER_COLLECT)) {
+            return $settle('free');
+        }
+        if ($letter['asked'] === null) {
+            BglLife::recordFee(null, $playthroughId, $letter['id'], 'asked', 0, $load);
+        }
+        $release = self::fee() === 0 || ($letter['asked'] ?? 0) >= BglRoster::bounded('BGL_COURIER_WAIT_SECONDS', 180, 30, 3600);
+        $params = ['playthrough_id' => $playthroughId, 'errand_generation' => $load['generation'], 'letter_id' => $letter['id'],
+            'mode' => $release ? 'release' : 'ask',
+            'to_name' => mb_substr($letter['npc_name'], 0, GameRpcMethods::MAX_LETTER_FROM, 'UTF-8'), 'fee' => $letter['fee']];
+        try {
+            $result = $client->call(GameRpcMethods::BGL_LETTER_COLLECT, $params, self::TIMEOUT_MS);
+        } catch (GameCallFailedException $error) {
+            // A game that refuses the question itself will never take the caps.
+            if (in_array($error->errorCode, ['invalid_params', 'method_unavailable'], true)) {
+                return $settle('free');
+            }
+            throw $error;
+        }
+        $state = $result['state'] ?? null;
+        $caps = $result['charged'] ?? null;
+        foreach (['playthrough_id', 'errand_generation', 'letter_id'] as $key) {
+            if (($result[$key] ?? null) !== $params[$key]) {
+                throw new \UnexpectedValueException('bgl.letter.collect answered for another letter');
+            }
+        }
+        if (!in_array($state, self::FEE_STATES, true) || !is_int($caps) || $caps < 0 || $caps > $letter['fee']
+            || ($state === 'paid') !== ($caps > 0)) {
+            throw new \UnexpectedValueException('bgl.letter.collect answered with an unknown state');
+        }
+        if ($state === 'unknown') {
+            \Logger::warn("[bgl-letters] letter {$letter['id']}: the game could not confirm the courier's caps; the letter is sent.");
+
+            return $settle('free');
+        }
+
+        return $state === 'waiting' ? null : $settle($state, $caps);
     }
 
     /** Whether the session's game has a courier (a flat client that registered bgl.letter.deliver). */
@@ -123,7 +215,7 @@ final class BglLetters
      * refusal: `disabled`, `not_on_roster`, `no_game_time`, `daily_limit` (BGL_LETTERS_PER_DAY letters sent this game day),
      * `bad_body` or `letter_pending` (the NPC has not read the last one yet).
      *
-     * @return array{letter_id: int, travel_hours: float}|string
+     * @return array{letter_id: int, travel_hours: float, fee: int}|string
      */
     public static function write(string $playthroughId, string $npcFormId, string $body): array|string
     {
@@ -168,9 +260,11 @@ final class BglLetters
                 $travel = max($travel, (int) ceil(min($hours, self::MAX_ROUTED_HOURS) * NpcTaskActions::GAMETS_PER_HOUR));
             }
         }
+        $fee = self::fee();
         $id = BglLife::writePlayerLetter(null, $playthroughId, $npcFormId, (string) $npc['npc_name'], $body, $load,
-            $load['gamets'] + $travel);
+            $load['gamets'] + $travel, $fee);
 
-        return $id === null ? 'letter_pending' : ['letter_id' => $id, 'travel_hours' => round($travel / NpcTaskActions::GAMETS_PER_HOUR, 2)];
+        return $id === null ? 'letter_pending'
+            : ['letter_id' => $id, 'travel_hours' => round($travel / NpcTaskActions::GAMETS_PER_HOUR, 2), 'fee' => $fee];
     }
 }

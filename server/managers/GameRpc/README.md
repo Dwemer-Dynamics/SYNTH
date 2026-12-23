@@ -10,7 +10,7 @@ Bounded calls from the server to the running game (chevo: `GameRpcClient` over t
 - `GameRpcMethods`: the closed method list (`ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`,
   `quests.active`, `actor.inventory`, `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`,
   `npc.travel`, `npc.say`, `gesture.check`, `character.spawn`, `npc.order`, `automation.state`, `bgl.travel`,
-  `narrator.cue`), parameter bounds and the closed error codes. Unknown parameter keys are refused. A method on
+  `narrator.cue`, `bgl.letter.collect`), parameter bounds and the closed error codes. Unknown parameter keys are refused. A method on
   the list is only a request the game may answer; the client answers `method_unavailable` for a feature it does not have.
 - `AdvertisedMethods`: the methods the connected game lists in `session.info` `methods`. Every server caller checks it first; a
   client that does not list methods is treated as answering `ping` and `session.info` only.
@@ -54,6 +54,7 @@ for a request this bridge sent on that same connection. A malformed response clo
 - `BglManager\BglLetters` (worker `bgl-letters`): hands a roster NPC's letter to the player with `bgl.letter.deliver`
   (1500 ms) and asks its state back; refuses an answer that does not echo the playthrough and letter. See
   `managers/BglManager/README.md`, "Letters".
+  It also asks for the courier's caps with `bgl.letter.collect` (1500 ms) while `BGL_COURIER_FEE` is set. Flat only.
 - `BglManager\BglTravel` (worker `bgl-life`): moves an automatically added roster NPC to a discovered place after a done trip with
   `bgl.travel` (6000 ms), for the run's exact load only, never retried; off unless `BGL_AUTO_DRIVE`. See
   `managers/BglManager/README.md`, "Moving in the game". Flat only.

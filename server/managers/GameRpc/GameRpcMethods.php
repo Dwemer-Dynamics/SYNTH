@@ -30,10 +30,14 @@ final class GameRpcMethods
     public const AUTOMATION_STATE = 'automation.state';
     public const BGL_TRAVEL = 'bgl.travel';
     public const NARRATOR_CUE = 'narrator.cue';
+    public const BGL_LETTER_COLLECT = 'bgl.letter.collect';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
         self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER,
         self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY, self::GESTURE_CHECK,
-        self::CHARACTER_SPAWN, self::NPC_ORDER, self::AUTOMATION_STATE, self::BGL_TRAVEL, self::NARRATOR_CUE];
+        self::CHARACTER_SPAWN, self::NPC_ORDER, self::AUTOMATION_STATE, self::BGL_TRAVEL, self::NARRATOR_CUE,
+        self::BGL_LETTER_COLLECT];
+    /** Most caps the courier may ask for one letter. */
+    public const MAX_LETTER_FEE = 10000;
     /** Most IDLE records one gesture.check may name; keeps the frame within the client's 1024-byte receive limit. */
     public const MAX_GESTURE_FORMS = 32;
     /** The NPC editor's moves (npc.travel `action`). */
@@ -173,6 +177,9 @@ final class GameRpcMethods
         if ($method === self::BGL_LETTER_DELIVER) {
             return self::cleanLetter($params);
         }
+        if ($method === self::BGL_LETTER_COLLECT) {
+            return self::cleanLetterFee($params);
+        }
         if ($method === self::NPC_TRAVEL || $method === self::NPC_SAY) {
             return self::cleanNpcEditor($method, $params);
         }
@@ -286,6 +293,32 @@ final class GameRpcMethods
         }
 
         return $params;
+    }
+
+    /**
+     * bgl.letter.collect: exactly the playthrough, the load's generation, a positive letter id, the mode (`ask` or `release`),
+     * the recipient's name and the fee in caps.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanLetterFee(array $params): ?array
+    {
+        $keys = ['playthrough_id', 'errand_generation', 'letter_id', 'mode', 'to_name', 'fee'];
+        if (count($params) !== count($keys) || array_diff($keys, array_keys($params)) !== []) {
+            return null;
+        }
+        ['playthrough_id' => $playthrough, 'to_name' => $name, 'fee' => $fee] = $params;
+        foreach (['errand_generation', 'letter_id'] as $key) {
+            if (!is_int($params[$key]) || $params[$key] < 1) {
+                return null;
+            }
+        }
+
+        return is_string($playthrough) && $playthrough !== '' && strlen($playthrough) <= 128
+            && in_array($params['mode'], ['ask', 'release'], true) && is_int($fee) && $fee >= 1 && $fee <= self::MAX_LETTER_FEE
+            && is_string($name) && trim($name) !== '' && mb_check_encoding($name, 'UTF-8')
+            && mb_strlen($name, 'UTF-8') <= self::MAX_LETTER_FROM ? $params : null;
     }
 
     /**

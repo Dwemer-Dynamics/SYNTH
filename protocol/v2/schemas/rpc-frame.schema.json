@@ -266,6 +266,22 @@
           "if": {
             "properties": {
               "method": {
+                "const": "bgl.letter.collect"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/bgl.letter.collect"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
                 "const": "bgl.travel"
               }
             }
@@ -476,6 +492,9 @@
             },
             {
               "$ref": "#/$defs/result/narrator_cue"
+            },
+            {
+              "$ref": "#/$defs/result/bgl_letter_fee"
             }
           ]
         },
@@ -542,7 +561,8 @@
         "npc.order",
         "automation.state",
         "bgl.travel",
-        "narrator.cue"
+        "narrator.cue",
+        "bgl.letter.collect"
       ]
     },
     "form_id": {
@@ -788,6 +808,50 @@
                 "maxItems": 1
               }
             }
+          }
+        }
+      },
+      "bgl.letter.collect": {
+        "title": "Background Life courier fee: `ask` has the game ask the player for the courier's caps before a letter the player wrote leaves, `release` stops asking and lets it go free. A letter is never charged twice.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "errand_generation",
+          "letter_id",
+          "mode",
+          "to_name",
+          "fee"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "errand_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "letter_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "mode": {
+            "enum": [
+              "ask",
+              "release"
+            ]
+          },
+          "to_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "fee": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
           }
         }
       },
@@ -2020,6 +2084,68 @@
               "truncated": {
                 "const": false
               }
+            }
+          }
+        }
+      },
+      "bgl_letter_fee": {
+        "title": "bgl.letter.collect: `waiting` until the player answered, then `paid` with the caps taken, `free` (released, or no caps carried), `declined`, or `unknown` when the caps taken could not be verified",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "errand_generation",
+          "letter_id",
+          "state",
+          "charged"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "errand_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "letter_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "paid",
+              "free",
+              "declined",
+              "unknown"
+            ]
+          },
+          "charged": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "if": {
+          "properties": {
+            "state": {
+              "const": "paid"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "charged": {
+              "minimum": 1
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "charged": {
+              "const": 0
             }
           }
         }

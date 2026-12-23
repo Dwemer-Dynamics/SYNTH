@@ -238,7 +238,7 @@ const synthSettingsLayout = (() => {
                     ['BGL_TRACK_MINUTES', {min: 1, max: 60, unit: 'minutes', more: true, help: 'Real minutes between two position reads of one NPC while the game runs.'}],
                     ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10, more: true, help: 'Most talks between Background Life NPCs in one game day.'}],
                     ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, unit: 'NPCs', more: true, help: 'Most NPCs that think in one run. The others wait for the next.'}]]],
-                // CHIM 4's bgl.schedule, bgl.control, bgl.relation, bgl.economy, bgl.job, bgl.job_item and bgl.home; SYNTH's economy has no Real mode yet.
+                // CHIM 4's bgl.schedule, bgl.control, bgl.relation, bgl.economy, bgl.job, bgl.job_item and bgl.home. CHIM's Real economy is left out: moving caps and goods between unloaded NPCs is not verified in Fallout 4.
                 ['Background Life NPC Defaults', 'Defaults for every Background Life NPC; an NPC can set its own.', ['BGL_NPC_SCHEDULE',
                     'BGL_NPC_CONTROL', 'BGL_NPC_RELATION', ['BGL_ECONOMY', {choices: ['Off', 'Simulate'], help: 'Off: no trading. Simulate: NPCs set to Drive work and trade caps off screen. Nothing changes in your game. Needs Allow Drive Control.'}],
                     ['BGL_NPC_JOB', {help: 'The job an NPC works at. It sets what a work shift earns. Needs Allow Drive Control and Economy.'}],
@@ -251,12 +251,13 @@ const synthSettingsLayout = (() => {
                     ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000, unit: 'caps', more: true, help: 'Most caps one sale or purchase may be worth. Bigger ones are refused.'}],
                     ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000, unit: 'caps', more: true, help: 'Most caps of sales and purchases one NPC may make in 24 game hours.'}],
                     ['BGL_SUSPEND_NET_CAPS', {min: 50, max: 20000, unit: 'caps', more: true, help: 'If an NPC would gain or lose more than this in 24 game hours, its trading stops for a day.'}]]]]],
-            // CHIM's courier fee and courier wait are left out: both need the game to take caps or time the courier.
             ['Letters And Plans', '✉️', [
                 ['Letters', '', [['BGL_LIFE_LETTERS', {help: 'Companions may write to you, at most once every three game days, and NPCs answer the letters you send. Needs Background Life AI. Delivery is flat only.'}],
+                    ['BGL_COURIER_FEE', {min: 0, max: 10000, unit: 'caps', help: 'Caps the courier takes from you for each letter you send. The game asks you first. 0 is free. Flat only.'}],
                     ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72, unit: 'hours', help: 'Game hours a letter travels before it arrives.'}],
                     ['BGL_LETTERS_PER_DAY', {min: 0, max: 100, unit: 'letters'}],
-                    ['BGL_LETTER_ROUTES', {more: true, help: 'Your letters take longer when the NPC is far away, up to 72 game hours. Flat only.'}]]],
+                    ['BGL_LETTER_ROUTES', {more: true, help: 'Your letters take longer when the NPC is far away, up to 72 game hours. Flat only.'}],
+                    ['BGL_COURIER_WAIT_SECONDS', {min: 30, max: 3600, unit: 'seconds', more: true, help: 'Real seconds the courier may take to reach you. After that your letter is sent anyway, free.'}]]],
                 ['NPC Plans', '', ['NPC_ROUTINES_IN_CONVERSATION',
                     ['NPC_ROUTINES_BACKGROUND', {help: 'NPCs set to Drive may change their own sleep and work hours while you are away. Uses the same model call.'}], 'NPC_ROUTINES_CHANGE_YOURS', ['NPC_ROUTINES_NOTICES', {help: 'Shows a notice in game when an NPC changes a routine. Flat only.'}], 'NPC_MEETINGS_ENABLED']]]],
             // CHIM's Live mode and its three rows are left out: no safe way to run a game quest line in Fallout 4 is known.
@@ -427,7 +428,7 @@ const synthSettingsLayout = (() => {
             BGL_PURCHASE_PRICE: 'Purchase Price', NPC_ROUTINES_BACKGROUND: 'Plans In Background Life',
             BGL_NPC_JOB: 'Job', BGL_CAPS_MAX: 'Most Caps An NPC Can Hold', BGL_TRADES_PER_DAY: 'Deals Per Day', BGL_TRADE_MAX_CAPS: 'Largest Single Deal',
             BGL_TRADE_BUDGET_CAPS: 'Daily Trade Limit', BGL_SUSPEND_NET_CAPS: 'Daily Caps Change Limit', BGL_LIFE_LETTERS: 'NPC Letters',
-            BGL_LETTER_TRAVEL_HOURS: 'Letter Travel Time', BGL_LETTERS_PER_DAY: 'Letters Per Day', BGL_LETTER_ROUTES: 'Distance Slows Letters',
+            BGL_LETTER_TRAVEL_HOURS: 'Letter Travel Time', BGL_COURIER_FEE: 'Courier Fee', BGL_COURIER_WAIT_SECONDS: 'Courier Wait', BGL_LETTERS_PER_DAY: 'Letters Per Day', BGL_LETTER_ROUTES: 'Distance Slows Letters',
             NPC_ROUTINES_IN_CONVERSATION: 'Plans In Conversation', NPC_ROUTINES_CHANGE_YOURS: 'May Change Your Routines',
             NPC_ROUTINES_NOTICES: 'Show Plan Changes', NPC_MEETINGS_ENABLED: 'One-Time Meetings', QUEST_AUTHORED_ENABLED: 'Run AI Quests',
             QUEST_AUTHORED_PLAYER_ONLY: 'Only You Advance Quests', NPC_DRUNK_ENABLED: 'Drunk NPCs', NPC_DRUNK_DRINKS: 'Drinks To Get Drunk',

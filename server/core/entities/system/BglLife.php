@@ -149,18 +149,33 @@ final class BglLife
 
     /** @param array{session_id: string, generation: int, sequence: int, gamets: int} $load */
     public static function writePlayerLetter(?object $db, string $playthroughId, string $npcFormId, string $npcName, string $body,
-        array $load, int $arrives): ?int
+        array $load, int $arrives, int $fee = 0): ?int
     {
-        return BglLifeDao::current($db)->writePlayerLetter($playthroughId, $npcFormId, $npcName, $body, $load, $arrives);
+        return BglLifeDao::current($db)->writePlayerLetter($playthroughId, $npcFormId, $npcName, $body, $load, $arrives, $fee);
     }
 
     /**
      * @param array{session_id: string, generation: int, sequence: int} $load
-     * @return list<array{id: int, body: string, gamets: int, arrives_gamets: int, read: bool}>
+     * @return list<array{id: int, body: string, gamets: int, arrives_gamets: int, postage: string, read: bool}>
      */
     public static function playerLetters(?object $db, string $playthroughId, string $npcFormId, array $load, int $limit): array
     {
         return BglLifeDao::current($db)->playerLetters($playthroughId, $npcFormId, $load, $limit);
+    }
+
+    /**
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return list<array{id: int, npc_name: string, fee: int, asked: ?int, asked_elsewhere: bool}>
+     */
+    public static function unpaidLetters(?object $db, string $playthroughId, array $load, int $limit): array
+    {
+        return BglLifeDao::current($db)->unpaidLetters($playthroughId, $load, $limit);
+    }
+
+    /** @param array{session_id: string, generation: int, sequence: int, gamets: int} $load */
+    public static function recordFee(?object $db, string $playthroughId, int $letterId, string $state, int $caps, array $load): void
+    {
+        BglLifeDao::current($db)->recordFee($playthroughId, $letterId, $state, $caps, $load);
     }
 
     /** @param array{session_id: string, generation: int, sequence: int} $load */

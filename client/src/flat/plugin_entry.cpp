@@ -40,6 +40,8 @@
 #include "fallout/commonlib_item_text.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_external_requests.hpp"
+#include "fallout/flat/FlatCourierFee.h"
+#include "features/bgl/BglCourierFees.h"
 #include "features/bgl/BglLetterInbox.h"
 #include "features/plugins/ModEvents.h"
 #include "fallout/commonlib_papyrus_api.hpp"
@@ -1096,6 +1098,7 @@ void pump_runtime_impl(bool& dub_checked) {
         // Background Life courier (bgl.letter.deliver): a letter the server handed over is announced in the game's message box
         // once the player has been out of combat and every menu for a few seconds; Read opens it page by page. Never in the
         // same frame as the rollback question.
+        bool letter_shown = false;
         try {
             std::string playthrough;
             try { playthrough = synth::adapters::commonlib::playthrough_id(); } catch (const std::exception&) {}
@@ -1105,12 +1108,37 @@ void pump_runtime_impl(bool& dub_checked) {
             const auto clear = !rollback_asked && !connection_box_shown && !menu_mode && !player_in_combat &&
                                !synth::ui::MenuFramework::input_captured();
             if (const auto box = letters.poll(generation, clear, synth::BglLetterInbox::Clock::now())) {
+                letter_shown = true;
                 const auto shown = synth::adapters::commonlib::show_message_box(box->header, box->body, box->buttons,
                     [box = *box](std::uint8_t button) { synth::BglLetterInbox::get().answered(box, button); });
                 // Without a message box the letter waits for a later offer (or the page ends).
                 if (!shown) letters.answered(*box, 0xFF);
                 REX::INFO("SYNTH Background Life letter {}: {} {}", box->letterId, box->courier ? "courier" : "page",
                           shown ? "shown" : "not shown (no message box)");
+            }
+        } catch (...) {}
+        // The courier's fee (bgl.letter.collect): asked in the same way, never in the frame of another box. The caps are taken on
+        // the first clear frame after Pay.
+        try {
+            std::string playthrough;
+            try { playthrough = synth::adapters::commonlib::playthrough_id(); } catch (const std::exception&) {}
+            auto& fees = synth::BglCourierFees::get();
+            const auto generation = playthrough.empty() ? 0 : runtime->generation().value();
+            fees.bind(playthrough, generation);
+            const auto clear = !rollback_asked && !letter_shown && !connection_box_shown && !menu_mode && !player_in_combat &&
+                               !synth::ui::MenuFramework::input_captured();
+            if (const auto due = fees.beginCharge(generation, clear)) {
+                const auto [state, taken] = synth::FlatCourierFee::charge(due->caps);
+                fees.finish(*due, state, taken);
+                // `agreed` is tried again on the next clear frame, so it is not logged.
+                if (state != synth::BglCourierFees::State::agreed)
+                    REX::INFO("SYNTH courier fee of letter {}: {} of {} caps taken{}", due->letterId, taken, due->caps,
+                              state == synth::BglCourierFees::State::unknown ? ", not verified" : "");
+            } else if (const auto box = fees.poll(generation, clear, synth::BglCourierFees::Clock::now(), &synth::FlatCourierFee::carried)) {
+                const auto shown = synth::adapters::commonlib::show_message_box(box->header, box->body, box->buttons,
+                    [box = *box](std::uint8_t button) { synth::BglCourierFees::get().answered(box, button); });
+                if (!shown) fees.answered(*box, synth::BglCourierFees::NOT_SHOWN);
+                REX::INFO("SYNTH courier fee of letter {}: {}", box->letterId, shown ? "asked" : "not asked (no message box)");
             }
         } catch (...) {}
         if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active()) {

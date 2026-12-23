@@ -2,6 +2,7 @@
 
 #include "core/snapshot.hpp"
 #include "core/quest_choices.hpp"
+#include "features/bgl/BglCourierFees.h"
 #include "features/bgl/BglLetterInbox.h"
 #include "features/bgl/BglPositions.h"
 #include "features/npcs/CharacterPlacement.h"
@@ -599,7 +600,7 @@ struct GameRpcReads final {
     std::function<bool()> quest_tracking;    // Whether quest tracking is negotiated, for the `tracked` member.
     bool perception{};                       // Whether actor.perception is offered (flat only; VR has no scan).
     PositionsReader positions;               // Empty: actors.positions is not offered (flat only; VR has no reader).
-    bool letters{};                          // Whether bgl.letter.deliver is offered (flat only; VR has no message box yet).
+    bool letters{};                          // Whether bgl.letter.deliver and .collect are offered (flat only; VR has no message box yet).
     NpcTravelStarter travel;                 // Empty: npc.travel is not offered (flat only; VR moves no one).
     NpcSayer say;                            // Empty: npc.say is not offered (flat only, like npc.travel).
     GestureChecker gestures;                 // Empty: gesture.check is not offered (flat only; VR plays no gesture).
@@ -942,6 +943,38 @@ namespace game_rpc_detail {
                                                                      : "unknown";
             return RpcResult::success(json::Value{json::Value::Object{
                 {"playthrough_id", playthrough->as_string()}, {"letter_id", *letter_id}, {"state", std::string{state}}}});
+        });
+        // The courier's fee for a letter the player wrote: keeps the question for the game thread's message box, or answers
+        // how it stands.
+        table.add("bgl.letter.collect", [](const json::Value& params) {
+            using Fees = BglCourierFees;
+            const auto number = [&params](std::string_view key, std::uint64_t maximum) -> std::uint64_t {
+                const auto* value = params.find(key);
+                const auto* held = value == nullptr ? nullptr : std::get_if<std::uint64_t>(&value->storage());
+                return held == nullptr || *held > maximum ? 0 : *held;
+            };
+            const auto* playthrough = params.find("playthrough_id");
+            const auto* mode = params.find("mode");
+            const auto* to = params.find("to_name");
+            const auto generation = number("errand_generation", core::RuntimeGeneration::maximum_wire_value);
+            const auto letter = number("letter_id", core::RuntimeGeneration::maximum_wire_value);
+            const auto fee = number("fee", Fees::MAX_FEE);
+            if (!only_keys(params, {"playthrough_id", "errand_generation", "letter_id", "mode", "to_name", "fee"}) || !playthrough ||
+                !valid_scoped_id(*playthrough) || !generation || !letter || !fee || !mode || !mode->is_string() ||
+                (mode->as_string() != "ask" && mode->as_string() != "release") || !valid_letter_text(to, Fees::MAX_TO, Fees::MAX_TO * 4))
+                return RpcResult::failure("invalid_params");
+            const auto answer = Fees::get().collect(playthrough->as_string(), generation, letter, mode->as_string() == "release",
+                                                    to->as_string(), static_cast<std::uint32_t>(fee));
+            if (answer.refusal == Fees::Refusal::not_ready) return RpcResult::failure("failed");
+            if (answer.refusal == Fees::Refusal::full) return RpcResult::failure("busy");
+            const auto state = answer.state == Fees::State::paid       ? "paid"
+                               : answer.state == Fees::State::free     ? "free"
+                               : answer.state == Fees::State::declined ? "declined"
+                               : answer.state == Fees::State::unknown  ? "unknown"
+                                                                       : "waiting";
+            return RpcResult::success(json::Value{json::Value::Object{
+                {"playthrough_id", playthrough->as_string()}, {"errand_generation", generation}, {"letter_id", letter},
+                {"state", std::string{state}}, {"charged", std::uint64_t{answer.charged}}}});
         });
     }
     if (reads.travel) {

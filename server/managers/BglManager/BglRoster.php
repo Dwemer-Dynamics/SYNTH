@@ -168,7 +168,7 @@ final class BglRoster
                     $load, $journal),
                 'player_letters' => !$entries ? [] : array_map(static fn (array $letter): array => [
                     'id' => $letter['id'], 'date' => $journal->dateTimeOf($letter['gamets']),
-                    'state' => $letter['read'] ? 'read' : ($load['gamets'] >= $letter['arrives_gamets'] ? 'arrived' : 'travelling'),
+                    'state' => BglLetters::sentStatus($letter['postage'], $letter['read'], $load['gamets'] >= $letter['arrives_gamets']),
                     'text' => mb_substr($letter['body'], 0, self::LIFE_TEXT, 'UTF-8'),
                 ], BglLife::playerLetters(null, $playthroughId, (string) $row['npc_form_id'], $load, self::LIFE_LISTED)),
                 'encounters' => !$entries ? [] : array_map(static fn (array $met): array => [

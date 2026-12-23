@@ -226,7 +226,7 @@ final class BglInnerLife
         }
         // The player's letters that reached the NPC and that it has not read: this run reads them and may answer.
         $mail = array_values(array_filter(BglLife::playerLetters(null, $playthroughId, $formId, $load, self::MAIL_READ),
-            static fn (array $sent): bool => !$sent['read'] && $sent['arrives_gamets'] <= $now));
+            static fn (array $sent): bool => !$sent['read'] && $sent['postage'] === 'sent' && $sent['arrives_gamets'] <= $now));
         $reply = $mail !== [] && self::lettersEnabled();
         $letter = $reply || ($diaryDue && $letterGap && self::companion($npc) && self::lettersEnabled());
         $place = self::place($playthroughId, $formId, $npc, $now);

@@ -1,0 +1,1 @@
+[{"accepted":true,"decoded":{"type":"request","id":23,"method":"bgl.letter.collect","params":{"playthrough_id":"playthrough-7f3a","errand_generation":4,"letter_id":12,"mode":"ask","to_name":"Piper Wright","fee":10},"deadline_ms":1500}}]
