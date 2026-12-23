@@ -28,6 +28,7 @@ use Synth\Workers\GameplayWorldKnowledge\GameplayWorldKnowledgeWorker;
 use Synth\Workers\RumorJudge\RumorJudgeWorker;
 use Synth\Workers\RumorScan\RumorScanWorker;
 use Synth\Workers\Speech\SpeechWorker;
+use Synth\Workers\TimelinePrune\TimelinePruneWorker;
 use Synth\Workers\WaitDiary\WaitDiaryWorker;
 
 final class WorkerRegistry
@@ -54,6 +55,7 @@ final class WorkerRegistry
         RumorJudgeWorker::NAME => RumorJudgeWorker::class,
         ItemDescriptionsWorker::NAME => ItemDescriptionsWorker::class,
         CharacterGenerateWorker::NAME => CharacterGenerateWorker::class,
+        TimelinePruneWorker::NAME => TimelinePruneWorker::class,
         // The former name of memory-context, in no lane; kept so older launch scripts still work.
         MemoryWorker::NAME => MemoryWorker::class,
     ];
@@ -83,6 +85,7 @@ final class WorkerRegistry
             RumorScanWorker::NAME,
             RumorJudgeWorker::NAME,
             ItemDescriptionsWorker::NAME,
+            TimelinePruneWorker::NAME,
         ],
         'speech' => [SpeechWorker::NAME],
     ];
@@ -101,6 +104,8 @@ final class WorkerRegistry
         Player2HealthWorker::NAME => 5,
         SpeechWorker::NAME => 1,
         ExtensionEventsWorker::NAME => 5,
+        // Housekeeping that reads every stored load.
+        TimelinePruneWorker::NAME => 600,
     ];
 
     /**

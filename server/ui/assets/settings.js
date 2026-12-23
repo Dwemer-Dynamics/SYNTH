@@ -39,17 +39,24 @@ const synthSettingsLayout = (() => {
     const COMPACT = ['Witnessed Facts', 'Learning From Background Life', 'Rumor Sizes', 'Rumor Scoring'];
     const REACH = {values: ['witnesses', 'region', 'neighbours', 'commonwealth'],
         names: {witnesses: 'Witnesses', region: 'Local Area', neighbours: 'Neighbouring Areas', commonwealth: 'All Of The Commonwealth'}};
-    const EVENT_TILES = {keeps: true, more: 'Other Event Types', list: [
+    // `splits` opens an older, wider value into the tiles that replaced it (HistorySources).
+    const EVENT_TILES = {keeps: true, more: 'Other Event Types', splits: {infoaction: ['npc_action', 'player_action', 'waiting']}, list: [
         [['backgroundchat'], 'Background Speech', 'NPCs hear background lines spoken near them.'],
         [['reading_event'], 'Books You Read', 'NPCs who saw you read a book know about it.'],
         [['quest_events', 'quest_observation'], 'Quest Progress', 'Followers who were with you know your quest objectives and results.'],
         [['player_event'], 'Party, Levels And Fights', 'NPCs know when someone joins or leaves you, you level up or a fight ends.'],
-        [['infoaction'], 'Actions And Waiting', 'NPCs know what others near them did, and when you waited or slept.'],
+        [['npc_action'], 'NPC Actions', 'NPCs near them and your party know what NPCs did.'],
+        [['player_action'], 'Your Actions', 'NPCs near you and your party know what you did.'],
+        [['travel'], 'Places You Travel', 'Your party knows where you have been.'],
+        [['waiting'], 'Waiting And Sleeping', 'NPCs know when you skipped time.'],
+        [['bgl_thought'], 'Background Life Thoughts', 'NPCs remember thoughts they had while you were away.'],
+        [['bgl_talk'], 'Background Life Talks', 'NPCs remember what they talked about with others while you were away.'],
+        [['editor_note'], 'Notes From The Editor', 'NPCs know the notes you gave them in their history.'],
         [['actor_equipment'], 'Gear Changes', 'NPCs notice when you or others change clothes or weapons.'],
         [['visual_result'], 'PipVision Pictures', 'NPCs remember what a PipVision picture showed.'],
     ]};
     const SMALL_EVENT_TILES = {keeps: true, list: [
-        [['fast_travel'], 'Places You Travel', 'Your party knows where you have been.'],
+        [['fast_travel'], 'Fast Travel', 'Your fast travels are recorded.'],
         [['location_cleared'], 'Places You Clear', 'NPCs know which places you and your party cleared.'],
         [['crime_witnessed'], 'Crimes They See', 'Witnesses remember a theft, an attack or a murder.'],
         [['downed'], 'People Going Down', 'NPCs notice when someone falls badly hurt.'],
@@ -164,22 +171,24 @@ const synthSettingsLayout = (() => {
         ],
         'context-knowledge': [
             ['Prompt Sections', '🧩', [
-                ['', 'Choose what NPC dialogue prompts show, omit or group.', [CONTEXT]],
+                ['', 'Choose what NPC dialogue prompts show, omit or group.', [CONTEXT, ['FIRST_MEETING_EXCHANGES', {unit: 'exchanges'}]]],
                 ['Reply Instructions', 'Guidance and answer rules sent with every reply.', ['PROMPT_HEAD', ['EMOTEMOODS', {chips: true}],
                     ['PROMPT_HEAD_MARKDOWN_ENABLED', {more: true}]]]]],
             ['History', '📜', [
                 ['Conversation History', '', [['CONTEXT_HISTORY', {presets: [1, 67, 134, 200]}], ['CONTEXT_HISTORY_MAX_TOKENS', {unit: 'tokens'}],
                     ['COMPACT_NPC_CONTEXT_HISTORY', {choices: ['Line By Line', 'Compact Story']}], 'PROMPT_TIMESTAMP', 'PROMPT_TIMESTAMP_EXACT',
-                    ['CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', {more: true}]]],
+                    ['CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', {more: true}], ['GAME_START_DATE', {date: true, more: true}]]],
                 ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT', ['EVENT_TYPE_FILTER', {tiles: EVENT_TILES}]]],
-                ['Small Gameplay Events', '', [['WORLD_EVENTS_IGNORED', {tiles: SMALL_EVENT_TILES}], 'PLAYER_CONSUME_HISTORY']],
-                ['Save Loading', 'What happens to memories when you load an older save.', ['NEVER_CLEAR_RELATIONSHIP_DATA', ['SAVE_ROLLBACK_PROMPT_DAYS', {unit: 'days'}]]]]],
+                ['Small Gameplay Events', '', ['SMALL_GAMEPLAY_EVENTS', ['WORLD_EVENTS_IGNORED', {tiles: SMALL_EVENT_TILES}], 'PLAYER_CONSUME_HISTORY',
+                    ['PLAYER_CONSUME_REPEAT_SECONDS', {unit: 'seconds'}], ['HARVEST_REPEAT_SECONDS', {unit: 'seconds'}]]],
+                ['Save Loading', 'What happens to memories when you load an older save.', ['NEVER_CLEAR_RELATIONSHIP_DATA', ['SAVE_ROLLBACK_PROMPT_DAYS', {unit: 'days'}],
+                    ['SAVED_TIMELINES_KEPT', {unit: 'timelines', more: true}]]]]],
             ['Scene', '🏞️', [
                 ['Items', '', ['GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'SHORTER_NEARBY_ITEM_LIST', 'ITEM_AUTO_DESCRIPTIONS_ENABLED',
                     ['ITEM_AUTO_DESCRIPTIONS_PER_HOUR', {min: 1, max: 120}], ['ITEM_BLACKLIST', {more: true}]]],
-                ['Places', '', ['LOCATION_VICINITY', ['LOCATION_NEAR_METRES', {unit: 'metres'}], 'NPC_GO_TO_DISCOVERED',
+                ['Places', '', ['LOCATION_VICINITY', ['LOCATION_BESIDE_METRES', {unit: 'metres'}], ['LOCATION_NEAR_METRES', {unit: 'metres'}], 'NPC_GO_TO_DISCOVERED',
                     ['LOCATION_BLACKLIST', {more: true}]]],
-                ['NPC Perception', '', ['NPC_PERCEPTION_ENABLED', ['NPC_PERCEPTION_MAX_AGE_SECONDS', {unit: 'seconds'}], 'POWER_AWARENESS_ENABLED',
+                ['NPC Perception', '', ['NPC_PERCEPTION_ENABLED', ['NPC_PERCEPTION_MAX_AGE_SECONDS', {unit: 'seconds'}], 'NPC_PERCEPTION_REMEMBER', 'POWER_AWARENESS_ENABLED',
                     'CONDITION_CONTEXT_ENABLED', ['VISUAL_CONTEXT_SCENE_TTL_MINUTES', {unit: 'minutes', more: true}],
                     ['VISUAL_CONTEXT_PROMPT_MAX_CHARS', {unit: 'characters', more: true}],
                     ['NPC_VIEW_PICTURE_MODE', {more: true, names: {off: 'Off', shared: 'Shared View'},
@@ -190,7 +199,8 @@ const synthSettingsLayout = (() => {
                 ['Memory Summaries', '', ['FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS', 'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL',
                     'MIDDLE_TERM_MEMORY_ENABLED', ['MIDDLE_TERM_MEMORY_MIN_MEMORIES', {unit: 'memories'}],
                     ['FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_MIN_EVENTS', {unit: 'events', more: true}]]],
-                ['Memory In Replies', '', ['FEATURES@MEMORY_EMBEDDING@ENABLED', 'MEMORY_RECALL_LIMIT', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'SHORT_TERM_MEMORY_SCENES']],
+                ['Memory In Replies', '', ['FEATURES@MEMORY_EMBEDDING@ENABLED', 'MEMORY_RECALL_LIMIT', ['BRIDGING_MEMORIES', {unit: 'memories', more: true}],
+                    'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'SHORT_TERM_MEMORY_SCENES']],
                 ['MiniMe', 'A small local helper that finds memories by meaning.', ['FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC',
                     ['FEATURES@MEMORY_EMBEDDING@TXTAI_URL', {more: true}]]]]],
             ['Lore In Replies', '📚', [['', 'Lore articles and rumors added to each reply.', [['WORLDKNOWLEDGE_AMOUNT', {values: ['1', '2', '3']}],
@@ -198,7 +208,10 @@ const synthSettingsLayout = (() => {
                 'WORLDKNOWLEDGE_RUMORS_IN_PROMPT', ['WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS', {unit: 'days'}]]]]],
             ['Characters Over Time', '⏳', [
                 ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', ['RELATIONSHIPS_UPDATE_CHANCE', {control: 'chance', unit: 'percent'}], 'AUTHORED_RELATIONSHIPS_ENABLED']],
-                ['Dynamic Profiles', '', ['DYNAMIC_PROFILE', ['CONTEXT_HISTORY_DYNAMIC_PROFILE', {unit: 'events'}], ['DYNAMIC_PROFILE_FIELDS', {tiles: PROFILE_TILES}],
+                ['Dynamic Profiles', '', ['DYNAMIC_PROFILE', ['DYNAMIC_PROFILE_MIN_EVENTS', {unit: 'events', more: true}],
+                    ['DYNAMIC_PROFILE_SKIP_BELOW_EVENTS', {unit: 'events', more: true}], ['CONTEXT_HISTORY_DYNAMIC_PROFILE', {unit: 'events'}],
+                    ['DYNAMIC_PROFILE_MAX_TOKENS', {unit: 'tokens', more: true}], ['DYNAMIC_PROFILE_INTERVAL_HOURS', {unit: 'game hours', more: true}],
+                    ['DYNAMIC_PROFILE_FIELDS', {tiles: PROFILE_TILES}],
                     'AUTO_LOCK_PROFILE', 'AUTOFILL_CUSTOM_PROFILES', ['AUTOFILL_CUSTOM_PROFILES_TRIGGER', {min: 10, max: 100}], 'NPC_HYPNOSIS_ENABLED']],
                 ['First Biographies', '', ['BIOGRAPHY_AUTOFILL_ENABLED', ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}]]],
                 ['NPC Diaries', ['The writing prompt is in the ', ['Prompts Manager', '/configuration', {tab: 'prompts'}], '. Allow each NPC on the ',
@@ -478,7 +491,8 @@ SynthUi.page('settings', ctx => {
         player_illness: 'Falling Ill', player_magazine_read: 'Reading A Magazine', player_speech_challenge: 'Speech Challenge'};
     const BUCKETS = {enabled_sections: 'Top-Level Sections', enabled_character_subsections: 'Character Subsections', enabled_appearance_subsections:
         'Appearance / State Subsections', enabled_general_subsections: 'General Instruction Subsections',
-        enabled_world_details: 'World Details', enabled_extra_sections: 'Scene And Story Sections', enabled_nearby_actor_subsections: 'Nearby Actor Details'};
+        enabled_world_details: 'World Details', enabled_extra_sections: 'Scene And Story Sections', enabled_added_sections: 'Observed Scene Sections',
+        enabled_nearby_actor_subsections: 'Nearby Actor Details'};
 
     const PICKERS = ['LOCATION_BLACKLIST', 'ITEM_BLACKLIST'];
 
@@ -1041,7 +1055,7 @@ SynthUi.page('settings', ctx => {
             return {control: input, field: input, check, read: () => (input.value.trim() === '' ? '' : Number(input.value)), write: value => { input.value = value ?? ''; }};
         }
         const long = type === 'longstring';
-        const input = long ? h('textarea', {id, disabled, rows: 4, spellcheck: 'true'}) : h('input', {type: type === 'url' ? 'url' : 'text', id, disabled});
+        const input = long ? h('textarea', {id, disabled, rows: 4, spellcheck: 'true'}) : h('input', {type: type === 'url' ? 'url' : extra.date ? 'date' : 'text', id, disabled});
         return {control: input, read: () => input.value, write: value => { input.value = value === null || value === undefined ? '' : String(value); }};
     };
 
@@ -1094,6 +1108,7 @@ SynthUi.page('settings', ctx => {
         const boxes = tiles.list.map(() => h('input', {type: 'checkbox', disabled}));
         const raw = tiles.more ? h('input', {type: 'text', disabled, 'aria-label': tiles.more}) : null;
         let initial = '', list = [];
+        const parse = value => [...new Set(listOf(value).flatMap(entry => tiles.splits?.[entry.toLowerCase()] ?? [entry]))];
         const paint = () => {
             const have = new Set(list.map(value => value.toLowerCase()));
             tiles.list.forEach(([values], index) => {
@@ -1106,7 +1121,7 @@ SynthUi.page('settings', ctx => {
         };
         const show = () => {
             // An undone change gives back the saved text, not a reformatted one.
-            const before = listOf(initial);
+            const before = parse(initial);
             if (raw) raw.value = before.length === list.length && list.every(value => before.includes(value)) ? initial : list.join(', ');
         };
         boxes.forEach((box, index) => box.addEventListener('change', () => {
@@ -1115,11 +1130,11 @@ SynthUi.page('settings', ctx => {
             list = box.checked === !tiles.keeps ? [...rest, ...values] : rest;
             show();
         }));
-        raw?.addEventListener('input', () => { list = listOf(raw.value); paint(); });
+        raw?.addEventListener('input', () => { list = parse(raw.value); paint(); });
         const write = value => {
             if (text) {
                 initial = String(value ?? '');
-                list = listOf(initial);
+                list = parse(initial);
                 if (raw) raw.value = initial;
             } else {
                 let saved = value;
@@ -1133,7 +1148,7 @@ SynthUi.page('settings', ctx => {
                 h('label', {class: 'st-context-option', title: values.join(', ')}, boxes[index], h('code', {text: name}), h('span', {class: 'st-help', text: help})))));
         const made = {control, read, write, wide: true};
         if (raw) {
-            const typed = value => { raw.value = value; list = listOf(value); paint(); };
+            const typed = value => { raw.value = value; list = parse(value); paint(); };
             control.append(h('details', {class: 'st-tiles-more'}, h('summary', {text: tiles.more}),
                 h('div', {class: 'st-pick-field'}, raw, pickButton(key, {read, write: typed}))));
         }

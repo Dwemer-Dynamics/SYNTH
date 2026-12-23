@@ -363,6 +363,9 @@ class ConfigManager
             || ($normalised > 0 && \Synth\Core\DbManager\Dao\IttConnectorDao::current()->find($normalised) === null))) {
             throw new InvalidArgumentException('Choose a saved vision connector or None.');
         }
+        if ($key === 'GAME_START_DATE' && !\Synth\Managers\ContextManager\GameStartDate::valid($normalised)) {
+            throw new InvalidArgumentException('Use a date such as 2287-10-23.');
+        }
         if ($key === 'CHAT_BACKUP_AFTER_SECONDS' && (!is_int($normalised) || $normalised < 0 || $normalised > 120)) {
             throw new InvalidArgumentException('Use 0 to 120 seconds before switching to the backup.');
         }

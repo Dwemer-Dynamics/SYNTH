@@ -323,7 +323,9 @@ public:
             .admission = std::move(admission), .on_terminal = std::move(on_terminal),
             .recent_npc_pending = recent_npc, .preceding_player = preceding_player, .gesture = std::move(gesture),
             .drunk_until_ticks = drunk_until,
-            .prepare_rechat = dialogue.timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready()});
+            .prepare_rechat = dialogue.timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready(),
+            .music_song_intro = dialogue.music_song_intro,
+            .music_song = dialogue.music_song});
         if (dialogue.speech && dialogue.speech->message_id && dialogue.speech->utterance_id.starts_with("autochat.") &&
             snapshot && std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
             wire_actor_key(std::get<protocol_native::Identity>(dialogue.speaker)) == wire_actor_key(wire_identity(snapshot->player())))
@@ -361,7 +363,17 @@ public:
         const auto timing = client_.speech_timing();
         line_timing_.configure(timing ? LineTiming::Settings{timing->gap_ms, timing->variation_percent,
             timing->overlap_chance, timing->overlap_ms, timing->voices} : LineTiming::Settings{});
+        if (failed_playback_caption_ && failed_playback_caption_->music_song) {
+            failed_playback_caption_->mark_delivery(presentation::DialogueDelivery::discarded);
+            failed_playback_caption_.reset();
+        }
         captions_.enqueue_failed(failed_playback_caption_);
+        if (!menu_open) {
+            if (const auto song_speaker = playback_.active_music_song_speaker(generation);
+                song_speaker && !runtime.can_continue_performance(*song_speaker)) {
+                playback_.interrupt_music_song(generation);
+            }
+        }
         if (!failed_playback_caption_ && !playback_.pump(generation,
             [&runtime](const auto& owner, bool discard) { return runtime.set_speech_owner(owner, discard); },
             &failed_playback_caption_, core::SnapshotClock::now(), !rechat_voice_.idle(),
@@ -369,7 +381,13 @@ public:
             notify_(failed_playback_caption_ ? "SYNTH voice playback failed; dialogue remains available as text"
                                              : "SYNTH voice playback failed");
         }
-        if (!menu_open) refresh_active_speech_spatial(playback_, primary_pose_, generation, runtime);
+        if (!menu_open) {
+            if (const auto song_speaker = playback_.active_music_song_speaker(generation);
+                song_speaker && !runtime.can_continue_performance(*song_speaker)) {
+                playback_.interrupt_music_song(generation);
+            }
+            refresh_active_speech_spatial(playback_, primary_pose_, generation, runtime);
+        }
         // Settings > Conversations timing: when the last line became audible decides the gap, and each line draws once
         // whether its reply may start over its end. A reply not offered here waits in the ordinary queue.
         const auto line = playback_.started_token();
@@ -390,11 +408,16 @@ public:
         // If menu pause is disabled, keep the running mix. Never capture actors in a menu.
         const bool original = playback_.audible_foreground(generation);
         const bool reply = rechat_voice_.audible_foreground(generation);
+        const bool song_playing = playback_.playing_music_song(generation);
         if (mixing_ != (original && reply)) {
             mixing_ = original && reply;
             playback_.set_game_mix(mixing_ ? gain * 0.5F : gain, menu_open, audio_.muffle);
         }
-        runtime.duck_music(audio_.duck_music && (original || reply));
+        runtime.duck_music((audio_.duck_music && (original || reply)) || song_playing);
+        if (failed_playback_caption_ && failed_playback_caption_->music_song) {
+            failed_playback_caption_->mark_delivery(presentation::DialogueDelivery::discarded);
+            failed_playback_caption_.reset();
+        }
         captions_.enqueue_failed(failed_playback_caption_);
         flush_speech_receipts(generation);
     }
@@ -422,6 +445,10 @@ public:
                  const std::shared_ptr<RechatPrefetch>& prefetch = {}) {
         // Even a text-only reply ends the wait before caption or worker admission.
         cancel_filler();
+        if (dialogue.music_song && (!dialogue.speech || dialogue.speech->status == "failed")) {
+            if (caption) caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            return;
+        }
         if (!dialogue.speech || dialogue.speech->status == "failed")
             captions_.enqueue(caption);
         if (dialogue.speech) {
@@ -499,15 +526,19 @@ private:
             terminal_.load(std::memory_order_acquire)) {
             return;
         }
+        const auto effective_deadline_ms = dialogue.music_song
+            ? std::max<std::uint64_t>(speech.deadline_ms, SynthClient::music_song_wait_timeout_ms)
+            : speech.deadline_ms;
         const auto deadline = std::min(tasks::TaskLanes::Clock::now() +
-                              std::chrono::milliseconds{speech.deadline_ms},
+                              std::chrono::milliseconds{effective_deadline_ms},
             caption && caption->admission && caption->admission->start_by
                 ? *caption->admission->start_by : tasks::TaskLanes::Clock::time_point::max());
-        // A speculative caption cannot fall through to the independent subtitle queue.
-        const auto fallback = [this, caption, prefetch](std::string message) {
+        // A speculative caption or failed song cannot fall through to the independent text-only subtitle queue.
+        const auto fallback = [this, caption, prefetch, is_music_song = dialogue.music_song](std::string message) {
             const auto parent = prefetch ? prefetch->timed_parent() : nullptr;
-            if (parent && parent->prepare_rechat) caption->mark_delivery(presentation::DialogueDelivery::discarded);
-            else {
+            if (is_music_song || (parent && parent->prepare_rechat)) {
+                if (caption) caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            } else {
                 notify_(std::move(message));
                 captions_.enqueue(caption);
             }
@@ -771,8 +802,8 @@ private:
         }
         if (stopped(cancellation)) return;
         if (tasks::TaskLanes::Clock::now() >= deadline) {
-            if (timed_parent && timed_parent->prepare_rechat) {
-                caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            if (dialogue.music_song || (timed_parent && timed_parent->prepare_rechat)) {
+                if (caption) caption->mark_delivery(presentation::DialogueDelivery::discarded);
                 return;
             }
             notify_("SYNTH voice deadline reached; delivering text only");
@@ -805,13 +836,15 @@ private:
         if (!playback_.enqueue(audio::NativeClip{line.generation, line.request_id, line.turn_id,
                                                  dialogue.speech->utterance_id, std::move(speaker_id),
                                                  std::move(shared), volume, pan,
-                                                 audio_.pre_clip_ms,
-                                                 audio_.post_clip_ms, cancellation,
+                                                 dialogue.music_song ? 0U : audio_.pre_clip_ms,
+                                                 dialogue.music_song ? 0U : audio_.post_clip_ms, cancellation,
                                                  std::move(facing),
                                                  caption, std::move(animation), std::move(speech_owner), std::move(spatial_settings),
                                                  std::move(hold), std::move(timed_parent),
                                                  dialogue.timing == protocol_native::Dialogue::Timing::interrupt,
-                                                 std::move(parent_receipt)})) {
+                                                 std::move(parent_receipt),
+                                                 dialogue.music_song_intro,
+                                                 dialogue.music_song})) {
             throw std::runtime_error{"native playback queue rejected speech"};
         }
         trace_->record(diagnostics::ConversationStage::audio_queued,line.generation,line.context_sequence,line.request_id,line.line_id);

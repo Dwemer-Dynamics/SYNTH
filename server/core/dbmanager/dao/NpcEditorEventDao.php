@@ -13,6 +13,10 @@ final class NpcEditorEventDao
 {
     use UsesEntityManager;
 
+    // The marker text of a note the NPC editor wrote, and of one the NPC noticed itself (recordSights).
+    private const NOTE = 'Private event';
+    public const SIGHT = 'Private sighting';
+
     /** Web transaction boundary. A claimed native request must instead own the outer transaction. */
     public function write(array $scope, array $bindings, ?string $body, ?int $eventId): array
     {
@@ -52,8 +56,35 @@ final class NpcEditorEventDao
             fn (): array => $this->writeLocked($scope, $bindings, $body, null), 2000);
     }
 
+    /**
+     * Keeps what one NPC noticed (NotableSights) as private notes at the save's newest context, inside the caller's native
+     * request lock on this same connection.
+     *
+     * @param array{session_id: string, generation: int, playthrough_id: string, runtime_variant: string} $save
+     * @param list<string> $bodies
+     */
+    public function recordSights(array $save, int $actorIdentityId, array $bodies): void
+    {
+        $npc = $this->connection()->fetchAssociative(
+            "SELECT n.id, r.runtime_actor_id FROM public.core_npc n LEFT JOIN public.core_npc_runtime_actor r
+                ON r.character_id=n.id AND r.playthrough_id=? AND r.status='active'
+             WHERE n.actor_identity_id=? ORDER BY n.id LIMIT 1", [$save['playthrough_id'], $actorIdentityId]
+        );
+        if (!$npc) {
+            return;
+        }
+        $save['snapshot_sequence'] = (int) $this->connection()->fetchOne(
+            'SELECT max(snapshot_sequence) FROM public.core_runtime_context WHERE session_id=? AND generation=?',
+            [$save['session_id'], $save['generation']]
+        );
+        $bindings = [$actorIdentityId => ['npc_id' => (int) $npc['id'], 'runtime_actor_id' => $npc['runtime_actor_id']]];
+        foreach ($bodies as $body) {
+            $this->writeLocked($save, $bindings, $body, null, self::SIGHT);
+        }
+    }
+
     /** Session lock precedes the save rollback lock in both entry points. */
-    private function writeLocked(array $scope, array $bindings, ?string $body, ?int $eventId): array
+    private function writeLocked(array $scope, array $bindings, ?string $body, ?int $eventId, string $marker = self::NOTE): array
     {
         $db = $this->connection();
         $db->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-save-rollback:' || ?, 0))", [$scope['playthrough_id']]);
@@ -63,7 +94,7 @@ final class NpcEditorEventDao
             throw new RuntimeException('Save changed.');
         }
         return $eventId === null
-            ? $this->record($scope, array_keys($bindings), $body, (int) $context['ticks'])
+            ? $this->record($scope, array_keys($bindings), $body, (int) $context['ticks'], $marker)
             : $this->remove($scope, array_key_first($bindings), $eventId);
     }
 
@@ -126,17 +157,17 @@ final class NpcEditorEventDao
         }
     }
 
-    private function record(array $s, array $actors, string $body, int $ticks): array
+    private function record(array $s, array $actors, string $body, int $ticks, string $marker): array
     {
         $now = time();
         $id = $this->connection()->fetchOne(
             "WITH marker AS (
                 INSERT INTO public.core_context_event(type,data,sess,gamets,localts,ts,people,location,party,delivery_state,
                     synth_session_id,synth_generation,synth_context_sequence,synth_request_id)
-                VALUES ('npc_editor','Private event',?,?,?,?,'','','','derived',?,?,?,NULL) RETURNING *
+                VALUES ('npc_editor',?,?,?,?,?,'','','','derived',?,?,?,NULL) RETURNING *
              ) INSERT INTO public.core_history_event(session_id,generation,context_sequence,request_id,playthrough_id,eventlog_rowid,event_payload)
                SELECT synth_session_id,synth_generation,synth_context_sequence,NULL,sess,rowid,to_jsonb(marker) FROM marker RETURNING id",
-            [$s['playthrough_id'], $ticks, $now, $now, $s['session_id'], $s['generation'], $s['snapshot_sequence']]
+            [$marker, $s['playthrough_id'], $ticks, $now, $now, $s['session_id'], $s['generation'], $s['snapshot_sequence']]
         );
         if (!$id || $this->connection()->executeStatement(
             'INSERT INTO public.core_npc_editor_memory(history_event_id,actor_identity_id,body)
@@ -199,7 +230,7 @@ final class NpcEditorEventDao
                 "SELECT 1 FROM public.core_context_event e JOIN public.core_history_event h ON h.eventlog_rowid=e.rowid
                  WHERE e.rowid=? AND h.id=? AND to_jsonb(e)=h.event_payload AND e.sess=h.playthrough_id
                    AND e.synth_session_id=h.session_id AND e.synth_generation=h.generation AND e.synth_context_sequence=h.context_sequence
-                   AND e.synth_request_id IS NULL AND e.data='Private event' AND e.people='' AND e.party='' AND e.location=''
+                   AND e.synth_request_id IS NULL AND e.data IN ('Private event','Private sighting') AND e.people='' AND e.party='' AND e.location=''
                    AND e.utterance_id IS NULL AND e.gamets>0 FOR UPDATE OF e", [$row, $id])) {
             return ['status' => 'conflict'];
         }
