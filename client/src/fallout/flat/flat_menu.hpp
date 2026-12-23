@@ -53,6 +53,11 @@ std::optional<core::CancellationToken> chat_session() noexcept;
 // The chat pickers: publish the acknowledged control state; take the page's one pending change.
 void publish_controls(client::MenuBridgeCodec::Controls state);
 std::optional<client::MenuBridgeCodec::ControlChange> take_control() noexcept;
+// The passive Recent Context viewer: shown in corner (0-3) while show is true, never focused; close destroys it.
+namespace recent {
+void pump(bool show, std::uint64_t generation, unsigned corner) noexcept;
+void close() noexcept;
+}
 #else
 inline bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool) { return false; }
 inline void set_scale(std::uint32_t) noexcept {}
@@ -65,5 +70,9 @@ inline std::optional<MenuRequest> take_request() noexcept { return {}; }
 inline std::optional<core::CancellationToken> chat_session() noexcept { return {}; }
 inline void publish_controls(client::MenuBridgeCodec::Controls) {}
 inline std::optional<client::MenuBridgeCodec::ControlChange> take_control() noexcept { return {}; }
+namespace recent {
+inline void pump(bool, std::uint64_t, unsigned) noexcept {}
+inline void close() noexcept {}
+}
 #endif
 }
