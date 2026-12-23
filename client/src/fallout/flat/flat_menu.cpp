@@ -206,6 +206,8 @@ bool listening{}, focused{}, companion_orders_ready{};
 std::optional<MenuRequest> host_request;
 std::optional<Codec::ControlChange> control_change;
 std::optional<Codec::Controls> controls_sent;
+// The items the Item NPC panel listed at this opening, in the page's order (PluginSession::item_npc_choices).
+std::vector<core::TalkingObjectIdentity> itemNpcChoices;
 
 // A reply is valid only on the opening and recent context that requested it.
 struct Suggestions {
@@ -592,6 +594,22 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             scene->player().playthrough_id() != target.playthrough_id)) return false;
         allowed.initial_utilities = utilities;
         allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
+        // Item NPC (CHIM 4 screen 03): the aimed or held item first, then named single items nearby, nearest first.
+        itemNpcChoices.clear();
+        if (!utilities && owner->connection_ready() && owner->object_npcs_ready()) {
+            std::vector<std::string> labels;
+            const auto scan = core::scan_talking_object(*scene);
+            for (const auto& item : owner->item_npc_choices(*scene)) {
+                const bool aimed = labels.empty() && scan.object && scan.object->identity == item.identity;
+                // About 70 game units to the metre.
+                const auto metres = std::max<long long>(1, std::llround(item.distance / 70.0));
+                labels.push_back(item.display_name + (item.held ? " (held)" : aimed ? " (aimed at)"
+                    : ", " + std::to_string(metres) + " m away"));
+                itemNpcChoices.push_back(item.identity);
+            }
+            codec.item_npc_items(std::move(labels));
+            allowed.item_npc = true;
+        }
         allowed.place_stored = owner->place_stored(*scene);
         const auto info_hud = ui::MenuFramework::status_hud_shown();
         allowed.info_hud = info_hud.has_value();
@@ -747,6 +765,22 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
         // A press the card cannot take now (busy, or for a place no longer shown) still gets the state shown again.
         if (!owner->place_action(std::move(request))) codec.place_resend();
+        return true;
+    }
+    if (event.item_npc) {
+        // A refused Create NPC keeps the panel open with the reason; a queued one closes the menu, and the HUD tells the
+        // result once the server answers.
+        const auto& press = *event.item_npc;
+        std::string refusal;
+        if (!owner->connection_ready() || !owner->object_npcs_ready() || target.session.is_cancelled() ||
+            press.item >= itemNpcChoices.size() || scene->player().playthrough_id() != target.playthrough_id)
+            refusal = "Item NPCs are not available right now. Close the menu and try again.";
+        else if (auto created = client::ObjectNpcs::menu_command(press.name, press.bio, press.is_private, press.voice); !created)
+            refusal = "Type a name of up to 64 characters and a description of up to 1000 characters.";
+        else
+            refusal = owner->make_item_npc(scene, std::move(*created), itemNpcChoices[press.item]);
+        if (!refusal.empty()) return publish(epoch, codec.item_npc_state(press.request, std::move(refusal)));
+        close();
         return true;
     }
     if (event.settings) {
@@ -1255,6 +1289,7 @@ void close() noexcept {
     picker.reset();
     compareOffer.reset();
     compareReady = false;
+    itemNpcChoices.clear();
     (void)codec.close(true);
     portraits.close();
     exchange.reset();
