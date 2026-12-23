@@ -3576,7 +3576,7 @@ int main() {
                         synth::json::Value{synth::protocol_native::object({{"server_version", "0.1.0"}, {"music_performance", true}})});
                     if (type == "init") {
                         body += make("status", req_id + ":status",
-                            synth::json::Value{synth::protocol_native::object({{"code", "init_accepted"}, {"music_performance", true}})});
+                            synth::json::Value{synth::protocol_native::object({{"code", "init_accepted"}, {"rechat_scene", true}, {"music_performance", true}})});
                     } else if (type == "context") {
                         body += make("status", req_id + ":status",
                             synth::json::Value{synth::protocol_native::object({{"code", "context_accepted"}})});
