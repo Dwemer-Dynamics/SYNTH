@@ -8,6 +8,7 @@
  *        narrators, newest revision first, with their recent revisions, and the narrators retired most recently.
  * - POST narrator/private  {csrf_token, definition_id?, expected_revision?, name, personality, background, style, voice, profile_id, behaviour?}: a new
  *        narrator, or a new revision of definition_id with its required expected_revision -> {"definition_id", "revision_id"}.
+ *        Creating new legacy talking objects (scope='object') is retired in favour of Item NPCs.
  *        Without behaviour (managers/Narrator/NarratorBehaviour) an edit keeps the previous revision's.
  * - POST narrator/private/import  {csrf_token, file}: creates every narrator of a narrator export (1 MiB at most), or none
  *        -> {"created": [definition ids], "unmatched": [names whose profile was not found]}.
@@ -110,7 +111,11 @@ if (!isset($route, $method)) {
         if ($definitionId !== null && !is_string($definitionId)) {
             throw new \InvalidArgumentException('definition_id must be text or null.');
         }
-        [$id, $revisionId] = PrivateNarratorLibrary::save($definitionId === '' ? null : $definitionId, $body);
+        $normalizedId = $definitionId === '' ? null : $definitionId;
+        if ($normalizedId === null && ($body['scope'] ?? null) === 'object') {
+            throw new \InvalidArgumentException('Talking objects have been retired in favour of Item NPCs. Create an Item NPC in game or manage Item NPCs under SYNTH NPCs.');
+        }
+        [$id, $revisionId] = PrivateNarratorLibrary::save($normalizedId, $body);
         synthApiSend(200, ['ok' => true, 'definition_id' => $id, 'revision_id' => $revisionId]);
     } catch (\InvalidArgumentException $invalid) {
         synthApiRefuse(400, $invalid->getMessage(), 'invalid');

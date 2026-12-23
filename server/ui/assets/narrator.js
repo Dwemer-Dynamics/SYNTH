@@ -68,7 +68,7 @@ SynthUi.page('narrator', ctx => {
     const standing = item => {
         const row = roster();
         if (item.builtIn) return {text: row?.selected ? 'Shared settings' : 'Lead Voice', lead: !row?.selected};
-        if (item.scope === 'object') return {text: 'Talking object'};
+        if (item.scope === 'object') return {text: 'Legacy talking object (retired)'};
         const applied = row?.applied.find(entry => entry.definition_id === item.definition_id)?.revision_id ?? 0;
         const lead = !!applied && row.selected === item.definition_id;
         const members = row?.conversation?.included ?? [];
@@ -193,7 +193,7 @@ SynthUi.page('narrator', ctx => {
         if (item.retired) state('Retired');
         else if (at.lead) state('Lead Voice', false);
         else if (item.builtIn) state('Shared settings');
-        else if (item.scope === 'object') state('Revision ' + item.revision_id);
+        else if (item.scope === 'object') state('Legacy · rev ' + item.revision_id);
         else if (!at.applied) state('Not in this save', true, 'In game, use /narrator select ' + item.name);
         else {
             const box = h('input', {type: 'checkbox', disabled: !at.canJoin, 'data-key': 'join-' + id});
@@ -206,7 +206,8 @@ SynthUi.page('narrator', ctx => {
             foot.append(button('send-', 'Send rev ' + item.revision_id, 'This save uses revision ' + at.applied + '. Answer with /narrator accept',
                 'Send revision ' + item.revision_id + ' of ' + item.name + ' to the game', item.revision_id, false));
         }
-        if (opens) foot.append(opener({class: 'button btn-sm', 'data-key': 'edit-' + id, 'aria-label': (item.retired ? 'View ' : 'Edit ') + item.name}, item.retired ? 'View' : 'Edit'));
+        const readOnly = !!item.retired || item.scope === 'object';
+        if (opens) foot.append(opener({class: 'button btn-sm', 'data-key': 'edit-' + id, 'aria-label': (readOnly ? 'View ' : 'Edit ') + item.name}, readOnly ? 'View' : 'Edit'));
         const node = h('article', {class: 'nr-card' + (at.lead ? ' is-active' : '') + (picked.has(id) ? ' is-picked' : '') + (item.retired ? ' is-retired' : '') + (opens ? ' is-openable' : '')},
             pick ? h('label', {class: 'nr-pick'}, pick) : null,
             h('h3', {}, opens ? opener({'data-key': 'name-' + id}, item.name) : item.name), h('div', {class: 'nr-divider'}),
@@ -354,9 +355,14 @@ SynthUi.page('narrator', ctx => {
     // ---- Import, export and retire -----------------------------------------------------------------------------------------
 
     const exportItems = list => {
-        const narrators = list.map(item => ({name: item.name, personality: item.personality, background: item.background, style: item.style, voice: item.voice,
+        const exportable = list.filter(item => item.scope !== 'object');
+        if (!exportable.length) {
+            toast('Legacy talking objects cannot be exported. Manage talking objects as Item NPCs under SYNTH NPCs.');
+            return;
+        }
+        const narrators = exportable.map(item => ({name: item.name, personality: item.personality, background: item.background, style: item.style, voice: item.voice,
             profile: library.profiles.find(profile => profile.id === item.profile_id)?.label ?? null,
-            ...(item.scope === 'object' ? {scope: 'object', object_hint: item.object_hint} : {narrator_actions_enabled: item.narrator_actions_enabled, behaviour: {...item.behaviour}})}));
+            narrator_actions_enabled: item.narrator_actions_enabled, behaviour: {...item.behaviour}}));
         const blob = URL.createObjectURL(new Blob([JSON.stringify({format: 'synth-narrators', version: 1, narrators}, null, 2)], {type: 'application/json'}));
         const name = list.length === 1 ? list[0].name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
         h('a', {href: blob, download: (name || 'narrators') + '.json'}).click();

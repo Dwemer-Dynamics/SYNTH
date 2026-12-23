@@ -512,3 +512,7 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .location-picker-list li:hover, .location-picker-list li.is-active { background: var(--synth-accent-soft); color: var(--synth-text); }
 .location-picker-note { margin: 0; padding: 6px 12px; border-top: 1px solid var(--synth-border-soft); color: var(--synth-text-muted); font-size: .8rem; }
 .location-picker-note[hidden] { display: none; }
+
+/* Item NPC card badges (Item & Private). */
+.npcs-page .synth-pill.is-item { border-color: var(--synth-accent-border, #f27c11); background: rgba(242, 124, 17, .14); color: var(--synth-accent-bright, #ffb366); }
+.npcs-page .synth-pill.is-private { border-color: rgba(155, 130, 255, .45); background: rgba(155, 130, 255, .14); color: #d6c8ff; }

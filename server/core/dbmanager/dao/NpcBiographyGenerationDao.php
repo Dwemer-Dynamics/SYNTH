@@ -18,6 +18,8 @@ final class NpcBiographyGenerationDao
 
     /** The core_npc columns a first biography writes; it is stored only while every one of them is empty. */
     public const FIELDS = ['core', 'npc_static_bio', 'personality', 'occupation', 'speechstyle'];
+    /** The core_npc columns an Item NPC profile autofill may fill into blank slots (preserving player-authored text). */
+    public const OBJECT_FIELDS = ['core', 'npc_static_bio', 'personality', 'occupation', 'speechstyle', 'appearance', 'goals'];
     /** All core_npc columns that the manual Generate Biography dialog may rewrite. */
     public const REWRITABLE_FIELDS = ['core', 'npc_static_bio', 'personality', 'occupation', 'speechstyle', 'goals'];
 
@@ -59,7 +61,7 @@ final class NpcBiographyGenerationDao
                           AND h.event_payload->>'type' = 'chat'
                           AND COALESCE(h.event_payload->>'delivery_state', '') IN ('emitted', 'spoken', 'presented')
                         LIMIT :lines) heard) counted
-              WHERE COALESCE(n.lock_profile, 0) <> 1 AND n.npc_name <> 'The Narrator' AND " . self::BLANK . "
+              WHERE COALESCE(n.lock_profile, 0) <> 1 AND n.object_binding IS NULL AND n.npc_name <> 'The Narrator' AND " . self::BLANK . "
                 AND NOT EXISTS (SELECT 1 FROM synth.combined_bio_templates t WHERE t.npc_name = n.npc_name)
                 AND (g.next_attempt_at IS NULL OR g.next_attempt_at <= now())
                 AND counted.total >= :lines
@@ -73,47 +75,158 @@ final class NpcBiographyGenerationDao
     }
 
     /**
-     * What a first biography is written from, and whether the NPC may get one now; null when the NPC does not exist.
+     * Newly registered Item NPCs waiting for their automatic profile fill (metadata.object_profile = 'pending'),
+     * independent of ambient actor dialogue line counts. Respects retry backoff in core_npc_biography_generation.
      *
-     * @return array{name: string, race: ?string, gender: ?string, locked: bool, has_actor: bool, has_biography: bool, has_template: bool}|null
+     * @return list<array{npc_id: int, name: string, lines: int}>
+     */
+    public function pendingObjects(int $limit): array
+    {
+        if ($limit < 1) {
+            throw new InvalidArgumentException('Pending object lookup needs a positive limit.');
+        }
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT n.id AS npc_id, n.npc_name AS name, 0 AS lines
+               FROM public.core_npc n
+               JOIN public.core_actor_identity a ON a.id = n.actor_identity_id AND a.game = 'fo4'
+               LEFT JOIN public.core_npc_biography_generation g ON g.npc_id = n.id
+              WHERE (n.object_binding IS NOT NULL OR (jsonb_typeof(n.metadata) = 'object' AND n.metadata->'object_npc' = 'true'::jsonb))
+                AND jsonb_typeof(n.metadata) = 'object'
+                AND n.metadata->>'object_profile' = 'pending'
+                AND (g.next_attempt_at IS NULL OR g.next_attempt_at <= now())
+              ORDER BY n.id LIMIT :limit",
+            ['limit' => $limit],
+            ['limit' => ParameterType::INTEGER]
+        );
+
+        return array_map(static fn (array $row): array => ['npc_id' => (int) $row['npc_id'], 'name' => (string) $row['name'],
+            'lines' => 0], $rows);
+    }
+
+    /** Retires a pending object profile request on terminal refusal so it cannot block the worker queue. */
+    public function retireObject(int $npcId): void
+    {
+        $this->connection()->executeStatement(
+            "UPDATE public.core_npc
+                SET metadata = metadata - 'object_profile'
+              WHERE id = :id
+                AND (object_binding IS NOT NULL OR (jsonb_typeof(metadata) = 'object' AND metadata->'object_npc' = 'true'::jsonb))
+                AND jsonb_typeof(metadata) = 'object'
+                AND metadata->>'object_profile' = 'pending'",
+            ['id' => $npcId]
+        );
+    }
+
+    /**
+     * What a first biography or Item NPC profile fill is written from, and whether the NPC may get one now; null when not found.
+     *
+     * @return array{name: string, race: ?string, gender: ?string, base: ?string, locked: bool, has_actor: bool, has_biography: bool, has_template: bool, object: bool, object_complete: bool, existing: array<string, string>, base_label: ?string, binding: ?array<string, mixed>, form: string}|null
      */
     public function subject(int $npcId): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            "SELECT n.npc_name, n.race, n.gender, COALESCE(n.lock_profile, 0) = 1 AS locked,
+            "SELECT n.npc_name, n.race, n.gender, n.base, n.core, n.npc_static_bio, n.personality, n.occupation,
+                    n.speechstyle, n.appearance, n.goals,
+                    n.object_binding::text AS object_binding,
+                    CASE WHEN jsonb_typeof(n.metadata) = 'object' THEN n.metadata::text ELSE NULL END AS metadata,
+                    COALESCE(n.lock_profile, 0) = 1 AS locked,
                     EXISTS (SELECT 1 FROM public.core_actor_identity a WHERE a.id = n.actor_identity_id AND a.game = 'fo4') AS has_actor,
                     NOT (" . self::BLANK . ") AS has_biography,
-                    EXISTS (SELECT 1 FROM synth.combined_bio_templates t WHERE t.npc_name = n.npc_name) AS has_template
-               FROM public.core_npc n WHERE n.id = ?",
+                    EXISTS (SELECT 1 FROM synth.combined_bio_templates t WHERE t.npc_name = n.npc_name) AS has_template,
+                    na.actor_class, na.base_plugin, na.base_formid
+               FROM public.core_npc n
+               LEFT JOIN LATERAL (
+                   SELECT a.actor_class, a.base_plugin, a.base_formid
+                     FROM public.core_npc_actor a
+                    WHERE a.character_id = n.id
+                    ORDER BY a.plugin, a.refid
+                    LIMIT 1
+               ) na ON true
+              WHERE n.id = ?",
             [$npcId]
         );
         if ($row === false) {
             return null;
         }
         $text = static fn (mixed $value): ?string => is_string($value) && trim($value) !== '' ? trim($value) : null;
+        $meta = is_string($row['metadata'] ?? null) ? json_decode($row['metadata'], true) : null;
+        $meta = is_array($meta) ? $meta : [];
+        $binding = is_string($row['object_binding'] ?? null) ? json_decode($row['object_binding'], true) : null;
+        $binding = is_array($binding) ? $binding : null;
+        $isObject = $binding !== null || (($meta['object_npc'] ?? false) === true);
 
-        return ['name' => (string) $row['npc_name'], 'race' => $text($row['race']), 'gender' => $text($row['gender']),
-            'locked' => (bool) $row['locked'], 'has_actor' => (bool) $row['has_actor'],
-            'has_biography' => (bool) $row['has_biography'], 'has_template' => (bool) $row['has_template']];
+        $existing = [];
+        if ($isObject) {
+            foreach (self::OBJECT_FIELDS as $column) {
+                $val = $text($row[$column] ?? null);
+                if ($val !== null) {
+                    $existing[$column] = $val;
+                }
+            }
+        }
+        $objectComplete = $isObject && (($meta[NpcDao::OBJECT_PROFILE] ?? null) === NpcDao::OBJECT_PROFILE_DONE
+            || count($existing) === count(self::OBJECT_FIELDS));
+        $form = '';
+        if ($binding !== null && is_string($binding['base_plugin'] ?? null) && is_string($binding['base_id'] ?? null)) {
+            $form = $binding['base_plugin'] . ':' . $binding['base_id'];
+        } elseif ($text($row['base_plugin'] ?? null) !== null && $text($row['base_formid'] ?? null) !== null) {
+            $form = $text($row['base_plugin']) . ':' . $text($row['base_formid']);
+        }
+
+        return [
+            'name' => (string) $row['npc_name'],
+            'race' => $text($row['race']),
+            'gender' => $text($row['gender']),
+            'base' => $text($row['base'] ?? null),
+            'locked' => (bool) $row['locked'],
+            'has_actor' => (bool) $row['has_actor'],
+            'has_biography' => (bool) $row['has_biography'],
+            'has_template' => (bool) $row['has_template'],
+            'object' => $isObject,
+            'object_complete' => $objectComplete,
+            'existing' => $existing,
+            'base_label' => $text($row['actor_class'] ?? null),
+            'binding' => $binding,
+            'form' => $form,
+        ];
     }
 
     /**
-     * Stores a generated biography only while the NPC is unlocked and every biography field is still empty, and clears
-     * its attempt record; returns false, storing nothing, when either no longer holds. Call inside the caller's transaction.
+     * Stores a generated biography into empty fields and clears its attempt record; returns false, storing nothing,
+     * when preconditions no longer hold. Call inside the caller's transaction.
      *
-     * @param array<string, string> $fields every column of FIELDS
+     * Regular NPCs (FIELDS) must be unlocked with every biography field still blank. Item NPCs (OBJECT_FIELDS) keep
+     * lock_profile = 1, fill only blank columns while preserving player-authored fields, and stamp object_profile = 'done'.
+     *
+     * @param array<string, string> $fields every column of FIELDS or OBJECT_FIELDS
      */
     public function fillEmpty(int $npcId, array $fields): bool
     {
-        if (array_keys($fields) !== self::FIELDS) {
+        $keys = array_keys($fields);
+        if ($keys === self::OBJECT_FIELDS) {
+            $assignments = [];
+            $params = ['id' => $npcId];
+            foreach (self::OBJECT_FIELDS as $column) {
+                $assignments[] = "{$column} = CASE WHEN btrim(COALESCE({$column}, ''), E' \\t\\n\\r') = '' THEN :{$column} ELSE {$column} END";
+                $params[$column] = $fields[$column];
+            }
+            $written = $this->connection()->fetchOne(
+                'UPDATE public.core_npc n SET ' . implode(', ', $assignments)
+                . ", metadata = (CASE WHEN jsonb_typeof(n.metadata) = 'object' THEN n.metadata ELSE '{}'::jsonb END) || jsonb_build_object('object_profile', 'done')"
+                . " WHERE n.id = :id AND (n.object_binding IS NOT NULL OR (jsonb_typeof(n.metadata) = 'object' AND n.metadata->'object_npc' = 'true'::jsonb))"
+                . " AND COALESCE(n.metadata->>'object_profile', '') IS DISTINCT FROM 'done' RETURNING 1",
+                $params
+            ) !== false;
+        } elseif ($keys === self::FIELDS) {
+            $written = $this->connection()->fetchOne(
+                'UPDATE public.core_npc n SET core = :core, npc_static_bio = :npc_static_bio, personality = :personality,
+                        occupation = :occupation, speechstyle = :speechstyle
+                  WHERE n.id = :id AND COALESCE(n.lock_profile, 0) <> 1 AND ' . self::BLANK . ' RETURNING 1',
+                ['id' => $npcId] + $fields
+            ) !== false;
+        } else {
             throw new InvalidArgumentException('A first biography sets exactly the biography fields.');
         }
-        $written = $this->connection()->fetchOne(
-            'UPDATE public.core_npc n SET core = :core, npc_static_bio = :npc_static_bio, personality = :personality,
-                    occupation = :occupation, speechstyle = :speechstyle
-              WHERE n.id = :id AND COALESCE(n.lock_profile, 0) <> 1 AND ' . self::BLANK . ' RETURNING 1',
-            ['id' => $npcId] + $fields
-        ) !== false;
         if ($written) {
             $this->connection()->executeStatement(
                 'INSERT INTO public.core_npc_biography_generation (npc_id, failures, last_attempt_at, generated_at)
