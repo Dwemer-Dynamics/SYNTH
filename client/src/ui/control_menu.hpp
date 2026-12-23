@@ -51,6 +51,7 @@
 // once.
 
 #include "ui/settings_catalog.hpp"
+#include "ui/theme_colour.hpp"
 #include "features/diary/DiaryPage.h"
 #include <chrono>
 
@@ -863,7 +864,8 @@ inline void __stdcall render_control_menu() {
 
         ImGuiMCP::Spacing();
         if (view.pending_action) {
-            ImGuiMCP::TextColored(ImGuiMCP::ImVec4{1.0f, 0.78f, 0.25f, 1.0f}, "%s",
+            const auto warn = theme::warn();
+            ImGuiMCP::TextColored(ImGuiMCP::ImVec4{warn[0], warn[1], warn[2], warn[3]}, "%s",
                                   pending_action_label(*view.pending_action));
         }
         if (!view.status.empty()) ImGuiMCP::TextWrapped("%s", view.status.c_str());
