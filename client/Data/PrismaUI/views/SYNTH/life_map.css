@@ -1,19 +1,6 @@
 /* The Background Life Map tab (CHIM 4's background_life.css map block), in the Pip-Boy palette. life_map.js reads the
-   --life-map-* colours for the canvas. */
+   --life-map-* colours for the canvas; theme/default.css sets them on #life-map. */
 #life-map {
-    --life-map-frame: #030a06;
-    --life-map-ground: #06140c;
-    --life-map-grid: rgba(var(--fo-rgb), .07);
-    --life-map-edge: rgba(var(--fo-rgb), .35);
-    --life-map-halo: rgba(2, 10, 5, .92);
-    --life-map-text: rgba(var(--fo-rgb), .94);
-    --life-map-place: rgba(var(--fo-rgb), .5);
-    --life-map-building: rgba(var(--fo-rgb), .16);
-    --life-map-accent: var(--fo);
-    --life-map-travel: var(--fo);
-    --life-map-stay: rgba(var(--fo-rgb), .55);
-    --life-map-own: rgba(var(--fo-rgb), .2);
-    --life-map-dead: var(--warn);
     display: flex;
     flex-direction: column;
     min-height: 0;

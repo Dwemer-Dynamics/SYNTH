@@ -1,23 +1,23 @@
 /* Dedicated SYNTH settings document. Keep the shell and MCM grid dimensions together. */
 html.synth-mcm {
-    /* Fallout 4 HUD skin, the same single hue as menu.css (Pip-Boy default green). */
-    --fo-rgb: 26, 255, 128;
-    --fo: rgb(var(--fo-rgb));
-    --fo-ink: #020a05;
-    --fo-font: "Roboto Condensed", "Arial Narrow", "Bahnschrift SemiCondensed", sans-serif;
-    --panel: rgba(1, 8, 4, .95);
-    --panel-soft: #020c06;
-    --panel-raised: #03120a;
-    --active-fill: rgba(var(--fo-rgb), .16);
+    /* Fallout 4 HUD skin: page aliases of the theme/default.css tokens, the same single hue as menu.css. */
+    --fo-rgb: var(--synth-hue);
+    --fo: var(--synth-fo);
+    --fo-ink: var(--synth-ink);
+    --fo-font: var(--synth-font);
+    --panel: var(--synth-panel-strong);
+    --panel-soft: var(--synth-panel-soft);
+    --panel-raised: var(--synth-panel-raised);
+    --active-fill: var(--synth-surface-hover);
     --hover-fill: rgba(var(--fo-rgb), .22);
-    --input-bg: #010603;
+    --input-bg: var(--synth-surface);
     --input-border: rgba(var(--fo-rgb), .45);
-    --line: rgba(var(--fo-rgb), .26);
+    --line: var(--synth-line);
     --accent: var(--fo);
-    --accent-soft: rgba(var(--fo-rgb), .55);
-    --text: rgba(var(--fo-rgb), .94);
-    --muted: rgba(var(--fo-rgb), .70);
-    --error: #ff8a6a;
+    --accent-soft: var(--synth-frame);
+    --text: var(--synth-text);
+    --muted: var(--synth-muted);
+    --error: var(--synth-error);
 }
 :where(.synth-mcm) .button.compact { padding: 5px 10px; font-size: .75rem; }
 :where(.synth-mcm) .button:disabled { opacity: .45; cursor: default; }
@@ -26,7 +26,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) body { display: grid; place-items: center; padding: 2.4vh 2vw; color: var(--text); background: transparent; font: 16px var(--fo-font); }
 :where(.synth-mcm) button, :where(.synth-mcm) input, :where(.synth-mcm) select { font: inherit; }
 :where(.synth-mcm) button { color: var(--text); }
-:where(.synth-mcm) .settings-shell { width: min(1500px, 95vw); height: min(920px, 94vh); display: grid; grid-template-rows: auto auto auto 1fr; overflow: hidden; border: 1px solid var(--accent-soft); border-radius: 9px; background: var(--panel); box-shadow: 0 18px 60px rgba(0,0,0,.72); }
+:where(.synth-mcm) .settings-shell { width: min(1500px, 95vw); height: min(920px, 94vh); display: grid; grid-template-rows: auto auto auto 1fr; overflow: hidden; border: 1px solid var(--accent-soft); border-radius: 9px; background: var(--panel); box-shadow: 0 18px 60px rgba(var(--synth-shade),.72); }
 .synth-mcm #web-links:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 0 auto; padding-right: 12px; border-right: 1px solid var(--line); font-size: .8rem; color: var(--muted); }
 .synth-mcm #web-links > span { white-space: nowrap; }
 .synth-mcm #web-links .button { padding: 4px 7px; }
@@ -35,7 +35,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) h1 { color: var(--accent); font-size: 1.3rem; }
 :where(.synth-mcm) h2 { color: var(--accent); font-size: 1rem; margin-bottom: 9px; }
 :where(.synth-mcm) .icon-button { width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 5px; background: transparent; cursor: pointer; font-size: 1.25rem; }
-:where(.synth-mcm) .top-tabs, :where(.synth-mcm) .sub-tabs { display: grid; gap: 8px; padding: 8px; border: 1px solid #3a3a3a; border-radius: 9px; background: rgba(30,30,30,.92); }
+:where(.synth-mcm) .top-tabs, :where(.synth-mcm) .sub-tabs { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-raised); }
 :where(.synth-mcm) .top-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 9px 13px 0; }
 :where(.synth-mcm) .sub-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
 :where(.synth-mcm) .top-tab, :where(.synth-mcm) .sub-tab { min-height: 36px; border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; background: var(--panel-raised); cursor: pointer; }
@@ -99,7 +99,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) input:focus, :where(.synth-mcm) select:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
 :where(.synth-mcm) input[type="checkbox"] { width: 19px; height: 19px; padding: 0; accent-color: var(--accent); }
 :where(.synth-mcm) .button { min-height: 32px; border: 1px solid var(--line); border-radius: 5px; padding: 6px 11px; cursor: pointer; background: var(--panel-raised); }
-:where(.synth-mcm) .button:hover { border-color: #686868; background: #393939; }
+:where(.synth-mcm) .button:hover { border-color: var(--accent-soft); background: var(--active-fill); }
 @media (max-width: 950px) {
     :where(.synth-mcm) .settings-grid { grid-template-columns: 1fr; }
 }
@@ -150,9 +150,9 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     font-family: "Bahnschrift SemiCondensed", "Bahnschrift", "Arial Narrow", "Segoe UI", sans-serif;
     letter-spacing: .08em;
 }
-:where(.synth-mcm) .top-tabs, :where(.synth-mcm) .sub-tabs { border-color: var(--line); background: #0005; border-radius: 3px; }
+:where(.synth-mcm) .top-tabs, :where(.synth-mcm) .sub-tabs { border-color: var(--line); background: rgba(var(--synth-shade), .3333); border-radius: 3px; }
 :where(.synth-mcm) .top-tab:disabled { cursor: default; color: var(--muted); background: var(--panel-raised); border-color: var(--line); }
-:where(.synth-mcm) .button.secondary { background: linear-gradient(#293931, #18231e); }
+:where(.synth-mcm) .button.secondary { background: linear-gradient(var(--synth-button-top), var(--synth-button-bottom)); }
 :where(.synth-mcm) .button.secondary:hover:enabled, :where(.synth-mcm) .icon-button:hover { border-color: var(--accent); }
 :where(.synth-mcm) .mcm-control select { height: 32px; padding: 4px; font-size: .88em; }
 :where(.synth-mcm) .mcm-control :focus-visible { outline: 2px solid var(--accent); }
@@ -167,7 +167,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     border: 1px solid var(--accent-soft);
     border-radius: 3px;
     background: var(--panel-soft);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, .6);
+    box-shadow: 0 4px 14px rgba(var(--synth-shade), .6);
     color: var(--text);
     font-size: 12px;
     line-height: 1.35;
@@ -267,9 +267,9 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     z-index: 700;
     width: min(680px, 92vw); max-height: 90vh; padding: 0; overflow: auto;
     color: var(--text); background: var(--panel-soft); border: 1px solid var(--accent);
-    border-radius: 8px; box-shadow: 0 20px 65px #000;
+    border-radius: 8px; box-shadow: 0 20px 65px rgb(var(--synth-shade));
 }
-.synth-mcm #known-dialog::backdrop { background: rgba(0,0,0,.72); }
+.synth-mcm #known-dialog::backdrop { background: rgba(var(--synth-shade),.72); }
 .synth-mcm #known-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .synth-mcm #known-dialog .panel-header { padding: 10px 14px; color: var(--muted); font-size: .8rem; }
 .synth-mcm #known-title { margin-bottom: 3px; }
@@ -320,10 +320,10 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     z-index: 700;
     width: min(460px, 100vw - 32px); max-width: none; max-height: calc(100vh - 32px);
     padding: 16px 18px; color: var(--text); background: var(--panel);
-    border: 1px solid var(--accent-soft); border-radius: 8px; box-shadow: 0 18px 50px rgba(0,0,0,.75);
+    border: 1px solid var(--accent-soft); border-radius: 8px; box-shadow: 0 18px 50px rgba(var(--synth-shade),.75);
 }
 :where(.synth-mcm) #global-review[open] { display: flex; flex-direction: column; gap: 10px; }
-:where(.synth-mcm) #global-review::backdrop { background: rgba(0,0,0,.66); }
+:where(.synth-mcm) #global-review::backdrop { background: rgba(var(--synth-shade),.66); }
 :where(.synth-mcm) #review-title { margin: 0; }
 :where(.synth-mcm) #review-summary { font-size: .85rem; line-height: 1.4; }
 :where(.synth-mcm) .review-list { overflow-y: auto; font-size: .8rem; line-height: 1.45; }
@@ -347,13 +347,13 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     border: 1px solid var(--accent);
     border-radius: 6px;
     background: var(--panel-soft);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.78);
+    box-shadow: 0 10px 28px rgba(var(--synth-shade), 0.78);
     color: var(--text);
     font-family: "Trebuchet MS", "Segoe UI", sans-serif;
     scrollbar-width: thin;
 }
 
-.synth-dropdown::-webkit-scrollbar { width: 6px; }
+.synth-dropdown::-webkit-scrollbar { width: var(--synth-scrollbar-thin); }
 .synth-dropdown::-webkit-scrollbar-track { background: var(--input-bg); }
 .synth-dropdown::-webkit-scrollbar-thumb { background: var(--accent-soft); border-radius: 3px; }
 .synth-dropdown::-webkit-scrollbar-thumb:hover { background: var(--accent); }
@@ -420,12 +420,12 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm * { border-radius: 0 !important; }
 .synth-mcm .npc-initial { border-radius: 11px !important; }
 .synth-mcm *, .synth-mcm { scrollbar-width: thin; scrollbar-color: rgba(var(--fo-rgb), .55) rgba(var(--fo-rgb), .06); }
-.synth-mcm ::-webkit-scrollbar { width: 8px; height: 8px; }
+.synth-mcm ::-webkit-scrollbar { width: var(--synth-scrollbar); height: var(--synth-scrollbar); }
 .synth-mcm ::-webkit-scrollbar-track { background: rgba(var(--fo-rgb), .06); }
 .synth-mcm ::-webkit-scrollbar-thumb { background: rgba(var(--fo-rgb), .5); }
 .synth-mcm ::-webkit-scrollbar-thumb:hover { background: var(--fo); }
 .synth-mcm ::selection { background: var(--fo); color: var(--fo-ink); }
-.synth-mcm .settings-shell { border-color: var(--accent-soft); box-shadow: 0 18px 60px rgba(0, 0, 0, .72); }
+.synth-mcm .settings-shell { border-color: var(--accent-soft); box-shadow: 0 18px 60px rgba(var(--synth-shade), .72); }
 .synth-mcm .panel-header { position: relative; border-bottom: 0; background: var(--panel-raised); }
 /* The header line ends in short ticks, like the bracket under a Fallout 4 menu title. */
 .synth-mcm .panel-header::after {
@@ -485,9 +485,9 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm #npcs-page .scope-button[aria-pressed=true] { background: var(--active-fill); border-color: var(--fo); color: var(--fo); }
 .synth-mcm #profile-list .profile-badge { background: transparent; border-color: var(--accent-soft); }
 .synth-mcm .npc-toolbar { background: var(--panel-raised); }
-.synth-mcm .npc-initial { background: #04180c; color: var(--muted); }
+.synth-mcm .npc-initial { background: var(--synth-portrait); color: var(--muted); }
 .synth-mcm #known-dialog, .synth-mcm #global-review, .synth-mcm .mcm-confirm { background: var(--panel); border-color: var(--accent-soft); }
-.synth-mcm #known-dialog::backdrop, .synth-mcm #global-review::backdrop { background: rgba(0, 4, 2, .72); }
+.synth-mcm #known-dialog::backdrop, .synth-mcm #global-review::backdrop { background: var(--synth-dialog-backdrop); }
 .synth-mcm #mcm-help-tip { background: var(--panel-soft); border-color: var(--fo); color: var(--text); }
 .synth-dropdown { border-color: var(--fo); font-family: var(--fo-font); }
 .synth-dropdown .synth-dropdown-option[aria-selected="true"] { background: var(--active-fill); border-color: var(--accent-soft); color: var(--fo); }
@@ -529,7 +529,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
     width: min(460px, calc(100vw - 32px)); gap: 10px; margin: 0; padding: 16px 18px;
     font-size: .85rem; line-height: 1.4;
-    box-shadow: 0 0 0 100vmax rgba(0, 4, 2, .66), 0 18px 50px rgba(0, 0, 0, .75);
+    box-shadow: 0 0 0 100vmax var(--synth-dialog-backdrop-soft), 0 18px 50px rgba(var(--synth-shade), .75);
 }
 .synth-mcm .mcm-confirm h2 { margin: 0; font-size: 1rem; }
 /* The question is modal: this layer, inside the transformed box, catches clicks on the whole window. */

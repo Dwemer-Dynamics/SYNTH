@@ -44,7 +44,7 @@ class ReleaseAuditTests(unittest.TestCase):
 
     def test_menu_files_cover_all_prismaui_views(self) -> None:
         views_dir = ROOT / "Data/PrismaUI/views/SYNTH"
-        actual = {path.name for path in views_dir.iterdir() if path.is_file()}
+        actual = {path.relative_to(views_dir).as_posix() for path in views_dir.rglob("*") if path.is_file()}
         self.assertEqual(set(MENU_FILES), actual)
 
     def test_vr_stage_and_archive_pass(self) -> None:

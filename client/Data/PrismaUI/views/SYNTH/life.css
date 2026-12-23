@@ -8,11 +8,11 @@
     zoom: var(--scale, 1);
     display: flex;
     flex-direction: column;
-    background: #0c1212f7;
-    color: #e5f6e8;
+    background: var(--synth-life-surface);
+    color: var(--synth-life-text);
     border: 1px solid var(--accent);
     border-radius: 5px;
-    box-shadow: 0 10px 42px #0009;
+    box-shadow: 0 10px 42px rgba(var(--synth-shade), .6);
     font-size: 14px;
     container-type: inline-size;
 }
@@ -173,10 +173,10 @@
 #life-panel.home {
     width: calc(80vw / var(--scale, 1));
     height: calc(80vh / var(--scale, 1));
-    background: rgba(20,20,24,.95);
+    background: var(--synth-life-popover);
     border-color: var(--frame);
     border-radius: 14px;
-    box-shadow: 0 24px 64px rgba(0,0,0,.55);
+    box-shadow: 0 24px 64px rgba(var(--synth-shade),.55);
     overflow: hidden;
 }
 #life-panel.home header { justify-content: flex-end; padding: 8px 10px; }
