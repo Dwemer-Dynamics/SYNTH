@@ -30,7 +30,7 @@ SynthUi.page('action-catalog', ctx => {
         offered: ['Offered', 'is-ok', 'It may be offered on the next turn.'],
         confirm: ['Needs Yes', 'is-warning', 'Sent only to a flat game that can ask the player, and run only after the player says Yes.'],
         cooldown: ['Cooldown', 'is-warning', 'Its cooldown still holds at the last game time the server saw.'],
-        not_offered: ['Not offered', '', 'It is not offered in this scope.'],
+        not_offered: ['Not Offered', '', 'It is not offered in this scope.'],
         off: ['Off', 'is-error', 'It is switched off in the Action Editor.'],
     };
     const RECEIPTS = {action_result: 'Action result', inventory_result: 'Result with the NPC\'s inventory', transfer_result: 'Transfer result with both inventories', confirm_result: 'Player confirm result'};
@@ -303,7 +303,7 @@ SynthUi.page('action-catalog', ctx => {
             toggle, main, h('span', {class: 'ac-badges'},
                 action.confirmation === 'player_confirm' ? badge('Ask', 'Player confirms') : null,
                 action.edited.length ? badge('Changed', action.edited.join(', '), ' ac-badge-changed') : null,
-                heldBack(action) ? badge('Not offered yet', 'On, but not offered until the setting below is on', ' ac-badge-warn') : null,
+                heldBack(action) ? badge('Not Offered Yet', 'On, but not offered until the setting below is on', ' ac-badge-warn') : null,
                 npc ? badge(NPC_STATES[npc.state][0] + (npc.remaining_seconds > 0 ? ' ' + gameTime(npc.remaining_seconds) : ''),
                     NPC_STATES[npc.state][2]) : null), edit, ...pending(action.code).map(needLine));
     };
@@ -481,10 +481,6 @@ SynthUi.page('action-catalog', ctx => {
         }
     };
 
-    // Arrow keys move focus to the hidden radio. Keep its visible label in the narrow strip.
-    families.addEventListener('focusin', event => {
-        event.target.nextElementSibling?.scrollIntoView({block: 'nearest', inline: 'nearest'});
-    });
     filters.addEventListener('input', () => {
         state.q = filters.elements.q.value.trim().slice(0, 100);
         state.family = filters.elements.family.value;
@@ -601,9 +597,6 @@ SynthUi.page('action-catalog', ctx => {
         }
         fillCatalog();
         render();
-        // Counts affect chip widths. Reveal the linked family after they are populated.
-        const selected = families.querySelector(':checked + label');
-        families.scrollLeft = selected.offsetLeft - families.querySelector('label').offsetLeft;
     };
 
     npcForm.elements.name.value = state.npc;

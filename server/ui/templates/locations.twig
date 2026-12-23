@@ -12,7 +12,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Game locations synced from Fallout 4 and your custom locations, kept in one list'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=places-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=wp16-1">{% endblock %}
 {% block page_body %}
 <section class="locations-sync" aria-label="Location sync" data-sync>
     <p class="locations-sync-summary" data-sync-summary>Reading the sync state…</p>
@@ -120,4 +120,4 @@
     </form>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=overrides-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=wp16-1" defer></script>{% endblock %}

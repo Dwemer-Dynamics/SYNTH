@@ -531,7 +531,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
             title: item.locked ? 'Let new captures change this description again' : 'Keep this description: new captures will not change it'});
         const forget = h('button', {type: 'button', text: 'Forget description', disabled: item.locked || !item.description,
             title: 'Drop the text described from a capture, so the next capture describes it again'});
-        const remove = h('button', {type: 'button', class: 'danger', text: 'Delete', title: 'Delete this description, including your text'});
+        const remove = h('button', {type: 'button', class: 'btn-danger', text: 'Delete', title: 'Delete this description, including your text'});
         const buttons = [edit, lock, forget, remove];
         const meta = item.kind === 'npc' ? (item.worn ? 'Seen wearing ' + item.worn : '') : item.worldspace;
         const li = h('li', {class: 'pv-item' + (item.locked ? ' is-locked' : '')},

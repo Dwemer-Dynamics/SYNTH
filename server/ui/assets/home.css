@@ -33,8 +33,8 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 .home-page > * + :not(dialog) { margin-top: 14px; }
 .home-page *, .home-page *::before, .home-page *::after { box-sizing: border-box; }
 .home-page > :is(section, .hd-grid, .hd-world, .hd-alerts) { max-width: 1296px; margin-inline: auto; }
-.home-page .hd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--synth-control) !important; margin: 0 !important; padding: 0 14px !important; border: 1px solid var(--synth-accent-border) !important; border-radius: 6px !important; background: var(--synth-surface-2) !important; color: var(--synth-text) !important; font: 600 13px/1 Arial, sans-serif !important; text-decoration: none; white-space: nowrap; cursor: pointer; transition: border-color .12s, background .12s; }
-.home-page .hd-btn:hover:not(:disabled) { background: var(--synth-accent-selected) !important; color: var(--synth-text) !important; filter: none; }
+.home-page .hd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--synth-control) !important; margin: 0 !important; padding: 0 14px !important; border: 1px solid #565656 !important; border-radius: 6px !important; background: #3b3b3b !important; color: var(--synth-text) !important; font: 600 13px/1 Arial, sans-serif !important; text-decoration: none; white-space: nowrap; cursor: pointer; transition: border-color .12s, background .12s; }
+.home-page .hd-btn:hover:not(:disabled) { background: #4a4a4a !important; color: var(--synth-text) !important; filter: none; }
 .home-page .hd-btn-small { min-height: var(--synth-control-sm) !important; padding: 0 10px !important; font-size: 12px !important; }
 .home-page .hd-btn:disabled { opacity: .55 !important; cursor: default !important; }
 .home-page a.hd-link { color: var(--synth-accent-bright); font-size: .85rem; text-decoration: none; white-space: nowrap; }
@@ -65,7 +65,8 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 .home-page .hd-eyebrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; color: var(--synth-text-muted); font: 700 11px/1.4 Arial, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
 .home-page .hd-eyebrow .hd-playthrough-state { color: var(--synth-text-muted); font: 400 12px/1.4 Arial, sans-serif; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
 .home-page .hd-name { margin: 6px 0 2px; color: var(--synth-text); font: 400 46px/1.05 Georgia, serif; word-spacing: .14em; overflow-wrap: anywhere; }
-.home-page .hd-welcome { margin: 6px 0 0; color: var(--synth-text); font: 400 26px/1.3 Georgia, serif; word-spacing: .12em; }
+/* With no save there is no character name; the space its line takes stays, as in CHIM. */
+.home-page .hd-welcome { margin: 56px 0 0; color: var(--synth-text); font: 400 26px/1.3 Georgia, serif; word-spacing: .12em; }
 .home-page .hd-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 6px 0 0; color: var(--synth-accent-bright); font-size: 1rem; }
 .home-page .hd-activity { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--synth-surface-2); color: var(--synth-text-muted); font: 700 12px/1.6 Arial, sans-serif; }
 .home-page .hd-activity::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--synth-text-muted); }
@@ -146,7 +147,7 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
     padding: 8px 26px 8px 12px !important;
     border: 1px solid var(--synth-border-soft);
     border-radius: 8px !important;
-    background: var(--synth-surface-3);
+    background: #191919 !important;
     text-align: left;
     text-decoration: none;
     white-space: normal;
@@ -436,6 +437,7 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 /* Playthrough and service checks */
 .home-page .hd-hero { padding: 18px 16px; }
     .home-page .hd-name { font-size: 36px; word-spacing: normal; }
+    .home-page .hd-welcome { margin-top: 46px; }
     .home-page .hd-hero-side { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 6px; }
     .home-page .hd-overall[data-state=error] { gap: 6px; padding-inline: 6px; }
     .home-page .hd-test { column-gap: 6px; }
