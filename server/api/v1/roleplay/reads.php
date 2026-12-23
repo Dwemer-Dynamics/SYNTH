@@ -10,7 +10,8 @@
  * - GET roleplay/diaries               everyone with diary entries: {"authors": [{name, entries}]}.
  * - GET roleplay/diaries?npc=Name      one NPC's diary book, oldest first: {npc, entries: [{rowid, topic, text, location,
  *                                      date, localts}], truncated}.
- * - GET roleplay/pipvision             the PipVision gallery, locked first: {"items": [...]} (managers/VisualContext).
+ * - GET roleplay/pipvision             the PipVision gallery, locked first: {"items": [...], "usage":
+ *                                      {used_bytes, limit_bytes (0 = none), keep}} (managers/VisualContext).
  * - GET roleplay/looks                 the kept PipVision looks of places and NPCs, places first: {"items": [...]}.
  * - GET roleplay/perception            What NPCs See: each NPC's newest stored scan in the save being played (or last scanned),
  *                                      {enabled, items: [{name, scanned_at, lines, partial}]}. Asks the game for nothing.
@@ -34,6 +35,7 @@ use Synth\Core\Entities\System\ContextEvent;
 use Synth\Managers\ContextManager\AdventureJournal;
 use Synth\Managers\ContextManager\NpcPerception;
 use Synth\Managers\MemoryManager\DiaryBook;
+use Synth\Managers\VisualContext\GalleryStorage;
 use Synth\Managers\VisualContext\PipVisionGallery;
 use Synth\Managers\VisualContext\VisionLooks;
 
@@ -95,7 +97,8 @@ if (!isset($route, $method)) {
             'roleplay/event-types' => ['types' => ContextEvent::typeCounts()],
             'roleplay/adventure' => $day === null ? ['days' => (new AdventureJournal())->days()] : (new AdventureJournal())->chapter($day),
             'roleplay/diaries' => $npc === null ? ['authors' => (new DiaryBook())->authors()] : (new DiaryBook())->book($npc),
-            'roleplay/pipvision' => ['items' => (new PipVisionGallery(dirname(__DIR__, 3)))->items()],
+            'roleplay/pipvision' => ['items' => (new PipVisionGallery(dirname(__DIR__, 3)))->items(),
+                'usage' => (new GalleryStorage(dirname(__DIR__, 3)))->usage()],
             'roleplay/looks' => ['items' => (new VisionLooks())->items()],
             'roleplay/perception' => NpcPerception::stored(),
             'roleplay/diary-calendar' => $date === null ? (new DiaryBook())->calendar() : (new DiaryBook())->calendarDay($date),

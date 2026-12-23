@@ -283,6 +283,25 @@ class VisualContextDao
         );
     }
 
+    /** Disk space of every picture a capture refers to, each counted once. */
+    public function pictureBytes(): int
+    {
+        return (int) $this->connection()->fetchOne(
+            'SELECT COALESCE(SUM(m.byte_length), 0) FROM public.core_media_object m
+              WHERE EXISTS (SELECT 1 FROM public.core_visual_context v WHERE v.media_id = m.media_id)'
+        );
+    }
+
+    /** Detaches a capture from its picture, unless it is the chosen player portrait; true when it was detached. */
+    public function clearMedia(int $id): bool
+    {
+        return $this->connection()->executeStatement(
+            'UPDATE public.core_visual_context SET media_id = NULL WHERE id = ? AND media_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM public.core_player_portrait p WHERE p.capture_row = core_visual_context.id)',
+            [$id]
+        ) > 0;
+    }
+
     /** The metadata JSON text of one row, or null. */
     public function metadataJson(int $id): ?string
     {

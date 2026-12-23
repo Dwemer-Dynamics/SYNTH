@@ -48,6 +48,18 @@ final class VisualContext extends AbstractVisualContext
         return VisualContextDao::current()->countPlaceDescriptions($sessionId);
     }
 
+    /** Disk space of every picture a capture refers to, each counted once. */
+    public static function pictureBytes(): int
+    {
+        return VisualContextDao::current()->pictureBytes();
+    }
+
+    /** Detaches a capture from its picture, unless it is the chosen player portrait; true when it was detached. */
+    public static function clearMedia(int $id): bool
+    {
+        return VisualContextDao::current()->clearMedia($id);
+    }
+
     /** Whether a row with this id exists. */
     public static function exists(int $id): bool
     {
