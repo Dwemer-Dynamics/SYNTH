@@ -282,8 +282,13 @@ public:
 private:
     // Share the async lifetime, absolute deadline and cancellation epoch across both paths.
     [[nodiscard]] HttpResult send_impl(const HttpRequest& request, const Cancelled& cancelled, bool direct) {
+#if defined(SYNTH_WITH_F4SEVR)
+        if (!direct && request.common != HttpRequest::Common::none)
+            return {TransportFailure::protocol_error, {}};
+#else
         if (!direct && (request.common != HttpRequest::Common::none || request.target == "/api/v1/settings/star"))
             return {TransportFailure::protocol_error, {}};
+#endif
         validate_request(request);
         const auto deadline = std::chrono::steady_clock::now() +
                               std::chrono::milliseconds{request.timeout_ms};
@@ -317,6 +322,7 @@ private:
         // A chat Narrator tab save is a management write, like the profile editor.
         if (direct && request.target == "/api/v1/narrator/native" && narratorLibrarySave(request.body))
             headers += L"X-Synth-Request: edit-api\r\n";
+#if !defined(SYNTH_WITH_F4SEVR)
         // Older servers ignore this preference. Globals reads may return keys-v2 or legacy positions-v1.
         if (direct && request.target == "/api/v1/settings/globals")
             headers += L"X-SYNTH-Globals-Favorites: keys-v2\r\n";
@@ -329,6 +335,7 @@ private:
         }
         if (direct && request.target == "/api/v1/settings/globals" && request.common == HttpRequest::Common::negotiate)
             headers += L"X-Synth-Globals-Stars: independent-v2\r\n";
+#endif
         // Keep enrollment on servers that ignore the separate snapshot preference.
         if (direct && request.target == "/api/v1/bgl/page") {
             headers += L"X-SYNTH-BGL-Roster: enrollment-v1\r\n";
