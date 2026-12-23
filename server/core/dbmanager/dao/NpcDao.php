@@ -264,6 +264,16 @@ class NpcDao
         ));
     }
 
+    /** The lore access tags (comma-separated) of the playthrough's own characters with this name; '' when it has none. */
+    public function knowledgeTags(string $playthroughId, string $name): string
+    {
+        return strval($this->connection()->fetchOne(
+            "SELECT string_agg(worldknowledge_tags, ',' ORDER BY id) FROM public.core_npc
+              WHERE npc_name = ? AND npc_name <> 'The Narrator' AND (scope_playthrough_id IS NULL OR scope_playthrough_id = ?)",
+            [$name, $playthroughId]
+        ));
+    }
+
     /**
      * The characters of a playthrough whose own row or profile sets one of two on/off settings, as stored text.
      *

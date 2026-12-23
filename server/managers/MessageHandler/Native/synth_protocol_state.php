@@ -448,6 +448,7 @@ function synth_protocol_persist_context($db, array $event, string $sessionId, ar
         if ($newActorEvents) {
             \Synth\Managers\WorldKnowledgeManager\GameplayLearning::actorDeaths($db, $event);
         }
+        \Synth\Managers\WorldKnowledgeManager\GameplayLearning::placeFound($db, $event);
         // Finish the new checkpoint inside admission's transaction/lock. These facts belong to
         // this capture; subsequent dialogue/worker writes must never move an acknowledged frontier.
         if (!$contexts->finalizeHistoryFrontier($sessionId, $generation, $sequence, $playthroughId, strval($event['request_id']))) {

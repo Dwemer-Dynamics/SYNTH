@@ -12,6 +12,7 @@
  *   judged severity passes the 0.5 confidence floor; below 0.5 (or tied) falls back to score-based severity.
  * - `none`: sets `judge = 'none'`, `severity = 'minor'`, `suppressed = true`, trims `expires_gamets` to minor
  *   lifetime, and clears `spread` / `spread_tags`.
+ * - The copy of a death on its place (renew key of the death with `:place`) is never asked about: it takes the death's verdict.
  * - Provider failure: leaves rumors younger than RETRY_SECONDS (600s / 10 min) undecided for the next run; rumors at
  *   or past the 10-minute retry window are auto-published by their score severity without calling the model.
  *
@@ -35,7 +36,9 @@ use Synth\Managers\DecisionManager\ChoiceResult;
 use Synth\Managers\DecisionManager\DecisionRoute;
 use Synth\Managers\DecisionManager\TypedChoice;
 use Synth\Managers\WorldKnowledgeManager\GameplayKnowledge;
+use Synth\Managers\WorldKnowledgeManager\GameplayLearning;
 use Synth\Managers\WorldKnowledgeManager\RumorSeverity;
+use Synth\Managers\WorldKnowledgeManager\RumorSubject;
 use Synth\Managers\WorldKnowledgeManager\WorldKnowledgeGameplaySettings;
 use Synth\Workers\RuntimeWorker;
 use Throwable;
@@ -522,7 +525,7 @@ final class RumorJudgeWorker extends RuntimeWorker
     private static function fetchUnjudgedRumors(Connection $connection, array $load, int $limit): array
     {
         $rows = $connection->fetchAllAssociative(
-            "SELECT id, rule, severity, score, fact_text, subject_tag, gamets, expires_gamets, renewed_gamets,
+            "SELECT id, rule, severity, score, fact_text, subject_tag, subject_name, gamets, expires_gamets, renewed_gamets,
                     renew_key, array_to_json(audience_tags) AS audience_json, spread::text AS spread_json,
                     EXTRACT(EPOCH FROM (now() - created_at))::double precision AS age_seconds
                FROM public.core_worldknowledge_fact
@@ -531,6 +534,7 @@ final class RumorJudgeWorker extends RuntimeWorker
                 AND source = 'game'
                 AND judge IS NULL
                 AND severity IS NOT NULL
+                AND (renew_key IS NULL OR renew_key NOT LIKE 'actor-death:%:place')
                 AND gamets <= ?
                 AND (expires_gamets IS NULL OR expires_gamets >= ?)
               ORDER BY gamets DESC, id DESC
@@ -549,6 +553,7 @@ final class RumorJudgeWorker extends RuntimeWorker
                 'score' => $row['score'] === null ? null : (int) $row['score'],
                 'fact_text' => (string) $row['fact_text'],
                 'subject_tag' => (string) $row['subject_tag'],
+                'subject_name' => (string) $row['subject_name'],
                 'gamets' => (int) $row['gamets'],
                 'expires_gamets' => $row['expires_gamets'] === null ? null : (int) $row['expires_gamets'],
                 'renewed_gamets' => $row['renewed_gamets'] === null ? null : (int) $row['renewed_gamets'],
@@ -613,7 +618,12 @@ final class RumorJudgeWorker extends RuntimeWorker
                         if ($verdict['severity'] !== $originalSeverity) {
                             $place = self::extractPlace($rumor);
                             $regions = self::extractRegions($rumor, (string) ($load['worldspace'] ?? ''));
-                            $spread = $severityTable->spreadFor($verdict['severity'], $gamets, $place, $regions, $settings->rumorDays);
+                            // Only these rules can be about a person, whose factions hear of it.
+                            $factions = in_array($rumor['rule'], ['death', 'crime', 'rumor'], true)
+                                && $rumor['subject_tag'] !== GameplayLearning::PLAYER_TAG
+                                ? RumorSubject::npc(null, $load['playthrough_id'], $rumor['subject_tag'], $rumor['subject_name'])['factions']
+                                : [];
+                            $spread = $severityTable->spreadFor($verdict['severity'], $gamets, $place, $regions, $settings->rumorDays, $factions);
                             $spread = self::capSpreadTags($spread);
                         } else {
                             $spread = is_array($rumor['spread'] ?? null) ? $rumor['spread'] : [];
@@ -621,7 +631,7 @@ final class RumorJudgeWorker extends RuntimeWorker
                         $spreadTags = self::flattenSpreadTags($spread);
                     }
 
-                    $judged += $connection->executeStatement(
+                    $judged += min(1, (int) $connection->executeStatement(
                         'UPDATE public.core_worldknowledge_fact
                             SET judge = ?,
                                 judge_confidence = ?,
@@ -630,7 +640,7 @@ final class RumorJudgeWorker extends RuntimeWorker
                                 suppressed = CAST(? AS boolean),
                                 spread = CAST(? AS jsonb),
                                 spread_tags = CAST(? AS text[])
-                          WHERE id = ?
+                          WHERE (id = ? OR renew_key = ?)
                             AND playthrough_id = ?
                             AND NOT suppressed
                             AND judge IS NULL',
@@ -643,9 +653,10 @@ final class RumorJudgeWorker extends RuntimeWorker
                             json_encode($spread, JSON_THROW_ON_ERROR),
                             self::textArray($spreadTags),
                             $id,
+                            str_starts_with((string) $rumor['renew_key'], 'actor-death:') ? $rumor['renew_key'] . ':place' : null,
                             $load['playthrough_id'],
                         ]
-                    );
+                    ));
                 }
 
                 return $judged;
