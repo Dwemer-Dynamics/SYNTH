@@ -875,9 +875,59 @@
         numberSetting('NPC_DRUNK_DURATION_HOURS', contextTab, 'Drunk NPCs', 'Drunk Duration (Game Hours)', 1, 24),
         flagSetting('NPC_DRUNK_VOICE', contextTab, 'Drunk NPCs', 'Drunk Voice'),
         flagSetting('NPC_DRUNK_STUMBLE', contextTab, 'Drunk NPCs', 'Drunk Stumble'),
-        flagSetting('SHORTER_NEARBY_ITEM_LIST', contextTab, 'Surroundings', 'Shorter Nearby Item List')
+        flagSetting('SHORTER_NEARBY_ITEM_LIST', contextTab, 'Surroundings', 'Shorter Nearby Item List'),
+        { key: 'REPLY_LANGUAGE', tab: chatTab, card: 'Conversations', label: 'Reply Language', kind: 'choice',
+            options: [['auto', 'Automatic'], ['en', 'English'], ['de', 'German'], ['es', 'Spanish'],
+                ['fr', 'French'], ['ja', 'Japanese'], ['it', 'Italian'], ['pt', 'Portuguese'],
+                ['pl', 'Polish'], ['ru', 'Russian'], ['zh', 'Chinese (Mandarin)'], ['ko', 'Korean']] },
+        numberSetting('RECHAT_P', chatTab, 'Rechat', 'Follow-Up Chance (%)', 0, 100),
+        numberSetting('RECHAT_H', chatTab, 'Rechat', 'Follow-Up Rounds', 0, 10),
+        flagSetting('CONVERSATIONS_BACKGROUND', chatTab, 'Conversations', 'Background Conversations'),
+        numberSetting('RPG_COMMENTS_MAX_PER_10_MINUTES', chatTab, 'Unprompted Speech', 'Unprompted Line Limit', 0, 60),
+        numberSetting('RPG_COMMENTS_COMPANION_CHANCE', chatTab, 'Unprompted Speech', 'After-Fight Comments (%)', 0, 100),
+        numberSetting('BORED_EVENT', chatTab, 'Conversations', 'Bored Chatter Chance (%)', 0, 100),
+        { key: 'SPEECH_OPEN_MIC', tab: chatTab, card: 'Open Mic', label: 'Open Mic', kind: 'choice',
+            options: [['game', 'Game Setting'], ['on', 'On'], ['off', 'Off']] },
+        { key: 'SPEECH_OPEN_MIC_NPC_POLICY', tab: chatTab, card: 'Open Mic', label: 'While NPCs Speak', kind: 'choice',
+            options: [['interrupt', 'Interrupt NPCs When I Speak'], ['ignore', 'Ignore My Voice While NPCs Speak']] },
+        flagSetting('SPEECH_OPEN_MIC_COMBAT_PAUSE', chatTab, 'Open Mic', 'Pause In Combat'),
+        flagSetting('VISION_BACKGROUND_PLACES', contextTab, 'PipVision', 'Background Place Pictures'),
+        flagSetting('VISION_BACKGROUND_NPCS', contextTab, 'PipVision', 'Background NPC Pictures')
     ];
     const labels = { ...switches, ...Object.fromEntries(globalSettings.map(setting => [setting.key, setting.label])) };
+    const webSettingLabels = {
+        CHAT_MODE: 'Chat Mode',
+        PLAYER_TTS: 'Speak My Lines',
+        PLAYER_VOICE_ID: 'Player Voice ID',
+        PLAYER_RESPEECH: 'Respeech',
+        PLAYER_MENU_VOICE: 'Voice My Dialogue Choices',
+        NARRATOR_INLINE_NARRATION_MODE: 'Inline Narration Mode',
+        NARRATOR_REMOVE_ASTERISKS_FROM_NPC_OUTPUT: 'Remove Asterisks From NPC Output',
+        NARRATOR_PRESERVE_ASTERISKS_IN_CONTEXT: 'Preserve Asterisks In Context',
+        NARRATOR_REMOVE_ASTERISKS_FROM_PLAYER_INPUT: 'Remove Asterisks From Player Input',
+        NARRATOR_REMOVE_PLAYER_AUTOCHAT_ASTERISKS: 'Remove Player Autochat Asterisks',
+        DEFAULT_PROFILE_VOICE: 'Default Profile Voice'
+    };
+    const validFavoriteKey = key => typeof key === 'string' && key.length > 0 && key.length <= 64 &&
+        /^[A-Z][A-Z0-9_]*(?:@[A-Z][A-Z0-9_]*)*$/.test(key);
+    const validFavoriteKeys = list => Array.isArray(list) && list.length <= 60 &&
+        list.every(validFavoriteKey) && new Set(list).size === list.length;
+    function webSettingLabel(key) {
+        if (webSettingLabels[key]) return webSettingLabels[key];
+        return key.replace(/@/g, ' ').replace(/_/g, ' ').toLowerCase()
+            .replace(/(^|\s)[a-z]/g, match => match.toUpperCase())
+            .replace(/\bNpc(s?)\b/g, 'NPC$1').replace(/\bTts\b/g, 'TTS')
+            .replace(/\bStt\b/g, 'STT').replace(/\bItt\b/g, 'ITT')
+            .replace(/\bRpg\b/g, 'RPG').replace(/\bBgl\b/g, 'Background Life')
+            .replace(/\bAi\b/g, 'AI').replace(/\bLlm\b/g, 'LLM')
+            .replace(/\bId\b/g, 'ID').replace(/\bMs\b/g, 'ms');
+    }
+    function webSettingDestination(key) {
+        if (key === 'CHAT_MODE') return 'models';
+        if (key.startsWith('NARRATOR_')) return 'narrators';
+        if (key === 'DEFAULT_PROFILE_VOICE') return 'profiles';
+        return 'settings';
+    }
     let restoreRefresh = false;
     let snapshot, globalTimer, localMessage, waiting = 0, globalRequest = 0;
 
@@ -888,6 +938,7 @@
 
     // Use the existing Settings listener only after the host acknowledges draft support.
     let port, unconfirmedBits, starWork, starTimer, starFocus, ticket, display = 0, lastDisplay = 0;
+    let commonMode = 'positions-v1';
     let recovery = false, conflict = false, discardOnRead = false;
     // The host draft code: eight switch digits, then ":" and one token per setting (0 or 1, the number or the option index).
     const bits = values => keys.map(key => values[key] ? '1' : '0').join('') + globalSettings.map(setting => ':' +
@@ -920,6 +971,7 @@
         clearTimeout(starTimer);
         port = unconfirmedBits = starWork = starFocus = null;
         ticket = display = 0;
+        commonMode = 'positions-v1';
         recovery = conflict = discardOnRead = false;
     }
 
@@ -969,13 +1021,20 @@
         }
     }
 
-    function requestCommon(position, favorite) {
+    function requestCommon(target, favorite) {
+        const isChange = target !== undefined && target !== null && target !== 0;
         if (!port || waiting || starWork || retired || expired || globalPanel.hidden || recovery || (conflict && !snapshot.reconcile) ||
-            (position && !display) || !positive(ticket)) return;
+            (isChange && !display) || !positive(ticket)) return;
         const { opening, generation, request: base } = snapshot;
-        const command = { type: position ? 'settings.common.set.v1' : 'settings.common.read.v1',
-            opening, generation, base, ticket: ticket++ };
-        if (position) Object.assign(command, { display, position, favorite });
+        const isV2 = commonMode === 'keys-v2';
+        const command = {
+            type: isChange ? (isV2 ? 'settings.common.set.v2' : 'settings.common.set.v1') : 'settings.common.read.v1',
+            opening, generation, base, ticket: ticket++
+        };
+        if (isChange) {
+            if (isV2) Object.assign(command, { display, key: target, favorite });
+            else Object.assign(command, { display, position: target, favorite });
+        }
         display = 0;
         starWork = command;
         showGlobals();
@@ -990,25 +1049,30 @@
             !['opening', 'generation', 'base', 'ticket'].every(id => data[id] === work[id])) return;
         clearTimeout(starTimer);
         starWork = null;
+        const isChange = Boolean(work.key || work.position);
+        const isV2 = commonMode === 'keys-v2';
+        const validV2 = isV2 && data.ok === true && Object.keys(data).length === 8 && validFavoriteKeys(data.keys) &&
+            (isChange ? data.display === 0 : positive(data.display) && data.display > lastDisplay);
         const order = data.positions;
-        if (data.ok === true && Object.keys(data).length === 8 && typeof order === 'string' &&
+        const validV1 = !isV2 && data.ok === true && Object.keys(data).length === 8 && typeof order === 'string' &&
             /^[1-8]{0,8}$/.test(order) && new Set(order).size === order.length &&
-            (work.position ? data.display === 0 : positive(data.display) && data.display > lastDisplay)) {
-            snapshot.favorites = [...order].map(n => keys[n - 1]);
-            if (work.position) return requestCommon();
+            (isChange ? data.display === 0 : positive(data.display) && data.display > lastDisplay);
+        if (validV2 || validV1) {
+            snapshot.favorites = validV2 ? [...data.keys] : [...order].map(n => keys[n - 1]);
+            if (isChange) return requestCommon();
             display = lastDisplay = data.display;
             if (discardOnRead) {
                 discardOnRead = false;
                 return queueDraft(snapshot.values, 'discard');
             }
-        } else if (!work.position && data.ok === false && data.switchesOnly === true && Object.keys(data).length === 7) {
+        } else if (!isChange && data.ok === false && data.switchesOnly === true && Object.keys(data).length === 7) {
             // The host retired a failed read. Local draft acknowledgements still work.
             ticket = 0;
         } else {
             recovery = true;
         }
         showGlobals();
-        if (work.position && data.ok === false && data.capacity === true)
+        if (isChange && data.ok === false && data.capacity === true)
             message('Common is full. Refresh, then remove a favorite here or on the dashboard.', true);
         if (!starFocus && document.activeElement === document.body && (recovery || restoreRefresh)) {
             refresh.focus({ preventScroll: true });
@@ -1082,7 +1146,7 @@
         close.disabled = saving || !!starWork;
         if (waiting && !saving && port) message('Reading global settings...');
         else if (starWork?.type === 'settings.draft.v1') message('Confirming draft...');
-        else if (starWork) message(starWork.position ? 'Saving favorite...' : 'Reading favorites...');
+        else if (starWork) message((starWork.key || starWork.position) ? 'Saving favorite...' : 'Reading favorites...');
         else if (conflict) message('Stored settings changed. Review your draft or discard it.', true);
         else if (recovery) message('Settings unconfirmed. Refresh before editing.', true);
         else if (uncertain) message('Save unconfirmed. Discard to reload server settings.', true);
@@ -1200,16 +1264,57 @@
                     [card, globalSettings.filter(setting => setting.tab === tab && setting.card === card).map(setting => setting.key)]);
             let groups = search.value.trim() ? groupTabs.flatMap(cardsOf) : cardsOf(groupTab);
             const locked = snapshot.editable !== true || !!waiting || !!starWork || recovery || conflict || uncertain;
+            const canStarKey = key => Boolean(ticket) && (commonMode === 'keys-v2' || keys.includes(key));
+            const wrapWithStar = (control, key, labelText) => {
+                if (!canStarKey(key)) return control;
+                const active = snapshot.favorites.includes(key);
+                const star = element('button', 'star-button' + (active ? ' active' : ''), active ? '★' : '☆');
+                star.type = 'button';
+                star.disabled = !display || locked;
+                star.title = active ? 'Remove from Common' : 'Add to Common';
+                star.setAttribute('aria-label', star.title + ': ' + labelText);
+                star.setAttribute('aria-pressed', String(active));
+                star.dataset.star = key;
+                star.onclick = () => {
+                    if (!star.isConnected || star.disabled || !star.getClientRects().length) return;
+                    starFocus = { key, index: snapshot.favorites.indexOf(key) };
+                    requestCommon(commonMode === 'keys-v2' ? key : keys.indexOf(key) + 1, !active);
+                };
+                const line = element('div', 'starred-line');
+                line.append(star, control);
+                return line;
+            };
+            const groupNameOf = key => {
+                if (keys.includes(key)) return 'Background Life';
+                const item = globalSettings.find(entry => entry.key === key);
+                if (!item) return null;
+                return item.tab === chatTab ? 'Chat' : 'Context';
+            };
+            let webOnlyFavorites = [];
             if (selected === commonTab) {
                 const intro = element('div', 'settings-section common-intro');
+                const v2 = commonMode === 'keys-v2';
                 intro.append(element('span', '', 'Starred Settings'), element('small', '', ticket
-                    ? (snapshot.favorites.length ? 'The settings you star here and on the web Settings page. Press a star to add or remove one immediately.'
+                    ? (snapshot.favorites.length
+                        ? 'The settings you star here and on the web Settings page. Press a star to add or remove one immediately.'
+                        : v2
+                        ? 'No starred settings yet. Press the star beside any setting on the other tabs to add it immediately.'
                         : 'No Background Life setting is starred. Press a star there to add one immediately. Your other starred settings are on the web Settings page.')
                     : snapshot.favorites.length
-                    ? 'These are the switches you starred on the web Settings page. Manage your favorites there.'
-                    : 'No Background Life setting is starred. Your other starred settings are on the web Settings page.'));
+                    ? 'These are the settings you starred on the web Settings page. Manage your favorites there.'
+                    : 'No starred settings yet. Star settings on the web Settings page to show them here.'));
                 globalRows.append(intro);
-                groups = snapshot.favorites.length ? [['Background Life', snapshot.favorites]] : [];
+                const grouped = new Map();
+                for (const key of snapshot.favorites) {
+                    const groupName = groupNameOf(key);
+                    if (!groupName) {
+                        webOnlyFavorites.push(key);
+                        continue;
+                    }
+                    if (!grouped.has(groupName)) grouped.set(groupName, []);
+                    grouped.get(groupName).push(key);
+                }
+                groups = [...grouped.entries()];
             }
             for (const [title, group] of groups) {
                 const card = element('section', 'settings-section');
@@ -1218,7 +1323,7 @@
                 for (const key of group) {
                     const setting = globalSettings.find(item => item.key === key);
                     if (setting && setting.kind !== 'flag') {
-                        card.append(fieldRow(setting, locked));
+                        card.append(wrapWithStar(fieldRow(setting, locked), key, setting.label));
                         continue;
                     }
                     const toggle = element('button', 'toggle-field');
@@ -1245,32 +1350,39 @@
                         update();
                         globalActions();
                     };
-                    if (!ticket || setting) {
-                        card.append(toggle);
-                        continue;
+                    card.append(wrapWithStar(toggle, key, labels[key]));
+                }
+                globalRows.append(card);
+            }
+            if (selected === commonTab && webOnlyFavorites.length) {
+                const card = element('section', 'settings-section web-settings-card');
+                if (ticket) card.classList.add('starred-card');
+                card.append(element('h2', '', 'Web Settings'));
+                for (const key of webOnlyFavorites) {
+                    const labelText = webSettingLabel(key);
+                    const row = element('div', 'web-setting-row');
+                    row.dataset.label = labelText;
+                    row.dataset.webKey = key;
+                    const info = element('div', 'web-setting-info');
+                    info.append(element('span', 'web-setting-title', labelText),
+                        element('small', 'web-setting-badge', 'Configured on Web'));
+                    row.append(info);
+                    if (confirmed?.web === true) {
+                        const open = element('button', 'button secondary compact', 'Open On Web');
+                        open.type = 'button';
+                        open.dataset.webOpen = key;
+                        open.onclick = event => openWeb(event, webSettingDestination(key));
+                        row.append(open);
                     }
-                    const active = snapshot.favorites.includes(key);
-                    const star = element('button', 'star-button' + (active ? ' active' : ''), active ? '★' : '☆');
-                    star.type = 'button';
-                    star.disabled = !display || toggle.disabled;
-                    star.title = active ? 'Remove from Common' : 'Add to Common';
-                    star.setAttribute('aria-label', star.title + ': ' + switches[key]);
-                    star.setAttribute('aria-pressed', String(active));
-                    star.dataset.star = key;
-                    star.onclick = () => {
-                        if (!star.isConnected || star.disabled || !star.getClientRects().length) return;
-                        starFocus = { key, index: snapshot.favorites.indexOf(key) };
-                        requestCommon(keys.indexOf(key) + 1, !active);
-                    };
-                    const line = element('div', 'starred-line');
-                    line.append(star, toggle);
-                    card.append(line);
+                    card.append(wrapWithStar(row, key, labelText));
                 }
                 globalRows.append(card);
             }
         }
-        if (selected === commonTab) byId('global-count').textContent = snapshot.favorites.length + ' of ' + keys.length;
-        else filterGlobals();
+        if (selected === commonTab) {
+            const count = snapshot.favorites.length;
+            byId('global-count').textContent = count + (count === 1 ? ' starred setting' : ' starred settings');
+        } else filterGlobals();
     }
 
     function restoreReadFocus() {
@@ -1301,12 +1413,17 @@
                 'Global settings unavailable. Refresh or return to SYNTH MCM.', true);
             return;
         }
-        // Only an accepted read supplies positions. A save acknowledges the same draft owner.
+        // Only an accepted read supplies favorites. A save acknowledges the same draft owner.
         const positions = data.favorites;
         let favorites;
+        let nextMode = saved ? commonMode : 'positions-v1';
         if (saved) favorites = snapshot.favorites;
-        else if (typeof positions === 'string' && /^[1-8]{0,8}$/.test(positions) && new Set(positions).size === positions.length) {
+        else if (validFavoriteKeys(data.favorites_keys)) {
+            favorites = [...data.favorites_keys];
+            nextMode = 'keys-v2';
+        } else if (typeof positions === 'string' && /^[1-8]{0,8}$/.test(positions) && new Set(positions).size === positions.length) {
             favorites = [...positions].map(position => keys[Number(position) - 1]);
+            nextMode = 'positions-v1';
         }
         // Refresh keeps the original draft until the stored values have been compared.
         const renew = saved && !!ticket;
@@ -1330,11 +1447,13 @@
             showGlobals();
             return;
         }
-        if (!saved && !port) common = !!favorites && !search.value.trim();
+        if (!saved && !port) common = Array.isArray(favorites) && favorites.length > 0 && !search.value.trim();
         resetCommon();
+        commonMode = nextMode;
         if (negotiated) {
             port = true;
             ticket = favorites && positive(data.commonTicket) ? data.commonTicket : 0;
+            if (data.commonMode === 'keys-v2') commonMode = 'keys-v2';
             conflict = data.conflict;
         }
         snapshot = { ...data, favorites };

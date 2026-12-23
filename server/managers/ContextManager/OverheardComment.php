@@ -121,11 +121,10 @@ final class OverheardComment
     public static function prompt(array $comment, string $template, bool $allowed): array
     {
         return [
-            // Only the instruction around the quoted line is editable (Prompts Manager npc_overheard_comment).
-            'cue' => [PromptDefaults::withComment(PromptDefaults::effective('npc_overheard_comment'), $comment['text'])
-                . ' Output spoken dialogue only. ' . $template],
+            // Event comments run on the whole dialogue prompt (full profile, recollections, scene, and history) with no actions.
+            'cue' => [EventCommentCatalog::commentDirective('npc_overheard_comment', $comment['text'], $template)],
             'player_request' => [$comment['text']],
-            'extra' => $allowed ? [] : ['dontuse' => true],
+            'extra' => ($allowed ? [] : ['dontuse' => true]) + ['full_dialogue_prompt' => true, 'disable_actions' => true],
         ];
     }
 

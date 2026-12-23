@@ -40,6 +40,9 @@ final class ActionDefinitions
     /** @var list<ActionDeclaration>|null */
     private static ?array $declarations = null;
 
+    /** @var list<ActionDeclaration>|null */
+    private static ?array $optInDeclarations = null;
+
     /**
      * Every declaration, family by family, in prompt order.
      *
@@ -62,6 +65,61 @@ final class ActionDefinitions
         }
 
         return self::$declarations;
+    }
+
+    /**
+     * Opt-in dynamic closed-choice built-in actions offered only when attested by the client (such as GoThrough).
+     * Kept separate from all() so the 51 seed-backed catalog rows match data/core_action_seed.sql verbatim.
+     *
+     * @return list<ActionDeclaration>
+     */
+    public static function optIn(): array
+    {
+        if (self::$optInDeclarations === null) {
+            self::$optInDeclarations = [
+                GoThroughAction::declaration(),
+            ];
+        }
+
+        return self::$optInDeclarations;
+    }
+
+    /**
+     * Finds a declaration by code across both seed-backed all() and optIn() declarations.
+     */
+    public static function forCode(string $code): ?ActionDeclaration
+    {
+        foreach (self::all() as $declaration) {
+            if ($declaration->code === $code) {
+                return $declaration;
+            }
+        }
+        foreach (self::optIn() as $declaration) {
+            if ($declaration->code === $code) {
+                return $declaration;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Finds a declaration by wire name (capability suffix) across both all() and optIn().
+     */
+    public static function forWireName(string $wire): ?ActionDeclaration
+    {
+        foreach (self::all() as $declaration) {
+            if ($declaration->wireName() === $wire) {
+                return $declaration;
+            }
+        }
+        foreach (self::optIn() as $declaration) {
+            if ($declaration->wireName() === $wire) {
+                return $declaration;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -138,8 +196,47 @@ final class ActionDefinitions
         if ($confirming !== $expected) {
             throw new LogicException('Exactly ' . implode(', ', self::PLAYER_CONFIRM_CODES) . ' need the player to confirm.');
         }
-        if (count($seen) !== 50) {
-            throw new LogicException('SYNTH declares 50 built-in actions, found ' . count($seen) . '.');
+        if (count($seen) !== 51) {
+            throw new LogicException('SYNTH declares 51 built-in actions, found ' . count($seen) . '.');
+        }
+        foreach (self::optIn() as $declaration) {
+            $code = $declaration->code;
+            $where = "Opt-in action {$code}";
+            if (preg_match('/^[A-Z][A-Za-z]{1,63}$/D', $code) !== 1) {
+                throw new LogicException("{$where}: the code must be one PascalCase word.");
+            }
+            if (isset($seen[$code])) {
+                throw new LogicException("{$where} is declared twice.");
+            }
+            $seen[$code] = true;
+            if (!isset(self::FAMILIES[$declaration->family])) {
+                throw new LogicException("{$where}: unknown family {$declaration->family}.");
+            }
+            if (preg_match('/^action\.[a-z][a-z0-9_]{0,62}$/D', $declaration->capability) !== 1) {
+                throw new LogicException("{$where}: the capability must be action.<snake_case>.");
+            }
+            $wire = $declaration->wireName();
+            if (isset($wires[$wire])) {
+                throw new LogicException("{$where}: wire name {$wire} is already used by {$wires[$wire]}.");
+            }
+            $wires[$wire] = $code;
+            if (trim($declaration->promptName) === '' || trim($declaration->description) === '') {
+                throw new LogicException("{$where}: the prompt name and description must not be empty.");
+            }
+            if (!array_is_list($declaration->scopes) || array_diff($declaration->scopes, ActionDeclaration::SCOPES) !== []
+                || count(array_unique($declaration->scopes)) !== count($declaration->scopes)) {
+                throw new LogicException("{$where}: scopes must be a subset of npc, follower, narrator.");
+            }
+            if (!in_array($declaration->receipt, ActionDeclaration::RECEIPTS, true)) {
+                throw new LogicException("{$where}: unknown receipt shape {$declaration->receipt}.");
+            }
+            if ($declaration->needsPlayerConfirm()) {
+                throw new LogicException("{$where}: opt-in actions do not declare player_confirm.");
+            }
+            if (!in_array($declaration->dispatch, ActionDeclaration::DISPATCHES, true)) {
+                throw new LogicException("{$where}: unknown dispatch {$declaration->dispatch}.");
+            }
+            self::assertSchema($where, $declaration->parameters);
         }
     }
 

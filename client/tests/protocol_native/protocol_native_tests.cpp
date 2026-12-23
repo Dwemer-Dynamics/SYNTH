@@ -1,11 +1,23 @@
 #include "protocol/v1_codec.hpp"
+#include "actions/player_confirm.hpp"
+#if defined(_WIN32) || defined(SYNTH_TEST_CAPABILITIES)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include "client/context_publication.hpp"
+#endif
+#include "client/npc_action.hpp"
 #include "client/wait_action.hpp"
 #include "client/speech_receipts.hpp"
 #include "client/location_export.hpp"
+#include "core/config.hpp"
 #include "core/task_lanes.hpp"
+#include "core/vr_native_context.hpp"
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -1891,6 +1903,182 @@ int main(int argc,char** argv){
         {"speaker", identity_value(npc)}, {"text", "Both flags"},
         {"speech", synth::json::Value{speech_obj}}, {"music_song_intro", true}, {"music_song", true}}, 7)); }))
       throw std::runtime_error{"both music_song_intro and music_song accepted on one line"};
+  }
+  {
+    // A107-VR1: VR 128 vs 256 capability budgets, [VRContext] DetailEvents, VR detail world events codec,
+    // VR action.sleep, VR action.bring_npc confirmation binding, and VR action_describe HMD capture.
+    using namespace synth;
+#if defined(_WIN32) || defined(SYNTH_TEST_CAPABILITIES)
+    const auto has = [](const std::vector<std::string>& caps, std::string_view token) {
+      return std::ranges::find(caps, token) != caps.end();
+    };
+    const auto unique_caps = [](const std::vector<std::string>& caps) {
+      return std::set<std::string>(caps.begin(), caps.end()).size() == caps.size();
+    };
+    const auto vr_caps = [](std::size_t limit, bool detail = true, bool frik = true, bool use_pipvision = true,
+                            bool bring_npc = true) {
+      return client::ContextPublication::capabilities(
+          core::RuntimeVariant::vr,
+          /*rest_events*/ true, /*quest_events*/ true, /*actor_events*/ true, /*companion_comments*/ true,
+          /*observed_dialogue*/ false, /*orders*/ true, /*trade_confirmation*/ true, /*reading_events*/ true,
+          /*location_catalog*/ false, /*notify_wake*/ true, /*game_rpc*/ true, /*message_queue*/ true,
+          /*runtime_actors*/ true, /*player_confirm*/ true, /*world_events*/ true, /*readable_notes*/ false,
+          /*plugin_actions*/ true, /*paired_menu_routes*/ true, /*filler_ready*/ true, /*speech_gestures*/ false,
+          /*use_pipvision*/ use_pipvision, /*name_targeting*/ false, /*background_places*/ false,
+          /*capabilities_max*/ limit, /*drunk_stumbles*/ false,
+          /*vr_equipment*/ true, /*vr_exchange*/ true, /*vr_wait*/ true, /*vr_npc_actions*/ true,
+          /*vr_reading_text*/ true, /*vr_save_rollback*/ true, /*vr_combat_awareness*/ true,
+          /*background_npcs*/ false, /*npc_views*/ false,
+          /*vr_detail_events*/ detail, /*vr_frik*/ frik, /*vr_bring_npc*/ bring_npc);
+    };
+
+    const auto caps_128 = vr_caps(128);
+    if (caps_128.size() > 128 || !unique_caps(caps_128))
+      throw std::runtime_error{"VR 128-cap manifest overflowed or duplicated"};
+    for (const auto* keep : {"protocol.capabilities_max.v1", "agents.deactivate.v1", "music.performance.v1",
+                             "context.actor_factions"}) {
+      if (!has(caps_128, keep)) throw std::runtime_error{std::string{"VR 128-cap dropped "} + keep};
+    }
+    for (const auto* tail : {"context.world_events.vr_detail.v1", "runtime.frik", "action.sleep",
+                             "action.use_pipvision", "action.bring_npc"}) {
+      if (has(caps_128, tail)) throw std::runtime_error{std::string{"VR 128-cap prematurely listed "} + tail};
+    }
+
+    const auto caps_256 = vr_caps(256);
+    if (caps_256.size() > 256 || !unique_caps(caps_256))
+      throw std::runtime_error{"VR 256-cap manifest overflowed or duplicated"};
+    for (const auto* required_256 : {"protocol.capabilities_max.v1", "agents.deactivate.v1", "music.performance.v1",
+                                     "context.actor_factions", "context.world_events.vr_detail.v1", "runtime.frik",
+                                     "action.sleep", "action.use_pipvision", "action.bring_npc"}) {
+      if (!has(caps_256, required_256)) throw std::runtime_error{std::string{"VR 256-cap missing "} + required_256};
+    }
+    for (const auto* flat_only : {"note.read.v1", "context.world_events.detail.v1", "context.world_events.perk.v1",
+                                  "vision.place_background.v1"}) {
+      if (has(caps_256, flat_only)) throw std::runtime_error{std::string{"VR 256-cap leaked flat token "} + flat_only};
+    }
+    const auto caps_256_off = vr_caps(256, false, false, false, false);
+    for (const auto* gated : {"context.world_events.vr_detail.v1", "runtime.frik", "action.use_pipvision",
+                              "action.bring_npc"}) {
+      if (has(caps_256_off, gated)) throw std::runtime_error{std::string{"VR opt-in leaked when off: "} + gated};
+    }
+    if (!has(caps_256_off, "action.sleep"))
+      throw std::runtime_error{"VR 256-cap action.sleep missing when vr_npc_actions is ready"};
+#endif
+
+    // [VRContext] DetailEvents defaults OFF and parses cleanly.
+    const config::Config defaults{};
+    if (defaults.vr_context.detail_events) throw std::runtime_error{"[VRContext] DetailEvents must default false"};
+    if (!config::parse("[VRContext]\nDetailEvents=true\n").vr_context.detail_events)
+      throw std::runtime_error{"[VRContext] DetailEvents=true failed to parse"};
+    if (config::parse("[VRContext]\nDetailEvents=false\n").vr_context.detail_events)
+      throw std::runtime_error{"[VRContext] DetailEvents=false parsed true"};
+
+    // VR action.sleep preparation.
+    if (!client::is_vr_npc_action("sleep") || client::is_vr_npc_action("take_held_item") ||
+        client::is_vr_npc_action("interact_recipe"))
+      throw std::runtime_error{"VR NPC action classification mismatch"};
+    {
+      core::CancellationSource session_tok{core::RuntimeGeneration::initial()};
+      core::CancellationSource turn_tok{session_tok.token()};
+      const auto now = core::SnapshotClock::now();
+      const auto pose = core::WorldPose{{}, core::UnitVector3::from({1, 0, 0}), core::UnitVector3::from({0, 0, 1})};
+      const core::ActorSnapshot player_snap{0x14, "Sole Survivor", {}, "Fallout4.esm", "save-vr-sleep"};
+      const core::ActorSnapshot piper_snap{0x2F1F, "Piper", {}, "Fallout4.esm", "save-vr-sleep"};
+      const core::RuntimeSnapshot vr_snap{core::Game::fallout4, core::RuntimeVariant::vr,
+          session_tok.token().generation(), 5, now, pose, std::nullopt, std::nullopt, std::nullopt,
+          player_snap, {piper_snap}, 100};
+      const protocol_native::Action sleep_act{"action:vr_sleep", "idem:vr_sleep", "sleep", "action.sleep",
+          {"0x00002F1F", "Fallout4.esm", "save-vr-sleep", "Piper"}, std::nullopt,
+          json::Value{json::Value::Object{}}, 30000};
+      const auto req = client::prepare_npc_action(vr_snap, sleep_act, turn_tok.token(), now + std::chrono::seconds{10});
+      if (req.name != runtime::RuntimeActionName::sleep || req.actor.form_id != 0x2F1F)
+        throw std::runtime_error{"VR sleep preparation mismatch"};
+
+      // VR action.bring_npc confirmation binding.
+      protocol_native::Action bring_act{"action:vr_bring", "idem:vr_bring", "bring_npc", "action.bring_npc",
+          {"0x00000014", "Fallout4.esm", "save-vr-sleep", "Sole Survivor"},
+          protocol_native::Identity{"0x00002F25", "Fallout4.esm", "save-vr-sleep", "Nick Valentine"},
+          json::Value{json::Value::Object{{"target_name", "Nick Valentine"}}}, 60000};
+      bring_act.confirmation = protocol_native::ActionConfirmation{"player_confirm", "Nick Valentine is brought to you."};
+      const auto bound = actions::confirm::bind(vr_snap, bring_act);
+      const auto bring_req = actions::confirm::request_for(bound, turn_tok.token(), now + std::chrono::seconds{30});
+      if (!bring_req || bring_req->name != runtime::RuntimeActionName::bring_npc || bring_req->actor.form_id != 0x2F25)
+        throw std::runtime_error{"VR bring_npc confirmation request mismatch"};
+    }
+
+    // VR detail world events wire encoding & vr_detail_events status decoding.
+    {
+      using namespace synth::protocol_native;
+      EventContext vr_ctx{};
+      vr_ctx.session_id = "session-vr-detail";
+      vr_ctx.request_id = "req-vr-detail";
+      vr_ctx.turn_id = "turn-vr-detail";
+      vr_ctx.runtime_variant = "vr";
+      vr_ctx.client_version = "0.1.0";
+      vr_ctx.runtime_version = "1.2.72";
+      vr_ctx.generation = 3;
+      vr_ctx.protocol_version = 2;
+      vr_ctx.capabilities = {"context.world_events", "context.world_events.vr.v1",
+                             "context.world_events.activation.v1", "context.world_events.vr_detail.v1"};
+      const Identity vr_player{"0x00000014", "Fallout4.esm", "save-vr-1", "Sole Survivor"};
+
+      core::WorldEvent e_lock; e_lock.serial = 1; e_lock.kind = core::WorldEventKind::lock_picked;
+      core::WorldEvent e_term; e_term.serial = 2; e_term.kind = core::WorldEventKind::terminal_hacked;
+      e_term.object = core::WorldForm{0x6DE89, "Fallout4.esm", "Terminal"};
+      core::WorldEvent e_craft; e_craft.serial = 3; e_craft.kind = core::WorldEventKind::items_crafted;
+      e_craft.object = core::WorldForm{0x104E87, "Fallout4.esm", "Chemistry Station"};
+      e_craft.items.push_back({{0x23736, "Fallout4.esm", "Stimpak"}, 2});
+      core::WorldEvent e_build; e_build.serial = 4; e_build.kind = core::WorldEventKind::settlement_built;
+      e_build.object = core::WorldForm{0x1F228, "Fallout4.esm", "Sanctuary Hills"};
+      e_build.items.push_back({{0x1D6C2, "Fallout4.esm", "Wood Wall"}, 3});
+      core::WorldEvent e_perk; e_perk.serial = 5; e_perk.kind = core::WorldEventKind::player_perk_gained;
+      e_perk.object = core::WorldForm{0x4A0D7, "Fallout4.esm", "Gun Nut"}; e_perk.rank = 2;
+
+      const std::vector<NativeWorldEvent> vr_batch{{e_lock, 100}, {e_term, 200}, {e_craft, 300}, {e_build, 400}, {e_perk, 500}};
+      const auto encoded_vr = json::parse(encode_context(vr_ctx, "save-vr-1", 11, vr_player, std::nullopt, {}, {},
+          std::nullopt, {}, {}, {}, std::nullopt, "complete", {}, {}, {}, std::nullopt, std::nullopt, std::nullopt,
+          std::nullopt, std::nullopt, vr_batch));
+      if (required(required(encoded_vr, "payload"), "world_events").as_array().size() != 5)
+        throw std::runtime_error{"VR detail world events count mismatch"};
+
+      const auto rejects = [](auto&& fn) {
+        try { (void)fn(); return false; } catch (const std::invalid_argument&) { return true; }
+      };
+      auto no_detail_ctx = vr_ctx;
+      no_detail_ctx.capabilities.pop_back();
+      if (!rejects([&] {
+        return encode_context(no_detail_ctx, "save-vr-1", 11, vr_player, std::nullopt, {}, {}, std::nullopt, {}, {}, {},
+            std::nullopt, "complete", {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+            {{e_lock, 100}});
+      })) throw std::runtime_error{"VR detail event accepted without context.world_events.vr_detail.v1"};
+
+      core::WorldEvent e_cleared; e_cleared.serial = 6; e_cleared.kind = core::WorldEventKind::location_cleared;
+      e_cleared.object = core::WorldForm{0x1F5BE, "Fallout4.esm", "Corvega"};
+      if (!rejects([&] {
+        return encode_context(vr_ctx, "save-vr-1", 11, vr_player, std::nullopt, {}, {}, std::nullopt, {}, {}, {},
+            std::nullopt, "complete", {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+            {{e_cleared, 100}});
+      })) throw std::runtime_error{"flat-only location_cleared accepted on VR"};
+
+      const auto init_st = std::get<Status>(decode_line(
+          "{\"schema\":\"synth.response.line.v2\",\"protocol_version\":2,\"type\":\"status\",\"line_id\":\"vr:st\","
+          "\"request_id\":\"vr:req\",\"turn_id\":\"vr:turn\",\"generation\":3,\"game\":\"fo4\",\"runtime_variant\":\"vr\","
+          "\"context_sequence\":0,\"payload\":{\"code\":\"init_accepted\",\"world_events\":true,"
+          "\"activation_events\":true,\"vr_detail_events\":true,\"capabilities_max\":256}}").payload);
+      if (!init_st.vr_detail_events || !init_st.world_events || init_st.capabilities_max != 256)
+        throw std::runtime_error{"vr_detail_events status grant not decoded"};
+
+      // VR action_describe visual capture with hmd perspective.
+      vr_ctx.context_sequence = 4;
+      const Media jpg{"media/" + std::string(64, 'a'), "image/jpeg", std::string(64, 'a'), 2048};
+      const WorldState world{"Diamond City", "", "Commonwealth", "Clear", false, 1000};
+      const Identity piper{"0x00002F1F", "Fallout4.esm", "save-vr-1", "Piper"};
+      const auto vis = json::parse(encode_visual_capture(vr_ctx, "cap-vr-1", "action_describe", "hmd", jpg, world,
+          piper, {}, "action:vr_pipvision_1"));
+      if (text(vis, "runtime_variant") != "vr" || text(vis, "perspective") != "hmd" ||
+          text(vis, "action_id") != "action:vr_pipvision_1")
+        throw std::runtime_error{"VR action_describe visual capture encoding mismatch"};
+    }
   }
   std::cout<<"protocol native tests passed\n"; return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

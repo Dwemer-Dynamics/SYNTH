@@ -36,13 +36,22 @@ try {
         'throw_db_connection_errors' => true]);
     // Only a compatible direct reader may request an offer. Both star operations
     // pin storage again inside their transactions, even after a successful probe.
-    $positions = ($_SERVER['HTTP_X_SYNTH_GLOBALS_FAVORITES'] ?? '') === 'positions-v1';
-    $stars = !$save && $edit && $positions && ($_SERVER['QUERY_STRING'] ?? '') === ''
-        && ($_SERVER['HTTP_X_SYNTH_GLOBALS_STARS'] ?? '') === 'independent-v1'
+    $favoritesHeader = $_SERVER['HTTP_X_SYNTH_GLOBALS_FAVORITES'] ?? '';
+    $favorites = match ($favoritesHeader) {
+        'positions-v1', 'keys-v2' => $favoritesHeader,
+        default => false,
+    };
+    $starsHeader = $_SERVER['HTTP_X_SYNTH_GLOBALS_STARS'] ?? '';
+    $stars = false;
+    if (!$save && $edit && ($_SERVER['QUERY_STRING'] ?? '') === ''
+        && (($favorites === 'positions-v1' && $starsHeader === 'independent-v1')
+            || ($favorites === 'keys-v2' && $starsHeader === 'independent-v2'))
         && ($synthApiRoutes['settings/star'] ?? null) === [['POST'], 'settings/star.php']
         && is_file(__DIR__ . '/star.php')
-        && method_exists(RuntimeContext::class, 'favoriteStorageReady') && RuntimeContext::favoriteStorageReady();
-    $result = $save ? NativeGlobals::save($input) : NativeGlobals::read($input, $edit, $positions, $stars);
+        && method_exists(RuntimeContext::class, 'favoriteStorageReady') && RuntimeContext::favoriteStorageReady()) {
+        $stars = $starsHeader;
+    }
+    $result = $save ? NativeGlobals::save($input) : NativeGlobals::read($input, $edit, $favorites, $stars);
     synthApiSend(200, $result);
 } catch (\InvalidArgumentException | \JsonException) {
     synthApiRefuse(400, 'Invalid settings request');

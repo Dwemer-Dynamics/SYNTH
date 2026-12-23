@@ -18,6 +18,8 @@ final class NpcBiographyGenerationDao
 
     /** The core_npc columns a first biography writes; it is stored only while every one of them is empty. */
     public const FIELDS = ['core', 'npc_static_bio', 'personality', 'occupation', 'speechstyle'];
+    /** All core_npc columns that the manual Generate Biography dialog may rewrite. */
+    public const REWRITABLE_FIELDS = ['core', 'npc_static_bio', 'personality', 'occupation', 'speechstyle', 'goals'];
 
     // The condition "every biography field is empty" on core_npc n.
     private const BLANK = "btrim(COALESCE(n.core, '')) = '' AND btrim(COALESCE(n.npc_static_bio, '')) = ''
@@ -141,5 +143,96 @@ final class NpcBiographyGenerationDao
                 next_attempt_at = now() + LEAST(interval '1 day', interval '10 minutes' * power(2, LEAST(g.failures, 10)))",
             ['id' => $npcId, 'error' => $errorCode]
         );
+    }
+
+    /**
+     * Reads the NPC's character sheet and metadata needed by Generate Biography rewrites; null when not found.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function sheet(int $npcId): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            "SELECT n.id, n.npc_name, n.race, n.gender, n.base, n.core, n.npc_static_bio, n.personality,
+                    n.occupation, n.speechstyle, n.appearance, n.skills, n.goals, n.extended_data,
+                    n.actor_identity_id, COALESCE(n.lock_profile, 0) = 1 AS locked,
+                    EXISTS (SELECT 1 FROM public.core_actor_identity a WHERE a.id = n.actor_identity_id AND a.game = 'fo4') AS has_actor,
+                    NOT (" . self::BLANK . ") AS has_biography,
+                    EXISTS (SELECT 1 FROM synth.combined_bio_templates t WHERE t.npc_name = n.npc_name) AS has_template
+               FROM public.core_npc n WHERE n.id = ?",
+            [$npcId]
+        );
+        if ($row === false) {
+            return null;
+        }
+        $text = static fn (mixed $value): ?string => is_string($value) && trim($value) !== '' ? trim($value) : null;
+        $sheet = [];
+        foreach (['core', 'npc_static_bio', 'personality', 'occupation', 'speechstyle', 'appearance', 'skills', 'goals'] as $col) {
+            $val = $text($row[$col] ?? null);
+            if ($val !== null) {
+                $sheet[$col] = $val;
+            }
+        }
+        $ext = $row['extended_data'] ?? null;
+        if (is_string($ext)) {
+            $decoded = json_decode($ext, true);
+            $ext = is_array($decoded) ? $decoded : [];
+        } elseif (!is_array($ext)) {
+            $ext = [];
+        }
+
+        return [
+            'id' => (int) $row['id'],
+            'name' => (string) $row['npc_name'],
+            'race' => $text($row['race'] ?? null),
+            'gender' => $text($row['gender'] ?? null),
+            'base' => $text($row['base'] ?? null),
+            'actor_identity_id' => $row['actor_identity_id'] === null ? null : (int) $row['actor_identity_id'],
+            'locked' => (bool) $row['locked'],
+            'has_actor' => (bool) $row['has_actor'],
+            'has_biography' => (bool) $row['has_biography'],
+            'has_template' => (bool) $row['has_template'],
+            'sheet' => $sheet,
+            'extended_data' => $ext,
+        ];
+    }
+
+    /**
+     * Updates a validated subset of REWRITABLE_FIELDS on an unlocked NPC and records the generation timestamp.
+     * Returns false when the NPC does not exist or is locked.
+     *
+     * @param array<string, string> $fields
+     */
+    public function updateFields(int $npcId, array $fields): bool
+    {
+        if ($fields === []) {
+            return false;
+        }
+        $invalid = array_diff(array_keys($fields), self::REWRITABLE_FIELDS);
+        if ($invalid !== []) {
+            throw new InvalidArgumentException('Unsupported biography columns: ' . implode(', ', $invalid));
+        }
+        $sets = [];
+        $params = ['id' => $npcId];
+        foreach ($fields as $col => $value) {
+            $sets[] = "{$col} = :{$col}";
+            $params[$col] = $value;
+        }
+        $written = $this->connection()->fetchOne(
+            'UPDATE public.core_npc SET ' . implode(', ', $sets)
+            . ' WHERE id = :id AND COALESCE(lock_profile, 0) <> 1 RETURNING 1',
+            $params
+        ) !== false;
+        if ($written) {
+            $this->connection()->executeStatement(
+                'INSERT INTO public.core_npc_biography_generation (npc_id, failures, last_attempt_at, generated_at)
+                 VALUES (?, 0, now(), now())
+                 ON CONFLICT (npc_id) DO UPDATE SET failures = 0, last_attempt_at = now(), next_attempt_at = NULL,
+                    last_error = NULL, generated_at = now()',
+                [$npcId]
+            );
+        }
+
+        return $written;
     }
 }

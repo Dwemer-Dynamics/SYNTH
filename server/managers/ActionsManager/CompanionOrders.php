@@ -41,6 +41,22 @@ final class CompanionOrders
     /** The most NPCs one group order addresses. */
     public const GROUP_LIMIT = 5;
 
+    /** Total companion order slots managed by the game client (slots 0..19). */
+    public const MAX_ORDER_SLOTS = 20;
+
+    /** Sleeping postures excluded from collective group orders unless that companion is the addressed listener. */
+    private const SLEEPING_POSTURES = ['want_to_sleep', 'waiting_for_sleep', 'sleeping'];
+
+    /** Actions that end an active order and may be emitted without any spoken words. */
+    private const WORDLESS_END_ORDER_ACTIONS = [
+        'end_order',
+        'endorder',
+        'stop_following',
+        'stopfollowing',
+        'release_wait',
+        'releasewait',
+    ];
+
     /** The whole budget of the group willingness decision, in milliseconds (CHIM 4's five seconds). */
     public const WILLINGNESS_BUDGET_MS = 5000;
 
@@ -78,9 +94,13 @@ final class CompanionOrders
     }
 
     // Owned player text/audio input only; autonomous and narrator turns never issue an order. Set Pace also
-    // needs the captured NPC to hold a SYNTH Follow order.
+    // needs the captured NPC to hold a SYNTH Follow order. A failed group decision on an unaimed line withholds
+    // single-companion orders so the nearest follower does not silently act alone.
     public static function supported(array $event, string $code): bool
     {
+        if (self::withholdsListenerOrders($event)) {
+            return false;
+        }
         $name = self::CODES[$code] ?? null;
         return $name !== null && ($event['protocol_version'] ?? 1) === 2
             && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
@@ -89,6 +109,271 @@ final class CompanionOrders
             && in_array($event['payload']['control']['mode'] ?? 'STANDARD', ['STANDARD', 'WHISPER', 'CLOSE', 'SHOUT'], true)
             && count(array_diff(['dialogue.turn_ownership', 'action.order_verified', 'action.' . $name], $event['capabilities'] ?? [])) === 0
             && ($code !== 'SetPace' || self::holdsFollowOrder($event));
+    }
+
+    /**
+     * Tells whether an action (canonical code, wire name or free-text intent such as "end order") may go without words.
+     */
+    public static function allowsEmptyMessage(mixed $action): bool
+    {
+        if (!is_string($action)) {
+            return false;
+        }
+        $key = trim(preg_replace('/[\s\-_]+/u', '_', strtolower(trim($action))) ?? '', '_');
+
+        return in_array($key, self::WORDLESS_END_ORDER_ACTIONS, true);
+    }
+
+    /**
+     * True when the player explicitly picked the listener (crosshair, Scene drawer or spoken name),
+     * rather than the client picking the nearest follower.
+     *
+     * @param array<string, mixed> $event
+     */
+    public static function listenerPicked(array $event): bool
+    {
+        $reason = $event['payload']['routing']['reason'] ?? $event['routing']['reason'] ?? null;
+
+        return in_array($reason, ['crosshair', 'chosen', 'named', 'direct'], true);
+    }
+
+    /**
+     * True when the line is aimed at nobody in particular: either a selected group or routed to the nearest listener.
+     *
+     * @param array<string, mixed> $event
+     * @param array<string, mixed> $offer
+     */
+    public static function isUnaimedGroupLine(array $event, array $offer = []): bool
+    {
+        $selected = $offer['selected'] ?? $event['payload']['group_roster_selected'] ?? null;
+        if ($selected === true) {
+            return true;
+        }
+        $reason = $event['payload']['routing']['reason'] ?? $event['routing']['reason'] ?? null;
+
+        return $reason === 'nearest';
+    }
+
+    /**
+     * Whether the player's line contains any significant word of a companion's name (ignoring bracketed/parenthesized
+     * titles and short/joining words). Used to withhold the "spoken_to: all companions" hint on named orders.
+     *
+     * @param array<int|string, string> $names
+     */
+    public static function namesCompanion(string $line, array $names): bool
+    {
+        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($line, 'UTF-8'), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        foreach ($names as $name) {
+            $plain = preg_replace('/\[[^\]]*\]|\([^)]*\)/u', ' ', mb_strtolower((string) $name, 'UTF-8')) ?? '';
+            foreach (preg_split('/[^\p{L}\p{N}]+/u', $plain, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+                if (mb_strlen($part, 'UTF-8') >= 3
+                    && !in_array($part, ['the', 'and', 'von', 'van', 'del', 'des'], true)
+                    && in_array($part, $words, true)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Resolves group-order addressing state for a turn:
+     * - An aimed/picked line without an explicit selected group skips group planning (stays direct to that NPC);
+     * - A followers-only roster (selected === false) with a picked listener names that listener in `addressed`;
+     * - An unaimed line (selected === true, or selected === false + routing reason nearest) gets
+     *   `spoken_to: "all companions"` ONLY when the line names no companion.
+     *
+     * @param array<string, mixed> $event
+     * @param array<string, string> $names Actor key or token => display name.
+     * @param array<string, mixed> $offer Optional offer metadata (`selected`).
+     * @return array{skip_group_plan: bool, addressed: ?string, spoken_to: ?string, unaimed: bool}
+     */
+    public static function groupAddressing(array $event, array $names, string $line, ?string $listenerKey = null, array $offer = []): array
+    {
+        $selected = $offer['selected'] ?? $event['payload']['group_roster_selected'] ?? null;
+        $picked = self::listenerPicked($event);
+        $unaimed = self::isUnaimedGroupLine($event, $offer);
+
+        // An aimed/picked line without a selected group is a direct line to that NPC alone.
+        if ($picked && $selected === null) {
+            return ['skip_group_plan' => true, 'addressed' => $listenerKey !== null ? ($names[$listenerKey] ?? null) : null, 'spoken_to' => null, 'unaimed' => false];
+        }
+
+        $addressed = null;
+        if ($selected === false && $picked && $listenerKey !== null && isset($names[$listenerKey])) {
+            $addressed = trim($names[$listenerKey]);
+        }
+
+        $spokenTo = null;
+        if ($addressed === null && $unaimed && !self::namesCompanion($line, $names)) {
+            $spokenTo = 'all companions';
+        }
+
+        return ['skip_group_plan' => false, 'addressed' => $addressed, 'spoken_to' => $spokenTo, 'unaimed' => $unaimed];
+    }
+
+    /**
+     * True when this request's group decision failed on an unaimed line, so single-companion orders must be withheld.
+     *
+     * @param array<string, mixed> $event
+     */
+    public static function withholdsListenerOrders(array $event): bool
+    {
+        $plan = self::activeGroup($event);
+
+        return is_array($plan) && !empty($plan['withhold_listener_orders']);
+    }
+
+    /**
+     * Builds the cross-turn accepted-order map keyed by actor key (form_id|plugin|playthrough),
+     * kept on the opening turn for later Rechat turns.
+     *
+     * @param list<array<string, mixed>> $acceptedMembers
+     * @return array<string, array{name: string, order: string, summary: string, target: ?string}>
+     */
+    public static function acceptedByActor(array $acceptedMembers, string $code, ?string $targetName = null): array
+    {
+        $summary = self::ORDER_WORDS[$code] ?? str_replace('_', ' ', strtolower($code));
+        $byActor = [];
+        foreach ($acceptedMembers as $member) {
+            $key = synth_wait_actor_key($member);
+            if ($key === null) {
+                continue;
+            }
+            $byActor[$key] = [
+                'name' => trim(strval($member['display_name'] ?? '')),
+                'order' => $code,
+                'summary' => $summary,
+                'target' => $targetName !== null && trim($targetName) !== '' ? trim($targetName) : null,
+            ];
+        }
+
+        return $byActor;
+    }
+
+    /**
+     * The order this companion accepted on the opening turn, in words for its prompt, or null.
+     */
+    public static function agreedOrderOf(mixed $accepted, string $actorKey): ?string
+    {
+        $row = is_array($accepted) ? ($accepted[$actorKey] ?? null) : null;
+        if (!is_array($row) || !is_string($row['order'] ?? null) || $row['order'] === '') {
+            return null;
+        }
+
+        return self::orderText($row);
+    }
+
+    /**
+     * The orders the other companions accepted on the opening turn, as "Name: order; ..." for this companion's prompt.
+     */
+    public static function othersAgreed(mixed $accepted, string $actorKey): ?string
+    {
+        if (!is_array($accepted)) {
+            return null;
+        }
+        $others = [];
+        foreach ($accepted as $otherKey => $row) {
+            if ($otherKey === $actorKey || !is_array($row) || !is_string($row['name'] ?? null)
+                || trim($row['name']) === '' || !is_string($row['order'] ?? null) || $row['order'] === '') {
+                continue;
+            }
+            $others[] = trim($row['name']) . ': ' . self::orderText($row);
+        }
+
+        return $others === [] ? null : implode('; ', $others);
+    }
+
+    /**
+     * Builds the prompt instructions injected into a later Rechat turn so a companion knows both its own
+     * accepted group order and what the other companions accepted.
+     */
+    public static function rechatOrderInstructions(mixed $accepted, string $actorKey, bool $declined = false): string
+    {
+        $parts = [];
+        if ($declined) {
+            $parts[] = 'You declined the group order. If relevant, explain your own refusal in character. Do not repeat the order.';
+        }
+        $own = self::agreedOrderOf($accepted, $actorKey);
+        if ($own !== null) {
+            $parts[] = "You already agreed to the player's group order and are doing it now: {$own}. "
+                . 'Speak accordingly. Do not contradict it, refuse it now or offer to do something else instead.';
+        }
+        $others = self::othersAgreed($accepted, $actorKey);
+        if ($others !== null) {
+            $parts[] = "The other companions also agreed to the player's group order and are doing it now: {$others}. "
+                . 'Do not speak as if they were doing something else.';
+        }
+
+        return implode(' ', $parts);
+    }
+
+    /**
+     * Seals accepted and refused group orders for a conversation chain so later Rechat turns can recall them.
+     *
+     * @param array<string, array{name: string, order: string, summary: string, target: ?string}> $accepted
+     * @param array<string, bool> $refusals
+     */
+    public static function sealGroupOrders(string $chainKey, array $accepted, array $refusals = []): void
+    {
+        $chainKey = trim($chainKey);
+        if ($chainKey === '') {
+            return;
+        }
+        $sealed = ['accepted' => $accepted, 'refusals' => $refusals, 'ts' => time()];
+        \Synth\Bootstrap::setAt('SYNTH_SEALED_GROUP_ORDERS', $chainKey, $sealed);
+        if (class_exists(\Synth\Lib\RuntimeTemp::class)) {
+            $file = \Synth\Lib\RuntimeTemp::path('synth_group_orders_' . hash('sha256', $chainKey) . '.json');
+            @file_put_contents($file, json_encode($sealed, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        }
+    }
+
+    /**
+     * Reads previously sealed group orders for a conversation chain (or empty maps when none/expired).
+     *
+     * @return array{accepted: array<string, mixed>, refusals: array<string, bool>}
+     */
+    public static function sealedGroupOrders(string $chainKey): array
+    {
+        $chainKey = trim($chainKey);
+        if ($chainKey === '') {
+            return ['accepted' => [], 'refusals' => []];
+        }
+        $inMem = \Synth\Bootstrap::config('SYNTH_SEALED_GROUP_ORDERS')[$chainKey] ?? null;
+        if (is_array($inMem)) {
+            return [
+                'accepted' => is_array($inMem['accepted'] ?? null) ? $inMem['accepted'] : [],
+                'refusals' => is_array($inMem['refusals'] ?? null) ? $inMem['refusals'] : [],
+            ];
+        }
+        if (class_exists(\Synth\Lib\RuntimeTemp::class)) {
+            $file = \Synth\Lib\RuntimeTemp::path('synth_group_orders_' . hash('sha256', $chainKey) . '.json');
+            if (is_file($file)) {
+                $decoded = json_decode((string) @file_get_contents($file), true);
+                if (is_array($decoded) && (time() - intval($decoded['ts'] ?? 0)) <= 600) {
+                    return [
+                        'accepted' => is_array($decoded['accepted'] ?? null) ? $decoded['accepted'] : [],
+                        'refusals' => is_array($decoded['refusals'] ?? null) ? $decoded['refusals'] : [],
+                    ];
+                }
+            }
+        }
+
+        return ['accepted' => [], 'refusals' => []];
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function orderText(array $row): string
+    {
+        $summary = is_string($row['summary'] ?? null) && trim($row['summary']) !== ''
+            ? rtrim(trim($row['summary']), '.')
+            : (self::ORDER_WORDS[$row['order']] ?? str_replace('_', ' ', (string) $row['order']));
+        if (is_string($row['target'] ?? null) && trim($row['target']) !== '') {
+            $summary .= ' (with ' . trim($row['target']) . ')';
+        }
+
+        return $summary;
     }
 
     // True when this session's newest order receipt for the captured NPC is an applied Follow. A load starts a new
@@ -222,6 +507,8 @@ final class CompanionOrders
         $audience = $context['payload']['audience'] ?? [];
         if (!is_string($text) || $targetKey === null || !is_array($states) || !array_is_list($states) || count($states) > 16
             || !is_array($audience)) return null;
+        // An aimed/picked line without an explicit selected group is a direct line to that NPC alone.
+        if (self::listenerPicked($event) && ($event['payload']['group_roster_selected'] ?? null) !== true) return null;
         $code = self::groupDirective($text, strval($target['display_name'] ?? ''));
         if ($code === null || !self::supported($event, $code)) return null;
         // A member must be one unambiguous captured identity with exactly one captured state.
@@ -240,10 +527,13 @@ final class CompanionOrders
         $eligible = [];
         foreach (array_unique(array_merge([$targetKey], array_keys($byKey))) as $key) {
             $state = count($byKey[$key] ?? []) === 1 ? $byKey[$key][0] : null;
+            // Leave a sleeping companion out of a collective order roster unless it is the addressed listener.
+            $sleeping = in_array($state['posture'] ?? '', self::SLEEPING_POSTURES, true);
             if (!is_array($identities[$key] ?? null) || $state === null
                 || ($state['alive'] ?? null) !== true || ($state['disabled'] ?? null) !== false
                 || ($state['in_combat'] ?? null) !== false || ($state['hostile_to_player'] ?? null) !== false
-                || ($state['life_state'] ?? 'unknown') !== 'alive' || ($state['line_of_sight'] ?? 'unavailable') === 'blocked') continue;
+                || ($state['life_state'] ?? 'unknown') !== 'alive' || ($state['line_of_sight'] ?? 'unavailable') === 'blocked'
+                || ($sleeping && $key !== $targetKey)) continue;
             $eligible[] = ['actor' => $identities[$key], 'state' => $state];
             if (count($eligible) === self::groupLimit()) break;
         }
@@ -290,24 +580,64 @@ final class CompanionOrders
         // GROUP_ORDER_WILLINGNESS: only accepted members keep the order. Nobody left emits no group order and does not
         // fall back to the single path; the addressed NPC is told each member's public answer.
         $answers = null;
+        $withholdListenerOrders = false;
+        $refusals = [];
         if ($ask === null && ($connector = self::willingnessConnector()) !== null)
             $ask = static fn(array $body, int $limitMs): array => self::askWillingness($connector, $body, $limitMs);
-        if ($ask !== null && self::willingnessOn()) {
+        if (self::willingnessOn()) {
             $text = ($event['type'] ?? '') === 'input_text' ? strval($event['payload']['text'] ?? '') : strval($transcript);
-            // The two plans are disjoint. Ask once, then keep each accepted actor in its original action only.
             $members = array_slice([...$plan['members'], ...$release], 0, self::groupLimit());
-            [$accepted, $answers] = self::groupWillingness($db, $event, $plan['code'], $text, $members, $ask);
-            $keys = array_map('synth_wait_actor_key', $accepted);
-            $agreed = static fn(array $member): bool => in_array(synth_wait_actor_key($member), $keys, true);
-            $plan['members'] = array_values(array_filter($plan['members'], $agreed));
-            $release = array_values(array_filter($release, $agreed));
+            if ($ask === null) {
+                // No decision connector available on an unaimed group line: withhold listener's single orders.
+                if (self::isUnaimedGroupLine($event)) {
+                    $withholdListenerOrders = true;
+                    $plan['members'] = [];
+                    $release = [];
+                    $answers = array_map(static fn(array $m): array => ['name' => trim(strval($m['display_name'] ?? '')), 'answer' => 'unknown'], $members);
+                }
+            } else {
+                // The two plans are disjoint. Ask once, then keep each accepted actor in its original action only.
+                [$accepted, $answers] = self::groupWillingness($db, $event, $plan['code'], $text, $members, $ask);
+                $allUnknown = $answers !== [] && array_reduce($answers, static fn(bool $ok, array $a): bool => $ok && $a['answer'] === 'unknown', true);
+                if ($allUnknown && self::isUnaimedGroupLine($event)) {
+                    $withholdListenerOrders = true;
+                }
+                foreach ($members as $idx => $member) {
+                    $memberKey = synth_wait_actor_key($member);
+                    if ($memberKey !== null && ($answers[$idx]['answer'] ?? '') === 'refuse') {
+                        $refusals[$memberKey] = true;
+                    }
+                }
+                $keys = array_map('synth_wait_actor_key', $accepted);
+                $agreed = static fn(array $member): bool => in_array(synth_wait_actor_key($member), $keys, true);
+                $plan['members'] = array_values(array_filter($plan['members'], $agreed));
+                $release = array_values(array_filter($release, $agreed));
+            }
+        }
+        $acceptedMap = self::acceptedByActor($plan['members'], $plan['code']);
+        foreach ($release as $relMember) {
+            $relKey = synth_wait_actor_key($relMember);
+            if ($relKey !== null && !isset($acceptedMap[$relKey])) {
+                $acceptedMap[$relKey] = [
+                    'name' => trim(strval($relMember['display_name'] ?? '')),
+                    'order' => 'ReleaseWait',
+                    'summary' => 'stop waiting',
+                    'target' => null,
+                ];
+            }
+        }
+        $chainKey = strval($event['request_id'] ?? '');
+        if ($chainKey !== '' && ($acceptedMap !== [] || $refusals !== [])) {
+            self::sealGroupOrders($chainKey, $acceptedMap, $refusals);
         }
         if ($release !== []) {
             \Synth\Bootstrap::set('SYNTH_JEV_WAIT_HANDOFF', $owner);
             \Synth\Bootstrap::set('SYNTH_WAIT_GROUP_PLAN', ['owner' => $owner, 'code' => 'ReleaseWait', 'members' => $release, 'queue' => $release]);
         }
         \Synth\Bootstrap::set('SYNTH_ORDER_GROUP_PLAN', ['owner' => $owner, 'code' => $plan['code'], 'speaker' => $context['target'],
-            'members' => $plan['members'], 'release' => $release, 'emitted' => false] + ($answers === null ? [] : ['answers' => $answers]));
+            'members' => $plan['members'], 'release' => $release, 'emitted' => false,
+            'withhold_listener_orders' => $withholdListenerOrders, 'accepted' => $acceptedMap, 'refusals' => $refusals]
+            + ($answers === null ? [] : ['answers' => $answers]));
         return true;
     }
 
@@ -324,12 +654,12 @@ final class CompanionOrders
             && filter_var(\Synth\Bootstrap::config('GROUP_ORDER_WILLINGNESS') ?? false, FILTER_VALIDATE_BOOLEAN);
     }
 
-    // Group members share one decision call, whichever route is active.
+    // Group decisions stay off ACTIONS_BACKUP_ALWAYS: decision model first, chat connector only on fallback.
     public static function willingnessConnector(): ?int
     {
         if (!self::willingnessOn()) return null;
         try {
-            return \Synth\Managers\DecisionManager\DecisionRoute::actionConnector() ?: null;
+            return \Synth\Managers\DecisionManager\DecisionRoute::actionConnector(false) ?: null;
         } catch (\Throwable) {
             return null;
         }
@@ -508,9 +838,14 @@ final class CompanionOrders
             $phrase = self::WILLINGNESS_PHRASES[$answer['answer']] ?? self::WILLINGNESS_PHRASES['unknown'];
             $lines[] = '- ' . ($own ? 'You' : $answer['name']) . ' ' . $phrase[$own ? 1 : 0] . '.';
         }
+        $clarify = !empty($plan['withhold_listener_orders'])
+            ? ' Ask the player to clarify the companions and their orders. Do not act or claim success.'
+            : '';
+
         return "\n\n<group_order_answers>\nThe player gave the group an order: " . (self::ORDER_WORDS[$plan['code']] ?? $plan['code']) . ".\n"
             . ($decided ? implode("\n", $lines) . "\n" : '')
             . ($agreed ? 'Only those who agreed act on it.' : 'Nobody agreed, so nobody acts on it.')
+            . $clarify
             . " Speak in character; you may voice the others' answers.\n</group_order_answers>";
     }
 

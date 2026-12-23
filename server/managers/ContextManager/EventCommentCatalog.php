@@ -22,6 +22,7 @@ declare(strict_types=1);
 namespace Synth\Managers\ContextManager;
 
 use InvalidArgumentException;
+use Synth\Managers\PromptManager\PromptDefaults;
 
 final class EventCommentCatalog
 {
@@ -244,5 +245,16 @@ final class EventCommentCatalog
 
         return (string) preg_replace_callback('/\{([a-z_]+)\}/', static fn (array $match): string
             => $clean[$match[1]] ?? self::FALLBACKS[$match[1]] ?? '', $template);
+    }
+
+    /**
+     * Builds the full-dialogue-prompt comment cue for a world or overheard event comment.
+     * The editable prompt wording wraps the event fact while keeping spoken-only and no-action rules fixed.
+     */
+    public static function commentDirective(string $promptKey, string $factText, string $template = ''): string
+    {
+        $wording = PromptDefaults::withComment(PromptDefaults::effective($promptKey), $factText);
+        $suffix = ' Output spoken dialogue only. No actions.';
+        return trim($wording . $suffix . ($template !== '' ? ' ' . $template : ''));
     }
 }

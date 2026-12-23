@@ -104,7 +104,8 @@ TalkChannel& talk_channel() {
 }
 }  // namespace
 
-VrInput::Frame VrInput::sample(const config::VrInputConfig& bindings, bool read_proximity, Clock::time_point now) {
+VrInput::Frame VrInput::sample(const config::VrInputConfig& bindings, bool read_proximity, Clock::time_point now,
+                               bool suppressed) {
     using namespace std::chrono_literals;
     constexpr auto PTT = static_cast<std::size_t>(VrAction::push_to_talk);
     Frame frame;
@@ -124,7 +125,7 @@ VrInput::Frame VrInput::sample(const config::VrInputConfig& bindings, bool read_
     const bool stalled = last_ != Clock::time_point{} && (now < last_ || now - last_ >= 1s);
     last_ = now;
     const auto [system, token] = runtime();
-    const bool usable = system && system->IsInputAvailable() && !system->IsSteamVRDrawingControllers() &&
+    const bool usable = !suppressed && system && system->IsInputAvailable() && !system->IsSteamVRDrawingControllers() &&
         !system->ShouldApplicationPause();
     std::array<Index, 2> devices{};
     std::array<std::uint64_t, 2> pressed{};

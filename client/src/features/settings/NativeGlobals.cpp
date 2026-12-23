@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <charconv>
 #include <optional>
+#include <unordered_set>
 
 namespace synth::client {
 namespace {
@@ -30,6 +31,22 @@ std::optional<std::array<std::uint64_t, globalSettings.size()>> tokens(std::stri
 
 bool NativeGlobals::validCode(std::string_view argCode) {
     return tokens(argCode).has_value();
+}
+
+bool NativeGlobals::validFavoriteKey(std::string_view argKey) {
+    if (argKey.empty() || argKey.size() > 64) return false;
+    bool segmentStart = true;
+    for (const char ch : argKey) {
+        if (segmentStart) {
+            if (ch < 'A' || ch > 'Z') return false;
+            segmentStart = false;
+        } else if (ch == '@') {
+            segmentStart = true;
+        } else if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_')) {
+            return false;
+        }
+    }
+    return !segmentStart;
 }
 
 std::string NativeGlobals::encode(const json::Value& argValues) {
@@ -86,7 +103,7 @@ bool NativeGlobals::accept(std::string_view argCommand, const NativeGlobals* arg
     if (!request || request > maxRequest) return false;
     auto command = owner();
     try {
-        const auto parsed = json::parse(argCommand, {512, 2, 128, 1, 6});
+        const auto parsed = json::parse(argCommand, {1024, 2, 256, 1, 6});
         const auto bits = parsed.find("switches");
         // A dropped bridge command can leave a gap. Only a canonical read may skip ahead.
         if (!bits) {
@@ -122,14 +139,16 @@ std::string NativeGlobals::unavailable() const {
 
 // Decode a bounded answer and compare every echoed owner field before publishing any switch.
 std::string NativeGlobals::decode(std::string_view argBody, const json::Value::Object& argExpected) {
-    const auto reply = json::parse(argBody, {4096, 3, 128, 1, 40});
+    const auto reply = json::parse(argBody, {12288, 3, 128, 60, 80});
     const auto field = [](const json::Value& argObject, std::string_view argName) -> const json::Value& {
         if (auto value = argObject.find(argName)) return *value;
         throw std::invalid_argument{"missing settings field"};
     };
     const auto grant = reply.find("edit");
     const auto favorites = reply.find("favorites");
-    if (reply.as_object().size() != argExpected.size() + (grant ? 4 : 3) + (favorites ? 1 : 0) ||
+    const auto favoritesKeys = reply.find("favorites_keys");
+    if (favorites && favoritesKeys) throw std::invalid_argument{"ambiguous favorites"};
+    if (reply.as_object().size() != argExpected.size() + (grant ? 4 : 3) + ((favorites || favoritesKeys) ? 1 : 0) ||
         !field(reply, "ok").as_bool())
         throw std::invalid_argument{"invalid settings reply"};
     for (const auto& [name, value] : argExpected)
@@ -149,6 +168,21 @@ std::string NativeGlobals::decode(std::string_view argBody, const json::Value::O
         for (std::size_t i = 0; i < positions.size(); ++i)
             if (positions.find(positions[i]) != i) throw std::invalid_argument{"duplicate favorite"};
         message.emplace_back("favorites", positions);
+    } else if (favoritesKeys) {
+        if (!expected.empty() || !favoritesKeys->is_array())
+            throw std::invalid_argument{"invalid favorites_keys"};
+        const auto& items = favoritesKeys->as_array();
+        if (items.size() > 60) throw std::invalid_argument{"too many favorites_keys"};
+        std::unordered_set<std::string_view> seen;
+        seen.reserve(items.size());
+        json::Value::Array validated;
+        validated.reserve(items.size());
+        for (const auto& item : items) {
+            if (!item.is_string() || !validFavoriteKey(item.as_string()) || !seen.insert(item.as_string()).second)
+                throw std::invalid_argument{"invalid favorite key"};
+            validated.emplace_back(item.as_string());
+        }
+        message.emplace_back("favorites_keys", std::move(validated));
     }
     if (grant) {
         const auto& stamp = grant->as_string();

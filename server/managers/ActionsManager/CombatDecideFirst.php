@@ -54,6 +54,72 @@ final class CombatDecideFirst
     private const FORM_WEAPON = 43;
     private const FORM_AID = 48;
 
+    /** Canonical player runtime form ID in Fallout 4. */
+    public const PLAYER_FORM_ID = '00000014';
+
+    /**
+     * Tells whether a target the model wrote for a player-directed action (such as Surrender or TakeCapsFromPlayer)
+     * names only the player (their character name, player, the player, you, me, or the player form ID).
+     */
+    public static function namesPlayer(mixed $target, ?string $playerName = null): bool
+    {
+        if (!is_string($target)) {
+            return false;
+        }
+        $normalized = mb_strtolower(trim($target), 'UTF-8');
+        if ($normalized === '') {
+            return false;
+        }
+        if (in_array($normalized, ['player', 'the player', 'you', 'me', self::PLAYER_FORM_ID, '0x' . self::PLAYER_FORM_ID], true)) {
+            return true;
+        }
+        $configured = $playerName ?? strval(\Synth\Bootstrap::config('PLAYER_NAME') ?? '');
+        $configured = mb_strtolower(trim($configured), 'UTF-8');
+
+        return $configured !== '' && $normalized === $configured;
+    }
+
+    /**
+     * Validates Surrender arguments: empty target or a target naming the player is accepted as a bare answer;
+     * any other target, non-blank item/mode or non-zero amount drops the action.
+     *
+     * @param array<string, mixed> $arguments
+     */
+    public static function acceptsSurrenderArguments(array $arguments, ?string $playerName = null): bool
+    {
+        foreach (['item', 'action_item', 'mode'] as $field) {
+            if (array_key_exists($field, $arguments)) {
+                $value = $arguments[$field];
+                if (is_string($value)) {
+                    if (!ActionDeclaration::isBlankArgument($value)) {
+                        return false;
+                    }
+                } elseif ($value !== null) {
+                    return false;
+                }
+            }
+        }
+        if (array_key_exists('amount', $arguments)) {
+            $amount = $arguments['amount'];
+            if ($amount !== null && $amount !== '' && $amount !== 0 && $amount !== 0.0 && $amount !== '0') {
+                return false;
+            }
+        }
+        foreach (['target', 'action_target'] as $field) {
+            if (!array_key_exists($field, $arguments) || $arguments[$field] === null) {
+                continue;
+            }
+            if (!is_string($arguments[$field])) {
+                return false;
+            }
+            if (!ActionDeclaration::isBlankArgument($arguments[$field]) && !self::namesPlayer($arguments[$field], $playerName)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public const FRAME = 'The player spoke `player_line` to `npc.name` during a fight in Fallout 4. Choose the one '
         . 'offered action that does what the player tells the NPC to do right now, or none. Use `npc`, `player` and '
         . '`enemies` only to work out which person or item the player means. Words like close, far or in the back refer '

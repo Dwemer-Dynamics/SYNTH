@@ -6,8 +6,8 @@
  * This dispatch used to run at the end of the dynamicprofile task. It keeps
  * every rule of the diary jobs: admission must have completed, each attempt
  * has its own lease token, and a result is published only for the save and
- * profile it was frozen from. The name follows the chevo worker; per-NPC
- * consent for wait and sleep diaries is not added yet.
+ * profile it was frozen from. Upgraded NPC diary jobs receive full profile (including identity and factions), previous diary page,
+ * recollections since the last page, up to 60 history lines, private first-person framing, and no-date/no-heading rules.
  */
 declare(strict_types=1);
 
@@ -51,6 +51,12 @@ final class WaitDiaryWorker extends RuntimeWorker
     protected function countPending(object $db): int
     {
         return WorkerJob::dispatchableDiaryJobCount();
+    }
+
+    /** Maximum history events an automatic or manual NPC diary job may read. */
+    public static function maxHistoryEvents(): int
+    {
+        return \Synth\Managers\Diary\DiaryPage::MAX_HISTORY_EVENTS;
     }
 
     protected function runUnit(object $db): int

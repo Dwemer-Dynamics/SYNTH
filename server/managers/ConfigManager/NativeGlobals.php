@@ -1,6 +1,6 @@
 <?php
 
-// A fixed snapshot of global switches. Neither the request nor the schema can add fields.
+// A fixed snapshot of global settings. Neither the request nor the schema can add fields.
 declare(strict_types=1);
 
 namespace Synth\Managers\ConfigManager;
@@ -26,6 +26,21 @@ final class NativeGlobals {
         ['NPC_DRUNK_ENABLED', 'boolean'], ['NPC_DRUNK_DRINKS', 'integer', 1, 20],
         ['NPC_DRUNK_WINDOW_HOURS', 'integer', 1, 24], ['NPC_DRUNK_DURATION_HOURS', 'integer', 1, 24],
         ['NPC_DRUNK_VOICE', 'boolean'], ['NPC_DRUNK_STUMBLE', 'boolean'], ['SHORTER_NEARBY_ITEM_LIST', 'boolean'],
+        ['REPLY_LANGUAGE', 'select', ['auto', 'en', 'de', 'es', 'fr', 'ja', 'it', 'pt', 'pl', 'ru', 'zh', 'ko']],
+        ['RECHAT_P', 'integer', 0, 100], ['RECHAT_H', 'integer', 0, 10],
+        ['CONVERSATIONS_BACKGROUND', 'boolean'], ['RPG_COMMENTS_MAX_PER_10_MINUTES', 'integer', 0, 60],
+        ['RPG_COMMENTS_COMPANION_CHANCE', 'integer', 0, 100], ['BORED_EVENT', 'integer', 0, 100],
+        ['SPEECH_OPEN_MIC', 'select', ['game', 'on', 'off']],
+        ['SPEECH_OPEN_MIC_NPC_POLICY', 'select', ['interrupt', 'ignore']],
+        ['SPEECH_OPEN_MIC_COMBAT_PAUSE', 'boolean'],
+        ['VISION_BACKGROUND_PLACES', 'boolean'], ['VISION_BACKGROUND_NPCS', 'boolean'],
+    ];
+
+    /** Defaults from conf.php/conf.sample.php for settings whose schema default is null. */
+    private const CONFIG_FALLBACKS = [
+        'RECHAT_P' => 50,
+        'RECHAT_H' => 2,
+        'BORED_EVENT' => 30,
     ];
 
     /** Every key of the snapshot: the eight switches (star positions 1-8), then SETTINGS. */
@@ -78,7 +93,7 @@ final class NativeGlobals {
         $owner = $input;
         if ($save) {
             if (!is_string($input['expected'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $input['expected'])
-                || !is_string($input['switches'] ?? null) || strlen($input['switches']) > 128) {
+                || !is_string($input['switches'] ?? null) || strlen($input['switches']) > 192) {
                 throw new \InvalidArgumentException();
             }
             self::decode($input['switches']);
@@ -115,27 +130,61 @@ final class NativeGlobals {
             throw new \InvalidArgumentException();
         }
         $input = json_decode($body, true, 4, JSON_THROW_ON_ERROR);
-        $save = ($input['type'] ?? null) === 'settings.star.save.v1';
-        if ((!$save && ($input['type'] ?? null) !== 'settings.star.v1')
-            || substr_count($body, ',') !== ($save ? 10 : 8)
-            || !is_string($input['expected'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $input['expected'])
-            || ($save && (!is_int($input['position'] ?? null) || $input['position'] < 1 || $input['position'] > 8
-                || !is_bool($input['favorite'] ?? null)))) {
+        $type = $input['type'] ?? null;
+        $starsHeader = $server['HTTP_X_SYNTH_GLOBALS_STARS'] ?? '';
+        $v2 = $type === 'settings.star.v2' || $type === 'settings.star.save.v2';
+        $v1 = $type === 'settings.star.v1' || $type === 'settings.star.save.v1';
+        if ((!$v1 && !$v2)
+            || ($v2 && $starsHeader !== 'independent-v2')
+            || ($v1 && $starsHeader !== '' && $starsHeader !== 'independent-v1')) {
             throw new \InvalidArgumentException();
         }
+        $save = $type === 'settings.star.save.v1' || $type === 'settings.star.save.v2';
+        if (substr_count($body, ',') !== ($save ? 10 : 8)
+            || !is_string($input['expected'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $input['expected'])) {
+            throw new \InvalidArgumentException();
+        }
+        if ($save) {
+            if ($v2) {
+                if (!is_string($input['key'] ?? null) || strlen($input['key']) > 64
+                    || !preg_match('/^[A-Z][A-Z0-9_]*(?:@[A-Z][A-Z0-9_]*)*$/D', $input['key'])
+                    || !is_bool($input['favorite'] ?? null)) {
+                    throw new \InvalidArgumentException();
+                }
+            } elseif (!is_int($input['position'] ?? null) || $input['position'] < 1 || $input['position'] > 8
+                || !is_bool($input['favorite'] ?? null)) {
+                throw new \InvalidArgumentException();
+            }
+        }
         $owner = $input;
-        unset($owner['expected'], $owner['position'], $owner['favorite']);
+        unset($owner['expected'], $owner['position'], $owner['key'], $owner['favorite']);
         self::parse(json_encode(['type' => 'settings.globals.v1'] + $owner, JSON_THROW_ON_ERROR));
 
         return RuntimeContext::withFavoriteLock($owner['session_id'], ConfigManager::EDITABLE_SCOPE, self::all(),
-            static function (\Closure $favoriteOwner) use ($owner, $input, $save): array {
+            static function (\Closure $favoriteOwner) use ($owner, $input, $save, $v2): array {
                 // A successful star must leave the switch draft usable. Globals negotiation or switch save retires both.
-                $globals = self::snapshot($owner, true, true, stars: true);
+                $starsMode = $v2 ? 'independent-v2' : 'independent-v1';
+                $globals = self::snapshot($owner, true, true, stars: $starsMode);
                 if (!isset($globals['edit'], $globals['stars'])
-                    || (!$save && !hash_equals($globals['stars'], 'independent-v1:' . $input['expected']))) {
+                    || (!$save && !hash_equals($globals['stars'], $starsMode . ':' . $input['expected']))) {
                     throw new \DomainException();
                 }
                 $manager = new FavoriteSettings();
+                if ($v2) {
+                    $current = $manager->read();
+                    $nonce = $favoriteOwner(!$save);
+                    $receipt = hash_hmac('sha256', 'star.v2:' . $globals['edit'] . $current['revision'], $nonce);
+                    if (!$save) {
+                        return $owner + ['ok' => true, 'keys' => $current['favorites'], 'star' => $receipt];
+                    }
+                    if (!hash_equals($receipt, $input['expected'])) {
+                        throw new \DomainException();
+                    }
+                    // setKeyFlat compares the full revision again under the web writer's row lock.
+                    $result = $manager->setKeyFlat($current['revision'], $input['key'], $input['favorite']);
+                    $favoriteOwner(true);
+                    return $owner + ['ok' => true, 'keys' => $result['favorites']];
+                }
                 $flat = $manager->flat();
                 $nonce = $favoriteOwner(!$save);
                 $receipt = hash_hmac('sha256', 'star.v1:' . $globals['edit'] . $flat['revision'], $nonce);
@@ -172,8 +221,16 @@ final class NativeGlobals {
             $stored = $manager->getMany(ConfigManager::EDITABLE_SCOPE, array_column(self::SETTINGS, 0));
             foreach ($wanted as $key => $value) {
                 // A stored number outside its range or an unknown choice is shown adjusted. Any save stores the shown value.
-                $adjusted = isset($stored[$key]) && ($definition = $manager->definition($key))['type'] !== 'boolean'
-                    && \synthSettingsNormalizeScalar($stored[$key], $definition) !== $before['values'][$key];
+                $adjusted = false;
+                if (isset($stored[$key])) {
+                    $definition = $manager->definition($key);
+                    if (($definition['type'] ?? null) !== 'boolean') {
+                        $normalized = isset(CommentChance::LABELS[$key])
+                            ? CommentChance::stored($key, $stored[$key])
+                            : \synthSettingsNormalizeScalar($stored[$key], $definition);
+                        $adjusted = $normalized !== $before['values'][$key];
+                    }
+                }
                 if ($value !== $before['values'][$key] || $adjusted) {
                     $manager->setEditable($key, $value);
                 }
@@ -187,23 +244,32 @@ final class NativeGlobals {
     }
 
     /** Bind the read to the acknowledged flat context. Check again before releasing the snapshot. */
-    public static function read(array $input, bool $negotiate = false, bool $favorites = false, bool $stars = false): array {
+    public static function read(array $input, bool $negotiate = false, bool|string $favorites = false,
+        bool|string $stars = false): array {
         return RuntimeContext::withGlobalsRead($input['session_id'], $negotiate,
-            static fn (bool $editable): array => self::snapshot($input, $editable, false, rotate: true, favorites: $favorites, stars: $stars));
+            static fn (bool $editable): array => self::snapshot($input, $editable, false, rotate: true,
+                favorites: $favorites, stars: $stars));
     }
 
     /** Save already holds the exclusive session guard and additionally locks the compared rows. */
     private static function snapshot(array $input, bool $negotiate, bool $lock, bool $rotate = false,
-        bool $favorites = false, bool $stars = false): array {
+        bool|string $favorites = false, bool|string $stars = false): array {
         if (!RuntimeContext::canReadGlobals($input, $lock)) {
             throw new \DomainException();
         }
+
+        $favoritesMode = $favorites === true ? 'positions-v1' : (is_string($favorites) ? $favorites : '');
+        $starsMode = $stars === true ? 'independent-v1' : (is_string($stars) ? $stars : '');
 
         // One query keeps the two display pages consistent. Match ConfigManager::effective for booleans.
         $manager = ConfigManager::shared();
         $keys = self::all();
         $stamp = $negotiate ? RuntimeContext::globalsRevision($input, $lock, ConfigManager::EDITABLE_SCOPE, $keys) : '';
         $stored = $manager->getMany(ConfigManager::EDITABLE_SCOPE, $keys);
+        $configDefaults = array_intersect_key(
+            \Synth\Bootstrap::readConfiguration(dirname(__DIR__, 2)),
+            self::CONFIG_FALLBACKS
+        );
         $values = [];
         $editable = $negotiate;
         foreach (self::KEYS as $key) {
@@ -221,12 +287,18 @@ final class NativeGlobals {
         foreach (self::SETTINGS as $setting) {
             [$key, $type] = $setting;
             $definition = $manager->definition($key);
-            if (($definition['type'] ?? null) !== $type || !$definition['global_only']
+            if ($definition === null || ($definition['type'] ?? null) !== $type
                 || ($type === 'select' && $definition['options'] !== $setting[2])) {
                 throw new \DomainException();
             }
             $editable = $editable && !$definition['readonly'];
-            $value = isset($stored[$key]) ? \synthSettingsNormalizeScalar($stored[$key], $definition) : $definition['default'];
+            if (isset($stored[$key])) {
+                $value = isset(CommentChance::LABELS[$key])
+                    ? CommentChance::stored($key, $stored[$key])
+                    : \synthSettingsNormalizeScalar($stored[$key], $definition);
+            } else {
+                $value = $definition['default'] ?? $configDefaults[$key] ?? self::CONFIG_FALLBACKS[$key] ?? null;
+            }
             $values[$key] = match ($type) {
                 'boolean' => $value === true,
                 'integer' => max($setting[2], min($setting[3], is_int($value) ? $value : $setting[2])),
@@ -234,7 +306,13 @@ final class NativeGlobals {
             };
         }
         // Only project a negotiated read, inside both publication checks. Never expose the web revision.
-        if ($favorites) {
+        if ($favoritesMode === 'keys-v2') {
+            try {
+                $input['favorites_keys'] = (new FavoriteSettings())->read()['favorites'];
+            } catch (\RuntimeException) {
+                // Invalid preference storage must not replace the snapshot with an empty Common list.
+            }
+        } elseif ($favoritesMode === 'positions-v1') {
             try {
                 $input['favorites'] = (new FavoriteSettings())->flat()['favorites'];
             } catch (\RuntimeException) {
@@ -252,7 +330,9 @@ final class NativeGlobals {
                 $input['context_sequence'], $input['playthrough_id'], $values,
                 array_map(static fn ($key) => $stored[$key] ?? null, $keys)], JSON_THROW_ON_ERROR));
             // A legacy switch grant alone cannot request an independent star receipt.
-            if ($stars && ($lock || isset($input['favorites']))) {
+            if ($starsMode === 'independent-v2' && ($lock || isset($input['favorites_keys']))) {
+                $input['stars'] = 'independent-v2:' . hash_hmac('sha256', 'offer.v2:' . $input['edit'], $nonce);
+            } elseif ($starsMode === 'independent-v1' && ($lock || isset($input['favorites']))) {
                 $input['stars'] = 'independent-v1:' . hash_hmac('sha256', 'offer.v1:' . $input['edit'], $nonce);
             }
         }

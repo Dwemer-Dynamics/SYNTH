@@ -16,9 +16,9 @@ struct StarSession::Work {
     Id serial;
     Deadline end;
     core::CancellationSource stop;
-    std::shared_ptr<NativeGlobals> snapshot;
-    json::Value::Object expected;
-    Reply reply;
+    std::shared_ptr<NativeGlobals> snapshot{};
+    json::Value::Object expected{};
+    Reply reply{};
     std::atomic_size_t active{};
 };
 
@@ -47,6 +47,8 @@ void StarSession::close() {
     globals.reset();
     negotiated = false;
     view.positions.reset();
+    view.favoriteKeys.reset();
+    view.starMode = NativeStars::Mode::positions_v1;
     view.display = 0;
     // Retain the draft for this publication only. A new opening needs its own negotiation.
 }
@@ -91,7 +93,7 @@ bool StarSession::stars(Id argOpening, Deadline argEnd) {
 
 bool StarSession::change(Id argOpening, Id argDisplay, NativeStars::Change argChange, Deadline argEnd) {
     return current(argOpening) && negotiated && argDisplay && argDisplay == view.display &&
-        submit(Kind::change, argEnd, argChange);
+        submit(Kind::change, argEnd, std::move(argChange));
 }
 
 bool StarSession::submit(Kind argKind, Deadline argEnd, std::optional<NativeStars::Change> argChange) {
@@ -102,7 +104,7 @@ bool StarSession::submit(Kind argKind, Deadline argEnd, std::optional<NativeStar
     auto work = std::shared_ptr<Work>(new Work{argKind, ++serial, argEnd, core::CancellationSource(session)});
     std::string body;
     if (star) {
-        auto request = codec.begin(owner, serial, argEnd, argChange);
+        auto request = codec.begin(owner, serial, argEnd, std::move(argChange));
         if (!request) return false;
         body = std::move(*request);
         view.display = 0;
@@ -123,8 +125,12 @@ bool StarSession::submit(Kind argKind, Deadline argEnd, std::optional<NativeStar
             payload.emplace_back("switches", snapshot->switches);
             ++lastRequest;
             auto positions = view.positions;
+            auto favoriteKeys = view.favoriteKeys;
+            const auto starMode = view.starMode;
             close();
             view.positions = std::move(positions);
+            view.favoriteKeys = std::move(favoriteKeys);
+            view.starMode = starMode;
         }
         body = json::write(payload);
     }
@@ -134,7 +140,7 @@ bool StarSession::submit(Kind argKind, Deadline argEnd, std::optional<NativeStar
         if (token.is_cancelled() || !matches(live(), bound) || NativeStars::Clock::now() >= work->end ||
             request.size() > 1024) return;
         auto reply = send(Request{request, token, bound, work->kind, work->end});
-        if (reply.second.size() <= 4096 && !token.is_cancelled() && matches(live(), bound))
+        if (reply.second.size() <= 12288 && !token.is_cancelled() && matches(live(), bound))
             work->reply = std::move(reply);
     };
     if (saving || argKind == Kind::change)
@@ -169,16 +175,23 @@ std::optional<StarSession::View> StarSession::pump() {
     if (!valid()) return {};
     const auto& [status, body] = work->reply;
     if (!work->snapshot) {
-        auto order = codec.finish(owner, work->serial, status, body);
+        auto result = codec.finish(owner, work->serial, status, body);
         atCapacity = work->kind == Kind::change && status == 422;
-        if (!order) {
+        if (!result) {
             if (work->kind == Kind::change) reconcile = true;
             negotiated = false;
             codec.retire();
             return {};
         }
         reconcile = false;
-        view.positions = *order;
+        view.starMode = result->mode;
+        if (result->mode == NativeStars::Mode::keys_v2) {
+            view.favoriteKeys = std::move(result->keys);
+            view.positions.reset();
+        } else {
+            view.positions = std::move(result->positions);
+            view.favoriteKeys.reset();
+        }
         if (work->kind == Kind::stars) view.display = serial;
         return view;
     }
@@ -191,14 +204,25 @@ std::optional<StarSession::View> StarSession::pump() {
         // Validate the optional acknowledgement as one more exact echo. Keep the
         // ordinary decoder strict and never publish the acknowledgement to the page.
         std::string offer;
+        auto offerMode = NativeStars::Mode::positions_v1;
         if (!saving) {
-            auto reply = json::parse(body, {4096, 3, 128, 1, 40});
+            auto reply = json::parse(body, {12288, 3, 128, 60, 80});
             if (reply.find("stars")) {
-                if (!reply.find("edit") || !reply.find("favorites")) return {};
+                if (!reply.find("edit")) return {};
                 const auto& stars = reply.find("stars")->as_string();
-                constexpr std::string_view prefix = "independent-v1:";
-                if (!stars.starts_with(prefix)) return {};
-                offer = stars.substr(prefix.size());
+                constexpr std::string_view prefixV2 = "independent-v2:";
+                constexpr std::string_view prefixV1 = "independent-v1:";
+                if (stars.starts_with(prefixV2)) {
+                    if (!reply.find("favorites_keys")) return {};
+                    offer = stars.substr(prefixV2.size());
+                    offerMode = NativeStars::Mode::keys_v2;
+                } else if (stars.starts_with(prefixV1)) {
+                    if (!reply.find("favorites")) return {};
+                    offer = stars.substr(prefixV1.size());
+                    offerMode = NativeStars::Mode::positions_v1;
+                } else {
+                    return {};
+                }
                 if (offer.size() != 64 || offer.find_first_not_of("0123456789abcdef") != offer.npos ||
                     offer == reply.find("edit")->as_string()) return {};
                 work->expected.emplace_back("stars", stars);
@@ -212,8 +236,9 @@ std::optional<StarSession::View> StarSession::pump() {
         revision = projection.find("revision")->as_string();
         owner.edit = offer.empty() ? snapshot->edit : offer;
         if (!saving && !owner.edit.empty()) {
-            if (!offer.empty() && !codec.acknowledge(owner, work->serial)) return {};
+            if (!offer.empty() && !codec.acknowledge(owner, work->serial, offerMode)) return {};
             negotiated = !offer.empty();
+            view.starMode = offerMode;
             switchUnknown = false;
         }
         if (reconcile && !negotiated) return {};
@@ -225,7 +250,18 @@ std::optional<StarSession::View> StarSession::pump() {
         view.editable = !owner.edit.empty();
         view.observed = bits;
         view.conflict = bits != view.baseline;
-        if (auto positions = projection.find("favorites")) view.positions = positions->as_string();
+        if (auto favoriteKeys = projection.find("favorites_keys")) {
+            std::vector<std::string> parsed;
+            parsed.reserve(favoriteKeys->as_array().size());
+            for (const auto& item : favoriteKeys->as_array()) parsed.push_back(item.as_string());
+            view.favoriteKeys = std::move(parsed);
+            view.positions.reset();
+            view.starMode = NativeStars::Mode::keys_v2;
+        } else if (auto positions = projection.find("favorites")) {
+            view.positions = positions->as_string();
+            view.favoriteKeys.reset();
+            view.starMode = NativeStars::Mode::positions_v1;
+        }
         globals = std::move(snapshot);
         return view;
     } catch (const std::exception&) {

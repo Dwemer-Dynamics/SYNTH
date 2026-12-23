@@ -272,12 +272,7 @@
       "then": {
         "required": [
           "action_id"
-        ],
-        "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          }
-        }
+        ]
       },
       "else": {
         "not": {

@@ -25,4 +25,11 @@ final class DiaryRequestEvent
             synth_protocol_emit_terminal_error('diary_rejected', 'Diary admission failed; no generation was queued.');
         }
     }
+
+    /** Returns the canonical diary request reason for manual, sleep, or wait admission. */
+    public static function normalizeReason(string $reason): string
+    {
+        $clean = strtolower(trim($reason));
+        return in_array($clean, ['manual', 'sleep', 'wait'], true) ? $clean : 'manual';
+    }
 }

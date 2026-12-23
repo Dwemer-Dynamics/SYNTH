@@ -32,9 +32,12 @@ final class ActionReceipt
 
     /** The reasons each outcome may carry. An outcome may also carry no reason, except where noted in fromResult(). */
     public const REASONS = [
-        'applied' => ['command_run'],
+        'applied' => ['command_run', 'went_through'],
         'cancelled' => ['player_cancel', 'new_line', 'push_to_talk', 'interrupted', 'expired', 'replaced'],
-        'refused' => ['binding_mismatch', 'superseded', 'command_refused', 'confirm_unavailable', 'cooldown'],
+        'refused' => [
+            'binding_mismatch', 'superseded', 'command_refused', 'confirm_unavailable', 'cooldown',
+            'entrance_unavailable', 'no_free_slot', 'out_of_reach', 'actors_unavailable', 'helper_unavailable',
+        ],
         'expired' => ['expired'],
         'failed' => [],
         'unknown' => [],
@@ -125,6 +128,22 @@ final class ActionReceipt
     }
 
     /**
+     * Checks whether a published action payload matches a declared receipt shape (such as GoThroughAction).
+     *
+     * @param array<string, mixed> $payload ['action' => string, 'fields' => array<string, mixed>]
+     */
+    public static function covers(array $payload): bool
+    {
+        $action = is_string($payload['action'] ?? null) ? $payload['action'] : '';
+        $fields = is_array($payload['fields'] ?? null) ? $payload['fields'] : [];
+        if ($action === GoThroughAction::ACTION || $action === GoThroughAction::CODE) {
+            return GoThroughAction::coversReceipt($fields, $action);
+        }
+
+        return false;
+    }
+
+    /**
      * The receipt row of an action the server refused before sending it.
      *
      * The ID is derived from the request, actor, action and reason, so the same refusal in the same request is one row.
@@ -165,7 +184,23 @@ final class ActionReceipt
             $row['actor_name'] = $actor;
             self::validate(['outcome' => $row['outcome'] ?? null, 'reason' => $row['reason'] ?? null]);
 
-            return \Synth\Core\DbManager\Dao\ActionReceiptDao::current($db)->record($row);
+            $recorded = \Synth\Core\DbManager\Dao\ActionReceiptDao::current($db)->record($row);
+            if ($recorded && ($row['outcome'] ?? null) !== 'applied') {
+                // Remove reply_action from line-by-line history when the game did not apply the action.
+                try {
+                    \Synth\Managers\ContextManager\TurnHistory::dropReplyAction(
+                        $db,
+                        (string) ($row['origin_request_id'] ?? ''),
+                        is_string($row['action_id'] ?? null) ? $row['action_id'] : null
+                    );
+                } catch (\Throwable $dropException) {
+                    if (class_exists(\Synth\Lib\Logger::class)) {
+                        \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'ActionReceipt', 'Removing reply_action from history failed (' . $dropException::class . ').');
+                    }
+                }
+            }
+
+            return $recorded;
         } catch (\Throwable $exception) {
             if (class_exists(\Synth\Lib\Logger::class)) {
                 \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'ActionReceipt', 'An action receipt was not stored (' . $exception::class . ').');

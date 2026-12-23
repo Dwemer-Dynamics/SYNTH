@@ -1434,6 +1434,56 @@
                     }
                   }
                 }
+              },
+              {
+                "$comment": "context.world_events.vr_detail.v1 (VR 1.2.72): adds lock_picked, terminal_hacked, items_crafted, settlement_built and player_perk_gained beside vr.v1 + activation.v1",
+                "properties": {
+                  "capabilities": {
+                    "allOf": [
+                      {
+                        "contains": {
+                          "const": "context.world_events"
+                        }
+                      },
+                      {
+                        "contains": {
+                          "const": "context.world_events.vr.v1"
+                        }
+                      },
+                      {
+                        "contains": {
+                          "const": "context.world_events.activation.v1"
+                        }
+                      },
+                      {
+                        "contains": {
+                          "const": "context.world_events.vr_detail.v1"
+                        }
+                      }
+                    ]
+                  },
+                  "payload": {
+                    "properties": {
+                      "world_events": {
+                        "items": {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "furniture_used",
+                                "object_activated",
+                                "lock_picked",
+                                "terminal_hacked",
+                                "items_crafted",
+                                "settlement_built",
+                                "player_perk_gained"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             ]
           }
@@ -1463,12 +1513,7 @@
                   ],
                   "properties": {
                     "kind": {
-                      "enum": [
-                        "lock_picked",
-                        "terminal_hacked",
-                        "items_crafted",
-                        "location_cleared"
-                      ]
+                      "const": "location_cleared"
                     }
                   }
                 }
@@ -1479,6 +1524,9 @@
       },
       "then": {
         "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
           "capabilities": {
             "contains": {
               "const": "context.world_events.detail.v1"
@@ -1488,7 +1536,6 @@
       }
     },
     {
-      "$comment": "detail-events-v2: settlement_built and items_harvested need context.world_events.detail.v2",
       "if": {
         "properties": {
           "type": {
@@ -1507,8 +1554,9 @@
                   "properties": {
                     "kind": {
                       "enum": [
-                        "settlement_built",
-                        "items_harvested"
+                        "lock_picked",
+                        "terminal_hacked",
+                        "items_crafted"
                       ]
                     }
                   }
@@ -1519,13 +1567,136 @@
         }
       },
       "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.detail.v1"
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.vr_detail.v1"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "$comment": "detail-events-v2: items_harvested needs flat context.world_events.detail.v2",
+      "if": {
         "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "world_events"
+            ],
+            "properties": {
+              "world_events": {
+                "contains": {
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "items_harvested"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
           "capabilities": {
             "contains": {
               "const": "context.world_events.detail.v2"
             }
           }
         }
+      }
+    },
+    {
+      "$comment": "detail-events-v2 / vr-detail: settlement_built needs flat context.world_events.detail.v2 or VR 1.2.72 context.world_events.vr_detail.v1",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "world_events"
+            ],
+            "properties": {
+              "world_events": {
+                "contains": {
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "settlement_built"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.detail.v2"
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.vr_detail.v1"
+                }
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -1605,7 +1776,7 @@
       }
     },
     {
-      "$comment": "perk-events: player_perk_gained needs context.world_events.perk.v1",
+      "$comment": "perk-events / vr-detail: player_perk_gained needs flat context.world_events.perk.v1 or VR 1.2.72 context.world_events.vr_detail.v1",
       "if": {
         "properties": {
           "type": {
@@ -1633,13 +1804,35 @@
         }
       },
       "then": {
-        "properties": {
-          "capabilities": {
-            "contains": {
-              "const": "context.world_events.perk.v1"
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.perk.v1"
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.vr_detail.v1"
+                }
+              }
             }
           }
-        }
+        ]
       }
     },
     {

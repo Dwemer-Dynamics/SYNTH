@@ -234,19 +234,23 @@ public:
                                               const Cancelled& cancelled) override {
         const bool profile = request.target == "/api/v1/dialogue/profile";
         const bool inspection = request.target == "/api/v1/settings/profiles";
-        const bool star = request.target == "/api/v1/settings/star";
 #if defined(SYNTH_WITH_F4SEVR)
-        if (star || request.common != HttpRequest::Common::none)
+        constexpr bool star = false;
+        if (request.common != HttpRequest::Common::none)
             return {TransportFailure::protocol_error, {}};
-#endif
+#else
+        const bool star = request.target == "/api/v1/settings/star";
         // The native codecs always serialize type first. Reject mismatched preferences at the wire boundary.
         if (star != (request.common == HttpRequest::Common::star) ||
             (star && !request.body.starts_with(R"({"type":"settings.star.v1",)") &&
-                !request.body.starts_with(R"({"type":"settings.star.save.v1",)")) ||
+                !request.body.starts_with(R"({"type":"settings.star.save.v1",)") &&
+                !request.body.starts_with(R"({"type":"settings.star.v2",)") &&
+                !request.body.starts_with(R"({"type":"settings.star.save.v2",)")) ||
             (request.common == HttpRequest::Common::negotiate &&
                 (request.target != "/api/v1/settings/globals" ||
                     !request.body.starts_with(R"({"type":"settings.globals.v1",)"))))
             return {TransportFailure::protocol_error, {}};
+#endif
         const bool globals = inspection || star || request.target == "/api/v1/settings/globals";
         const bool known = request.target == "/api/v1/settings/known";
         if (known && (!request.binding.empty() ||
@@ -270,7 +274,7 @@ public:
                 narrator ? narratorLibraryBodyLimit : reader ? 1024U : recent ? 2048U : profile ? 20480U : 4096U) ||
             request.response_chunk || !request.timeout_ms || request.timeout_ms > 8000 ||
             !request.maximum_response_bytes || request.maximum_response_bytes > (known ? 655360U : inspection ? 524288U :
-                request.target == "/api/v1/settings/globals" ? 4096U : recent || globals ? 2048U : reader ? 512U * 1024U : profile ? 131072U : 16384U) ||
+                request.target == "/api/v1/settings/globals" ? 12288U : star ? 8192U : recent || globals ? 2048U : reader ? 512U * 1024U : profile ? 131072U : 16384U) ||
             !supports_direct_menu()) return {TransportFailure::protocol_error, {}};
         return send_impl(request, cancelled, true);
     }
@@ -278,8 +282,13 @@ public:
 private:
     // Share the async lifetime, absolute deadline and cancellation epoch across both paths.
     [[nodiscard]] HttpResult send_impl(const HttpRequest& request, const Cancelled& cancelled, bool direct) {
+#if defined(SYNTH_WITH_F4SEVR)
+        if (!direct && request.common != HttpRequest::Common::none)
+            return {TransportFailure::protocol_error, {}};
+#else
         if (!direct && (request.common != HttpRequest::Common::none || request.target == "/api/v1/settings/star"))
             return {TransportFailure::protocol_error, {}};
+#endif
         validate_request(request);
         const auto deadline = std::chrono::steady_clock::now() +
                               std::chrono::milliseconds{request.timeout_ms};
@@ -313,14 +322,20 @@ private:
         // A chat Narrator tab save is a management write, like the profile editor.
         if (direct && request.target == "/api/v1/narrator/native" && narratorLibrarySave(request.body))
             headers += L"X-Synth-Request: edit-api\r\n";
-        // Older servers ignore this preference. Only Globals reads may return positions.
+#if !defined(SYNTH_WITH_F4SEVR)
+        // Older servers ignore this preference. Globals reads may return keys-v2 or legacy positions-v1.
         if (direct && request.target == "/api/v1/settings/globals")
-            headers += L"X-SYNTH-Globals-Favorites: positions-v1\r\n";
-        // Preserve the existing Globals preferences on ordinary saves. Star traffic gets only edit-api.
-        if (direct && request.target == "/api/v1/settings/star")
+            headers += L"X-SYNTH-Globals-Favorites: keys-v2\r\n";
+        // Preserve the existing Globals preferences on ordinary saves. Star traffic gets edit-api plus v2 marker when negotiated.
+        if (direct && request.target == "/api/v1/settings/star") {
             headers += L"X-Synth-Request: edit-api\r\n";
+            if (request.body.starts_with(R"({"type":"settings.star.v2",)") ||
+                request.body.starts_with(R"({"type":"settings.star.save.v2",)"))
+                headers += L"X-Synth-Globals-Stars: independent-v2\r\n";
+        }
         if (direct && request.target == "/api/v1/settings/globals" && request.common == HttpRequest::Common::negotiate)
-            headers += L"X-Synth-Globals-Stars: independent-v1\r\n";
+            headers += L"X-Synth-Globals-Stars: independent-v2\r\n";
+#endif
         // Keep enrollment on servers that ignore the separate snapshot preference.
         if (direct && request.target == "/api/v1/bgl/page") {
             headers += L"X-SYNTH-BGL-Roster: enrollment-v1\r\n";

@@ -39,7 +39,81 @@ final class PromptManager
         if ($knowledge !== '') $system .= "\n<fallout_context>\n<knowledge>\n".$knowledge."\n</knowledge>\n</fallout_context>";
         $system .= $sceneNotes;
         $situation = json_encode($situation, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        return [['role' => 'system', 'content' => $system."\nSituation: ".$situation], ...$history,
+        $formattedHistory = array_map(self::normalizeHistoryEntry(...), $history);
+        return [['role' => 'system', 'content' => $system."\nSituation: ".$situation], ...$formattedHistory,
             ['role' => 'user', 'content' => $text]];
+    }
+
+    /**
+     * Formats an earlier assistant line in line-by-line JSON history: always includes action and action_item
+     * (empty strings by default, or the saved reply_action when the turn actually sent an action that was not
+     * later cleared by a refusal/failure receipt).
+     *
+     * @param array<string, mixed> $payload
+     * @param array{action?: string, action_item?: string}|null $replyAction
+     */
+    public static function formatAssistantHistoryLine(array $payload, ?array $replyAction = null): string
+    {
+        $action = '';
+        $actionItem = '';
+        if (is_array($replyAction) && is_string($replyAction['action'] ?? null) && trim($replyAction['action']) !== '') {
+            $action = trim($replyAction['action']);
+            $actionItem = is_string($replyAction['action_item'] ?? null) ? trim($replyAction['action_item']) : '';
+        }
+
+        $ordered = [];
+        foreach (['character', 'listener', 'emotion', 'emotion_intensity', 'gesture', 'lang'] as $field) {
+            if (array_key_exists($field, $payload)) {
+                $ordered[$field] = $payload[$field];
+            }
+        }
+        $ordered['action'] = $action;
+        $ordered['action_item'] = $actionItem;
+        if (array_key_exists('message', $payload)) {
+            $ordered['message'] = $payload['message'];
+        }
+        foreach ($payload as $key => $value) {
+            if (!array_key_exists($key, $ordered) && $key !== 'reply_action') {
+                $ordered[$key] = $value;
+            }
+        }
+
+        return json_encode($ordered, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Ensures line-by-line assistant JSON history messages carry action/action_item fields
+     * (and reflects context_metadata.reply_action when attached to the entry).
+     *
+     * @param array<string, mixed> $entry
+     * @return array{role: string, content: string}
+     */
+    private static function normalizeHistoryEntry(array $entry): array
+    {
+        $role = (string) ($entry['role'] ?? 'user');
+        $content = (string) ($entry['content'] ?? '');
+        if ($role !== 'assistant' || $content === '' || !str_starts_with(ltrim($content), '{')) {
+            return ['role' => $role, 'content' => $content];
+        }
+        $decoded = json_decode($content, true);
+        if (!is_array($decoded) || !array_key_exists('message', $decoded)) {
+            return ['role' => $role, 'content' => $content];
+        }
+        $replyAction = null;
+        if (is_array($entry['reply_action'] ?? null)) {
+            $replyAction = $entry['reply_action'];
+        } elseif (is_array($entry['context_metadata']['reply_action'] ?? null)) {
+            $replyAction = $entry['context_metadata']['reply_action'];
+        } elseif (is_string($decoded['action'] ?? null) && trim($decoded['action']) !== '') {
+            $replyAction = [
+                'action' => $decoded['action'],
+                'action_item' => is_string($decoded['action_item'] ?? null) ? $decoded['action_item'] : '',
+            ];
+        }
+
+        return [
+            'role' => $role,
+            'content' => self::formatAssistantHistoryLine($decoded, $replyAction),
+        ];
     }
 }
