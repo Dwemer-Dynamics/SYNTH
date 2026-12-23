@@ -1,9 +1,0 @@
-{
-    "schema": "synth.catalog-pack.v1",
-    "pack_id": "fallout4-items",
-    "kind": "fallout4_content",
-    "version": 2026122001,
-    "order": 120,
-    "description": "Fallout 4 and DLC item descriptions: weapons, armour, power armour pieces, ammunition, legendary effects, chems, food and drink, magazines, bobbleheads and notable junk.",
-    "files": ["fallout4_items_equipment.json", "fallout4_items_aid.json", "fallout4_items_misc.json"]
-}

@@ -1,2 +1,0 @@
-# Structure of Version20270106100000 (the happening rule on gameplay facts). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
-constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_rule_check|c|t|CHECK ((rule = ANY (ARRAY['crime'::text, 'death'::text, 'downed'::text, 'party'::text, 'rumor'::text, 'happening'::text])))
