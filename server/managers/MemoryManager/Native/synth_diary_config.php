@@ -58,7 +58,7 @@ function synth_diary_resolve_settings(string $role,array $character,array $profi
         if ($candidate!==null && $candidate!=='') { $tokens=intval($candidate);break; }
     }
     if ($tokens<1) throw new LogicException('Invalid diary token limit.');
-    $limit=intval($settings['CONTEXT_HISTORY_DIARY'] ?? 0);
+    $limit=intval($settings['CONTEXT_HISTORY_DIARY'] ?? 100);
     if ($limit<=0) $limit=intval($settings['CONTEXT_HISTORY'] ?? 25);
     $characterHead=$role==='player' ? '' : ($character['prompt_head'] ?? '');
     foreach ([$role==='player' ? ($environment['PLAYER_DIARY_PROMPT'] ?? '') : $settings['DIARY_PROMPT'],

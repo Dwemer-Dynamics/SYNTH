@@ -21,7 +21,7 @@ declare(strict_types=1);
  *        adds it back.
  * - POST edit/bgl/{pt}/letter   body {"form_id": "0x........", "body": "..."}: the player's letter to an enrolled NPC
  *        (BglLetters::write, 1 to 2000 characters); answers its letter_id and travel_hours. 409 letter_pending while the NPC has
- *        not read the last one, not_on_roster, no_game_time or disabled (Background Life off).
+ *        not read the last one, daily_limit (BGL_LETTERS_PER_DAY), not_on_roster, no_game_time or disabled (Background Life off).
  * - POST edit/bgl/{pt}/rules    body {"form_id": "0x........", "drive": "...", "job": "...", "merchant": "..."}: the NPC's drive
  *        mode, job and shop (BglDrive::setRule; the words are the GET's settings.choices). 409 not_on_roster, 400 bad_rule.
  * - POST edit/bgl/{pt}/run      body {"form_id": "0x........"}: Run now (BglInnerLife::requestRun). The next bgl-life pass runs
@@ -296,6 +296,7 @@ if (!isset($route, $method)) {
                 synthApiRefuse($outcome === 'bad_body' ? 400 : 409, match ($outcome) {
                     'bad_body' => 'A letter is 1 to ' . BglLetters::MAX_PLAYER_LETTER . ' characters.',
                     'letter_pending' => 'That NPC has not read your last letter yet.',
+                    'daily_limit' => 'You have sent all the letters allowed for this game day.',
                     'not_on_roster' => 'That NPC is not on the roster.',
                     'no_game_time' => 'The playthrough has no game time yet. Play a little first.',
                     default => 'Background Life is off.',

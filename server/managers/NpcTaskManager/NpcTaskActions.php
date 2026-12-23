@@ -86,7 +86,7 @@ final class NpcTaskActions
                 'CreateTask' => $owner['gamets'] > 0 && count(self::openTasks($db, $owner, self::MAX_OPEN_TASKS)) < self::MAX_OPEN_TASKS,
                 'ResolveTask' => $owner['gamets'] > 0 && self::openTasks($db, $owner, 1) !== [],
                 'RememberPlace' => $owner['location'] !== null,
-                'SetSchedule' => NpcSchedules::supported(\Synth\Bootstrap::requestEvent()['json'] ?? []),
+                'SetSchedule' => NpcSchedules::inConversation() && NpcSchedules::supported(\Synth\Bootstrap::requestEvent()['json'] ?? []),
                 'GoToPlace' => NpcPlace::count($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) > 0
                     || self::destinations($db) !== [],
                 default => false,
@@ -563,9 +563,20 @@ final class NpcTaskActions
         if (!NpcSchedules::supported(\Synth\Bootstrap::requestEvent()['json'] ?? [])) {
             return 'this game does not support schedules';
         }
+        if (!NpcSchedules::inConversation()) {
+            return 'plans in conversation are turned off';
+        }
+        $keepYours = !NpcSchedules::mayChangeYours();
         if ($activity === 'clear') {
-            return NpcSchedule::clear($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], null) > 0
-                ? null : 'the NPC has no routine to clear';
+            return NpcSchedule::clear($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], null, $keepYours) > 0
+                ? null : 'the NPC has no routine it may clear';
+        }
+        if ($keepYours) {
+            foreach (NpcSchedule::forNpc($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) as $current) {
+                if ($current['authored'] && $current['activity'] === $activity) {
+                    return 'the player set this routine';
+                }
+            }
         }
         $entry = self::scheduleEntry($db, $owner, $activity, $args['from_hour'] ?? null, $args['to_hour'] ?? null, $placeName,
             $args['day'] ?? 'today');

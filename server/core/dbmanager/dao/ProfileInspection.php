@@ -66,12 +66,13 @@ trait ProfileInspection
                     throw new \DomainException();
                 }
                 $previous = $edit;
-                // Match profiles.js. On stores string "1", off removes just the override.
+                // Match profiles.js. The profile stores its own choice, which wins over the global setting.
                 $changed = $db->executeStatement(
                     "UPDATE public.core_profiles SET metadata = CASE WHEN ? = 1
                         THEN metadata || '{\"MIDDLE_TERM_MEMORY_ENABLED\":\"1\"}'::jsonb
-                        ELSE metadata - 'MIDDLE_TERM_MEMORY_ENABLED' END
-                     WHERE id=? AND (coalesce(metadata->>'MIDDLE_TERM_MEMORY_ENABLED','') IN ('1','true')) <> (? = 1)",
+                        ELSE metadata || '{\"MIDDLE_TERM_MEMORY_ENABLED\":\"0\"}'::jsonb END
+                     WHERE id=? AND (coalesce(metadata->>'MIDDLE_TERM_MEMORY_ENABLED',
+                         (SELECT config_value FROM public.core_config_setting WHERE scope = 'general' AND config_key = 'MIDDLE_TERM_MEMORY_ENABLED'), '') IN ('1','true')) <> (? = 1)",
                     [(int) $request['memory'], $assigned, (int) $request['memory']]
                 );
                 $edit = $this->memoryRevision($request, $npc, $assigned, $init);
@@ -87,7 +88,8 @@ trait ProfileInspection
                         'LLM_FALLBACK_2_ID', p.metadata->'LLM_FALLBACK_2_ID',
                         'LLM_FALLBACK_3_ID', p.metadata->'LLM_FALLBACK_3_ID') AS metadata,
                     p.metadata->>'LLM_RANDOMIZER_ENABLED' AS rotation,
-                    p.metadata->>'MIDDLE_TERM_MEMORY_ENABLED' AS memory,
+                    COALESCE(p.metadata->>'MIDDLE_TERM_MEMORY_ENABLED',
+                        (SELECT config_value FROM public.core_config_setting WHERE scope = 'general' AND config_key = 'MIDDLE_TERM_MEMORY_ENABLED')) AS memory,
                     a.id AS first, b.id AS second, c.id AS third, d.id AS fourth
                  FROM public.core_profiles p
                  LEFT JOIN public.core_llm_connector a ON a.id=p.llm_primary_id
@@ -127,7 +129,7 @@ trait ProfileInspection
             }
             if ($edit !== null && (!$active || !RuntimeContextDao::current()->canReadGlobals($request, true)
                 || RuntimeContextDao::current()->globalsRevision($request, true, 'general', []) !== $init
-                || ($save && array_column($rows, 'memory', 'id')[$active] !== ($request['memory'] ? '1' : null)))) {
+                || ($save && array_column($rows, 'memory', 'id')[$active] !== ($request['memory'] ? '1' : '0')))) {
                 throw new \DomainException();
             }
             return ['active' => $active, 'default' => $default, 'rows' => $rows, 'edit' => $edit];

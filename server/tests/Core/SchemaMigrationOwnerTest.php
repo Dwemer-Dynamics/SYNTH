@@ -8,7 +8,7 @@ require_once dirname(__DIR__).'/Fixtures/DatabaseTestCase.php';
 // schema, and concurrent, transactional or killed runs stay consistent.
 final class SchemaMigrationOwnerTest extends DatabaseTestCase
 {
-    /** @var list<string> Strictly pinned list of all 91 shipped schema migrations in sorted order. */
+    /** @var list<string> Strictly pinned list of all 101 shipped schema migrations in sorted order. */
     private const SHIPPED_VERSIONS = [
         'Synth\\Migrations\\Version20261117000000',
         'Synth\\Migrations\\Version20261117100000',
@@ -101,6 +101,16 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         'Synth\\Migrations\\Version20270114100000',
         'Synth\\Migrations\\Version20270115100000',
         'Synth\\Migrations\\Version20270116100000',
+        'Synth\\Migrations\\Version20270121100000',
+        'Synth\\Migrations\\Version20270122100000',
+        'Synth\\Migrations\\Version20270125100000',
+        'Synth\\Migrations\\Version20270125100100',
+        'Synth\\Migrations\\Version20270125110000',
+        'Synth\\Migrations\\Version20270125120000',
+        'Synth\\Migrations\\Version20270125120100',
+        'Synth\\Migrations\\Version20270125120200',
+        'Synth\\Migrations\\Version20270126100000',
+        'Synth\\Migrations\\Version20270126100100',
     ];
     private const BASELINE = self::SHIPPED_VERSIONS[0];
     private const LATER = 'Synth\\Migrations\\Version29990101000001';
@@ -321,8 +331,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     {
         $result = $this->bootstrap();
         self::assertSame(0, $result['exit'], $result['output']);
-        self::assertCount(91, self::SHIPPED_VERSIONS);
-        self::assertSame('Synth\\Migrations\\Version20270116100000', self::latestShippedVersion());
+        self::assertCount(101, self::SHIPPED_VERSIONS);
+        self::assertSame('Synth\\Migrations\\Version20270126100100', self::latestShippedVersion());
         self::assertStringContainsString('schema migrations recorded: '.count(self::SHIPPED_VERSIONS).' (latest '.self::latestShippedVersion().')', $result['output']);
         self::assertSame(self::SHIPPED_VERSIONS, array_keys($this->recorded()));
     }

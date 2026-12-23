@@ -228,6 +228,12 @@ body .settings-page button.st-more-toggle[aria-expanded="true"] { color: var(--s
     .settings-page .st-row > .st-row-error { grid-area: error; }
     .settings-page .st-row > :is(select, input, textarea, .st-pick-field, .st-cx-current) { grid-area: control; }
 }
+@media (min-width: 761px) {
+    .settings-page .st-panel .st-group.is-compact .st-rows { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+    .settings-page .st-panel .st-group.is-compact .st-row, .settings-page .st-panel[data-category] .st-group.is-compact .st-row:has(> [data-favorite]) {
+        grid-column: auto; grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "control" "help" "error"; align-content: start;
+    }
+}
 .settings-page .st-row .sc-control { width: auto; }
 .settings-page .st-row :is(select, input[type=text], input[type=url]) { min-height: 32px; padding: 4px 8px; font-size: 13px; }
 /* Jump To bar: CHIM's chips with section icons. */
@@ -336,6 +342,21 @@ body .settings-page .st-mode-controls input[type=checkbox] { width: auto; min-he
 @media (max-width: 760px) {
     .settings-page [data-category="global-connectors"] .st-row.st-voice-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title action" "control control"; }
 }
+
+/* Tile lists' raw list, chips and the preview's NPC picker. */
+.settings-page .st-tiles-more > summary { cursor: pointer; color: var(--synth-text-muted); font-size: 13px; }
+.settings-page .st-tiles-more > .st-pick-field { margin-top: 8px; }
+.settings-page .st-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.settings-page .st-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border: 1px solid #404040; border-radius: 999px; font-size: 13px; overflow-wrap: anywhere; }
+body .settings-page .st-chip > button.st-chip-drop { min-width: 24px; min-height: 24px !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; color: var(--synth-text-muted) !important; font-size: 16px !important; line-height: 1; }
+body .settings-page .st-chip > button.st-chip-drop:is(:hover, :focus-visible) { color: var(--synth-accent) !important; }
+.settings-page .st-chip-add { display: flex; gap: 8px; max-width: 360px; }
+.settings-page .st-chip-add > input { flex: 1 1 auto; min-width: 0; }
+.settings-page .st-chip-add > button { flex: none; white-space: nowrap; }
+.settings-page .st-preview-npc { align-items: center; margin: 8px 0; }
+.settings-page .st-preview-npc > label { flex: none; }
+.settings-page .st-preview-npc > select { flex: 0 1 320px; min-width: 0; }
+
 /* On a phone the model name and Choose share the line under their label. */
 @media (max-width: 760px) {
     .settings-page .st-row:has(> .st-cx-current) { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title title" "control action" "help help" "error error"; }

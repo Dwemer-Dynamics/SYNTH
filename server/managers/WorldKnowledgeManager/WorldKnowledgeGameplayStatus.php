@@ -12,6 +12,7 @@ namespace Synth\Managers\WorldKnowledgeManager;
 use Synth\Core\DbManager\Database;
 use Synth\Managers\ConfigManager\ConfigManager;
 use Synth\Workers\GameplayWorldKnowledge\GameplayWorldKnowledgeWorker;
+use Synth\Workers\Supervisor\WorkerSupervisor;
 use Throwable;
 
 final class WorldKnowledgeGameplayStatus
@@ -42,6 +43,7 @@ final class WorldKnowledgeGameplayStatus
             ],
             'counts' => [
                 'knows' => 0,
+                'rumors_spread' => 0,
                 'active_facts' => 0,
                 'pending_rumors' => 0,
                 'live_rumors' => 0,
@@ -70,9 +72,30 @@ final class WorldKnowledgeGameplayStatus
             'worker' => [
                 'name' => GameplayWorldKnowledgeWorker::NAME,
                 'last_run' => $playthroughStats['cursors']['updated_at'],
+                ...self::lastPass(),
             ],
             'settings' => self::settingsSnapshot(),
         ];
+    }
+
+    /**
+     * The worker's last pass from the supervisor's heartbeat, or [] while no supervisor runs it.
+     *
+     * @return array{last_run?: string, next_run_at?: string, failed?: int}
+     */
+    private static function lastPass(): array
+    {
+        $json = is_file(WorkerSupervisor::HEARTBEAT_FILE) ? @file_get_contents(WorkerSupervisor::HEARTBEAT_FILE) : false;
+        $heartbeat = is_string($json) ? json_decode($json, true) : null;
+        $worker = is_array($heartbeat) ? ($heartbeat['workers'][GameplayWorldKnowledgeWorker::NAME] ?? null) : null;
+        if (!is_array($worker)) {
+            return [];
+        }
+
+        return array_filter([
+            'last_run' => $worker['finished_at'] ?? null,
+            'next_run_at' => $worker['next_run_at'] ?? null,
+        ], 'is_string') + ['failed' => (int) ($worker['report']['units_failed'] ?? 0)];
     }
 
     /**
@@ -122,6 +145,10 @@ final class WorldKnowledgeGameplayStatus
             "SELECT COUNT(*) FROM public.core_worldknowledge_update WHERE playthrough_id = :p AND gameplay_kind = 'knows' AND status = 'active'",
             ['p' => $playthroughId]
         );
+        $spread = (int) $conn->fetchOne(
+            "SELECT COUNT(*) FROM public.core_worldknowledge_update WHERE playthrough_id = :p AND gameplay_kind = 'spread' AND status = 'active'",
+            ['p' => $playthroughId]
+        );
         $ruleUpdates = (int) $conn->fetchOne(
             "SELECT COUNT(*) FROM public.core_worldknowledge_update WHERE playthrough_id = :p AND source = 'rule' AND status = 'active'",
             ['p' => $playthroughId]
@@ -155,6 +182,7 @@ final class WorldKnowledgeGameplayStatus
             'cursors' => $cursors,
             'counts' => [
                 'knows' => $knows,
+                'rumors_spread' => $spread,
                 'active_facts' => (int) ($rumorSummary['live'] ?? 0) + (int) ($rumorSummary['lore'] ?? 0),
                 'pending_rumors' => (int) ($rumorSummary['pending'] ?? 0),
                 'live_rumors' => (int) ($rumorSummary['live'] ?? 0),

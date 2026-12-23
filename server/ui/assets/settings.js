@@ -32,12 +32,58 @@ const synthSettingsLayout = (() => {
     const SIZES = {values: ['0', '2', '3', '4', '5', '6'], more: true,
         names: {0: 'No Limit', 2: '2 NPCs', 3: '3 NPCs', 4: '4 NPCs', 5: '5 NPCs', 6: '6 NPCs'}};
 
+    // Tile lists for settings that hold a list: [[stored values], name, help]. A tile that "keeps" its values is ticked while
+    // the setting, a list of what NPCs do not remember, holds none of them.
+    const RUMOR_SIZES = ['MINOR', 'NOTABLE', 'MAJOR', 'LEGENDARY'];
+    // Cards of many short rows, shown up to four across as in CHIM.
+    const COMPACT = ['Witnessed Facts', 'Learning From Background Life', 'Rumor Sizes', 'Rumor Scoring'];
+    const REACH = {values: ['witnesses', 'region', 'neighbours', 'commonwealth'],
+        names: {witnesses: 'Witnesses', region: 'Local Area', neighbours: 'Neighbouring Areas', commonwealth: 'All Of The Commonwealth'}};
+    const EVENT_TILES = {keeps: true, more: 'Other Event Types', list: [
+        [['backgroundchat'], 'Background Speech', 'NPCs hear background lines spoken near them.'],
+        [['reading_event'], 'Books You Read', 'NPCs who saw you read a book know about it.'],
+        [['quest_events', 'quest_observation'], 'Quest Progress', 'Followers who were with you know your quest objectives and results.'],
+        [['player_event'], 'Party, Levels And Fights', 'NPCs know when someone joins or leaves you, you level up or a fight ends.'],
+        [['infoaction'], 'Actions And Waiting', 'NPCs know what others near them did, and when you waited or slept.'],
+        [['actor_equipment'], 'Gear Changes', 'NPCs notice when you or others change clothes or weapons.'],
+        [['visual_result'], 'PipVision Pictures', 'NPCs remember what a PipVision picture showed.'],
+    ]};
+    const SMALL_EVENT_TILES = {keeps: true, list: [
+        [['fast_travel'], 'Places You Travel', 'Your party knows where you have been.'],
+        [['location_cleared'], 'Places You Clear', 'NPCs know which places you and your party cleared.'],
+        [['crime_witnessed'], 'Crimes They See', 'Witnesses remember a theft, an attack or a murder.'],
+        [['downed'], 'People Going Down', 'NPCs notice when someone falls badly hurt.'],
+        [['item_picked_up'], 'Items You Pick Up', 'NPCs near you see what you take.'],
+        [['container_exchange'], 'Items You Trade', 'A companion remembers what you gave it or took from it.'],
+        [['items_crafted'], 'Items You Craft', 'NPCs see what you make at a workbench.'],
+        [['items_harvested'], 'Plants You Gather', 'NPCs see what you pick.'],
+        [['settlement_built'], 'What You Build', 'Settlers see what you add to a settlement.'],
+        [['lock_picked'], 'Locks You Pick', 'NPCs near you notice a picked lock.'],
+        [['terminal_hacked'], 'Terminals You Hack', 'NPCs near you notice a hacked terminal.'],
+        [['object_activated'], 'Things You Use', 'NPCs see you use switches, buttons and levers.'],
+        [['furniture_used'], 'Seats And Workbenches', 'NPCs notice who sits down or starts working.'],
+        [['player_speech_challenge'], 'Persuasion Attempts', 'NPCs remember whether you talked someone round.'],
+        [['player_magazine_read'], 'Magazines You Read', 'NPCs know which magazines you read.'],
+        [['player_perk_gained'], 'Perks You Take', 'NPCs know what you got better at.'],
+        [['player_addicted'], 'Addictions', 'NPCs notice when you get hooked on something.'],
+        [['player_illness'], 'Illnesses', 'NPCs notice when you fall ill.'],
+        [['mod_event'], 'Events From Other Mods', 'NPCs remember lines other mods report.'],
+    ]};
+    const PROFILE_TILES = {list: [
+        [['personality'], 'Personality', 'How the NPC thinks and behaves.'],
+        [['occupation'], 'Occupation', 'What the NPC does for a living.'],
+        [['skills'], 'Skills', 'What the NPC is good at.'],
+        [['speechstyle'], 'Speech Style', 'How the NPC talks.'],
+        [['goals'], 'Goals', 'What the NPC wants.'],
+    ]};
+
     // CHIM 4's sections, in CHIM's order: [category, [[section, icon, [[group title or '', note, [setting or
     // [setting, {min, max, values, unit, choices, more}]]]]]]]. A section is one card with its Jump To chip; its groups are
     // subheadings. `more: true` keeps a setting behind the section's More Settings button. `choices: [off, on]` shows a switch
     // as CHIM's two segments with those words. `under: key` folds a setting into Use A Different Model For… below that row.
     // `help` replaces the server's description. `tags`, `rules` and `control: 'chance'` pick a special editor (controlFor).
-    // `pick: entity` offers that connector list for a plain ID setting. CHIM sections SYNTH has no settings for are left out.
+    // `pick: entity` offers that connector list for a plain ID setting. `tiles` shows a list setting as
+    // tiles and `chips` a comma list as chips. CHIM sections SYNTH has no settings for are left out.
     const LAYOUT = {
         'global-connectors': [
             ['Model Scheduling', '🗓️', [['', 'Runs every task on one model. Combat and dialogue go first.', ['SINGLE_MODEL_MODE']]]],
@@ -71,7 +117,7 @@ const synthSettingsLayout = (() => {
                 ['ENFORCE_STRICT_RECHAT_RESPONSE', {more: true, help: 'Each follow-up answers the NPC who just spoke.'}]]]]],
             ['How NPCs Reply', '🗨️', [
                 ['', '', ['REPLY_IN_VOICE_LANGUAGE', ['PRIVATE_THOUGHTS_ENABLED', {help: 'Each reply also keeps one short unspoken thought. Only that NPC reads it back later. Works with OpenAI JSON and OpenRouter JSON connectors.'}],
-                    'FOLLOWER_PROFILE_ID', ['EMOTEMOODS', {more: true}]]],
+                    'FOLLOWER_PROFILE_ID']],
                 ['Stage Directions', 'Stage directions in NPC replies. Your own speech is under Player Voice.', ['narrator:inline_narration_mode',
                     'narrator:remove_asterisks_from_npc_output', ['narrator:preserve_asterisks_in_context', {more: true}]]]]],
             ['Unprompted Speech', '📢', [
@@ -101,63 +147,168 @@ const synthSettingsLayout = (() => {
         'context-knowledge': [
             ['Prompt Sections', '🧩', [
                 ['', 'Choose what NPC dialogue prompts show, omit or group.', [CONTEXT]],
-                ['Reply Instructions', 'Guidance and answer rules sent with every reply.', ['PROMPT_HEAD', ['PROMPT_HEAD_MARKDOWN_ENABLED', {more: true}]]]]],
+                ['Reply Instructions', 'Guidance and answer rules sent with every reply.', ['PROMPT_HEAD', ['EMOTEMOODS', {chips: true}],
+                    ['PROMPT_HEAD_MARKDOWN_ENABLED', {more: true}]]]]],
             ['History', '📜', [
-                ['Conversation History', '', ['COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_TIMESTAMP',
+                ['Conversation History', '', ['CONTEXT_HISTORY', ['CONTEXT_HISTORY_MAX_TOKENS', {unit: 'tokens'}],
+                    ['COMPACT_NPC_CONTEXT_HISTORY', {choices: ['Line By Line', 'Compact Story']}], 'PROMPT_TIMESTAMP', 'PROMPT_TIMESTAMP_EXACT',
                     ['CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', {more: true}]]],
-                ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT',
-                    ['EVENT_TYPE_FILTER', {more: true}], ['WORLD_EVENTS_IGNORED', {more: true}]]]]],
+                ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT', ['EVENT_TYPE_FILTER', {tiles: EVENT_TILES}]]],
+                ['Small Gameplay Events', '', [['WORLD_EVENTS_IGNORED', {tiles: SMALL_EVENT_TILES}], 'PLAYER_CONSUME_HISTORY']],
+                ['Save Loading', 'What happens to memories when you load an older save.', ['NEVER_CLEAR_RELATIONSHIP_DATA', ['SAVE_ROLLBACK_PROMPT_DAYS', {unit: 'days'}]]]]],
             ['Scene', '🏞️', [
-                ['Items', '', ['GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'ITEM_AUTO_DESCRIPTIONS_ENABLED',
-                    ['ITEM_AUTO_DESCRIPTIONS_PER_HOUR', {min: 1, max: 120}], ['SHORTER_NEARBY_ITEM_LIST', {more: true}], ['ITEM_BLACKLIST', {more: true}]]],
-                ['Places', '', ['NPC_GO_TO_DISCOVERED', 'NPC_MEETINGS_ENABLED', ['LOCATION_BLACKLIST', {more: true}]]],
-                ['NPC Perception', '', ['NPC_PERCEPTION_ENABLED', 'POWER_AWARENESS_ENABLED', 'CONDITION_CONTEXT_ENABLED']]]],
-            ['Memory', '🧠', [['', '', ['FEATURES@MEMORY_EMBEDDING@ENABLED', 'FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC',
-                'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL', ['FEATURES@MEMORY_EMBEDDING@TXTAI_URL', {more: true}]]]]],
+                ['Items', '', ['GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'SHORTER_NEARBY_ITEM_LIST', 'ITEM_AUTO_DESCRIPTIONS_ENABLED',
+                    ['ITEM_AUTO_DESCRIPTIONS_PER_HOUR', {min: 1, max: 120}], ['ITEM_BLACKLIST', {more: true}]]],
+                ['Places', '', ['LOCATION_VICINITY', ['LOCATION_NEAR_METRES', {unit: 'metres'}], 'NPC_GO_TO_DISCOVERED',
+                    ['LOCATION_BLACKLIST', {more: true}]]],
+                ['NPC Perception', '', ['NPC_PERCEPTION_ENABLED', ['NPC_PERCEPTION_MAX_AGE_SECONDS', {unit: 'seconds'}], 'POWER_AWARENESS_ENABLED',
+                    'CONDITION_CONTEXT_ENABLED', ['VISUAL_CONTEXT_SCENE_TTL_MINUTES', {unit: 'minutes', more: true}],
+                    ['VISUAL_CONTEXT_PROMPT_MAX_CHARS', {unit: 'characters', more: true}]]]]],
+            ['Memory', '🧠', [
+                ['Memory Summaries', '', ['FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS', 'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL',
+                    'MIDDLE_TERM_MEMORY_ENABLED', ['MIDDLE_TERM_MEMORY_MIN_MEMORIES', {unit: 'memories'}],
+                    ['FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_MIN_EVENTS', {unit: 'events', more: true}]]],
+                ['Memory In Replies', '', ['FEATURES@MEMORY_EMBEDDING@ENABLED', 'MEMORY_RECALL_LIMIT', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'SHORT_TERM_MEMORY_SCENES']],
+                ['MiniMe', 'A small local helper that finds memories by meaning.', ['FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC',
+                    ['FEATURES@MEMORY_EMBEDDING@TXTAI_URL', {more: true}]]]]],
             ['Lore In Replies', '📚', [['', 'Lore articles and rumors added to each reply.', [['WORLDKNOWLEDGE_AMOUNT', {values: ['1', '2', '3']}],
-                ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}]]]]],
+                ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}], 'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE',
+                'WORLDKNOWLEDGE_RUMORS_IN_PROMPT', ['WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS', {unit: 'days'}]]]]],
             ['Characters Over Time', '⏳', [
-                ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', 'RELATIONSHIPS_UPDATE_CHANCE', ['NEVER_CLEAR_RELATIONSHIP_DATA', {more: true}]]],
-                ['Dynamic Profiles', '', ['AUTO_LOCK_PROFILE', 'AUTOFILL_CUSTOM_PROFILES', ['AUTOFILL_CUSTOM_PROFILES_TRIGGER', {min: 10, max: 100}],
-                    'NPC_HYPNOSIS_ENABLED']],
-                ['First Biographies', '', ['BIOGRAPHY_AUTOFILL_ENABLED', ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}]]]]],
+                ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', 'RELATIONSHIPS_UPDATE_CHANCE', 'AUTHORED_RELATIONSHIPS_ENABLED']],
+                ['Dynamic Profiles', '', ['DYNAMIC_PROFILE', ['CONTEXT_HISTORY_DYNAMIC_PROFILE', {unit: 'events'}], ['DYNAMIC_PROFILE_FIELDS', {tiles: PROFILE_TILES}],
+                    'AUTO_LOCK_PROFILE', 'AUTOFILL_CUSTOM_PROFILES', ['AUTOFILL_CUSTOM_PROFILES_TRIGGER', {min: 10, max: 100}], 'NPC_HYPNOSIS_ENABLED']],
+                ['First Biographies', '', ['BIOGRAPHY_AUTOFILL_ENABLED', ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}]]],
+                ['NPC Diaries', ['The writing prompt is in the ', ['Prompts Manager', '/configuration', {tab: 'prompts'}], '. Allow each NPC on the ',
+                    ['NPCs', '/configuration', {tab: 'npcs'}], ' page. A ', ['profile', '/configuration', {tab: 'profiles'}], ' can choose for itself. Your own diary is on the ',
+                    ['Player', '/configuration', {tab: 'player'}], ' page.'], ['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED',
+                    ['DIARY_COOLDOWN', {unit: 'seconds'}], ['CONTEXT_HISTORY_DIARY', {max: 200, unit: 'events'}]]]]],
         ],
         'world': [
             ['Background Life', '🏘️', [
-                ['', 'Times on this card are game hours. Position reads and the call limit use real time.', ['BGL_ENABLED',
-                    'BGL_LIFE_ENABLED', 'BGL_AUTO_ENROLL', 'BGL_MAP_REVEAL_ALL', 'BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', 'BGL_DRIVE',
-                    ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200, more: true}], ['BGL_ROSTER_MAX', {min: 1, max: 50, more: true}],
-                    ['BGL_TRACK_MINUTES', {min: 1, max: 60, more: true}], ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10, more: true}],
-                    ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72, more: true}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, more: true}],
-                    ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120, more: true}]]],
-                // CHIM 4's bgl.schedule, bgl.control, bgl.relation and bgl.economy; SYNTH has no Real economy.
+                ['', 'Times on this card are game hours. Position reads and the request limit use real time.', [['BGL_ENABLED', {help: 'Keeps a list of NPCs that live their own day and tracks where they are. No AI requests. Flat only. Off keeps the list and pauses it.'}],
+                    ['BGL_AUTO_ENROLL', {help: 'Companions and NPCs you talk to often are added automatically. An NPC you removed is not added back.'}],
+                    'BGL_MAP_REVEAL_ALL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200, unit: 'replies', help: 'Replies an NPC gives you in this playthrough before it is added. Companions are added at once.'}],
+                    ['BGL_LIFE_ENABLED', {help: 'Listed NPCs think, write diaries and choose what to do while you are elsewhere. Each request is a model call. Off pauses it.'}],
+                    ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72, unit: 'hours', help: 'Game hours between two runs of a Standard NPC. Daily NPCs run once a game day.'}],
+                    ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120, help: 'Most Background Life model calls per real hour, all playthroughs together.'}],
+                    ['BGL_ENCOUNTERS', {help: 'Records when two listed NPCs are in the same place, or one comes near you. Both remember it. No AI requests. Flat only.'}],
+                    ['BGL_CONVERSATIONS', {help: 'Two NPCs that met hold a short talk off screen, which both remember. One model call each. Needs NPCs Meet Each Other and Background Life AI.'}],
+                    ['BGL_DRIVE', {help: 'NPCs set to Drive choose one thing to do in each run: work, trade, travel, visit or rest. Uses the same model call.'}],
+                    ['BGL_ROSTER_MAX', {min: 1, max: 50, unit: 'NPCs', more: true, help: 'Most Background Life NPCs in one playthrough.'}],
+                    ['BGL_TRACK_MINUTES', {min: 1, max: 60, unit: 'minutes', more: true, help: 'Real minutes between two position reads of one NPC while the game runs.'}],
+                    ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10, more: true, help: 'Most talks between Background Life NPCs in one game day.'}],
+                    ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, unit: 'NPCs', more: true, help: 'Most NPCs that think in one run. The others wait for the next.'}]]],
+                // CHIM 4's bgl.schedule, bgl.control, bgl.relation, bgl.economy and bgl.job; SYNTH has no Real economy, job item or home field.
                 ['Background Life NPC Defaults', 'Defaults for every Background Life NPC; an NPC can set its own.', ['BGL_NPC_SCHEDULE',
-                    'BGL_NPC_CONTROL', 'BGL_NPC_RELATION', ['BGL_ECONOMY', {choices: ['Off', 'Simulate']}]]],
-                ['Background Life Trade', '', [['BGL_CAPS_MAX', {min: 100, max: 20000, more: true}],
-                    ['BGL_TRADES_PER_DAY', {min: 1, max: 10, more: true}], ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000, more: true}],
-                    ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000, more: true}], ['BGL_SUSPEND_NET_CAPS', {min: 50, max: 20000, more: true}]]]]],
-            ['Letters And Plans', '✉️', [['Letters', '', ['BGL_LIFE_LETTERS', 'BGL_LETTER_ROUTES', ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72}]]]]],
-            ['Quests', '🗺️', [['', 'AI Quest Manager quests. The quests themselves are on the AI Quests page.', ['QUEST_AUTHORED_PROGRESSION_ENABLED',
-                'QUEST_AUTHORED_REWARDS_ENABLED', 'QUEST_AUTHORED_NOTICES', 'QUEST_COMPANION_MEMORY', 'QUEST_DRAFTS_ENABLED',
+                    'BGL_NPC_CONTROL', 'BGL_NPC_RELATION', ['BGL_ECONOMY', {choices: ['Off', 'Simulate'], help: 'Off: no trading. Simulate: NPCs set to Drive work and trade caps off screen. Nothing changes in your game. Needs Allow Drive Control.'}],
+                    ['BGL_NPC_JOB', {help: 'The job an NPC works at. It sets what a work shift earns. Needs Allow Drive Control and Economy.'}]]],
+                ['Background Life Trade', '', [['BGL_CAPS_MAX', {min: 100, max: 20000, unit: 'caps', more: true}],
+                    ['BGL_TRADES_PER_DAY', {min: 1, max: 10, more: true, help: 'Most work shifts, sales and purchases one NPC may make in a game day.'}],
+                    ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000, unit: 'caps', more: true, help: 'Most caps one sale or purchase may be worth. Bigger ones are refused.'}],
+                    ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000, unit: 'caps', more: true, help: 'Most caps of sales and purchases one NPC may make in 24 game hours.'}],
+                    ['BGL_SUSPEND_NET_CAPS', {min: 50, max: 20000, unit: 'caps', more: true, help: 'If an NPC would gain or lose more than this in 24 game hours, its trading stops for a day.'}]]]]],
+            // CHIM's courier fee and courier wait are left out: both need the game to take caps or time the courier.
+            ['Letters And Plans', '✉️', [
+                ['Letters', '', [['BGL_LIFE_LETTERS', {help: 'Companions may write to you, at most once every three game days, and NPCs answer the letters you send. Needs Background Life AI. Delivery is flat only.'}],
+                    ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72, unit: 'hours', help: 'Game hours a letter travels before it arrives.'}],
+                    ['BGL_LETTERS_PER_DAY', {min: 0, max: 100, unit: 'letters'}],
+                    ['BGL_LETTER_ROUTES', {more: true, help: 'Your letters take longer when the NPC is far away, up to 72 game hours. Flat only.'}]]],
+                ['NPC Plans', '', ['NPC_ROUTINES_IN_CONVERSATION', 'NPC_ROUTINES_CHANGE_YOURS', ['NPC_ROUTINES_NOTICES', {help: 'Shows a notice in game when an NPC changes a routine. Flat only.'}], 'NPC_MEETINGS_ENABLED']]]],
+            // CHIM's live game quest controls are left out: SYNTH never runs the game's own quest lines.
+            ['Quests', '🗺️', [['', ['AI quests. The quests themselves are on the ', ['AI Quests', '/', {section: 'roleplay', tab: 'questgen'}], ' page.'], [
+                ['QUEST_AUTHORED_ENABLED', {help: 'Runs the AI quests you activated. Off pauses them; nothing is deleted.'}],
+                ['QUEST_AUTHORED_PROGRESSION_ENABLED', {help: 'Conversation moves an active AI quest to its next step. One decision call for each reply that could count.'}],
+                ['QUEST_AUTHORED_PLAYER_ONLY', {help: 'Only your lines can move a quest forward. Off lets an NPC deliver a quest step.'}],
+                ['QUEST_AUTHORED_REWARDS_ENABLED', {help: 'NPCs hand over the caps or item a finished step promises, from their own inventory.'}],
+                ['QUEST_AUTHORED_NOTICES', {help: 'Shows a notice in game when an AI quest starts, moves on or ends. Flat only.'}], 'QUEST_COMPANION_MEMORY',
+                ['QUEST_DRAFTS_ENABLED', {help: 'The AI drafts new quests for you to review. Uses your quest writing model, one call per click.'}],
                 ['QUEST_SHADOW_DECIDE_ENABLED', {more: true}]]]]],
             // CHIM's reach, effects-per-action and NPC reaction rows are left out: SYNTH's Interact has no planner or Narrator step.
             ['Interact', '✋', [['Interact Option', '', ['INTERACT_ENABLED', 'INTERACT_FREETEXT',
                 ['INTERACT_RATE_PER_MINUTE', {min: 1, max: 30, more: true}]]]]],
-            ['Drunk NPCs', '🍺', [['', 'Hours on this card are game hours.', ['NPC_DRUNK_ENABLED', 'NPC_DRUNK_VOICE', 'NPC_DRUNK_STUMBLE',
-                ['NPC_DRUNK_DRINKS', {min: 1, max: 20, more: true}], ['NPC_DRUNK_WINDOW_HOURS', {min: 1, max: 24, more: true}],
-                ['NPC_DRUNK_DURATION_HOURS', {min: 1, max: 24, more: true}]]]]],
-            ['Vision', '👁️', [['', '', ['ACTION_USE_PIPVISION', 'VISION_BACKGROUND_PLACES']]]],
-            ['World Knowledge', '📖', [['', 'Commonwealth lore NPCs may know, matched to the conversation.', ['WORLDKNOWLEDGE_INFINIUM',
-                'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE', 'WORLDKNOWLEDGE_CUSTOM',
-                ['WORLDKNOWLEDGE_EXTRACTOR_FALLBACK', {more: true}], ['WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', {min: 250, max: 3000, more: true}]]]]],
-            ['NPC Learning Rules', '🎓', [['Learning Sources', '', ['WORLDKNOWLEDGE_GAMEPLAY',
-                ['WORLDKNOWLEDGE_GROUP_DEATHS_MIN', {min: 2, max: 50, more: true}], ['WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS', {min: 1, max: 168, more: true}]]]]],
+            ['Drunk NPCs', '🍺', [['', 'Hours on this card are game hours.', [
+                ['NPC_DRUNK_ENABLED', {help: 'NPCs who drink too much alcohol talk and act drunk for a while.'}],
+                ['NPC_DRUNK_DRINKS', {min: 1, max: 20, help: 'Alcoholic drinks within the window that make an NPC drunk.'}],
+                ['NPC_DRUNK_WINDOW_HOURS', {min: 1, max: 24, unit: 'hours', help: 'Game hours in which those drinks must be taken.'}],
+                ['NPC_DRUNK_DURATION_HOURS', {min: 1, max: 24, unit: 'hours', help: 'Game hours an NPC stays drunk after its last drink.'}],
+                ['NPC_DRUNK_VOICE', {help: 'Drunk NPCs speak slower, with a swaying voice. Needs a voice service that supports audio filters.'}],
+                ['NPC_DRUNK_STUMBLE', {help: 'Drunk NPCs near you sometimes sway on their feet. Also needs Stumbles under Speech in SYNTH.ini. Flat only.'}]]]]],
+            // CHIM's background NPC looks, gallery limits, portrait and item pictures are left out: SYNTH's game captures only the place.
+            ['Vision', '👁️', [
+                ['Background Vision', 'Limits and refresh times on this card are real hours, not game hours.', [
+                    ['VISION_BACKGROUND_PLACES', {help: 'Describes each new place you settle in from one picture without the HUD. One vision call per place. Flat only.'}],
+                    ['VISION_PLACES_PER_HOUR', {min: 0, max: 60, help: 'Most background descriptions per real hour. 0 is no limit. A place over the limit waits for a later game session.'}],
+                    ['VISION_PLACES_PER_SESSION', {min: 0, max: 500, help: 'Most places described in one game session. 0 is no limit.'}],
+                    ['VISION_PLACE_REFRESH_HOURS', {min: 0, max: 720, unit: 'hours', help: 'Real hours before a place is described again. 0 describes it once. Locked places and your own text are kept.'}]]],
+                ['PipVision', '', [['ACTION_USE_PIPVISION', {help: 'NPCs can look at your screen when you ask them to. Each look is one vision call. Flat only.'}]]]]],
+            ['World Knowledge', '📖', [['', '', [['WORLDKNOWLEDGE_INFINIUM', {help: 'NPCs use Commonwealth lore articles they would know when they reply.'}],
+                ['WORLDKNOWLEDGE_UPDATES_ENABLED', {help: 'Lore articles gain what this playthrough changed, such as finished quests.'}],
+                ['WORLDKNOWLEDGE_CUSTOM', {more: true}], ['WORLDKNOWLEDGE_EXTRACTOR_FALLBACK', {more: true}],
+                ['WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', {min: 250, max: 3000, more: true}]]]]],
+            ['NPC Learning Rules', '🎓', [
+                ['Learning Sources', '', [
+                    ['WORLDKNOWLEDGE_GAMEPLAY', {help: 'Master switch: NPCs pick up names, witnessed events and rumors as you play. Off turns off everything in this section.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_NPC_LEARNS', {help: 'Default for NPCs without their own setting: they learn from play.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_NPC_TRACKED', {help: 'Default for NPCs without their own setting: others can learn about them.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_LORE_ENABLED', {help: 'Listeners learn places and lore named in conversation.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_LORE_PER_LINE', {min: 0, max: 10, more: true, help: 'Most places or lore listeners learn from one line. 0 turns it off.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_BOOKS_ENABLED', {help: 'Companions learn places, people and lore from what you read.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_BOOKS_TOPICS_PER_BOOK', {min: 0, max: 10, more: true, help: 'Most topics companions learn from one book, magazine or terminal. 0 turns it off.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_FOLLOWERS_ENABLED', {help: 'A companion joining or leaving your party is recorded and spreads.'}]]],
+                ['Who Knows Whom', '', [
+                    ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_ENABLED', {help: "NPCs who talk, travel together or bond learn each other's names."}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_TALK_DAYS', {min: 1, max: 30, unit: 'days', more: true, help: 'Game days two NPCs must talk before they know each other well.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_PARTY_DAYS', {min: 1, max: 30, unit: 'days', more: true, help: 'Game days two NPCs must spend in your party before they know each other well.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY', {min: 1, max: 100, more: true, help: 'How strong a liking or dislike must be before two NPCs know each other well.'}]]],
+                ['Witnessed Facts', '', [
+                    ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_DEATHS', {help: 'A death becomes a fact known first to the killer and those who saw it.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_MURDER', {help: 'Witnesses remember a murder by you and may spread it.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_ASSAULT', {help: 'Witnesses remember an assault by you and may spread it.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_THEFT', {help: 'Witnesses remember a theft by you and may spread it.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_PICKPOCKET', {help: 'Witnesses remember pickpocketing by you and may spread it.'}]]],
+                ['Learning From Background Life', '', [
+                    ['WORLDKNOWLEDGE_GAMEPLAY_BGL_ENABLED', {help: 'Master switch: Background Life meetings, fights and letters teach NPCs. The switches below pick which.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_BGL_COUNTS', {help: 'Background Life conversations between NPCs count as talking together.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_BGL_FACTS', {help: 'A Background Life fight is recorded on each fighter: who won, who was hurt or killed.'}],
+                    ['WORLDKNOWLEDGE_GAMEPLAY_BGL_LETTERS', {help: 'A delivered Background Life letter is recorded on both writer and reader.'}]]]]],
             ['Rumors', '🗣️', [
-                ['', '', ['WORLDKNOWLEDGE_RUMOR_SCANNER', 'WORLDKNOWLEDGE_RUMOR_JUDGE',
-                    ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_CHARS', {min: 1000, max: 20000, more: true}], ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY', {min: 1, max: 5, more: true}]]],
-                ['Rumor Sizes', 'Days are game days.', [['WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR', {min: 1, max: 365}],
-                    ['WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE', {min: 1, max: 365}], ['WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR', {min: 1, max: 365}],
-                    ['WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY', {min: 1, max: 365}], ['WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS', {min: 0, max: 365, more: true}]]]]],
+                ['', '', [
+                    ['WORLDKNOWLEDGE_RUMORS_ENABLED', {help: 'News spreads beyond the witnesses over game days. Off keeps it with those who saw it.'}],
+                    ['WORLDKNOWLEDGE_RUMORS_REGION_DAYS', {min: 0, max: 30, unit: 'days', more: true, help: 'Game days before news reaches the area where it happened.'}],
+                    ['WORLDKNOWLEDGE_RUMORS_NEIGHBOUR_DAYS', {min: 0, max: 60, unit: 'days', more: true, help: 'Game days before bigger news reaches the neighbouring areas.'}],
+                    ['WORLDKNOWLEDGE_RUMORS_COMMON_DAYS', {min: 0, max: 90, unit: 'days', more: true, help: 'Game days before the biggest news reaches everyone. 0 means never.'}],
+                    ['WORLDKNOWLEDGE_RUMOR_JUDGE', {help: 'The decision model checks each new rumor: would people spread it, and how big is it? Off: rumors spread by their score alone.'}],
+                    ['WORLDKNOWLEDGE_RUMOR_SCANNER', {help: 'After each game day, one model call reads the day and suggests rumors.'}],
+                    ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY', {min: 1, max: 5, help: 'Most rumors the daily scan may suggest for one game day.'}],
+                    ['WORLDKNOWLEDGE_RUMOR_SCAN_MAX_CHARS', {min: 1000, max: 20000, unit: 'characters', more: true}]]],
+                ['Rumor Sizes', 'Days are game days. Reach is how far a rumor of that size travels.', [
+                    ...RUMOR_SIZES.map(size => ['WORLDKNOWLEDGE_RUMOR_LIFETIME_' + size,
+                        {min: 1, max: 365, unit: 'days', more: true, help: 'Game days NPCs keep telling a ' + size.toLowerCase() + ' rumor.'}]),
+                    ...RUMOR_SIZES.map(size => ['WORLDKNOWLEDGE_RUMORS_REACH_' + size, {...REACH, help: 'How far a ' + size.toLowerCase() + ' rumor travels.'}]),
+                    ['WORLDKNOWLEDGE_RUMORS_LEGENDARY_LORE', {help: 'Legendary rumors stay in the lore for good after people stop telling them.'}],
+                    ['WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS', {min: 0, max: 365, unit: 'days', more: true, help: 'Game days after a rumor stops being told before it is deleted. 0 keeps them.'}]]],
+                ['Rumor Scoring', 'Advanced. A happening adds up these points; its score sets its size. The lowest scores must rise from notable to legendary, or the built-in ones are used.', [
+                    ['WORLDKNOWLEDGE_RUMORS_THRESHOLD_NOTABLE', 'Lowest score of a notable rumor. Below it a rumor is minor.', 1, 50],
+                    ['WORLDKNOWLEDGE_RUMORS_THRESHOLD_MAJOR', 'Lowest score of a major rumor.', 1, 50],
+                    ['WORLDKNOWLEDGE_RUMORS_THRESHOLD_LEGENDARY', 'Lowest score of a legendary rumor.', 1, 50],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_DEATH', 'Points for a death. A death always scores at least 6 in total.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_MURDER', 'Points for a murder by you. A murder always scores at least 6 in total.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_CRIME', 'Points for a theft or pickpocketing.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_ASSAULT', 'Points for an assault.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_CLEARED', 'Points for clearing a place of enemies.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_FEAT', 'Points for a remarkable kill, such as a legendary or much stronger enemy.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_RUMOR', 'Points for a rumor from the daily scan.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_PROFILED', 'Extra points when it is about an NPC on your NPCs page, or you.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_FOLLOWER', 'Extra points when a companion is involved.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_SETTLEMENT', 'Extra points when it happens in a settlement or city.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_CROWD', 'Extra points when a crowd saw it.'],
+                    ['WORLDKNOWLEDGE_RUMORS_CROWD_SIZE', 'How many witnesses make a crowd.', 2, 50],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_GROUP', 'Points for several deaths at one place.'],
+                    ['WORLDKNOWLEDGE_RUMORS_POINTS_EXTRA_DEATH', 'Points for each extra death in a group of deaths.'],
+                    ['WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS', 'Deaths at one place within this many game hours count as one rumor.', 1, 168],
+                    ['WORLDKNOWLEDGE_GROUP_DEATHS_MIN', 'Deaths at one place needed to make one group rumor.', 2, 50],
+                ].map(([key, help, min = 0, max = 20]) => [key, {min, max, more: true, help, unit: key.includes('_POINTS_') || key.includes('_THRESHOLD_') ? 'points' : key.endsWith('_HOURS') ? 'hours' : 'count'}])]]],
         ],
     };
     // Old Memory and Lore links open the categories they were merged into.
@@ -183,25 +334,64 @@ const synthSettingsLayout = (() => {
     const labelFor = (key, labels) => {
         if (key === 'BGL_MAP_REVEAL_ALL') return 'Reveal All Map Locations';
         // Curated labels for the settings placed in CHIM's sections, where the catalog label is a raw key.
-        const curated = {RPG_COMMENTS_PARTY_CHANCE: 'Party Change Comments', RPG_COMMENTS_OVERHEARD_CHANCE: 'Overheard Conversation Remarks',
+        const curated = {CHAT_MODE: 'Chat Mode', BGL_LIFE_ENABLED: 'Background Life AI', WORLDKNOWLEDGE_CUSTOM: 'Custom Lore Search Model',
+            WORLDKNOWLEDGE_INFINIUM: 'World Knowledge', RPG_COMMENTS_PARTY_CHANCE: 'Party Change Comments', RPG_COMMENTS_OVERHEARD_CHANCE: 'Overheard Conversation Remarks',
             PRIVATE_THOUGHTS_ENABLED: 'Private NPC Thoughts', BORED_EVENT: 'Bored Chatter Chance', RPG_COMMENTS: 'Game Events To Comment On',
             RECHAT_P: 'Follow-Up Chance', RECHAT_H: 'Follow-Up Rounds', GROUP_ORDER_COMMANDS: 'Group Orders',
             GROUP_ORDER_WILLINGNESS: 'Companions May Refuse Group Orders', ENFORCE_STRICT_RECHAT_RESPONSE: 'Answer The Last Speaker', RECHAT_ALLOW_ACTIONS: 'Actions In Follow-Ups',
             VISION_BACKGROUND_PLACES: 'Background Place Pictures', RELATIONSHIPS_UPDATE_CHANCE: 'Relationship Update Chance',
-            ACTION_USE_PIPVISION: 'NPCs Look Through PipVision', WORLDKNOWLEDGE_GAMEPLAY: 'Learn From Play',
-            WORLDKNOWLEDGE_RUMOR_SCANNER: 'Daily Rumor Scan', WORLDKNOWLEDGE_RUMOR_JUDGE: 'Rumor Judge',
-            WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR: 'Minor Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE: 'Notable Rumor Days',
-            WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR: 'Major Rumor Days', WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY: 'Legendary Rumor Days',
+            ACTION_USE_PIPVISION: 'NPCs Look Through PipVision', WORLDKNOWLEDGE_GAMEPLAY: 'NPCs Learn From Play',
+            WORLDKNOWLEDGE_RUMOR_SCANNER: 'Daily Rumor Scan', WORLDKNOWLEDGE_RUMOR_JUDGE: 'Judge New Rumors',
+            WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR: 'Minor: Days Told', WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE: 'Notable: Days Told',
+            WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR: 'Major: Days Told', WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY: 'Legendary: Days Told',
             BGL_NPC_SCHEDULE: 'Schedule', BGL_NPC_CONTROL: 'Control', BGL_NPC_RELATION: 'Relation To You', BGL_ECONOMY: 'Economy',
             BGL_LIFE_CONNECTOR: 'Background Life Model', RECHAT_MODE: 'Who Speaks Next', CONVERSATIONS_DELAY_SECONDS: 'Next Conversation Delay',
             CONVERSATIONS_NEARBY_VOLUME: 'Nearby Talk Volume', CONVERSATIONS_INTERRUPT: 'NPCs Interrupt', CONVERSATIONS_TALK_OVER: 'NPCs Talk Over', BORED_EVENT_SERVERSIDE: 'Smart Bored Events', PROMPT_CONTEXT_OPTIONS: 'Prompt Sections',
-            QUEST_AUTHORED_PROGRESSION_ENABLED: 'AI Quest Progression', QUEST_AUTHORED_REWARDS_ENABLED: 'AI Quest Rewards',
-            QUEST_AUTHORED_NOTICES: 'AI Quest HUD Notices', QUEST_DRAFTS_ENABLED: 'AI Quest Drafts', QUEST_DRAFTS_CONNECTOR: 'Quest Writing Model',
+            QUEST_AUTHORED_PROGRESSION_ENABLED: 'Advance Quests From Dialogue', QUEST_AUTHORED_REWARDS_ENABLED: 'AI Quest Rewards',
+            QUEST_AUTHORED_NOTICES: 'AI Quest HUD Notices', QUEST_DRAFTS_ENABLED: 'AI Writes New Quests', QUEST_DRAFTS_CONNECTOR: 'Quest Writing Model',
             QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Quest Shadow Decisions',
             MUSIC_CONNECTOR_ID: 'Musician Music Service', MUSIC_RESTRICT: 'Only Musicians Sing', MUSIC_AUTONOMOUS: 'Autonomous Musician Songs',
             MUSIC_MEMORIES: 'Use Memories In Songs', MUSIC_CACHE: 'Reuse Musician Songs',
             MUSIC_COOLDOWN: 'Wait Between Songs', MUSIC_DAILY_LIMIT: 'New Songs Per Day',
-            INTERACT_ENABLED: 'Interact Option', INTERACT_FREETEXT: 'Describe Your Own Actions', INTERACT_RATE_PER_MINUTE: 'Described Actions Per Minute'};
+            INTERACT_ENABLED: 'Interact Option', INTERACT_FREETEXT: 'Describe Your Own Actions', INTERACT_RATE_PER_MINUTE: 'Described Actions Per Minute',
+            BGL_AUTO_ENROLL: 'Add NPCs You Know To Background Life', BGL_AUTO_ENROLL_MIN_LINES: 'Lines Before An NPC Is Added',
+            BGL_LIFE_PERIOD_HOURS: 'Time Between Runs', BGL_LIFE_CALLS_PER_HOUR: 'AI Requests Per Hour', BGL_ENCOUNTERS: 'NPCs Meet Each Other',
+            BGL_CONVERSATIONS: 'NPCs Talk To Each Other', BGL_CONVERSATIONS_PER_DAY: 'NPC Talks Per Day', BGL_DRIVE: 'Allow Drive Control',
+            BGL_ROSTER_MAX: 'Most Background Life NPCs', BGL_TRACK_MINUTES: 'Time Between Position Reads', BGL_LIFE_NPCS_PER_RUN: 'NPCs Per Run',
+            BGL_NPC_JOB: 'Job', BGL_CAPS_MAX: 'Most Caps An NPC Can Hold', BGL_TRADES_PER_DAY: 'Deals Per Day', BGL_TRADE_MAX_CAPS: 'Largest Single Deal',
+            BGL_TRADE_BUDGET_CAPS: 'Daily Trade Limit', BGL_SUSPEND_NET_CAPS: 'Daily Caps Change Limit', BGL_LIFE_LETTERS: 'NPC Letters',
+            BGL_LETTER_TRAVEL_HOURS: 'Letter Travel Time', BGL_LETTERS_PER_DAY: 'Letters Per Day', BGL_LETTER_ROUTES: 'Distance Slows Letters',
+            NPC_ROUTINES_IN_CONVERSATION: 'Plans In Conversation', NPC_ROUTINES_CHANGE_YOURS: 'May Change Your Routines',
+            NPC_ROUTINES_NOTICES: 'Show Plan Changes', NPC_MEETINGS_ENABLED: 'One-Time Meetings', QUEST_AUTHORED_ENABLED: 'Run AI Quests',
+            QUEST_AUTHORED_PLAYER_ONLY: 'Only You Advance Quests', NPC_DRUNK_ENABLED: 'Drunk NPCs', NPC_DRUNK_DRINKS: 'Drinks To Get Drunk',
+            NPC_DRUNK_WINDOW_HOURS: 'Drinking Window', NPC_DRUNK_DURATION_HOURS: 'Drunk For', NPC_DRUNK_VOICE: 'Drunk Voice',
+            NPC_DRUNK_STUMBLE: 'Drunk Stumble', VISION_PLACES_PER_HOUR: 'Descriptions Per Hour', VISION_PLACES_PER_SESSION: 'Places Per Session',
+            VISION_PLACE_REFRESH_HOURS: 'Redescribe Places After', WORLDKNOWLEDGE_UPDATES_ENABLED: 'Lore Follows Your Quests',
+            WORLDKNOWLEDGE_GAMEPLAY_NPC_LEARNS: 'Default: NPCs Learn', WORLDKNOWLEDGE_GAMEPLAY_NPC_TRACKED: 'Default: NPCs Can Be Learned About',
+            WORLDKNOWLEDGE_GAMEPLAY_LORE_ENABLED: 'Learn Lore From Talk', WORLDKNOWLEDGE_GAMEPLAY_LORE_PER_LINE: 'Lore Heard Per Line',
+            WORLDKNOWLEDGE_GAMEPLAY_BOOKS_ENABLED: 'Companions Learn From Books', WORLDKNOWLEDGE_GAMEPLAY_BOOKS_TOPICS_PER_BOOK: 'Topics Per Book',
+            WORLDKNOWLEDGE_GAMEPLAY_FOLLOWERS_ENABLED: 'Record Party Changes', WORLDKNOWLEDGE_GAMEPLAY_KNOWS_ENABLED: 'Who Knows Whom',
+            WORLDKNOWLEDGE_GAMEPLAY_KNOWS_TALK_DAYS: 'Days Talking', WORLDKNOWLEDGE_GAMEPLAY_KNOWS_PARTY_DAYS: 'Days Travelling Together',
+            WORLDKNOWLEDGE_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY: 'Bond Strength', WORLDKNOWLEDGE_GAMEPLAY_FACTS_DEATHS: 'Deaths',
+            WORLDKNOWLEDGE_GAMEPLAY_FACTS_MURDER: 'Murder', WORLDKNOWLEDGE_GAMEPLAY_FACTS_ASSAULT: 'Assault', WORLDKNOWLEDGE_GAMEPLAY_FACTS_THEFT: 'Theft',
+            WORLDKNOWLEDGE_GAMEPLAY_FACTS_PICKPOCKET: 'Pickpocketing', WORLDKNOWLEDGE_GAMEPLAY_BGL_ENABLED: 'Background Life Teaches NPCs',
+            WORLDKNOWLEDGE_GAMEPLAY_KNOWS_BGL_COUNTS: 'Background Life Conversations', WORLDKNOWLEDGE_GAMEPLAY_BGL_FACTS: 'Fight Facts',
+            WORLDKNOWLEDGE_GAMEPLAY_BGL_LETTERS: 'Letter Facts', WORLDKNOWLEDGE_RUMORS_ENABLED: 'Rumors Spread',
+            WORLDKNOWLEDGE_RUMORS_REGION_DAYS: 'To The Local Area', WORLDKNOWLEDGE_RUMORS_NEIGHBOUR_DAYS: 'To Neighbouring Areas',
+            WORLDKNOWLEDGE_RUMORS_COMMON_DAYS: 'To All Of The Commonwealth', WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY: 'Scanned Rumors Per Day',
+            WORLDKNOWLEDGE_RUMOR_SCAN_MAX_CHARS: 'Longest Day Log Scanned', WORLDKNOWLEDGE_RUMORS_LEGENDARY_LORE: 'Legendary News Becomes Lore',
+            WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS: 'Delete Old Rumors After', WORLDKNOWLEDGE_RUMORS_THRESHOLD_NOTABLE: 'Notable From Score',
+            WORLDKNOWLEDGE_RUMORS_THRESHOLD_MAJOR: 'Major From Score', WORLDKNOWLEDGE_RUMORS_THRESHOLD_LEGENDARY: 'Legendary From Score',
+            WORLDKNOWLEDGE_RUMORS_POINTS_DEATH: 'Death Points', WORLDKNOWLEDGE_RUMORS_POINTS_MURDER: 'Murder By You Points',
+            WORLDKNOWLEDGE_RUMORS_POINTS_CRIME: 'Theft Or Pickpocketing Points', WORLDKNOWLEDGE_RUMORS_POINTS_ASSAULT: 'Assault Points',
+            WORLDKNOWLEDGE_RUMORS_POINTS_CLEARED: 'Place Cleared Points', WORLDKNOWLEDGE_RUMORS_POINTS_FEAT: 'Remarkable Kill Points',
+            WORLDKNOWLEDGE_RUMORS_POINTS_RUMOR: 'Scanned Rumor Points', WORLDKNOWLEDGE_RUMORS_POINTS_PROFILED: 'Known NPC Points',
+            WORLDKNOWLEDGE_RUMORS_POINTS_FOLLOWER: 'Companion Points', WORLDKNOWLEDGE_RUMORS_POINTS_SETTLEMENT: 'Settlement Or City Points',
+            WORLDKNOWLEDGE_RUMORS_POINTS_CROWD: 'Crowd Points', WORLDKNOWLEDGE_RUMORS_CROWD_SIZE: 'Crowd Size',
+            WORLDKNOWLEDGE_RUMORS_POINTS_GROUP: 'Group Deaths Points', WORLDKNOWLEDGE_RUMORS_POINTS_EXTRA_DEATH: 'Extra Death Points',
+            WORLDKNOWLEDGE_GROUP_DEATHS_WINDOW_HOURS: 'Group Deaths Window', WORLDKNOWLEDGE_GROUP_DEATHS_MIN: 'Deaths For A Group',
+            WORLDKNOWLEDGE_RUMORS_REACH_MINOR: 'Minor: Reach', WORLDKNOWLEDGE_RUMORS_REACH_NOTABLE: 'Notable: Reach',
+            WORLDKNOWLEDGE_RUMORS_REACH_MAJOR: 'Major: Reach', WORLDKNOWLEDGE_RUMORS_REACH_LEGENDARY: 'Legendary: Reach'};
         if (curated[key]) return curated[key];
         const label = chances.get(key) || labels[key];
         return typeof label === 'string' && label && label !== key ? label.replace(/(^|[\s(/-])(?!ms\b)[a-z]/g, word => word.toUpperCase())
@@ -219,7 +409,7 @@ const synthSettingsLayout = (() => {
                 .map(item => ({...item, label: labelFor(item.key, labels)}));
         }
     }
-    return {LAYOUT, merged, CONTEXT, VOICE, NPC_VOICE, destinations, labelFor, chances};
+    return {LAYOUT, merged, CONTEXT, VOICE, NPC_VOICE, destinations, labelFor, chances, COMPACT};
 })();
 
 SynthUi.page('settings', ctx => {
@@ -227,7 +417,7 @@ SynthUi.page('settings', ctx => {
     const {root, h, api, status, toast, signal, url, guard} = ctx;
     const $ = selector => root.querySelector(selector);
     const labels = JSON.parse(root.dataset.labels || '{}');
-    const {LAYOUT, merged, CONTEXT, VOICE, NPC_VOICE, destinations, labelFor, chances} = synthSettingsLayout;
+    const {LAYOUT, merged, CONTEXT, VOICE, NPC_VOICE, destinations, labelFor, chances, COMPACT} = synthSettingsLayout;
     const contextOptions = JSON.parse(root.dataset.contextOptions || '{}');
     // What an unset setting uses (the server's local configuration), and each RPG_COMMENTS key's event and built-in wait.
     const localDefaults = JSON.parse(root.dataset.localDefaults || '{}');
@@ -240,9 +430,10 @@ SynthUi.page('settings', ctx => {
         player_addicted: 'Getting Addicted', object_activated: 'Using A Switch Or Lever', player_perk_gained: 'Taking A Perk',
         player_illness: 'Falling Ill', player_magazine_read: 'Reading A Magazine', player_speech_challenge: 'Speech Challenge'};
     const BUCKETS = {enabled_sections: 'Top-Level Sections', enabled_character_subsections: 'Character Subsections', enabled_appearance_subsections:
-        'Appearance / State Subsections', enabled_general_subsections: 'General Instruction Subsections', enabled_nearby_actor_subsections: 'Nearby Actor Details'};
+        'Appearance / State Subsections', enabled_general_subsections: 'General Instruction Subsections',
+        enabled_world_details: 'World Details', enabled_extra_sections: 'Scene And Story Sections', enabled_nearby_actor_subsections: 'Nearby Actor Details'};
 
-    const PICKERS = ['LOCATION_BLACKLIST', 'ITEM_BLACKLIST', 'EVENT_TYPE_FILTER'];
+    const PICKERS = ['LOCATION_BLACKLIST', 'ITEM_BLACKLIST'];
 
     // ---- Filter pickers: recent values from the event log, added to the comma list as a draft.
     const pickDialog = $('[data-pick-dialog]');
@@ -840,6 +1031,87 @@ SynthUi.page('settings', ctx => {
         return {control: h('div', {class: 'st-context', id}, count, ...groups), read, write, wide: true};
     };
 
+    // A list setting as tiles. Values without a tile are kept; `tiles.more` names the fold that shows the whole comma list.
+    const tileControl = (key, definition, tiles, id, label) => {
+        const disabled = definition.readonly === true;
+        const text = definition.type !== 'selectmultiple';
+        const known = new Set(tiles.list.flatMap(([values]) => values));
+        const boxes = tiles.list.map(() => h('input', {type: 'checkbox', disabled}));
+        const raw = tiles.more ? h('input', {type: 'text', disabled, 'aria-label': tiles.more}) : null;
+        let initial = '', list = [];
+        const paint = () => {
+            const have = new Set(list.map(value => value.toLowerCase()));
+            tiles.list.forEach(([values], index) => {
+                boxes[index].checked = tiles.keeps ? !values.some(value => have.has(value)) : values.every(value => have.has(value));
+            });
+        };
+        const read = () => {
+            if (text) return raw ? raw.value : list.join(', ');
+            return (Array.isArray(definition.options) ? definition.options.map(String) : [...known]).filter(value => list.includes(value));
+        };
+        const show = () => {
+            // An undone change gives back the saved text, not a reformatted one.
+            const before = listOf(initial);
+            if (raw) raw.value = before.length === list.length && list.every(value => before.includes(value)) ? initial : list.join(', ');
+        };
+        boxes.forEach((box, index) => box.addEventListener('change', () => {
+            const values = tiles.list[index][0];
+            const rest = list.filter(value => !values.includes(value.toLowerCase()));
+            list = box.checked === !tiles.keeps ? [...rest, ...values] : rest;
+            show();
+        }));
+        raw?.addEventListener('input', () => { list = listOf(raw.value); paint(); });
+        const write = value => {
+            if (text) {
+                initial = String(value ?? '');
+                list = listOf(initial);
+                if (raw) raw.value = initial;
+            } else {
+                let saved = value;
+                try { saved = typeof value === 'string' && value.trim() ? JSON.parse(value) : value; } catch { saved = []; }
+                list = Array.isArray(saved) ? saved.map(String) : [];
+            }
+            paint();
+        };
+        const control = h('div', {class: 'st-context', id, role: 'group', 'aria-label': label},
+            h('div', {class: 'st-context-tiles'}, ...tiles.list.map(([values, name, help], index) =>
+                h('label', {class: 'st-context-option', title: values.join(', ')}, boxes[index], h('code', {text: name}), h('span', {class: 'st-help', text: help})))));
+        const made = {control, read, write, wide: true};
+        if (raw) {
+            const typed = value => { raw.value = value; list = listOf(value); paint(); };
+            control.append(h('details', {class: 'st-tiles-more'}, h('summary', {text: tiles.more}),
+                h('div', {class: 'st-pick-field'}, raw, pickButton(key, {read, write: typed}))));
+        }
+        return made;
+    };
+
+    // A comma list as chips: × removes one, Enter or Add puts one in. The saved text returns when a change is undone.
+    const chipControl = (definition, id) => {
+        const disabled = definition.readonly === true;
+        const entry = h('input', {type: 'text', id, disabled, maxlength: 60, placeholder: 'Add a word'});
+        const add = h('button', {type: 'button', class: 'btn-sm', text: 'Add', disabled});
+        const chips = h('span', {class: 'st-chips'});
+        let initial = '', list = [];
+        const paint = () => chips.replaceChildren(...list.map((word, index) => {
+            const drop = h('button', {type: 'button', class: 'st-chip-drop', text: '×', 'aria-label': 'Remove ' + word, disabled});
+            drop.addEventListener('click', () => { list.splice(index, 1); paint(); entry.focus(); refresh(); });
+            return h('span', {class: 'st-chip'}, word, drop);
+        }));
+        const put = () => {
+            const have = new Set(list.map(word => word.toLowerCase()));
+            for (const word of listOf(entry.value)) if (!have.has(word.toLowerCase())) list.push(word);
+            entry.value = '';
+            paint();
+            refresh();
+        };
+        add.addEventListener('click', put);
+        entry.addEventListener('change', put);
+        entry.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); put(); } });
+        return {control: h('div', {class: 'st-context st-chip-field'}, chips, h('span', {class: 'st-chip-add'}, entry, add)), wide: true,
+            read: () => { const before = listOf(initial); return before.join() === list.join() ? initial : list.join(', '); },
+            write: value => { initial = String(value ?? ''); list = listOf(initial); paint(); }};
+    };
+
     const favoritesUrl = url.root('/settings/favorites');
     const favoriteSignal = () => AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : signal;
     const validFavorites = data => data?.ok === true && typeof data.revision === 'string' &&
@@ -849,10 +1121,12 @@ SynthUi.page('settings', ctx => {
 
     // Move the original editors so search, validation and Save All follow the same drafts.
     const mountCommon = (common, saved, byKey, holder) => {
-        const list = h('div', {class: 'st-rows'}, holder);
+        const list = h('div', {class: 'st-rows'});
         const empty = h('p', {class: 'st-note', text: 'No starred settings yet.'});
-        common.querySelector('.st-note').textContent = 'The settings you star. Star a setting on any tab to add it here; unstar it to put it back.';
-        common.querySelector('.st-jumps').replaceWith(empty, list);
+        common.querySelector('.st-note').textContent = 'The settings you star. Star a setting on any tab to add it; unstar it to put it back.';
+        const player = url.ui('/configuration', {tab: 'player'});
+        common.querySelector('.st-jumps').replaceWith(h('p', {class: 'st-note st-common-player'}, 'Also on the Player page: ',
+            ...['Speak My Lines', 'Voice ID', 'Respeech', 'Voice My Dialogue Choices'].flatMap((text, index) => [index ? ', ' : '', h('a', {href: player, text})]), '.'), empty, list);
         const notice = h('p', {class: 'synth-status', role: 'status', hidden: true});
         panelsBox.before(notice);
         const homes = new Map();
@@ -866,15 +1140,14 @@ SynthUi.page('settings', ctx => {
                 star.title = on ? 'Remove from Common' : 'Add to Common';
                 star.setAttribute('aria-pressed', String(on));
             }
-            // The Chat Mode row leads Common, before the starred settings.
-            let index = 1;
+            let index = 0;
             for (const key of saved.favorites) {
                 const home = homes.get(key);
                 if (!home) continue;
                 const next = list.children[index++];
                 if (next !== home.row.node) list.insertBefore(home.row.node, next || null);
             }
-            empty.hidden = index > 1;
+            empty.hidden = index > 0;
             refresh();
         };
 
@@ -922,15 +1195,17 @@ SynthUi.page('settings', ctx => {
                 else tabs.find(tab => tab.hasAttribute('aria-current'))?.focus();
             }
         };
-        for (const row of catalog) {
+        // Chat Mode stars like a setting; its row redraws itself, so it picks the star up from the holder.
+        for (const row of [{key: 'CHAT_MODE', label: 'Chat Mode', node: holder, category: 'global-connectors', where: 'Models › Chat'}, ...catalog]) {
             // Optional comment rows and rows saved elsewhere are outside the server's favorites catalog.
-            if (separate(row) || chances.has(row.key) || byKey[row.key].readonly !== false) continue;
+            if (separate(row) || chances.has(row.key) || (row.node !== holder && byKey[row.key].readonly !== false)) continue;
             const marker = document.createComment('home');
             row.node.before(marker);
             const star = h('button', {type: 'button', class: 'btn-sm', 'data-favorite': '',
                 'aria-label': 'Show ' + row.label + ' on the Common tab'});
             star.addEventListener('click', () => toggle(row.key, star));
-            row.node.querySelector('.st-row-head').prepend(star);
+            if (row.node === holder) holder.star = star;
+            row.node.querySelector('.st-row-head')?.prepend(star);
             homes.set(row.key, {row, marker, category: row.category, where: row.where, star});
         }
         place();
@@ -1084,7 +1359,7 @@ SynthUi.page('settings', ctx => {
     };
 
     // Settings > Models > Chat: one compact row per chat mode (edit API entity chat-mode), and the Chat Mode in use, drawn
-    // into `holder`: CHIM shows that row on Common, so render() places the holder there (or here when Common is missing).
+    // into `holder`: it sits above the modes until it is starred onto Common.
     // Records, not settings: every change is written at once, then the list is read again. Standard cannot be deleted.
     const MODE_ICONS = {chat: '💬', bolt: '⚡', shield: '🛡️', star: '⭐', heart: '❤️', brain: '🧠', moon: '🌙', sun: '☀️'};
     const MODE_LIMIT = 8;
@@ -1184,9 +1459,9 @@ SynthUi.page('settings', ctx => {
             const select = h('select', {id: 'st-chat-mode'}, choices.map(([value, text]) => h('option', {value, text})));
             if (!choices.some(([value]) => value === selection)) select.append(h('option', {value: selection, text: 'Deleted mode (uses Standard)'}));
             select.value = selection;
-            const row = h('div', {class: 'st-row st-chat-mode'}, h('div', {class: 'st-row-head'}, h('label', {for: 'st-chat-mode', class: 'st-label', text: 'Chat Mode'})),
+            const row = h('div', {class: 'st-row st-chat-mode'}, h('div', {class: 'st-row-head'}, holder.star || '', h('label', {for: 'st-chat-mode', class: 'st-label', text: 'Chat Mode'})),
                 select, h('p', {class: 'st-help', text: 'Chat mode NPCs use for replies. Rotate picks one In Rotation mode at random for each exchange. Saved as you change it.'}),
-                box.contains(holder) ? '' : h('p', {class: 'st-note st-mode-status' + (problem ? ' is-error' : ''), role: 'status', text: message}));
+                box.parentElement?.contains(holder) ? '' : h('p', {class: 'st-note st-mode-status' + (problem ? ' is-error' : ''), role: 'status', text: message}));
             window.SynthSettingControls?.enhance(select, {key: 'chat_mode', label: 'Chat Mode', choice: true});
             select.addEventListener('change', () => write(modesUrl + '/selection', {method: 'PATCH', body: {key: select.value}},
                 (select.selectedOptions[0]?.textContent || 'Model Slots') + ' is now in use.'));
@@ -1209,8 +1484,8 @@ SynthUi.page('settings', ctx => {
                     h('div', {class: 'st-mode-add'}, ...add, h('span', {class: 'st-note', text: 'Up to ' + MODE_LIMIT + ' chat modes.'})));
             }
             parts.push(h('p', {class: 'st-note st-mode-status' + (problem ? ' is-error' : ''), role: 'status', text: message}));
-            box.replaceChildren(...(box.contains(holder) ? [h('div', {class: 'st-rows'}, holder)] : []), ...parts);
-            for (const control of [...box.querySelectorAll('input, select, button'), ...holder.querySelectorAll('select, button')]) control.disabled ||= writing;
+            box.replaceChildren(...parts);
+            for (const control of [...box.querySelectorAll('input, select, button'), ...holder.querySelectorAll('select, button:not([data-favorite])')]) control.disabled ||= writing;
             if (adding && !writing) box.querySelector('[data-mode-new]')?.focus();
             else if (focusId) box.querySelector('[data-mode-id="' + CSS.escape(focusId) + '"] .st-mode-name')?.focus();
         };
@@ -1314,7 +1589,6 @@ SynthUi.page('settings', ctx => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         llmConnectors = connectors;
         const modeHolder = h('div', {class: 'st-mode-holder'});
-        let modesBox = null;
         const valueOf = Object.fromEntries(values.map(item => [item.key, item]));
         const shortcuts = h('div', {class: 'st-jumps'});
         const common = h('section', {class: 'st-panel', 'data-category': 'common', 'aria-labelledby': 'st-tab-common', hidden: true},
@@ -1353,7 +1627,8 @@ SynthUi.page('settings', ctx => {
             if (chance && (!configVersioned || definition.type !== 'integer' || definition.readonly !== false
                 || definition.default !== null || definition.global_only !== false || !validChance(valueOf[key])
                 || !validRevision(valueOf[key].revision))) return null;
-            const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors, profiles, musicConnectors);
+            const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true)
+                : extra.tiles ? tileControl(key, definition, extra.tiles, id, label) : extra.chips ? chipControl(definition, id) : controlFor(definition, extra, id, connectors, profiles, musicConnectors);
             const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : '') + (extra.more ? ' is-advanced' : ''), 'data-key': key},
                 h('div', {class: 'st-row-head'}, h('label', {for: id, class: 'st-label', text: label})),
                 made.control,
@@ -1451,9 +1726,9 @@ SynthUi.page('settings', ctx => {
                     // Elsewhere each group is CHIM's boxed card inside the section.
                     card.append(category === 'global-connectors'
                         ? h('div', {class: 'st-group'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', list, noteNode)
-                        : h('div', {class: 'st-group in-section'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list));
+                        : h('div', {class: 'st-group in-section' + (COMPACT.includes(groupTitle) ? ' is-compact' : '')}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list));
                 }
-                if (category === 'global-connectors' && title === 'Chat') card.insertBefore(modesBox = chatModesBox(modeHolder), heading.nextSibling);
+                if (category === 'global-connectors' && title === 'Chat') heading.after(h('div', {class: 'st-rows'}, modeHolder), chatModesBox(modeHolder));
                 if (voice) card.append(voice.links);
                 if (category === 'global-connectors' && title === 'Background') {
                     card.append(h('p', {class: 'st-cx-links'}, h('a', {href: url.ui('/configuration', {tab: 'llm'}), text: 'LLM Connectors'})));
@@ -1531,7 +1806,6 @@ SynthUi.page('settings', ctx => {
         }
         const hasCommon = validFavorites(favorites) && allTabs.some(tab => tab.dataset.tab === 'common');
         if (hasCommon) mountCommon(common, favorites, byKey, modeHolder);
-        else modesBox?.prepend(h('div', {class: 'st-rows'}, modeHolder));
         panelsBox.addEventListener('input', refresh);
         panelsBox.addEventListener('change', refresh);
         for (const link of links) {
