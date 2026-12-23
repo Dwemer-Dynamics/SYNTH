@@ -115,7 +115,7 @@ final class VrCoreUnlocksTest extends TestCase
         self::assertTrue(WorldEvent::needsDetailV2($validated, $withoutDetail));
         self::assertTrue(WorldEvent::needsPerk($validated, $withoutDetail));
 
-        // Flat-only kinds (location_cleared, items_harvested) remain refused on VR even with vr_detail.v1.
+        // location_cleared is unlocked on VR when vr_detail.v1 is negotiated, and refused without it.
         $cleared = WorldEvent::validate([[
             'event_id' => 'world:9',
             'kind' => 'location_cleared',
@@ -123,8 +123,17 @@ final class VrCoreUnlocksTest extends TestCase
             'age_ms' => 50,
         ]]);
         $vrCleared = self::vrWorldEvent($caps, $cleared, 'context');
-        self::assertFalse(WorldEvent::isAllowedOn($vrCleared));
-        self::assertTrue(WorldEvent::needsDetail($cleared, $vrCleared));
+        self::assertTrue(WorldEvent::isAllowedOn($vrCleared));
+        self::assertFalse(WorldEvent::needsDetail($cleared, $vrCleared));
+        $vrClearedWithoutDetail = self::vrWorldEvent(
+            ['context.world_events', 'context.world_events.vr.v1', 'context.world_events.activation.v1'],
+            $cleared,
+            'context'
+        );
+        self::assertFalse(WorldEvent::isAllowedOn($vrClearedWithoutDetail));
+        self::assertTrue(WorldEvent::needsDetail($cleared, $vrClearedWithoutDetail));
+
+        // Flat-only kinds (items_harvested) remain refused on VR even with vr_detail.v1.
 
         $harvested = WorldEvent::validate([[
             'event_id' => 'world:10',

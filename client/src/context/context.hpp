@@ -69,7 +69,7 @@ struct QuestObservation final {
 
 // Both journals must describe the same live owner; unknown or cached evidence cannot imply progress.
 [[nodiscard]] inline bool tracked_quest_changed(const QuestObservation& previous, const QuestObservation& current) {
-    if (previous.variant != core::RuntimeVariant::flat || current.variant != previous.variant ||
+    if (current.variant != previous.variant ||
         current.generation != previous.generation || current.playthrough != previous.playthrough ||
         (previous.quality != "complete" && previous.quality != "partial") ||
         (current.quality != "complete" && current.quality != "partial")) return false;
@@ -78,6 +78,19 @@ struct QuestObservation final {
             return (x >= 'A' && x <= 'Z' ? x + 32 : x) == (y >= 'A' && y <= 'Z' ? y + 32 : y);
         });
     };
+    if (previous.variant == core::RuntimeVariant::vr) {
+        if (previous.quality != "partial" || current.quality != "partial") return false;
+        for (const auto& quest : current.quests) {
+            if (!quest.vr_journal || !quest.vr_journal->active || quest.active_objectives == 0) continue;
+            const auto old = std::ranges::find_if(previous.quests, [&](const auto& candidate) {
+                return candidate.form_id == quest.form_id && same_plugin(candidate.origin_plugin, quest.origin_plugin);
+            });
+            if (old == previous.quests.end()) continue;
+            if (old->current_stage != quest.current_stage) return true;
+        }
+        return false;
+    }
+    if (previous.variant != core::RuntimeVariant::flat) return false;
     const auto complete = previous.quality == "complete" && std::ranges::all_of(previous.quests,
         [](const auto& quest) { return quest.tracked.has_value(); });
     for (const auto& quest : current.quests) {

@@ -362,10 +362,12 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool actor_resurrections{};
     bool observed_deaths{};
     bool vr_player_events{};
-    // context.vr_reading_text.v1 (VR 1.2.72): book and magazine text, with the reading grant.
+    // context.vr_reading_text.v1 (VR 1.2.72): book, magazine, terminal and terminal holotape text, with the reading grant.
     bool vr_reading_text{};
-    // context.world_events.vr_detail.v1 (VR 1.2.72): lock, terminal hack, craft, settlement built and perk events.
+    // context.world_events.vr_detail.v1 (VR 1.2.72): lock, terminal hack, craft, settlement built, perk, illness, addiction, pickup and cleared events.
     bool vr_detail_events{};
+    // dialogue.quest_reactions (VR 1.2.72): quest_updated reactions backed by vr_journal.v2 stage transitions.
+    bool vr_quest_reactions{};
     bool rechat_timing{};
     std::optional<ConversationTuning> conversation_tuning;
     std::optional<SpeechTiming> speech_timing;
@@ -946,7 +948,7 @@ inline Line decode_line(std::string_view wire) {
         if(auto* s=payload.find("speech")) d.speech=speech(*s);
         if(const auto* value=payload.find("gesture")) d.gesture=dialogue_gesture(*value);
         // An invalid optional expiry clears the idle without losing the spoken line.
-        if (line.runtime_variant == "flat" && payload.find("drunk_until_ticks")) {
+        if ((line.runtime_variant == "flat" || line.runtime_variant == "vr") && payload.find("drunk_until_ticks")) {
             try {
                 const auto until = integer(payload, "drunk_until_ticks");
                 if (until <= 9'007'199'254'740'991ULL) d.drunk_until_ticks = until;
@@ -1106,7 +1108,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "vr_detail_events", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "vr_detail_events", "vr_quest_reactions", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1312,6 +1314,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).vr_reading_text = boolean(payload, "vr_reading_text");
         if (payload.find("vr_detail_events"))
             std::get<Status>(line.payload).vr_detail_events = boolean(payload, "vr_detail_events");
+        if (payload.find("vr_quest_reactions"))
+            std::get<Status>(line.payload).vr_quest_reactions = boolean(payload, "vr_quest_reactions");
         if (payload.find("worn_gear"))
             std::get<Status>(line.payload).worn_gear = boolean(payload, "worn_gear");
         if (payload.find("nearby_equipment"))
@@ -2539,9 +2543,11 @@ inline std::string encode_note_share(const EventContext& context, std::string_vi
 struct NpcHypnosisUndo { std::uint64_t revision_id{}, expected_revision{}; };
 inline std::string encode_npc_hypnosis(const EventContext& context, const Identity& actor, std::string_view instruction,
                                        const std::optional<NpcHypnosisUndo>& undo) {
-    if (context.protocol_version != 2 || context.runtime_variant != "flat" || context.context_sequence == 0 ||
+    const bool lane_ok = context.runtime_variant == "flat" ||
+        (context.runtime_variant == "vr" && context.runtime_version == "1.2.72");
+    if (context.protocol_version != 2 || !lane_ok || context.context_sequence == 0 ||
         std::ranges::find(context.capabilities, "npc.hypnosis.v1") == context.capabilities.end())
-        throw std::invalid_argument{"npc hypnosis requires a bound, negotiated flat v2 context"};
+        throw std::invalid_argument{"npc hypnosis requires a bound, negotiated v2 context"};
     auto payload = object({{"action", std::string{undo ? "undo" : "apply"}}, {"actor", identity_value(actor)}});
     if (undo) {
         constexpr std::uint64_t wire_max = 9'007'199'254'740'991ULL;
@@ -3196,9 +3202,10 @@ inline json::Value observed_dialogue_value(const NativeDialogueObservation& valu
 // Copied game text for one reading. Title and text are re-bounded on encode so no caller can widen the contract.
 inline json::Value reading_event_value(const NativeReadingEvent& value, const EventContext& context, const Identity& player) {
     const auto& reading = value.event;
-    // VR 1.2.72: a book or magazine with its text under context.vr_reading_text.v1, otherwise a title-only magazine.
+    // VR 1.2.72: book, magazine, terminal or holotape under context.vr_reading_text.v1, otherwise a title-only magazine.
     const bool vr_text = std::ranges::find(context.capabilities, "context.vr_reading_text.v1") != context.capabilities.end() &&
-        (reading.kind == core::ReadingKind::book || reading.kind == core::ReadingKind::magazine);
+        (reading.kind == core::ReadingKind::book || reading.kind == core::ReadingKind::magazine ||
+         reading.kind == core::ReadingKind::terminal || reading.kind == core::ReadingKind::holotape);
     if (!reading.valid() || value.age_ms > core::RuntimeGeneration::maximum_wire_value ||
         context.protocol_version != 2 || (context.runtime_variant != "flat" && (context.runtime_variant != "vr" || context.runtime_version != "1.2.72" ||
             (!vr_text && (reading.kind != core::ReadingKind::magazine || !reading.text.empty() || std::ranges::find(context.capabilities,
@@ -3259,20 +3266,24 @@ inline json::Value world_events_value(const std::vector<NativeWorldEvent>& value
     for (const auto& value : values) {
         const auto& event = value.event;
         const bool is_vr_detail = context.runtime_variant == "vr" && vr_detail && core::world_event_vr_detail_kind(event.kind);
-        const bool vr_valid = is_vr_detail
-            ? (!event.object || (event.object->form_id >> 24) != 0xff)
+        const bool is_vr_discovery = context.runtime_variant == "vr" && pair && discovery &&
+            (event.kind == core::WorldEventKind::location_discovered || event.kind == core::WorldEventKind::location_cleared);
+        const bool vr_valid = (is_vr_detail || is_vr_discovery)
+            ? ((!event.object || (event.object->form_id >> 24) != 0xff) &&
+               (event.kind != core::WorldEventKind::item_picked_up || !event.actor))
             : (core::vr_world_event(event) && (!event.actor || event.actor->display_name == player.display_name) &&
                 std::ranges::count_if(values, [&](const auto& other) {
                     return !core::world_event_vr_detail_kind(other.event.kind) &&
+                        other.event.kind != core::WorldEventKind::location_discovered &&
                         other.event.object && other.event.object->form_id == event.object->form_id;
                 }) == 1);
         if (!event.valid() || (context.runtime_variant == "vr" && !rest && !vr_valid) ||
             value.age_ms > core::RuntimeGeneration::maximum_wire_value ||
             std::ranges::find(serials, event.serial) != serials.end() ||
-            (core::world_event_detail_kind(event.kind) && !detail && !is_vr_detail) ||
+            (core::world_event_detail_kind(event.kind) && !detail && !is_vr_detail && !is_vr_discovery) ||
             (core::world_event_detail_v2_kind(event.kind) && !detail_v2 && !is_vr_detail) ||
-            (core::world_event_detail_v3_kind(event.kind) && !detail_v3) || (core::world_event_activation_kind(event.kind) && !activation) ||
-            (core::world_event_perk_kind(event.kind) && !perk && !is_vr_detail) || (core::world_event_illness_kind(event.kind) && !illness) ||
+            (core::world_event_detail_v3_kind(event.kind) && !detail_v3 && !is_vr_detail) || (core::world_event_activation_kind(event.kind) && !activation) ||
+            (core::world_event_perk_kind(event.kind) && !perk && !is_vr_detail) || (core::world_event_illness_kind(event.kind) && !illness && !is_vr_detail) ||
             (core::world_event_magazine_kind(event.kind) && !magazine) || (core::world_event_speech_kind(event.kind) && !speech) ||
             (core::world_event_discovery_kind(event.kind) && !discovery))
             throw std::invalid_argument{"invalid world event"};
@@ -3591,11 +3602,16 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
         }
     }
     if (kind == "quest_updated") {
-        if (context.protocol_version != 2 || context.runtime_variant != "flat" || instruction || text || capture_id ||
+        const auto has = [&](std::string_view cap) {
+            return std::ranges::find(context.capabilities, cap) != context.capabilities.end();
+        };
+        const bool flat_quest = context.runtime_variant == "flat" && has("context.quest_tracking");
+        const bool vr_quest = context.runtime_variant == "vr" && context.runtime_version == "1.2.72" &&
+            has("context.vr_quest_stage.v1") && has("context.vr_journal.v2");
+        if (context.protocol_version != 2 || (!flat_quest && !vr_quest) || instruction || text || capture_id ||
             !previous_context_sequence || *previous_context_sequence == 0 || *previous_context_sequence >= context.context_sequence ||
-            std::ranges::find(context.capabilities, "dialogue.quest_reactions") == context.capabilities.end() ||
-            std::ranges::find(context.capabilities, "context.quest_tracking") == context.capabilities.end())
-            throw std::invalid_argument{"quest reaction requires two owned flat observations"};
+            !has("dialogue.quest_reactions"))
+            throw std::invalid_argument{"quest reaction requires two owned quest observations"};
     } else if (previous_context_sequence) throw std::invalid_argument{"unexpected previous quest observation"};
     if (capture_id && (context.protocol_version != 2 || kind != "external_reaction" || capture_id->empty()))
         throw std::invalid_argument{"capture binding requires a native visual reaction"};

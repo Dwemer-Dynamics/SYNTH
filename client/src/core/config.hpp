@@ -245,10 +245,15 @@ struct VrFrikConfig {
 // Fallout 4 VR context from native addresses that are verified but never run in a headset: off until opted in.
 struct VrContextConfig {
     bool operator==(const VrContextConfig&) const = default;
-    bool reading_text{};   // Book and magazine text read from the opened book's form.
-    bool save_rollback{};  // The Keep or Delete question in the game's message box after loading an older save.
+    bool reading_text{};      // Book, magazine, terminal and terminal holotape text read from verified VR forms/menus.
+    bool save_rollback{};     // The Keep or Delete question in the game's message box after loading an older save.
     bool combat_awareness{};  // Combat contacts, enemy awareness and Attack from mapped native IDs.
-    bool detail_events{};  // Lock, terminal hack, crafting, settlement building and perks from mapped native IDs.
+    bool detail_events{};     // Lock, terminal hack, crafting, settlement building, perks, illness, addiction and pickups.
+    bool perception_scan{};   // NPC perception scan (actor.perception RPC) from verified VR IDs.
+    bool location_catalog{};  // Location catalog export plus location_discovered / location_cleared diffing.
+    bool drunk_stumble{};     // Standing drunk stumble idle (npc.drunk_stumble.v1) from verified VR IDs.
+    bool quest_reactions{};   // VR quest_updated reactions backed by vr_journal.v2 stage transitions.
+    bool hypnosis{};          // VR NPC hypnosis (npc.hypnosis.v1) through VrApproval confirmation.
 };
 
 // Flat passive overlays. Invalid display preferences fall back independently.
@@ -534,6 +539,16 @@ inline bool apply_vr(Config& config,
         config.vr_context.combat_awareness = parse_bool(value, qualified);
     else if (section == "VRContext" && key == "DetailEvents")
         config.vr_context.detail_events = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "DrunkStumble")
+        config.vr_context.drunk_stumble = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "Hypnosis")
+        config.vr_context.hypnosis = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "LocationCatalog")
+        config.vr_context.location_catalog = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "PerceptionScan")
+        config.vr_context.perception_scan = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "QuestReactions")
+        config.vr_context.quest_reactions = parse_bool(value, qualified);
     else if (section == "VRContext" && key == "ReadingText")
         config.vr_context.reading_text = parse_bool(value, qualified);
     else if (section == "VRContext" && key == "SaveRollback")

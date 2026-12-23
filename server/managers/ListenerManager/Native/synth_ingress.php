@@ -1328,7 +1328,9 @@ function synth_protocol_validate_event(array $event): array
         && !\Synth\Managers\CharacterManager\NpcHypnosisWire::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_npc_hypnosis_capability_required']]);
     if (isset($seen[\Synth\Managers\CharacterManager\DrunkState::STUMBLE_CAPABILITY])
-        && ($event['protocol_version'] !== 2 || $event['runtime_variant'] !== 'flat'))
+        && ($event['protocol_version'] !== 2
+            || ($event['runtime_variant'] !== 'flat'
+                && ($event['runtime_variant'] !== 'vr' || ($event['runtime_version'] ?? '') !== '1.2.72'))))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_drunk_stumble_required']]);
     // Sleep runs on flat and VR 1.2.72 (VrNpcAction cell bed scan + VR SYNTHWait.pex SleepByFormIds).
     if (isset($seen['action.sleep']) && $event['runtime_variant'] !== 'flat'
@@ -1487,9 +1489,11 @@ function synth_protocol_validate_event(array $event): array
             synth_protocol_fail('invalid_player_event',422,[['field'=>'party','issue'=>'foreign_or_invalid_actor']]);
     }
     if ($event['type']==='trigger' && $event['payload']['kind']==='quest_updated'
-        && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
-            || !in_array('dialogue.quest_reactions',$event['capabilities'],true)
-            || !in_array('context.quest_tracking',$event['capabilities'],true)
+        && ($event['protocol_version']!==2
+            || (($event['runtime_variant']==='flat'
+                ? (!in_array('dialogue.quest_reactions',$event['capabilities'],true)
+                    || !in_array('context.quest_tracking',$event['capabilities'],true))
+                : !\Synth\Managers\QuestManager\VrQuestStage::admitsReactions($event)))
             || $event['payload']['previous_context_sequence'] >= $event['context_sequence'])) {
         synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>'owned_flat_quest_reaction_required']]);
     }

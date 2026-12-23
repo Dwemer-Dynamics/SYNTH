@@ -90,9 +90,9 @@ final class ReadingEvent
             return true;
         }
         $reading = $event['payload']['reading_event'] ?? [];
-        // A book or magazine the headset client read from its form. Private notes never reach this contract.
+        // A book, magazine, terminal or terminal holotape the headset client read from verified forms/menus. Private notes never reach this contract.
         if ($text) {
-            return in_array($reading['kind'] ?? '', ['book', 'magazine'], true);
+            return in_array($reading['kind'] ?? '', self::KINDS, true);
         }
         // A remote magazine read proves identity only. Private notes and body text stay local.
         return ($reading['kind'] ?? '') === 'magazine' && !array_key_exists('text', $reading)

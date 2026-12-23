@@ -915,7 +915,12 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         $statusPayload['vr_quest_stage'] = true;
         if (in_array('context.vr_journal.v1', $event['capabilities'], true)) {
             $statusPayload['vr_journal'] = true;
-            if (in_array('context.vr_journal.v2', $event['capabilities'], true)) $statusPayload['vr_journal_v2'] = true;
+            if (in_array('context.vr_journal.v2', $event['capabilities'], true)) {
+                $statusPayload['vr_journal_v2'] = true;
+                if (in_array('dialogue.quest_reactions', $event['capabilities'], true)) {
+                    $statusPayload['vr_quest_reactions'] = true;
+                }
+            }
         }
     }
     if ($activationEvents) $statusPayload['activation_events'] = true;

@@ -31,7 +31,10 @@ final class WorldEvent
     public const DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'location_cleared'];
     public const DETAIL_CAPABILITY = 'context.world_events.detail.v1';
     // VR 1.2.72 detail kinds behind context.world_events.vr_detail.v1 (init grant vr_detail_events).
-    public const VR_DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'settlement_built', 'player_perk_gained'];
+    public const VR_DETAIL_KINDS = [
+        'lock_picked', 'terminal_hacked', 'items_crafted', 'settlement_built',
+        'player_perk_gained', 'player_illness', 'player_addicted', 'item_picked_up', 'location_cleared',
+    ];
     public const VR_DETAIL_CAPABILITY = 'context.world_events.vr_detail.v1';
     // Kinds only a client that listed DETAIL_V2_CAPABILITY may send; the init grants them as detail_events_v2.
     public const DETAIL_V2_KINDS = ['settlement_built', 'items_harvested'];
@@ -173,9 +176,10 @@ final class WorldEvent
             && in_array('context.world_events.vr.v1', $caps, true)
             && in_array(self::ACTIVATION_CAPABILITY, $caps, true);
         $vrDetail = $pair && in_array(self::VR_DETAIL_CAPABILITY, $caps, true);
+        $vrDiscovery = $pair && in_array(self::DISCOVERY_CAPABILITY, $caps, true);
         foreach ($caps as $cap) {
             if (str_starts_with($cap, 'context.world_events.')
-                && (!$pair || !in_array($cap, ['context.world_events.vr.v1', self::ACTIVATION_CAPABILITY, self::VR_DETAIL_CAPABILITY], true))) {
+                && (!$pair || !in_array($cap, ['context.world_events.vr.v1', self::ACTIVATION_CAPABILITY, self::VR_DETAIL_CAPABILITY, self::DISCOVERY_CAPABILITY], true))) {
                 return false;
             }
         }
@@ -198,6 +202,16 @@ final class WorldEvent
                 if ($vrDetail && in_array($kind, self::VR_DETAIL_KINDS, true)) {
                     $objId = strtolower($entry['object']['form_id'] ?? '');
                     if ($objId !== '' && str_starts_with($objId, '0xff')) {
+                        return false;
+                    }
+                    if ($kind === 'item_picked_up' && array_key_exists('actor', $entry)) {
+                        return false;
+                    }
+                    continue;
+                }
+                if ($vrDiscovery && in_array($kind, ['location_discovered', 'location_cleared'], true)) {
+                    $objId = strtolower($entry['object']['form_id'] ?? '');
+                    if ($objId === '' || str_starts_with($objId, '0xff')) {
                         return false;
                     }
                     continue;
@@ -251,6 +265,12 @@ final class WorldEvent
             && in_array(self::VR_DETAIL_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
+    private static function hasVrDiscovery(array $event): bool
+    {
+        return ($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72'
+            && in_array(self::DISCOVERY_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
     /**
      * Tells whether an init asks for the small deeds on a lane that may have world events.
      *
@@ -272,7 +292,10 @@ final class WorldEvent
         if (in_array(self::DETAIL_CAPABILITY, $event['capabilities'] ?? [], true)) {
             return false;
         }
-        $kinds = self::hasVrDetail($event) ? ['location_cleared'] : self::DETAIL_KINDS;
+        if (self::hasVrDetail($event)) {
+            return false;
+        }
+        $kinds = self::hasVrDiscovery($event) ? ['lock_picked', 'terminal_hacked', 'items_crafted'] : self::DETAIL_KINDS;
         return array_intersect(array_column($events, 'kind'), $kinds) !== [];
     }
 
@@ -320,6 +343,7 @@ final class WorldEvent
     public static function needsDetailV3(array $events, array $event): bool
     {
         return !in_array(self::DETAIL_V3_CAPABILITY, $event['capabilities'] ?? [], true)
+            && !self::hasVrDetail($event)
             && array_intersect(array_column($events, 'kind'), self::DETAIL_V3_KINDS) !== [];
     }
 
@@ -419,7 +443,9 @@ final class WorldEvent
      */
     public static function isDiscoveryOffered(array $event): bool
     {
-        return ($event['runtime_variant'] ?? '') === 'flat' && self::isOffered($event) && in_array(self::DISCOVERY_CAPABILITY, $event['capabilities'] ?? [], true);
+        $laneOk = ($event['runtime_variant'] ?? '') === 'flat'
+            || (($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72');
+        return $laneOk && self::isOffered($event) && in_array(self::DISCOVERY_CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
     /**
@@ -442,7 +468,9 @@ final class WorldEvent
      */
     public static function pickupMinimumFor(array $event): ?int
     {
-        if (($event['type'] ?? '') !== 'init' || ($event['runtime_variant'] ?? '') !== 'flat' || !self::isOffered($event)
+        $laneOk = ($event['runtime_variant'] ?? '') === 'flat'
+            || (($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72');
+        if (($event['type'] ?? '') !== 'init' || !$laneOk || !self::isOffered($event)
             || !in_array(self::PICKUP_MIN_CAPABILITY, $event['capabilities'] ?? [], true)) {
             return null;
         }
@@ -469,6 +497,7 @@ final class WorldEvent
     public static function needsIllness(array $events, array $event): bool
     {
         return !in_array(self::ILLNESS_CAPABILITY, $event['capabilities'] ?? [], true)
+            && !self::hasVrDetail($event)
             && array_intersect(array_column($events, 'kind'), self::ILLNESS_KINDS) !== [];
     }
 

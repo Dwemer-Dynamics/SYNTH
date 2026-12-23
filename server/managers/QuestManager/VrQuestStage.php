@@ -15,6 +15,14 @@ final class VrQuestStage
             && in_array('context.vr_quest_stage.v1', $event['capabilities'] ?? [], true);
     }
 
+    // VR 1.2.72 quest_updated reactions ride on vr_journal.v2 + vr_quest_stage.v1 + dialogue.quest_reactions.
+    public static function admitsReactions(array $event): bool
+    {
+        return self::offered($event)
+            && in_array('context.vr_journal.v2', $event['capabilities'] ?? [], true)
+            && in_array('dialogue.quest_reactions', $event['capabilities'] ?? [], true);
+    }
+
     // A context cannot upgrade an older runtime after session initialization.
     public static function checkSession(array $event, array $session): void {
         if ($event['runtime_variant'] !== 'vr' || $event['type'] !== 'context'

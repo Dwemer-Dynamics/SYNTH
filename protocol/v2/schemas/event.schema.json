@@ -1078,25 +1078,59 @@
         }
       },
       "then": {
-        "properties": {
-          "runtime_variant": {
-            "const": "flat"
-          },
-          "capabilities": {
-            "allOf": [
-              {
-                "contains": {
-                  "const": "dialogue.quest_reactions"
-                }
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
               },
-              {
-                "contains": {
-                  "const": "context.quest_tracking"
-                }
+              "capabilities": {
+                "allOf": [
+                  {
+                    "contains": {
+                      "const": "dialogue.quest_reactions"
+                    }
+                  },
+                  {
+                    "contains": {
+                      "const": "context.quest_tracking"
+                    }
+                  }
+                ]
               }
-            ]
+            }
+          },
+          {
+            "$comment": "VR 1.2.72 quest_updated reactions backed by context.vr_journal.v2 + context.vr_quest_stage.v1",
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "allOf": [
+                  {
+                    "contains": {
+                      "const": "dialogue.quest_reactions"
+                    }
+                  },
+                  {
+                    "contains": {
+                      "const": "context.vr_quest_stage.v1"
+                    }
+                  },
+                  {
+                    "contains": {
+                      "const": "context.vr_journal.v2"
+                    }
+                  }
+                ]
+              }
+            }
           }
-        }
+        ]
       }
     },
     {
@@ -1274,7 +1308,9 @@
                       "kind": {
                         "enum": [
                           "book",
-                          "magazine"
+                          "magazine",
+                          "terminal",
+                          "holotape"
                         ]
                       }
                     }
@@ -1436,7 +1472,7 @@
                 }
               },
               {
-                "$comment": "context.world_events.vr_detail.v1 (VR 1.2.72): adds lock_picked, terminal_hacked, items_crafted, settlement_built and player_perk_gained beside vr.v1 + activation.v1",
+                "$comment": "context.world_events.vr_detail.v1 (VR 1.2.72): adds lock_picked, terminal_hacked, items_crafted, settlement_built, player_perk_gained, player_illness, player_addicted, item_picked_up and location_cleared beside vr.v1 + activation.v1",
                 "properties": {
                   "capabilities": {
                     "allOf": [
@@ -1475,7 +1511,59 @@
                                 "terminal_hacked",
                                 "items_crafted",
                                 "settlement_built",
-                                "player_perk_gained"
+                                "player_perk_gained",
+                                "player_illness",
+                                "player_addicted",
+                                "item_picked_up",
+                                "location_cleared",
+                                "location_discovered"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "$comment": "context.world_events.discovery.v1 (VR 1.2.72): adds location_discovered and location_cleared beside vr.v1 + activation.v1",
+                "properties": {
+                  "capabilities": {
+                    "allOf": [
+                      {
+                        "contains": {
+                          "const": "context.world_events"
+                        }
+                      },
+                      {
+                        "contains": {
+                          "const": "context.world_events.vr.v1"
+                        }
+                      },
+                      {
+                        "contains": {
+                          "const": "context.world_events.activation.v1"
+                        }
+                      },
+                      {
+                        "contains": {
+                          "const": "context.world_events.discovery.v1"
+                        }
+                      }
+                    ]
+                  },
+                  "payload": {
+                    "properties": {
+                      "world_events": {
+                        "items": {
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "furniture_used",
+                                "object_activated",
+                                "location_discovered",
+                                "location_cleared"
                               ]
                             }
                           }
@@ -1523,16 +1611,38 @@
         }
       },
       "then": {
-        "properties": {
-          "runtime_variant": {
-            "const": "flat"
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.detail.v1"
+                }
+              }
+            }
           },
-          "capabilities": {
-            "contains": {
-              "const": "context.world_events.detail.v1"
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "enum": [
+                    "context.world_events.vr_detail.v1",
+                    "context.world_events.discovery.v1"
+                  ]
+                }
+              }
             }
           }
-        }
+        ]
       }
     },
     {
@@ -1700,7 +1810,7 @@
       }
     },
     {
-      "$comment": "detail-events-v3: player_addicted needs context.world_events.detail.v3",
+      "$comment": "detail-events-v3 / vr-detail: player_addicted needs flat context.world_events.detail.v3 or VR 1.2.72 context.world_events.vr_detail.v1",
       "if": {
         "properties": {
           "type": {
@@ -1728,13 +1838,35 @@
         }
       },
       "then": {
-        "properties": {
-          "capabilities": {
-            "contains": {
-              "const": "context.world_events.detail.v3"
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.detail.v3"
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.vr_detail.v1"
+                }
+              }
             }
           }
-        }
+        ]
       }
     },
     {
@@ -1836,7 +1968,7 @@
       }
     },
     {
-      "$comment": "illness-events: player_illness needs context.world_events.illness.v1",
+      "$comment": "illness-events / vr-detail: player_illness needs flat context.world_events.illness.v1 or VR 1.2.72 context.world_events.vr_detail.v1",
       "if": {
         "properties": {
           "type": {
@@ -1864,13 +1996,35 @@
         }
       },
       "then": {
-        "properties": {
-          "capabilities": {
-            "contains": {
-              "const": "context.world_events.illness.v1"
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.illness.v1"
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              },
+              "capabilities": {
+                "contains": {
+                  "const": "context.world_events.vr_detail.v1"
+                }
+              }
             }
           }
-        }
+        ]
       }
     },
     {
@@ -4669,12 +4823,28 @@
         }
       },
       "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              }
+            }
+          }
+        ],
         "properties": {
           "protocol_version": {
             "const": 2
-          },
-          "runtime_variant": {
-            "const": "flat"
           },
           "context_sequence": {
             "minimum": 1
@@ -4701,12 +4871,28 @@
         }
       },
       "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              }
+            }
+          }
+        ],
         "properties": {
           "protocol_version": {
             "const": 2
-          },
-          "runtime_variant": {
-            "const": "flat"
           }
         }
       }
@@ -4718,8 +4904,7 @@
             "contains": {
               "enum": [
                 "speech.gesture.v1",
-                "speech.gesture.custom.v1",
-                "npc.drunk_stumble.v1"
+                "speech.gesture.custom.v1"
               ]
             }
           }
@@ -4732,6 +4917,44 @@
           },
           "runtime_variant": {
             "const": "flat"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "npc.drunk_stumble.v1: flat or VR 1.2.72 v2 clients",
+      "if": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "npc.drunk_stumble.v1"
+            }
+          }
+        }
+      },
+      "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "flat"
+              }
+            }
+          },
+          {
+            "properties": {
+              "runtime_variant": {
+                "const": "vr"
+              },
+              "runtime_version": {
+                "const": "1.2.72"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "protocol_version": {
+            "const": 2
           }
         }
       }

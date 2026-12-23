@@ -34,10 +34,12 @@ final class NpcHypnosisWire
     // The model gave no usable answer; nothing was stored.
     public const NOT_GENERATED = 'not_generated';
 
-    /** The flat v2 lane that listed the capability; VR and v1 never may. */
+    /** Flat or VR 1.2.72 v2 lane that listed the capability; v1 and older VR runtimes never may. */
     public static function supported(array $event): bool
     {
-        return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+        $laneOk = ($event['runtime_variant'] ?? '') === 'flat'
+            || (($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72');
+        return ($event['protocol_version'] ?? 1) === 2 && $laneOk
             && in_array(self::CAPABILITY, $event['capabilities'] ?? [], true);
     }
 
