@@ -170,6 +170,7 @@ not frozen until Phase B.
 | `worldknowledge.extractor.fallback` / `.timeout_ms` | `WORLDKNOWLEDGE_EXTRACTOR_*` | bool / int 100-30000 | false / 1500 | G |
 | `relationship.enabled` | `RELATIONSHIP_SYSTEM_ENABLED` | bool | false | G P N |
 | `relationship.never_clear_data` | `NEVER_CLEAR_RELATIONSHIP_DATA` | bool | false | G (global-only today) |
+| `timeline.kept_branches` | `SAVED_TIMELINES_KEPT` | int 0–100, 0 = keep all | 0 | G |
 | `power_awareness.enabled` | `POWER_AWARENESS_ENABLED` | bool | false | G P N |
 | `scene_classifier.enabled` | `SCENE_CLASSIFIER_ENABLED` | bool | true | G |
 | `actions.jev.enabled` / `.timeout_ms` / `.min_confidence` | `JEV_ACTIONS_ENABLED`, `JEV_ACTION_TIMEOUT_MS`, `JEV_ACTION_MIN_CONFIDENCE` | bool / int / float 0-1 | false / 350 / 0.8 | G |

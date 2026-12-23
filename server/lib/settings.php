@@ -434,6 +434,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'MIDDLE_TERM_MEMORY_ENABLED' => 'Recollections',
             'MIDDLE_TERM_MEMORY_MIN_MEMORIES' => 'Memories Per Refresh',
             'SAVE_ROLLBACK_PROMPT_DAYS' => 'Ask On Loads Older Than',
+            'SAVED_TIMELINES_KEPT' => 'Saved Timelines Per Playthrough',
             'NEVER_CLEAR_RELATIONSHIP_DATA' => 'Keep Relationships On Reload',
             'LOCATION_VICINITY' => 'Name The Current Place',
             'LOCATION_BESIDE_METRES' => 'Near Distance',

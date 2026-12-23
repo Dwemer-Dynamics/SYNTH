@@ -358,258 +358,320 @@ final class HistoryRollbackDao
                 return ['status' => 'kept'];
             }
 
-            $sets = ['core_history_event' => true];
-            $history = self::setName('core_history_event');
-            // A web/CLI undo marks its archive and restores context in one statement. Wait before
-            // sampling context so a winning undo is included, or hold the archive until retirement.
-            $archives = $connection->fetchFirstColumn("SELECT a.id FROM public.core_event_removal a
-                WHERE a.channel IN ('web','cli') AND a.restored_at IS NULL AND EXISTS (
-                    SELECT 1 FROM jsonb_array_elements(a.event_rows) e
-                    JOIN public.core_history_event h ON h.eventlog_rowid=(e->>'rowid')::bigint
-                    JOIN {$history} offered ON offered.id=h.id
-                ) ORDER BY a.id FOR UPDATE OF a");
-            $summaries = self::setName('core_memory_summary');
-            $remaining = self::MAX_DELETED_ROWS - $selection['events'];
-            // Stop at one overflow row, before sorting for locks. The same budget covers every FK round.
-            $seed = function (string $table, string $select, array $parameters = []) use ($connection, &$sets, &$remaining): bool {
-                $set = self::setName($table);
-                $connection->executeStatement("CREATE TEMP TABLE {$set} (row_id tid PRIMARY KEY) ON COMMIT DROP");
-                $remaining -= (int) $connection->executeStatement("INSERT INTO {$set} (row_id) ".$select.' LIMIT '.($remaining + 1), $parameters);
-                $sets[$table] = true;
+            return $this->deleteSelected($playthroughId, $runtimeVariant, $selection['events'],
+                fn (): bool => $this->consumeOffer($sessionId, $generation, $slot['config_value']));
+        });
+    }
 
-                return $remaining >= 0;
-            };
-            if ($connection->fetchOne("SELECT to_regclass('public.core_context_event')") !== null
-                && !$seed('core_context_event', "SELECT e.ctid FROM public.core_context_event e WHERE e.rowid IN
-                    (SELECT h.eventlog_rowid FROM public.core_history_event h JOIN {$history} offered ON offered.id=h.id)")) {
-                return ['status' => 'too_large'];
-            }
+    /**
+     * Deletes one abandoned line of play that is still past the newest $keep of its playthrough, as Delete does. "stale" leaves
+     * it for a later run: it is in use, no longer surplus, or the player has a rollback offer to answer.
+     *
+     * @return array{status: string, deleted?: array<string, int>}
+     */
+    public function prune(string $playthroughId, string $runtimeVariant, string $line, int $keep): array
+    {
+        $connection = $this->connection();
 
-            $refusal = $this->lockNarrativeActors($remaining);
-            if ($refusal !== null) return ['status' => $refusal];
-            // Only copies owned by this marker and playthrough may enter the fixed set. The FK
-            // closure vetoes an extra recipient, including one under a non-editor event.
-            if (!$seed('core_npc_editor_memory', "SELECT m.ctid FROM public.core_npc_editor_memory m
-                JOIN {$history} offered ON offered.id=m.history_event_id
-                JOIN public.core_history_event h ON h.id=offered.id
-                JOIN public.core_actor_identity a ON a.id=m.actor_identity_id AND a.playthrough_id=h.playthrough_id
-                JOIN public.core_context_event e ON e.rowid=h.eventlog_rowid AND to_jsonb(e)=h.event_payload
-                WHERE h.request_id IS NULL AND e.type='npc_editor' AND e.delivery_state='derived'
-                  AND e.sess=h.playthrough_id AND e.synth_session_id=h.session_id AND e.synth_generation=h.generation
-                  AND e.synth_context_sequence=h.context_sequence AND e.synth_request_id IS NULL
-                  AND e.data IN ('Private event','Private sighting') AND e.people='' AND e.party='' AND e.location=''
-                  AND e.utterance_id IS NULL AND e.gamets>0")) {
-                return ['status' => 'too_large'];
+        return $this->inTransaction(function () use ($connection, $playthroughId, $runtimeVariant, $line, $keep): array {
+            if ($connection->fetchOne('SHOW transaction_isolation') !== 'read committed') {
+                return ['status' => 'stale'];
             }
-            if (!$this->pinSet('core_npc_editor_memory', 'history_event_id, actor_identity_id')) return ['status' => 'stale'];
-            // Stream only descendants of affected batches. A sort or join above the recursion would
-            // exhaust the graph before LIMIT. Pin the resulting bounded set in a separate statement.
-            if (!$seed('core_memory_batch', "WITH RECURSIVE affected AS (
-                    SELECT b.id,b.actor_identity_id,b.ctid AS row_id FROM public.core_memory_batch b
-                    JOIN public.core_runtime_session r ON r.session_id=b.session_id
-                    WHERE b.playthrough_id=:playthrough AND r.runtime_variant=:variant
-                      AND b.actor_identity_id IN (SELECT actor_id FROM pg_temp.rb_actors)
-                      AND EXISTS (SELECT 1 FROM public.core_memory_batch_source d
-                        JOIN {$history} h ON h.id=d.history_event_id WHERE d.batch_id=b.id)
-                    UNION
-                    SELECT b.id,b.actor_identity_id,b.ctid FROM affected parent
-                    JOIN LATERAL (
-                        SELECT batch_id FROM public.core_memory_batch_rebuild WHERE root_batch_id=parent.id
-                        UNION ALL
-                        SELECT d.batch_id FROM public.core_memory_summary s
-                        JOIN public.core_memory_batch_summary_source d ON d.summary_id=s.id WHERE s.batch_id=parent.id
-                    ) edge ON true
-                    JOIN public.core_memory_batch b ON b.id=edge.batch_id AND b.actor_identity_id=parent.actor_identity_id
-                    JOIN public.core_runtime_session r ON r.session_id=b.session_id
-                    WHERE b.playthrough_id=:playthrough AND r.runtime_variant=:variant
-                ) SELECT row_id FROM affected", ['playthrough' => $playthroughId, 'variant' => $runtimeVariant])) {
-                return ['status' => 'too_large'];
+            $connection->executeStatement("SET LOCAL lock_timeout = '2s'");
+            $connection->executeStatement("SET LOCAL statement_timeout = '60s'");
+            $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-save-rollback:' || ?, 0))", [$playthroughId]);
+            if ($connection->fetchOne("SELECT 1 FROM public.core_config_setting WHERE scope = ?
+                AND updated_at > (clock_timestamp() AT TIME ZONE 'UTC') - INTERVAL '1 hour'
+                AND config_value LIKE '{%' AND config_value::jsonb#>>'{owner,playthrough}' = ? LIMIT 1", [self::OFFER_SCOPE, $playthroughId])) {
+                return ['status' => 'stale'];
             }
-            if (!$this->pinSet('core_memory_batch')) return ['status' => 'stale'];
-            if (!$seed('core_memory_summary', 'SELECT s.ctid FROM public.core_memory_summary s
-                JOIN public.core_memory_batch b ON b.id=s.batch_id
-                WHERE b.ctid=ANY(ARRAY(SELECT row_id FROM '.self::setName('core_memory_batch').'))')) {
-                return ['status' => 'too_large'];
-            }
-            if (!$this->pinSet('core_memory_summary')) return ['status' => 'stale'];
-            if (!$seed('core_middleterm_regeneration_approval', "SELECT a.ctid FROM public.core_middleterm_regeneration_approval a
-                JOIN public.core_history_event h ON h.id=a.history_event_id AND h.playthrough_id=a.playthrough_id
-                    AND h.session_id=a.session_id AND h.generation=a.generation
-                JOIN {$history} offered ON offered.id=h.id")) {
-                return ['status' => 'too_large'];
-            }
-            if (!$this->pinSet('core_middleterm_regeneration_approval', 'history_event_id')) return ['status' => 'stale'];
-            if ($this->retainsApproval()) return ['status' => 'stale'];
+            // Worked out again under the lock: a load may have made the line known since the caller looked.
+            $row = array_values(array_filter(TimelineBranchDao::using($this->entityManager)->surplus($keep), static fn (array $row): bool =>
+                [$row['playthrough_id'], $row['runtime_variant'], $row['id']] === [$playthroughId, $runtimeVariant, $line]))[0] ?? null;
+            if ($row === null) return ['status' => 'stale'];
 
-            // A prior may be an old narrative with a newly edited body. Only the frozen JSON names
-            // that edit. Do not walk back to the narrative's other sources or its original marker.
-            if (!$seed('core_middleterm_input', "SELECT i.ctid FROM public.core_middleterm_input i
-                JOIN public.core_runtime_session r ON r.session_id=i.session_id
-                WHERE r.runtime_variant=? AND i.playthrough_id=? AND i.actor_identity_id IN (SELECT actor_id FROM pg_temp.rb_actors)
-                  AND (EXISTS (
-                        SELECT 1 FROM public.core_middleterm_result result
-                        JOIN public.core_middleterm_input prior ON prior.id=result.input_id
-                        WHERE result.history_event_id=i.prior_history_event_id AND prior.actor_identity_id=i.actor_identity_id
-                          AND prior.playthrough_id=i.playthrough_id AND (result.history_event_id IN (SELECT id FROM {$history})
-                            OR EXISTS (SELECT 1 FROM public.core_middleterm_control_revision c
-                                JOIN {$history} h ON h.id=c.history_event_id WHERE c.narrative_id=result.history_event_id
-                                  AND c.history_event_id::text=i.input_payload#>>'{prior,content_revision}')))
-                    OR (i.regeneration_approval_id,i.actor_identity_id) IN (
-                        SELECT history_event_id,actor_identity_id FROM public.core_middleterm_regeneration_approval
-                        WHERE ctid=ANY(ARRAY(SELECT row_id FROM ".self::setName('core_middleterm_regeneration_approval').")))
-                    OR EXISTS (SELECT 1 FROM public.core_middleterm_source d
-                        JOIN public.core_memory_summary s ON s.id=d.summary_id
-                        JOIN public.core_memory_batch b ON b.id=s.batch_id
-                        WHERE d.input_id=i.id AND b.actor_identity_id=i.actor_identity_id
-                          AND s.ctid=ANY(ARRAY(SELECT row_id FROM {$summaries}))))", [$runtimeVariant, $playthroughId])) {
-                return ['status' => 'too_large'];
-            }
-            if (!$this->pinSet('core_middleterm_input')) return ['status' => 'stale'];
+            $set = self::setName('core_history_event');
+            $connection->executeStatement('CREATE TEMP TABLE '.$set.' (row_id tid PRIMARY KEY, id bigint UNIQUE NOT NULL) ON COMMIT DROP');
+            $events = (int) $connection->executeStatement('INSERT INTO '.$set.' (row_id, id)
+                SELECT h.ctid, h.id FROM public.core_history_event h
+                JOIN jsonb_to_recordset(CAST(:parts AS jsonb)) AS part(s text, g bigint, event bigint)
+                    ON h.session_id = part.s AND h.generation = part.g AND h.id > part.event
+                WHERE h.playthrough_id = :playthrough AND h.id <= :through
+                ORDER BY h.id LIMIT '.(self::MAX_DELETED_ROWS + 1).' FOR UPDATE OF h',
+                ['parts' => json_encode($row['parts'], JSON_THROW_ON_ERROR), 'playthrough' => $playthroughId, 'through' => $row['through']]);
+            if ($events === 0) return ['status' => 'stale'];
+            if ($events > self::MAX_DELETED_ROWS) return ['status' => 'too_large'];
 
-            $refusal = $this->pinDiaryBindings($remaining);
-            if ($refusal !== null) return ['status' => $refusal];
-            if (!$seed('core_diary_input', "SELECT i.ctid FROM public.core_diary_input i
-                JOIN public.core_runtime_session r ON r.session_id=i.session_id
-                JOIN public.core_actor_identity actor ON actor.id=i.actor_identity_id
-                JOIN public.core_runtime_context c ON c.session_id=i.session_id AND c.generation=i.generation
-                    AND c.snapshot_sequence=i.context_sequence AND c.playthrough_id=actor.playthrough_id
-                WHERE r.runtime_variant=? AND c.playthrough_id=? AND (
-                    EXISTS (SELECT 1 FROM public.core_diary_result published
-                        JOIN {$history} h ON h.id=published.history_event_id WHERE published.input_id=i.id)
-                    OR EXISTS (SELECT 1 FROM public.core_diary_input_source d
-                        JOIN {$history} h ON h.id=d.history_event_id WHERE d.input_id=i.id)
-                    OR i.profile_revision_id IN (SELECT id FROM {$history})
-                    OR EXISTS (SELECT 1 FROM public.core_diary_result result
-                        JOIN public.core_diary_input prior ON prior.id=result.input_id
-                        WHERE result.history_event_id=i.prior_history_event_id AND prior.actor_identity_id=i.actor_identity_id
-                          AND prior.diary_role=i.diary_role AND (result.history_event_id IN (SELECT id FROM {$history})
-                            OR EXISTS (SELECT 1 FROM public.core_diary_control_revision edit
-                                JOIN {$history} h ON h.id=edit.history_event_id WHERE edit.diary_id=result.history_event_id
-                                  AND edit.history_event_id::text=i.input_payload#>>'{prior_diary,content_revision}'))))",
-                [$runtimeVariant, $playthroughId])) {
-                return ['status' => 'too_large'];
+            return $this->deleteSelected($playthroughId, $runtimeVariant, $events, static fn (): bool => true,
+                array_map(static fn (array $part): string => $part['s'].'/'.$part['g'], $row['parts']));
+        });
+    }
+
+    /**
+     * Deletes the selected history rows (the core_history_event set) and everything that depends on them, inside the caller's
+     * transaction. $claim runs just before the first delete and can still refuse. $loads ("session/generation") limits the
+     * pending game undos it retires; null retires them all.
+     *
+     * @param list<string>|null $loads
+     * @return array{status: string, deleted?: array<string, int>}
+     */
+    private function deleteSelected(string $playthroughId, string $runtimeVariant, int $events, \Closure $claim, ?array $loads = null): array
+    {
+        $connection = $this->connection();
+        $only = $loads === null ? null : json_encode($loads, JSON_THROW_ON_ERROR);
+        $sets = ['core_history_event' => true];
+        $history = self::setName('core_history_event');
+        // A web/CLI undo marks its archive and restores context in one statement. Wait before
+        // sampling context so a winning undo is included, or hold the archive until retirement.
+        $archives = $connection->fetchFirstColumn("SELECT a.id FROM public.core_event_removal a
+            WHERE a.channel IN ('web','cli') AND a.restored_at IS NULL AND EXISTS (
+                SELECT 1 FROM jsonb_array_elements(a.event_rows) e
+                JOIN public.core_history_event h ON h.eventlog_rowid=(e->>'rowid')::bigint
+                JOIN {$history} offered ON offered.id=h.id
+            ) ORDER BY a.id FOR UPDATE OF a");
+        $summaries = self::setName('core_memory_summary');
+        $remaining = self::MAX_DELETED_ROWS - $events;
+        // Stop at one overflow row, before sorting for locks. The same budget covers every FK round.
+        $seed = function (string $table, string $select, array $parameters = []) use ($connection, &$sets, &$remaining): bool {
+            $set = self::setName($table);
+            $connection->executeStatement("CREATE TEMP TABLE {$set} (row_id tid PRIMARY KEY) ON COMMIT DROP");
+            $remaining -= (int) $connection->executeStatement("INSERT INTO {$set} (row_id) ".$select.' LIMIT '.($remaining + 1), $parameters);
+            $sets[$table] = true;
+
+            return $remaining >= 0;
+        };
+        if ($connection->fetchOne("SELECT to_regclass('public.core_context_event')") !== null
+            && !$seed('core_context_event', "SELECT e.ctid FROM public.core_context_event e WHERE e.rowid IN
+                (SELECT h.eventlog_rowid FROM public.core_history_event h JOIN {$history} offered ON offered.id=h.id)")) {
+            return ['status' => 'too_large'];
+        }
+
+        $refusal = $this->lockNarrativeActors($remaining);
+        if ($refusal !== null) return ['status' => $refusal];
+        // Only copies owned by this marker and playthrough may enter the fixed set. The FK
+        // closure vetoes an extra recipient, including one under a non-editor event.
+        if (!$seed('core_npc_editor_memory', "SELECT m.ctid FROM public.core_npc_editor_memory m
+            JOIN {$history} offered ON offered.id=m.history_event_id
+            JOIN public.core_history_event h ON h.id=offered.id
+            JOIN public.core_actor_identity a ON a.id=m.actor_identity_id AND a.playthrough_id=h.playthrough_id
+            JOIN public.core_context_event e ON e.rowid=h.eventlog_rowid AND to_jsonb(e)=h.event_payload
+            WHERE h.request_id IS NULL AND e.type='npc_editor' AND e.delivery_state='derived'
+              AND e.sess=h.playthrough_id AND e.synth_session_id=h.session_id AND e.synth_generation=h.generation
+              AND e.synth_context_sequence=h.context_sequence AND e.synth_request_id IS NULL
+              AND e.data IN ('Private event','Private sighting') AND e.people='' AND e.party='' AND e.location=''
+              AND e.utterance_id IS NULL AND e.gamets>0")) {
+            return ['status' => 'too_large'];
+        }
+        if (!$this->pinSet('core_npc_editor_memory', 'history_event_id, actor_identity_id')) return ['status' => 'stale'];
+        // Stream only descendants of affected batches. A sort or join above the recursion would
+        // exhaust the graph before LIMIT. Pin the resulting bounded set in a separate statement.
+        if (!$seed('core_memory_batch', "WITH RECURSIVE affected AS (
+                SELECT b.id,b.actor_identity_id,b.ctid AS row_id FROM public.core_memory_batch b
+                JOIN public.core_runtime_session r ON r.session_id=b.session_id
+                WHERE b.playthrough_id=:playthrough AND r.runtime_variant=:variant
+                  AND b.actor_identity_id IN (SELECT actor_id FROM pg_temp.rb_actors)
+                  AND EXISTS (SELECT 1 FROM public.core_memory_batch_source d
+                    JOIN {$history} h ON h.id=d.history_event_id WHERE d.batch_id=b.id)
+                UNION
+                SELECT b.id,b.actor_identity_id,b.ctid FROM affected parent
+                JOIN LATERAL (
+                    SELECT batch_id FROM public.core_memory_batch_rebuild WHERE root_batch_id=parent.id
+                    UNION ALL
+                    SELECT d.batch_id FROM public.core_memory_summary s
+                    JOIN public.core_memory_batch_summary_source d ON d.summary_id=s.id WHERE s.batch_id=parent.id
+                ) edge ON true
+                JOIN public.core_memory_batch b ON b.id=edge.batch_id AND b.actor_identity_id=parent.actor_identity_id
+                JOIN public.core_runtime_session r ON r.session_id=b.session_id
+                WHERE b.playthrough_id=:playthrough AND r.runtime_variant=:variant
+            ) SELECT row_id FROM affected", ['playthrough' => $playthroughId, 'variant' => $runtimeVariant])) {
+            return ['status' => 'too_large'];
+        }
+        if (!$this->pinSet('core_memory_batch')) return ['status' => 'stale'];
+        if (!$seed('core_memory_summary', 'SELECT s.ctid FROM public.core_memory_summary s
+            JOIN public.core_memory_batch b ON b.id=s.batch_id
+            WHERE b.ctid=ANY(ARRAY(SELECT row_id FROM '.self::setName('core_memory_batch').'))')) {
+            return ['status' => 'too_large'];
+        }
+        if (!$this->pinSet('core_memory_summary')) return ['status' => 'stale'];
+        if (!$seed('core_middleterm_regeneration_approval', "SELECT a.ctid FROM public.core_middleterm_regeneration_approval a
+            JOIN public.core_history_event h ON h.id=a.history_event_id AND h.playthrough_id=a.playthrough_id
+                AND h.session_id=a.session_id AND h.generation=a.generation
+            JOIN {$history} offered ON offered.id=h.id")) {
+            return ['status' => 'too_large'];
+        }
+        if (!$this->pinSet('core_middleterm_regeneration_approval', 'history_event_id')) return ['status' => 'stale'];
+        if ($this->retainsApproval()) return ['status' => 'stale'];
+
+        // A prior may be an old narrative with a newly edited body. Only the frozen JSON names
+        // that edit. Do not walk back to the narrative's other sources or its original marker.
+        if (!$seed('core_middleterm_input', "SELECT i.ctid FROM public.core_middleterm_input i
+            JOIN public.core_runtime_session r ON r.session_id=i.session_id
+            WHERE r.runtime_variant=? AND i.playthrough_id=? AND i.actor_identity_id IN (SELECT actor_id FROM pg_temp.rb_actors)
+              AND (EXISTS (
+                    SELECT 1 FROM public.core_middleterm_result result
+                    JOIN public.core_middleterm_input prior ON prior.id=result.input_id
+                    WHERE result.history_event_id=i.prior_history_event_id AND prior.actor_identity_id=i.actor_identity_id
+                      AND prior.playthrough_id=i.playthrough_id AND (result.history_event_id IN (SELECT id FROM {$history})
+                        OR EXISTS (SELECT 1 FROM public.core_middleterm_control_revision c
+                            JOIN {$history} h ON h.id=c.history_event_id WHERE c.narrative_id=result.history_event_id
+                              AND c.history_event_id::text=i.input_payload#>>'{prior,content_revision}')))
+                OR (i.regeneration_approval_id,i.actor_identity_id) IN (
+                    SELECT history_event_id,actor_identity_id FROM public.core_middleterm_regeneration_approval
+                    WHERE ctid=ANY(ARRAY(SELECT row_id FROM ".self::setName('core_middleterm_regeneration_approval').")))
+                OR EXISTS (SELECT 1 FROM public.core_middleterm_source d
+                    JOIN public.core_memory_summary s ON s.id=d.summary_id
+                    JOIN public.core_memory_batch b ON b.id=s.batch_id
+                    WHERE d.input_id=i.id AND b.actor_identity_id=i.actor_identity_id
+                      AND s.ctid=ANY(ARRAY(SELECT row_id FROM {$summaries}))))", [$runtimeVariant, $playthroughId])) {
+            return ['status' => 'too_large'];
+        }
+        if (!$this->pinSet('core_middleterm_input')) return ['status' => 'stale'];
+
+        $refusal = $this->pinDiaryBindings($remaining);
+        if ($refusal !== null) return ['status' => $refusal];
+        if (!$seed('core_diary_input', "SELECT i.ctid FROM public.core_diary_input i
+            JOIN public.core_runtime_session r ON r.session_id=i.session_id
+            JOIN public.core_actor_identity actor ON actor.id=i.actor_identity_id
+            JOIN public.core_runtime_context c ON c.session_id=i.session_id AND c.generation=i.generation
+                AND c.snapshot_sequence=i.context_sequence AND c.playthrough_id=actor.playthrough_id
+            WHERE r.runtime_variant=? AND c.playthrough_id=? AND (
+                EXISTS (SELECT 1 FROM public.core_diary_result published
+                    JOIN {$history} h ON h.id=published.history_event_id WHERE published.input_id=i.id)
+                OR EXISTS (SELECT 1 FROM public.core_diary_input_source d
+                    JOIN {$history} h ON h.id=d.history_event_id WHERE d.input_id=i.id)
+                OR i.profile_revision_id IN (SELECT id FROM {$history})
+                OR EXISTS (SELECT 1 FROM public.core_diary_result result
+                    JOIN public.core_diary_input prior ON prior.id=result.input_id
+                    WHERE result.history_event_id=i.prior_history_event_id AND prior.actor_identity_id=i.actor_identity_id
+                      AND prior.diary_role=i.diary_role AND (result.history_event_id IN (SELECT id FROM {$history})
+                        OR EXISTS (SELECT 1 FROM public.core_diary_control_revision edit
+                            JOIN {$history} h ON h.id=edit.history_event_id WHERE edit.diary_id=result.history_event_id
+                              AND edit.history_event_id::text=i.input_payload#>>'{prior_diary,content_revision}'))))",
+            [$runtimeVariant, $playthroughId])) {
+            return ['status' => 'too_large'];
+        }
+        if (!$this->pinSet('core_diary_input')) return ['status' => 'stale'];
+        // Even a mismatched actor, prior or variant must veto deletion, never broaden the input set.
+        foreach (['core_middleterm_input' => 'prior', 'core_diary_input' => 'prior_diary'] as $table => $prior) {
+            $set = self::setName($table);
+            if ($connection->fetchOne("SELECT 1 FROM public.{$table} i
+                WHERE NOT EXISTS (SELECT 1 FROM {$set} removed WHERE removed.row_id=i.ctid)
+                  AND i.input_payload#>>'{{$prior},content_revision}' IN (SELECT id::text FROM {$history}) LIMIT 1")) {
+                return ['status' => 'stale'];
             }
-            if (!$this->pinSet('core_diary_input')) return ['status' => 'stale'];
-            // Even a mismatched actor, prior or variant must veto deletion, never broaden the input set.
-            foreach (['core_middleterm_input' => 'prior', 'core_diary_input' => 'prior_diary'] as $table => $prior) {
-                $set = self::setName($table);
-                if ($connection->fetchOne("SELECT 1 FROM public.{$table} i
-                    WHERE NOT EXISTS (SELECT 1 FROM {$set} removed WHERE removed.row_id=i.ctid)
-                      AND i.input_payload#>>'{{$prior},content_revision}' IN (SELECT id::text FROM {$history}) LIMIT 1")) {
+        }
+
+        $fixed = $sets;
+        // The FK closure takes the owning jobs. Terminal receipts deliberately
+        // have no memory_batch_id. Match the exact ready parent and owner, never a session-wide job set.
+        if (!$seed('core_worker_job', "SELECT receipt.ctid FROM public.core_memory_batch b
+            JOIN public.core_worker_job owner ON owner.memory_batch_id=b.id AND owner.actor_identity_id=b.actor_identity_id
+                AND owner.job_type='memory' AND owner.state='ready'
+            JOIN public.core_worker_job receipt ON receipt.job_type='memory' AND receipt.state='ready'
+                AND receipt.memory_batch_id IS NULL AND receipt.payload->>'schema'='synth.memory.result.v1'
+                AND receipt.payload->>'parent_job_id'=owner.id::text AND receipt.payload->>'batch_id'=b.id::text
+                AND receipt.session_id=owner.session_id AND receipt.generation=owner.generation
+                AND receipt.request_id=owner.request_id AND receipt.turn_id=owner.turn_id
+                AND receipt.actor_identity_id=owner.actor_identity_id
+            WHERE b.ctid=ANY(ARRAY(SELECT row_id FROM ".self::setName('core_memory_batch').'))')) {
+            return ['status' => 'too_large'];
+        }
+        // Every link must lose its owner too. A survivor must never lose just its evidence.
+        $references = [
+            ...$this->references(),
+            ['core_memory_batch', ['id'], 'core_memory_batch_source', ['batch_id']],
+            ['core_memory_batch', ['id'], 'core_memory_batch_rebuild', ['batch_id']],
+            ['core_memory_batch', ['id'], 'core_memory_batch_summary_source', ['batch_id']],
+            ['core_middleterm_input', ['id'], 'core_middleterm_source', ['input_id']],
+            ['core_diary_input', ['id'], 'core_diary_input_source', ['input_id']],
+            // Each publication owns a unique input. Reject an out-of-scope input instead of leaving its checkpoint.
+            ['core_diary_input', ['id'], 'core_diary_result', ['input_id']],
+            ['core_relationship_evaluation', ['id'], 'core_relationship_evaluation_source', ['evaluation_id']],
+            ['core_relationship_interaction_evaluation', ['id'], 'core_relationship_interaction_prior', ['interaction_id']],
+        ];
+        // Only owner markers point back to the fixed history set. Never follow the other sources
+        // of a batch, input or publication. A note share, for example, owns a marker distinct from its read.
+        foreach ([
+            'core_middleterm_replacement' => 'history_event_id',
+            'core_relationship_response_source' => 'response_history_event_id',
+            'core_relationship_evaluation' => 'response_history_event_id',
+            'core_relationship_interaction_evaluation' => 'response_history_event_id',
+            'core_relationship_result_prior' => 'result_history_event_id',
+            'core_relationship_interaction_result_prior' => 'result_history_event_id',
+            'core_relationship_revision_source' => 'relationship_history_event_id',
+        ] as $table => $marker) {
+            $references[] = ['core_history_event', ['id'], $table, [$marker]];
+        }
+        for ($round = 0, $added = 1; $added > 0; $round++) {
+            if ($round >= self::MAX_ROUNDS) throw new \RuntimeException('save rollback reference closure did not settle');
+            $added = 0;
+            foreach ($references as [$child, $childColumns, $parent, $parentColumns]) {
+                if (!isset($sets[$parent])) continue;
+                $set = self::setName($child);
+                if (!isset($sets[$child])) {
+                    $connection->executeStatement("CREATE TEMP TABLE {$set} (row_id tid PRIMARY KEY) ON COMMIT DROP");
+                    $sets[$child] = true;
+                }
+                $missing = 'SELECT c.ctid FROM public.'.$child.' c WHERE ('.self::columns('c', $childColumns).') IN
+                        (SELECT '.self::columns('p', $parentColumns).' FROM public.'.$parent.' p
+                          WHERE p.ctid = ANY(ARRAY(SELECT row_id FROM '.self::setName($parent).')))
+                    AND NOT EXISTS (SELECT 1 FROM '.$set.' seen WHERE seen.row_id=c.ctid)';
+                if (isset($fixed[$child])) {
+                    if ($connection->fetchOne($missing.' LIMIT 1') === false) continue;
                     return ['status' => 'stale'];
                 }
+                $count = (int) $connection->executeStatement("INSERT INTO {$set} (row_id) ".$missing.' LIMIT '.($remaining + 1));
+                if ($count > $remaining) return ['status' => 'too_large'];
+                $remaining -= $count;
+                $added += $count;
             }
+        }
+        $tables = array_keys($sets);
+        $total = self::MAX_DELETED_ROWS - $remaining;
+        if (!$this->pinJobs($playthroughId, $runtimeVariant)) return ['status' => 'stale'];
+        // A mismatched child receipt must veto deletion rather than outlive its summary.
+        if ($connection->fetchOne("SELECT 1 FROM public.core_memory_summary s
+            JOIN ".self::setName('core_memory_summary')." removed ON removed.row_id=s.ctid
+            WHERE NOT EXISTS (SELECT 1 FROM public.core_worker_job j
+                JOIN ".self::setName('core_worker_job')." jobs ON jobs.row_id=j.ctid WHERE j.id=s.job_id)
+            LIMIT 1")) return ['status' => 'stale'];
+        if (!$claim()) return ['status' => 'stale'];
+        if ($archives !== []) {
+            $this->retireArchivedEvents($archives);
+        }
+        $deletes = $counts = [];
+        foreach ($tables as $index => $table) {
+            $deletes[] = "d{$index} AS (DELETE FROM public.{$table} WHERE ctid = ANY(ARRAY(SELECT row_id FROM ".self::setName($table).')) RETURNING 1)';
+            $counts[] = "(SELECT count(*) FROM d{$index}) AS d{$index}";
+        }
+        $row = $connection->fetchAssociative('WITH '.implode(', ', $deletes).' SELECT '.implode(', ', $counts));
+        if ($row === false || array_sum(array_map('intval', $row)) !== $total) {
+            throw new \RuntimeException('save rollback dependency changed during deletion');
+        }
 
-            $fixed = $sets;
-            // The FK closure takes the owning jobs. Terminal receipts deliberately
-            // have no memory_batch_id. Match the exact ready parent and owner, never a session-wide job set.
-            if (!$seed('core_worker_job', "SELECT receipt.ctid FROM public.core_memory_batch b
-                JOIN public.core_worker_job owner ON owner.memory_batch_id=b.id AND owner.actor_identity_id=b.actor_identity_id
-                    AND owner.job_type='memory' AND owner.state='ready'
-                JOIN public.core_worker_job receipt ON receipt.job_type='memory' AND receipt.state='ready'
-                    AND receipt.memory_batch_id IS NULL AND receipt.payload->>'schema'='synth.memory.result.v1'
-                    AND receipt.payload->>'parent_job_id'=owner.id::text AND receipt.payload->>'batch_id'=b.id::text
-                    AND receipt.session_id=owner.session_id AND receipt.generation=owner.generation
-                    AND receipt.request_id=owner.request_id AND receipt.turn_id=owner.turn_id
-                    AND receipt.actor_identity_id=owner.actor_identity_id
-                WHERE b.ctid=ANY(ARRAY(SELECT row_id FROM ".self::setName('core_memory_batch').'))')) {
-                return ['status' => 'too_large'];
-            }
-            // Every link must lose its owner too. A survivor must never lose just its evidence.
-            $references = [
-                ...$this->references(),
-                ['core_memory_batch', ['id'], 'core_memory_batch_source', ['batch_id']],
-                ['core_memory_batch', ['id'], 'core_memory_batch_rebuild', ['batch_id']],
-                ['core_memory_batch', ['id'], 'core_memory_batch_summary_source', ['batch_id']],
-                ['core_middleterm_input', ['id'], 'core_middleterm_source', ['input_id']],
-                ['core_diary_input', ['id'], 'core_diary_input_source', ['input_id']],
-                // Each publication owns a unique input. Reject an out-of-scope input instead of leaving its checkpoint.
-                ['core_diary_input', ['id'], 'core_diary_result', ['input_id']],
-                ['core_relationship_evaluation', ['id'], 'core_relationship_evaluation_source', ['evaluation_id']],
-                ['core_relationship_interaction_evaluation', ['id'], 'core_relationship_interaction_prior', ['interaction_id']],
-            ];
-            // Only owner markers point back to the fixed history set. Never follow the other sources
-            // of a batch, input or publication. A note share, for example, owns a marker distinct from its read.
-            foreach ([
-                'core_middleterm_replacement' => 'history_event_id',
-                'core_relationship_response_source' => 'response_history_event_id',
-                'core_relationship_evaluation' => 'response_history_event_id',
-                'core_relationship_interaction_evaluation' => 'response_history_event_id',
-                'core_relationship_result_prior' => 'result_history_event_id',
-                'core_relationship_interaction_result_prior' => 'result_history_event_id',
-                'core_relationship_revision_source' => 'relationship_history_event_id',
-            ] as $table => $marker) {
-                $references[] = ['core_history_event', ['id'], $table, [$marker]];
-            }
-            for ($round = 0, $added = 1; $added > 0; $round++) {
-                if ($round >= self::MAX_ROUNDS) throw new \RuntimeException('save rollback reference closure did not settle');
-                $added = 0;
-                foreach ($references as [$child, $childColumns, $parent, $parentColumns]) {
-                    if (!isset($sets[$parent])) continue;
-                    $set = self::setName($child);
-                    if (!isset($sets[$child])) {
-                        $connection->executeStatement("CREATE TEMP TABLE {$set} (row_id tid PRIMARY KEY) ON COMMIT DROP");
-                        $sets[$child] = true;
-                    }
-                    $missing = 'SELECT c.ctid FROM public.'.$child.' c WHERE ('.self::columns('c', $childColumns).') IN
-                            (SELECT '.self::columns('p', $parentColumns).' FROM public.'.$parent.' p
-                              WHERE p.ctid = ANY(ARRAY(SELECT row_id FROM '.self::setName($parent).')))
-                        AND NOT EXISTS (SELECT 1 FROM '.$set.' seen WHERE seen.row_id=c.ctid)';
-                    if (isset($fixed[$child])) {
-                        if ($connection->fetchOne($missing.' LIMIT 1') === false) continue;
-                        return ['status' => 'stale'];
-                    }
-                    $count = (int) $connection->executeStatement("INSERT INTO {$set} (row_id) ".$missing.' LIMIT '.($remaining + 1));
-                    if ($count > $remaining) return ['status' => 'too_large'];
-                    $remaining -= $count;
-                    $added += $count;
-                }
-            }
-            $tables = array_keys($sets);
-            $total = self::MAX_DELETED_ROWS - $remaining;
-            if (!$this->pinJobs($playthroughId, $runtimeVariant)) return ['status' => 'stale'];
-            // A mismatched child receipt must veto deletion rather than outlive its summary.
-            if ($connection->fetchOne("SELECT 1 FROM public.core_memory_summary s
-                JOIN ".self::setName('core_memory_summary')." removed ON removed.row_id=s.ctid
-                WHERE NOT EXISTS (SELECT 1 FROM public.core_worker_job j
-                    JOIN ".self::setName('core_worker_job')." jobs ON jobs.row_id=j.ctid WHERE j.id=s.job_id)
-                LIMIT 1")) return ['status' => 'stale'];
-            if (!$this->consumeOffer($sessionId, $generation, $slot['config_value'])) return ['status' => 'stale'];
-            if ($archives !== []) {
-                $this->retireArchivedEvents($archives);
-            }
-            $deletes = $counts = [];
-            foreach ($tables as $index => $table) {
-                $deletes[] = "d{$index} AS (DELETE FROM public.{$table} WHERE ctid = ANY(ARRAY(SELECT row_id FROM ".self::setName($table).')) RETURNING 1)';
-                $counts[] = "(SELECT count(*) FROM d{$index}) AS d{$index}";
-            }
-            $row = $connection->fetchAssociative('WITH '.implode(', ', $deletes).' SELECT '.implode(', ', $counts));
-            if ($row === false || array_sum(array_map('intval', $row)) !== $total) {
-                throw new \RuntimeException('save rollback dependency changed during deletion');
-            }
+        $deleted = [];
+        foreach ($tables as $index => $table) {
+            if ((int) ($row["d{$index}"] ?? 0) > 0) $deleted[$table] = (int) $row["d{$index}"];
+        }
+        if (($deleted['core_history_event'] ?? 0) !== $events) {
+            throw new \RuntimeException('Save rollback history changed during deletion');
+        }
 
-            $deleted = [];
-            foreach ($tables as $index => $table) {
-                if ((int) ($row["d{$index}"] ?? 0) > 0) $deleted[$table] = (int) $row["d{$index}"];
-            }
-            if (($deleted['core_history_event'] ?? 0) !== $selection['events']) {
-                throw new \RuntimeException('Save rollback history changed during deletion');
-            }
+        // Deleted pairs are absent from the rollback selection. Retire pending game undos under the same save lock.
+        $missed = $connection->fetchOne(
+            "WITH pending AS MATERIALIZED (SELECT id FROM public.core_event_removal
+             WHERE channel = 'game' AND restored_at IS NULL AND invalidated_at IS NULL
+               AND game_archive#>>'{0,history,playthrough_id}' = ?
+               AND (CAST(? AS jsonb) IS NULL OR jsonb_exists(CAST(? AS jsonb),
+                   concat(game_archive#>>'{0,history,session_id}', '/', game_archive#>>'{0,history,generation}'))) FOR UPDATE),
+             retired AS (UPDATE public.core_event_removal SET invalidated_at = clock_timestamp()
+                 WHERE id IN (SELECT id FROM pending) RETURNING invalidated_at)
+             SELECT (SELECT count(*) FROM pending) - count(invalidated_at) FROM retired", [$playthroughId, $only, $only]);
+        if ($missed === false || (int) $missed !== 0) {
+            throw new \RuntimeException('Game history undo invalidation failed');
+        }
 
-            // Deleted pairs are absent from the rollback selection. Retire pending game undos under the same save lock.
-            $missed = $connection->fetchOne(
-                "WITH pending AS MATERIALIZED (SELECT id FROM public.core_event_removal
-                 WHERE channel = 'game' AND restored_at IS NULL AND invalidated_at IS NULL
-                   AND game_archive#>>'{0,history,playthrough_id}' = ? FOR UPDATE),
-                 retired AS (UPDATE public.core_event_removal SET invalidated_at = clock_timestamp()
-                     WHERE id IN (SELECT id FROM pending) RETURNING invalidated_at)
-                 SELECT (SELECT count(*) FROM pending) - count(invalidated_at) FROM retired", [$playthroughId]);
-            if ($missed === false || (int) $missed !== 0) {
-                throw new \RuntimeException('Game history undo invalidation failed');
-            }
-
-            return ['status' => 'deleted', 'deleted' => $deleted];
-        });
+        return ['status' => 'deleted', 'deleted' => $deleted];
     }
 
     /** Preserve unrelated rows and order in mixed deletes. Empty web/CLI archives cannot be restored.
