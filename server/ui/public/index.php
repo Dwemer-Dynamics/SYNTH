@@ -291,8 +291,19 @@ $dataLoaders = [
 
         return ['vars' => ['music_models' => class_exists($class) ? $class::MODELS : []]];
     },
-    // The Animations page's rows: GestureCatalog's reviewed cues (code only, no database).
-    'gestureCatalog' => static fn (): array => ['vars' => ['gestures' => \Synth\Managers\DialogueManager\GestureCatalog::rows()]],
+    // The Animations page's rows: GestureCatalog's reviewed cues with their switches, and whether gestures are on at all.
+    'gestureCatalog' => static function (): array {
+        try {
+            \Synth\Core\DbManager\Database::boot(Bootstrap::boot(dirname(__DIR__, 2))->db);
+            $catalog = \Synth\Managers\DialogueManager\GestureCatalog::class;
+
+            return ['vars' => ['gestures' => $catalog::rows(), 'gestures_on' => $catalog::enabled()]];
+        } catch (\Throwable $error) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'animations', 'catalog read failed: ' . get_class($error));
+
+            return ['vars' => ['gestures' => [], 'gestures_unavailable' => true]];
+        }
+    },
     // The Settings and Profiles pages' labels: each declared setting's display name (lib/settings.php, the names the
     // classic pages show) and the Context Selections choices with their defaults. Read from code and conf_schema.json
     // only: no database. Values and overrides come from the edit API.

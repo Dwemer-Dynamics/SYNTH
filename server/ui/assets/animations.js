@@ -1,6 +1,8 @@
 /**
  * Animations (templates/animations.twig): filters the gesture rows in place by category, source and search, and keeps the
- * count line ("13 variants · 13 categories · 13 playable") in step with what is shown.
+ * count line ("13 variants · 13 categories · 13 playable") in step with what is shown. Each row's Enabled switch saves at
+ * once: PATCH /api/v1/edit/gesture-variants/enabled {key, enabled} -> {key, enabled, chosen}; chosen lists the row as
+ * Manual. The switch moves only after the server answers, and an unknown outcome locks every switch until a reload.
  */
 (() => {
     'use strict';
@@ -11,20 +13,6 @@
     const count = root.querySelector('[data-anim-count]');
     const none = root.querySelector('[data-anim-none]');
     const state = {category: '', source: '', q: ''};
-
-    // Every variant follows the global Gesture Idles setting: show it in each row's read-only Enabled switch.
-    const apiBase = document.querySelector('.synth-page-root')?.dataset.apiBase || '';
-    fetch(apiBase + '/config/DIALOGUE_GESTURES', {credentials: 'same-origin', cache: 'no-store'})
-        .then(reply => reply.ok ? reply.json() : null)
-        .then(answer => {
-            const value = answer?.item?.value;
-            if (value === undefined) return;
-            const on = value === true || value === 'true' || value === 1 || value === '1';
-            root.querySelectorAll('[data-anim-toggle]').forEach(toggle => {
-                toggle.dataset.on = String(on);
-                toggle.querySelector('[data-anim-toggle-text]').textContent = on ? 'Enabled' : 'Disabled';
-            });
-        }, () => {});
 
     const press = (group, attribute, value) => group.querySelectorAll('button').forEach(button =>
         button.setAttribute('aria-pressed', button.getAttribute(attribute) === value ? 'true' : 'false'));
@@ -42,7 +30,7 @@
             return visible;
         });
         const categories = new Set(shown.map(row => row.dataset.category)).size;
-        count.replaceChildren(strong(shown.length), ' variants · ', strong(categories), ' categories · ', strong(shown.length), ' playable');
+        count.replaceChildren(strong(shown.length), ' variants · ', strong(categories), ' categories · ', strong(shown.filter(row => row.dataset.playable === '1').length), ' playable');
         none.hidden = shown.length > 0;
     };
 
@@ -73,5 +61,73 @@
         press(categories, 'data-anim-category', '');
         press(sources, 'data-anim-source', '');
         render();
+    }));
+
+    const apiBase = document.querySelector('.synth-page-root')?.dataset.apiBase || '';
+    const switches = [...root.querySelectorAll('[data-anim-toggle]')];
+    const status = root.querySelector('[data-anim-toggle-status]');
+    const busy = new Set();
+    let uncertain = false;
+    window.addEventListener('beforeunload', event => { if (busy.size) event.preventDefault(); });
+
+    const say = (message, kind = 'info') => {
+        status.dataset.kind = kind;
+        status.textContent = message;
+    };
+    const lockAll = () => {
+        uncertain = true;
+        switches.forEach(button => button.setAttribute('aria-disabled', 'true'));
+        say('The outcome of the last change is unknown. ', 'error');
+        const link = document.createElement('a');
+        link.href = window.location.href.split('#')[0];
+        link.textContent = 'Reload the catalog';
+        status.append(link, ' before changing another variant.');
+    };
+    const show = (button, {enabled, chosen}) => {
+        const row = button.closest('[data-anim-variant]');
+        button.setAttribute('aria-checked', String(enabled));
+        button.querySelector('[data-anim-toggle-text]').textContent = enabled ? 'Enabled' : 'Disabled';
+        row.dataset.playable = enabled ? '1' : '0';
+        row.dataset.source = chosen ? 'manual' : 'stock';
+        const pill = document.createElement('span');
+        pill.className = 'synth-pill library-source-' + row.dataset.source;
+        pill.title = chosen ? 'Your own Enabled choice' : 'Shipped with SYNTH';
+        pill.textContent = chosen ? 'Manual' : 'Stock';
+        const note = document.createElement('span');
+        note.className = 'anim-sub';
+        note.textContent = 'stock is ' + (enabled ? 'off' : 'on');
+        row.querySelector('[data-anim-source-cell]').replaceChildren(pill, ...(chosen ? [note] : []));
+        render();
+    };
+    switches.forEach(button => button.addEventListener('click', async () => {
+        const key = button.dataset.key;
+        if (busy.has(key)) return;
+        if (uncertain) { lockAll(); return; }
+        const enabled = button.getAttribute('aria-checked') !== 'true';
+        busy.add(key);
+        button.setAttribute('aria-busy', 'true');
+        say((enabled ? 'Enabling ' : 'Disabling ') + key + '…');
+        try {
+            const reply = await fetch(apiBase + '/gesture-variants/enabled', {
+                method: 'PATCH', cache: 'no-store', credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json', 'X-Synth-Request': 'edit-api'},
+                body: JSON.stringify({key, enabled}),
+            });
+            const answer = await reply.json().catch(() => null);
+            if (reply.status >= 400 && reply.status < 500) {
+                say(key + ' was not changed: ' + (answer?.error || 'HTTP ' + reply.status), 'error');
+            } else if (!reply.ok || answer?.key !== key || typeof answer.enabled !== 'boolean' || typeof answer.chosen !== 'boolean') {
+                lockAll();
+            } else {
+                show(button, answer);
+                say(key + (answer.enabled ? ' enabled' : ' disabled')
+                    + (answer.chosen ? ' (your choice; stock stays as shipped).' : ' (back to stock).'));
+            }
+        } catch {
+            lockAll();
+        } finally {
+            busy.delete(key);
+            button.removeAttribute('aria-busy');
+        }
     }));
 })();
