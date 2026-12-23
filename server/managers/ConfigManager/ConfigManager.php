@@ -28,6 +28,17 @@ require_once dirname(__DIR__, 2) . '/lib/settings.php';
  */
 class ConfigManager
 {
+    /** Conversations settings: lowest and highest value. */
+    private const TALK_RANGES = [
+        'CONVERSATIONS_NEARBY_SIZE' => [0, 6],
+        'CONVERSATIONS_YOUR_SIZE' => [0, 6],
+        'RPG_COMMENTS_NPC_WAIT_SECONDS' => [0, 3600],
+        'RPG_COMMENTS_MIN_GAP_SECONDS' => [10, 600],
+        'RPG_COMMENTS_QUEST_WAIT_SECONDS' => [60, 3600],
+        'COMBAT_BARK_COOLDOWN' => [30, 600],
+        'GROUP_ORDER_LIMIT' => [2, 5],
+    ];
+
     /** Where a value is stored. */
     public const SCOPES = ['general', 'conf', 'player', 'narrator', 'meta'];
 
@@ -374,6 +385,13 @@ class ConfigManager
         }
         if ($key === 'CONVERSATIONS_NEARBY_VOLUME' && (!is_int($normalised) || $normalised < 1 || $normalised > 60)) {
             throw new InvalidArgumentException('Use 1 to 60 percent for nearby talk volume.');
+        }
+        $range = self::TALK_RANGES[$key] ?? null;
+        if ($range !== null && (!is_int($normalised) || $normalised < $range[0] || $normalised > $range[1])) {
+            throw new InvalidArgumentException("Use {$range[0]} to {$range[1]}.");
+        }
+        if ($key === 'RPG_COMMENTS_RULES') {
+            \Synth\Managers\ContextManager\EventCommentTuning::parse(strval($normalised));
         }
         if ($key === 'INTERACT_RATE_PER_MINUTE' && (!is_int($normalised) || $normalised < 1 || $normalised > 30)) {
             throw new InvalidArgumentException('Use 1 to 30 described actions per minute.');

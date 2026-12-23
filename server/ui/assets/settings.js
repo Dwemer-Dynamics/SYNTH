@@ -24,15 +24,19 @@ const synthSettingsLayout = (() => {
     const NPC_VOICE = 'default-profile-voice';
 
     const chances = new Map([
-        ['RPG_COMMENTS_CHANCE', 'Shared event chance'],
-        ['RPG_COMMENTS_COMPANION_CHANCE', 'After-fight comments'],
-        ['RPG_COMMENTS_QUEST_CHANCE', 'Quest comments'],
+        ['RPG_COMMENTS_CHANCE', 'How Often NPCs React To Events'],
+        ['RPG_COMMENTS_COMPANION_CHANCE', 'After-Fight Comments'],
+        ['RPG_COMMENTS_QUEST_CHANCE', 'Quest Comments'],
     ]);
+    // Conversation sizes: 0 is no limit, and a limit starts at two.
+    const SIZES = {values: ['0', '2', '3', '4', '5', '6'], more: true,
+        names: {0: 'No Limit', 2: '2 NPCs', 3: '3 NPCs', 4: '4 NPCs', 5: '5 NPCs', 6: '6 NPCs'}};
 
     // CHIM 4's sections, in CHIM's order: [category, [[section, icon, [[group title or '', note, [setting or
     // [setting, {min, max, values, unit, choices, more}]]]]]]]. A section is one card with its Jump To chip; its groups are
     // subheadings. `more: true` keeps a setting behind the section's More Settings button. `choices: [off, on]` shows a switch
     // as CHIM's two segments with those words. `under: key` folds a setting into Use A Different Model For… below that row.
+    // `help` replaces the server's description. `tags`, `rules` and `control: 'chance'` pick a special editor (controlFor).
     // `pick: entity` offers that connector list for a plain ID setting. CHIM sections SYNTH has no settings for are left out.
     const LAYOUT = {
         'global-connectors': [
@@ -55,17 +59,41 @@ const synthSettingsLayout = (() => {
             ['NPC Conversations', '💬', [['', ['Follow-up rounds, follow-up chance, bored chatter and actions in follow-ups can also be set per profile on the ',
                 ['Profiles', '/configuration', {tab: 'profiles'}], ' page.'], [['CONVERSATIONS_DELAY_SECONDS', {unit: 'seconds'}], ['CONVERSATIONS_NEARBY_VOLUME', {unit: 'percent'}],
                 ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'CONVERSATIONS_INTERRUPT', 'CONVERSATIONS_TALK_OVER',
-                ['BORED_EVENT', {min: 0, max: 100}], ['RECHAT_P', {min: 0, max: 100}], 'RECHAT_H', 'ENFORCE_STRICT_RECHAT_RESPONSE',
-                ['BORED_EVENT_SERVERSIDE', {more: true}], ['RECHAT_ALLOW_ACTIONS', {more: true}]]]]],
+                ['BORED_EVENT', {min: 0, max: 100, control: 'chance', unit: 'percent', help: 'Chance that an idle NPC starts a random conversation every few minutes.'}],
+                ['RECHAT_P', {min: 0, max: 100, control: 'chance', unit: 'percent', help: 'Chance that an NPC carries on a conversation with a follow-up line.'}],
+                ['RECHAT_H', {min: 0, max: 10, help: 'How many times NPCs go back and forth before a conversation ends.'}],
+                ['CONVERSATIONS_NEARBY_SIZE', {...SIZES, help: 'Most NPCs in one conversation you are not part of.'}],
+                ['CONVERSATIONS_YOUR_SIZE', {...SIZES, help: 'Most NPCs who can join in with follow-up lines after you speak.'}],
+                ['GROUP_ORDER_COMMANDS', {more: true, help: 'Orders such as "Both of you, follow me" reach every companion nearby. Needs companion orders on in the game. Flat only.'}],
+                ['GROUP_ORDER_LIMIT', {more: true}],
+                ['GROUP_ORDER_WILLINGNESS', {more: true, help: 'Your decision model first lets each NPC accept, refuse or ask what you mean. Adds one model call to each group order.'}],
+                ['CONVERSATIONS_QUIET_SNEAKING', {more: true}], ['BORED_EVENT_SERVERSIDE', {more: true}], ['RECHAT_ALLOW_ACTIONS', {more: true}],
+                ['ENFORCE_STRICT_RECHAT_RESPONSE', {more: true, help: 'Each follow-up answers the NPC who just spoke.'}]]]]],
             ['How NPCs Reply', '🗨️', [
-                ['', '', ['PRIVATE_THOUGHTS_ENABLED', 'FOLLOWER_PROFILE_ID', ['EMOTEMOODS', {more: true}]]],
+                ['', '', ['REPLY_IN_VOICE_LANGUAGE', ['PRIVATE_THOUGHTS_ENABLED', {help: 'Each reply also keeps one short unspoken thought. Only that NPC reads it back later. Works with OpenAI JSON and OpenRouter JSON connectors.'}],
+                    'FOLLOWER_PROFILE_ID', ['EMOTEMOODS', {more: true}]]],
                 ['Stage Directions', 'Stage directions in NPC replies. Your own speech is under Player Voice.', ['narrator:inline_narration_mode',
                     'narrator:remove_asterisks_from_npc_output', ['narrator:preserve_asterisks_in_context', {more: true}]]]]],
             ['Unprompted Speech', '📢', [
-                ['', 'Lines NPCs say without being spoken to: after fights, while idle and about quests.', [...chances.keys(),
-                    'RPG_COMMENTS_PARTY_CHANCE', 'RPG_COMMENTS_OVERHEARD_CHANCE', 'QUEST_COMMENT', 'QUEST_COMMENT_CHANCE', ['QUEST_COMMENT_COOLDOWN', {more: true}]]],
+                ['', 'Lines NPCs say without being spoken to: after fights, while idle and about quests.', [
+                    ['RPG_COMMENTS', {tags: true, help: 'Game events NPCs may react to when near you. An empty list stops event comments, unless a profile or NPC has its own list.'}],
+                    ['RPG_COMMENTS_CHANCE', {help: 'Percent chance that an NPC comments on an event in the list.'}],
+                    ['RPG_COMMENTS_RULES', {rules: true, more: true}], ['RPG_COMMENTS_NPC_WAIT_SECONDS', {unit: 'seconds', more: true}],
+                    ['RPG_COMMENTS_MIN_GAP_SECONDS', {unit: 'seconds'}],
+                    ['RPG_COMMENTS_COMPANION_CHANCE', {help: 'Chance that a companion makes a remark after a fight.'}],
+                    ['RPG_COMMENTS_PARTY_CHANCE', {control: 'chance', unit: 'percent', help: 'Chance that a companion remarks when someone joins or leaves the party. Needs Party Changes in the event list. Each remark is one model call. Flat only.'}],
+                    ['RPG_COMMENTS_OVERHEARD_CHANCE', {control: 'chance', unit: 'percent', help: 'Chance that a companion remarks on two NPCs you both overheard. Needs Overheard Conversation in the event list. Each remark is one model call. Flat only.'}],
+                    ['COMBAT_BARK_COOLDOWN', {unit: 'seconds', min: 30, more: true}],
+                    ['RPG_COMMENTS_QUEST_CHANCE', {help: 'Chance that an NPC you told about a quest comments when it moves on. Needs Quest Progress in the event list.'}],
+                    ['RPG_COMMENTS_QUEST_WAIT_SECONDS', {unit: 'seconds', more: true}]]],
                 ['Books', 'What companions say while a book is read aloud.', ['READING_COMMENTS', ['READING_COMMENT_EVERY', {more: true}]]]]],
-            ['Player Voice', '🎙️', [['Player Speech', '', ['narrator:remove_asterisks_from_player_input', 'narrator:remove_player_autochat_asterisks']]]],
+            ['NPC Voice', '🔊', [
+                ['', '', ['TTS_VOICE_SOUNDS']],
+                ['Pronunciation', ['Words NPC voices say differently are on the ', ['Pronunciations', '/tts-studio/pronunciations'],
+                    ' page. Subtitles keep the written word.'], ['TTS_BUILTIN_PRONUNCIATIONS']]]],
+            ['Player Voice', '🎙️', [
+                ['Speech Input', '', [['SPEECH_ECHO_GUARD', {more: true}], ['SPEECH_FILLER_FILTER', {more: true}]]],
+                ['Player Speech', '', ['narrator:remove_player_autochat_asterisks', ['narrator:remove_asterisks_from_player_input', {wide: true}]]]]],
             // A bard is a musician NPC (Music/MusicianResolver): Magnolia, RedEye, or one whose biography, occupation or tags say so.
             ['Music And Musicians', '🎵', [['Musicians', '', ['MUSIC_RESTRICT', 'MUSIC_AUTONOMOUS', 'MUSIC_MEMORIES', 'MUSIC_CACHE',
                 ['MUSIC_COOLDOWN', {min: 0, max: 86400, unit: 'seconds'}], ['MUSIC_DAILY_LIMIT', {min: 0, max: 1000}]]]]],
@@ -156,8 +184,9 @@ const synthSettingsLayout = (() => {
         if (key === 'BGL_MAP_REVEAL_ALL') return 'Reveal All Map Locations';
         // Curated labels for the settings placed in CHIM's sections, where the catalog label is a raw key.
         const curated = {RPG_COMMENTS_PARTY_CHANCE: 'Party Change Comments', RPG_COMMENTS_OVERHEARD_CHANCE: 'Overheard Conversation Remarks',
-            PRIVATE_THOUGHTS_ENABLED: 'Private NPC Thoughts', BORED_EVENT: 'Bored Chatter Chance', QUEST_COMMENT: 'NPC Quest Comments',
-            QUEST_COMMENT_CHANCE: 'Quest Comment Chance', QUEST_COMMENT_COOLDOWN: 'Quest Comment Wait', RECHAT_ALLOW_ACTIONS: 'Actions In Follow-Ups',
+            PRIVATE_THOUGHTS_ENABLED: 'Private NPC Thoughts', BORED_EVENT: 'Bored Chatter Chance', RPG_COMMENTS: 'Game Events To Comment On',
+            RECHAT_P: 'Follow-Up Chance', RECHAT_H: 'Follow-Up Rounds', GROUP_ORDER_COMMANDS: 'Group Orders',
+            GROUP_ORDER_WILLINGNESS: 'Companions May Refuse Group Orders', ENFORCE_STRICT_RECHAT_RESPONSE: 'Answer The Last Speaker', RECHAT_ALLOW_ACTIONS: 'Actions In Follow-Ups',
             VISION_BACKGROUND_PLACES: 'Background Place Pictures', RELATIONSHIPS_UPDATE_CHANCE: 'Relationship Update Chance',
             ACTION_USE_PIPVISION: 'NPCs Look Through PipVision', WORLDKNOWLEDGE_GAMEPLAY: 'Learn From Play',
             WORLDKNOWLEDGE_RUMOR_SCANNER: 'Daily Rumor Scan', WORLDKNOWLEDGE_RUMOR_JUDGE: 'Rumor Judge',
@@ -200,6 +229,16 @@ SynthUi.page('settings', ctx => {
     const labels = JSON.parse(root.dataset.labels || '{}');
     const {LAYOUT, merged, CONTEXT, VOICE, NPC_VOICE, destinations, labelFor, chances} = synthSettingsLayout;
     const contextOptions = JSON.parse(root.dataset.contextOptions || '{}');
+    // What an unset setting uses (the server's local configuration), and each RPG_COMMENTS key's event and built-in wait.
+    const localDefaults = JSON.parse(root.dataset.localDefaults || '{}');
+    const commentEvents = JSON.parse(root.dataset.commentEvents || '{}');
+    const EVENT_NAMES = {levelup: 'Level Up', combat_end: 'Fight Ends', sleep: 'Waking Up', location_changed: 'Entering A Named Place',
+        quest_updated: 'Quest Progress', downed: 'Someone Goes Down', fast_travel: 'Fast Travel', container_exchange: 'Swapping Gear',
+        item_picked_up: 'Picking Something Up', furniture_used: 'Using Furniture', party_changed: 'Party Changes',
+        overheard_conversation: 'Overheard Conversation', location_cleared: 'Location Cleared', terminal_hacked: 'Hacking A Terminal',
+        lock_picked: 'Picking A Lock', items_crafted: 'Crafting', settlement_built: 'Building In A Settlement', items_harvested: 'Harvesting Plants',
+        player_addicted: 'Getting Addicted', object_activated: 'Using A Switch Or Lever', player_perk_gained: 'Taking A Perk',
+        player_illness: 'Falling Ill', player_magazine_read: 'Reading A Magazine', player_speech_challenge: 'Speech Challenge'};
     const BUCKETS = {enabled_sections: 'Top-Level Sections', enabled_character_subsections: 'Character Subsections', enabled_appearance_subsections:
         'Appearance / State Subsections', enabled_general_subsections: 'General Instruction Subsections', enabled_nearby_actor_subsections: 'Nearby Actor Details'};
 
@@ -537,33 +576,40 @@ SynthUi.page('settings', ctx => {
         });
     };
     bindFinder($('[data-find]'));
-    // Only the physical general row is known. Never position a slider at a guessed fallback.
-    // Keep a damaged baseline distinct from both zero and Inherit, including after Discard.
+    const sharedChance = () => {
+        const own = rows.find(row => row.key === 'RPG_COMMENTS_CHANCE')?.read();
+        return Number.isInteger(own) ? own : localDefaults.RPG_COMMENTS_CHANCE ?? 20;
+    };
+    // An unset chance shows the number it inherits. Keep a damaged baseline distinct from both zero and Inherit, including after Discard.
     const invalidSaved = {invalid: true};
     const validChance = item => item?.source === 'default' ? item.value === null && !Object.hasOwn(item, 'invalid_saved')
         : item?.source === 'global' && (!Object.hasOwn(item, 'invalid_saved') || item.invalid_saved === true)
             && Number.isInteger(item.value) && item.value >= 0 && item.value <= 100;
     const chanceControl = (key, id, label) => {
-        const fallback = key === 'RPG_COMMENTS_CHANCE' ? 'Local configuration' : 'Shared chance';
+        const shared = key === 'RPG_COMMENTS_CHANCE';
+        const fallback = shared ? 'Default' : 'How Often NPCs React To Events';
+        const inheritedChance = () => shared ? localDefaults.RPG_COMMENTS_CHANCE ?? 20 : sharedChance();
         const number = h('input', {id, type: 'text', inputmode: 'numeric', style: 'width:5rem;min-height:30px;padding:4px;margin:0', 'aria-describedby': id + '-state'});
         const slider = h('input', {type: 'range', min: 0, max: 100, step: 1, 'aria-label': label, style: 'flex:1;min-width:5rem;height:22px'});
         const state = h('span', {id: id + '-state', class: 'st-help'});
-        const inherit = h('button', {type: 'button', class: 'btn-sm', text: 'Inherit', 'aria-label': label + ' · Inherit from ' + fallback});
+        const inherit = h('button', {type: 'button', class: 'btn-sm', text: shared ? 'Use Default' : 'Inherit', 'aria-label': label + (shared ? ' · Use Default' : ' · Inherit from ' + fallback)});
         const frequency = n => n === 0 ? 'Never' : n <= 3 ? 'Very rare' : n <= 15 ? 'Rare'
             : n <= 35 ? 'Sometimes' : n <= 70 ? 'Often' : n < 100 ? 'Very often' : 'Always';
         // Empty typing is an unfinished draft. Only Inherit requests deletion.
         let value;
         const read = () => value;
-        const check = () => typeof value === 'string' ? 'Enter a whole percentage from 0 to 100 or choose Inherit.' : '';
+        const check = () => typeof value === 'string' ? 'Enter a whole percentage from 0 to 100 or choose ' + inherit.textContent + '.' : '';
         const paint = () => {
-            slider.hidden = typeof value !== 'number';
+            const shown = value === null ? inheritedChance() : value;
+            slider.hidden = typeof shown !== 'number';
             slider.disabled = slider.hidden;
             inherit.disabled = value === null;
-            state.textContent = value === invalidSaved ? 'Invalid saved value. Enter a percentage or choose Inherit.'
-                : value === null ? 'Inherited · ' + fallback : check() || frequency(value);
+            state.textContent = value === invalidSaved ? 'Invalid saved value. Enter a percentage or choose ' + inherit.textContent + '.'
+                : value === null ? frequency(shown) + (shared ? ' · Default' : ' · Follows ' + fallback) : check() || frequency(value);
+            number.placeholder = value === null ? shown : '';
             if (!slider.hidden) {
-                slider.value = number.value;
-                slider.setAttribute('aria-valuetext', number.value + '%');
+                slider.value = shown;
+                slider.setAttribute('aria-valuetext', shown + '%');
             }
         };
         const write = next => {
@@ -585,9 +631,100 @@ SynthUi.page('settings', ctx => {
             return button;
         });
         const style = 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px';
-        const control = h('div', {class: 'st-chance'}, h('div', {style: style + ';justify-content:flex-start'}, slider, number, '%'),
+        const control = h('div', {class: 'st-chance'}, h('div', {style: style + ';justify-content:flex-start'}, slider, number, h('span', {class: 'sc-unit', text: '%'})),
             h('div', {style}, state, inherit), h('div', {style}, ticks));
-        return {control, read, write, check, wide: true};
+        return {control, read, write, check, wide: true, follow: paint};
+    };
+
+    // The RPG_COMMENTS list as chips. A stored key no event uses any more stays stored but is not shown.
+    const eventTags = (id, keys, disabled) => {
+        const live = keys.filter(key => commentEvents[key]);
+        const input = h('input', {type: 'text', id, disabled, value: '[]'});
+        let kept = [];
+        const read = () => {
+            const on = [...JSON.parse(input.value), ...kept];
+            return keys.filter(key => on.includes(key));
+        };
+        const write = value => {
+            let list = value;
+            try { list = typeof value === 'string' && value.trim() ? JSON.parse(value) : value; } catch { list = []; }
+            list = Array.isArray(list) ? list.map(String) : [];
+            kept = list.filter(key => !live.includes(key));
+            input.value = JSON.stringify(live.filter(key => list.includes(key)));
+        };
+        return {control: input, field: input, wide: true, choices: live.map(key => [key, EVENT_NAMES[key] || key.replace(/_/g, ' ')]), read, write};
+    };
+
+    // RPG_COMMENTS_RULES: one line per event with its place in the list above, its own chance and its own wait. Blank
+    // means the shared chance or the event's built-in wait. The value is the JSON text EventCommentTuning reads.
+    const rulesControl = id => {
+        const controls = window.SynthSettingControls;
+        const events = () => rows.find(row => row.key === 'RPG_COMMENTS');
+        const parts = [];
+        let others = {};
+        const number = (title, max, spec) => {
+            const input = h('input', {type: 'number', min: 0, max, step: 1, 'aria-label': title});
+            const cell = h('td', {}, input);
+            const repaint = controls?.enhance(input, {key: 'event_rule', label: title, ...spec}) || (() => {});
+            if (controls) cell.append(controls.reset(input, title, '', () => input.value !== ''));
+            return {input, cell, repaint};
+        };
+        const lines = Object.entries(commentEvents).filter(([key]) => key !== 'quest_updated').map(([key, {event, wait: usual}]) => {
+            const name = EVENT_NAMES[key] || key.replace(/_/g, ' ');
+            const box = h('input', {type: 'checkbox', role: 'switch', 'aria-label': 'Comment on ' + name});
+            const line = h('tr', {}, h('th', {scope: 'row'}, h('label', {class: 'st-rule-event'}, box, name)));
+            const ownSlider = {party_changed: 'RPG_COMMENTS_PARTY_CHANCE', overheard_conversation: 'RPG_COMMENTS_OVERHEARD_CHANCE'}[key];
+            const chance = ownSlider ? null : number(name + ' · How Often', 100, {control: 'chance', unit: 'percent', fallback: sharedChance});
+            const wait = number(name + ' · Wait After', 86400, {unit: 'seconds', fallback: usual});
+            line.append(chance?.cell || h('td', {class: 'st-help', text: 'Set by ' + labelFor(ownSlider, labels)}), wait.cell);
+            box.addEventListener('change', () => {
+                const row = events();
+                const list = row.read();
+                row.write(box.checked ? [...list, key] : list.filter(item => item !== key));
+            });
+            parts.push({key, event, box, line, chance, wait});
+            return line;
+        });
+        const follow = () => {
+            const list = events()?.read() || [];
+            for (const {key, box, line, chance} of parts) {
+                box.checked = list.includes(key);
+                box.disabled = !events();
+                line.classList.toggle('sc-off', !box.checked);
+                if (chance) {
+                    chance.input.placeholder = sharedChance();
+                    chance.repaint();
+                }
+            }
+        };
+        const read = () => {
+            const rules = {...others};
+            for (const {event, chance, wait} of parts) {
+                const rule = {};
+                if (chance?.input.value) rule.chance = Number(chance.input.value);
+                if (wait.input.value) rule.wait = Number(wait.input.value);
+                if (Object.keys(rule).length) rules[event] = rule;
+            }
+            return Object.keys(rules).length ? JSON.stringify(rules) : '';
+        };
+        const write = value => {
+            let rules;
+            try { rules = JSON.parse(value || '{}'); } catch { rules = {}; }
+            others = {...rules};
+            for (const {event, chance, wait} of parts) {
+                const rule = rules[event] || {};
+                // A chance stored for an event with its own slider is kept as it is.
+                if (!chance && rule.chance !== undefined) others[event] = {chance: rule.chance};
+                else delete others[event];
+                if (chance) chance.input.value = rule.chance ?? '';
+                wait.input.value = rule.wait ?? '';
+                wait.repaint();
+            }
+            follow();
+        };
+        const control = h('div', {id, class: 'st-rules'}, h('table', {}, h('thead', {}, h('tr', {},
+            ...['Event', 'How Often', 'Wait After'].map(text => h('th', {scope: 'col', text})))), h('tbody', {}, ...lines)));
+        return {control, read, write, follow, wide: true, check: () => control.querySelector('input:invalid') ? 'Fix the marked number.' : ''};
     };
 
     // One control for a declared setting. Returns {control, read, write}; read() gives the value Save All sends.
@@ -607,6 +744,8 @@ SynthUi.page('settings', ctx => {
         const type = String(definition.type || 'string');
         const disabled = definition.readonly === true;
         if (extra.pick) return pickControl(id, picks[extra.pick], disabled);
+        if (extra.tags && Array.isArray(definition.options)) return eventTags(id, definition.options.map(String), disabled);
+        if (extra.rules) return rulesControl(id);
         if (type === 'boolean' && extra.choices) {
             const select = h('select', {id, disabled}, ...extra.choices.map((text, index) => h('option', {value: String(index === 1), text})));
             return {control: select, field: select, read: () => select.value === 'true',
@@ -637,7 +776,7 @@ SynthUi.page('settings', ctx => {
                 ? [['0', 'Off'], ...musicConnectors.map(item => [String(item.id), item.label || item.service || 'Music #' + item.id])]
                 : type.startsWith('foreign:')
                 ? [['0', '— None —'], ...connectors.map(item => [String(item.id), item.label || item.model || 'LLM #' + item.id])]
-                : values.map(value => [value, value.charAt(0).toUpperCase() + value.slice(1)]);
+                : values.map(value => [value, extra.names?.[value] ?? value.charAt(0).toUpperCase() + value.slice(1)]);
             const select = h('select', {id, disabled}, ...choices.map(([value, text]) => h('option', {value, text})));
             const numeric = type.startsWith('foreign:') || type === 'integer';
             return {control: select, field: type.startsWith('foreign:') ? null : select,
@@ -1100,7 +1239,8 @@ SynthUi.page('settings', ctx => {
         inline_narration_mode: ['NPC Stage Directions', 'Hide a short action before an NPC\'s words, show it in subtitles, or speak it.'],
         remove_asterisks_from_npc_output: ['Remove Actions From NPC Speech', 'Removes *actions* from what NPCs say aloud.'],
         preserve_asterisks_in_context: ['Keep Stage Directions In History', 'Keeps stage directions in dialogue history so NPCs can recall them.'],
-        remove_asterisks_from_player_input: ['Remove Actions From Your Lines', 'Removes text between asterisks from what you type or say.'],
+        // Three choices over two stored switches: this one and read_player_actions_as_typed.
+        remove_asterisks_from_player_input: ['Your *Action* Text', 'How your own voice handles text between asterisks. Subtitles and history keep what you typed.'],
         remove_player_autochat_asterisks: ['Remove Actions From Auto Chat', 'Removes text between asterisks from the lines Auto Chat writes for you.'],
     };
     const INLINE_MODES = [['disabled', 'Off'], ['text_only', 'Subtitles Only'], ['npc', 'NPC Voice'], ['narrator', 'Narrator Voice']];
@@ -1112,6 +1252,8 @@ SynthUi.page('settings', ctx => {
         const [label, help] = NARRATION[field];
         const value = narration.settings[field];
         let field_, read, write;
+        let toSettings = next => ({[field]: next});
+        let fromSettings = settings => settings[field];
         if (field === 'inline_narration_mode') {
             const modes = INLINE_MODES.filter(([mode]) => narration.modes.includes(mode));
             field_ = h('select', {id}, modes.map(([mode, text]) => h('option', {value: mode, text})));
@@ -1120,6 +1262,13 @@ SynthUi.page('settings', ctx => {
                 if (![...field_.options].some(option => option.value === next)) field_.append(h('option', {value: next, text: next}));
                 field_.value = next;
             };
+        } else if (field === 'remove_asterisks_from_player_input') {
+            const choices = [['typed', 'Read As Typed'], ['words', 'Say The Words, Drop The Asterisks'], ['skip', 'Skip *Actions*']];
+            field_ = h('select', {id}, choices.map(([choice, text]) => h('option', {value: choice, text})));
+            read = () => field_.value;
+            write = next => { field_.value = next; };
+            toSettings = next => ({remove_asterisks_from_player_input: next === 'skip', read_player_actions_as_typed: next === 'typed'});
+            fromSettings = settings => settings.remove_asterisks_from_player_input ? 'skip' : settings.read_player_actions_as_typed ? 'typed' : 'words';
         } else if (typeof value === 'boolean') {
             field_ = h('input', {type: 'checkbox', id});
             read = () => field_.checked;
@@ -1127,13 +1276,13 @@ SynthUi.page('settings', ctx => {
         } else {
             return null;
         }
-        const node = h('div', {class: 'st-row' + (extra.more ? ' is-advanced' : ''), 'data-key': key},
+        const node = h('div', {class: 'st-row' + (extra.wide ? ' is-wide' : '') + (extra.more ? ' is-advanced' : ''), 'data-key': key},
             h('div', {class: 'st-row-head'}, h('label', {for: id, class: 'st-label', text: label})), field_,
             h('p', {class: 'st-help', text: help}), h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
         const repaint = window.SynthSettingControls?.enhance(field_, {key, label, choice: field_.tagName === 'SELECT'}) || (() => {});
-        write(value);
+        write(fromSettings(narration.settings));
         repaint();
-        const row = {key, category, node, narration: field, read, write: next => { write(next); repaint(); }, check: () => '', saved: read()};
+        const row = {key, category, node, narration: field, toSettings, fromSettings, read, write: next => { write(next); repaint(); }, check: () => '', saved: read()};
         rows.push(row);
         const where = tab.querySelector('.tab-label').textContent + ' › ' + sectionTitle;
         catalog.push(Object.assign(row, {id, label, where, text: [label, where, help].join(' ').toLowerCase()}));
@@ -1209,11 +1358,12 @@ SynthUi.page('settings', ctx => {
                 h('div', {class: 'st-row-head'}, h('label', {for: id, class: 'st-label', text: label})),
                 made.control,
                 key === CONTEXT ? h('p', {class: 'st-help', text: 'Untick a section to keep it out of NPC replies.'})
-                    : definition.description ? h('p', {class: 'st-help', text: definition.description.replace(/<[^>]*>/g, ' ')}) : '',
+                    : extra.help || definition.description ? h('p', {class: 'st-help', text: extra.help || definition.description.replace(/<[^>]*>/g, ' ')}) : '',
                 h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
             let repaint = () => {};
             if (made.field && window.SynthSettingControls) {
-                repaint = SynthSettingControls.enhance(made.field, {key, label, choice: made.field.tagName === 'SELECT', unit: extra.unit});
+                repaint = SynthSettingControls.enhance(made.field, {key, label, choice: made.field.tagName === 'SELECT', unit: extra.unit,
+                    control: extra.control, tags: Boolean(made.choices), choices: made.choices, schema: {}});
                 if (made.field.parentElement?.classList.contains('sc-slider')) node.classList.add('is-wide');
             } else if (made.connector) {
                 repaint = connectorChooser(made.control, label, key);
@@ -1224,7 +1374,7 @@ SynthUi.page('settings', ctx => {
                 field.append(made.control, pickButton(key, made));
             }
             const item = valueOf[key];
-            made.write(chance && item.invalid_saved ? invalidSaved : item?.value ?? definition.default);
+            made.write(chance && item.invalid_saved ? invalidSaved : item?.value ?? definition.default ?? (chance ? null : localDefaults[key]));
             repaint();
             // Lock after write, which re-enables a chance control's parts. Out of search, Common and import; flat keeps the value.
             if (vrOff.has(key)) {
@@ -1238,7 +1388,7 @@ SynthUi.page('settings', ctx => {
                 revisions.set(key, item.revision);
             }
             const write = value => { made.write(value); repaint(); };
-            const row = {key, category, node, choice: made.connector ? repaint : null, foreign: definition.type?.startsWith('foreign:'), read: made.read, write, check: made.check || (() => ''), saved: made.read()};
+            const row = {key, category, node, choice: made.connector ? repaint : made.follow, foreign: definition.type?.startsWith('foreign:'), read: made.read, write, check: made.check || (() => ''), saved: made.read()};
             // A null default has no preset value. After input, even an empty or incomplete number must face validation.
             if (made.control.type === 'number' && revisions.has(key) && item.source === 'default' && item.value === null) {
                 row.unsetNumber = true;
@@ -1486,12 +1636,12 @@ SynthUi.page('settings', ctx => {
             const error = narrationDirty[0].node.querySelector('.st-row-error');
             try {
                 const answer = await api.json(url.root('/narrator/settings'), {method: 'PATCH', purpose: api.EDIT, signal,
-                    body: Object.fromEntries(narrationDirty.map(row => [row.narration, submitted.get(row)]))});
+                    body: Object.assign({}, ...narrationDirty.map(row => row.toSettings(submitted.get(row))))});
                 if (signal.aborted) return;
                 if (!answer?.settings || typeof answer.settings !== 'object') throw Object.assign(new Error(), {unknown: true});
                 narration.settings = answer.settings;
                 for (const row of narrationDirty) {
-                    row.saved = answer.settings[row.narration];
+                    row.saved = row.fromSettings(answer.settings);
                     if (same(row.read(), submitted.get(row))) row.write(row.saved);
                 }
                 error.hidden = true;
