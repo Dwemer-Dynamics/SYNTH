@@ -49,7 +49,7 @@ const synthSettingsLayout = (() => {
         ],
         'prompt-rechat': [
             ['NPC Conversations', '💬', [['', ['Follow-up rounds, follow-up chance, bored chatter and actions in follow-ups can also be set per profile on the ',
-                ['Profiles', '/configuration', {tab: 'profiles'}], ' page.'], ['CONVERSATIONS_DELAY_SECONDS', 'CONVERSATIONS_NEARBY_VOLUME',
+                ['Profiles', '/configuration', {tab: 'profiles'}], ' page.'], [['CONVERSATIONS_DELAY_SECONDS', {unit: 'seconds'}], ['CONVERSATIONS_NEARBY_VOLUME', {unit: 'percent'}],
                 ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'CONVERSATIONS_INTERRUPT', 'CONVERSATIONS_TALK_OVER',
                 ['BORED_EVENT', {min: 0, max: 100}], ['RECHAT_P', {min: 0, max: 100}], 'RECHAT_H', 'ENFORCE_STRICT_RECHAT_RESPONSE',
                 ['BORED_EVENT_SERVERSIDE', {more: true}], ['RECHAT_ALLOW_ACTIONS', {more: true}]]]]],
@@ -1138,7 +1138,7 @@ SynthUi.page('settings', ctx => {
                 h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
             let repaint = () => {};
             if (made.field && window.SynthSettingControls) {
-                repaint = SynthSettingControls.enhance(made.field, {key, label, choice: made.field.tagName === 'SELECT'});
+                repaint = SynthSettingControls.enhance(made.field, {key, label, unit: extra.unit, choice: made.field.tagName === 'SELECT'});
                 if (made.field.parentElement?.classList.contains('sc-slider')) node.classList.add('is-wide');
             } else if (made.connector) {
                 repaint = connectorChooser(made.control, label);
