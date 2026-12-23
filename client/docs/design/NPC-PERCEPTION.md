@@ -1,7 +1,8 @@
 # NPC perception (client)
 
 When the server builds a reply for an NPC, it can ask the game what that NPC has in front of its eyes and show it in
-the prompt as `<in_sight>`. SYNTH sends text only. No picture is taken. The wire
+the prompt as `<in_sight>`. The scan is text only and takes no picture; an
+optional view picture is a separate capture (HANDOFF.md, "NPC view pictures candidate"). The wire
 contract is the game RPC method `actor.perception` in [protocol/v2/README.md](../../../protocol/v2/README.md) ("Game RPC
 over the wake-up channel"); the server half is `server/managers/ContextManager/NpcPerception`. Not yet exercised
 in the game: see [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#npc-perception).

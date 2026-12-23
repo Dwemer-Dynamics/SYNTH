@@ -46,6 +46,18 @@ final class VisionLook extends AbstractVisionLook
         return VisionLookDao::current()->knownPlaceKeys($limit, $maxBytes, $maxAgeHours);
     }
 
+    /** Whether an NPC already has a look in this playthrough, by the same rule as placeKnown(). */
+    public static function npcKnown(string $npcKey, string $playthroughId, int $maxAgeHours): bool
+    {
+        return VisionLookDao::current()->npcKnown($npcKey, $playthroughId, $maxAgeHours);
+    }
+
+    /** The playthrough|plugin|form id keys of NPCs that already have a look. @return list<string> */
+    public static function knownNpcKeys(int $limit, int $maxBytes, int $maxAgeHours): array
+    {
+        return VisionLookDao::current()->knownNpcKeys($limit, $maxBytes, $maxAgeHours);
+    }
+
     /** Stores a capture's description of a subject unless its look is locked; false when locked. */
     public static function describe(string $kind, string $key, string $playthroughId, string $name, string $description, string $worn, ?int $captureId): bool
     {
