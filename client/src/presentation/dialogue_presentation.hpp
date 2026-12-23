@@ -70,6 +70,8 @@ struct DialogueCaption final {
     std::optional<std::uint64_t> drunk_until_ticks{};  // Only ordinary retained NPCs. Zero clears a previous reply.
 
     bool prepare_rechat{};  // Enrolled, negotiated parent. Never eligible for a directed cut.
+    bool music_song_intro{}; // music.performance.v1: spoken intro preceding a sung performance.
+    bool music_song{};       // music.performance.v1: full-duration sung performance (never silent text fallback).
 
     // Both playback and captions check this without blocking the game thread or the media worker.
     [[nodiscard]] bool waiting_for_player() const noexcept {

@@ -524,6 +524,20 @@ public:
     [[nodiscard]] bool agents_deactivate_ready() const noexcept {
         return agents_deactivate_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // music.performance.v1: additive flat and VR capability; server may optionally mirror music_performance: true.
+    static constexpr std::uint32_t music_song_wait_timeout_ms = 180'000U;
+    [[nodiscard]] bool uses_music_performance_contract() const noexcept {
+        return options_.protocol_version == 2 && !halted_.load(std::memory_order_acquire) &&
+            std::ranges::find(options_.capabilities, "music.performance.v1") != options_.capabilities.end();
+    }
+    [[nodiscard]] bool music_performance_acknowledged() const noexcept {
+        return music_performance_negotiated_.load(std::memory_order_acquire) && uses_music_performance_contract();
+    }
+    [[nodiscard]] static std::uint32_t effective_turn_timeout_ms(std::uint32_t configured_timeout_ms,
+                                                                 bool pending_music_performance) noexcept {
+        return pending_music_performance ? std::max(configured_timeout_ms, music_song_wait_timeout_ms)
+                                         : configured_timeout_ms;
+    }
     // Actions other plugins registered: v2, listed in init and granted by the server.
     [[nodiscard]] bool plugin_actions_ready() const noexcept {
         return plugin_actions_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -892,6 +906,14 @@ public:
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
                 status->agents_deactivate &&
                 std::ranges::find(options_.capabilities, "agents.deactivate.v1") != options_.capabilities.end(),
+                std::memory_order_release);
+            const bool start_music_perf = !outcome.lines.empty() &&
+                std::holds_alternative<protocol_native::Start>(outcome.lines.front().payload) &&
+                std::get<protocol_native::Start>(outcome.lines.front().payload).music_performance;
+            music_performance_negotiated_.store(framed_init && options_.protocol_version == 2 &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
+                (status->music_performance || start_music_perf) &&
+                std::ranges::find(options_.capabilities, "music.performance.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             text_origin_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->text_origin &&
@@ -1475,12 +1497,14 @@ public:
     [[nodiscard]] RequestOutcome send_text(std::string text, LineCallback callback = {},
                                             ContextBinding binding = {}, const protocol_native::ControlSelection& selection = {},
                                             protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked,
-                                            const protocol_native::PlayerAction* action = nullptr) {
+                                            const protocol_native::PlayerAction* action = nullptr,
+                                            std::optional<std::string> performer_role = std::nullopt) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
         std::uint64_t generation{};
+        std::uint32_t turn_timeout_ms{};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
@@ -1497,10 +1521,19 @@ public:
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
             bind_player_route(turn_id, selection);
-            body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text), selection, intent,
-                                                      text_origin_negotiated_.load(std::memory_order_acquire), action);
+            auto effective_selection = selection;
+            auto effective_role = uses_music_performance_contract()
+                ? (performer_role ? std::move(performer_role) : selection.performer_role)
+                : std::nullopt;
+            effective_selection.performer_role.reset();
+            turn_timeout_ms = effective_turn_timeout_ms(options_.request_timeout_ms, effective_role.has_value());
+            body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text),
+                                                      effective_selection, intent,
+                                                      text_origin_negotiated_.load(std::memory_order_acquire), action,
+                                                      std::move(effective_role));
         }
-        return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
+        return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true,
+                          turn_timeout_ms);
     }
 
     // Worker-only, fail-closed delivery receipt, sent once and never retried or recovered. A transport failure leaves
@@ -2043,12 +2076,14 @@ public:
                                          std::optional<std::uint64_t> previous_context_sequence = std::nullopt,
                                          std::optional<std::uint64_t> player_event_serial = std::nullopt,
                                          std::optional<protocol_native::RechatParent> rechat_parent = std::nullopt,
-                                         const std::vector<protocol_native::Identity>& candidates = {}) {
+                                         const std::vector<protocol_native::Identity>& candidates = {},
+                                         std::optional<std::string> performer_role = std::nullopt) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
         std::uint64_t generation{};
+        std::uint32_t turn_timeout_ms{};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
@@ -2090,14 +2125,17 @@ public:
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
             // External TTS is voiced by its own endpoint and is not part of a conversation.
+            auto effective_role = (uses_music_performance_contract() && (kind == "bored" || kind == "rechat"))
+                ? std::move(performer_role) : std::nullopt;
+            turn_timeout_ms = effective_turn_timeout_ms(options_.request_timeout_ms, effective_role.has_value());
             body = protocol_native::encode_trigger(kind == "external_tts" ? context(request_id, turn_id, binding)
                                                                            : carrier_context(request_id, turn_id, binding),
                                                    kind, actor, game_time_ticks,
                                                    kind == "external_reaction" ? external_text : std::nullopt,
-                                                   kind == "external_tts" ? external_text : std::nullopt, capture_id, previous_context_sequence, player_event_serial, std::move(rechat_parent), candidates);
+                                                   kind == "external_tts" ? external_text : std::nullopt, capture_id, previous_context_sequence, player_event_serial, std::move(rechat_parent), candidates, std::move(effective_role));
         }
         const auto target = kind == "external_tts" ? "/processor/npc_tts_play.php" : "/main.php";
-        return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, target, binding, true);
+        return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, target, binding, true, turn_timeout_ms);
     }
 
     [[nodiscard]] RequestOutcome social_task_progress(const runtime::SocialTaskCommand& command,
@@ -2121,12 +2159,14 @@ public:
     // Name candidates are dropped unless this session was granted speech.name_targeting.v1.
     [[nodiscard]] RequestOutcome send_audio(const protocol_native::Media& media,
                                             LineCallback callback = {}, ContextBinding binding = {}, const protocol_native::ControlSelection& selection = {},
-                                            const std::vector<protocol_native::Identity>& name_candidates = {}) {
+                                            const std::vector<protocol_native::Identity>& name_candidates = {},
+                                            std::optional<std::string> performer_role = std::nullopt) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
         std::uint64_t generation{};
+        std::uint32_t turn_timeout_ms{};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
@@ -2138,10 +2178,17 @@ public:
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
             bind_player_route(turn_id, selection);
-            body = protocol_native::encode_input_audio(carrier_context(request_id, turn_id, binding), media, selection,
-                name_targeting_ready() ? name_candidates : std::vector<protocol_native::Identity>{});
+            auto effective_selection = selection;
+            auto effective_role = uses_music_performance_contract()
+                ? (performer_role ? std::move(performer_role) : selection.performer_role)
+                : std::nullopt;
+            effective_selection.performer_role.reset();
+            turn_timeout_ms = effective_turn_timeout_ms(options_.request_timeout_ms, effective_role.has_value());
+            body = protocol_native::encode_input_audio(carrier_context(request_id, turn_id, binding), media, effective_selection,
+                name_targeting_ready() ? name_candidates : std::vector<protocol_native::Identity>{}, std::move(effective_role));
         }
-        return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
+        return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true,
+                          turn_timeout_ms);
     }
 
     // Worker-only, generation-owned settings RPC; it never starts or cancels a dialogue turn.
@@ -2838,6 +2885,7 @@ private:
         bool ended{};
         bool received_chunks{};
         bool admitted_speech{};
+        bool pending_music_song{};
         std::string pending;
         std::string parse_error;
         std::unordered_set<std::string> line_ids;
@@ -2947,6 +2995,10 @@ private:
                             std::ranges::find(options_.capabilities, "narrator.conversation.v1") == options_.capabilities.end())
                             throw std::invalid_argument{"unnegotiated narrator conversation"};
                     }
+                    if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload)) {
+                        if (dialogue->music_song_intro) pending_music_song = true;
+                        if (dialogue->music_song) pending_music_song = false;
+                    }
                     if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload);
                         dialogue && dialogue->listener &&
                         (std::ranges::find(options_.capabilities, "dialogue.listener_identity") == options_.capabilities.end()
@@ -3045,7 +3097,10 @@ private:
             if (ended) return true;
             if (!queued_turn || !message_outbox_ready() || options_.protocol_version != 2 || cancelled()) return false;
             pending.clear();
-            const auto deadline = std::chrono::steady_clock::now() + request_timeout;
+            const auto effective_wait = pending_music_song
+                ? std::max(request_timeout, std::chrono::milliseconds{music_song_wait_timeout_ms})
+                : request_timeout;
+            const auto deadline = std::chrono::steady_clock::now() + effective_wait;
             int stalled_reads{};
             std::string terminal_state;
             std::vector<std::uint64_t> message_ids;
@@ -3540,6 +3595,7 @@ private:
     std::atomic_bool isolated_render_negotiated_{};
     std::atomic_bool place_vision_negotiated_{};
     std::atomic_bool agents_deactivate_negotiated_{};
+    std::atomic_bool music_performance_negotiated_{};
     std::optional<std::vector<std::string>> place_vision_known_;  // guarded by state_mutex_
     std::atomic_bool place_vision_known_pending_{};
     bool halt_attempted_{};

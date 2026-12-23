@@ -234,7 +234,7 @@ struct Action {
     bool group{};
 };
 // conversation_id is the request's own id echoed by the server (dialogue.conversation); empty when none.
-struct Start { std::string server_version; std::string conversation_id; };
+struct Start { std::string server_version; std::string conversation_id; bool music_performance{}; };
 // One Fallout4.esm IDLE (local FormID) named by its reviewed cue.
 struct DialogueGesture { std::string cue; std::uint32_t idle_form_id{}; };
 struct Dialogue {
@@ -254,6 +254,8 @@ struct Dialogue {
     std::uint64_t drunk_until_ticks{};
     enum class Timing { wait, overlap, interrupt, prepare };
     Timing timing{Timing::wait};
+    bool music_song_intro{};
+    bool music_song{};
 };
 // dialogue.spectator.v1: the policy snapshot and this runtime's private binding, granted only by a v2 init acknowledgement.
 struct SpectatorGrant { std::string epoch; std::uint64_t revision{}; bool enabled{}; std::string binding; };
@@ -319,7 +321,8 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool manual_group{}; bool worn_gear{};
     // agents.deactivate.v1 (flat and VR): init grant and context_accepted playthrough sync.
     bool agents_deactivate{};
-    std::optional<std::vector<Identity>> deactivated_actors; };
+    std::optional<std::vector<Identity>> deactivated_actors;
+    bool music_performance{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -843,15 +846,21 @@ inline Line decode_line(std::string_view wire) {
         line.before_reply = true;
     }
     if(type=="response_start") {
-        if (version == 2) closed_object(payload, {"server_version", "conversation_id"});
+        if (version == 2) closed_object(payload, {"server_version", "conversation_id", "music_performance"});
         else closed_object(payload, {"server_version"});
         std::string echoed = payload.find("conversation_id") ? text(payload,"conversation_id") : std::string{};
         if (payload.find("conversation_id") && !valid_conversation_id(echoed)) throw std::invalid_argument{"invalid conversation echo"};
-        line.payload=Start{text(payload,"server_version"), std::move(echoed)};
+        bool music_perf{};
+        if (payload.find("music_performance")) {
+            if (!boolean(payload, "music_performance")) throw std::invalid_argument{"invalid music_performance marker"};
+            music_perf = true;
+        }
+        line.payload=Start{text(payload,"server_version"), std::move(echoed), music_perf};
     }
     else if(type=="dialogue") {
         if (version == 2) closed_object(payload, {"speaker", "text", "media", "speech", "listener", "native_turn", "receipt_required",
-                                                  "player_directed", "spectator_revision", "gesture", "drunk_until_ticks", "rechat_timing"});
+                                                  "player_directed", "spectator_revision", "gesture", "drunk_until_ticks", "rechat_timing",
+                                                  "music_song_intro", "music_song"});
         else closed_object(payload, {"speaker", "text", "media", "speech"});
         Dialogue d{speaker(required(payload,"speaker")), text(payload,"text"), std::nullopt,
                    std::nullopt};
@@ -876,6 +885,17 @@ inline Line decode_line(std::string_view wire) {
             if(!marker->as_bool() || d.native_turn || line.context_sequence==0 || !std::holds_alternative<Identity>(d.speaker))
                 throw std::invalid_argument{"receipt_required marker requires a bound ordinary NPC line"};
             d.receipt_required=true;
+        }
+        if (const auto* marker = payload.find("music_song_intro")) {
+            if (!marker->as_bool() || line.context_sequence == 0 || !std::holds_alternative<Identity>(d.speaker))
+                throw std::invalid_argument{"music_song_intro requires a bound NPC dialogue line with boolean true"};
+            d.music_song_intro = true;
+        }
+        if (const auto* marker = payload.find("music_song")) {
+            if (!marker->as_bool() || line.context_sequence == 0 || !std::holds_alternative<Identity>(d.speaker) ||
+                !d.speech || d.music_song_intro)
+                throw std::invalid_argument{"music_song requires a bound NPC dialogue line with speech and no music_song_intro"};
+            d.music_song = true;
         }
         if (payload.find("rechat_timing")) {
             const auto timing = text(payload, "rechat_timing");
@@ -1005,7 +1025,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "music_performance"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1025,6 +1045,13 @@ inline Line decode_line(std::string_view wire) {
             if (!status.native_turn || !status.code.starts_with("init_") || !status.code.ends_with("_accepted") ||
                 !boolean(payload, "filler_media")) throw std::invalid_argument{"invalid filler acknowledgement"};
             status.filler_media = true;
+        }
+        if (payload.find("music_performance")) {
+            auto& status = std::get<Status>(line.payload);
+            if (!status.code.starts_with("init_") || !status.code.ends_with("_accepted") ||
+                !boolean(payload, "music_performance"))
+                throw std::invalid_argument{"invalid music_performance acknowledgement"};
+            status.music_performance = true;
         }
         if (payload.find("player_mood")) {
             auto& status = std::get<Status>(line.payload);
@@ -2549,7 +2576,19 @@ struct ControlSelection final {
     std::vector<Identity> rechat_roster;
     std::optional<std::uint64_t> group_revision; // Local admission only, never sent to the server.
     bool private_object{}; // Local admission only: private object NPC turns omit conversation_id and group rosters.
+    std::optional<std::string> performer_role{}; // music.performance.v1: live game-thread role ("musician" | "other").
 };
+
+inline void append_performer_role(json::Value::Object& payload, const EventContext& context,
+                                  const std::optional<std::string>& performer_role) {
+    if (!performer_role) return;
+    if (context.protocol_version != 2 || context.context_sequence == 0 ||
+        std::ranges::find(context.capabilities, "music.performance.v1") == context.capabilities.end() ||
+        (*performer_role != "musician" && *performer_role != "other")) {
+        throw std::invalid_argument{"invalid or unnegotiated performer_role"};
+    }
+    payload.emplace_back("performer_role", json::Value{*performer_role});
+}
 
 // Restrict subsequent speakers independently of the published hearing audience.
 inline void append_rechat_roster(json::Value::Object& payload, const EventContext& context, const ControlSelection& selection) {
@@ -2636,7 +2675,8 @@ struct PlayerAction final {
 };
 inline std::string encode_input_text(const EventContext& context, std::string text_value, const ControlSelection& selection = {},
                                      TextIntent intent = TextIntent::unmarked, bool text_origin = false,
-                                     const PlayerAction* action = nullptr) {
+                                     const PlayerAction* action = nullptr,
+                                     std::optional<std::string> performer_role = std::nullopt) {
     auto payload = object({{"text",std::move(text_value)}});
     if (action) {
         const auto has = [&](std::string_view value) { return std::ranges::find(context.capabilities, value) != context.capabilities.end(); };
@@ -2680,12 +2720,14 @@ inline std::string encode_input_text(const EventContext& context, std::string te
             throw std::invalid_argument{"conversation intent requires a bound native-turn context"};
         payload.emplace_back("intent", json::Value{std::string{"conversation"}});
     }
+    append_performer_role(payload, context, performer_role ? performer_role : selection.performer_role);
     return encode_event(context,"input_text",json::Value{std::move(payload)});
 }
 // name_candidates (speech.name_targeting.v1, flat): two to eight named nearby listeners, sent only when the target came
 // from the nearest-NPC fallback, so the server may answer a line that opens with another one's name.
 inline std::string encode_input_audio(const EventContext& context, const Media& value, const ControlSelection& selection = {},
-                                      const std::vector<Identity>& name_candidates = {}) {
+                                      const std::vector<Identity>& name_candidates = {},
+                                      std::optional<std::string> performer_role = std::nullopt) {
     auto encoded_media = media_value(value);
     auto payload = object({{"media",std::move(encoded_media)}});
     append_control_selection(payload, context, selection);
@@ -2701,6 +2743,7 @@ inline std::string encode_input_audio(const EventContext& context, const Media& 
         for (const auto& candidate : name_candidates) candidates.push_back(identity_value(candidate));
         payload.emplace_back("name_candidates", json::Value{std::move(candidates)});
     }
+    append_performer_role(payload, context, performer_role ? performer_role : selection.performer_role);
     return encode_event(context,"input_audio",json::Value{std::move(payload)});
 }
 
@@ -3293,7 +3336,8 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
                                   std::optional<std::uint64_t> previous_context_sequence = std::nullopt,
                                   std::optional<std::uint64_t> player_event_serial = std::nullopt,
                                   std::optional<RechatParent> rechat_parent = std::nullopt,
-                                  const std::vector<Identity>& candidates = {}) {
+                                  const std::vector<Identity>& candidates = {},
+                                  std::optional<std::string> performer_role = std::nullopt) {
     const bool owned_rechat = context.protocol_version == 2 &&
         std::ranges::find(context.capabilities, "dialogue.rechat.ownership") != context.capabilities.end();
     const bool scene_rechat = std::ranges::find(context.capabilities, "dialogue.rechat.scene") != context.capabilities.end();
@@ -3370,6 +3414,8 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
     } else if (previous_context_sequence) throw std::invalid_argument{"unexpected previous quest observation"};
     if (capture_id && (context.protocol_version != 2 || kind != "external_reaction" || capture_id->empty()))
         throw std::invalid_argument{"capture binding requires a native visual reaction"};
+    if (performer_role && kind != "bored" && kind != "rechat")
+        throw std::invalid_argument{"performer_role is valid only on bored and rechat triggers"};
     const auto event_prefix = kind == "world_reaction" ? "world:" : kind == "overheard_reaction" ? "dialogue:" : "player:";
     auto payload = object({{"kind",std::move(kind)}, {"actor",identity_value(actor)}});
     if (game_time_ticks) payload.emplace_back("game_time_ticks", *game_time_ticks);
@@ -3392,6 +3438,7 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
             payload.emplace_back("scene_context_sequence", *rechat_parent->scene_context_sequence);
     }
     append_conversation_id(payload, context);
+    append_performer_role(payload, context, performer_role);
     return encode_event(context,"trigger",json::Value{std::move(payload)});
 }
 

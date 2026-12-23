@@ -710,17 +710,23 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             synth_protocol_fail('invalid_control', 422);
     } elseif ($type === 'input_text') {
         synth_protocol_expect_exact_keys($payload, ['text'],
-            $version === 2 ? ['rechat_roster', 'control', 'intent', 'text_origin', 'selected_reply', 'audience_intent', 'audience_reset_epoch', 'player_action', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+            $version === 2 ? ['rechat_roster', 'control', 'intent', 'text_origin', 'selected_reply', 'audience_intent', 'audience_reset_epoch', 'player_action', 'performer_role', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
         if (!is_string($payload['text']) || trim($payload['text']) === '' || strlen($payload['text']) > 4096) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.text', 'issue' => 'invalid']]);
         }
         // Explicit per-turn conversation intent (client /talk); capability alone never selects the native route.
         if (array_key_exists('intent', $payload) && $payload['intent'] !== 'conversation')
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.intent', 'issue' => 'unknown']]);
+        if (array_key_exists('performer_role', $payload) && !in_array($payload['performer_role'], ['musician', 'other'], true)) {
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.performer_role', 'issue' => 'invalid']]);
+        }
     } elseif ($type === 'input_audio') {
         synth_protocol_expect_exact_keys($payload, ['media'],
-            $version === 2 ? ['rechat_roster', 'control', 'audience_intent', 'audience_reset_epoch', 'name_candidates', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
+            $version === 2 ? ['rechat_roster', 'control', 'audience_intent', 'audience_reset_epoch', 'name_candidates', 'performer_role', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : [], 'payload');
         $payload['media'] = synth_protocol_validate_media($payload['media'] ?? null, 'payload.media');
+        if (array_key_exists('performer_role', $payload) && !in_array($payload['performer_role'], ['musician', 'other'], true)) {
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.performer_role', 'issue' => 'invalid']]);
+        }
         // Voice name addressing: two to eight distinct named listeners (capability and binding are checked per event).
         if (array_key_exists('name_candidates', $payload)) {
             $candidates = $payload['name_candidates'];
@@ -911,13 +917,18 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         }
     } elseif ($type === 'trigger') {
         synth_protocol_expect_exact_keys($payload, ['kind', 'actor'],
-            $version === 2 ? ['game_time_ticks', 'instruction', 'text', 'capture_id', 'previous_context_sequence', 'event_id', 'candidates', 'reply_to_request_id', 'reply_to_line_id', 'scene_context_sequence', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : ['game_time_ticks', 'instruction', 'text'], 'payload');
+            $version === 2 ? ['game_time_ticks', 'instruction', 'text', 'capture_id', 'previous_context_sequence', 'event_id', 'candidates', 'reply_to_request_id', 'reply_to_line_id', 'scene_context_sequence', 'performer_role', ...\Synth\Managers\Conversation\ConversationManager::payloadKeys($type, $version)] : ['game_time_ticks', 'instruction', 'text'], 'payload');
         $payload['actor'] = synth_protocol_validate_identity($payload['actor'] ?? null, 'payload.actor');
         if (!in_array($payload['kind'] ?? null, [
             'auto_greeting', 'bored', 'combat_bark', 'rechat',
             'external_comment', 'external_reaction', 'external_tts', ...($version === 2 ? ['quest_updated','player_reaction','companion_combat_comment','world_reaction','overheard_reaction','reading_continue'] : []),
         ], true)) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.kind', 'issue' => 'invalid']]);
+        }
+        if (array_key_exists('performer_role', $payload)
+            && (!in_array($payload['kind'] ?? null, ['bored', 'rechat'], true)
+                || !in_array($payload['performer_role'], ['musician', 'other'], true))) {
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.performer_role', 'issue' => 'invalid']]);
         }
         if (array_key_exists('game_time_ticks', $payload) &&
             (!is_int($payload['game_time_ticks']) || $payload['game_time_ticks'] < 1 ||
@@ -1306,6 +1317,11 @@ function synth_protocol_validate_event(array $event): array
     // Daily routines are applied by the flat game only; a VR or v1 declaration is refused rather than silently ignored.
     if (isset($seen[\Synth\Managers\NpcTaskManager\NpcSchedules::CAPABILITY]) && !\Synth\Managers\NpcTaskManager\NpcSchedules::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_npc_schedules_capability_required']]);
+    // Music performer_role rides only on v2 events that advertise music.performance.v1 (both flat and VR).
+    if (is_array($event['payload']) && array_key_exists('performer_role', $event['payload'])
+        && (($event['protocol_version'] ?? null) !== 2 || !isset($seen[\Synth\Managers\ActionsManager\PerformSongAction::CAPABILITY]))) {
+        synth_protocol_fail('invalid_payload', 422, [['field' => 'capabilities', 'issue' => 'music_performance_capability_required']]);
+    }
     if (str_starts_with($event['type'],'narrator_') && !synth_private_narrator_supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'private_narrator_capability_required']]);
     if (\Synth\Managers\Narrator\NarratorObjectIdentity::grantMissing($event))

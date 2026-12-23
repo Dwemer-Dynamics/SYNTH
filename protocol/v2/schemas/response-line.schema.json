@@ -68,7 +68,9 @@
         "combat_targets": {
           "type": "boolean"
         },
-        "manual_group": {"type": "boolean"},
+        "manual_group": {
+          "type": "boolean"
+        },
         "rechat_scene": {
           "type": "boolean"
         },
@@ -84,15 +86,31 @@
         "social_tasks": {
           "type": "boolean"
         },
-        "vr_wait": {"const": true},
-        "vr_quest_stage": {"type": "boolean"},
-        "vr_journal": {"type": "boolean"},
-        "vr_journal_v2": {"type": "boolean"},
+        "vr_wait": {
+          "const": true
+        },
+        "vr_quest_stage": {
+          "type": "boolean"
+        },
+        "vr_journal": {
+          "type": "boolean"
+        },
+        "vr_journal_v2": {
+          "type": "boolean"
+        },
         "native_turn": {
           "type": "boolean"
         },
-        "rechat_timing_enabled": {"type": "boolean"},
-        "rechat_timing": {"enum": ["overlap", "interrupt", "prepare"]},
+        "rechat_timing_enabled": {
+          "type": "boolean"
+        },
+        "rechat_timing": {
+          "enum": [
+            "overlap",
+            "interrupt",
+            "prepare"
+          ]
+        },
         "receipt_required": {
           "const": true
         },
@@ -129,14 +147,24 @@
         "name_targeting": {
           "type": "boolean"
         },
-        "observed_deaths": {"const": true},
-        "vr_player_events": {"$comment": "context.vr_player_events.v1: a VR 1.2.72 init may send player events and their reactions", "const": true},
-        "vr_reading_text": {"$comment": "context.vr_reading_text.v1: a VR 1.2.72 init with the reading grant may send book and magazine text", "const": true},
+        "observed_deaths": {
+          "const": true
+        },
+        "vr_player_events": {
+          "$comment": "context.vr_player_events.v1: a VR 1.2.72 init may send player events and their reactions",
+          "const": true
+        },
+        "vr_reading_text": {
+          "$comment": "context.vr_reading_text.v1: a VR 1.2.72 init with the reading grant may send book and magazine text",
+          "const": true
+        },
         "actor_resurrections": {
           "$comment": "context.actor_events.resurrected.v1 (flat and VR): the server records a dead NPC seen alive again",
           "const": true
         },
-        "worn_gear": {"const": true},
+        "worn_gear": {
+          "const": true
+        },
         "nearby_equipment": {
           "type": "boolean"
         },
@@ -155,9 +183,25 @@
         "retarget": {
           "$ref": "status.schema.json#/$defs/retarget"
         },
-        "drunk_until_ticks": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "drunk_until_ticks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
         "gesture": {
           "$ref": "#/$defs/gesture"
+        },
+        "music_performance": {
+          "$comment": "music.performance.v1 (flat and VR): server echoes music performance support on response_start or init status",
+          "const": true
+        },
+        "music_song_intro": {
+          "$comment": "music.performance.v1 (flat and VR): spoken introduction dialogue line immediately preceding a sung performance",
+          "const": true
+        },
+        "music_song": {
+          "$comment": "music.performance.v1 (flat and VR): full-duration sung performance dialogue line with required audio media",
+          "const": true
         }
       },
       "maxProperties": 64
@@ -337,9 +381,46 @@
         }
       },
       "then": {
-        "if": {"properties": {"runtime_variant": {"const": "vr"}}},
-        "then": {"properties": {"payload": {"properties": {"action": {"required": ["reply_line_id"], "properties": {"deadline_ms": {"const": 30000}}}}}}},
-        "else": {"properties": {"payload": {"properties": {"action": {"not": {"required": ["reply_line_id"]}}}}}},
+        "if": {
+          "properties": {
+            "runtime_variant": {
+              "const": "vr"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "payload": {
+              "properties": {
+                "action": {
+                  "required": [
+                    "reply_line_id"
+                  ],
+                  "properties": {
+                    "deadline_ms": {
+                      "const": 30000
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "payload": {
+              "properties": {
+                "action": {
+                  "not": {
+                    "required": [
+                      "reply_line_id"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
         "properties": {
           "context_sequence": {
             "minimum": 1
@@ -441,7 +522,10 @@
         "properties": {
           "runtime_variant": {
             "$comment": "VR sends Attack only to a session granted context.vr_combat_awareness.v1 with enemy awareness",
-            "enum": ["flat", "vr"]
+            "enum": [
+              "flat",
+              "vr"
+            ]
           },
           "context_sequence": {
             "minimum": 1
@@ -484,7 +568,10 @@
       "then": {
         "properties": {
           "runtime_variant": {
-            "enum": ["flat", "vr"]
+            "enum": [
+              "flat",
+              "vr"
+            ]
           },
           "context_sequence": {
             "minimum": 1
@@ -610,7 +697,10 @@
       "then": {
         "properties": {
           "runtime_variant": {
-            "enum": ["flat", "vr"]
+            "enum": [
+              "flat",
+              "vr"
+            ]
           },
           "context_sequence": {
             "minimum": 1
@@ -630,24 +720,53 @@
     },
     {
       "$comment": "action-before-reply: only a v2 action line carries delivery",
-      "if": {"required": ["delivery"]},
+      "if": {
+        "required": [
+          "delivery"
+        ]
+      },
       "then": {
         "properties": {
-          "type": {"const": "action"},
-          "context_sequence": {"minimum": 1}
+          "type": {
+            "const": "action"
+          },
+          "context_sequence": {
+            "minimum": 1
+          }
         }
       }
     },
     {
       "$comment": "Only flat dialogue carries a gesture or drunk expiry",
       "if": {
-        "properties": {"payload": {"anyOf": [{"required": ["gesture"]}, {"required": ["drunk_until_ticks"]}]}},
-        "required": ["payload"]
+        "properties": {
+          "payload": {
+            "anyOf": [
+              {
+                "required": [
+                  "gesture"
+                ]
+              },
+              {
+                "required": [
+                  "drunk_until_ticks"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
       },
       "then": {
         "properties": {
-          "type": {"const": "dialogue"},
-          "runtime_variant": {"const": "flat"}
+          "type": {
+            "const": "dialogue"
+          },
+          "runtime_variant": {
+            "const": "flat"
+          }
         }
       }
     },
@@ -655,15 +774,138 @@
       "$comment": "spectator-player-directed: a bound dialogue.spectator.v1 session marks an NPC line addressed to the player with the policy revision its request was admitted under",
       "if": {
         "anyOf": [
-          {"properties": {"payload": {"required": ["player_directed"]}}, "required": ["payload"]},
-          {"properties": {"payload": {"required": ["spectator_revision"]}}, "required": ["payload"]}
+          {
+            "properties": {
+              "payload": {
+                "required": [
+                  "player_directed"
+                ]
+              }
+            },
+            "required": [
+              "payload"
+            ]
+          },
+          {
+            "properties": {
+              "payload": {
+                "required": [
+                  "spectator_revision"
+                ]
+              }
+            },
+            "required": [
+              "payload"
+            ]
+          }
         ]
       },
       "then": {
         "properties": {
-          "type": {"const": "dialogue"},
-          "context_sequence": {"minimum": 1},
-          "payload": {"required": ["player_directed", "spectator_revision"]}
+          "type": {
+            "const": "dialogue"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "required": [
+              "player_directed",
+              "spectator_revision"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "$comment": "music-performance-grant: music_performance may appear only on response_start or status lines",
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "music_performance"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "enum": [
+              "response_start",
+              "status"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "$comment": "music-song-intro: spoken song intro appears only on bound dialogue lines and never alongside music_song",
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "music_song_intro"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "const": "dialogue"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "not": {
+              "required": [
+                "music_song"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "music-song: sung performance appears only on bound dialogue lines with speech media and never alongside music_song_intro",
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "music_song"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "const": "dialogue"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "required": [
+              "speech"
+            ],
+            "not": {
+              "required": [
+                "music_song_intro"
+              ]
+            }
+          }
         }
       }
     }

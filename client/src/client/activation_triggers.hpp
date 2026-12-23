@@ -476,7 +476,8 @@ public:
                                              std::optional<std::uint64_t> player_event_serial = std::nullopt,
                                              std::optional<core::SnapshotClock::time_point> event_deadline = std::nullopt,
                                              std::optional<core::CancellationToken> owner_turn = std::nullopt,
-                                             std::vector<protocol_native::Identity> candidates = {}) {
+                                             std::vector<protocol_native::Identity> candidates = {},
+                                             std::optional<std::string> performer_role = std::nullopt) {
         if (!observations_.enrich_selected_actor(snapshot, actor)) return false;
         if ((kind == "bored" || kind == "combat_bark" || kind == "reading_continue" || kind == "auto_greeting" ||
              kind == "quest_updated" || kind == "player_reaction" || kind == "companion_combat_comment" ||
@@ -508,7 +509,8 @@ public:
             requests_.track_response(
             [this, kind = std::move(kind), actor = std::move(actor),
              snapshot = std::move(snapshot), failure_label = std::move(failure_label), external_text = std::move(external_text), previous_sequence,
-             player_event_serial, event_deadline, candidates = std::move(candidates)](
+             player_event_serial, event_deadline, candidates = std::move(candidates),
+             performer_role = std::move(performer_role)](
                 const core::CancellationToken& cancellation) {
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
 
@@ -546,7 +548,7 @@ public:
                             }
                             line_(line, snapshot, cancellation, !one_shot, combat_bark, start_by);
                         }, std::nullopt, external_text, context_outcome.context_binding, std::nullopt, previous_sequence, player_event_serial,
-                        std::nullopt, candidates);
+                        std::nullopt, candidates, kind == "bored" ? performer_role : std::nullopt);
                     if (outcome.status != RequestStatus::complete && outcome.status != RequestStatus::cancelled) {
                         notify_("SYNTH " + failure_label + ": " + outcome.detail);
                     }
