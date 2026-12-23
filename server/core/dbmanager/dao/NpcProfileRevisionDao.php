@@ -527,6 +527,33 @@ final class NpcProfileRevisionDao
         });
     }
 
+    /** Whether an unlocked, non-object NPC has no appearance yet; $createdOnly takes only characters made with Create Character. */
+    public function wantsAppearance(int $npcId, bool $createdOnly): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_npc n
+              WHERE n.id = ? AND COALESCE(n.lock_profile, 0) = 0 AND n.object_binding IS NULL
+                AND COALESCE(n.appearance, '') !~ '[^[:space:]]'"
+                . ($createdOnly ? ' AND EXISTS (SELECT 1 FROM public.core_character_creation c WHERE c.character_id = n.id)' : ''),
+            [$npcId]
+        ) !== false;
+    }
+
+    /** Writes a described appearance while the NPC still wants one, and records it as a 'server' change; false when it no longer does. */
+    public function fillAppearance(int $npcId, bool $createdOnly, string $appearance): bool
+    {
+        return $this->inTransaction(function () use ($npcId, $createdOnly, $appearance): bool {
+            $current = $this->currentProfile($npcId, true);
+            if ($current === null || !$this->wantsAppearance($npcId, $createdOnly)) {
+                return false;
+            }
+            $this->connection()->executeStatement('UPDATE public.core_npc SET appearance = ? WHERE id = ?', [$appearance, $npcId]);
+            $this->recordChange($npcId, 'server', $current['profile'], $this->currentProfile($npcId)['profile']);
+
+            return true;
+        });
+    }
+
     /** A stored jsonb value as an array. @return array<mixed> */
     private static function decode(mixed $value): array
     {

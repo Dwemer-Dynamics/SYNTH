@@ -21,3 +21,20 @@ It is stored as `describe` in `core_visual_context`; its request keeps the real 
 The init status that grants `place_vision` also lists `place_vision_known` (`VisionLooks::knownPlaceKeys`): the
 lowercase `worldspace|location` keys of places that count as `place_known`, newest first, at most 512 of at most 300
 bytes each. The game skips those places, so it captures only new ones; a failed read sends no list.
+
+`npc_describe` (v2, flat only) is a background NPC look: it requires `subject` and needs `vision.npc_background.v1`
+beside `visual_context.describe`. `CaptureProcessor` refuses it with `npc_vision_disabled` while `VISION_BACKGROUND_NPCS`
+is off and answers `ok` with `code` `npc_unknown` (no stored character), `npc_known` (a look that is authored, locked or
+within `VISION_NPC_REFRESH_HOURS`) or `npc_limit` before storing anything. The two limits are the place settings, counted
+over both modes; an hourly 0 still stops NPCs at 60. Otherwise the subject's vision connector describes its appearance
+and `VisionLooks::recordNpc` keeps the text; `npc_unseen` means the model could not find the NPC, which writes no look.
+The init status that grants `npc_vision` also lists `npc_vision_known`: the lowercase
+`playthrough|plugin|form id` of the NPCs that count as `npc_known`, bounded like the place list.
+
+`npc_view` (v2, flat only) is a picture of what its `subject` sees, taken while the player stands beside that NPC and looks
+the same way; it needs `vision.npc_view.v1` beside `visual_context.describe`. `CaptureProcessor` refuses it with
+`npc_view_disabled` unless `NPC_VIEW_PICTURE_MODE` is `shared` and NPC Perception is on, and answers `ok` with `code`
+`npc_unknown`, `view_no_scan` (the NPC was not scanned in this session), `view_fresh` (within
+`NPC_VIEW_PICTURE_COOLDOWN_MINUTES`) or `view_limit` (`NPC_VIEW_PICTURES_PER_HOUR`) before storing anything. Otherwise
+`NpcView::record` keeps the text beside the NPC's scan in `core_npc_perception`; `view_unseen` starts the cooldown without a
+text. Prompts about the place never use these descriptions: they are one NPC's view.

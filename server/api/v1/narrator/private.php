@@ -4,10 +4,13 @@
  * The private narrator library of the Narration page (managers/Narrator/PrivateNarratorLibrary, R13c); included by
  * routes.php.
  *
- * - GET  narrator/private  {"ready", "narrators": [...], "profiles": [...], "max"}: the live narrators, newest revision
- *        first, with their recent revisions.
- * - POST narrator/private  {csrf_token, definition_id?, expected_revision?, name, personality, background, style, voice, profile_id}: a new
+ * - GET  narrator/private  {"ready", "narrators": [...], "profiles": [...], "rosters": [...], "retired": [...], "max"}: the live
+ *        narrators, newest revision first, with their recent revisions, and the narrators retired most recently.
+ * - POST narrator/private  {csrf_token, definition_id?, expected_revision?, name, personality, background, style, voice, profile_id, behaviour?}: a new
  *        narrator, or a new revision of definition_id with its required expected_revision -> {"definition_id", "revision_id"}.
+ *        Without behaviour (managers/Narrator/NarratorBehaviour) an edit keeps the previous revision's.
+ * - POST narrator/private/import  {csrf_token, file}: creates every narrator of a narrator export (1 MiB at most), or none
+ *        -> {"created": [definition ids], "unmatched": [names whose profile was not found]}.
  * - POST narrator/private/{definition_id}/retire  {csrf_token, expected_revision}: retires one narrator.
  * - POST narrator/private/{definition_id}/offer queues a switch or revision for in-game approval.
  * - POST narrator/private/conversation saves guest preferences against the displayed roster and revision; automatic
@@ -39,6 +42,7 @@ if (!isset($route, $method)) {
     }
     $retireId = preg_match('#^narrator/private/([^/]+)/retire$#D', $route, $match) === 1 ? $match[1] : null;
     $offerFor = preg_match('#^narrator/private/([^/]+)/offer$#D', $route, $match) === 1 ? $match[1] : null;
+    $isImport = $route === 'narrator/private/import';
     $isWrite = $method === 'POST';
     if (PHP_SAPI !== 'cli' && (synthManagementRequestRefusal($_SERVER, 'browser', $isWrite) !== null || ($isWrite && (
         !\Synth\Lib\LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
@@ -52,18 +56,19 @@ if (!isset($route, $method)) {
     }
     $body = [];
     if ($isWrite) {
-        \Synth\Lib\RequestBody::limit(65536);
+        \Synth\Lib\RequestBody::limit($isImport ? PrivateNarratorLibrary::IMPORT_MAX_BYTES + 1024 : 131072);
         $raw = \Synth\Lib\RequestBody::read();
         try {
-            $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 4, JSON_THROW_ON_ERROR) : null;
+            $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, $isImport ? 7 : 4, JSON_THROW_ON_ERROR) : null;
         } catch (\JsonException) {
             $body = null;
         }
         $allowed = match (true) {
+            $isImport => ['csrf_token', 'file'],
             $retireId !== null => ['csrf_token', 'expected_revision'],
             $offerFor !== null => ['csrf_token', 'playthrough_id', 'state_id', 'revision_id', 'switch'],
             $route === 'narrator/private/conversation' => ['csrf_token', 'playthrough_id', 'state_id', 'revision', 'included', 'chance', 'limit', 'automatic'],
-            default => ['csrf_token', 'definition_id', 'expected_revision', 'profile_id', 'scope', 'object_hint', 'narrator_actions_enabled', ...array_keys(PrivateNarratorLibrary::FIELDS)],
+            default => ['csrf_token', 'definition_id', 'expected_revision', 'profile_id', 'scope', 'object_hint', 'narrator_actions_enabled', 'behaviour', ...array_keys(PrivateNarratorLibrary::FIELDS)],
         };
         if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []) {
             synthApiRefuse(400, 'Send a JSON object with ' . implode(', ', $allowed) . '.', 'bad_body');
@@ -86,6 +91,10 @@ if (!isset($route, $method)) {
         }
         if ($route === 'narrator/private/conversation') {
             synthApiSend(200, ['ok' => true, 'revision' => PrivateNarratorLibrary::conversation($body)]);
+            return;
+        }
+        if ($isImport) {
+            synthApiSend(200, ['ok' => true] + PrivateNarratorLibrary::import($body['file'] ?? null));
             return;
         }
         if ($offerFor !== null) {

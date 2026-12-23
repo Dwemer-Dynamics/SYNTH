@@ -167,7 +167,9 @@ public:
 
     // Game thread only. Move exactly the FIFO head and borrow this engine, never a second device.
     // The owning session halts the borrower first, before this engine can leave its wait.
-    void offer_rechat(NativeAudioPlayback& next, std::uint64_t generation) {
+    // overlap_ms is how long before the parent ends an ordinary reply may start, zero for not at all. A reply that cuts
+    // its parent off keeps its own fixed window.
+    void offer_rechat(NativeAudioPlayback& next, std::uint64_t generation, std::uint32_t overlap_ms = 400) {
         if (this == &next) return;
         std::scoped_lock lock{mutex_, next.mutex_};
         if (terminal_ || next.terminal_ || paused_ || next.paused_ || menu_open_ || !active_ ||
@@ -194,7 +196,8 @@ public:
         const auto& signal = active_->signal;
         if (volume <= 0 || !state.BuffersQueued || !signal.sample_rate || state.SamplesPlayed < signal.sample_rate / 5U ||
             state.SamplesPlayed >= signal.play_length ||
-            (signal.play_length - state.SamplesPlayed) * 1000ULL > 400ULL * signal.sample_rate) return;
+            (signal.play_length - state.SamplesPlayed) * 1000ULL >
+                (child.cut_parent ? 400ULL : std::uint64_t{overlap_ms}) * signal.sample_rate) return;
         next.queued_.push_back(std::move(queued_.front()));
         queued_.pop_front();
         active_->reply_offered = parent.caption->prepare_rechat;
@@ -231,9 +234,11 @@ public:
     }
 
     // Called on the game thread to retire completed voices and begin the next clip.
+    // gap_wait holds the next line back for the line start gap; the player's own lines never wait for it.
     [[nodiscard]] bool pump(std::uint64_t current_generation, const SpeechOwnerPump& owner_pump,
                             presentation::DialogueCaptions::Caption* failed_caption = nullptr,
-                            core::SnapshotClock::time_point now = core::SnapshotClock::now(), bool block_start = false) noexcept {
+                            core::SnapshotClock::time_point now = core::SnapshotClock::now(), bool block_start = false,
+                            bool gap_wait = false) noexcept {
         // The text queue cannot enforce a timed parent dependency. Retire failed replies
         // under the lane lock, even before Start has installed an active voice.
         const auto fail_pending = [&](const NativeClip& clip) noexcept {
@@ -309,6 +314,7 @@ public:
                     }
                     if (active_) playing = active_->clip;
                     else if (!block_start && !paused_ && !queued_.empty() && !(menu_open_ && queued_.front().spatial) &&
+                             !(gap_wait && !player_clip(queued_.front())) &&
                              (!queued_.front().caption || queued_.front().caption->scene_ready(core::SnapshotClock::now()))) {
                         const auto& front = queued_.front();
                         auto hold = front.parent_receipt ? front.parent_receipt() : PlaybackHold::none;
@@ -485,6 +491,12 @@ public:
         return queued_.empty() && !active_ && !dub_.voice;
     }
 
+    // The token of the current line once it has really started, zero before that and between lines.
+    [[nodiscard]] std::uint64_t started_token() const noexcept {
+        std::scoped_lock lock{mutex_};
+        return active_ && active_->ever_started ? active_->playback_token : 0;
+    }
+
     // Capture is performed by the host after this bounded queue inspection releases its lock.
     [[nodiscard]] presentation::DialogueCaptions::Caption validation_candidate(core::SnapshotClock::time_point now) const {
         std::unique_lock lock{mutex_,std::try_to_lock};
@@ -644,6 +656,10 @@ private:
     }
     [[nodiscard]] static bool npc_clip(const NativeClip& clip) noexcept {
         return clip.speaker_id != "narrator" && (!clip.speech_owner || clip.speech_owner->speaker.form_id != 0x14);
+    }
+
+    [[nodiscard]] static bool player_clip(const NativeClip& clip) noexcept {
+        return clip.speaker_id == "player" || (clip.speech_owner && clip.speech_owner->speaker.form_id == 0x14);
     }
 
     [[nodiscard]] static bool same_clip(const NativeClip& left, const NativeClip& right) noexcept {
