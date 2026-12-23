@@ -36,6 +36,13 @@ offer in the same transaction. A changed selection, expired offer or replay
 after success returns `save_rollback_stale`. A spent generation cannot obtain
 another offer. See [Save rollback](../../../protocol/v2/README.md).
 
+## Saved timelines
+
+`SAVED_TIMELINES_KEPT` (default 0, keep all) limits the unanswered lines of play kept per playthrough and runtime variant.
+The `timeline-prune` worker deletes the oldest ones past it with the same deletion as the offer, one line per transaction.
+A line the player answered Keep for, even in part, or that has a history bookmark (also one in Recovery) is neither counted nor
+deleted. Nothing is deleted while the playthrough has an offer waiting for an answer.
+
 ## Server context checkpoints
 
 `ContextCheckpointDao` has no runtime caller. Only an explicit completed v2 context with a frozen history

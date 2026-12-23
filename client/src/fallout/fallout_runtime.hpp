@@ -554,6 +554,16 @@ public:
         assert_game_thread();
         return false;
     }
+    // Game thread (music.performance.v1): live Fallout 4 Option B performer role ("musician" | "other", or nullopt if unsafe).
+    [[nodiscard]] virtual std::optional<std::string> probe_performer_role(std::uint32_t) {
+        assert_game_thread();
+        return std::nullopt;
+    }
+    // Game thread (music.performance.v1): live continuity check during spatial song playback ticks.
+    [[nodiscard]] virtual bool can_continue_performance(std::uint32_t) {
+        assert_game_thread();
+        return true;
+    }
     // Game thread: whether an NPC can play each IDLE of a plugin (local FormIDs) as an imported gesture (game RPC
     // gesture.check), one state per id. Flat only, like start_npc_travel.
     [[nodiscard]] virtual std::optional<std::vector<std::string_view>> check_gestures(std::string_view, std::span<const std::uint32_t>) {

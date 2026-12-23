@@ -1,5 +1,21 @@
 # SYNTH protocol v2
 
+## Musician performance
+
+`music.performance.v1` is an additive v2 capability for both flat and VR clients. Protocol v1 and older v2 clients
+that omit it remain unchanged.
+
+- **Advertisement and optional mirror.** Both flat and VR clients list `music.performance.v1` in `capabilities` on
+  `init` and bound dialogue turns. The server may mirror `music_performance: true` in `response_start` or an accepted
+  `init` status payload.
+- **Live performer role.** When `music.performance.v1` is present on a bound v2 `input_text`, `input_audio`, or
+  `bored` / `rechat` `trigger` event (`context_sequence >= 1`), `payload.performer_role` may be `"musician"` or
+  `"other"`. Events without `music.performance.v1` or unsupported trigger kinds must omit `performer_role`.
+- **Song response lines.** On bound v2 `dialogue` response lines, the server may mark spoken introductions with
+  `payload.music_song_intro: true` and the sung performance line with `payload.music_song: true` alongside required
+  `payload.speech` audio media. Song lines play full WAV duration without silence trimming, engage background music
+  ducking, disable speculative Rechat overlap cuts, and discard rather than downgrade to silent text if audio fails.
+
 ## Player dialogue-menu voice (2026-12-22)
 
 Voice My Dialogue Choices, flat only. `POST /api/v1/player/menu-voice` takes `synth.player_voice.menu_line.v1`
@@ -695,6 +711,15 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
     `object`, `count` or `rank`. The flat client reads the outcome from the NPC's reply line: an INFO conditioned on
     `GetSpeechChallengeSuccessLevel` (1 succeeded, 0 failed). A failure reply with no such condition sends nothing. One
     event per reply line per game hour.
+- Discovered places (2026-12-23), only with capability `context.world_events.discovery.v1` (listed last, only for a server
+  that advertised 256 capabilities) and an init status carrying `discovery_events: true`.
+  - `location_discovered`: `object` (the BGSLocation whose map marker the player can now travel to); no `actor`, `count` or
+    `rank`. The flat client compares map markers every few seconds, so one place is one event; places already found when a
+    save loads are not reported.
+- Pickup minimum (2026-12-23), only with capability `context.pickup_minimum.v1` (listed last, only for a server that
+  advertised 256 capabilities). An accepted init (`init_*_accepted`) then carries `pickup_min_caps` (0 to 100000), read
+  once per init. The flat client leaves out an `item_picked_up` whose base value times count is lower; keys, notes and
+  items without a price are always sent. Its own `[RpgEvents] PickupMinValue` still applies: the higher one wins.
 
 Any other field on a kind is refused. The server stores each event once in the observation timeline (a retry of the same
 `event_id` with the same content is a no-op; different content conflicts) and the prompt history shows one sentence per

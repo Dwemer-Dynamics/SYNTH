@@ -58,6 +58,8 @@ public:
     using SocialInput = std::function<bool(const RequestOutcome&)>;
     // Receives every exact input outcome, including cancelled and failed ones; the sink decides possible history.
     using InputOutcome = std::function<void(const RequestOutcome&)>;
+    // Game-thread Option B performer role probe (music.performance.v1). Optional for portable tests.
+    using PerformerRoleProbe = std::function<std::optional<std::string>(const protocol_native::Identity&)>;
 
     struct Dependencies final {
         SynthClient& client;
@@ -69,6 +71,7 @@ public:
         SocialInput social_input;
         Notify notify;
         InputOutcome input_outcome;
+        PerformerRoleProbe performer_role_probe{};
     };
 
     explicit DialogueRequests(Dependencies dependencies)
@@ -80,7 +83,8 @@ public:
           route_line_{std::move(dependencies.route_line)},
           social_input_{std::move(dependencies.social_input)},
           notify_{std::move(dependencies.notify)},
-          input_outcome_{std::move(dependencies.input_outcome)} {
+          input_outcome_{std::move(dependencies.input_outcome)},
+          performer_role_probe_{std::move(dependencies.performer_role_probe)} {
         if (!publish_ || !route_line_ || !social_input_ || !notify_ || !input_outcome_)
             throw std::invalid_argument{"dialogue requests require publication, line, social and notification sinks"};
     }
@@ -103,6 +107,7 @@ public:
                                    protocol_native::ControlSelection controls, protocol_native::TextIntent intent,
                                    tasks::TaskLanes::Deadline deadline, core::CancellationToken turn,
                                    std::optional<protocol_native::PlayerAction> action = {}) {
+        attach_performer_role(target, controls, deadline);
         const auto accepted = network_.try_submit(
             "network", tasks::TaskClass::current_turn, deadline, std::move(turn),
             tasks::TaskLanes::track_activity(responses_,
@@ -149,6 +154,7 @@ public:
     [[nodiscard]] bool submit_voice(Snapshot snapshot, std::vector<std::byte> wave, protocol_native::Identity target,
                                     protocol_native::ControlSelection controls, tasks::TaskLanes::Deadline deadline,
                                     core::CancellationToken turn, std::vector<protocol_native::Identity> name_candidates = {}) {
+        attach_performer_role(target, controls, deadline);
         const auto accepted = network_.try_submit(
             "network", tasks::TaskClass::current_turn, deadline, std::move(turn),
             tasks::TaskLanes::track_activity(responses_,
@@ -221,7 +227,22 @@ private:
     RouteLine route_line_;
     SocialInput social_input_;
     Notify notify_;
+    void attach_performer_role(const protocol_native::Identity& target,
+                               protocol_native::ControlSelection& controls,
+                               tasks::TaskLanes::Deadline& deadline) const {
+        if (!controls.performer_role && performer_role_probe_ &&
+            controls.mode != "NARRATOR" && controls.mode != "INJECTION_LOG" && !controls.private_object) {
+            controls.performer_role = performer_role_probe_(target);
+        }
+        if (controls.performer_role) {
+            const auto music_deadline = tasks::TaskLanes::Clock::now() +
+                                        std::chrono::milliseconds{SynthClient::music_song_wait_timeout_ms};
+            if (music_deadline > deadline) deadline = music_deadline;
+        }
+    }
+
     InputOutcome input_outcome_;
+    PerformerRoleProbe performer_role_probe_;
     std::atomic_size_t responses_{};
 };
 

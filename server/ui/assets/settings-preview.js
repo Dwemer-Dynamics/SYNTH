@@ -39,15 +39,22 @@
             current_activity: 'Sorting supplies.', current_condition: 'Low health.',
             active_quests: 'Find the caravan.', equipment_descriptions: 'A patched canvas pack.',
             power_awareness: 'Lightly armed.', factions: 'Traders', custom_state: 'Waiting for payment.',
-            worldspace: 'Commonwealth', location: 'Roadside clinic', weather: 'Clear', date: '2287-10-23', time: '19:40',
+            worldspace: 'Commonwealth', location: 'Roadside clinic', weather: 'Clear', date: draft.GAME_START_DATE || '2287-10-23', time: '19:40',
             player_character: 'A courier from the south.', in_sight: 'A trader at the door.', action_outcomes: 'Morgan handed over a bandage.',
             combat: 'Lee is fighting a raider.', enemy_awareness: 'One raider behind the van.', npc_tasks: 'Meet Lee at the clinic at noon.',
             background_life: 'Morgan restocked the shelves this morning.', gameplay_knowledge: 'Morgan has met the player twice.',
             authored_quests: 'The missing caravan.', quest_progress: 'The player found the caravan.', quest_memory: 'Morgan saw the player find the caravan.',
-            latest_diary_entry: 'A quiet day. No patients.', drunk: 'Morgan is tipsy.'
+            latest_diary_entry: 'A quiet day. No patients.', drunk: 'Morgan is tipsy.',
+            interior: 'outside', place: 'The clinic lies within a trading town.', nearby_places: 'Known places nearby: the water tower (about 200 m).',
+            named_place: 'The player calls this spot the Lookout.', location_about: 'Roadside clinic: open day and night.',
+            first_meeting: 'Morgan and the player have never spoken before now.', nearby_audience_observation: 'Lee, 4 m away. Coverage: complete.',
+            nearby_actor_states: 'Lee carries water and is unloading.', nearby_public_profiles: 'Lee: a well-known water trader.',
+            world_state: 'Outdoors, clear, 19:40.', current_observed_equipment: 'Morgan holds a medical bag.',
+            character_form_context: 'Lee speaks only in beeps.'
         };
         const gates = {knowledge: draft.WORLDKNOWLEDGE_INFINIUM, power_awareness: draft.POWER_AWARENESS_ENABLED === true,
-            current_condition: draft.CONDITION_CONTEXT_ENABLED, in_sight: draft.NPC_PERCEPTION_ENABLED};
+            current_condition: draft.CONDITION_CONTEXT_ENABLED, in_sight: draft.NPC_PERCEPTION_ENABLED,
+            first_meeting: Number(draft.FIRST_MEETING_EXCHANGES) > 0};
         const sections = [];
         const add = (group, tag, body, stable, reason = '') => {
             const text = reason ? '' : group === 'enabled_nearby_actor_subsections' ? body : `<${tag}>\n${body}\n</${tag}>`;

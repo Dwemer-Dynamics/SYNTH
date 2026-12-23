@@ -67,6 +67,7 @@ class RechatContinuation final {
 public:
     using Snapshot = std::shared_ptr<const core::RuntimeSnapshot>;
     using Notify = std::function<void(std::string)>;
+    using PerformerRoleProbe = std::function<std::optional<std::string>(std::uint32_t)>;
     // Routes a child line to the session line handler with allow_followup and its released prefetch.
     using RouteLine = std::function<void(const protocol_native::Line&, const Snapshot&, const core::CancellationToken&,
                                          bool, const std::shared_ptr<RechatPrefetch>&)>;
@@ -111,6 +112,12 @@ public:
 
     RechatContinuation(const RechatContinuation&) = delete;
     RechatContinuation& operator=(const RechatContinuation&) = delete;
+
+    // Game thread only: captures live performer_role right before queuing a rechat trigger.
+    void set_performer_role_probe(PerformerRoleProbe probe) {
+        std::scoped_lock lock{mutex_};
+        performer_role_probe_ = std::move(probe);
+    }
 
     // Turn replacement and hard halt drop every parent, capture and speculative child.
     void clear() {
@@ -176,7 +183,9 @@ public:
             pending_.reset();
             capture_.reset();
         }
-        if (client_.rechat_blocked(line.turn_id) ||
+        const auto* said_line = std::get_if<protocol_native::Dialogue>(&line.payload);
+        if ((said_line && said_line->music_song) ||
+            client_.rechat_blocked(line.turn_id) ||
             whisper_turn_blocked(cancellation, binding, line.generation, line.context_sequence) ||
             dialogue_.is_private_object(actor) ||
             dialogue_.is_deactivated(actor_key(actor))) return;
@@ -273,6 +282,7 @@ public:
             std::scoped_lock lock{mutex_};
             if (!capture_ && pending_ && (!pending_->receipt_gated || pending_->prepare) && playing &&
                 playing->caption == pending_->caption && pending_->response_complete &&
+                !pending_->caption->music_song &&
                 !pending_->binding.cancellation.is_cancelled() &&
                 pending_->caption->delivery->load(std::memory_order_acquire) == presentation::DialogueDelivery::playing) {
                 pending_->prefetch = std::make_shared<RechatPrefetch>(pending_->caption,
@@ -314,7 +324,10 @@ public:
         if (client_.rechat_scene_ready()) {
             std::scoped_lock lock{mutex_};
             capture_=std::move(rechat);
-        } else if (!client_.uses_rechat_scene_contract()) queue(std::move(*rechat));
+        } else if (!client_.uses_rechat_scene_contract()) {
+            rechat->performer_role = probe_performer_role(rechat->target.form_id);
+            queue(std::move(*rechat));
+        }
         return true;
     }
 
@@ -443,6 +456,7 @@ public:
                     rechat->runtime_ids.emplace(actor.form_id(), core::runtime_actor_store().id_for(actor.form_id()));
             }
         }
+        rechat->performer_role = probe_performer_role(rechat->target.form_id);
         rechat->snapshot=std::move(snapshot);
         rechat->fresh_scene=true;
         queue(std::move(*rechat));
@@ -489,7 +503,18 @@ private:
         std::optional<tasks::TaskLanes::Clock::time_point> delivered_at;
         std::unordered_map<std::uint32_t, std::string> runtime_ids;
         std::uint64_t pause_revision{};
+        std::optional<std::string> performer_role;
     };
+
+    [[nodiscard]] std::optional<std::string> probe_performer_role(std::uint32_t form_id) {
+        if (!client_.uses_music_performance_contract() || form_id == 0 || form_id == 0x14) return std::nullopt;
+        PerformerRoleProbe probe;
+        {
+            std::scoped_lock lock{mutex_};
+            probe = performer_role_probe_;
+        }
+        return probe ? probe(form_id) : std::nullopt;
+    }
 
     [[nodiscard]] bool runtime_paused() const noexcept { return paused_.load(std::memory_order_acquire); }
 
@@ -636,7 +661,8 @@ private:
                                     status->detail=="budget_exhausted"||status->detail=="ineligible"))social_.fail_execution(social_execution);
                             }
                         }, std::nullopt, std::nullopt, rechat.binding, std::nullopt, std::nullopt, std::nullopt,
-                        client_.uses_rechat_parent_contract() ? std::optional{rechat.parent} : std::nullopt);
+                        client_.uses_rechat_parent_contract() ? std::optional{rechat.parent} : std::nullopt, {},
+                        rechat.performer_role);
                     if (rechat.prefetch) rechat.prefetch->finish(outcome.status == RequestStatus::complete);
                     if (outcome.status != RequestStatus::complete && outcome.status != RequestStatus::cancelled) {
                         if(!social_execution.empty())social_.fail_execution(social_execution);
@@ -679,6 +705,7 @@ private:
     std::optional<PendingRechat> pending_;
     std::optional<PendingRechat> capture_;
     std::optional<PendingRechat> prefetched_;
+    PerformerRoleProbe performer_role_probe_;
 };
 
 } // namespace synth::client
