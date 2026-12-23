@@ -1,20 +1,19 @@
 /**
- * Automations (templates/automations.twig), in chevo's automations.js layout, over SYNTH's playthrough work from
- * GET /api/v1/edit/automations: social visits under way show in Running now, daily routines are the Triggers, and open
- * commitments with their errand scripts are the Saved scripts. Edits, withdrawals and errand steps go through
- * POST /api/v1/edit/automations. New Automation opens an open commitment's errand script builder.
+ * The NPCs' own work on the Automations page (templates/automations.twig), from GET /api/v1/edit/automations: social visits
+ * under way, daily routines, and open commitments with their errand scripts. Edits, withdrawals and errand steps go through
+ * POST /api/v1/edit/automations. The triggers and saved scripts above it are automation-scripts.js, which also owns the search
+ * box and the filters: it says what to show with an automations:view event, and hears back with automations:work.
  */
 SynthUi.page('automations', ctx => {
     'use strict';
     const {root, h, api, url, signal, status} = ctx;
     const $ = selector => root.querySelector(selector);
-    const search = $('[data-search]');
+    const work = $('[data-work]');
     const line = $('[data-status]');
     const result = $('[data-result]');
     const context = $('[data-context]');
     const refresh = $('[data-refresh]');
-    const lists = {visits: $('[data-running-list]'), routines: $('[data-trigger-list]'), commitments: $('[data-script-list]')};
-    const groups = {routines: 'Daily routines', commitments: 'Open commitments', visits: 'Social visits'};
+    const lists = {visits: $('[data-visit-list]'), routines: $('[data-routine-list]'), commitments: $('[data-commitment-list]')};
     const effect = 'The game stops scheduling this routine when it receives the updated list. '
         + 'Travel or sleep already underway may continue.';
     const phases = {waiting_departure: 'Waiting for departure', waiting_return: 'Waiting for return',
@@ -24,26 +23,13 @@ SynthUi.page('automations', ctx => {
     const clock = minute => pad(Math.floor(minute / 60)) + ':' + pad(minute % 60);
     const stamp = value => new Date(value).toLocaleString();
     let editor, data, request, timer, resultLoad, uncertainWrite;
+    let view = {shown: true, query: ''};
 
-    // chevo's filter chips: All plus one per kind of work, each with its count.
-    const filters = $('[data-filters]');
-    let selected = '';
-    for (const [value, text] of [['', 'All'], ...Object.entries(groups)]) {
-        const button = h('button', {type: 'button', class: 'btn-base btn-secondary', value}, text, ' ', h('span', {class: 'auto-count'}));
-        button.addEventListener('click', () => {
-            selected = button.value;
-            render();
-        }, {signal});
-        filters.append(button);
-    }
-
-    // Totals describe active work before search. Never carry them across loads.
-    function updateFilters() {
-        for (const button of filters.children) {
-            button.setAttribute('aria-pressed', String(button.value === selected));
-            button.lastChild.textContent = !data ? '' : button.value ? data[button.value].length
-                : data.routines.length + data.commitments.length + data.visits.length;
-        }
+    // This part shows under the All filter, while it has a row, a message or a result to show.
+    function showWork() {
+        const sections = [...work.querySelectorAll('section')];
+        work.hidden = !view.shown || (sections.every(section => section.hidden) && !line.textContent && result.hidden);
+        root.dispatchEvent(new CustomEvent('automations:work'));
     }
 
     // Distinguish a stored plan from a current execution claim.
@@ -379,19 +365,18 @@ SynthUi.page('automations', ctx => {
 
     // Restore the history disclosure and keyboard focus only within the same load.
     function render(sameLoad = true) {
-        updateFilters();
-        if (!data) return;
+        if (!data) { showWork(); return; }
         const historyOpen = sameLoad && root.querySelector('[data-key="recent-visits"]')?.open;
         const active = document.activeElement;
         const focusedCard = root.contains(active) ? active.closest('[data-key]') : null;
         const focused = focusedCard && sameLoad ? focusedCard.dataset.key : null;
         const control = active?.matches?.('[data-place]') ? '[data-place]' : active?.matches?.('[data-hours]') ? '[data-hours]'
             : active?.matches?.('[data-withdraw]') ? '[data-withdraw]' : 'summary';
-        const query = search.value.trim().toLowerCase();
-        let count = 0, focus;
+        const query = view.query;
+        let focus;
         for (const [key, list] of Object.entries(lists)) {
             const cards = [];
-            if (!selected || selected === key) {
+            if (view.shown) {
                 data[key].forEach((row, index) => {
                     const node = card(key, row, index);
                     if (query && !node.textContent.toLowerCase().includes(query)) return;
@@ -399,32 +384,26 @@ SynthUi.page('automations', ctx => {
                     cards.push(node);
                 });
             }
-            count += cards.length;
             if (key === 'visits') {
-                const history = (!selected || selected === key) && recentVisits(query);
+                const history = view.shown && recentVisits(query);
                 if (history) {
                     history.open = Boolean(historyOpen);
                     if (focused === 'recent-visits') focus = history.firstChild;
                     cards.push(h('li', {class: 'auto-run-history'}, history));
                 }
-                if (!cards.length) cards.push(h('li', {class: 'auto-run-none', text: 'Nothing is running right now.'}));
-                $('[data-running]').classList.toggle('is-idle', !data.visits.length);
             }
             list.replaceChildren(...cards);
         }
-        const total = data.routines.length + data.commitments.length + data.visits.length + (data.errands?.length || 0);
-        const shownErrands = !selected || selected === 'commitments';
-        $('[data-errands]').hidden = !shownErrands;
-        $('[data-running]').hidden = !total || (selected && selected !== 'visits');
-        $('[data-triggers]').hidden = !lists.routines.childElementCount;
-        $('[data-scripts]').hidden = !lists.commitments.childElementCount && !(shownErrands && $('[data-errands]').querySelector('.auto-errand'));
-        $('[data-toolbar]').hidden = !total;
-        $('[data-empty]').hidden = Boolean(total);
-        $('[data-nomatch]').hidden = !total || count > 0;
+        // An errand panel keeps its draft while the search hides it.
+        for (const panel of errands.querySelectorAll('.auto-errand')) panel.hidden = Boolean(query) && !panel.textContent.toLowerCase().includes(query);
+        $('[data-visits]').hidden = !lists.visits.childElementCount;
+        $('[data-routines]').hidden = !lists.routines.childElementCount;
+        $('[data-commitments]').hidden = !lists.commitments.childElementCount && !errands.querySelector('.auto-errand:not([hidden])');
         if (focused) (focus || refresh).focus({preventScroll: true});
         context.textContent = data.playthrough + ' · ' + data.runtime + ' · Last context ' + stamp(data.context_at)
             + (data.social ? '' : ' · Social visits unavailable for this runtime');
         if (line.textContent) status(line, '');
+        showWork();
     }
 
     // Keep drafts across polling only while the displayed task and options are unchanged.
@@ -651,12 +630,12 @@ SynthUi.page('automations', ctx => {
         errandKey = null;
         panels.clear();
         errands?.replaceChildren();
-        updateFilters();
         if (Object.values(lists).some(list => list.contains(document.activeElement))) refresh.focus();
         for (const list of Object.values(lists)) list.replaceChildren();
-        for (const part of ['[data-running]', '[data-triggers]', '[data-scripts]', '[data-toolbar]', '[data-nomatch]', '[data-empty]', '[data-note]']) $(part).hidden = true;
+        for (const section of work.querySelectorAll('section')) section.hidden = true;
         context.textContent = '';
         status(line, message, type);
+        showWork();
     }
 
     // Allow one visible refresh at a time and ignore retired requests.
@@ -672,8 +651,6 @@ SynthUi.page('automations', ctx => {
             if (!body.ok || !Object.hasOwn(body, 'overview')) throw new Error();
             if (!body.overview) {
                 clear('');
-                $('[data-note]').hidden = false;
-                $('[data-empty]').hidden = false;
                 return;
             }
             const next = body.overview;
@@ -715,53 +692,16 @@ SynthUi.page('automations', ctx => {
         clear('Waiting for the loaded playthrough…', undefined, true);
     }
 
-    search.addEventListener('input', () => render(), {signal});
-    updateFilters();
-    // New Automation: SYNTH creates errand scripts for open commitments, so this lists the commitments that can take one.
-    $('[data-new]').addEventListener('click', event => {
-        const opener = event.currentTarget;
-        const close = h('button', {type: 'button', class: 'btn-base btn-secondary', text: 'Cancel'});
-        const head = SynthUi.dialogHead('New Automation', () => close.click(), {id: 'auto-new-title'});
-        const rows = (data?.errands || []).map(row => [row, data.commitments.find(item => item.id === row.id)]).filter(([, task]) => task);
-        const body = h('div', {class: 'auto-dialog-body'});
-        if (!data) body.append(h('p', {text: 'Load a save in Fallout 4 first. Automations belong to the loaded playthrough.'}));
-        else if (!rows.length) body.append(h('p', {text: 'Errand scripts need meetings enabled and an NPC with an open commitment and a remembered place. '
-            + 'NPCs add routines, commitments and visits by themselves as you play.'}));
-        else {
-            body.append(h('p', {text: 'Choose an open commitment to give it an errand script: the steps its NPC follows, then a trigger that starts them.'}));
-            body.append(h('ul', {class: 'auto-new-list'}, rows.map(([row, task]) => {
-                const choose = h('button', {type: 'button', class: 'btn-base btn-secondary', text: row.steps.length ? 'Edit steps' : 'Add steps'});
-                choose.addEventListener('click', () => {
-                    dialog.close();
-                    const panel = root.querySelector('[data-errand="' + CSS.escape(row.id) + '"]');
-                    if (!panel) return;
-                    panel.open = true;
-                    panel.scrollIntoView({block: 'start'});
-                    panel.querySelector('summary').focus({preventScroll: true});
-                });
-                return h('li', {}, h('span', {}, h('b', {text: task.npc_name}), ' · ' + task.task_text), choose);
-            })));
-        }
-        const dialog = h('dialog', {class: 'auto-dialog auto-new', 'aria-labelledby': 'auto-new-title'}, head, body,
-            h('div', {class: 'auto-dialog-actions synth-dialog-foot'}, close));
-        close.addEventListener('click', () => dialog.close());
-        dialog.addEventListener('close', () => {
-            dialog.remove();
-            if (opener.isConnected && !root.contains(document.activeElement)) opener.focus();
-        });
-        root.append(dialog);
-        dialog.showModal();
-    }, {signal});
-    $('[data-clear]').addEventListener('click', () => {
-        selected = search.value = '';
+    root.addEventListener('automations:view', event => {
+        view = event.detail;
         render();
-        search.focus();
     }, {signal});
     refresh.addEventListener('click', load, {signal});
     document.addEventListener('visibilitychange', () => document.hidden ? pause() : load(), {signal});
     window.addEventListener('pagehide', pause, {signal});
     window.addEventListener('pageshow', event => { if (event.persisted) load(); }, {signal});
     status(line, 'Reading automations…');
+    showWork();
     load();
     return pause;
 });

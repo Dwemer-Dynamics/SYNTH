@@ -86,16 +86,20 @@
 .automations-page .auto-empty { padding: 18px; border: 1px dashed var(--synth-border); border-radius: 8px; background: var(--synth-surface-1); }
 .automations-page .auto-empty > p { max-width: 70ch; margin: 0 0 8px; color: #ccc; }
 
-/* Dialogs: New Automation and the routine editor. */
-.automations-page .auto-dialog { width: min(560px, 94vw); max-height: min(88vh, 900px); padding: 0; overflow-wrap: anywhere; }
+/* Dialogs: only the body scrolls, so the title and the buttons stay in view. */
+.automations-page .auto-dialog { width: min(560px, 94vw); max-height: min(88vh, 900px); padding: 0; overflow: hidden; overflow-wrap: anywhere; }
+.automations-page .auto-dialog-small { width: min(480px, 94vw); }
+.automations-page .auto-dialog-wide { width: min(820px, 94vw); }
+.automations-page .auto-dialog-frame { display: flex; flex-direction: column; max-height: min(88vh, 900px); margin: 0; }
+.automations-page .auto-dialog-frame > :is(.synth-dialog-head, .auto-dialog-actions) { flex: none; }
+.automations-page .auto-dialog-frame > .auto-dialog-body { display: grid; flex: 1 1 auto; align-content: start; gap: 12px; min-height: 0; overflow-y: auto; }
+.automations-page .auto-dialog-frame > .auto-dialog-body > p { margin: 0; }
+.automations-page .auto-dialog h3 { margin: 6px 0; font-size: .95em; }
 .automations-page .auto-dialog .synth-dialog-head { padding: 12px 12px 12px 18px; }
 .automations-page .auto-dialog-body { padding: 12px 18px; }
 .automations-page .auto-dialog-body p { margin: 0 0 10px; }
 .automations-page .auto-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 18px 14px; }
 .automations-page .auto-dialog-actions .btn-base { margin: 0 !important; }
-.automations-page .auto-new-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.automations-page .auto-new-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--synth-border); border-radius: 6px; }
-.automations-page .auto-new-list .btn-base { margin: 0 !important; flex: none; }
 .automations-page .routine-hours { width: min(520px, 94vw); max-width: revert; max-height: min(88dvh, 900px); box-sizing: border-box; padding: 18px 20px; overflow: hidden; overflow-wrap: anywhere; }
 .automations-page .routine-hours[open] { display: flex; flex-direction: column; }
 .automations-page .routine-hours .routine-hours-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
@@ -104,9 +108,118 @@
 .automations-page .routine-hours select { width: 100%; min-width: 0; }
 .automations-page .routine-hours footer { flex: 0 0 auto; }
 
+/* Triggers and saved scripts: the running step, switches, pills, menus, forms, step lists and recent runs. */
+.automations-page .auto-run-step { margin-top: 2px !important; color: var(--synth-text); }
+.automations-page .auto-stop { flex: none; min-width: 84px; margin: 0 !important; }
+.automations-page .auto-trigger:is([data-status=off], [data-status=spent]) .auto-sentence { color: var(--synth-text-muted); }
+.automations-page .auto-trigger:is([data-status=off], [data-status=spent]) .auto-sentence b { color: #d6d6d6; }
+.automations-page .auto-args { color: var(--synth-text-muted); }
+.automations-page .auto-result { margin-top: 4px !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--synth-text-muted); font-size: .85em; }
+.automations-page .auto-result[data-tone=warn] { padding: 3px 8px; border-left: 3px solid var(--synth-warning); border-radius: 3px; background: rgba(216, 165, 76, .1); color: #f0c97a; }
+.automations-page .auto-more { position: relative; }
+.automations-page .auto-more summary { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--synth-text-muted); font-size: 18px; line-height: 1; list-style: none; cursor: pointer; }
+.automations-page .auto-more summary::-webkit-details-marker { display: none; }
+.automations-page .auto-more summary:hover, .automations-page .auto-more[open] summary { background: var(--synth-surface-2); color: var(--synth-text); }
+.automations-page .auto-more summary:focus-visible { outline: 2px solid rgba(var(--synth-accent-rgb), .8); outline-offset: 2px; }
+.automations-page .auto-menu { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; padding: 4px; border: 1px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-1); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); white-space: nowrap; }
+.automations-page .auto-remove { display: block; width: 100%; margin: 0 !important; padding: 6px 10px !important; border-radius: 4px; color: #ff9c8c !important; font-size: 13px; text-align: left; }
+.automations-page .auto-remove:hover, .automations-page .auto-remove:focus-visible { background: rgba(255, 107, 87, .12); }
+.automations-page .auto-switch { position: relative; display: inline-flex !important; align-items: center; gap: 8px; margin: 0; padding: 2px; border-radius: 999px; }
+.automations-page .auto-switch > span { width: 52px; height: 28px; flex: none; }
+.automations-page .auto-switch > span::after { top: 4px; left: 4px; width: 18px; height: 18px; }
+.automations-page .auto-switch input:checked + span::after { left: 28px; }
+.automations-page .auto-switch b { min-width: 24px; color: var(--synth-text-muted); font-size: .85rem; }
+.automations-page .auto-switch input:checked ~ b { color: #69c77d; }
+.automations-page .auto-switch input:focus-visible + span { outline: 2px solid rgba(var(--synth-accent-rgb), .8); outline-offset: 2px; }
+.automations-page .auto-switch input:disabled + span { opacity: .5; cursor: progress; }
+.automations-page .auto-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.automations-page .auto-pill { display: inline-block; padding: 1px 8px; border: 1px solid var(--synth-border); border-radius: 999px; color: var(--synth-text-muted); font-size: 11px; white-space: nowrap; }
+.automations-page .auto-pill[data-tone=done] { border-color: rgba(138, 155, 182, .4); background: rgba(55, 66, 84, .3); color: #c9d3e5; }
+.automations-page .auto-pill[data-tone=plugin] { border-color: rgba(var(--synth-accent-rgb), .45); background: rgba(var(--synth-accent-rgb), .1); color: var(--synth-accent-bright); white-space: normal; }
+.automations-page .auto-pill[data-tone=rule] { border-color: var(--synth-border); color: var(--synth-text-muted); }
+.automations-page .auto-chips-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+.automations-page .auto-chip { padding: 2px 8px; border-radius: 4px; background: var(--synth-surface-2); color: var(--synth-text); font-size: 12px; overflow-wrap: anywhere; }
+.automations-page .auto-chip span { color: var(--synth-text-muted); }
+.automations-page .auto-menu-item { display: block; width: 100%; margin: 0 !important; padding: 6px 10px !important; border-radius: 4px; color: var(--synth-text) !important; font-size: 13px; text-align: left; }
+.automations-page .auto-menu-item:hover, .automations-page .auto-menu-item:focus-visible { background: var(--synth-surface-2); }
+.automations-page .auto-new-when { display: grid; gap: 10px; margin: 0; padding: 10px 12px 12px; border: 1px solid var(--synth-border); border-radius: 6px; }
+.automations-page :is(.auto-new-when, .auto-templates) legend { padding: 0 4px; color: var(--synth-text); font-weight: 600; }
+.automations-page .auto-templates { margin: 0; padding: 8px 12px 10px; border: 1px solid var(--synth-border); border-radius: 6px; }
+.automations-page .auto-templates .btn-base { margin: 0 !important; }
+.automations-page .auto-new-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.automations-page .auto-new-fields:empty { display: none; }
+.automations-page .auto-field { display: grid; gap: 4px; min-width: 0; margin: 0; color: var(--synth-text-muted); font-size: .9em; }
+.automations-page .auto-field :is(input, select, textarea) { width: 100%; min-width: 0; box-sizing: border-box; margin: 0; font-size: 1rem; font-weight: 400; }
+.automations-page .auto-field textarea { resize: vertical; }
+.automations-page .auto-new-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
+.automations-page .auto-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--synth-text); }
+.automations-page .auto-check input { width: 18px; height: 18px; margin: 0; }
+.automations-page .auto-new-preview { margin: 0; padding: 10px 12px; border-left: 3px solid var(--synth-accent); border-radius: 4px; background: var(--synth-surface-1); color: var(--synth-text); font-style: italic; overflow-wrap: anywhere; }
+.automations-page .auto-steps { margin: 0; padding-left: 1.6em; }
+.automations-page .auto-steps li { margin: 4px 0; padding-left: 2px; line-height: 1.45; overflow-wrap: anywhere; }
+.automations-page .auto-steps li::marker { color: var(--synth-text-muted); }
+.automations-page .auto-steps b { color: var(--synth-text); }
+.automations-page .auto-steps code { color: var(--synth-text); }
+.automations-page .auto-branch { margin: 4px 0 6px; padding-left: 10px; border-left: 2px solid var(--synth-border); }
+.automations-page .auto-branch-label { display: block; color: var(--synth-accent-bright); font-size: 12px; }
+.automations-page .auto-raw-toggle { margin-top: 14px; }
+.automations-page .auto-raw { max-height: 40vh; margin: 8px 0 0; padding: 10px; overflow: auto; border-radius: 6px; background: var(--synth-surface-1); color: var(--synth-text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.automations-page .auto-script-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.automations-page .auto-history { margin-top: 6px; font-size: .85em; }
+.automations-page .auto-history summary { color: var(--synth-text-muted); cursor: pointer; }
+.automations-page .auto-history summary:hover { color: var(--synth-text); }
+.automations-page .auto-history ul { display: grid; gap: 3px; margin: 6px 0 0; padding: 0; list-style: none; }
+.automations-page .auto-history li { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 3px 8px; border-left: 3px solid var(--synth-success); border-radius: 3px; background: var(--synth-surface-1); }
+.automations-page .auto-history li[data-started=no] { border-left-color: var(--synth-warning); }
+.automations-page .auto-history-when { flex: none; color: var(--synth-text-muted); }
+.automations-page .auto-history-what { min-width: 0; color: var(--synth-text); overflow-wrap: anywhere; }
+.automations-page .auto-section-head .btn-linklike { margin: 4px 0 0; padding: 0; }
+.automations-page .auto-new-options .auto-rest { max-width: 260px; }
+.automations-page .auto-wide { grid-column: 1 / -1; }
+.automations-page .auto-pick-script { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.automations-page .auto-pick-script .auto-field { flex: 1 1 220px; }
+.automations-page .auto-pick-script .btn-base { margin: 0 !important; }
+.automations-page .auto-new-when p { margin: 0; font-size: .9em; }
+.automations-page .auto-new-when p:empty { display: none; }
+
+/* The NPCs' own work below the triggers and scripts. */
+.automations-page .auto-work { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--synth-border); }
+.automations-page .auto-work .auto-section { margin-top: 14px; }
+.automations-page .auto-work h3 { margin: 0 0 2px; font-size: 1em; }
+
+/* The script editor: each step is a card, and the steps inside it are indented under their label. */
+.automations-page .auto-edit-params { margin: 0 0 14px; }
+.automations-page .auto-edit-params > p { margin: 0 0 8px; font-size: .9em; }
+.automations-page .auto-edit-param { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--synth-border); border-radius: 6px; flex-wrap: wrap; }
+.automations-page .auto-edit-param .auto-new-fields { flex: 1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+.automations-page .auto-edit-param > .auto-remove, .automations-page .auto-edit-tools .auto-remove, .automations-page .auto-branch-label .auto-remove, .automations-page .auto-cond-row .auto-remove { display: inline-block; width: auto; min-width: 28px; font-size: 16px; text-align: center; }
+.automations-page .auto-edit-list { display: grid; gap: 8px; margin: 0 0 6px; padding: 0; list-style: none; counter-reset: step; }
+.automations-page .auto-edit-list:empty { display: none; }
+.automations-page .auto-edit-step { display: grid; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-2); counter-increment: step; }
+.automations-page .auto-edit-step .auto-edit-step { background: var(--synth-surface-1); }
+.automations-page :is(.auto-edit-step, .auto-edit-param).is-wrong { border-color: var(--synth-danger, #ff6b57); }
+.automations-page :is(.auto-edit-step, .auto-edit-param) > .error { flex-basis: 100%; margin: 0; }
+.automations-page .auto-edit-head { display: flex; align-items: center; gap: 8px; }
+.automations-page .auto-edit-head::before { content: counter(step) "."; min-width: 1.4em; color: var(--synth-text-muted); }
+.automations-page .auto-edit-head select { flex: 1; min-width: 0; margin: 0; }
+.automations-page .auto-edit-tools { display: flex; flex: none; }
+.automations-page .auto-edit-tools .btn-linklike { min-width: 28px; margin: 0 !important; padding: 4px 6px !important; text-align: center; }
+.automations-page .auto-edit-tools .btn-linklike:disabled { opacity: .35; }
+.automations-page .auto-edit-step .auto-edit-block { padding-left: 10px; border-left: 2px solid var(--synth-border); }
+.automations-page .auto-step-more summary { color: var(--synth-text-muted); font-size: .85em; cursor: pointer; }
+.automations-page .auto-step-more .auto-new-fields { margin-top: 6px; }
+.automations-page .auto-cond { display: grid; gap: 6px; justify-items: start; }
+.automations-page .auto-cond-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+.automations-page .auto-cond-row :is(select, input) { flex: 1 1 130px; box-sizing: border-box; min-width: 0; height: 37px; margin: 0 !important; padding: 6px 10px !important; font-size: 1rem; font-weight: 400; }
+.automations-page .auto-cond-join select { width: auto; margin: 0; }
+.automations-page .auto-code { font-family: monospace; font-size: 12px !important; white-space: pre; }
+.automations-page .auto-dialog-actions [data-mode] { margin-right: auto; }
+
 /* Phones: a card's buttons move under its text, so nothing scrolls sideways. */
 @media (max-width: 560px) {
     .automations-page .auto-card, .automations-page .auto-run { flex-direction: column; align-items: stretch; }
     .automations-page .auto-card-side { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
+    .automations-page .auto-stop { width: 100%; }
+    .automations-page .auto-menu { right: auto; left: 0; }
     .automations-page .auto-search { max-width: none; }
 }

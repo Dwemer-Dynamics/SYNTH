@@ -320,6 +320,12 @@ if ($route === 'edit/automations') {
     return;
 }
 
+// The scripts and triggers of the Automations page (managers/AutomationManager); own gates.
+if ($route === 'edit/automation-scripts' || str_starts_with($route, 'edit/automation-scripts/')) {
+    require __DIR__ . '/v1/editing/automation_scripts.php';
+    return;
+}
+
 // The Background Life page (managers/BglManager): the roster of a playthrough and the player's own enrolment; own gates.
 if ($route === 'edit/bgl' || str_starts_with($route, 'edit/bgl/')) {
     require __DIR__ . '/v1/editing/bgl-roster.php';
