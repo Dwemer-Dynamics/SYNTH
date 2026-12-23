@@ -15,8 +15,8 @@
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 {# Provider presets in chevo's order: [provider id of the shared store, label, where to get a key, used by, SYNTH icon in
-   images/core/icons or '' for a letter tile]. Ploofy has
-   no provider of its own in the shared store: its global key is a custom key named Ploofy for its origin. #}
+   images/core/icons or '' for a letter tile]. Ploofy's
+   global key is one with provider ploofy, or a custom key named Ploofy for its origin, which is what this page creates. #}
 {% set presets = [
     ['openrouter', 'OpenRouter', 'https://openrouter.ai/keys', 'LLM, ITT', 'openrouter'],
     ['openai', 'OpenAI', 'https://platform.openai.com/api-keys', 'LLM, STT, TTS, ITT', 'openai'],
@@ -73,4 +73,4 @@
     content_html: '<iframe name="key-test-frame" title="API key test" src="about:blank"></iframe>'}) }}
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/keys.js?v=overview-retry-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/keys.js?v=ploofy-1" defer></script>{% endblock %}

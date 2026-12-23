@@ -161,7 +161,17 @@ try {
 
     $connectorId = intval($player->get('tts_connector_id') ?? 0);
     $currentConnector = $connectorId > 0 ? $ttsConnector->getById($connectorId) : null;
-    $hasPlayerTtsConnector = $currentConnector && strtolower(trim(strval($currentConnector['driver'] ?? 'none'))) !== 'none';
+    // Speak My Lines (PLAYER_TTS, off by default as in CHIM 4): off shows the player's lines as text only. Preview and
+    // cache-only callers (PLAYER_TTS_WRITE_OUTPUT false) always speak.
+    $speakMyLines = !$writeOutput;
+    if (!$speakMyLines) {
+        try {
+            $speakMyLines = \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('PLAYER_TTS') === true;
+        } catch (\Throwable $error) {
+            Logger::warn("[Player TTS] Speak My Lines could not be read; the line is text only.");
+        }
+    }
+    $hasPlayerTtsConnector = $speakMyLines && $currentConnector && strtolower(trim(strval($currentConnector['driver'] ?? 'none'))) !== 'none';
 
     if ($hasPlayerTtsConnector) {
         if ($autoChatLine !== null && synth_autochat_queue_negotiated($requestEvent)) {
