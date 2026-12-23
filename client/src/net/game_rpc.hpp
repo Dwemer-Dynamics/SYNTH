@@ -30,7 +30,8 @@ inline constexpr std::string_view rpc_schema = "synth.rpc.v1";
 inline constexpr std::string_view rpc_methods[] = {"ping",        "session.info",  "inventory.player", "world.nearby_items",
                                                    "game.state",  "quests.active", "actor.inventory", "actor.perception",
                                                    "actors.positions", "bgl.letter.deliver", "actors.positions.snapshot",
-                                                   "npc.travel",  "npc.say", "gesture.check", "character.spawn"};
+                                                   "npc.travel",  "npc.say", "gesture.check", "character.spawn",
+                                                   "npc.order",   "automation.state"};
 
 [[nodiscard]] constexpr bool is_rpc_method(std::string_view method) noexcept {
     for (const auto known : rpc_methods) if (known == method) return true;

@@ -1,0 +1,1 @@
+[{"accepted":true,"decoded":{"type":"request","id":33,"method":"automation.state","params":{"playthrough_id":"playthrough-7f3a","session_id":"session:flat:7f3a","request_id":"auto-2","actors":[{"form_id":"0x0001A4E6","origin_plugin":"Fallout4.esm"}]},"deadline_ms":1000}}]

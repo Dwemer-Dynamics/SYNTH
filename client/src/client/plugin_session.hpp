@@ -32,6 +32,7 @@
 #include "client/dialogue_requests.hpp"
 #include "client/context_publication.hpp"
 #include "client/action_execution.hpp"
+#include "client/automation_rpc.hpp"
 #include "client/social_task_execution.hpp"
 #include "client/rechat_continuation.hpp"
 #include "client/quest_event_delivery.hpp"
@@ -446,6 +447,9 @@ public:
         // So is the imported gesture check (gesture.check).
         transport::GestureChecker gestures;
         transport::CharacterSpawner spawn;
+        // And the server automations' orders and state read (npc.order, automation.state).
+        transport::RpcMethodTable::Method order;
+        transport::RpcMethodTable::Method automation;
         if (variant == core::RuntimeVariant::flat) {
             const auto stopping = [this] {
                 return rpc_reads_stopping_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
@@ -457,6 +461,11 @@ public:
             say = transport::dispatched_npc_say(dispatcher_, generation, stopping);
             gestures = transport::dispatched_gesture_check(dispatcher_, generation, stopping);
             spawn = transport::dispatched_character_spawn(dispatcher_, generation, stopping);
+            const AutomationRpcSources sources{dispatcher_, automation_orders_, client_.runtime_session_id(),
+                [this] { return cancellation_.token(); }, [this] { return wait_action_lifetime(); }, stopping,
+                [this] { return configuration_.behavior.companion_orders; }};
+            order = automation_order_method(sources);
+            automation = automation_state_method(sources);
         }
         rpc_spawn_offered_.store(static_cast<bool>(spawn), std::memory_order_release);
         notify_channel_.set_rpc(transport::RpcBinding{client_.runtime_session_id(), token,
@@ -471,7 +480,7 @@ public:
                                              return position_snapshot(params, deadline, binding);
                                          },
 #endif
-                                         std::move(spawn)})
+                                         std::move(spawn), std::move(order), std::move(automation)})
                 .handler()});
     }
 
@@ -3620,6 +3629,7 @@ private:
 #endif
     // Whether character.spawn is registered on the bound game RPC channel (Create Character).
     std::atomic_bool rpc_spawn_offered_{false};
+    AutomationOrders automation_orders_;
     std::atomic_bool rpc_reads_stopping_{false};
     // Optional wake-up channel (Server.WakeChannel). Declared after client_ so it stops first; it only signals
     // client_.wake_signal() and polling works unchanged without it.
