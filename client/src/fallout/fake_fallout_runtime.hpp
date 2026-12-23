@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <unordered_map>
 #include <string>
 #include <thread>
 #include <utility>
@@ -188,6 +189,56 @@ public:
         return catalog_reads_;
     }
 
+    void set_speech_owner_admitted(bool allow) {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        speech_owner_admitted_ = allow;
+    }
+    [[nodiscard]] bool set_speech_owner(const std::optional<RuntimeSpeechOwner>& owner, bool = false) override {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        return !owner || speech_owner_admitted_;
+    }
+
+    void duck_music(bool wanted) override {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        music_ducked_ = wanted;
+        music_duck_events_.push_back(wanted);
+    }
+    [[nodiscard]] bool music_ducked() const {
+        std::scoped_lock lock{state_mutex_};
+        return music_ducked_;
+    }
+    [[nodiscard]] std::vector<bool> music_duck_events() const {
+        std::scoped_lock lock{state_mutex_};
+        return music_duck_events_;
+    }
+
+    void set_performer_role(std::uint32_t form_id, std::optional<std::string> role) {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        if (role) performer_roles_[form_id] = std::move(*role);
+        else performer_roles_.erase(form_id);
+    }
+    [[nodiscard]] std::optional<std::string> probe_performer_role(std::uint32_t form_id) override {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        if (const auto it = performer_roles_.find(form_id); it != performer_roles_.end()) return it->second;
+        return std::nullopt;
+    }
+    void set_can_continue_performance(std::uint32_t form_id, bool allowed) {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        performance_continue_[form_id] = allowed;
+    }
+    [[nodiscard]] bool can_continue_performance(std::uint32_t form_id) override {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        if (const auto it = performance_continue_.find(form_id); it != performance_continue_.end()) return it->second;
+        return true;
+    }
+
 private:
     static core::WorldPose origin_pose() {
         return core::WorldPose{
@@ -213,6 +264,11 @@ private:
     std::vector<std::string> notifications_;
     std::vector<core::CatalogLocation> catalog_;
     std::size_t catalog_reads_{};
+    bool speech_owner_admitted_{};
+    bool music_ducked_{};
+    std::vector<bool> music_duck_events_;
+    std::unordered_map<std::uint32_t, std::string> performer_roles_;
+    std::unordered_map<std::uint32_t, bool> performance_continue_;
 };
 
 }  // namespace synth::runtime

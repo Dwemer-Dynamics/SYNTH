@@ -60,6 +60,24 @@ final class NpcRecentHistoryDao
     }
 
     /**
+     * How many earlier requests the reader of this native history answered to the player aloud, counted up to $limit. $cte is a
+     * native history CTE (NativeHistorySql); $requestId is the request being answered now, which never counts.
+     */
+    public function exchangesWithPlayer(string $cte, string $requestId, int $limit): int
+    {
+        return (int) $this->connection()->fetchOne(
+            JsonbOperatorSql::plain($cte) . ' SELECT count(*) FROM (
+                SELECT DISTINCT h.session_id, h.request_id FROM native_history n
+                  JOIN public.core_history_event h ON h.id = n.history_event_id
+                 WHERE n.type = \'chat\' AND n.speaker_identity_id = n.reader_identity_id
+                   AND n.receipt_speech->>\'listener_identity_id\' = n.reader_player_id::text
+                   AND h.request_id IS NOT NULL AND h.request_id <> :request
+                 LIMIT ' . max(1, min(50, $limit)) . ') answered',
+            ['request' => $requestId]
+        );
+    }
+
+    /**
      * The newest editor notes the reader of this native history was told, oldest first. $cte is a native history CTE
      * (NativeHistorySql) whose native_history_scopes bound the read to the loaded save's ancestry.
      *
@@ -73,8 +91,32 @@ final class NpcRecentHistoryDao
                     AND h.playthrough_id = s.playthrough_id AND h.id <= s.cutoff
                 JOIN public.core_npc_editor_memory m ON m.history_event_id = h.id AND m.actor_identity_id = s.reader_identity_id
                WHERE h.request_id IS NULL AND h.event_payload->>\'type\' = \'npc_editor\'
-                 AND h.event_payload->>\'delivery_state\' = \'derived\'
-               ORDER BY (h.event_payload->>\'gamets\')::bigint DESC, h.id DESC LIMIT ' . max(1, min(20, $limit))
+                 AND h.event_payload->>\'delivery_state\' = \'derived\' AND h.event_payload->>\'data\' <> ?
+               ORDER BY (h.event_payload->>\'gamets\')::bigint DESC, h.id DESC LIMIT ' . max(1, min(20, $limit)),
+            [NpcEditorEventDao::SIGHT]
+        );
+        return array_reverse(array_map('strval', $rows));
+    }
+
+    /**
+     * What the reader noticed itself (NotableSights), read as notesForReader reads its notes, oldest first. With $load, also what
+     * it noticed in that load after its newest context, from $since (game time) on.
+     *
+     * @param array{session_id: string, generation: int}|null $load
+     * @return list<string>
+     */
+    public function sightsForReader(string $cte, int $limit, ?array $load = null, int $since = 0): array
+    {
+        $rows = $this->connection()->fetchFirstColumn(
+            JsonbOperatorSql::plain($cte) . " SELECT m.body FROM native_history_scopes s
+                JOIN public.core_history_event h ON h.session_id = s.session_id AND h.generation = s.generation
+                    AND h.playthrough_id = s.playthrough_id AND (h.id <= s.cutoff OR (s.session_id = ? AND s.generation = ?))
+                JOIN public.core_npc_editor_memory m ON m.history_event_id = h.id AND m.actor_identity_id = s.reader_identity_id
+               WHERE h.request_id IS NULL AND h.event_payload->>'type' = 'npc_editor'
+                 AND h.event_payload->>'delivery_state' = 'derived' AND h.event_payload->>'data' = ?
+                 AND (h.event_payload->>'gamets')::bigint >= ?
+               ORDER BY (h.event_payload->>'gamets')::bigint DESC, h.id DESC LIMIT " . max(1, min(200, $limit)),
+            [$load['session_id'] ?? '', $load['generation'] ?? 0, NpcEditorEventDao::SIGHT, $since]
         );
         return array_reverse(array_map('strval', $rows));
     }

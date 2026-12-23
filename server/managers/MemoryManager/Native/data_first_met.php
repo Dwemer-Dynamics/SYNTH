@@ -32,7 +32,7 @@ function AddFirstTimeMet($followerName,$momentum,$gamets,$ts) {
         $gamets=$realFirst["gamets"];
         $ts=$realFirst["ts"];
         $momentum=$realFirst["localts"];
-        $fallout_date=$realFirst["fallout_date"]; // game timestamp converted to fallout date YYYY-MM-DD HH:MM:SS
+        $fallout_date=floatval($gamets) > 0 && \Synth\Managers\ContextManager\GameStartDate::changed() ? convert_gamets2fallout_date($gamets) : $realFirst["fallout_date"]; // game timestamp converted to fallout date YYYY-MM-DD HH:MM:SS
 
         logMemory(\Synth\Bootstrap::config("PLAYER_NAME"), $followerName,
         ("(Important note: " . \Synth\Bootstrap::config('PLAYER_NAME') . " met {$followerName} for the first time on {$fallout_date}. This is an important event, so use tag #FirstTimeMet.)"),
