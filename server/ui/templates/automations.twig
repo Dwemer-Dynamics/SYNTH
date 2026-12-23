@@ -8,7 +8,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'automations', class: 'automations-page', title: 'Automations'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/automations.css?v=chim-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/automations.css?v=wp14">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" class="btn-base btn-secondary" data-refresh title="Read the lists again now">Refresh</button><button type="button" class="btn-base btn-save" data-new title="Give an open commitment an errand script">New Automation</button>{% endset %}{{ ui.page_head(page.title, 'Things your game does by itself: when something happens, an NPC follows a saved script', {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
 <noscript><p class="error">Automations needs JavaScript.</p></noscript>
