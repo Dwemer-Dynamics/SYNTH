@@ -356,6 +356,14 @@ connector the player picks through `LlmRequestReplayer` (one provider call per c
 the original and its replays side by side. A replay is only a `core_llm_request_log` row with `replay_of_id`: never
 queued, voiced, or written to history, events, memory or NPC state.
 
+## Animation switches
+
+The Animations page (`/ui/configuration?tab=animations`) has one switch per gesture. `GestureCatalog::setEnabled()`
+stores a row in `core_gesture_variant_choice` only when the choice differs from stock; going back to stock deletes it.
+`forLine()` reads the choices for each line: a gesture that is off is never sent, and a switched-off toast, greeting
+or direction falls back to the line's mood. If the choices cannot be read, no gesture is sent.
+Route: `PATCH edit/gesture-variants/enabled`. `DIALOGUE_GESTURES` and the game's `[Speech] Gestures` must still be on.
+
 ## Social toast
 
 With direct flat speech gestures enabled, type or say “Cheers!”, “A toast!”, “Let's make a toast”
