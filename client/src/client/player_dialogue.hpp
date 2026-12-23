@@ -8,6 +8,7 @@
 #include "core/conversation_trace.hpp"
 #include "features/speech/BargeInGate.h"
 #include "features/speech/MicCalibration.h"
+#include "features/speech/OpenMicRules.h"
 #include "fallout/native_microphone.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
@@ -643,12 +644,39 @@ public:
         return result;
     }
 
+    // The game's own open mic settings with this session's Settings > Conversations values on top.
+    [[nodiscard]] OpenMicRules open_mic_rules() const noexcept {
+        OpenMicRules rules{.enabled = configuration_.input.open_microphone,
+            .endDelaySeconds = configuration_.audio.open_mic_end_delay_seconds,
+            .sensitivity = configuration_.audio.open_mic_sensitivity};
+        if (const auto web = client_.open_mic_settings()) {
+            rules.enabled = web->enabled.value_or(rules.enabled);
+            rules.ignoreWhileNpcSpeaks = web->ignore_while_npc_speaks;
+            rules.pauseInCombat = web->pause_in_combat;
+            if (web->end_delay_ms != 0) rules.endDelaySeconds = web->end_delay_ms / 1000.0;
+            rules.shortestSpeech = std::chrono::milliseconds{web->min_speech_ms};
+            if (web->sensitivity != 0) rules.sensitivity = web->sensitivity;
+            rules.perMinute = web->per_minute;
+        }
+        return rules;
+    }
+
     // Only speech boundaries request a game-thread snapshot; idle/recording frames do no scene work.
     // npc_speaking: a SYNTH NPC line is playing or queued, so speech over it goes through the barge-in gate.
     template <class BeginTurn>
     [[nodiscard]] OpenMicrophonePump pump_open_microphone(core::SnapshotClock::time_point now, bool suspended,
-                                                          bool npc_speaking, BeginTurn&& begin_turn) {
-        if (!configuration_.input.open_microphone || configuration_.audio.open_mic_muted || suspended) {
+                                                          bool npc_speaking, bool in_combat, BeginTurn&& begin_turn) {
+        const auto rules = open_mic_rules();
+        // Switched off or paused for combat on the web: a sentence already being heard still finishes, then the
+        // microphone closes.
+        const bool closed = !open_mic_voice_detected_ && (!rules.enabled || (rules.pauseInCombat && in_combat));
+        if (closed || configuration_.audio.open_mic_muted || suspended) {
+            if (closed && open_mic_passive_recording_) {
+                microphone_.cancel();
+                open_mic_passive_recording_ = false;
+                open_mic_started_at_ = {};
+                publish_voice_inactive();
+            }
             barge_in_.reset();
             if (calibration_.active()) {
                 calibration_.cancel();
@@ -674,10 +702,18 @@ public:
             pump_calibration(now);
             return {};
         }
-        barge_in_.configure(std::chrono::milliseconds{configuration_.audio.barge_in_confirm_ms});
-        const auto loud = microphone_.recent_peak() >= configuration_.audio.open_mic_sensitivity;
+        barge_in_.configure(std::chrono::milliseconds{configuration_.audio.barge_in_confirm_ms}, rules.shortestSpeech);
+        const auto loud = microphone_.recent_peak() >= rules.sensitivity &&
+            (open_mic_voice_detected_ || !npc_speaking || !rules.ignoreWhileNpcSpeaks);
         const auto barge_in = open_mic_voice_detected_ ? BargeInGate::Decision{} : barge_in_.sample(now, loud, npc_speaking);
-        if (!open_mic_voice_detected_ && !barge_in.startTurn && barge_in.duck) return {MicrophoneEvent::none, false, true};
+        if (!open_mic_voice_detected_ && barge_in_.pending()) return {MicrophoneEvent::none, false, barge_in.duck};
+        if (barge_in.startTurn) {
+            // The limit holds the line back before it can interrupt anyone or be sent for recognition.
+            const auto answer = open_mic_limit_.take(now, rules.perMinute);
+            if (answer == OpenMicLimit::Answer::REFUSED_FIRST)
+                notify_("SYNTH open microphone reached its lines per minute limit; push-to-talk still works");
+            if (answer != OpenMicLimit::Answer::ALLOWED) return {};
+        }
         if (open_mic_voice_detected_ ? loud : barge_in.startTurn) {
             if (!open_mic_voice_detected_) {
                 // Publish before the callbacks: the network worker may recheck activation during them.
@@ -695,7 +731,7 @@ public:
         }
         if (open_mic_voice_detected_) {
             const auto silence = std::chrono::duration<double>{now - open_mic_last_voice_at_}.count();
-            if (silence >= configuration_.audio.open_mic_end_delay_seconds) {
+            if (silence >= rules.endDelaySeconds) {
                 open_mic_voice_detected_ = false;
                 publish_voice_activity();
                 return {MicrophoneEvent::speech_finished, false};
@@ -713,7 +749,7 @@ public:
     // Starts open mic calibration on the next open mic pump: the passive recording restarts so the
     // measurement holds only fresh samples. Needs open mic on and unmuted; says why when it cannot run.
     void request_calibration(core::SnapshotClock::time_point now) {
-        if (!configuration_.input.open_microphone || configuration_.audio.open_mic_muted) {
+        if (!open_mic_rules().enabled || configuration_.audio.open_mic_muted) {
             notify_("SYNTH microphone calibration needs Open Mic on and unmuted");
             return;
         }
@@ -1304,6 +1340,7 @@ private:
 
     input::NativeMicrophone microphone_;
     BargeInGate barge_in_;
+    OpenMicLimit open_mic_limit_;
     MicCalibration calibration_;
     std::optional<std::uint32_t> calibrated_sensitivity_;
     core::SnapshotClock::time_point open_mic_retry_at_{};
