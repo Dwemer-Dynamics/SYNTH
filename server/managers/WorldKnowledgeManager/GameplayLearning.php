@@ -17,7 +17,9 @@
  * - World events (crime, downed): a witnessed crime (context.world_events crime_witnessed) is a fact about the player
  *   for its witnesses. A registered NPC downed is a fact for the audience present, heard in the place after a game day.
  * - Deaths (death): a registered NPC's death in context.actor_events is a fact for itself, its registered killer and
- *   the audience present.
+ *   the audience present. With WORLDKNOWLEDGE_GAMEPLAY_FACTS_PLACE_ARTICLES on, the place gets a copy (rule happening).
+ * - Places found (happening, off by default): the player at a location the location catalog reported as not discovered yet
+ *   is a fact about that place, "{{player}} found <place>.", for the audience present and the companions.
  * - Happenings (happening, CHIM 4's GameplayOghma happenings): a location the player cleared (context.world_events
  *   location_cleared) is a fact about the player, "{{player}} [and party] cleared <place>.", for the audience present and
  *   the companions (actor_states teammates; "and party" only when one is present). An unregistered foe the player killed
@@ -38,11 +40,14 @@
  * - Rumors of the day (rumor): written by the daily rumor scan (workers/RumorScan) through rumor(), off by default.
  * - Crimes, deaths, happenings and rumors of the day are rated by RumorSeverity: their score sets how far they spread (witnesses
  *   only, the place, the region, every region) and until when they are told (expires_gamets).
+ * - Who it is about (RumorSubject): a famous victim adds the Famous points, and its factions hear the rumor on their own day.
+ * - At most WORLDKNOWLEDGE_GAMEPLAY_FACTS_MAX_PER_DAY (3) new facts a game day are written about one subject, and about the
+ *   player at one place. Renewals, group deaths and hand-written rumors do not count toward it or stop at it.
  * - Party changes (party): a registered companion joining or leaving (player_event party_changed) is a fact for itself
  *   and the companions present, heard in the place after a game day.
  * - Repeats (renewals): a crime other than murder, a downed NPC, a death or a party change carries a renew key (crime:
  *   <kind>:<place>, downed:<victim>:<place>, death:<victim>:<killer>, party:<companion>:<joined|left>, cleared:<place>,
- *   feat:<foe>:<place>, group:<place>). A repeat while a fact with
+ *   feat:<foe>:<place>, group:<place>; a death's copy on its place adds :place). A repeat while a fact with
  *   its key is still told (and not judged none) renews that fact instead of adding one: it is told for its own severity's
  *   lifetime (MAX_AGE_DAYS without one) from the repeat and the repeat's audience hears it, once per fact and game day.
  *   A witnessed murder names no victim, so murders never renew. A party fact never renews past a newer opposite change.
@@ -260,7 +265,8 @@ final class GameplayLearning
                 // A murder never renews: the witnessed murder names no victim, so two murders at a place are not one.
                 self::fact($db, $who, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'crime',
                     GameplayKnowledge::PLAYER . ' was seen ' . $what . $at . '.', $witnesses, $rating['spread'], $key, $gamets, $rating,
-                    $world['crime'] === 'murder' || $place === '' ? null : 'crime:' . $world['crime'] . ':' . $place);
+                    $world['crime'] === 'murder' || $place === '' ? null : 'crime:' . $world['crime'] . ':' . $place,
+                    where: substr($at, 4));
             } elseif ($world['kind'] === 'downed') {
                 $name = self::name($world['actor']['display_name']);
                 $tag = GameplayKnowledge::tag($name);
@@ -287,7 +293,7 @@ final class GameplayLearning
                     $gamets, $whereTag, $regions);
                 self::fact($db, $who, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'happening', GameplayKnowledge::PLAYER
                     . ($companions === [] ? '' : ' and party') . ' cleared ' . $where . '.', $audience, $rating['spread'], $key,
-                    $gamets, $rating, 'cleared:' . $whereTag);
+                    $gamets, $rating, 'cleared:' . $whereTag, where: $where);
             }
         }
     }
@@ -393,7 +399,8 @@ final class GameplayLearning
                     $gamets, $place, $regions);
                 self::fact($db, $who, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'happening', GameplayKnowledge::PLAYER . ' killed '
                     . ($legendary ? 'a legendary ' . $foe . $at : $foe . ', a far stronger foe' . ($at === '' ? '' : ',' . $at)) . '.',
-                    $audience, $rating['spread'], $key, $gamets, $rating, $place === '' ? null : 'feat:' . $victimTag . ':' . $place);
+                    $audience, $rating['spread'], $key, $gamets, $rating, $place === '' ? null : 'feat:' . $victimTag . ':' . $place,
+                    where: substr($at, 4));
                 continue;
             }
             if (!$who->tracked($victimTag)) {
@@ -416,10 +423,19 @@ final class GameplayLearning
                 : $victim . ' was killed' . ($weapon !== '' ? ' with ' . $weapon : '') . ' by ' . $killer . $at . '.';
             // The victim is a registered NPC, so it scores as a profiled subject.
             $settlement ??= self::inSettlement($db, $payload);
-            $rating = $who->rate(RumorSeverity::score('death', true, isset($followers[$victimTag]),
-                $settlement, count(array_diff(array_unique($present), [$victimTag]))), $gamets, $place, $regions);
+            $subject = RumorSubject::npc($db, $playthrough, $victimTag, $victim);
+            $rating = $who->rate(RumorSeverity::score('death', true, isset($followers[$victimTag]), $settlement,
+                count(array_diff(array_unique($present), [$victimTag])), famous: $subject['famous']), $gamets, $place, $regions,
+                $subject['factions']);
             // The identity prefix survives either murder fold. Legacy name keys never match a new death.
             $renewKey = 'actor-death:' . $owner . ':' . ($byPlayer ? 'player' : ($killerTag === '' ? 'none' : $killerTag));
+            $key = 'death:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
+                . strval($batch['batch_id'] ?? '') . ':' . $index;
+            // The place keeps its own copy, under its own rule so a murder never folds into it.
+            if ($who->settings->placeArticles && $place !== '' && $place !== $victimTag && strlen($key) <= 194) {
+                self::fact($db, $who, $playthrough, $place, substr($at, 4), 'happening', $text, array_merge($audience, $present),
+                    $rating['spread'], $key . ':place', $gamets, $rating, $renewKey . ':place');
+            }
             // A witnessed murder of the player already held becomes this death, named, with the higher rating.
             if ($byPlayer && $gamets > 0 && WorldKnowledgeGameplay::foldMurder($db, $playthrough, 'crime',
                 GameplayKnowledge::PLAYER . ' was seen committing murder' . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
@@ -427,8 +443,6 @@ final class GameplayLearning
                 array_slice($who->readers(array_values(array_unique(array_merge($audience, $present)))), 0, 16), $rating['spread'], $rating, $renewKey)) {
                 continue;
             }
-            $key = 'death:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
-                . strval($batch['batch_id'] ?? '') . ':' . $index;
             if (strlen($key) > 200) {
                 continue;
             }
@@ -452,6 +466,40 @@ final class GameplayLearning
         self::fact($db, $who, $playthrough, $place, substr($at, 4), 'happening', ($deaths['by_player']
             ? GameplayKnowledge::PLAYER . ' killed ' . $deaths['count'] . ' people' : $deaths['count'] . ' people were killed') . $at . '.',
             $audience, $rating['spread'], 'group:' . $tallied, $gamets, $rating, 'group:' . $place, null, $from);
+    }
+
+    /**
+     * The player standing at a place its map marker had not discovered when the game last sent the location catalog has
+     * found it: a fact about the place for the audience present and the companions, told in its region after the region
+     * days. Off by default. Once a place, until an earlier save is loaded. Runs inside context admission, after actorDeaths.
+     *
+     * @param array<string, mixed> $event The admitted v2 context event.
+     */
+    public static function placeFound(object $db, array $event): void
+    {
+        $payload = $event['payload'] ?? [];
+        $playthrough = $payload['playthrough_id'] ?? null;
+        $ref = LocationVicinity::localRef($payload['world']['location_ref'] ?? null);
+        $gamets = self::gamets($payload);
+        if ($ref === null || $gamets <= 0 || !is_string($playthrough) || $playthrough === '' || !GameplayKnowledge::enabled()) {
+            return;
+        }
+        $who = GameplayLearners::load($db, $playthrough);
+        if (!$who->settings->placesDiscovered) {
+            return;
+        }
+        $found = \Synth\Core\DbManager\Dao\LocationDao::current($db)->placeFacts($ref[0], $ref[1], $playthrough);
+        $name = self::name(strval($found['name'] ?? ''));
+        $tag = GameplayKnowledge::tag($name);
+        $key = 'found:' . $ref[0] . '|' . $ref[1];
+        // A place without a map marker reports no discovered flag, so it cannot be told apart from one known for long.
+        if ($found === null || $found['discovered'] !== false || $tag === '' || strlen($key) > 200) {
+            return;
+        }
+        [, , $regions, $playerTag, $present] = self::scene($payload);
+        self::fact($db, $who, $playthrough, $tag, $name, 'happening', GameplayKnowledge::PLAYER . ' found ' . $name . '.',
+            array_merge($present, self::companions($payload, $playerTag)), $regions === [] ? [] : [['after' => $gamets
+            + $who->settings->rumorDays['region_days'] * GameplayKnowledge::GAMETS_PER_DAY, 'tags' => $regions]], $key, $gamets);
     }
 
     /**
@@ -623,8 +671,9 @@ final class GameplayLearning
             return;
         }
         $profiled = $subject === self::PLAYER_TAG || $registered;
-        $rating = $who->rate(RumorSeverity::score('rumor', $profiled, false, false, count(array_unique($audience))),
-            $gamets, $place, $regions);
+        $about = $registered ? RumorSubject::npc(null, $playthrough, $subject, $subjectName) : ['famous' => false, 'factions' => []];
+        $rating = $who->rate(RumorSeverity::score('rumor', $profiled, false, false, count(array_unique($audience)),
+            famous: $about['famous']), $gamets, $place, $regions, $about['factions']);
         self::fact(null, $who, $playthrough, $subject, self::name($subjectName), 'rumor', $text, $audience, $rating['spread'], $sourceKey,
             $gamets, $rating);
     }
@@ -690,10 +739,11 @@ final class GameplayLearning
 
     // A fact with a valid audience, within the table's bounds; skipped when nobody can read it. $rating is its severity, or null.
     // With a $renewKey, a live fact of that key is renewed instead (unless a fact of the $supersededBy key is newer); with
-    // $heldSince too, no fact is added while one of that key learned from that game time on is held, told or not.
+    // $heldSince too, no fact is added while one of that key learned from that game time on is held, told or not. Without
+    // $heldSince, a new fact stops at the day's limit for its subject (for the player: at $where, the place its text ends with).
     private static function fact(?object $db, GameplayLearners $who, string $playthrough, string $subject, string $subjectName, string $rule, string $text,
         array $audience, array $spread, string $sourceKey, int $gamets, ?array $rating = null, ?string $renewKey = null,
-        ?string $supersededBy = null, ?int $heldSince = null): void
+        ?string $supersededBy = null, ?int $heldSince = null, string $where = ''): void
     {
         $audience = array_slice($who->readers(array_values(array_unique($audience))), 0, 16);
         $spread = $who->settings->rumors ? $spread : [];
@@ -707,6 +757,12 @@ final class GameplayLearning
         }
         if ($renewKey !== null && $heldSince !== null
             && WorldKnowledgeDeathTallyDao::current($db)->hasFactSince($playthrough, $renewKey, $heldSince)) {
+            return;
+        }
+        $day = $gamets - $gamets % GameplayKnowledge::GAMETS_PER_DAY;
+        if ($heldSince === null && $gamets > 0 && WorldKnowledgeGameplay::countFacts($db, $playthrough, $subject, $day,
+            $day + GameplayKnowledge::GAMETS_PER_DAY, $subject === self::PLAYER_TAG && $where !== '' ? $where . '.' : '')
+            >= $who->settings->maxFactsPerDay) {
             return;
         }
         $spreadTags = 0;
@@ -758,8 +814,8 @@ final class GameplayLearning
     }
 
     /**
-     * Extend from the playthrough page: {days: 1 to 365} more game days for one live fact of the sole active load (told at
-     * its game time), at most 365 game days after it was learned, once per fact and game day. Throws EditError.
+     * Extend from the playthrough page: one live fact of the sole active load (told at its game time) is told {days: 1 to 365}
+     * more game days from that time, once per fact and game day. Throws EditError.
      *
      * @param array<string, mixed> $body
      * @return array{fact_id: int, expires_gamets: int}
@@ -771,12 +827,12 @@ final class GameplayLearning
             throw EditError::invalid('Send days: 1 to 365.', 'invalid_days');
         }
         $result = WorldKnowledgeGameplay::extendFact(self::editableLoad($body), $factId, $days, GameplayKnowledge::GAMETS_PER_DAY,
-            GameplayKnowledge::MAX_AGE_DAYS, self::MAX_MANUAL_DAYS);
+            GameplayKnowledge::MAX_AGE_DAYS);
 
         return match (true) {
             is_array($result) => ['fact_id' => $factId] + $result,
             $result === 'renewed_today' => throw EditError::conflict('This rumor was already renewed today (game time).', 'renewed_today'),
-            $result === 'max_days' => throw EditError::conflict('A rumor is told for at most ' . self::MAX_MANUAL_DAYS . ' game days.', 'max_days'),
+            $result === 'lives_longer' => throw EditError::conflict('This rumor already lives longer.', 'lives_longer'),
             $result === 'not_live' => throw EditError::notFound('No rumor told now has that id.'),
             default => throw EditError::conflict('The loaded game changed. Refresh and try again.', 'load_changed'),
         };
