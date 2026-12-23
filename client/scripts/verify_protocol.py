@@ -309,6 +309,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             payload_schema["properties"]["name_candidates"] = {"$ref": "../../v2/schemas/event.schema.json#/$defs/name_candidates"}
         # Conversation continuity (dialogue.conversation): a client-created UUID; the capability rule is in event.schema.json.
         payload_schema["properties"]["conversation_id"] = {"$ref": "../../v2/schemas/conversation.schema.json#/$defs/conversation_id"}
+        # Musician performance (music.performance.v1): live physical safety/role probe; capability gating lives in event.schema.json.
+        payload_schema["properties"]["performer_role"] = {"enum": ["musician", "other"]}
     if value.get("schema") == "synth.event.v2" and payload_type == "profile_refresh":
         # A refresh that answers the NPC editor's "Update now" (wake topic profile.refresh_requested).
         payload_schema = dict(payload_schema)
@@ -337,6 +339,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         # Gesture idles (speech.gesture.v1): the first line of a direct NPC reply may name one IDLE.
         payload_schema["properties"]["gesture"] = {"$ref": "../../v2/schemas/response-line.schema.json#/$defs/gesture"}
         payload_schema["properties"]["drunk_until_ticks"] = {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+        # Musician performance (music.performance.v1): spoken intro and full-duration sung performance markers.
+        payload_schema["properties"]["music_song_intro"] = {"const": True}
+        payload_schema["properties"]["music_song"] = {"const": True}
     if value.get("schema") == "synth.event.v2" and payload_type == "context":
         catalog_path = PROTOCOL / "v2/schemas/context.schema.json"
         payload_schema = load_json(catalog_path)

@@ -17,32 +17,84 @@
     "retarget": {"properties": {"code": {"const": "speech_retarget"}}},
     "isolated_render": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "conversation_tuning": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
+    "pickup_min_caps": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "speech_timing": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "open_mic": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "silent_lines": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "place_vision_known": {"required": ["place_vision"]},
     "npc_vision_known": {"required": ["npc_vision"]},
     "agents_deactivate": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}},
-    "capabilities_max": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}}
+    "capabilities_max": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}},
+    "music_performance": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}}
   },
   "if": {"properties": {"code": {"const": "speech_retarget"}}, "required": ["code"]},
   "then": {"required": ["retarget"]},
   "allOf": [
     {
-      "if": {"required": ["place_state"]},
-      "then": {"properties": {"code": {"const": "place_result"}}}
+      "if": {
+        "required": [
+          "place_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "code": {
+            "const": "place_result"
+          }
+        }
+      }
     },
     {
-      "if": {"required": ["deactivated_actors"]},
-      "then": {"properties": {"code": {"const": "context_accepted"}}}
+      "if": {
+        "required": [
+          "deactivated_actors"
+        ]
+      },
+      "then": {
+        "properties": {
+          "code": {
+            "const": "context_accepted"
+          }
+        }
+      }
     },
     {
-      "if": {"required": ["agents_deactivate"]},
-      "then": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}}
+      "if": {
+        "required": [
+          "agents_deactivate"
+        ]
+      },
+      "then": {
+        "properties": {
+          "code": {
+            "enum": [
+              "init_accepted",
+              "init_gift_menu_inventory_accepted",
+              "init_player_item_inventory_accepted",
+              "init_player_caps_inventory_accepted",
+              "init_caps_inventory_accepted",
+              "init_transfer_inventory_accepted",
+              "init_consume_inventory_accepted",
+              "init_action_inventory_accepted",
+              "init_vr_exchange_inventory_accepted",
+              "init_inventory_512_accepted",
+              "init_actor_events_accepted",
+              "init_player_reactions_accepted",
+              "init_player_events_accepted",
+              "init_quest_reactions_accepted",
+              "init_quest_events_tracking_accepted",
+              "init_quest_events_accepted",
+              "init_quest_tracking_accepted"
+            ]
+          }
+        }
+      }
     }
   ],
   "properties": {
-    "player_mood": {"const": true},
+    "player_mood": {
+      "const": true
+    },
     "code": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
@@ -51,7 +103,9 @@
       "type": "string",
       "maxLength": 1024
     },
-    "manual_group": {"type": "boolean"},
+    "manual_group": {
+      "type": "boolean"
+    },
     "rechat_scene": {
       "type": "boolean"
     },
@@ -262,23 +316,87 @@
     },
     "ai_quests": {
       "$comment": "control.ai_quests: this server stops the loaded game's AI quests on control ai_quests/stop_all; stopped answers that control",
-      "type": "object", "additionalProperties": false, "required": ["stop_all"],
-      "properties": {"stop_all": {"const": true}, "stopped": {"type": "integer", "minimum": 0, "maximum": 10000}}
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stop_all"
+      ],
+      "properties": {
+        "stop_all": {
+          "const": true
+        },
+        "stopped": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      }
     },
     "chat_modes": {
-      "type": "object", "additionalProperties": false, "required": ["selected", "items"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "selected",
+        "items"
+      ],
       "properties": {
-        "selected": {"type": "string", "pattern": "^([a-z][a-z0-9_]{0,31})?$"},
+        "selected": {
+          "type": "string",
+          "pattern": "^([a-z][a-z0-9_]{0,31})?$"
+        },
         "items": {
-          "type": "array", "minItems": 1, "maxItems": 8,
-          "contains": {"properties": {"key": {"const": "standard"}}},
-          "items": {
-            "type": "object", "additionalProperties": false, "required": ["key", "name", "icon", "color"],
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "contains": {
             "properties": {
-              "key": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "not": {"const": "rotate"}},
-              "name": {"type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S", "not": {"pattern": "[\\x00-\\x1f\\x7f]|##"}},
-              "icon": {"enum": ["chat","bolt","shield","star","heart","brain","moon","sun"]},
-              "color": {"type": "string", "pattern": "^(#[0-9a-fA-F]{6})?$"}
+              "key": {
+                "const": "standard"
+              }
+            }
+          },
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "name",
+              "icon",
+              "color"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "not": {
+                  "const": "rotate"
+                }
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "pattern": "\\S",
+                "not": {
+                  "pattern": "[\\x00-\\x1f\\x7f]|##"
+                }
+              },
+              "icon": {
+                "enum": [
+                  "chat",
+                  "bolt",
+                  "shield",
+                  "star",
+                  "heart",
+                  "brain",
+                  "moon",
+                  "sun"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^(#[0-9a-fA-F]{6})?$"
+              }
             }
           }
         }
@@ -340,10 +458,18 @@
       "$comment": "context.world_events.detail.v3 (flat): player_addicted world events",
       "type": "boolean"
     },
-    "vr_wait": {"const": true},
-    "vr_quest_stage": {"type": "boolean"},
-    "vr_journal": {"type": "boolean"},
-    "vr_journal_v2": {"type": "boolean"},
+    "vr_wait": {
+      "const": true
+    },
+    "vr_quest_stage": {
+      "type": "boolean"
+    },
+    "vr_journal": {
+      "type": "boolean"
+    },
+    "vr_journal_v2": {
+      "type": "boolean"
+    },
     "activation_events": {
       "$comment": "context.world_events.activation.v1 (flat): object_activated world events",
       "type": "boolean"
@@ -367,6 +493,16 @@
     "speech_events": {
       "$comment": "context.world_events.speech.v1 (flat): player_speech_challenge world events",
       "type": "boolean"
+    },
+    "discovery_events": {
+      "$comment": "context.world_events.discovery.v1 (flat): location_discovered world events",
+      "type": "boolean"
+    },
+    "pickup_min_caps": {
+      "$comment": "context.pickup_minimum.v1 (flat): the lowest total value a recorded pickup may have; 0 records every pickup",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
     },
     "event_comments": {
       "type": "boolean"
@@ -399,17 +535,25 @@
     "speech_gesture": {
       "type": "boolean"
     },
-    "chat_suggestions": {"const": true},
-    "text_origin": {"const": true},
+    "chat_suggestions": {
+      "const": true
+    },
+    "text_origin": {
+      "const": true
+    },
     "name_targeting": {
       "type": "boolean"
     },
-    "observed_deaths": {"const": true},
+    "observed_deaths": {
+      "const": true
+    },
     "actor_resurrections": {
       "$comment": "context.actor_events.resurrected.v1 (flat and VR): the server records a dead NPC seen alive again",
       "const": true
     },
-    "worn_gear": {"const": true},
+    "worn_gear": {
+      "const": true
+    },
     "nearby_equipment": {
       "$comment": "context.nearby_equipment.v1 (flat): equipped-only gear of nearby NPCs may ride later dialogue contexts",
       "type": "boolean"
@@ -431,7 +575,12 @@
       "type": "array",
       "maxItems": 512,
       "uniqueItems": true,
-      "items": {"type": "string", "minLength": 2, "maxLength": 300, "pattern": "^[^|]*\\|.+$"}
+      "items": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 300,
+        "pattern": "^[^|]*\\|.+$"
+      }
     },
     "npc_vision": {
       "$comment": "vision.npc_background.v1 (flat): the game may send npc_describe captures of an NPC in view",
@@ -486,13 +635,20 @@
       "items": {
         "$ref": "#/$defs/authored_quest_notice"
       }
+    },
+    "music_performance": {
+      "$comment": "music.performance.v1 (flat and VR): this server accepts performer_role on dialogue turns and may emit music_song_intro and music_song dialogue lines",
+      "const": true
     }
   },
   "$defs": {
     "authored_quest_notice": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "text"],
+      "required": [
+        "id",
+        "text"
+      ],
       "properties": {
         "id": {
           "type": "string",
@@ -510,10 +666,28 @@
       "$comment": "speech.name_targeting.v1 (flat): the transcript opened with this offered candidate's name; the dialogue did not run",
       "type": "object",
       "additionalProperties": false,
-      "required": ["target", "transcript"],
+      "required": [
+        "target",
+        "transcript"
+      ],
       "properties": {
-        "target": {"allOf": [{"$ref": "../../v1/schemas/identity.schema.json"}, {"required": ["display_name"]}]},
-        "transcript": {"type": "string", "minLength": 1, "maxLength": 4096}
+        "target": {
+          "allOf": [
+            {
+              "$ref": "../../v1/schemas/identity.schema.json"
+            },
+            {
+              "required": [
+                "display_name"
+              ]
+            }
+          ]
+        },
+        "transcript": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
       }
     },
     "npc_schedule": {

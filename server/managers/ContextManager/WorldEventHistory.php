@@ -21,8 +21,9 @@ final class WorldEventHistory
     private const RETRY_WINDOW = 256;
 
     /**
-     * Stores every world event carried by a context event, except the kinds in WORLD_EVENTS_IGNORED; a retry of the same
-     * event is a no-op. Returns the IDs of the events this context recorded for the first time.
+     * Stores every world event carried by a context event, except the kinds in WORLD_EVENTS_IGNORED (all of them while
+     * SMALL_GAMEPLAY_EVENTS is off); a retry of the same event is a no-op. Returns the IDs of the events this context
+     * recorded for the first time.
      *
      * @param object $db The request's database connection.
      * @param array<string, mixed> $event The validated context event.
@@ -42,6 +43,9 @@ final class WorldEventHistory
         $events = WorldEvent::validate($payload['world_events']);
         // Kinds the player chose not to remember (WORLD_EVENTS_IGNORED) are dropped here, after validation: never stored,
         // so never commented on (WorldEventComment) nor turned into facts (GameplayLearning). The context is still admitted.
+        if (!self::enabled()) {
+            return [];
+        }
         $ignored = (array) (\Synth\Bootstrap::config('WORLD_EVENTS_IGNORED') ?? []);
         $events = array_values(array_filter($events, static fn (array $world): bool => !in_array($world['kind'], $ignored, true)));
         if ($events === []) {
@@ -68,11 +72,46 @@ final class WorldEventHistory
             }
             $metadata = ['schema' => 'synth.world.event.v1', 'event_id' => $world['event_id'], 'player' => $player,
                 'input_event' => $input, 'capture_age_ms' => $world['age_ms'], 'snapshot_sequence' => $payload['snapshot_sequence']];
+            if ($world['kind'] === 'items_harvested') {
+                $new = self::newlyHarvested($db, (string) $payload['playthrough_id'], $world['items']);
+                if ($new === []) {
+                    continue;
+                }
+                // input_event stays whole, so a retry still matches it; told_items is what the line and the window use.
+                if (count($new) < count($world['items'])) {
+                    $metadata['told_items'] = $new;
+                    $world['items'] = $new;
+                }
+            }
             \synth_protocol_persist_observation_history($db, $event, 'world_event', WorldEvent::describe($world, $playerName), $people,
                 (string) ($payload['world']['location'] ?? ''), $metadata, $gamets > 0 ? $gamets : (int) $payload['snapshot_sequence']);
             $recorded[$world['event_id']] = true;
         }
         return $recorded;
+    }
+
+    /** Record Small Gameplay Events: off, no world event and no chem or food line is stored. On when never set. */
+    public static function enabled(): bool
+    {
+        $value = \Synth\Bootstrap::config('SMALL_GAMEPLAY_EVENTS');
+
+        return $value === null || filter_var($value, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    // The gathered stacks not already told within HARVEST_REPEAT_SECONDS real seconds (0 keeps every one).
+    private static function newlyHarvested($db, string $playthroughId, array $items): array
+    {
+        $seconds = max(0, min(3600, (int) (\Synth\Bootstrap::config('HARVEST_REPEAT_SECONDS') ?? 0)));
+        if ($seconds === 0) {
+            return $items;
+        }
+        $recent = \Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->recentHarvestedItems($playthroughId, $seconds);
+        if ($recent === false) {
+            throw new RuntimeException('world_event_history_read_failed');
+        }
+
+        return array_values(array_filter($items, static fn (array $item): bool =>
+            !in_array(strtoupper($item['form_id']) . '|' . strtolower($item['origin_plugin']), $recent, true)));
     }
 
     // A name as a people token entry: trimmed, without the separator.

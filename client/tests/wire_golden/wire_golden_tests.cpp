@@ -758,7 +758,7 @@ std::string encode_trigger(const json::Value& f, const pn::EventContext& c) {
     std::vector<pn::Identity> candidates;
     if (const auto* list = opt(p, "candidates")) candidates = identities(*list);
     return pn::encode_trigger(c, str(p, "kind"), identity(req(p, "actor")), ou64("game_time_ticks"), ostr("instruction"), ostr("text"),
-                              ostr("capture_id"), ou64("previous_context_sequence"), player_serial, parent, candidates);
+                              ostr("capture_id"), ou64("previous_context_sequence"), player_serial, parent, candidates, ostr("performer_role"));
 }
 
 std::string encode_diary(const json::Value& f, const pn::EventContext& c) {
@@ -877,14 +877,19 @@ const std::map<std::string, Encoder>& encoders() {
         {"input_text", [](const json::Value& f, const pn::EventContext& c) {
              const auto& p = req(f, "payload");
              const auto* intent = opt(p, "intent");
+             const auto* role = opt(p, "performer_role");
              return pn::encode_input_text(c, str(p, "text"), control_selection(p),
-                                          intent && intent->as_string() == "conversation" ? pn::TextIntent::conversation : pn::TextIntent::unmarked);
+                                          intent && intent->as_string() == "conversation" ? pn::TextIntent::conversation : pn::TextIntent::unmarked,
+                                          false, nullptr,
+                                          role ? std::optional<std::string>{role->as_string()} : std::nullopt);
          }},
         {"input_audio", [](const json::Value& f, const pn::EventContext& c) {
              const auto& p = req(f, "payload");
              const auto* candidates = opt(p, "name_candidates");
+             const auto* role = opt(p, "performer_role");
              return pn::encode_input_audio(c, media(req(p, "media")), control_selection(p),
-                                           candidates ? identities(*candidates) : std::vector<pn::Identity>{});
+                                           candidates ? identities(*candidates) : std::vector<pn::Identity>{},
+                                           role ? std::optional<std::string>{role->as_string()} : std::nullopt);
          }},
         {"control", [](const json::Value& f, const pn::EventContext& c) {
              const auto& p = req(f, "payload");
@@ -1126,7 +1131,9 @@ json::Value describe(const pn::Payload& payload) {
     return std::visit([](const auto& p) -> json::Value {
         using T = std::decay_t<decltype(p)>;
         if constexpr (std::is_same_v<T, pn::Start>) {
-            return json::Value{pn::object({{"kind", "start"}, {"server_version", p.server_version}, {"conversation_id", p.conversation_id}})};
+            auto description = pn::object({{"kind", "start"}, {"server_version", p.server_version}, {"conversation_id", p.conversation_id}});
+            if (p.music_performance) description.emplace_back("music_performance", true);
+            return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::Dialogue>) {
             json::Value speaker;
             if (const auto* id = std::get_if<pn::Identity>(&p.speaker)) speaker = describe(*id);
@@ -1143,6 +1150,8 @@ json::Value describe(const pn::Payload& payload) {
             if (p.gesture)
                 description.emplace_back("gesture", json::Value{pn::object({{"cue", p.gesture->cue},
                     {"idle_form_id", std::uint64_t{p.gesture->idle_form_id}}})});
+            if (p.music_song_intro) description.emplace_back("music_song_intro", true);
+            if (p.music_song) description.emplace_back("music_song", true);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::Action>) {
             auto description = pn::object({{"kind", "action"}, {"action_id", p.action_id}, {"idempotency_key", p.idempotency_key},
@@ -1225,6 +1234,7 @@ json::Value describe(const pn::Payload& payload) {
             // Only a voice name-addressing answer records its retarget; every older status golden stays as it was.
             if (p.speech_retarget) description.emplace_back("speech_retarget", json::Value{pn::object({
                 {"target", describe(p.speech_retarget->target)}, {"transcript", p.speech_retarget->transcript}})});
+            if (p.music_performance) description.emplace_back("music_performance", true);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::End>) {
             return json::Value{pn::object({{"kind", "end"}, {"status", p.status}})};
