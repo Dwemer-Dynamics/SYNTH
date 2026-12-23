@@ -78,6 +78,7 @@
                 "HUD": [
                     ["Behavior.ShowAISubtitles", "Show AI Subtitles", "toggle", "Show Fallout-style subtitles while AI voices play."],
                     ["Menu.UiScale", "Menu Scale", "integer", "Enlarge the flat menu, wheel, and chat where space allows. Applies on settings reload. 100% is normal size.", 100.0, 200.0, 10.0],
+                    ["Menu.RecentContext", "Recent Context", "toggle", "Flat only. Show the latest conversation lines in a corner while you play."],
                     ["Menu.ThemeColour", "Theme Colour", "choice", "Colour of SYNTH menus, chat, prompts and the status HUD. Match Game HUD Colour follows your HUD colour from the game settings. A theme pack wins over this. Flat only.", 0.0, 4.0, 1.0, ["Pip-Boy Green", "Amber", "Blue", "White", "Match Game HUD Colour"]],
                     ["PipVision.AutoPortraits", "Automatic NPC Portraits", "toggle", "Flat only. Capture a missing portrait when aiming at an NPC. Waits 15 s between portraits."],
                     ["Server.ConnectionNotice", "Server Connection Notice", "toggle", "Show a notice when the SYNTH server disconnects or reconnects."]

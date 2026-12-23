@@ -1,0 +1,31 @@
+<!doctype html>
+<!--
+    SYNTH Recent Context viewer, the passive panel of CHIM 4's chat.html (#chim-chatbox-viewer). While the game has the
+    keyboard it shows the load's latest lines in the chosen corner. The plugin shows this view and never focuses it, so
+    it takes no mouse or keyboard; it hides while a game menu, the chat or another SYNTH page is open.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <title>SYNTH Recent Context</title>
+    <link rel="stylesheet" href="menu.css">
+    <link rel="stylesheet" href="recent.css">
+    <link rel="stylesheet" href="theme/layout.css">
+    <link rel="stylesheet" href="theme/default.css">
+    <link rel="stylesheet" href="theme/override.css">
+    <script src="theme.js"></script>
+</head>
+<body>
+    <div id="recent-viewer" data-corner="tr" hidden>
+        <section id="recent-panel" aria-label="Recent Context">
+            <h2>Recent</h2>
+            <div id="recent-body">
+                <div id="recent-log" role="log" aria-label="Conversation"></div>
+                <div id="recent-empty">Nothing said yet.</div>
+            </div>
+        </section>
+    </div>
+    <script src="recent.js"></script>
+</body>
+</html>

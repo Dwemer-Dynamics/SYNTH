@@ -1,5 +1,5 @@
 /**
- * World Knowledge Dynamic Rules Browser, Editor & Import/Export (mounted on view=dynamic).
+ * World State rules: list, editor, upload and export (mounted on view=dynamic), laid out as CHIM 4's World Oghma.
  *
  * Calls /api/v1/edit/worldknowledge-updates/rules*:
  * - GET    .../rules?q=&source=&state=&limit=&offset=
@@ -14,7 +14,7 @@
 (() => {
     'use strict';
 
-    const PAGE_SIZE = 25;
+    const PAGE_SIZE = 50;
 
     const boot = () => {
         const root = document.querySelector('[data-page="worldknowledge-dynamic"]');
@@ -22,47 +22,47 @@
         if (!root || !sec || !window.SynthUi) return;
 
         const {h, api, status, toast} = SynthUi;
+        const {filterRow, countBar, pager: pagerButtons, tags, badge, words, playerText, empty} = WkList;
         const url = SynthUi.url.for(root);
         const controller = new AbortController();
         const signal = controller.signal;
         window.addEventListener('pagehide', event => { if (!event.persisted) controller.abort(); });
 
-        const sourceGroup = sec.querySelector('[data-rules-source-group]');
-        const stateGroup = sec.querySelector('[data-rules-state-group]');
+        const filterHost = sec.querySelector('[data-rules-filters]');
+        const countsLine = root.querySelector('[data-rules-counts]');
         const searchForm = sec.querySelector('[data-rules-search-form]');
         const statusLine = sec.querySelector('[data-rules-status]');
-        const tbody = sec.querySelector('[data-rules-rows]');
+        const listHost = sec.querySelector('[data-rules-list]');
         const pager = sec.querySelector('[data-rules-pager]');
         const addBtn = sec.querySelector('[data-rules-add]');
-        const exportBtn = sec.querySelector('[data-rules-export]');
+        const exportBtn = root.querySelector('[data-rules-export]');
 
-        const importFile = sec.querySelector('[data-rules-import-file]');
-        const importText = sec.querySelector('[data-rules-import-text]');
-        const replaceManual = sec.querySelector('[data-rules-replace-manual]');
-        const importPreviewBtn = sec.querySelector('[data-rules-import-preview]');
-        const importApplyBtn = sec.querySelector('[data-rules-import-apply]');
-        const importResult = sec.querySelector('[data-rules-import-result]');
+        const importFile = root.querySelector('[data-rules-import-file]');
+        const importText = root.querySelector('[data-rules-import-text]');
+        const replaceManual = root.querySelector('[data-rules-replace-manual]');
+        const importPreviewBtn = root.querySelector('[data-rules-import-preview]');
+        const importApplyBtn = root.querySelector('[data-rules-import-apply]');
+        const importResult = root.querySelector('[data-rules-import-result]');
 
         const dialog = root.querySelector('[data-rule-dialog]');
         const dialogForm = dialog.querySelector('form');
         const dialogTitle = dialog.querySelector('[data-rule-dialog-title]');
         const dialogFields = dialog.querySelector('[data-rule-fields]');
         const dialogSave = dialog.querySelector('[data-rule-save]');
+        const dialogToggle = dialog.querySelector('[data-rule-toggle]');
+        const dialogRemove = dialog.querySelector('[data-rule-remove]');
 
-        // Adopt shared dialog frame and replace the raw Rule ID column with Trigger + This Save.
+        // Adopt the shared dialog frame.
         dialog.querySelector('.library-dialog-head')?.classList.add('synth-dialog-head');
         dialog.querySelector('[data-rule-close]')?.classList.add('synth-dialog-close');
         dialog.querySelector('.library-dialog-actions')?.classList.add('synth-dialog-foot');
-        if (addBtn) addBtn.textContent = 'Add Rule';
-        const rulesHeadRow = sec.querySelector('.wk-rules-table thead tr');
-        if (rulesHeadRow) {
-            rulesHeadRow.replaceChildren(...['Trigger', 'Topics & Appends', 'Source', 'State', 'This Save', 'Actions'].map(label => h('th', {scope: 'col', text: label})));
-        }
 
         const filter = {source: '', state: '', q: '', offset: 0};
         let jsonMode = false;
         let choicesCache = null;
-        let lastCounts = null;
+        // The rule open in the dialog, so parts the form has no field for (further articles, faction triggers) are saved back.
+        let openItem = null;
+        let baseRule = null;
         let pendingImportDoc = null;
 
         const downloadJson = (filename, obj) => {
@@ -76,57 +76,24 @@
             setTimeout(() => URL.revokeObjectURL(href), 1500);
         };
 
-        const renderFilterButtons = () => {
-            const c = lastCounts || {};
-            const sources = [
-                ['', `All${c.total != null ? ` (${c.total})` : ''}`],
-                ['stock', `Stock${c.stock != null ? ` (${c.stock})` : ''}`],
-                ['plugin', `Plugin${c.plugin != null ? ` (${c.plugin})` : ''}`],
-                ['custom', `Custom${c.custom != null ? ` (${c.custom})` : ''}`],
-                ['manual', `Manual${c.manual != null ? ` (${c.manual})` : ''}`],
-            ];
-            sourceGroup.replaceChildren(...sources.map(([val, label]) => {
-                const btn = h('button', {
-                    type: 'button',
-                    class: 'btn-sm' + (filter.source === val ? ' btn-primary' : ''),
-                    'aria-pressed': String(filter.source === val),
-                    'data-rule-source': val || 'all',
-                    text: label,
-                });
-                btn.addEventListener('click', () => { filter.source = val; filter.offset = 0; load(); });
-                return btn;
-            }));
-
-            const states = [
-                ['', 'All States'],
-                ['applies', 'Active'],
-                ['off', 'Disabled'],
-                ['reached', `Reached${c.reached != null ? ` (${c.reached})` : ''}`],
-                ['waiting', 'Waiting'],
-            ];
-            stateGroup.replaceChildren(...states.map(([val, label]) => {
-                const btn = h('button', {
-                    type: 'button',
-                    class: 'btn-sm' + (filter.state === val ? ' btn-primary' : ''),
-                    'aria-pressed': String(filter.state === val),
-                    'data-rule-state': val || 'all',
-                    text: label,
-                });
-                btn.addEventListener('click', () => { filter.state = val; filter.offset = 0; load(); });
-                return btn;
-            }));
+        const renderFilters = () => {
+            const row = (label, key, options) => filterRow({label, options, value: filter[key], onPick: value => {
+                filter[key] = value;
+                filter.offset = 0;
+                renderFilters();
+                load();
+            }});
+            filterHost.replaceChildren(
+                row('Source', 'source', [['', 'All'], ['stock', 'Stock'], ['plugin', 'Plugin'], ['custom', 'Custom'], ['manual', 'Manual']]),
+                row('State', 'state', [['', 'All'], ['applies', 'Applies'], ['off', 'Off'], ['reached', 'Reached'], ['waiting', 'Not Reached']]));
         };
 
-        const describeTrigger = trig => {
-            if (!trig || typeof trig !== 'object') return '—';
-            const kind = trig.kind || 'quest_stage';
-            if (kind === 'quest_stage') {
-                return `Quest ${trig.editor_id || trig.form_id || '?'} (${trig.plugin || 'Fallout4.esm'}) stage ${trig.stage ?? '?'}`;
-            }
-            if (kind === 'actor_death') {
-                return `Actor death: ${trig.editor_id || trig.form_id || '?'} (${trig.plugin || 'Fallout4.esm'})`;
-            }
-            return `${kind}: ${trig.editor_id || trig.owner || trig.settlement || trig.form_id || ''}`;
+        // "MQ102 · stage 10", "PrestonGarvey · death", "Sanctuary · settlement control".
+        const describeTrigger = trigger => {
+            const kind = trigger?.kind || 'quest_stage';
+            const name = trigger?.editor_id || trigger?.owner || trigger?.settlement || trigger?.form_id || '?';
+            if (kind === 'quest_stage') return `${name} · stage ${trigger?.stage ?? '?'}`;
+            return `${name} · ${kind === 'actor_death' ? 'death' : words(kind).toLowerCase()}`;
         };
 
         const loadChoices = async () => {
@@ -146,17 +113,20 @@
             const topic = f.topic.value.trim().toLowerCase();
             const basicText = f.basic_text.value.trim();
             const advText = f.advanced_text.value.trim();
-            const trigger = {kind};
+            const trigger = {...(baseRule?.trigger?.kind === kind ? baseRule.trigger : {}), kind};
+            for (const field of ['plugin', 'form_id', 'editor_id', 'stage']) delete trigger[field];
             if (f.plugin.value.trim()) trigger.plugin = f.plugin.value.trim();
             if (f.form_id.value.trim()) trigger.form_id = f.form_id.value.trim();
             if (f.editor_id.value.trim()) trigger.editor_id = f.editor_id.value.trim();
             if (kind === 'quest_stage') trigger.stage = Number.parseInt(f.stage.value || '0', 10) || 0;
-            const append = {topic};
+            const append = {...baseRule?.appends?.[0], topic};
+            for (const field of ['basic_text', 'basic_tags', 'advanced_text', 'advanced_tags']) delete append[field];
             if (basicText) append.basic_text = basicText;
             if (f.basic_tags.value.trim()) append.basic_tags = f.basic_tags.value.trim();
             if (advText) append.advanced_text = advText;
             if (f.advanced_tags.value.trim()) append.advanced_tags = f.advanced_tags.value.trim();
-            const ruleObj = {id, trigger, appends: [append]};
+            const ruleObj = {...baseRule, id, trigger, appends: [append, ...(baseRule?.appends || []).slice(1)]};
+            delete ruleObj.note;
             if (f.note.value.trim()) ruleObj.note = f.note.value.trim();
             return ruleObj;
         };
@@ -168,6 +138,13 @@
             const firstAppend = Array.isArray(rule?.appends) && rule.appends[0] ? rule.appends[0] : {};
             const isEdit = !!existingItem;
             jsonMode = false;
+            openItem = existingItem;
+            baseRule = rule;
+            const removable = isEdit && (existingItem.source === 'manual' || existingItem.source === 'custom' || existingItem.overridden);
+            dialogToggle.hidden = !isEdit;
+            dialogToggle.textContent = existingItem?.status === 'active' ? 'Turn Off' : 'Turn On';
+            dialogRemove.hidden = !removable;
+            dialogRemove.textContent = existingItem?.overridden ? 'Revert To Stock' : 'Delete';
             dialogTitle.textContent = isEdit ? 'Edit Rule' : 'Add Rule';
 
             const topicListId = 'wk-rule-topic-choices';
@@ -279,6 +256,7 @@
                         f.advanced_text.value = ap.advanced_text || '';
                         f.advanced_tags.value = ap.advanced_tags || '';
                         f.note.value = parsed.note || '';
+                        baseRule = parsed;
                         jsonMode = false;
                     } catch (err) {
                         status(errLine, err?.message || 'Fix invalid JSON before returning to the form.', 'error');
@@ -295,10 +273,12 @@
                 jsonEditor
             );
             const subtitle = isEdit
-                ? h('p', {class: 'synth-muted', text: `${existingItem.source || 'stock'}${existingItem.overridden ? ' (replaces stock rule)' : ''} · ${existingItem.status === 'active' ? 'Active' : 'Disabled'}`})
+                ? h('p', {class: 'synth-muted', text: `${words(existingItem.source || 'stock')}${existingItem.overridden ? ' (replaces the stock rule)' : ''} · ${existingItem.status === 'active' ? 'Applies' : 'Off'}`
+                    + (rule?.appends?.length > 1 ? ` · Adds to ${rule.appends.length} articles; this form edits the first, and Edit As JSON shows them all.` : '')
+                    + (existingItem.source === 'stock' ? ' · Saving keeps the stock rule and stores your version in its place.' : '')})
                 : null;
 
-            dialogFields.replaceChildren(subtitle, errLine, datalist, formSections, advancedBox);
+            dialogFields.replaceChildren(...(subtitle ? [subtitle] : []), errLine, datalist, formSections, advancedBox);
             dialog.showModal();
         };
 
@@ -351,6 +331,7 @@
         dialog.querySelector('[data-rule-cancel]').addEventListener('click', () => dialog.close());
 
         const toggleRule = async (ruleId, enable) => {
+            dialogToggle.disabled = true;
             try {
                 await api.json(url.edit(`/worldknowledge-updates/rules/${encodeURIComponent(ruleId)}/${enable ? 'enable' : 'disable'}`), {
                     method: 'POST',
@@ -358,18 +339,21 @@
                     purpose: api.EDIT,
                     signal,
                 });
+                dialog.close();
                 toast(enable ? 'Rule turned on.' : 'Rule turned off.');
                 await load();
                 window.dispatchEvent(new CustomEvent('wk:rules-changed'));
                 window.dispatchEvent(new CustomEvent('wk:dynamic-changed'));
             } catch (err) {
                 if (err?.name === 'AbortError') return;
-                status(statusLine, err?.message || 'Could not update rule status.', 'error');
+                status(dialogFields.querySelector('[data-rule-error]'), err?.message || 'Could not update rule status.', 'error');
+            } finally {
+                dialogToggle.disabled = false;
             }
         };
 
         const revertOrDeleteRule = async item => {
-            const label = item.overridden ? `Revert stock override for ${item.rule_id}?` : `Delete custom rule ${item.rule_id}?`;
+            const label = item.overridden ? `Remove your version of ${item.rule_id} and use the stock rule again?` : `Delete the rule ${item.rule_id}?`;
             if (!window.confirm(label)) return;
             try {
                 await api.json(url.edit(`/worldknowledge-updates/rules/${encodeURIComponent(item.rule_id)}`), {
@@ -377,84 +361,71 @@
                     purpose: api.EDIT,
                     signal,
                 });
+                dialog.close();
                 toast(item.overridden ? 'Rule reverted to stock.' : 'Rule deleted.');
                 await load();
                 window.dispatchEvent(new CustomEvent('wk:rules-changed'));
                 window.dispatchEvent(new CustomEvent('wk:dynamic-changed'));
             } catch (err) {
                 if (err?.name === 'AbortError') return;
-                status(statusLine, err?.message || 'Could not remove rule.', 'error');
+                status(dialogFields.querySelector('[data-rule-error]'), err?.message || 'Could not remove rule.', 'error');
             }
         };
 
+        // One text cell: the full appended text, under its article's name when the rule adds to several.
+        const textCell = (appends, field) => {
+            const parts = appends.filter(append => append[field]);
+            if (!parts.length) return h('td', {class: 'wk-none', text: 'None'});
+            return h('td', {class: 'wk-text'}, parts.map(append => h('div', {class: 'wk-append'},
+                appends.length > 1 ? h('strong', {text: `${words(append.topic)}: `}) : null, playerText(append[field]))));
+        };
+        const ruleRow = item => {
+            const applies = item.status === 'active';
+            const appends = Array.isArray(item.rule?.appends) ? item.rule.appends : [];
+            const source = item.source || 'stock';
+            const trigger = item.rule?.trigger;
+            const edit = h('button', {type: 'button', text: 'Edit', 'aria-label': `Edit rule ${item.rule_id}`});
+            edit.addEventListener('click', () => openRuleModal(item));
+            return h('tr', {class: applies ? null : 'is-off', 'data-rule-id': item.rule_id},
+                h('td', {title: `Rule ID: ${item.rule_id}`}, h('strong', {text: describeTrigger(trigger)}),
+                    item.rule?.note ? h('div', {class: 'wk-none', text: item.rule.note}) : null),
+                h('td', {}, tags(appends.map(append => append.topic))),
+                textCell(appends, 'basic_text'),
+                textCell(appends, 'advanced_text'),
+                h('td', {}, h('span', {class: `wk-source-pill is-${source}`, text: words(source)}), item.overridden ? h('div', {class: 'wk-none', text: 'Replaces stock'}) : null),
+                h('td', {}, badge(applies ? 'Applies' : 'Off', applies ? 'on' : 'off')),
+                h('td', {class: item.reached ? null : 'wk-none', text: item.reached ? 'Reached' : 'Not reached'}),
+                h('td', {}, h('div', {class: 'wk-row-actions'}, edit)));
+        };
         const renderRows = res => {
-            lastCounts = res.counts || {};
-            renderFilterButtons();
+            const counts = res.counts || {};
+            countsLine.textContent = `${counts.stock || 0} stock, ${counts.plugin || 0} plugin, ${counts.custom || 0} custom and ${counts.manual || 0} manual rules; ${counts.reached || 0} reached in this save.`;
             const items = Array.isArray(res.items) ? res.items : [];
             const total = Number(res.total || 0);
+            status(statusLine, '');
+            pager.replaceChildren(...(items.length ? pagerButtons({offset: filter.offset, total, size: PAGE_SIZE, onGo: offset => { filter.offset = offset; load(); }}) : []));
             if (!items.length) {
-                status(statusLine, 'No dynamic rules match these filters.');
-                tbody.replaceChildren(h('tr', {}, h('td', {colspan: 6, class: 'synth-muted', text: 'No matching rules.'})));
-                pager.hidden = true;
+                const clear = h('button', {type: 'button', text: 'Clear search and filters'});
+                clear.addEventListener('click', () => {
+                    Object.assign(filter, {source: '', state: '', q: '', offset: 0});
+                    searchForm.reset();
+                    renderFilters();
+                    load();
+                });
+                listHost.replaceChildren(empty('No rules match.', clear));
                 return;
             }
-            status(statusLine, `Showing ${filter.offset + 1}–${filter.offset + items.length} of ${total} rules (catalog total: ${lastCounts.total ?? total}).`);
-
-            tbody.replaceChildren(...items.map(item => {
-                const isActive = item.status === 'active';
-                const appends = Array.isArray(item.rule?.appends) ? item.rule.appends : [];
-                const toggleBtn = h('button', {
-                    type: 'button',
-                    class: 'btn-sm',
-                    'data-rule-toggle': item.rule_id,
-                    text: isActive ? 'Disable' : 'Enable',
-                });
-                toggleBtn.addEventListener('click', () => toggleRule(item.rule_id, !isActive));
-
-                const editBtn = h('button', {type: 'button', class: 'btn-sm', text: item.source === 'stock' ? 'Override' : 'Edit'});
-                editBtn.addEventListener('click', () => openRuleModal(item));
-
-                const actions = [toggleBtn, editBtn];
-                if (item.source === 'manual' || item.source === 'custom' || item.overridden) {
-                    const delBtn = h('button', {type: 'button', class: 'btn-sm danger', text: item.overridden ? 'Revert' : 'Delete'});
-                    delBtn.addEventListener('click', () => revertOrDeleteRule(item));
-                    actions.push(delBtn);
-                }
-
-                // Keep the raw Rule ID out of the table; expose it on the Trigger cell tooltip and inside Advanced JSON.
-                return h('tr', {class: isActive ? '' : 'is-suppressed', 'data-rule-id': item.rule_id},
-                    h('td', {title: `Rule ID: ${item.rule_id}`},
-                        describeTrigger(item.rule?.trigger),
-                        item.overridden ? h('div', {class: 'wk-sub-meta', text: 'Overridden'}) : null
-                    ),
-                    h('td', {}, appends.map(ap => h('div', {class: 'wk-rule-append'},
-                        h('strong', {class: 'synth-mono', text: ap.topic}),
-                        ': ',
-                        String(ap.basic_text || ap.advanced_text || '').slice(0, 140)
-                    ))),
-                    h('td', {}, h('span', {class: 'wk-source-pill is-' + (item.source === 'manual' ? 'manual' : item.source === 'custom' ? 'custom' : 'stock'), text: item.source || 'stock'})),
-                    h('td', {}, h('span', {class: 'synth-pill' + (isActive ? ' is-ok' : ''), text: isActive ? 'Active' : 'Disabled'})),
-                    h('td', {}, item.reached ? h('span', {class: 'synth-pill is-ok', text: 'Reached'}) : h('span', {class: 'synth-muted', text: 'Waiting'})),
-                    h('td', {class: 'library-actions'}, ...actions)
-                );
-            }));
-
-            const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-            const curPage = Math.floor(filter.offset / PAGE_SIZE);
-            if (pages > 1) {
-                pager.hidden = false;
-                const prev = h('button', {type: 'button', class: 'btn-sm', disabled: curPage === 0, text: 'Previous'});
-                const next = h('button', {type: 'button', class: 'btn-sm', disabled: curPage >= pages - 1, text: 'Next'});
-                prev.addEventListener('click', () => { filter.offset = Math.max(0, filter.offset - PAGE_SIZE); load(); });
-                next.addEventListener('click', () => { filter.offset += PAGE_SIZE; load(); });
-                pager.replaceChildren(prev, h('span', {class: 'synth-muted', text: `Page ${curPage + 1} of ${pages}`}), next);
-            } else {
-                pager.hidden = true;
-            }
+            const columns = ['Trigger', 'Appends To', 'Basic Text', 'Advanced Text', 'Source', 'State', 'This Save', 'Actions'];
+            listHost.replaceChildren(
+                countBar({offset: filter.offset, shown: items.length, total, size: PAGE_SIZE, noun: total === 1 ? 'rule' : 'rules'}),
+                h('div', {class: 'wk-pane', tabindex: '0', role: 'region', 'aria-label': 'World State rules'},
+                    h('table', {class: 'synth-table wk-rules-table'},
+                        h('thead', {}, h('tr', {}, columns.map(text => h('th', {scope: 'col', text})))),
+                        h('tbody', {}, items.map(ruleRow)))));
         };
 
         const load = async () => {
-            status(statusLine, 'Loading dynamic rules…');
+            status(statusLine, 'Loading rules…');
             try {
                 const qs = SynthUi.url.query({
                     q: filter.q,
@@ -467,7 +438,7 @@
                 renderRows(res);
             } catch (err) {
                 if (err?.name === 'AbortError') return;
-                status(statusLine, err?.message || 'Could not load dynamic rules.', 'error');
+                status(statusLine, err?.message || 'Could not load the rules.', 'error');
             }
         };
 
@@ -475,10 +446,10 @@
             try {
                 const res = await api.json(url.edit('/worldknowledge-updates/rules/export'), {signal});
                 downloadJson('worldknowledge-dynamic-rules.json', res);
-                toast(`Exported ${res.count || 0} authored dynamic rule(s).`);
+                toast(`Exported ${res.count || 0} custom and manual rules.`);
             } catch (err) {
                 if (err?.name === 'AbortError') return;
-                status(statusLine, err?.message || 'Could not export rules.', 'error');
+                importResult.replaceChildren(h('p', {class: 'synth-status', 'data-kind': 'error', role: 'alert', text: err?.message || 'Could not export the rules.'}));
             }
         });
 
@@ -506,11 +477,11 @@
                 importResult.replaceChildren(h('p', {
                     class: 'synth-status',
                     role: 'status',
-                    text: `Preview: ${s.total || 0} rules (${s.new || 0} new, ${s.override_stock || 0} stock overrides, ${s.update_existing || 0} updates, ${s.skipped_manual || 0} manual skipped).`,
+                    text: `Reviewed ${s.total || 0} rules: ${s.new || 0} new, ${s.override_stock || 0} replacing stock rules, ${s.update_existing || 0} updates, ${s.skipped_manual || 0} manual rules kept. Store Upload saves them.`,
                 }));
             } catch (err) {
                 if (err?.name === 'AbortError') return;
-                importResult.replaceChildren(h('p', {class: 'synth-status', 'data-kind': 'error', role: 'alert', text: err?.message || 'Import preview failed.'}));
+                importResult.replaceChildren(h('p', {class: 'synth-status', 'data-kind': 'error', role: 'alert', text: err?.message || 'The upload could not be reviewed.'}));
             }
         });
 
@@ -528,19 +499,21 @@
                 importResult.replaceChildren(h('p', {
                     class: 'synth-status',
                     role: 'status',
-                    text: `Imported ${res.imported || 0} rule(s). Appends: +${res.appends_added || 0} / -${res.appends_removed || 0}.`,
+                    text: `Stored ${res.imported || 0} rules. This save: ${res.appends_added || 0} texts added, ${res.appends_removed || 0} removed.`,
                 }));
-                toast(`Imported ${res.imported || 0} dynamic rule(s).`);
+                toast(`Stored ${res.imported || 0} rules.`);
                 await load();
                 window.dispatchEvent(new CustomEvent('wk:rules-changed'));
                 window.dispatchEvent(new CustomEvent('wk:dynamic-changed'));
             } catch (err) {
                 if (err?.name === 'AbortError') return;
-                importResult.replaceChildren(h('p', {class: 'synth-status', 'data-kind': 'error', role: 'alert', text: err?.message || 'Import apply failed.'}));
+                importResult.replaceChildren(h('p', {class: 'synth-status', 'data-kind': 'error', role: 'alert', text: err?.message || 'The upload was not stored.'}));
             }
         });
 
         addBtn.addEventListener('click', () => openRuleModal(null));
+        dialogToggle.addEventListener('click', () => toggleRule(openItem.rule_id, openItem.status !== 'active'));
+        dialogRemove.addEventListener('click', () => revertOrDeleteRule(openItem));
         searchForm.addEventListener('submit', event => {
             event.preventDefault();
             filter.q = searchForm.elements.q.value.trim();
@@ -548,7 +521,7 @@
             load();
         });
 
-        renderFilterButtons();
+        renderFilters();
         load();
     };
 

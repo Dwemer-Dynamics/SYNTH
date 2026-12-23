@@ -4,9 +4,9 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: 30px;
-    margin-bottom: 30px;
+    margin-bottom: 24px;
 }
-.descriptions-page .library-card { margin: 0; padding: 12px 25px; overflow-wrap: anywhere; }
+.descriptions-page .library-card { margin: 0; padding: 13px 25px; overflow-wrap: anywhere; }
 .descriptions-page .library-card[open] { padding-block: 25px; }
 .descriptions-page .library-card > summary { color: var(--synth-accent); }
 .descriptions-page .library-card > summary h2 { font-size: 1.4rem; line-height: 1.125; }
@@ -30,24 +30,17 @@
 .descriptions-page .library-filter-label { padding-top: 7px; white-space: nowrap; color: var(--synth-accent); }
 /* Override the legacy theme's important button defaults inside this toolbar only. */
 .descriptions-page .library-toolbar button { margin: 0 !important; }
-.descriptions-page .library-filter-buttons button {
-    min-height: 30px !important;
-    padding: 2px 8px !important;
-}
 .descriptions-page .library-filter-buttons button.is-active {
     background: var(--synth-accent-selected) !important;
     border-color: var(--synth-accent) !important;
     color: var(--synth-accent) !important;
 }
-.descriptions-page .library-source .synth-pill { background: var(--synth-surface-2); border: 1px solid var(--synth-border); }
-.descriptions-page .library-source-stock { color: var(--synth-text); }
 .descriptions-page .library-search-row { padding-top: 10px; border-top: 1px solid var(--synth-border); }
-.descriptions-page .library-search { margin-left: auto; flex: 0 1 380px; min-width: 0; }
+.descriptions-page .library-search { margin-left: auto; flex: 0 1 380px; gap: 8px; min-width: 0; }
 .descriptions-page .synth-table-scroll { margin-top: 20px; max-height: clamp(240px, 100vh - 450px, 540px); overflow: auto; }
 .descriptions-page .library-table :is(th, td) { padding: 9px 10px; font-size: .8rem; line-height: 1.5; }
 .descriptions-page .library-table .synth-mono { min-width: 100px; }
 .descriptions-page .library-table :nth-child(2):is(th, td) { min-width: 120px; }
-.descriptions-page .library-table th { position: sticky; top: 0; z-index: 1; }
 
 @media (max-width: 768px) {
     .descriptions-page .item-cards { grid-template-columns: minmax(0, 1fr); }
@@ -57,7 +50,6 @@
 @container (max-width: 560px) {
     .descriptions-page .library-filters > .library-filter { flex-direction: column; flex-basis: 100%; }
     .descriptions-page .library-filter-label { padding-top: 0; line-height: 1.5; }
-    .descriptions-page [data-library-letters] button { min-width: 28px; padding-inline: 4px !important; }
     .descriptions-page .library-search-row { flex-direction: column; align-items: stretch; gap: 10px; }
     .descriptions-page .library-search { flex-basis: auto; flex-wrap: wrap; gap: 8px; margin: 0; }
     .descriptions-page .library-search input { flex-basis: 100%; max-width: none; }

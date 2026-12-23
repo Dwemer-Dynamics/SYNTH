@@ -1,61 +1,108 @@
 /*
-  World Knowledge Gameplay & Happening-Grouped Rumors styles (templates/worldknowledge-play.twig).
+  World Knowledge > Dynamic Knowledge (templates/worldknowledge-play.twig), sized as CHIM 4's Dynamic Oghma. The cards,
+  toolbar, table pane, pager, tags and badges are worldknowledge.css's.
 */
-.wk-gameplay-stack { display: flex; flex-direction: column; gap: 14px; }
-.wk-gp-cursors { margin-top: 8px; font-size: .8rem; overflow-wrap: anywhere; }
-.wk-how-list { margin: 8px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: .86rem; line-height: 1.48; }
-.wk-add-rumor-form label { margin: 6px 0 !important; }
-.wk-gp-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
-.wk-gp-list-head h2 { margin: 0; font-size: 1.15rem; color: var(--synth-accent); }
-.wk-gp-switch { display: inline-flex; gap: 6px; }
-.wk-gp-filters label { margin: 0 !important; min-width: 140px; }
-.wk-gp-cards { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 
-.wk-rumor-card {
-    padding: 12px 14px; border: 1px solid var(--synth-border); border-radius: 8px;
-    background: var(--synth-surface-2); display: flex; flex-direction: column; gap: 8px;
+/* Summary strip */
+.wk-gp-summary {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin: 0 0 14px; padding: 12px 16px;
+    border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(255, 255, 255, .03);
 }
-.wk-rumor-card.is-suppressed { opacity: .6; border-style: dashed; }
-.wk-rumor-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.wk-rumor-pills, .wk-rumor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.wk-rumor-text { margin: 0; font-size: .94rem; line-height: 1.45; }
-.wk-rumor-meta, .wk-rumor-renewals { margin: 0; font-size: .8rem; }
+.wk-gp-summary p { margin: 0; }
+.wk-gp-state { display: flex; flex: 1 1 320px; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wk-gp-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: rgba(160, 160, 160, .15); color: #bdbdbd; font-size: .85em; font-weight: 600; }
+.wk-gp-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.wk-gp-pill.is-on { background: rgba(110, 190, 110, .15); color: #9fd49f; }
+.wk-gp-pill.is-shadow { background: rgba(var(--synth-accent-rgb), .15); color: var(--synth-accent-bright); }
+.wk-gp-worker { color: var(--synth-text-muted); font-size: .85em; }
+.wk-gp-tiles { display: grid; grid-template-columns: repeat(4, minmax(92px, 1fr)); gap: 8px; }
+.wk-gp-tiles[hidden] { display: none; }
+.wk-gp-tiles--rumors { grid-template-columns: repeat(5, 88px); margin: 0 0 14px; }
+.worldknowledge-page button.wk-gp-tile {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 0 !important; margin: 0 !important; padding: 8px 12px !important;
+    border: 1px solid #353535 !important; border-radius: 6px; background: #1f1f1f !important; color: var(--synth-text) !important; font-weight: 400; line-height: 1.2;
+}
+.worldknowledge-page button.wk-gp-tile:is(:hover, [aria-pressed="true"]) { border-color: var(--synth-accent) !important; }
+.wk-gp-tile-value { color: var(--synth-accent); font-size: 1.35rem; font-weight: 700; line-height: 1.2; }
+.wk-gp-tile-label { color: #b8b8b8; font-size: .78rem; }
 
-.wk-sev-pill {
-    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .74rem; font-weight: 700;
-    text-transform: capitalize; border: 1px solid var(--synth-border);
-}
-.wk-sev-pill.is-minor { background: rgba(138, 146, 158, .15); color: #cfd6e0; }
-.wk-sev-pill.is-notable { background: rgba(111, 155, 209, .18); border-color: #5b82b3; color: #b7d3f5; }
-.wk-sev-pill.is-major { background: rgba(242, 154, 46, .2); border-color: var(--synth-accent); color: #ffd49c; }
-.wk-sev-pill.is-legendary { background: rgba(208, 122, 154, .22); border-color: #d07a9a; color: #f7c6da; }
+/* How It Works */
+.wk-gp-how { margin: 8px 0 12px; padding-left: 20px; color: var(--synth-text-muted); font-size: .95em; line-height: 1.55; }
+.wk-gp-how li + li { margin-top: 4px; }
+.wk-gp-how strong { color: var(--synth-text); }
 
-/* Reach timeline */
-.wk-reach-timeline {
-    list-style: none; margin: 2px 0 0; padding: 0;
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px;
-}
-.wk-reach-step {
-    padding: 6px 8px; border-radius: 6px; border: 1px solid var(--synth-border);
-    background: rgba(0, 0, 0, .2); font-size: .76rem; display: flex; flex-direction: column; gap: 2px;
-}
-.wk-reach-step.is-reached { border-color: rgba(242, 154, 46, .5); background: rgba(242, 154, 46, .1); }
-.wk-reach-step strong { text-transform: capitalize; color: var(--synth-text); }
-.wk-reach-when { color: var(--synth-accent); font-weight: 600; }
-.wk-learned-table { width: 100%; min-width: 700px; }
+/* Add Rumor: Where, Type and Game Days on one row, the text under them. */
+.wk-rumor-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px 12px; align-items: end; margin: 0; }
+.wk-rumor-form label { display: flex; flex-direction: column; gap: 3px; min-width: 0; margin: 0 !important; color: var(--synth-accent); font-size: .9em; }
+.wk-rumor-form label[hidden] { display: none; }
+.wk-rumor-form :is(input, select, textarea) { box-sizing: border-box; width: 100%; min-width: 0; max-width: none; margin: 0 !important; }
+.wk-rumor-form textarea { min-height: 62px; resize: vertical; }
+.wk-rumor-form .wk-rumor-wide { grid-column: 1 / -1; }
+.wk-rumor-submit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 15px; }
+/* As CHIM's, a plain button; the theme paints every submit green. */
+.worldknowledge-page.worldknowledge-page .wk-rumor-submit button[type="submit"] { margin: 0 !important; border-color: #565656 !important; background: #3b3b3b !important; color: var(--synth-text) !important; }
+.wk-rumor-submit label { flex-direction: row; align-items: center; gap: 8px; }
+.wk-rumor-submit select { width: auto; }
+.wk-rumor-form .synth-status { margin: 0; }
 
-/* Grouped settings panel */
-.wk-gp-settings { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
-.wk-settings-group { padding: 10px 14px; border: 1px solid var(--synth-border); border-radius: 8px; margin: 0; }
-.wk-settings-group legend { color: var(--synth-accent); font-weight: 700; padding: 0 6px; }
-.wk-setting-row {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .06);
+/* Settings: label left, value right; the open one shows its control. */
+.wk-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 4px 20px; margin-bottom: 12px; }
+.wk-sets h3 { margin: 10px 0 4px; color: var(--synth-text-muted); font-family: inherit; font-size: .78em; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.worldknowledge-page button.wk-set-line {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; min-height: 0 !important; margin: 0 !important; padding: 2px 0 !important;
+    border: 0 !important; background: none !important; color: var(--synth-accent-bright) !important; font-size: .9em !important; font-weight: 400; line-height: 1.35; text-align: left; white-space: normal;
 }
-.wk-setting-row:last-child { border-bottom: 0; }
-.wk-setting-info { flex: 1 1 260px; min-width: 0; }
-.wk-setting-info strong { display: block; font-size: .82rem; overflow-wrap: anywhere; }
-.wk-setting-info small { display: block; font-size: .76rem; }
-.wk-setting-ctrl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.wk-setting-ctrl input:not([type="checkbox"]), .wk-setting-ctrl select { width: auto; min-width: 110px; max-width: 220px; margin: 0 !important; }
-.wk-setting-saved { font-size: .76rem; }
+.worldknowledge-page button.wk-set-line:hover > span:first-child { color: var(--synth-accent); text-decoration: underline; }
+.wk-set-value { flex: none; max-width: 50%; color: #bdbdbd; font-variant-numeric: tabular-nums; text-align: right; }
+.wk-set-value.is-changed { color: var(--synth-accent); font-weight: 600; }
+.wk-set-edit { margin: 4px 0 8px; padding: 8px 10px; border: 1px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-2); font-size: .9em; }
+.wk-set-edit > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.wk-set-edit :is(input, select) { box-sizing: border-box; flex: 1 1 90px; width: auto; min-width: 0; height: 32px; min-height: 32px; margin: 0 !important; padding: 4px 8px !important; }
+.wk-set-edit button { min-height: 32px !important; margin: 0 !important; padding: 4px 10px !important; font-size: .9em !important; }
+.wk-set-edit .synth-status { margin: 6px 0 0; font-size: .85em; }
+
+/* List */
+.wk-gp-list-head { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 14px; }
+.wk-gp-list-head h2 { margin: 0; font-size: 1.4em; }
+.wk-gp-switch { display: flex; gap: 4px; }
+.worldknowledge-page .wk-gp-switch button.wk-chip { padding: 5px 14px !important; }
+.wk-gameplay-page .wk-search [hidden] { display: none; }
+.wk-gameplay-page .wk-search.is-wide { flex-basis: 760px; }
+.worldknowledge-page .wk-pane table.is-learned { min-width: 1060px; }
+.worldknowledge-page .wk-pane table.is-rumors { min-width: 1240px; }
+.wk-gp-table.is-learned th:nth-child(1) { width: 13%; }
+.wk-gp-table.is-learned th:nth-child(2) { width: 25%; }
+.wk-gp-table.is-learned th:nth-child(3) { width: 15%; }
+.wk-gp-table.is-learned th:nth-child(4) { width: 12%; }
+.wk-gp-table.is-learned th:nth-child(5) { width: 8%; }
+.wk-gp-table.is-learned th:nth-child(6) { width: 8%; }
+.wk-gp-table.is-learned th:nth-child(7) { width: 7%; }
+.wk-gp-table.is-learned th:nth-child(8) { width: 8%; }
+.wk-gp-table.is-learned th:nth-child(9) { width: 104px; }
+.wk-gp-table.is-rumors th:nth-child(1) { width: 23%; }
+.wk-gp-table.is-rumors th:nth-child(2) { width: 9%; }
+.wk-gp-table.is-rumors th:nth-child(3) { width: 8%; }
+.wk-gp-table.is-rumors th:nth-child(4) { width: 7%; }
+.wk-gp-table.is-rumors th:nth-child(5) { width: 8%; }
+.wk-gp-table.is-rumors th:nth-child(6) { width: 13%; }
+.wk-gp-table.is-rumors th:nth-child(7) { width: 12%; }
+.wk-gp-table.is-rumors th:nth-child(8) { width: 7%; }
+.wk-gp-table.is-rumors th:nth-child(9) { width: 7%; }
+.wk-gp-table.is-rumors th:nth-child(10) { width: 104px; }
+.wk-gp-sub { margin-top: 2px; color: #8f8f8f; font-size: .92em; }
+.wk-gp-article { color: #eee; font-weight: 600; }
+.wk-gp-topic { color: #7d7d7d; font-family: var(--synth-font-mono); font-size: .92em; overflow-wrap: anywhere; }
+.wk-gp-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.wk-gp-articles { margin-top: 4px; font-size: .92em; }
+.wk-gp-reach { display: flex; justify-content: space-between; gap: 8px; }
+.wk-gp-reach > :last-child { flex: none; }
+.wk-gp-reach.is-due { color: #8f8f8f; }
+.wk-gameplay-page .wk-empty ul { display: inline-block; margin: 6px 0 0; padding-left: 20px; text-align: left; }
+
+@media (max-width: 760px) {
+    .wk-gp-state { flex-basis: 100%; }
+    .wk-gp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+    .wk-gp-tiles--rumors { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .wk-rumor-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wk-rumor-form .wk-rumor-where { grid-column: 1 / -1; }
+}
