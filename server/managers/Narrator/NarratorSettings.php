@@ -45,6 +45,7 @@ final class NarratorSettings
         'remove_asterisks_from_player_input' => ['bool', true],
         'remove_asterisks_from_npc_output' => ['bool', true],
         'remove_player_autochat_asterisks' => ['bool', true],
+        'read_player_actions_as_typed' => ['bool', false],
         'diary_enabled' => ['bool', false],
         'auto_diary_enabled' => ['bool', false],
         'only_diary_access' => ['bool', false],
@@ -74,6 +75,7 @@ final class NarratorSettings
         'remove_asterisks_from_player_input' => 'REMOVE_ASTERISKS_FROM_PLAYER_INPUT',
         'remove_asterisks_from_npc_output' => 'REMOVE_ASTERISKS_FROM_NPC_OUTPUT',
         'remove_player_autochat_asterisks' => 'REMOVE_PLAYER_AUTOCHAT_ASTERISKS',
+        'read_player_actions_as_typed' => 'READ_PLAYER_ACTIONS_AS_TYPED',
         'preserve_asterisks_in_context' => 'PRESERVE_ASTERISKS_IN_CONTEXT',
     ];
 

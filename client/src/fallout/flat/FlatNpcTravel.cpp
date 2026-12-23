@@ -5,6 +5,7 @@
 #include "fallout/commonlib_actions.hpp"
 
 #include <bit>
+#include <charconv>
 
 namespace synth {
 
@@ -90,6 +91,18 @@ namespace synth {
         }
         REX::INFO("SYNTH NPC editor: travel {} queued for {:08X}", mode, npc);
         return NpcTravel::Start{std::nullopt, std::move(*ticket)};
+    }
+
+    std::uint32_t FlatNpcTravel::placedForm(std::string_view argActor, std::string_view argPlugin) {
+        const bool local = argActor.starts_with("local-");
+        const auto digits = argActor.substr(local ? 6 : 2);
+        std::uint32_t value{};
+        if ((!local && !argActor.starts_with("0x")) ||
+            std::from_chars(digits.data(), digits.data() + digits.size(), value, 16).ptr != digits.data() + digits.size())
+            return 0;
+        if (!local) return value;
+        auto* data = RE::TESDataHandler::GetSingleton();
+        return data ? data->LookupFormID(value, argPlugin) : 0;
     }
 
     RE::Actor* FlatNpcTravel::speaker(const NpcTravel::Request& argRequest) {

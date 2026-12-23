@@ -99,7 +99,7 @@ function synth_rechat_prepare_continuation($db, array $event): array
                 if (!in_array($mode,['tight','conversational','group','random'],true)
                     || !is_bool($serverPolicy['private'] ?? null)) throw new InvalidArgumentException('rechat_policy_invalid');
                 if (!$serverPolicy['private']) {
-                    $candidates=synth_rechat_load_candidates($connection,$db,$event);
+                    $candidates=synth_rechat_apply_limits($connection,$db,$event,$proof,synth_rechat_load_candidates($connection,$db,$event),[]);
                     $plan=synth_rechat_initial_candidate_plan($candidates,$proof,$mode);
                     $serverPolicy['mode']=$plan['mode'];
                     $initialTerminal=$plan['terminal_reason'];

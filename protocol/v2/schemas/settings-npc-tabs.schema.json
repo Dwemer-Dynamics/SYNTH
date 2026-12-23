@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/settings-npc-tabs.schema.json",
+  "title": "Flat NPC editor Relationships and Schedules POST bodies and successful replies",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "session_id", "playthrough_id", "generation", "context_request_id", "context_sequence", "opening", "request_id"],
+  "properties": {
+    "type": {"enum": ["settings.npc.relations.v1", "settings.npc.relation.v1", "settings.npc.relation.save.v1", "settings.npc.schedules.v1", "settings.npc.history.v1", "settings.npc.history.add.v1"]},
+    "session_id": {"$ref": "#/$defs/id"},
+    "playthrough_id": {"$ref": "#/$defs/id"},
+    "context_request_id": {"$ref": "#/$defs/id"},
+    "context_sequence": {"$ref": "#/$defs/sequence"},
+    "generation": {"$ref": "#/$defs/sequence"},
+    "opening": {"$ref": "#/$defs/sequence"},
+    "request_id": {"$ref": "#/$defs/sequence"},
+    "actor": {"type": "string", "pattern": "^(?:0x(?!FF)[0-9A-F]{8}|local-[0-9a-f]{6})$"},
+    "plugin": {"type": "string", "minLength": 5, "maxLength": 255, "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+\\.(?:[eE][sS][mMpPlL])$"},
+    "query": {"type": "string", "maxLength": 64},
+    "offset": {"type": "integer", "minimum": 0, "maximum": 100000},
+    "other": {"$ref": "#/$defs/record"},
+    "reversed": {"type": "boolean"},
+    "expected": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+    "relation_type": {"type": "string", "maxLength": 64},
+    "affinity": {"type": "integer"},
+    "relation_detail": {"type": "string", "maxLength": 2048},
+    "custom_info": {"type": "string", "maxLength": 16384},
+    "locked": {"type": "boolean"},
+    "ok": {"type": "boolean", "const": true},
+    "outcome": {"enum": ["read", "saved", "conflict", "refused"]},
+    "message": {"type": "string", "minLength": 1, "maxLength": 200},
+    "values": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "self": {"anyOf": [{"$ref": "#/$defs/record"}, {"type": "null"}]},
+        "npcs": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/character"}},
+        "total": {"type": "integer", "minimum": 0},
+        "offset": {"type": "integer", "minimum": 0},
+        "pair": {"anyOf": [{"$ref": "#/$defs/pair"}, {"type": "null"}]},
+        "available": {"type": "boolean"},
+        "entries": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/entry"}},
+        "meetings": {"type": "boolean"},
+        "events": {"type": "array", "maxItems": 25, "items": {"$ref": "#/$defs/event"}}
+      }
+    },
+    "text": {"type": "string", "maxLength": 4000}
+  },
+  "oneOf": [
+    {"properties": {"type": {"const": "settings.npc.relations.v1"}, "offset": {"multipleOf": 8}}, "required": ["actor", "plugin", "query", "offset"], "maxProperties": 12, "not": {"required": ["ok"]}},
+    {"properties": {"type": {"const": "settings.npc.relation.v1"}}, "required": ["actor", "plugin", "other", "reversed"], "maxProperties": 12, "not": {"required": ["ok"]}},
+    {"properties": {"type": {"const": "settings.npc.relation.save.v1"}}, "required": ["actor", "plugin", "other", "reversed", "expected", "relation_type", "affinity", "relation_detail", "custom_info", "locked"], "maxProperties": 18, "not": {"required": ["ok"]}},
+    {"properties": {"type": {"const": "settings.npc.schedules.v1"}}, "required": ["actor", "plugin"], "maxProperties": 10, "not": {"required": ["ok"]}},
+    {"properties": {"type": {"const": "settings.npc.relations.v1"}, "outcome": {"enum": ["read"]}, "values": {"required": ["self", "npcs", "total", "offset"], "maxProperties": 4}}, "required": ["ok", "outcome", "values"], "not": {"anyOf": [{"required": ["actor"]}, {"required": ["plugin"]}, {"required": ["query"]}, {"required": ["offset"]}, {"required": ["other"]}, {"required": ["reversed"]}, {"required": ["expected"]}, {"required": ["relation_type"]}, {"required": ["affinity"]}, {"required": ["relation_detail"]}, {"required": ["custom_info"]}, {"required": ["locked"]}, {"required": ["text"]}]}, "if": {"properties": {"outcome": {"enum": ["conflict", "refused"]}}}, "then": {"required": ["message"]}, "else": {"not": {"required": ["message"]}}},
+    {"properties": {"type": {"const": "settings.npc.relation.v1"}, "outcome": {"enum": ["read", "refused"]}, "values": {"required": ["pair"], "maxProperties": 1}}, "required": ["ok", "outcome", "values"], "not": {"anyOf": [{"required": ["actor"]}, {"required": ["plugin"]}, {"required": ["query"]}, {"required": ["offset"]}, {"required": ["other"]}, {"required": ["reversed"]}, {"required": ["expected"]}, {"required": ["relation_type"]}, {"required": ["affinity"]}, {"required": ["relation_detail"]}, {"required": ["custom_info"]}, {"required": ["locked"]}, {"required": ["text"]}]}, "if": {"properties": {"outcome": {"enum": ["conflict", "refused"]}}}, "then": {"required": ["message"]}, "else": {"not": {"required": ["message"]}}},
+    {"properties": {"type": {"const": "settings.npc.relation.save.v1"}, "outcome": {"enum": ["saved", "conflict", "refused"]}, "values": {"required": ["pair"], "maxProperties": 1}}, "required": ["ok", "outcome", "values"], "not": {"anyOf": [{"required": ["actor"]}, {"required": ["plugin"]}, {"required": ["query"]}, {"required": ["offset"]}, {"required": ["other"]}, {"required": ["reversed"]}, {"required": ["expected"]}, {"required": ["relation_type"]}, {"required": ["affinity"]}, {"required": ["relation_detail"]}, {"required": ["custom_info"]}, {"required": ["locked"]}, {"required": ["text"]}]}, "if": {"properties": {"outcome": {"enum": ["conflict", "refused"]}}}, "then": {"required": ["message"]}, "else": {"not": {"required": ["message"]}}},
+    {"properties": {"type": {"const": "settings.npc.schedules.v1"}, "outcome": {"enum": ["read"]}, "values": {"required": ["available", "entries", "meetings"], "maxProperties": 3}}, "required": ["ok", "outcome", "values"], "not": {"anyOf": [{"required": ["actor"]}, {"required": ["plugin"]}, {"required": ["query"]}, {"required": ["offset"]}, {"required": ["other"]}, {"required": ["reversed"]}, {"required": ["expected"]}, {"required": ["relation_type"]}, {"required": ["affinity"]}, {"required": ["relation_detail"]}, {"required": ["custom_info"]}, {"required": ["locked"]}, {"required": ["text"]}]}, "if": {"properties": {"outcome": {"enum": ["conflict", "refused"]}}}, "then": {"required": ["message"]}, "else": {"not": {"required": ["message"]}}},
+    {"properties": {"type": {"const": "settings.npc.history.v1"}, "offset": {"multipleOf": 25}}, "required": ["actor", "plugin", "offset"], "maxProperties": 11, "not": {"required": ["ok"]}},
+    {"properties": {"type": {"const": "settings.npc.history.add.v1"}}, "required": ["actor", "plugin", "text"], "maxProperties": 11, "not": {"required": ["ok"]}},
+    {"properties": {"type": {"const": "settings.npc.history.v1"}, "outcome": {"enum": ["read"]}, "values": {"required": ["available", "events", "total", "offset"], "maxProperties": 4}}, "required": ["ok", "outcome", "values"], "not": {"anyOf": [{"required": ["actor"]}, {"required": ["plugin"]}, {"required": ["query"]}, {"required": ["offset"]}, {"required": ["other"]}, {"required": ["reversed"]}, {"required": ["expected"]}, {"required": ["relation_type"]}, {"required": ["affinity"]}, {"required": ["relation_detail"]}, {"required": ["custom_info"]}, {"required": ["locked"]}, {"required": ["text"]}]}, "if": {"properties": {"outcome": {"enum": ["conflict", "refused"]}}}, "then": {"required": ["message"]}, "else": {"not": {"required": ["message"]}}},
+    {"properties": {"type": {"const": "settings.npc.history.add.v1"}, "outcome": {"enum": ["saved", "refused"]}, "values": {"required": ["available", "events", "total", "offset"], "maxProperties": 4}}, "required": ["ok", "outcome", "values"], "not": {"anyOf": [{"required": ["actor"]}, {"required": ["plugin"]}, {"required": ["query"]}, {"required": ["offset"]}, {"required": ["other"]}, {"required": ["reversed"]}, {"required": ["expected"]}, {"required": ["relation_type"]}, {"required": ["affinity"]}, {"required": ["relation_detail"]}, {"required": ["custom_info"]}, {"required": ["locked"]}, {"required": ["text"]}]}, "if": {"properties": {"outcome": {"enum": ["conflict", "refused"]}}}, "then": {"required": ["message"]}, "else": {"not": {"required": ["message"]}}}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "sequence": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "record": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+    "character": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {"$ref": "#/$defs/record"},
+        "name": {"type": "string", "maxLength": 128}
+      }
+    },
+    "pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "target", "stored", "revision", "type", "affinity", "relation_detail", "custom_info", "locked"],
+      "properties": {
+        "source": {"$ref": "#/$defs/character"},
+        "target": {"$ref": "#/$defs/character"},
+        "stored": {"type": "boolean"},
+        "revision": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "type": {"type": "string", "maxLength": 64},
+        "affinity": {"type": "integer", "minimum": -100, "maximum": 100},
+        "relation_detail": {"type": "string", "maxLength": 512},
+        "custom_info": {"type": "string", "maxLength": 4096},
+        "locked": {"type": "boolean"}
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["activity", "from", "to", "place", "once"],
+      "properties": {
+        "activity": {"enum": ["sleep", "work", "meet"]},
+        "from": {"type": "integer", "minimum": 0, "maximum": 23},
+        "to": {"type": "integer", "minimum": 0, "maximum": 23},
+        "place": {"anyOf": [{"type": "string", "maxLength": 128}, {"type": "null"}]},
+        "once": {"type": "boolean"}
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "time", "text", "recipients"],
+      "properties": {
+        "id": {"$ref": "#/$defs/record"},
+        "type": {"enum": ["dialogue", "player.action", "npc.action", "time.skip", "editor.event", "other"]},
+        "time": {"anyOf": [{"type": "string", "maxLength": 32}, {"type": "null"}]},
+        "text": {"type": "string", "maxLength": 4000},
+        "recipients": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 12}, {"type": "null"}]}
+      }
+    }
+  }
+}

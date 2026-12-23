@@ -3,6 +3,7 @@
 #include "core/config.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <optional>
 #include <string_view>
@@ -18,10 +19,17 @@ struct HudLayout {
     std::optional<HudBox> status;
 };
 
+// Game thread writes, render thread reads: the flat Prisma Recent Context viewer is on screen, so the
+// native passive caption stays hidden and the status card stacks inward from the viewer instead.
+inline std::atomic_bool prisma_recent_shown{false};
+
 // Corner order is top left, top right, bottom left, bottom right.
 // Pass actual content visibility so empty history never reserves space.
+// overlay: the Prisma viewer holds the context corner (CHIM 4 geometry: 10vh from the top or 19vh from
+// the bottom, at most 300px or 32vh tall); context must then be false.
 [[nodiscard]] inline HudLayout hud_layout(float x, float y, float width, float height,
-                                          config::HudCorners corners, bool context, bool status, float font) {
+                                          config::HudCorners corners, bool context, bool status, float font,
+                                          bool overlay = false) {
     HudLayout result;
     if (!(width > 0 && height > 0 && std::isfinite(x + width) && std::isfinite(y + height))) return result;
     if (corners.context > 3 || corners.status > 3) return result;
@@ -41,6 +49,8 @@ struct HudLayout {
     float inset = height * 0.10f;
     if (result.context && corners.context == corners.status)
         inset += std::min(300.0f, height * 0.32f) + 14;
+    else if (overlay && corners.context == corners.status)
+        inset = height * (corners.status >= 2 ? 0.19f : 0.10f) + std::min(300.0f, height * 0.32f) + 14;
     if (card_width + 20 > width || inset + card_height > height) return result;
     const auto card = place(corners.status, 20, inset, card_width, card_height);
     if (result.context) {
@@ -52,7 +62,7 @@ struct HudLayout {
     return result;
 }
 
-enum class HudPanel { context, status };
+enum class HudPanel { context, status, recent };
 enum class HudSave { saved, invalid, stale, write_failed, unconfirmed };
 
 // Serialize comparison and single-key persistence with all other local settings edits.
@@ -60,12 +70,21 @@ enum class HudSave { saved, invalid, stale, write_failed, unconfirmed };
 template<class Store, class Live, class Write>
 [[nodiscard]] HudSave save_hud_corner(const Store& store, config::HudCorners expected, HudPanel panel,
                                       std::string_view value, Live valid, Write write) {
-    if ((panel != HudPanel::context && panel != HudPanel::status) ||
-        value.size() != 1 || value.front() < '0' || value.front() > '3') return HudSave::invalid;
+    const bool recent = panel == HudPanel::recent;
+    if ((panel != HudPanel::context && panel != HudPanel::status && !recent) ||
+        value.size() != 1 || value.front() < '0' || value.front() > (recent ? '1' : '3')) return HudSave::invalid;
     const auto lock = store.lock();
     if (!valid()) return HudSave::stale;
     try {
         if (store.load().hud_corners != expected || !valid()) return HudSave::stale;
+        // The Recent Context switch shares the pair's stale check and is stored as a boolean.
+        if (recent) {
+            const bool on = value.front() == '1';
+            if (expected.recent == on) return HudSave::saved;
+            expected.recent = on;
+            if (!write("RecentContext", on ? "true" : "false")) return HudSave::write_failed;
+            return store.load().hud_corners == expected ? HudSave::saved : HudSave::unconfirmed;
+        }
         const bool context = panel == HudPanel::context;
         auto& target = context ? expected.context : expected.status;
         const auto corner = static_cast<unsigned>(value.front() - '0');

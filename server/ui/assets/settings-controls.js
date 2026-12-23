@@ -109,7 +109,8 @@ window.SynthSettingControls = (() => {
             box.append(ticks);
         }
         return () => {
-            const value = input.value === '' ? fallback : Number(input.value);
+            // A fallback that follows another field is a function.
+            const value = input.value === '' ? (typeof fallback === 'function' ? fallback() : fallback) : Number(input.value);
             const valid = Number.isFinite(value) && value >= min && value <= max && !input.validity.badInput;
             track.disabled = input.disabled;
             if (valid) track.value = value;

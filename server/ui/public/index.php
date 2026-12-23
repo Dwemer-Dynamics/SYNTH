@@ -314,7 +314,19 @@ $dataLoaders = [
             $labels[$key] = synthPrettySettingLabel((string) $key);
         }
 
-        return ['vars' => ['setting_labels' => $labels, 'context_options' => [
+        // What these settings use while unset; the edit API reports them as null. Named keys only: conf.php holds secrets.
+        $defaults = array_intersect_key(\Synth\Bootstrap::readConfiguration(dirname(__DIR__, 2)), array_flip(['BORED_EVENT',
+            'RECHAT_MODE', 'RECHAT_H', 'RECHAT_P', 'RECHAT_ALLOW_ACTIONS', 'RPG_COMMENTS', 'RPG_COMMENTS_CHANCE', 'EMOTEMOODS']));
+        $catalog = \Synth\Managers\ContextManager\EventCommentCatalog::class;
+        $events = [];
+        foreach (synthFlattenConfSchema()['RPG_COMMENTS']['values'] ?? [] as $key) {
+            // 'lockpick' is an older key that no client reports.
+            if ($key !== 'lockpick' && $catalog::has($event = $catalog::canonical($key))) {
+                $events[$key] = ['event' => $event, 'wait' => $catalog::row($event)['cooldown']];
+            }
+        }
+
+        return ['vars' => ['setting_labels' => $labels, 'local_defaults' => $defaults, 'comment_events' => $events, 'context_options' => [
             'catalog' => synthGetPromptContextOptionCatalog(),
             'defaults' => synthGetDefaultPromptContextOptions(),
         ]]];
