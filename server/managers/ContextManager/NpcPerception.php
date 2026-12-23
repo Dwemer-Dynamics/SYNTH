@@ -326,7 +326,8 @@ final class NpcPerception
         $speaker = \Synth\Bootstrap::config('SYNTH_INPUT_TARGET_IDENTITY');
         $identity = is_array($speaker) ? self::identity($speaker) : null;
         $sessionId = $event['session_id'] ?? null;
-        if ($identity === null || !is_string($sessionId) || ($event['runtime_variant'] ?? null) !== 'flat'
+        if ($identity === null || !is_string($sessionId)
+            || !in_array($event['runtime_variant'] ?? null, ['flat', 'vr'], true)
             || !self::enabled()) {
             return $skip;
         }

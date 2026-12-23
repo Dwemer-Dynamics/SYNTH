@@ -1,9 +1,9 @@
 <?php
 
 /**
- * Object NPCs (npc.object.v1, protocol/v2/schemas/npc-add.schema.json): the flat game's `/npc make <name> | <bio>` turns the
- * one item the player aims at or holds into a public NPC, and the game lists the playthrough's object NPCs after a load so
- * it can route typed and push-to-talk lines to them.
+ * Item NPCs (npc.object.v1, protocol/v2/schemas/npc-add.schema.json): turns one exact Fallout 4 world object (loose item,
+ * terminal, radio/activator, container, furniture, light or movable static) into a public or private NPC, and lists the
+ * playthrough's Item NPCs after a load so the client can route typed and push-to-talk lines to them.
  *
  * `npc_add` with action `register` names the item by its game identity (`actor`, whose display_name is the chosen name) and
  * by its talking-object binding (`binding`, NarratorObjectIdentity). The NPC is an ordinary core_npc row bound to that actor
@@ -17,6 +17,8 @@
 declare(strict_types=1);
 
 namespace Synth\Managers\NpcRegistration;
+
+require_once dirname(__DIR__) . '/ListenerManager/Native/synth_ingress.php';
 
 use DomainException;
 use Synth\Core\DbManager\Dao\NpcActorDao;
@@ -36,6 +38,7 @@ final class ObjectNpcWire
     public const MAX_NAME = 64;
     public const MAX_BIO = 1000;
     public const MAX_VOICE_ID = 128;
+    public const MAX_BASE_NAME = 128;
     // Generic Fallout 4 vanilla voice types, accepted for explicit selection and used when no local voice sample exists.
     public const GAME_VOICES = ['maleeventoned', 'maleboston', 'malerough', 'maleold', 'maleyoungeager', 'malebrute',
         'femaleeventoned', 'femaleboston', 'femalerough', 'femaleold', 'femaleyoungeager'];
@@ -95,7 +98,7 @@ final class ObjectNpcWire
         $keys = array_keys($payload);
         if ($register) {
             $required = ['action', 'actor', 'binding', 'kind', 'playthrough_id'];
-            $optional = ['bio', 'private', 'voice_id'];
+            $optional = ['base_name', 'bio', 'private', 'voice_id'];
             if (array_diff($required, $keys) !== [] || array_diff($keys, array_merge($required, $optional)) !== []) {
                 throw new DomainException('unknown_or_missing_field');
             }
@@ -116,6 +119,13 @@ final class ObjectNpcWire
         if (array_key_exists('bio', $payload) && (!is_string($payload['bio']) || mb_strlen($payload['bio']) > self::MAX_BIO
             || preg_match('/[\x00-\x1F\x7F]/', $payload['bio']) === 1)) throw new DomainException('invalid_bio');
         if (array_key_exists('private', $payload) && !is_bool($payload['private'])) throw new DomainException('invalid_private');
+        if (array_key_exists('base_name', $payload)) {
+            if (!is_string($payload['base_name']) || mb_strlen($payload['base_name']) > self::MAX_BASE_NAME
+                || preg_match('/[\x00-\x1F\x7F]/', $payload['base_name']) === 1) {
+                throw new DomainException('invalid_base_name');
+            }
+            $payload['base_name'] = trim($payload['base_name']);
+        }
         if (array_key_exists('voice_id', $payload)) {
             $resolved = self::resolveVoice($payload['voice_id'], $voicesDir);
             if ($resolved === null) throw new DomainException('invalid_voice_id');
@@ -156,9 +166,11 @@ final class ObjectNpcWire
             $voice = self::voice($voicesDir);
         }
 
+        $baseName = is_string($payload['base_name'] ?? null) && trim($payload['base_name']) !== ''
+            ? trim($payload['base_name']) : null;
         $registration = new NpcRegistration(NpcActorDao::current($db), NpcRuntimeActorDao::current($db), $npcs);
         $result = $registration->registerObject($playthrough, $payload['actor'], $payload['binding'], trim((string) ($payload['bio'] ?? '')),
-            $voice, ProfileDao::current($db)->defaultNpcId(), $isPrivate);
+            $voice, ProfileDao::current($db)->defaultNpcId(), $isPrivate, $baseName);
         if (!$result->isAccepted()) {
             throw new DomainException(match ($result->reason) {
                 'talking_object' => 'object_npc_talking_object',

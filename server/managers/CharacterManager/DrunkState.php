@@ -33,7 +33,9 @@ final class DrunkState
     /** Only the resolved answering NPC may carry its existing expiry. Never start a new timer at playback. */
     public static function stumbleUntil(array $event, array $line, array $speaker): ?int
     {
-        if (($event['protocol_version'] ?? null) !== 2 || ($event['runtime_variant'] ?? '') !== 'flat'
+        $laneOk = ($event['runtime_variant'] ?? '') === 'flat'
+            || (($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72');
+        if (($event['protocol_version'] ?? null) !== 2 || !$laneOk
             || !in_array(self::STUMBLE_CAPABILITY, $event['capabilities'] ?? [], true)
             || ($line['speech_role'] ?? '') !== 'npc' || isset($speaker['kind'])
             || !isset($speaker['form_id'], $speaker['display_name'])) {

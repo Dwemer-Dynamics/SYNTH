@@ -231,7 +231,10 @@ if(SYNTH_BUILD_VR)
     src/fallout/vr/VrObservationQueue.h src/fallout/vr/VrObservationQueue.cpp
     src/fallout/vr/VrObservations.h src/fallout/vr/VrObservations.cpp
     src/fallout/vr/VrWorldEvents.h src/fallout/vr/VrWorldEvents.cpp
-    src/fallout/vr/VrDetailEvents.h src/fallout/vr/VrDetailEvents.cpp)
+    src/fallout/vr/VrDetailEvents.h src/fallout/vr/VrDetailEvents.cpp
+    src/fallout/vr/VrPerceptionScan.h src/fallout/vr/VrPerceptionScan.cpp
+    src/fallout/vr/VrLocationCatalog.h src/fallout/vr/VrLocationCatalog.cpp
+    src/fallout/vr/VrDrunkStumble.h src/fallout/vr/VrDrunkStumble.cpp)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrEquipment.h src/fallout/vr/VrEquipment.cpp
     src/fallout/vr/VrExchange.h src/fallout/vr/VrExchange.cpp)
   target_sources(SYNTHVR PRIVATE src/fallout/vr/VrInput.h src/fallout/vr/VrInput.cpp)

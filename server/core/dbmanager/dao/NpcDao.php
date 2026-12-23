@@ -22,6 +22,12 @@ class NpcDao
     public const PRIVATE_OBJECT = 'private';
     // metadata.talk_while_carried false: an object NPC the player carries is not present and never answers.
     public const TALK_WHILE_CARRIED = 'talk_while_carried';
+    // metadata.object_profile lifecycle for BiographyAutofillWorker ('pending' -> 'done').
+    public const OBJECT_PROFILE = 'object_profile';
+    public const OBJECT_PROFILE_PENDING = 'pending';
+    public const OBJECT_PROFILE_DONE = 'done';
+    // metadata.settings['bgl.enabled'] = false keeps inanimate Item NPCs out of Background Life.
+    public const BACKGROUND_LIFE_SETTING = 'bgl.enabled';
 
     /** Lock the assigned profile after the NPC and reject stale settings before writing. */
     public function lockDiarySettings(int $id, array $values): void {
@@ -347,20 +353,32 @@ class NpcDao
     }
 
     /**
-     * Object NPCs (managers/NpcRegistration/ObjectNpcWire): stores one aimed item as a public or private NPC of its playthrough in
-     * one transaction. The item's game identity becomes an ordinary actor identity, the NPC row carries the talking-object binding
-     * and metadata.private, and core_npc_actor links its plugin and local reference id when no other character holds that link.
-     * Refused (nothing stored, the reason returned) when the item is a talking object of this playthrough, is already an NPC, or
-     * the playthrough already has $limit object NPCs.
+     * Item NPCs (managers/NpcRegistration/ObjectNpcWire): stores one aimed world object (loose item, terminal, radio/activator,
+     * container, furniture, light or movable static) as a public or private NPC of its playthrough in one transaction. The object's
+     * game identity becomes an ordinary actor identity, the NPC row is locked (lock_profile=1, dynamic_profile=0, bgl.enabled=false)
+     * with metadata.object_profile='pending' for BiographyAutofillWorker, and core_npc_actor links its plugin, local reference id,
+     * base record and optional base item class when no other character holds that link.
+     * Refused (nothing stored, the reason returned) when the object is a legacy talking object of this playthrough, is already an
+     * NPC, or the playthrough already has $limit Item NPCs.
      *
      * @param array{ref_plugin: string, ref_id: string, base_plugin: string, base_id: string} $binding normalized
      * @return array{id: int}|array{reason: string}
      */
     public function registerObjectNpc(string $playthroughId, string $fullFormId, string $plugin, string $localId, array $binding,
-        string $name, string $bio, string $voice, ?int $profileId, int $limit, bool $isPrivate = false): array
+        string $name, string $bio, string $voice, ?int $profileId, int $limit, bool $isPrivate = false, ?string $baseName = null): array
     {
         $json = json_encode($binding, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        $work = function () use ($playthroughId, $fullFormId, $plugin, $localId, $json, $name, $bio, $voice, $profileId, $limit, $isPrivate): array {
+        $actorClass = $baseName !== null && trim($baseName) !== '' ? mb_substr(trim($baseName), 0, 64, 'UTF-8') : null;
+        $basePlugin = strtolower(trim((string) ($binding['base_plugin'] ?? '')));
+        $baseFormId = null;
+        if (isset($binding['base_id']) && is_string($binding['base_id'])
+            && preg_match('/^0x([0-9a-f]{8})$/i', $binding['base_id'], $baseMatch) === 1) {
+            $baseHex = strtoupper($baseMatch[1]);
+            $baseFull = hexdec($baseHex);
+            $baseLocal = str_starts_with($baseHex, 'FE') ? ($baseFull & 0xFFF) : ($baseFull & 0xFFFFFF);
+            $baseFormId = str_pad(strtolower(dechex($baseLocal)), 6, '0', STR_PAD_LEFT);
+        }
+        $work = function () use ($playthroughId, $fullFormId, $plugin, $localId, $json, $name, $bio, $voice, $profileId, $limit, $isPrivate, $actorClass, $basePlugin, $baseFormId): array {
             $db = $this->connection();
             // One registration at a time per playthrough, so the limit and the uniqueness checks see every committed row.
             $db->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-object-npc:' || ?, 0))", [$playthroughId]);
@@ -374,19 +392,35 @@ class NpcDao
             if ($identity === null) throw new \RuntimeException('Unable to persist the object NPC identity.');
             // The reference already speaks as an NPC (or did); it never becomes a second one.
             if ($db->fetchOne('SELECT 1 FROM public.core_npc WHERE actor_identity_id = ?', [$identity]) !== false) return ['reason' => 'exists'];
+            $metadata = [
+                'source' => 'synth',
+                'game' => 'fo4',
+                'object_npc' => true,
+                self::PRIVATE_OBJECT => $isPrivate,
+                self::OBJECT_PROFILE => self::OBJECT_PROFILE_PENDING,
+                'settings' => [self::BACKGROUND_LIFE_SETTING => false],
+            ];
             $id = $db->fetchOne(
-                "INSERT INTO public.core_npc (actor_identity_id, npc_name, npc_favorite, lock_profile, npc_static_bio, personality, voiceid,
+                "INSERT INTO public.core_npc (actor_identity_id, npc_name, npc_favorite, lock_profile, dynamic_profile, npc_static_bio, personality, voiceid,
                     refid, profile_id, metadata, extended_data, gamets_last_updated, md5, scope_playthrough_id, object_binding)
-                 VALUES (?, ?, 0, 0, ?, ?, ?, ?, ?, CAST(? AS jsonb), '{}'::jsonb, 0, ?, ?, CAST(? AS jsonb)) RETURNING id",
-                [$identity, $name, $bio === '' ? null : $bio, 'An object that has come alive as a character. It can hear and talk, nothing more.',
+                 VALUES (?, ?, 0, 1, 0, ?, NULL, ?, ?, ?, CAST(? AS jsonb), '{}'::jsonb, 0, ?, ?, CAST(? AS jsonb)) RETURNING id",
+                [$identity, $name, $bio === '' ? null : $bio,
                     $voice === '' ? null : $voice, $fullFormId, $profileId,
-                    json_encode(['source' => 'synth', 'game' => 'fo4', 'object_npc' => true, 'private' => $isPrivate], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                    json_encode($metadata, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
                     md5('synth:npc:actor:'.$identity), $playthroughId, $json]
             );
             if ($id === false || $id === null) throw new \RuntimeException('Unable to persist the object NPC.');
             // The global plugin link is only taken while free: another playthrough's character keeps an earlier one.
             if ($db->fetchOne('SELECT 1 FROM public.core_npc_actor WHERE refid = ? AND plugin = ?', [$localId, $plugin]) === false) {
-                NpcActorDao::using($this->entityManager)->save(['refid' => $localId, 'plugin' => $plugin, 'character_id' => (int) $id, 'name' => $name]);
+                NpcActorDao::using($this->entityManager)->save([
+                    'refid' => $localId,
+                    'plugin' => $plugin,
+                    'character_id' => (int) $id,
+                    'name' => $name,
+                    'actor_class' => $actorClass,
+                    'base_plugin' => $basePlugin !== '' ? $basePlugin : null,
+                    'base_formid' => $baseFormId,
+                ]);
             }
 
             return ['id' => (int) $id];
@@ -450,6 +484,17 @@ class NpcDao
         $decoded = is_string($row['metadata']) ? json_decode($row['metadata'], true) : null;
 
         return self::objectSettingsOf(is_array($decoded) ? $decoded : []);
+    }
+
+    /** True when the NPC row is an Item NPC (object_binding set or metadata.object_npc = true). */
+    public function isObjectNpc(int $npcId): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_npc
+              WHERE id = ?
+                AND (object_binding IS NOT NULL OR (jsonb_typeof(metadata) = 'object' AND metadata->'object_npc' = 'true'::jsonb))",
+            [$npcId]
+        ) !== false;
     }
 
     /** True when the NPC row is an object NPC marked private (metadata.private = true). */

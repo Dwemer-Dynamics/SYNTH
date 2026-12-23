@@ -218,7 +218,12 @@ public:
                       .capabilities = ContextPublication::capabilities(variant, rest_events_available, quest_events_available, actor_events_available,
                           configuration_.behavior.companion_combat_comments, observed_dialogue_available, orders_available,
                           trade::prompt().installed(),
-                          reading_events_available, location_catalog_available, configuration_.server.wake_channel, configuration_.server.game_rpc,
+                          reading_events_available,
+                          variant == core::RuntimeVariant::vr
+                              ? (location_catalog_available && configuration_.vr_context.location_catalog &&
+                                 core::vr_native_context::location_catalog.load())
+                              : location_catalog_available,
+                          configuration_.server.wake_channel, configuration_.server.game_rpc,
                           configuration_.server.message_queue, true, actions::confirm::prompt().installed(), world_events_available,
                           readable_notes_available, !PluginActions::get().declarations().empty(), transport_.supports_direct_menu(),
                           FillerAdmission::available(variant), configuration_.audio.speech_gestures,
@@ -233,7 +238,12 @@ public:
                           configuration_.behavior.background_npcs, configuration_.behavior.npc_views,
                           configuration_.vr_context.detail_events && core::vr_native_context::detail_events.load(),
                           configuration_.vr_frik.enabled && core::vr_native_context::frik_present.load(),
-                          core::vr_native_context::bring_npc.load()),
+                          core::vr_native_context::bring_npc.load(),
+                          configuration_.vr_context.drunk_stumble && core::vr_native_context::drunk_stumble.load(),
+                          configuration_.vr_context.quest_reactions,
+                          configuration_.vr_context.hypnosis,
+                          configuration_.vr_context.detail_events && core::vr_native_context::detail_events.load(),
+                          configuration_.vr_context.location_catalog && core::vr_native_context::location_catalog.load()),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -540,11 +550,14 @@ public:
             cue = automation_cue_method(sources);
         }
         rpc_spawn_offered_.store(static_cast<bool>(spawn), std::memory_order_release);
+        const bool perception_offered = variant == core::RuntimeVariant::flat ||
+            (configuration_.vr_context.perception_scan &&
+             core::vr_native_context::perception_scan.load(std::memory_order_acquire));
         notify_channel_.set_rpc(transport::RpcBinding{client_.runtime_session_id(), token,
             transport::game_rpc_methods({client_.client_version(), client_.runtime_variant(), client_.runtime_version()},
                                         {client_.runtime_session_id(), std::move(reader), &game_state_,
                                          [this] { return client_.quest_tracking_ready(); },
-                                         variant == core::RuntimeVariant::flat, std::move(positions),
+                                         perception_offered, std::move(positions),
                                          variant == core::RuntimeVariant::flat, std::move(travel), std::move(say),
                                          std::move(gestures),
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
@@ -2070,7 +2083,7 @@ public:
 
     // Admit one observed quest change without waiting on worker locks or activating a new NPC.
     [[nodiscard]] bool maybe_trigger_quest_reaction(Snapshot snapshot, core::SnapshotClock::time_point now) {
-        if (!snapshot || !client_.quest_reactions_ready() || snapshot->variant() != core::RuntimeVariant::flat ||
+        if (!snapshot || !client_.quest_reactions_ready() ||
             dialogue_.recording() || runtime_paused_.load(std::memory_order_acquire) ||
             terminal_.load(std::memory_order_acquire) || !client_.ready() || !speech_.playback_idle() ||
             speech_.jobs_active() || requests_.responses() != 0 ||

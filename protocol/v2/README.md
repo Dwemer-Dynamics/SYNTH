@@ -457,11 +457,13 @@ own response completed, so it never contends with the reply for the turn. A canc
 the action starts drops it. Once started, a later reply failure does not undo it. Lines without the field keep the
 old behaviour: actions wait for the complete terminal line and for speech to go idle.
 
-## In-game Hypnosis (2026-12-18)
+## In-game Hypnosis (2026-12-18, VR 1.2.72 2026-12-23)
 
-`npc.hypnosis.v1` is flat v2 only; a VR, v1 or undeclared use is rejected at ingress. The client lists it only when it
-has the confirmation box. Only an init whose status carries `npc_hypnosis: true` grants it, and the server grants it only
-while `NPC_HYPNOSIS_ENABLED` is on. The client sends `npc_hypnosis` only after that grant and after the player's Yes.
+`npc.hypnosis.v1` is supported on flat v2 and VR 1.2.72 v2 (`[VRContext] Hypnosis`, in the `capabilities_max >= 256`
+tail); v1, older VR runtimes or undeclared uses are rejected at ingress. The client lists it only when it has a
+confirmation presenter (message box on flat, `VrApproval` on VR). Only an init whose status carries `npc_hypnosis: true`
+grants it, and the server grants it only while `NPC_HYPNOSIS_ENABLED` is on. The client sends `npc_hypnosis` only after
+that grant and after the player's Yes.
 
 `npc_hypnosis` (`npc-hypnosis.schema.json`) is bound to a context the client publishes before the box opens. `actor` is
 the NPC an ordinary typed turn would address. `action: "apply"` carries `instruction`: 1 to 500 characters, no control
@@ -538,7 +540,8 @@ keeps raw IDs out of the prompt. Other inventory rows, action results and older 
 
 ## Drunk NPC idle
 
-Flat v2 clients with Stumbles enabled offer `npc.drunk_stumble.v1` when the capability list has space.
+Flat v2 clients with Stumbles enabled and VR 1.2.72 v2 clients with `[VRContext] DrunkStumble` enabled (in the
+`capabilities_max >= 256` tail) offer `npc.drunk_stumble.v1` when the capability list has space.
 Only requests carrying that capability can receive `payload.drunk_until_ticks` on NPC dialogue when Drunk Stumble
 is enabled. This is the answering speaker's absolute expiry in world game ticks (10,000,000 per day), at most
 one game day from the request. Absent or invalid expiry clears that speaker on presentation. There is no action,
@@ -886,7 +889,7 @@ Results (`$defs/result`, each a closed object):
   The client includes `generation` from the same game-thread snapshot as the player. Older replies without this field
   remain readable for display but cannot verify a load for Stop all AI quests.
 
-- `actor.perception` (flat only; VR never lists it): what one loaded NPC has in front of its eyes. `actor` (as in
+- `actor.perception` (flat and VR 1.2.72 with `[VRContext] PerceptionScan`): what one loaded NPC has in front of its eyes. `actor` (as in
   `actor.inventory`), `tags`, `perception_observation` (`complete`, or `partial` when the scan hit a bound), `fov_degrees`,
   `range` (game units), `truncated`, and `request_id` when the request carried one. A tag is `kind` (`person`, `creature`,
   `item`, `container`, `door`, `furniture`, `terminal`, `activator`), `display_name` (1 to 80 characters), `bearing` (`ahead`,
@@ -1765,17 +1768,23 @@ quest, diary.automatic.sleep and diary.automatic.wait.
 
 VR 1.2.72 clients may also offer context.vr_reading_text.v1 ([VRContext] ReadingText).
 An init_accepted status carrying both reading_events and vr_reading_text: true lets a
-VR reading_event be a book or magazine with its text, read from the opened book's form;
-without the token VR readings stay title-only magazines. Notes, holotapes and terminals
-stay flat only. A VR client lists session.save_rollback only for [VRContext]
-SaveRollback; save_rollback then follows the flat rules unchanged.
+VR reading_event be a book, magazine, terminal or terminal holotape with its text, read
+from verified VR forms and TerminalMenu; without the token VR readings stay title-only
+magazines. Paper notes stay flat only. A VR client lists session.save_rollback only for
+[VRContext] SaveRollback; save_rollback then follows the flat rules unchanged.
 
 VR 1.2.72 clients may also offer context.world_events.vr_detail.v1 ([VRContext] DetailEvents,
 in the capabilities_max >= 256 tail) beside context.world_events, context.world_events.vr.v1
-and context.world_events.activation.v1. An init_accepted status carrying both world_events and
-vr_detail_events: true lets VR send lock_picked, terminal_hacked, items_crafted,
-settlement_built and player_perk_gained world events. VR 1.2.72 clients may also advertise
-runtime.frik (in the capabilities_max >= 256 tail) when FRIK API v2 is enabled and loaded.
+and context.world_events.activation.v1, plus context.pickup_minimum.v1. An init_accepted status
+carrying both world_events and vr_detail_events: true lets VR send lock_picked, terminal_hacked,
+items_crafted, settlement_built, player_perk_gained, player_illness, player_addicted, player
+item_picked_up (respecting pickup_min_caps) and location_cleared world events. VR 1.2.72 clients
+may also offer world.location_catalog and context.world_events.discovery.v1 ([VRContext]
+LocationCatalog, in the capabilities_max >= 256 tail) for non-ESL location catalog exports and
+location_discovered / location_cleared baseline diffing, dialogue.quest_reactions ([VRContext]
+QuestReactions, status grant vr_quest_reactions: true beside vr_journal_v2) for quest_updated
+reactions on vr_journal.v2 stage transitions, npc.drunk_stumble.v1 ([VRContext] DrunkStumble),
+npc.hypnosis.v1 ([VRContext] Hypnosis), and runtime.frik when FRIK API v2 is enabled and loaded.
 
 Native quest batches (optional v2 flat capability context.quest_events): a context may
 carry quest_events with one batch_id and 1-32 ordered scalar transitions. Repeated

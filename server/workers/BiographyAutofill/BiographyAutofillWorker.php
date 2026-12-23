@@ -40,7 +40,7 @@ final class BiographyAutofillWorker extends RuntimeWorker
 
     public function description(): string
     {
-        return 'Writes a first biography for blank, unlocked NPCs that answered enough lines (LLM); authored text is never replaced.';
+        return 'Writes a first biography for blank, unlocked NPCs and fills missing profile fields on newly created Item NPCs (LLM); authored text is never replaced.';
     }
 
     /** Replaces the generator; used by tests. */
@@ -53,19 +53,28 @@ final class BiographyAutofillWorker extends RuntimeWorker
 
     protected function countPending(object $db): int
     {
-        if (!$this->enabled()) {
+        if (!$this->hasConnector()) {
             return 0;
         }
+        // Newly created Item NPCs do not depend on ambient actor autofill or a line threshold.
+        $objects = count(NpcBiographyGeneration::findPendingObjects(self::MAX_CANDIDATES));
+        if ($objects >= self::MAX_CANDIDATES || !$this->autofillEnabled()) {
+            return $objects;
+        }
 
-        return count(NpcBiographyGeneration::findAutofillCandidates(self::minLines(), self::MAX_CANDIDATES));
+        return $objects + count(NpcBiographyGeneration::findAutofillCandidates(self::minLines(), self::MAX_CANDIDATES - $objects));
     }
 
     protected function runUnit(object $db): int
     {
-        if (!$this->enabled()) {
+        if (!$this->hasConnector()) {
             return 0;
         }
-        $candidate = NpcBiographyGeneration::findAutofillCandidates(self::minLines(), 1)[0] ?? null;
+        $candidate = NpcBiographyGeneration::findPendingObjects(1)[0] ?? null;
+        $isObject = $candidate !== null;
+        if ($candidate === null && $this->autofillEnabled()) {
+            $candidate = NpcBiographyGeneration::findAutofillCandidates(self::minLines(), 1)[0] ?? null;
+        }
         if ($candidate === null) {
             return 0;
         }
@@ -84,20 +93,31 @@ final class BiographyAutofillWorker extends RuntimeWorker
             throw $error;
         }
         if ($refusal === null) {
-            \Logger::info("[biography-autofill] npc:{$npcId} got a first biography after {$candidate['lines']} lines.");
+            \Logger::info($isObject
+                ? "[biography-autofill] npc:{$npcId} got missing Item NPC profile fields."
+                : "[biography-autofill] npc:{$npcId} got a first biography after {$candidate['lines']} lines.");
         } elseif ($refusal === BiographyGenerator::NO_CONNECTOR) {
             return 0;
+        } elseif ($isObject && in_array($refusal, [BiographyGenerator::HAS_BIOGRAPHY, BiographyGenerator::TEMPLATE_AVAILABLE], true)) {
+            $db->withManagementTransaction(static function () use ($npcId): void {
+                NpcBiographyGeneration::retireObject($npcId);
+            });
         }
 
-        // A refused NPC (locked or written meanwhile) no longer matches the candidate query, so the next unit moves on.
+        // A refused NPC (locked, written meanwhile, or retired) no longer matches the candidate query, so the next unit moves on.
         return 1;
     }
 
-    /** Whether the switch is on and a profile connector is set. */
-    private function enabled(): bool
+    /** Whether a profile connector is available for object profiles or ordinary autofill. */
+    private function hasConnector(): bool
     {
-        return filter_var(\Synth\Bootstrap::config('BIOGRAPHY_AUTOFILL_ENABLED') ?? false, FILTER_VALIDATE_BOOLEAN)
-            && $this->generator()->connectorId() !== null;
+        return $this->generator()->connectorId() !== null;
+    }
+
+    /** Whether ambient actor autofill is enabled (Item NPCs run independently of this switch). */
+    private function autofillEnabled(): bool
+    {
+        return filter_var(\Synth\Bootstrap::config('BIOGRAPHY_AUTOFILL_ENABLED') ?? false, FILTER_VALIDATE_BOOLEAN);
     }
 
     /** BIOGRAPHY_AUTOFILL_MIN_LINES, kept within 10..100. */
