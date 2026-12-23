@@ -136,7 +136,7 @@
                 config.columns.map(column => h('td', {class: column.class}, column.cell(row))),
                 h('td', {}, badge(h, row, labels, hints)),
                 h('td', {class: 'library-actions'}, config.actions(row).map(action => {
-                    const button = h('button', {type: 'button', class: 'btn-sm' + (action.danger ? ' danger' : ''), title: action.title, text: action.label, disabled: action.disabled});
+                    const button = h('button', {type: 'button', class: 'btn-sm' + (action.danger ? ' btn-danger' : ''), title: action.title, text: action.label, disabled: action.disabled});
                     button.addEventListener('click', () => action.run(row));
                     return button;
                 })))));
@@ -155,14 +155,24 @@
                     h('span', {}, 'Page ', h('strong', {text: String(page)}), ' of ', h('strong', {text: String(pages)}), ' · ', refresh));
             }
             pager.hidden = pages <= 1;
-            const pageButton = (label, target, current) => {
-                const button = h('button', {type: 'button', class: 'btn-sm' + (current ? ' is-active' : ''), text: label, disabled: target < 1 || target > pages || current, 'aria-current': current ? 'page' : null});
-                button.addEventListener('click', () => { set({page: target}); head.closest('table')?.scrollIntoView({block: 'start'}); });
+            // CHIM's pager: Previous, the first page, two pages either side of the current one, the last page, Next.
+            const pageButton = (label, target, name) => {
+                const button = h('button', {type: 'button', text: label, 'aria-label': name, disabled: target < 1 || target > pages});
+                button.addEventListener('click', () => {
+                    set({page: target});
+                    pager.querySelector('[aria-current="page"]')?.focus({preventScroll: true});
+                });
                 return button;
             };
             const numbers = [];
-            for (let n = Math.max(1, page - 2); n <= Math.min(pages, page + 2); n++) numbers.push(pageButton(String(n), n, n === page));
-            pager.replaceChildren(pageButton('« Previous', page - 1, false), ...numbers, pageButton('Next »', page + 1, false));
+            let last = 0;
+            for (let n = 1; n <= pages; n++) {
+                if (n !== 1 && n !== pages && Math.abs(n - page) > 2) continue;
+                if (n - last > 1) numbers.push(h('span', {class: 'library-pager-gap', 'aria-hidden': 'true', text: '…'}));
+                numbers.push(n === page ? h('span', {'aria-current': 'page', tabindex: '-1', text: String(n)}) : pageButton(String(n), n, 'Go to page ' + n));
+                last = n;
+            }
+            pager.replaceChildren(pageButton('« Previous', page - 1, 'Previous page'), ...numbers, pageButton('Next »', page + 1, 'Next page'));
         };
 
         const reload = async () => {

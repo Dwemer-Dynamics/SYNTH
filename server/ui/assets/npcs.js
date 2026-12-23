@@ -1671,7 +1671,7 @@ SynthUi.page('npcs', ctx => {
         $('[data-bulk-confirm]').hidden = !data.preview_digest;
         $('[data-bulk-label]').textContent = 'Type ' + words[data.action] + ' to confirm';
         apply.textContent = words[data.action];
-        apply.classList.toggle('danger', data.action === 'delete');
+        apply.classList.toggle('btn-danger', data.action === 'delete');
         review.hidden = false;
         names.scrollTop = 0;
         title.focus();
@@ -2642,7 +2642,7 @@ SynthUi.page('npcs', ctx => {
 
     const enableRecordActions = () => {
         knowledge.disabled = Number(editor.record.id) !== editor.id;
-        const remove = h('button', {type: 'button', class: 'danger', 'data-editor-delete': '', text: 'Delete'});
+        const remove = h('button', {type: 'button', class: 'btn-danger', 'data-editor-delete': '', text: 'Delete'});
         remove.addEventListener('click', deleteNpc);
         $('.npcs-tools').append(remove);
     };

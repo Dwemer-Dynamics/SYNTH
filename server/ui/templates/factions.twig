@@ -1,6 +1,6 @@
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'factions', class: 'factions-page', title: 'Factions', note: 'Which memberships NPCs know about, and who else may hear of them'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/factions.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/factions.css?v=wp16-1">{% endblock %}
 {% block page_body %}
     <p class="factions-lead"><strong>Public</strong> factions are told to the member and NPCs nearby, <strong>Secret</strong> ones only to the member, <strong>Hidden</strong> ones to nobody.</p>
     <form class="factions-filters" role="search" data-faction-filters>

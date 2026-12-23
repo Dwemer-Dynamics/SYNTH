@@ -311,9 +311,9 @@ SynthUi.page('locations', ctx => {
             pager.querySelector('[data-range]').textContent = range;
             const message = state.source === 'playthrough'
                 ? (placeCount ? 'Showing ' + placeCount + ' custom locations.' : 'No custom locations in this save. Use Add Custom Location to add one.')
-                : range ? 'Showing ' + range + ' locations.' : filtered && !state.offset ? 'No locations match these filters.' : emptyText(data);
+                : range ? 'Showing ' + range + ' locations.' : filtered && !state.offset ? 'No locations match these filters.' : emptyText(data, placeCount);
             status(line, message);
-            root.querySelector('[data-scope]').textContent = listedSave ? '' : 'No save is active: custom locations of a save cannot be changed until one is.';
+            root.querySelector('[data-scope]').textContent = listedSave ? '' : 'No save is active: custom locations of a save are not listed, and custom locations cannot be changed until one is.';
             // A direct link waits for this list, including a retry after a failed read.
             if (asked) {
                 open(asked, null);
@@ -329,8 +329,9 @@ SynthUi.page('locations', ctx => {
         }
     };
     // The empty-list line: past the end of the list, or a catalog the game has not filled yet.
-    const emptyText = data => (state.offset > 0 ? 'No locations on this page.' : Number(data.sync?.game_locations ?? 0) === 0
-        ? 'No game locations synced yet. Use Add Custom Location to add one.' : 'No locations to show.');
+    const emptyText = (data, placeCount) => (state.offset > 0 ? 'No locations on this page.' : Number(data.sync?.game_locations ?? 0) !== 0
+        ? 'No locations to show.' : placeCount || state.source === 'game' ? 'No game locations synced yet.'
+        : 'No custom locations either. Use Add Custom Location to add one.');
     root.querySelector('[data-rows]').addEventListener('click', event => {
         const button = event.target.closest('[data-details]');
         if (button) open(button.dataset.details, button);
@@ -375,7 +376,7 @@ SynthUi.page('locations', ctx => {
                 h('td', {}, h('span', {class: 'synth-pill', text: 'Custom (This Save)'})),
                 h('td', {text: place.worldspace || '—'}),
                 h('td', {}, h('span', {class: 'synth-muted', text: '—'})),
-                h('td', {}, h('button', {type: 'button', class: 'btn-sm danger', 'data-place-delete': place.place_id, 'aria-label': 'Delete ' + place.name, text: 'Delete'})))));
+                h('td', {}, h('button', {type: 'button', class: 'btn-sm btn-danger', 'data-place-delete': place.place_id, 'aria-label': 'Delete ' + place.name, text: 'Delete'})))));
             return list.length;
         } catch (error) {
             if (!signal.aborted && error?.name !== 'AbortError') root.querySelector('[data-scope]').textContent = error.message || 'The custom locations could not be read.';
