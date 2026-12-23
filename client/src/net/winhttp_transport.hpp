@@ -234,11 +234,12 @@ public:
                                               const Cancelled& cancelled) override {
         const bool profile = request.target == "/api/v1/dialogue/profile";
         const bool inspection = request.target == "/api/v1/settings/profiles";
-        const bool star = request.target == "/api/v1/settings/star";
 #if defined(SYNTH_WITH_F4SEVR)
-        if (star || request.common != HttpRequest::Common::none)
+        constexpr bool star = false;
+        if (request.common != HttpRequest::Common::none)
             return {TransportFailure::protocol_error, {}};
-#endif
+#else
+        const bool star = request.target == "/api/v1/settings/star";
         // The native codecs always serialize type first. Reject mismatched preferences at the wire boundary.
         if (star != (request.common == HttpRequest::Common::star) ||
             (star && !request.body.starts_with(R"({"type":"settings.star.v1",)") &&
@@ -249,6 +250,7 @@ public:
                 (request.target != "/api/v1/settings/globals" ||
                     !request.body.starts_with(R"({"type":"settings.globals.v1",)"))))
             return {TransportFailure::protocol_error, {}};
+#endif
         const bool globals = inspection || star || request.target == "/api/v1/settings/globals";
         const bool known = request.target == "/api/v1/settings/known";
         if (known && (!request.binding.empty() ||
