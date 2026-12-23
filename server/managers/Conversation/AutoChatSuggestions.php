@@ -69,7 +69,7 @@ final class AutoChatSuggestions {
         }
         $previous = $input['previous'] ? self::pair($input['previous'], $player) : [];
         $connectors = new LLMConnector();
-        $id = \Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_PLAYER');
+        $id = \Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_AUTO_CHAT');
         $connector = $id > 0 ? $connectors->getById($id) : null;
         if (!is_array($connector)) {
             throw new \UnexpectedValueException();

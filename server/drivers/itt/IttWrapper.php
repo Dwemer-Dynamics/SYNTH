@@ -6,11 +6,13 @@ namespace Synth\Drivers\Itt;
 
 use Synth\Drivers\Itt\Drivers\CustomDriver;
 use Synth\Drivers\Itt\Drivers\GoogleOpenAiDriver;
+use Synth\Drivers\Itt\Drivers\IttHttp;
 use Synth\Drivers\Itt\Drivers\LlamaCppDriver;
 use Synth\Drivers\Itt\Drivers\OpenAiDriver;
 use Synth\Drivers\Itt\Drivers\OpenRouterDriver;
 use Synth\Drivers\Itt\Exception\IttConfigurationException;
 use Synth\Drivers\Itt\Exception\IttException;
+use Synth\Drivers\Llm\Logging\MediaRequestRecorder;
 
 // Plain require_once so the legacy hooks work without the Composer autoloader.
 foreach (['Exception/IttException', 'Exception/IttConfigurationException', 'IttRequest', 'IttDriverInterface',
@@ -58,13 +60,30 @@ final class IttWrapper
     }
 
     /**
-     * Returns the provider's description of the image.
+     * Returns the provider's description of the image, and logs the request (never the image).
      *
      * @param array<string,mixed> $config
      * @throws IttException When the provider is not configured or fails.
      */
     public static function describe(string $driver, array $config, IttRequest $request): string
     {
-        return self::create($driver, $config)->describe($request);
+        // Without the class loader there is no request log.
+        if (!class_exists(MediaRequestRecorder::class)) {
+            return self::create($driver, $config)->describe($request);
+        }
+
+        return MediaRequestRecorder::measure(
+            'vision',
+            static fn (): string => self::create($driver, $config)->describe($request),
+            static fn (mixed $text): array => [
+                'driver' => strtolower(trim($driver)),
+                'model' => (string) ($config['model'] ?? ''),
+                'connector_id' => (int) (\Synth\Bootstrap::config('ITT_CONNECTOR')['id'] ?? 0),
+                'input_text' => IttHttp::prompt((string) ($config['prompt'] ?? ''), $request->hints),
+                'output_text' => $text,
+                'details' => ['image_bytes' => @filesize($request->imagePath) ?: null],
+                'secrets' => MediaRequestRecorder::secretsIn($config),
+            ]
+        );
     }
 }

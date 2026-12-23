@@ -364,6 +364,7 @@ class STTConnector
             return;
         }
 
+        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_STT_CONNECTOR_ID', intval($currentConnectorData['id'] ?? 0));
         $driver = $this->normalizeDriver($currentConnectorData['driver'] ?? '');
         if ($driver === '') {
             \Synth\Bootstrap::set('STTFUNCTION', 'none');
