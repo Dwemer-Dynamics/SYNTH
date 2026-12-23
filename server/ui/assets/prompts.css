@@ -10,7 +10,7 @@
 .prompts-page .pm-detail-pane { padding: 14px 16px 0; overflow-wrap: anywhere; }
 .prompts-page .pm-back { display: none; margin: 0 0 10px !important; }
 .prompts-page .pm-search { padding: 12px 12px 8px; border-bottom: 1px solid var(--synth-border); }
-.prompts-page .pm-search-label { margin: 0 0 6px; color: var(--synth-accent); font-size: 1.05em; letter-spacing: 1px; }
+.prompts-page .pm-search-label { margin: 0 0 6px; color: var(--synth-accent); font-family: var(--synth-font-title); font-size: 1.05em; letter-spacing: 1px; }
 .prompts-page .pm-search-field { position: relative; }
 .prompts-page #pm-search { margin: 0; padding: 8px 34px 8px 10px; max-width: none; }
 .prompts-page #pm-search::-webkit-search-cancel-button { display: none; }

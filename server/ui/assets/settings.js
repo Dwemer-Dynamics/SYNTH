@@ -87,16 +87,16 @@ const synthSettingsLayout = (() => {
     const LAYOUT = {
         'global-connectors': [
             ['Model Scheduling', '🗓️', [['', 'Runs every task on one model. Combat and dialogue go first.', ['SINGLE_MODEL_MODE']]]],
-            ['Chat', '💬', [['', '', ['CORE_CONNECTOR_CHAT_BACKUP', ['CHAT_BACKUP_AFTER_SECONDS', {unit: 'seconds'}], 'CORE_CONNECTOR_DIRECTOR']]]],
+            ['Chat', '💬', [['', '', ['CORE_CONNECTOR_CHAT_BACKUP', ['CHAT_BACKUP_AFTER_SECONDS', {unit: 'seconds', more: true}], 'CORE_CONNECTOR_DIRECTOR']]]],
             ['Background', '⚙️', [['', '', ['CORE_CONNECTOR_SMALL', ['CORE_CONNECTOR_PLAYER', {under: 'CORE_CONNECTOR_SMALL'}],
                 'CORE_CONNECTOR_LARGE', ...['CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_DIARY',
                     'QUEST_DRAFTS_CONNECTOR', 'RELLLM_CONNECTOR', 'CORE_CONNECTOR_SUMMARY'].map(key => [key, {under: 'CORE_CONNECTOR_LARGE'}]),
-                'CORE_CONNECTOR_DECISION', 'DECISIONS_ENABLED', 'CORE_CONNECTOR_TWO_STEP',
-                ['JEV_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP'}], ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750, under: 'CORE_CONNECTOR_TWO_STEP'}],
-                ['JEV_ACTION_MIN_CONFIDENCE', {under: 'CORE_CONNECTOR_TWO_STEP'}], ['TWO_STEP_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP'}],
-                ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000, under: 'CORE_CONNECTOR_TWO_STEP'}],
+                'CORE_CONNECTOR_DECISION', 'DECISIONS_ENABLED', ['CORE_CONNECTOR_TWO_STEP', {more: true}],
+                ['JEV_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750, under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
+                ['JEV_ACTION_MIN_CONFIDENCE', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['TWO_STEP_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
+                ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000, under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
                 ...['SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM']
-                    .map(key => [key, {under: 'CORE_CONNECTOR_TWO_STEP'}])]]]],
+                    .map(key => [key, {under: 'CORE_CONNECTOR_TWO_STEP', more: true}])]]]],
             // CHIM's speech, voice, vision and music rows. The Player Voice link (voiceRows below) follows NPC Voice.
             [VOICE, '🎧', [['', '', [['GLOBAL_STT_CONNECTOR_ID', {pick: 'stt-connector'}], NPC_VOICE,
                 ['GLOBAL_ITT_CONNECTOR_ID', {pick: 'itt-connector'}], 'MUSIC_CONNECTOR_ID']]]],
@@ -1707,7 +1707,7 @@ SynthUi.page('settings', ctx => {
                             if (!group) {
                                 const state = h('span', {class: 'st-cx-state'});
                                 const body = h('div', {class: 'st-cx-more-rows'});
-                                group = {key: extra.under, state, body, editors: [], fold: h('details', {class: 'st-cx-more'},
+                                group = {key: extra.under, state, body, editors: [], fold: h('details', {class: 'st-cx-more' + (extra.more ? ' is-advanced' : '')},
                                     h('summary', {}, h('span', {text: 'Use A Different Model For…'}), state), body)};
                                 folds.push(group);
                                 parent.node.after(group.fold);
@@ -1729,10 +1729,6 @@ SynthUi.page('settings', ctx => {
                         : h('div', {class: 'st-group in-section' + (COMPACT.includes(groupTitle) ? ' is-compact' : '')}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list));
                 }
                 if (category === 'global-connectors' && title === 'Chat') heading.after(h('div', {class: 'st-rows'}, modeHolder), chatModesBox(modeHolder));
-                if (voice) card.append(voice.links);
-                if (category === 'global-connectors' && title === 'Background') {
-                    card.append(h('p', {class: 'st-cx-links'}, h('a', {href: url.ui('/configuration', {tab: 'llm'}), text: 'LLM Connectors'})));
-                }
                 if (card.children.length === 1) continue;
                 if (advanced.length) {
                     const button = h('button', {type: 'button', class: 'st-more-toggle', 'aria-expanded': 'false'});
@@ -1747,6 +1743,11 @@ SynthUi.page('settings', ctx => {
                     shortcuts.append(shortcut);
                 }
                 panel.append(card);
+                // CHIM's connector links sit under their card.
+                if (voice) panel.append(voice.links);
+                if (category === 'global-connectors' && title === 'Background') {
+                    panel.append(h('p', {class: 'st-cx-links'}, h('a', {href: url.ui('/configuration', {tab: 'llm'}), text: 'LLM Connectors'})));
+                }
                 chips.push([title, icon, heading]);
                 // CHIM's guide card follows Model Scheduling on Models.
                 if (category === 'global-connectors' && title === 'Model Scheduling') {

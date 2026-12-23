@@ -5,14 +5,14 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'entity', class: 'entity-page', title: entity_label, note: 'Read-only'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/entity.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/entity.css?v=wp22-1">{% endblock %}
 {% block page_attrs %} data-entity="{{ entity }}"{% endblock %}
 {% block page_body %}
 <form class="synth-toolbar" data-entity-search role="search" aria-label="Search records">
     <label for="entity-q">Search
-        <input type="search" id="entity-q" name="q" placeholder="Search text columns" autocomplete="off">
+        <input type="search" id="entity-q" name="q" placeholder="Search text fields" autocomplete="off">
     </label>
-    <button type="submit" class="btn-primary">Search</button>
+    <button type="submit" class="btn-secondary">Search</button>
 </form>
 <p class="synth-status" data-entity-status role="status">Loading records…</p>
 <div class="synth-card">
@@ -26,4 +26,4 @@
     </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/entity.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/entity.js?v=wp22-1" defer></script>{% endblock %}

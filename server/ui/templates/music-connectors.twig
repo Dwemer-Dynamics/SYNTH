@@ -9,7 +9,7 @@
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'music', class: 'connectors-page connectors-musiccfg cp-on', title: 'Music Connectors',
     note: 'Music connectors for NPC songs', head_class: 'cw-page-head'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/connectors.css?v=wp14">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/connectors.css?v=wp22-1">{% endblock %}
 {% block page_attrs %} data-models="{{ music_models|json_encode|e('html_attr') }}" data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}

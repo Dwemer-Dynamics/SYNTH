@@ -172,22 +172,16 @@ SynthUi.page('locations', ctx => {
         (opener?.isConnected ? opener : form.elements.q).focus();
     };
     // Adopt shared dialog frame on Details, Edit Location and Edit Custom Place dialogs.
-    const upgradeDialog = (dlg, closeSelector, closeFn, readOnly = false) => {
+    const upgradeDialog = (dlg, closeSelector, closeFn) => {
         if (!dlg) return;
-        const head = dlg.querySelector('.control-dialog-head');
-        head?.classList.add('synth-dialog-head');
-        if (readOnly && !dlg.querySelector('.synth-dialog-foot')) {
-            const footClose = h('button', {type: 'button', text: 'Close'});
-            footClose.addEventListener('click', closeFn);
-            dlg.append(h('div', {class: 'synth-dialog-foot'}, footClose));
-        }
+        dlg.querySelector('.control-dialog-head')?.classList.add('synth-dialog-head');
         dlg.querySelectorAll(closeSelector).forEach(btn => btn.addEventListener('click', closeFn));
     };
     const prevPager = root.querySelector('[data-previous]');
     const nextPager = root.querySelector('[data-next]');
     if (prevPager) prevPager.textContent = 'Previous';
     if (nextPager) nextPager.textContent = 'Next';
-    upgradeDialog(dialog, '[data-close]', close, true);
+    upgradeDialog(dialog, '[data-close]', close);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('click', event => {
         if (event.target === dialog) { close(); return; }
@@ -214,7 +208,7 @@ SynthUi.page('locations', ctx => {
         overrideDialog.querySelector('[data-override-title]').textContent = 'Edit location';
         status(overrideLine, 'Loading…');
         overrideDialog.showModal();
-        overrideDialog.querySelector('[data-override-cancel]').disabled = false;
+        overrideDialog.querySelectorAll('[data-override-cancel]').forEach(button => { button.disabled = false; });
         try {
             const data = await api.json(overrideUrl(shownId), {signal});
             if (signal.aborted) return;
@@ -235,7 +229,7 @@ SynthUi.page('locations', ctx => {
     const closeOverride = () => { overrideDialog.close(); override = null; overrideOpen.focus(); };
     upgradeDialog(overrideDialog, '[data-override-cancel]', closeOverride);
     overrideDialog.addEventListener('cancel', event => { event.preventDefault(); closeOverride(); });
-    // Saves the given values with the revision read; "Use game values" sends all three empty.
+    // Saves the given values with the revision read; "Use Game Values" sends all three empty.
     const saveOverride = async values => {
         if (!override || overrideBusy) return;
         overrideBusy = true;
@@ -318,7 +312,7 @@ SynthUi.page('locations', ctx => {
                             : 'No custom locations in this save. Use Add Custom Location to add one.')
                 : range ? 'Showing ' + range + ' locations.' : filtered && !state.offset ? 'No locations match these filters.' : emptyText(data, placeCount);
             status(line, message);
-            root.querySelector('[data-scope]').textContent = listedSave ? '' : 'No save is active: custom locations of a save are not listed, and custom locations cannot be added until one is.';
+            root.querySelector('[data-scope]').textContent = listedSave || placeSave ? '' : 'No save is active: custom locations of a save are not listed, and custom locations cannot be added until one is.';
             // A direct link waits for this list, including a retry after a failed read.
             if (asked) {
                 open(asked, null);
@@ -368,12 +362,12 @@ SynthUi.page('locations', ctx => {
     const failure = (reply, fallback) => (typeof reply?.data?.error === 'string' ? reply.data.error : fallback);
     const customRows = async save => {
         placeRows.replaceChildren();
-        if (state.source === 'game' || state.offset > 0 || state.region || state.tag || state.state) return 0;
         try {
             const data = await api.json(base(save), {signal});
             if (signal.aborted) return 0;
             placeSave = data.playthrough_id ?? '';
             addButton.disabled = !placeSave;
+            if (state.source === 'game' || state.offset > 0 || state.region || state.tag || state.state) return 0;
             const needle = state.q.toLowerCase();
             const list = (Array.isArray(data.places) ? data.places : [])
                 .filter(place => (!customOnly || place.shared === (state.source === 'shared')) && (!needle || String(place.name).toLowerCase().includes(needle)));
@@ -384,20 +378,16 @@ SynthUi.page('locations', ctx => {
                 h('td', {}, h('span', {class: 'synth-pill', text: place.shared ? 'Custom (Shared)' : 'Custom (This Save)'})),
                 h('td', {text: place.worldspace || '—'}),
                 h('td', {}, h('span', {class: 'synth-muted', text: '—'})),
-                h('td', {}, h('button', {type: 'button', class: 'btn-sm btn-danger', 'data-place-delete': place.place_id, 'aria-label': 'Delete ' + place.name, text: 'Delete'})))));
+                h('td', {text: '—'}))));
             return list.length;
         } catch (error) {
+            addButton.disabled = !placeSave;
             if (!signal.aborted && error?.name !== 'AbortError') root.querySelector('[data-scope]').textContent = error.message || 'The custom locations could not be read.';
             return 0;
         }
     };
 
-    addButton.addEventListener('click', async () => {
-        // The save is read on demand when the list did not need custom rows (a filter or a later page).
-        if (!placeSave) {
-            try { placeSave = (await api.json(base(''), {signal})).playthrough_id ?? ''; } catch { placeSave = ''; }
-        }
-        if (!placeSave) { status(line, 'No save is active: custom locations cannot be added until one is.', 'error'); return; }
+    addButton.addEventListener('click', () => {
         status(placeLine, '');
         placeForm.elements.shared.value = state.source === 'shared' ? 'yes' : 'no';
         addDialog.showModal();
@@ -435,38 +425,19 @@ SynthUi.page('locations', ctx => {
         }
     });
 
-    placeRows.addEventListener('click', async event => {
+    placeRows.addEventListener('click', event => {
         const change = event.target.closest('[data-place-change]');
-        const remove = event.target.closest('[data-place-delete]');
-        const place = byId.get((change ?? remove)?.dataset.placeChange ?? (change ?? remove)?.dataset.placeDelete ?? '');
+        const place = byId.get(change?.dataset.placeChange ?? '');
         if (!place || busy) return;
-        if (change) {
-            editing = {place, opener: change};
-            editForm.elements.name.value = place.name;
-            editForm.elements.radius.value = String(Math.round(place.radius));
-            editForm.elements.description.value = place.description ?? '';
-            editDialog.querySelector('[data-place-scope]').textContent = place.shared ? 'Every save sees this place.' : 'Only this save sees this place.';
-            shareButton.hidden = place.shared;
-            status(editLine, '');
-            editDialog.showModal();
-            editForm.elements.name.focus();
-            return;
-        }
-        if (!window.confirm('Delete "' + place.name + '"' + (place.shared ? ' from every save' : '') + '? NPCs will no longer know it.')) return;
-        busy = true;
-        try {
-            const reply = await api.send(base(placeSave) + '/' + place.place_id, {method: 'DELETE', purpose: api.EDIT, signal});
-            if (signal.aborted) return;
-            if (!reply.ok && reply.status !== 404) { status(line, failure(reply, 'The place could not be deleted.'), 'error'); return; }
-            busy = false;
-            await load();
-            status(line, 'Deleted "' + place.name + '".', 'ok');
-        } catch (error) {
-            if (signal.aborted || error?.name === 'AbortError') return;
-            status(line, error.message || 'The place could not be deleted.', 'error');
-        } finally {
-            busy = false;
-        }
+        editing = {place, opener: change};
+        editForm.elements.name.value = place.name;
+        editForm.elements.radius.value = String(Math.round(place.radius));
+        editForm.elements.description.value = place.description ?? '';
+        editDialog.querySelector('[data-place-scope]').textContent = place.shared ? 'Every save sees this place.' : 'Only this save sees this place.';
+        shareButton.hidden = place.shared;
+        status(editLine, '');
+        editDialog.showModal();
+        editForm.elements.name.focus();
     });
 
     const closeEdit = () => {
@@ -476,6 +447,27 @@ SynthUi.page('locations', ctx => {
     };
     upgradeDialog(editDialog, '[data-place-cancel]', closeEdit);
     editDialog.addEventListener('cancel', event => { event.preventDefault(); closeEdit(); });
+    editDialog.querySelector('[data-place-delete]').addEventListener('click', async () => {
+        if (!editing || busy) return;
+        const {place} = editing;
+        if (!window.confirm('Delete "' + place.name + '"' + (place.shared ? ' from every save' : '') + '? NPCs will no longer know it.')) return;
+        busy = true;
+        status(editLine, 'Deleting…');
+        try {
+            const reply = await api.send(base(placeSave) + '/' + place.place_id, {method: 'DELETE', purpose: api.EDIT, signal});
+            if (signal.aborted) return;
+            if (!reply.ok && reply.status !== 404) { status(editLine, failure(reply, 'The place could not be deleted.'), 'error'); return; }
+            closeEdit();
+            busy = false;
+            await load();
+            status(line, 'Deleted "' + place.name + '".', 'ok');
+        } catch (error) {
+            if (signal.aborted || error?.name === 'AbortError') return;
+            status(editLine, error.message || 'The place could not be deleted.', 'error');
+        } finally {
+            busy = false;
+        }
+    });
     // Saves the edited fields; share also gives the place to every save.
     const saveEdit = async share => {
         if (!editing || busy || !editForm.reportValidity()) return;

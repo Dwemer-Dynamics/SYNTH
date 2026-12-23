@@ -307,7 +307,7 @@
     width: 100%; box-sizing: border-box; margin: 0; background: rgba(26,26,26,.82); color: #eef3ff; border: 1px solid #3a3a3a; border-radius: 6px; padding: 10px 12px; }
 .connectors-page .cw-range input.inline-num { flex: 0 0 96px; width: 96px; }
 .connectors-page .list-filters button { border-color: #565656; background: #3b3b3b; color: var(--synth-text); }
-.connectors-page .connector-list-panel :is(.conn-name, .conn-li .title) { font-family: var(--synth-font-body) !important; text-transform: none; }
+.connectors-page .connector-list-panel :is(.conn-name, .conn-li .title) { font-family: var(--synth-font-body) !important; font-weight: 600 !important; text-transform: none; }
 .connectors-page .cw-actions .danger { border-color: #bd5858; background: var(--synth-danger-dark); color: #fff; }
 .connectors-page .single-action > :is(a, button) { grid-column: 1 / -1; }
 body .connectors-page .list-filters button[type="submit"]:not(.btn-danger) { border-color: #565656 !important; background: #3b3b3b !important; color: var(--synth-text) !important; }

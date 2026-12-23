@@ -1,7 +1,7 @@
 {# Edit shared lines and preview cached NPC clips in Studio. #}
 {% extends 'layouts/tts-studio.twig' %}
-{% set page = {key: 'fillers', class: 'tts-studio-page', title: 'Filler Lines', note: 'Prepare and preview short NPC voice clips.'} %}
-{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-fillers.css">{% endblock %}
+{% set page = {key: 'fillers', class: 'tts-studio-page', title: 'TTS Studio', note: 'Voice samples, fallback voices, filler lines and pronunciations for every TTS service'} %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-fillers.css?v=wp22-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 <div id="tts-fillers">
@@ -14,12 +14,12 @@
     <p class="tts-hint">Requires one local WAV named exactly for the voice ID and an XTTS, Chatterbox or PocketTTS profile.</p>
     <p role="status" id="filler-status">Loading lines…</p>
     <section class="content-section">
-        <h2>Custom lines</h2>
+        <h2>Custom Lines</h2>
         <form id="filler-form">
-            <label for="filler-text" id="filler-label">New line</label>
+            <label for="filler-text" id="filler-label">New Line</label>
             <div class="filler-row">
                 <input id="filler-text" type="text" required maxlength="64" placeholder="Just a moment..." autocomplete="off" aria-describedby="filler-limit" disabled>
-                <button class="action-button save-button" type="submit" id="filler-save" disabled>Add line</button>
+                <button class="action-button save-button" type="submit" id="filler-save" disabled>Add Line</button>
                 <button class="action-button" type="button" id="filler-cancel" hidden>Cancel</button>
             </div>
             <p class="tts-hint" id="filler-limit">Up to 64 characters. Clips longer than three seconds are skipped.</p>
@@ -27,10 +27,10 @@
         <div id="filler-custom"></div>
     </section>
     <section class="content-section">
-        <h2>Built-in lines</h2>
+        <h2>Built-In Lines</h2>
         <p class="tts-hint">Disable or restore these lines at any time.</p>
         <div id="filler-shipped"></div>
     </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/tts-fillers.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/tts-fillers.js?v=wp22-1" defer></script>{% endblock %}

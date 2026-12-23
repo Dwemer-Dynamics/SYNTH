@@ -1,11 +1,15 @@
 /* Keep Studio line controls readable at narrow widths. */
 #tts-fillers { color: var(--synth-text); overflow-wrap: anywhere; }
-#tts-fillers .content-section { margin-block: 16px; padding: 16px; background: var(--synth-surface-2); border: 1px solid var(--synth-border); border-radius: 8px; }
-#tts-fillers h2 { margin: 0 0 12px; font-size: 18px; }
+#tts-fillers .content-section { margin-block: 16px; padding: 20px; background: linear-gradient(135deg, var(--synth-surface-2), var(--synth-surface-1)); border: 1px solid var(--synth-border); border-radius: 8px; }
+#tts-fillers h2 { margin: 0 0 12px; font-size: 19.5px; line-height: 1.2; }
 #tts-fillers .filler-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
-#tts-fillers .filler-row + .filler-row { border-top: 1px solid var(--synth-border); }
+#tts-fillers :is(#filler-custom, #filler-shipped) .filler-row { border-top: 1px solid var(--synth-border); }
 #tts-fillers label, #tts-fillers input[type=text], #tts-fillers select { flex: 1 1 220px; min-width: 0; max-width: 100%; }
-#tts-fillers input[type=checkbox] { margin-right: 10px; }
+#tts-fillers input[type=checkbox] { width: 18px; height: 18px; margin-right: 10px; vertical-align: middle; accent-color: var(--synth-accent); }
+#tts-fillers label:has(input[type=checkbox]:not(:checked)) { color: #aaa; }
+#tts-fillers .filler-row :is(label, #filler-text) { margin: 0; }
+#tts-fillers #filler-text { padding: 8px; }
+#tts-fillers #filler-shipped { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); column-gap: 24px; }
 #tts-fillers .tts-hint { color: var(--synth-text-muted); font-size: 14px; }
 #tts-fillers [hidden] { display: none; }
 #tts-fillers .tts-error { color: var(--synth-danger, #ff9388); }
@@ -13,3 +17,4 @@
     #tts-fillers .filler-row label { flex-basis: 100%; }
     #tts-fillers button, #tts-fillers select { min-height: 44px; }
 }
+#tts-fillers .filler-row button.btn-linklike { min-height: 0 !important; margin: 0 !important; padding: 0 4px !important; border: 0 !important; background: none !important; box-shadow: none !important; color: var(--synth-accent) !important; text-decoration: underline; }

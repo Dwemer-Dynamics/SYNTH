@@ -24,6 +24,9 @@ SynthUi.page('entity', ctx => {
         if (value === null || value === undefined) return '';
         return typeof value === 'object' ? JSON.stringify(value) : String(value);
     };
+    // playthrough_id reads Playthrough ID; the column name stays the heading's title.
+    const heading = name => name === 'gamets' ? 'Game Time' : name.split('_')
+        .map(word => word === 'id' ? 'ID' : word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
     const cell = value => {
         const full = text(value);
         return h('td', {title: full.length > 160 ? full : '', text: full.length > 160 ? full.slice(0, 160) + '…' : full});
@@ -44,7 +47,8 @@ SynthUi.page('entity', ctx => {
                 const readable = (schema?.fields ?? []).filter(field => !field.write_only);
                 if (!readable.length) throw new Error('No readable record fields are available.');
                 fields = readable;
-                head.replaceChildren(h('tr', {}, fields.map(field => h('th', {scope: 'col', text: field.name}))));
+                if (schema.description) root.querySelector('.synth-page-head-note').textContent = schema.description;
+                head.replaceChildren(h('tr', {}, fields.map(field => h('th', {scope: 'col', title: field.name, text: heading(field.name)}))));
             }
             const page = await api.json(url.edit('/' + encodeURIComponent(entity) + '?' + SynthUi.url.query({limit, offset, q})), {signal});
             if (signal.aborted || version !== request) return;
