@@ -160,7 +160,8 @@ const synthSettingsLayout = (() => {
                     ['CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', {more: true}]]],
                 ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT', ['EVENT_TYPE_FILTER', {tiles: EVENT_TILES}]]],
                 ['Small Gameplay Events', '', [['WORLD_EVENTS_IGNORED', {tiles: SMALL_EVENT_TILES}], 'PLAYER_CONSUME_HISTORY']],
-                ['Save Loading', 'What happens to memories when you load an older save.', ['NEVER_CLEAR_RELATIONSHIP_DATA', ['SAVE_ROLLBACK_PROMPT_DAYS', {unit: 'days'}]]]]],
+                ['Save Loading', 'What happens to memories when you load an older save.', ['NEVER_CLEAR_RELATIONSHIP_DATA', ['SAVE_ROLLBACK_PROMPT_DAYS', {unit: 'days'}],
+                    ['SAVED_TIMELINES_KEPT', {unit: 'timelines', more: true}]]]]],
             ['Scene', '🏞️', [
                 ['Items', '', ['GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'SHORTER_NEARBY_ITEM_LIST', 'ITEM_AUTO_DESCRIPTIONS_ENABLED',
                     ['ITEM_AUTO_DESCRIPTIONS_PER_HOUR', {min: 1, max: 120}], ['ITEM_BLACKLIST', {more: true}]]],

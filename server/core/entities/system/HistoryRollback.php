@@ -15,4 +15,16 @@ final class HistoryRollback
     {
         return HistoryRollbackDao::current()->resolve($sessionId, $generation, $playthroughId, $runtimeVariant, $decision, $through);
     }
+
+    /** The abandoned lines of play past the newest $keep of each playthrough, oldest first (TimelineBranchDao::surplus). */
+    public static function surplus(int $keep): array
+    {
+        return \Synth\Core\DbManager\Dao\TimelineBranchDao::current()->surplus($keep);
+    }
+
+    /** Deletes one of them, unless something changed (HistoryRollbackDao::prune). @return array{status: string, deleted?: array<string, int>} */
+    public static function prune(string $playthroughId, string $runtimeVariant, string $line, int $keep): array
+    {
+        return HistoryRollbackDao::current()->prune($playthroughId, $runtimeVariant, $line, $keep);
+    }
 }
