@@ -249,13 +249,14 @@ public:
         return result;
     }
 
-    // Each row must already be eligible and managed. Row one is the wheel target.
+    // Each row must already be eligible and managed. Row one is the wheel target. No rows opens CHIM 4's full menu with
+    // no NPC: npc is null and the page hides what needs one.
     [[nodiscard]] std::string open(const Snapshot& now, core::CancellationToken session, std::string token,
                                    std::span<const Row> rows, Permissions allowed, bool server,
                                    std::string location = {}, bool follower = false,
                                    bool active = true, bool dead = false, std::string mod_version = {},
                                    std::string race = {}, bool info_hud_visible = false) {
-        if (page_.empty() || opening_.serial || !text(token, 4096) || rows.empty() || rows.size() > 16)
+        if (page_.empty() || opening_.serial || !text(token, 4096) || rows.size() > 16)
             return {};
         std::vector<std::uint32_t> forms;
         Array targets;
@@ -271,13 +272,13 @@ public:
         token_ = std::move(token);
         allowed_ = allowed;
         if (now.variant() != core::RuntimeVariant::flat) allowed_.hud_corners = false;
-        name_ = rows.front().name;
+        name_ = rows.empty() ? std::string{} : rows.front().name;
         group_ = std::move(targets);
         // The footer shows this as "Mod {version}".
         Object state{{"server", server}, {"modVersion", std::move(mod_version)}, {"capabilities", capabilities()},
             {"infoHudVisible", allowed_.info_hud && info_hud_visible},
-            {"npc", Object{{"name", name_}, {"race", std::move(race)}, {"location", location}, {"managed", true},
-                           {"active", active}, {"dead", dead}, {"follower", follower}}}};
+            {"npc", rows.empty() ? Value{nullptr} : Value{Object{{"name", name_}, {"race", std::move(race)}, {"location", location},
+                {"managed", true}, {"active", active}, {"dead", dead}, {"follower", follower}}}}};
         if (allowed_.item_npc) {
             Array items;
             for (const auto& item : item_npc_items_) items.emplace_back(item);

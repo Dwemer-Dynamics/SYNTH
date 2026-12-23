@@ -73,7 +73,8 @@ public:
         std::vector<std::uint64_t> slots;
     };
 
-    // The host supplies eligible forms from this capture, wheel recipient first.
+    // The host supplies eligible forms from this capture, wheel recipient first. No forms opens the menu with no NPC
+    // (CHIM 4's full menu): its actions need only the same session, save and scene, and every row action is refused.
     [[nodiscard]] std::optional<Opening> open(const RuntimeSnapshot& snapshot, CancellationToken session,
                                               std::span<const std::uint32_t> forms) {
         close();
@@ -81,7 +82,7 @@ public:
         const auto& save = snapshot.player().playthrough_id();
         if (serial_ == RuntimeGeneration::maximum_wire_value || session.is_cancelled() || session.generation() != snapshot.generation() ||
             save.empty() || save == "unknown" || !world || !world->scene || !world->scene->valid(world->interior) ||
-            forms.empty() || forms.size() > 16) return {};
+            forms.size() > 16) return {};
 
         std::vector<Actor> rows;
         for (auto form : forms) {
@@ -128,10 +129,12 @@ public:
     }
 
     // The wheel's own actions apply only while its recipient is still the same actor in the same scene.
-    [[nodiscard]] bool wheel(const RuntimeSnapshot& now, Opening page) { return !chat_ && current(now, page, 1); }
+    [[nodiscard]] bool wheel(const RuntimeSnapshot& now, Opening page) {
+        return !chat_ && (rows_.empty() ? current(now, page) : current(now, page, 1));
+    }
 
     [[nodiscard]] std::optional<Actor> wheel_target(const RuntimeSnapshot& now, Opening page) {
-        if (!wheel(now, page)) return {};
+        if (rows_.empty() || !wheel(now, page)) return {};
         return rows_.front();
     }
 
@@ -357,6 +360,19 @@ private:
         return actor;
     }
 
+    // An opening with no NPC stays current while its session, save and scene do.
+    bool current(const RuntimeSnapshot& now, Opening page) {
+        if (!page.serial || page != opening_ || !rows_.empty()) return false;
+        const auto& world = now.world();
+        if (session_.is_cancelled() || now.generation() != page.generation ||
+            now.player().playthrough_id() != playthrough_ || !world || world->scene != scene_ ||
+            !scene_.valid(world->interior)) {
+            close();
+            return false;
+        }
+        return true;
+    }
+
     bool current(const RuntimeSnapshot& now, Opening page, std::uint32_t row) {
         if (!page.serial || page != opening_ || !row || row > rows_.size()) return false;
         const auto& world = now.world();
@@ -386,7 +402,7 @@ private:
     bool interact_current(const RuntimeSnapshot& now, Opening page, const CancellationToken& session) {
         if (!now.game_time_ticks() || now.game_time_ticks() > RuntimeGeneration::maximum_wire_value ||
             now.variant() != RuntimeVariant::flat || !session_.same_owner(session) ||
-            session.is_cancelled() || !wheel(now, page)) return false;
+            session.is_cancelled() || rows_.empty() || !wheel(now, page)) return false;
         const auto& player = now.player();
         const auto& actor = *std::ranges::find(now.actors(), rows_.front().form, &ActorSnapshot::form_id);
         const auto from = player.position();

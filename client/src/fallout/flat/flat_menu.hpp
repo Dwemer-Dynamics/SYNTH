@@ -44,6 +44,8 @@ void collect_startup_probe() noexcept;
 void stop_startup_probe() noexcept;
 void set_scale(std::uint32_t percent) noexcept;
 bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool companion_orders = false);
+// CHIM 4's full menu with no NPC, for a hotkey press with nobody in conversation range.
+bool open_untargeted(const core::RuntimeSnapshot&, const core::CancellationToken& session);
 std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool blocked, Capture, Submit, Capture);
 bool active() noexcept;
 bool captures_input() noexcept;
@@ -62,6 +64,7 @@ void close() noexcept;
 inline bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool) { return false; }
 inline void set_scale(std::uint32_t) noexcept {}
 inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool = false) { return false; }
+inline bool open_untargeted(const core::RuntimeSnapshot&, const core::CancellationToken&) { return false; }
 inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool, Capture, Submit, Capture) { return {}; }
 inline bool active() noexcept { return false; }
 inline bool captures_input() noexcept { return false; }
