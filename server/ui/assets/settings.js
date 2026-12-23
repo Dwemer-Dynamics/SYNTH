@@ -109,7 +109,7 @@ const synthSettingsLayout = (() => {
                 ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'RECHAT_AI_PICKS', 'CONVERSATIONS_INTERRUPT', 'CONVERSATIONS_TALK_OVER',
                 ['BORED_EVENT', {min: 0, max: 100, control: 'chance', unit: 'percent', help: 'Chance that an idle NPC starts a random conversation every few minutes.'}],
                 ['RECHAT_P', {min: 0, max: 100, control: 'chance', unit: 'percent', help: 'Chance that an NPC carries on a conversation with a follow-up line.'}],
-                ['RECHAT_H', {min: 0, max: 10, help: 'How many times NPCs go back and forth before a conversation ends.'}],
+                ['RECHAT_H', {min: 0, max: 10, presets: [0, 2, 5, 10], help: 'How many times NPCs go back and forth before a conversation ends.'}],
                 'CONVERSATIONS_BACKGROUND',
                 ['CONVERSATIONS_NEARBY_SIZE', {...SIZES, help: 'Most NPCs in one conversation you are not part of.'}],
                 ['CONVERSATIONS_YOUR_SIZE', {...SIZES, help: 'Most NPCs who can join in with follow-up lines after you speak.'}],
@@ -145,9 +145,18 @@ const synthSettingsLayout = (() => {
             ['NPC Voice', '🔊', [
                 ['', '', ['TTS_VOICE_SOUNDS']],
                 ['Pronunciation', ['Words NPC voices say differently are on the ', ['Pronunciations', '/tts-studio/pronunciations'],
-                    ' page. Subtitles keep the written word.'], ['TTS_BUILTIN_PRONUNCIATIONS']]]],
+                    ' page. Subtitles keep the written word.'], ['TTS_BUILTIN_PRONUNCIATIONS']],
+                ['Silent NPC Lines', '', ['SILENT_LINES_VOICE', ['SILENT_LINES_SCOPE', {more: true,
+                    names: {menu: 'Dialogue Menu Replies', menu_and_scenes: 'Dialogue Menu Replies And Scenes'}}],
+                    ['SILENT_LINES_WAIT', {unit: 'ms', more: true}], ['SILENT_LINES_HOLD_CHOICE', {more: true}]]]]],
             ['Player Voice', '🎙️', [
                 ['Speech Input', '', [['SPEECH_ECHO_GUARD', {more: true}], ['SPEECH_FILLER_FILTER', {more: true}]]],
+                ['Open Mic', '', [['SPEECH_OPEN_MIC', {names: {game: 'Game Setting', on: 'On', off: 'Off'}}],
+                    ['SPEECH_OPEN_MIC_NPC_POLICY', {values: ['ignore', 'interrupt'],
+                        names: {ignore: 'Ignore My Voice While NPCs Speak', interrupt: 'Interrupt NPCs When I Speak'}}],
+                    'SPEECH_OPEN_MIC_COMBAT_PAUSE', ['SPEECH_OPEN_MIC_END_DELAY', {unit: 'ms', more: true, presets: [500, 1000, 1500, 2000]}],
+                    ['SPEECH_OPEN_MIC_MIN_SPEECH', {unit: 'ms', more: true, presets: [250, 500, 1000, 1500]}], ['SPEECH_OPEN_MIC_SENSITIVITY', {more: true}],
+                    ['SPEECH_OPEN_MIC_PER_MINUTE', {more: true, presets: [1, 21, 40, 60]}]]],
                 ['Player Speech', '', ['narrator:remove_player_autochat_asterisks', ['narrator:remove_asterisks_from_player_input', {wide: true}]]]]],
             // A bard is a musician NPC (Music/MusicianResolver): Magnolia, RedEye, or one whose biography, occupation or tags say so.
             ['Music And Musicians', '🎵', [['Musicians', '', ['MUSIC_RESTRICT', 'MUSIC_AUTONOMOUS', 'MUSIC_MEMORIES', 'MUSIC_CACHE',
@@ -159,7 +168,7 @@ const synthSettingsLayout = (() => {
                 ['Reply Instructions', 'Guidance and answer rules sent with every reply.', ['PROMPT_HEAD', ['EMOTEMOODS', {chips: true}],
                     ['PROMPT_HEAD_MARKDOWN_ENABLED', {more: true}]]]]],
             ['History', '📜', [
-                ['Conversation History', '', ['CONTEXT_HISTORY', ['CONTEXT_HISTORY_MAX_TOKENS', {unit: 'tokens'}],
+                ['Conversation History', '', [['CONTEXT_HISTORY', {presets: [1, 67, 134, 200]}], ['CONTEXT_HISTORY_MAX_TOKENS', {unit: 'tokens'}],
                     ['COMPACT_NPC_CONTEXT_HISTORY', {choices: ['Line By Line', 'Compact Story']}], 'PROMPT_TIMESTAMP', 'PROMPT_TIMESTAMP_EXACT',
                     ['CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', {more: true}]]],
                 ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT', ['EVENT_TYPE_FILTER', {tiles: EVENT_TILES}]]],
@@ -175,7 +184,7 @@ const synthSettingsLayout = (() => {
                     ['VISUAL_CONTEXT_PROMPT_MAX_CHARS', {unit: 'characters', more: true}],
                     ['NPC_VIEW_PICTURE_MODE', {more: true, names: {off: 'Off', shared: 'Shared View'},
                         help: 'Shared View takes a picture only when you stand beside the NPC and look the same way. Each picture is a paid vision call.'}],
-                    ['NPC_VIEW_PICTURE_COOLDOWN_MINUTES', {min: 1, max: 1440, unit: 'game minutes', more: true, help: "Least time before the same NPC's view picture is taken again."}],
+                    ['NPC_VIEW_PICTURE_COOLDOWN_MINUTES', {min: 1, max: 1440, unit: 'minutes', more: true, help: "Least game time before the same NPC's view picture is taken again."}],
                     ['NPC_VIEW_PICTURES_PER_HOUR', {min: 1, max: 120, more: true, help: 'Most NPC view pictures per real hour, across all NPCs.'}]]]]],
             ['Memory', '🧠', [
                 ['Memory Summaries', '', ['FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS', 'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL',
@@ -188,7 +197,7 @@ const synthSettingsLayout = (() => {
                 ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}], 'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE',
                 'WORLDKNOWLEDGE_RUMORS_IN_PROMPT', ['WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS', {unit: 'days'}]]]]],
             ['Characters Over Time', '⏳', [
-                ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', 'RELATIONSHIPS_UPDATE_CHANCE', 'AUTHORED_RELATIONSHIPS_ENABLED']],
+                ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', ['RELATIONSHIPS_UPDATE_CHANCE', {control: 'chance', unit: 'percent'}], 'AUTHORED_RELATIONSHIPS_ENABLED']],
                 ['Dynamic Profiles', '', ['DYNAMIC_PROFILE', ['CONTEXT_HISTORY_DYNAMIC_PROFILE', {unit: 'events'}], ['DYNAMIC_PROFILE_FIELDS', {tiles: PROFILE_TILES}],
                     'AUTO_LOCK_PROFILE', 'AUTOFILL_CUSTOM_PROFILES', ['AUTOFILL_CUSTOM_PROFILES_TRIGGER', {min: 10, max: 100}], 'NPC_HYPNOSIS_ENABLED']],
                 ['First Biographies', '', ['BIOGRAPHY_AUTOFILL_ENABLED', ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}]]],
@@ -203,7 +212,7 @@ const synthSettingsLayout = (() => {
                     ['BGL_AUTO_ENROLL', {help: 'Companions and NPCs you talk to often are added automatically. An NPC you removed is not added back.'}],
                     'BGL_MAP_REVEAL_ALL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200, unit: 'replies', help: 'Replies an NPC gives you in this playthrough before it is added. Companions are added at once.'}],
                     ['BGL_LIFE_ENABLED', {help: 'Listed NPCs think, write diaries and choose what to do while you are elsewhere. Each request is a model call. Off pauses it.'}],
-                    ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72, unit: 'hours', help: 'Game hours between two runs of a Standard NPC. Daily NPCs run once a game day.'}],
+                    ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72, presets: [2, 25, 48, 72], unit: 'hours', help: 'Game hours between two runs of a Standard NPC. Daily NPCs run once a game day.'}],
                     ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120, help: 'Most Background Life model calls per real hour, all playthroughs together.'}],
                     ['BGL_ENCOUNTERS', {help: 'Records when two listed NPCs are in the same place, or one comes near you. Both remember it. No AI requests. Flat only.'}],
                     ['BGL_CONVERSATIONS', {help: 'Two NPCs that met hold a short talk off screen, which both remember. One model call each. Needs NPCs Meet Each Other and Background Life AI.'}],
@@ -254,10 +263,10 @@ const synthSettingsLayout = (() => {
                 ['Background Vision', 'Limits and refresh times on this card are real hours, not game hours.', [
                     ['VISION_BACKGROUND_PLACES', {help: 'Describes each new place you settle in from one picture without the HUD. One vision call per place. Flat only.'}],
                     ['VISION_BACKGROUND_NPCS', {help: 'Describes how each NPC you have met looks from one picture without the HUD, while you stand still. At most one every two minutes. One vision call per NPC. Flat only.'}],
-                    ['VISION_PLACES_PER_HOUR', {min: 0, max: 60, help: 'Most background descriptions per real hour, places and NPCs together. 0 is no limit for places and 60 for NPCs. A place or NPC over the limit waits for a later game session.'}],
-                    ['VISION_PLACES_PER_SESSION', {min: 0, max: 500, help: 'Most NPCs and places described in one game session. 0 is no limit.'}],
-                    ['VISION_NPC_REFRESH_HOURS', {min: 0, max: 720, unit: 'hours', help: "Real hours before an NPC's look is described again. 0 describes it once. Locked looks and your own text are kept."}],
-                    ['VISION_PLACE_REFRESH_HOURS', {min: 0, max: 720, unit: 'hours', help: 'Real hours before a place is described again. 0 describes it once. Locked places and your own text are kept.'}]]],
+                    ['VISION_PLACES_PER_HOUR', {min: 0, max: 60, presets: [1, 21, 40, 60], help: 'Most background descriptions per real hour, places and NPCs together. 0 is no limit for places and 60 for NPCs. A place or NPC over the limit waits for a later game session.'}],
+                    ['VISION_PLACES_PER_SESSION', {min: 0, max: 500, presets: [1, 167, 334, 500], help: 'Most NPCs and places described in one game session. 0 is no limit.'}],
+                    ['VISION_NPC_REFRESH_HOURS', {min: 0, max: 720, presets: [1, 241, 480, 720], unit: 'hours', help: "Real hours before an NPC's look is described again. 0 describes it once. Locked looks and your own text are kept."}],
+                    ['VISION_PLACE_REFRESH_HOURS', {min: 0, max: 720, presets: [1, 241, 480, 720], unit: 'hours', help: 'Real hours before a place is described again. 0 describes it once. Locked places and your own text are kept.'}]]],
                 ['PipVision', '', [['ACTION_USE_PIPVISION', {help: 'NPCs can look at your screen when you ask them to. Each look is one vision call. Flat only.'}],
                     ['PIPVISION_KEEP_PICTURES', {help: 'Saves each PipVision picture in the gallery. Off, a new picture is deleted once it was described. Its description and any NPC portrait made from it stay.'}],
                     ['PIPVISION_GALLERY_MAX_MB', {min: 0, max: 102400, unit: 'MB', more: true, help: 'Disk space the gallery may use, in megabytes. 0 is no limit. New pictures are not saved once it is full. A lower limit never deletes pictures you already have.'}]]],
@@ -604,6 +613,8 @@ SynthUi.page('settings', ctx => {
     const separate = row => Boolean(row.narration || row.profile);
     // The Common list's ID of a row: its key, or for a row saved elsewhere the name FavoriteSettings::PAGE_ROWS gives it.
     const starKey = row => row.narration ? 'NARRATOR_' + row.narration.toUpperCase() : row.profile ? 'DEFAULT_PROFILE_VOICE' : row.key;
+    const PLAYER_ROWS = {PLAYER_TTS: 'Speak My Lines', PLAYER_VOICE_ID: 'Voice ID', PLAYER_RESPEECH: 'Respeech', PLAYER_MENU_VOICE: 'Voice My Dialogue Choices'};
+    const groupBoxes = [];
     const folds = [];
     const refresh = () => {
         const dirty = dirtyRows();
@@ -659,7 +670,8 @@ SynthUi.page('settings', ctx => {
         const panel = panelsBox.querySelector('.st-panel:not([hidden])');
         const jumps = panel?.querySelector('nav.st-jumps');
         if (!jumps) return;
-        const chips = [...jumps.querySelectorAll('.st-jump-chip')];
+        const chips = [...jumps.querySelectorAll('.st-jump-chip:not([hidden])')];
+        if (!chips.length) return;
         const cards = chips.map(chip => chip.card);
         const bounds = frame.getBoundingClientRect();
         const line = Math.max(jumps.getBoundingClientRect().bottom + 16, bounds.top + bounds.height * .35);
@@ -1155,9 +1167,9 @@ SynthUi.page('settings', ctx => {
         const list = h('div', {class: 'st-rows'});
         const empty = h('p', {class: 'st-note', text: 'No starred settings yet.'});
         common.querySelector('.st-note').textContent = 'The settings you star. Star a setting on any tab to add it; unstar it to put it back.';
-        const player = url.ui('/configuration', {tab: 'player'});
-        common.querySelector('.st-jumps').replaceWith(h('p', {class: 'st-note st-common-player'}, 'Also on the Player page: ',
-            ...['Speak My Lines', 'Voice ID', 'Respeech', 'Voice My Dialogue Choices'].flatMap((text, index) => [index ? ', ' : '', h('a', {href: player, text})]), '.'), empty, list);
+        // Starred settings edited on the Player page are linked, not moved, as in CHIM.
+        const elsewhere = h('p', {class: 'st-note', hidden: true});
+        common.querySelector('.st-jumps').replaceWith(elsewhere, empty, list);
         const notice = h('p', {class: 'synth-status', role: 'status', hidden: true});
         panelsBox.before(notice);
         const homes = new Map();
@@ -1178,8 +1190,18 @@ SynthUi.page('settings', ctx => {
                 const next = list.children[index++];
                 if (next !== home.row.node) list.insertBefore(home.row.node, next || null);
             }
-            empty.hidden = index > 0;
+            const linked = saved.favorites.filter(key => Object.hasOwn(PLAYER_ROWS, key));
+            elsewhere.hidden = !linked.length;
+            elsewhere.replaceChildren('Also starred, on the ', h('a', {href: url.ui('/configuration', {tab: 'player'}), text: 'Player'}),
+                ' page: ' + linked.map(key => PLAYER_ROWS[key]).join(', ') + '.');
+            empty.hidden = index > 0 || linked.length > 0;
+            // A group, or a whole section with its jump chip, leaves the page while all its rows are on Common.
+            for (const {box, list: groupRows} of groupBoxes) box.hidden = !groupRows.querySelector('.st-row');
+            for (const chip of panelsBox.querySelectorAll('.st-jump-chip')) {
+                if (chip.card.matches('.st-section')) chip.hidden = chip.card.hidden = !chip.card.querySelector('.st-row, .st-mode-holder');
+            }
             refresh();
+            syncSection();
         };
 
         // A lost acknowledgement may have committed. Read once and never replay the click.
@@ -1667,7 +1689,7 @@ SynthUi.page('settings', ctx => {
                 h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
             let repaint = () => {};
             if (made.field && window.SynthSettingControls) {
-                repaint = SynthSettingControls.enhance(made.field, {key, label, choice: made.field.tagName === 'SELECT', unit: extra.unit,
+                repaint = SynthSettingControls.enhance(made.field, {key, label, choice: made.field.tagName === 'SELECT', unit: extra.unit, presets: extra.presets,
                     control: extra.control, tags: Boolean(made.choices), choices: made.choices, schema: {}});
                 if (made.field.parentElement?.classList.contains('sc-slider')) node.classList.add('is-wide');
             } else if (made.connector) {
@@ -1754,9 +1776,11 @@ SynthUi.page('settings', ctx => {
                     const noteNode = note ? h('p', {class: 'st-note'}, ...(Array.isArray(note) ? note : [note]).map(part =>
                         typeof part === 'string' ? part : h('a', {href: url.ui(part[1], part[2]), text: part[0]}))) : '';
                     // Elsewhere each group is CHIM's boxed card inside the section.
-                    card.append(category === 'global-connectors'
+                    const box = category === 'global-connectors'
                         ? h('div', {class: 'st-group'}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', list, noteNode)
-                        : h('div', {class: 'st-group in-section' + (COMPACT.includes(groupTitle) ? ' is-compact' : '')}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list));
+                        : h('div', {class: 'st-group in-section' + (COMPACT.includes(groupTitle) ? ' is-compact' : '')}, groupTitle ? h('h3', {class: 'st-group-title', text: groupTitle}) : '', noteNode, list);
+                    card.append(box);
+                    groupBoxes.push({box, list});
                 }
                 if (category === 'global-connectors' && title === 'Chat') heading.after(h('div', {class: 'st-rows'}, modeHolder), chatModesBox(modeHolder));
                 if (card.children.length === 1) continue;

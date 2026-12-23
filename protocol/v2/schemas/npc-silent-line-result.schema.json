@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/npc-silent-line-result.schema.json",
+  "title": "SYNTH JSON answer to Voice Silent Game Lines when nothing is voiced. A voiced line answers 200 audio/wav instead",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "outcome"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.npc_voice.silent_line.result.v1"
+    },
+    "outcome": {
+      "enum": [
+        "disabled",
+        "skipped",
+        "failed"
+      ]
+    }
+  }
+}
