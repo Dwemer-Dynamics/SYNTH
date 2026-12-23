@@ -747,6 +747,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $magazineEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isMagazineOffered($event);
     // A speech challenge result (player_speech_challenge): only for a client that listed speech.v1.
     $speechEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isSpeechOffered($event);
+    // A place the player discovered (location_discovered): only for a client that listed discovery.v1.
+    $discoveryEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isDiscoveryOffered($event);
+    // Record Pickups Worth At Least: only for a client that listed context.pickup_minimum.v1.
+    $pickupMinimum=$worldEvents ? \Synth\Managers\ContextManager\WorldEvent::pickupMinimumFor($event) : null;
     // Actions other mods registered with the client (PluginActions): any v2 lane that listed the capability.
     $pluginActions=$status==='init_accepted' && \Synth\Managers\ActionsManager\PluginActions::isOffered($event);
     // Combat orders decided first may start while the reply streams: only for a client that listed action.before_reply.v1.
@@ -906,6 +910,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($illnessEvents) $statusPayload['illness_events'] = true;
     if ($magazineEvents) $statusPayload['magazine_events'] = true;
     if ($speechEvents) $statusPayload['speech_events'] = true;
+    if ($discoveryEvents) $statusPayload['discovery_events'] = true;
+    if ($pickupMinimum !== null) $statusPayload['pickup_min_caps'] = $pickupMinimum;
     if ($pluginActions) $statusPayload['plugin_actions'] = true;
     if ($actionBeforeReply) $statusPayload['action_before_reply'] = true;
     if ($eventComments) $statusPayload['event_comments'] = true;
