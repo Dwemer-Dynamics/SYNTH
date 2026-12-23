@@ -21,7 +21,9 @@ if (!LocalAccess::allowsNativePanel($_SERVER) || ($_SERVER['HTTP_X_SYNTH_REQUEST
 
 try {
     $body = RequestBody::read();
-    if (!is_string($body) || $_GET !== [] || ($_SERVER['QUERY_STRING'] ?? '') !== '') {
+    $starsHeader = $_SERVER['HTTP_X_SYNTH_GLOBALS_STARS'] ?? '';
+    if (!is_string($body) || $_GET !== [] || ($_SERVER['QUERY_STRING'] ?? '') !== ''
+        || ($starsHeader !== '' && $starsHeader !== 'independent-v1' && $starsHeader !== 'independent-v2')) {
         throw new \InvalidArgumentException();
     }
     require_once $root . '/lib/runtime_bootstrap.php';

@@ -37,6 +37,7 @@ private:
     std::optional<Pending> pending;
     Id opening{}, generation{}, request{}, base{}, ticket{}, display{}, sequence{};
     std::optional<std::string> shown;
+    std::optional<std::vector<std::string>> shownKeys;
 };
 
 }  // namespace synth::client

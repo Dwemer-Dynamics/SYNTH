@@ -35,6 +35,8 @@ public:
     struct View {
         std::string baseline, draft, observed;
         std::optional<std::string> positions;
+        std::optional<std::vector<std::string>> favoriteKeys;
+        NativeStars::Mode starMode{NativeStars::Mode::positions_v1};
         Id base{}, display{};
         bool editable{}, conflict{};
     };
