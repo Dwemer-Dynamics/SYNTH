@@ -266,6 +266,22 @@
           "if": {
             "properties": {
               "method": {
+                "const": "bgl.travel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/bgl.travel"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
                 "const": "npc.travel"
               }
             }
@@ -456,6 +472,9 @@
               "$ref": "#/$defs/result/automation_state"
             },
             {
+              "$ref": "#/$defs/result/bgl_travel"
+            },
+            {
               "$ref": "#/$defs/result/narrator_cue"
             }
           ]
@@ -522,6 +541,7 @@
         "character.spawn",
         "npc.order",
         "automation.state",
+        "bgl.travel",
         "narrator.cue"
       ]
     },
@@ -899,6 +919,49 @@
           },
           "context_sequence": {
             "$ref": "#/$defs/snapshot_counter"
+          }
+        }
+      },
+      "bgl.travel": {
+        "title": "Background Life move of one NPC of this load to a place's map marker (flat only), while neither is loaded. The Location is named by its run-time form id and plugin. Never retried.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "errand_generation",
+          "form_id",
+          "origin_plugin",
+          "location_form_id",
+          "location_origin_plugin"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "errand_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "location_form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "location_origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
           }
         }
       },
@@ -1457,7 +1520,7 @@
           "methods": {
             "type": "array",
             "uniqueItems": true,
-            "maxItems": 16,
+            "maxItems": 32,
             "items": {
               "$ref": "#/$defs/method"
             }
@@ -2072,6 +2135,56 @@
           },
           "truncated": {
             "const": false
+          }
+        }
+      },
+      "bgl_travel": {
+        "title": "bgl.travel: the request echoed and `done` or `blocked` (the NPC or the place cannot be used now)",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "errand_generation",
+          "form_id",
+          "origin_plugin",
+          "location_form_id",
+          "location_origin_plugin",
+          "outcome"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "errand_generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "location_form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "location_origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "outcome": {
+            "enum": [
+              "done",
+              "blocked"
+            ]
           }
         }
       },

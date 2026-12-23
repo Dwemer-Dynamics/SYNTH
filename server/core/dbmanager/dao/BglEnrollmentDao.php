@@ -262,6 +262,34 @@ final class BglEnrollmentDao
     }
 
     /**
+     * The form ids of enrolled NPCs that automatic enrolment added and that were the addressed NPC of at least $minLines
+     * delivered replies (counted as in metCandidates()).
+     *
+     * @return list<string>
+     */
+    public function movable(string $playthroughId, int $minLines): array
+    {
+        $formId = self::IDENTITY_FORM;
+
+        return array_map('strval', $this->connection()->fetchFirstColumn(
+            "SELECT e.npc_form_id
+               FROM public.core_history_event h
+               JOIN public.core_runtime_context c ON c.session_id = h.session_id AND c.generation = h.generation
+                AND c.snapshot_sequence = h.context_sequence AND c.playthrough_id = h.playthrough_id
+               JOIN public.core_actor_identity a ON a.id = c.target_identity_id AND a.playthrough_id = h.playthrough_id
+               JOIN public.core_bgl_enrollment e ON e.playthrough_id = h.playthrough_id AND e.npc_form_id = {$formId}
+                AND lower(e.npc_plugin) = lower(a.origin_plugin) AND e.state = 'enrolled' AND e.reason IN ('companion', 'met')
+              WHERE h.session_id IN (SELECT r.session_id FROM public.core_runtime_session r WHERE r.playthrough_id = :playthrough)
+                AND h.playthrough_id = :playthrough AND h.event_payload->>'type' = 'chat'
+                AND COALESCE(h.event_payload->>'delivery_state', '') IN ('emitted', 'spoken', 'presented')
+              GROUP BY e.npc_form_id
+             HAVING count(*) >= :lines",
+            ['playthrough' => $playthroughId, 'lines' => max(1, $minLines)],
+            ['lines' => ParameterType::INTEGER]
+        ));
+    }
+
+    /**
      * Placed, named NPCs of the playthrough that are not enrolled, by name, for the player's own enrolment. `id` is the
      * actor identity the enrol request names.
      *

@@ -31,7 +31,7 @@ inline constexpr std::string_view rpc_methods[] = {"ping",        "session.info"
                                                    "game.state",  "quests.active", "actor.inventory", "actor.perception",
                                                    "actors.positions", "bgl.letter.deliver", "actors.positions.snapshot",
                                                    "npc.travel",  "npc.say", "gesture.check", "character.spawn",
-                                                   "npc.order",   "automation.state",
+                                                   "npc.order",   "automation.state", "bgl.travel",
                                                    "narrator.cue"};
 
 [[nodiscard]] constexpr bool is_rpc_method(std::string_view method) noexcept {

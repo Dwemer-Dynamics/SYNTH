@@ -300,6 +300,28 @@ final class LocationDao
     }
 
     /**
+     * The game location with exactly this name (case-insensitive) that the playthrough has discovered, among the loaded plugins;
+     * null when there is none or several share the name.
+     *
+     * @param list<string> $plugins the loaded plugin file names
+     * @return array{plugin: string, baseid: int}|null
+     */
+    public function discoveredByName(string $playthroughId, string $name, array $plugins): ?array
+    {
+        $rows = $plugins === [] ? [] : $this->connection()->fetchAllAssociative(
+            "SELECT l.plugin, l.baseid
+               FROM public.core_location l
+               JOIN public.core_location_state s ON s.location_id = l.location_id AND s.playthrough_id = :playthrough AND s.discovered
+              WHERE l.kind = 'game' AND l.map_x IS NOT NULL AND l.position_source <> 'parent' AND l.plugin IN (:plugins)
+                AND lower(btrim(l.name)) = lower(btrim(:name)) LIMIT 2",
+            ['playthrough' => $playthroughId, 'name' => $name, 'plugins' => array_map('strtolower', $plugins)],
+            ['plugins' => ArrayParameterType::STRING]
+        );
+
+        return count($rows) === 1 ? ['plugin' => (string) $rows[0]['plugin'], 'baseid' => (int) $rows[0]['baseid']] : null;
+    }
+
+    /**
      * One page of the catalog for the Locations page, by name, with the matching total. Filters (all optional): `q` (part of the
      * name or editor ID), `worldspace` (map worldspace id), `region` (region location id), `tag` (one derived tag) and `state`
      * (`cleared`, `not_cleared`, `discovered`, `undiscovered`, judged for `playthrough`). Each item carries that playthrough's

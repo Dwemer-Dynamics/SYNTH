@@ -15,13 +15,14 @@
  * - Lore heard in conversation -> unlocks matching catalog topic articles (basic) for listeners
  * - Books/readables read -> unlocks topic articles per book for present companions
  * - Followers joined / left party
- * - Places / locations discovered (when WORLDKNOWLEDGE_GAMEPLAY_FACTS_PLACE_ARTICLES is on)
+ * - Places / locations discovered (when WORLDKNOWLEDGE_GAMEPLAY_PLACES_DISCOVERED is on)
  * - Background Life encounters/fights & delivered letters
  * - Deaths (with weapon suffix), resurrected, downed, location_cleared, and crimes
  * - Rumor spread progression (witnesses -> region -> faction -> neighbours -> commonwealth)
  * - Shadow mode (WORLDKNOWLEDGE_GAMEPLAY_SHADOW tags rows as shadow without prompt leakage)
  * - A switch for lore, books, followers and Background Life, and a limit per line and per book
  * - Per-NPC learns/tracked gating via WorldKnowledgeGameplaySettings
+ * - Limits per article: names on one level, and new facts in one game day
  */
 declare(strict_types=1);
 
@@ -36,6 +37,7 @@ use Synth\Core\Entities\System\WorldKnowledgeSubject;
 use Synth\Managers\WorldKnowledgeManager\DynamicWorldKnowledgeAdmin;
 use Synth\Managers\WorldKnowledgeManager\GameplayKnowledge;
 use Synth\Managers\WorldKnowledgeManager\RumorSeverity;
+use Synth\Managers\WorldKnowledgeManager\RumorSubject;
 use Synth\Managers\WorldKnowledgeManager\WorldKnowledgeGameplayRules;
 use Synth\Managers\WorldKnowledgeManager\WorldKnowledgeGameplaySettings;
 use Synth\Managers\WorldKnowledgeManager\WorldKnowledgeUpdateRules;
@@ -50,10 +52,10 @@ final class GameplayWorldKnowledgeBatch
     private const KIND_PARTY = 'party';
     private const DEFAULT_BATCH = 500;
 
-    /** @var array<string, array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> indexed by lowercase name */
+    /** @var array<string, array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> indexed by lowercase name */
     private array $npcsByName = [];
 
-    /** @var array<int, array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> indexed by core_npc.id */
+    /** @var array<int, array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> indexed by core_npc.id */
     private array $npcsById = [];
 
     /** @var array<int, int> actor_identity_id => core_npc.id */
@@ -442,8 +444,8 @@ final class GameplayWorldKnowledgeBatch
             $this->processBookRead($conn, $title, $body, $readers, $eventId, $gamets);
         }
 
-        // Places / locations discovered (opt-in via WORLDKNOWLEDGE_GAMEPLAY_FACTS_PLACE_ARTICLES).
-        if (in_array($type, ['location', 'location.discovered'], true) && ($this->settings->placesDiscovered || $this->settings->placeArticles)) {
+        // Places / locations discovered (opt-in via WORLDKNOWLEDGE_GAMEPLAY_PLACES_DISCOVERED).
+        if (in_array($type, ['location', 'location.discovered'], true) && $this->settings->placesDiscovered) {
             $placeName = trim((string) ($meta['place'] ?? $location ?: $data));
             if ($placeName !== '') {
                 $this->processPlaceDiscovered($conn, $placeName, $presentNpcs, $eventId, $gamets);
@@ -466,8 +468,8 @@ final class GameplayWorldKnowledgeBatch
     }
 
     /**
-     * @param array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool} $a
-     * @param array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool} $b
+     * @param array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool} $a
+     * @param array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool} $b
      */
     private function recordTalkContact(
         Connection $conn,
@@ -489,8 +491,8 @@ final class GameplayWorldKnowledgeBatch
     }
 
     /**
-     * @param array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool} $a
-     * @param array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool} $b
+     * @param array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool} $a
+     * @param array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool} $b
      */
     private function recordPartyContact(
         Connection $conn,
@@ -544,8 +546,8 @@ final class GameplayWorldKnowledgeBatch
     }
 
     /**
-     * @param list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> $listeners
-     * @param array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}|null $speaker
+     * @param list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> $listeners
+     * @param array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}|null $speaker
      */
     private function processLoreHeard(
         Connection $conn,
@@ -578,7 +580,7 @@ final class GameplayWorldKnowledgeBatch
     /**
      * Books/readables read unlock up to 3 matching catalog topics (basic) for present companions/readers.
      *
-     * @param list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> $readers
+     * @param list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> $readers
      */
     private function processBookRead(
         Connection $conn,
@@ -664,7 +666,7 @@ final class GameplayWorldKnowledgeBatch
     }
 
     /**
-     * @param list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
+     * @param list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
      */
     private function processPlaceDiscovered(
         Connection $conn,
@@ -689,7 +691,7 @@ final class GameplayWorldKnowledgeBatch
 
     /**
      * @param array<string, mixed> $meta
-     * @param list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
+     * @param list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
      */
     private function processDeathEvent(
         Connection $conn,
@@ -725,19 +727,22 @@ final class GameplayWorldKnowledgeBatch
         }
 
         $regionTag = WorldKnowledgeGameplayRules::regionTag($place) ?? 'commonwealth';
+        $victimTopic = ($victimNpc !== null && $victimNpc['topics'] !== []) ? $victimNpc['topics'][0] : null;
+        $about = $victimNpc === null ? ['famous' => false, 'factions' => []]
+            : RumorSubject::of($this->db, $victimTopic ?? $victimNpc['tag'], $victimNpc['tags']);
         $score = RumorSeverity::score(
             $killerName !== '' ? 'murder' : 'death',
             $victimNpc !== null && $victimNpc['topics'] !== [],
             false,
             $regionTag !== 'commonwealth',
             count($witnessTags),
-            $this->settings->severity
+            $this->settings->severity,
+            $about['famous']
         );
         $severity = $this->settings->severity->fromScore($score);
-        $plan = $this->buildSpreadPlan($regionTag, $severity);
+        $plan = $this->buildSpreadPlan($regionTag, $severity, $about['factions']);
         $happeningKey = "death:{$eventId}:" . strtolower(preg_replace('/\s+/', '_', $victimName) ?? 'unknown');
 
-        $victimTopic = ($victimNpc !== null && $victimNpc['topics'] !== []) ? $victimNpc['topics'][0] : null;
         $targets = [];
         if ($victimTopic !== null) {
             $targets[] = $victimTopic;
@@ -745,14 +750,17 @@ final class GameplayWorldKnowledgeBatch
         if ($killerNpc !== null && $killerNpc['tracked'] && $killerNpc['topics'] !== []) {
             $targets[] = $killerNpc['topics'][0];
         }
-        if ($targets === []) {
-            $targets[] = $regionTag;
+        $placeTopic = $this->settings->placeArticles && $place !== ''
+            ? (WorldKnowledgeGameplayRules::matchNamedTopics($place, $this->loreTopicNames(), 1)[0] ?? $regionTag)
+            : $regionTag;
+        if ($targets === [] || ($this->settings->placeArticles && $place !== '')) {
+            $targets[] = $placeTopic;
         }
 
         foreach (array_values(array_unique($targets)) as $topic) {
             $deathRole = $victimTopic !== null && $topic === $victimTopic
                 ? 'victim'
-                : ($victimTopic === null && $topic === $regionTag ? 'region' : 'killer');
+                : ($topic === $placeTopic ? 'region' : 'killer');
             $this->insertFact($conn, $topic, $text, 'death', $witnessTags !== [] ? $witnessTags : [$regionTag], $eventId, $gamets, [
                 'subject_name' => $victimName,
                 'death_role' => $deathRole,
@@ -787,7 +795,7 @@ final class GameplayWorldKnowledgeBatch
      * Fallout 4 resurrected actor event.
      *
      * @param array<string, mixed> $meta
-     * @param list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
+     * @param list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
      */
     private function processResurrectedEvent(
         Connection $conn,
@@ -824,7 +832,7 @@ final class GameplayWorldKnowledgeBatch
      * Fallout 4 downed-in-combat actor event.
      *
      * @param array<string, mixed> $meta
-     * @param list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
+     * @param list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
      */
     private function processDownedEvent(
         Connection $conn,
@@ -866,7 +874,7 @@ final class GameplayWorldKnowledgeBatch
      * Fallout 4 location-cleared event.
      *
      * @param array<string, mixed> $meta
-     * @param list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
+     * @param list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
      */
     private function processLocationClearedEvent(
         Connection $conn,
@@ -901,7 +909,7 @@ final class GameplayWorldKnowledgeBatch
      * Witnessed crime event (murder, assault, theft, pickpocket).
      *
      * @param array<string, mixed> $meta
-     * @param list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
+     * @param list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> $presentNpcs
      */
     private function processCrimeEvent(
         Connection $conn,
@@ -940,14 +948,17 @@ final class GameplayWorldKnowledgeBatch
         $text = WorldKnowledgeGameplayRules::crimeText($crime, $victimName !== '' ? $victimName : null, $place !== '' ? $place : null);
 
         $base = $crime === 'murder' ? 'murder' : ($crime === 'assault' ? 'assault' : 'crime');
-        $score = RumorSeverity::score($base, $victimNpc !== null, false, $regionTag !== 'commonwealth', count($witnessTags), $this->settings->severity);
+        $about = $victimNpc === null ? ['famous' => false, 'factions' => []]
+            : RumorSubject::of($this->db, $victimNpc['topics'][0] ?? $victimNpc['tag'], $victimNpc['tags']);
+        $score = RumorSeverity::score($base, $victimNpc !== null, false, $regionTag !== 'commonwealth', count($witnessTags),
+            $this->settings->severity, $about['famous']);
         $severity = $this->settings->severity->fromScore($score);
 
         $this->insertFact($conn, $topic, $text, $crime, $witnessTags !== [] ? $witnessTags : [$regionTag], $eventId, $gamets, [
             'subject_name' => $victimName !== '' ? $victimName : $place,
             'severity' => $severity,
             'score' => $score,
-            'plan' => $this->buildSpreadPlan($regionTag, $severity),
+            'plan' => $this->buildSpreadPlan($regionTag, $severity, $about['factions']),
             'where' => $regionTag,
             'happening_key' => "crime:{$crime}:{$eventId}:{$topic}",
             'judge' => $this->settings->rumorJudge ? 'pending' : 'spread',
@@ -989,12 +1000,26 @@ final class GameplayWorldKnowledgeBatch
             if ($targets === []) {
                 $targets[] = $regionTag;
             }
+            // Nobody but the two fighters is known to have seen it.
+            $famous = false;
+            $factions = [];
+            foreach ([$a, $b] as $fighter) {
+                if ($fighter !== null) {
+                    $about = RumorSubject::of($this->db, $fighter['topics'][0] ?? $fighter['tag'], $fighter['tags']);
+                    $famous = $famous || $about['famous'];
+                    $factions = array_values(array_unique([...$factions, ...$about['factions']]));
+                }
+            }
+            $score = RumorSeverity::score('fight', $a !== null || $b !== null, false, $regionTag !== 'commonwealth', 0,
+                $this->settings->severity, $famous);
+            $severity = $this->settings->severity->fromScore($score);
             $hKey = 'bgl_fight:' . (int) $enc['id'];
             foreach (array_values(array_unique($targets)) as $topic) {
                 $this->insertFact($conn, $topic, $text, 'bgl_fight', $audience, null, $gamets, [
                     'subject_name' => $aName,
-                    'severity' => RumorSeverity::NOTABLE,
-                    'plan' => $this->buildSpreadPlan($regionTag, RumorSeverity::NOTABLE),
+                    'severity' => $severity,
+                    'score' => $score,
+                    'plan' => $this->buildSpreadPlan($regionTag, $severity, $factions),
                     'where' => $regionTag,
                     'happening_key' => $hKey,
                     'judge' => 'spread',
@@ -1126,8 +1151,8 @@ final class GameplayWorldKnowledgeBatch
     /**
      * Grants $reader knowledge of $subject's article(s) while enforcing per-NPC learns & tracked flags.
      *
-     * @param array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool} $reader
-     * @param array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool} $subject
+     * @param array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool} $reader
+     * @param array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool} $subject
      * @param array<string, mixed> $extraProv
      */
     private function grantNpcKnowsNpc(
@@ -1170,12 +1195,16 @@ final class GameplayWorldKnowledgeBatch
         if ($this->settings->shadow) {
             $prov['shadow'] = true;
         }
+        // One level of one article takes no more names than the limit.
         $inserted = $conn->executeStatement(
             "INSERT INTO public.core_worldknowledge_update
                 (playthrough_id, gamets, gametm, topic, basic_tags, advanced_tags, source, status,
                  provenance, gameplay_kind, source_event_id)
-             VALUES (:p, :gamets, 0, :topic, :btags, :atags, 'gameplay', 'active',
-                     CAST(:prov AS jsonb), 'knows', :eventId)
+             SELECT CAST(:p AS text), CAST(:gamets AS bigint), 0, CAST(:topic AS text), CAST(:btags AS text), CAST(:atags AS text),
+                    'gameplay', 'active', CAST(:prov AS jsonb), 'knows', CAST(:eventId AS bigint)
+              WHERE (SELECT count(*) FROM public.core_worldknowledge_update
+                      WHERE playthrough_id = :p AND topic = :topic AND gameplay_kind = 'knows'
+                        AND " . ($level === 'advanced' ? 'advanced_tags' : 'basic_tags') . " IS NOT NULL) < :max
              ON CONFLICT (playthrough_id, topic, COALESCE(basic_tags, ''), COALESCE(advanced_tags, ''))
              WHERE (gameplay_kind = 'knows') DO NOTHING",
             [
@@ -1186,6 +1215,7 @@ final class GameplayWorldKnowledgeBatch
                 'atags' => $advancedTags,
                 'prov' => json_encode($prov, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 'eventId' => $eventId,
+                'max' => $this->settings->maxNamesPerLevel,
             ]
         );
         if ($inserted > 0) {
@@ -1222,12 +1252,18 @@ final class GameplayWorldKnowledgeBatch
             static fn (string $t): bool => $t !== '' && (WorldKnowledgeGameplayRules::validTag($t) || $t === 'common')
         )));
 
-        $conn->executeStatement(
+        // One article takes no more new facts in one game day than the limit.
+        $day = $gamets - $gamets % GameplayKnowledge::GAMETS_PER_DAY;
+        $inserted = $conn->executeStatement(
             "INSERT INTO public.core_worldknowledge_update
                 (playthrough_id, gamets, gametm, topic, basic_text, source, status, provenance,
                  gameplay_kind, audience_tags, source_event_id, expires_gamets)
-             VALUES (:p, :gamets, 0, :topic, :text, 'gameplay', :status, CAST(:prov AS jsonb),
-                     'fact', :audience, :eventId, :expires)",
+             SELECT CAST(:p AS text), CAST(:gamets AS bigint), 0, CAST(:topic AS text), CAST(:text AS text), 'gameplay',
+                    CAST(:status AS text), CAST(:prov AS jsonb), 'fact', CAST(:audience AS text), CAST(:eventId AS bigint),
+                    CAST(:expires AS bigint)
+              WHERE CAST(:gamets AS bigint) <= 0 OR (SELECT count(*) FROM public.core_worldknowledge_update
+                      WHERE playthrough_id = :p AND topic = :topic AND gameplay_kind = 'fact'
+                        AND gamets >= :dayStart AND gamets < :dayEnd) < :max",
             [
                 'p' => $this->playthroughId,
                 'gamets' => $gamets,
@@ -1238,20 +1274,25 @@ final class GameplayWorldKnowledgeBatch
                 'audience' => $cleanAudience !== [] ? implode(',', $cleanAudience) : null,
                 'eventId' => $eventId,
                 'expires' => $expires,
+                'dayStart' => $day,
+                'dayEnd' => $day + GameplayKnowledge::GAMETS_PER_DAY,
+                'max' => $this->settings->maxFactsPerDay,
             ]
         );
-        $this->stats['facts']++;
+        $this->stats['facts'] += (int) $inserted;
     }
 
     /**
-     * Builds a severity-capped rumor spread plan for a Fallout 4 region.
+     * Builds a severity-capped rumor spread plan for a Fallout 4 region and the factions of who it is about.
      *
+     * @param list<string> $factions
      * @return array<string, list<string>>
      */
-    private function buildSpreadPlan(string $regionTag, string $severity): array
+    private function buildSpreadPlan(string $regionTag, string $severity, array $factions = []): array
     {
         $rawPlan = [
             WorldKnowledgeGameplayRules::STEP_REGION => [$regionTag],
+            WorldKnowledgeGameplayRules::STEP_FACTION => $factions,
             WorldKnowledgeGameplayRules::STEP_NEIGHBOUR => WorldKnowledgeGameplayRules::neighbours($regionTag),
             WorldKnowledgeGameplayRules::STEP_COMMON => ['common'],
         ];
@@ -1261,9 +1302,11 @@ final class GameplayWorldKnowledgeBatch
             RumorSeverity::REACH_WITNESSES => [],
             RumorSeverity::REACH_REGION => [
                 WorldKnowledgeGameplayRules::STEP_REGION => $rawPlan[WorldKnowledgeGameplayRules::STEP_REGION],
+                WorldKnowledgeGameplayRules::STEP_FACTION => $rawPlan[WorldKnowledgeGameplayRules::STEP_FACTION],
             ],
             RumorSeverity::REACH_NEIGHBOURS => [
                 WorldKnowledgeGameplayRules::STEP_REGION => $rawPlan[WorldKnowledgeGameplayRules::STEP_REGION],
+                WorldKnowledgeGameplayRules::STEP_FACTION => $rawPlan[WorldKnowledgeGameplayRules::STEP_FACTION],
                 WorldKnowledgeGameplayRules::STEP_NEIGHBOUR => $rawPlan[WorldKnowledgeGameplayRules::STEP_NEIGHBOUR],
             ],
             default => $rawPlan,
@@ -1309,7 +1352,7 @@ final class GameplayWorldKnowledgeBatch
         }
 
         $npcRows = $conn->fetchAllAssociative(
-            'SELECT id, npc_name, profile_id, actor_identity_id, metadata, extended_data
+            'SELECT id, npc_name, profile_id, actor_identity_id, metadata, extended_data, worldknowledge_tags
              FROM public.core_npc
              ORDER BY id ASC
              LIMIT 4000'
@@ -1345,6 +1388,7 @@ final class GameplayWorldKnowledgeBatch
                 'id' => $id,
                 'name' => $name,
                 'tag' => $tag,
+                'tags' => (string) ($row['worldknowledge_tags'] ?? ''),
                 'topics' => array_keys($topics),
                 'learns' => $learns,
                 'tracked' => $tracked,
@@ -1360,7 +1404,7 @@ final class GameplayWorldKnowledgeBatch
     /**
      * @param array<string, mixed> $event
      * @param array<string, mixed> $meta
-     * @return list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}>
+     * @return list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}>
      */
     private function resolvePresentNpcs(array $event, array $meta): array
     {
@@ -1396,7 +1440,7 @@ final class GameplayWorldKnowledgeBatch
     /**
      * @param array<string, mixed> $event
      * @param array<string, mixed> $meta
-     * @return list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}>
+     * @return list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}>
      */
     private function resolvePartyNpcs(array $event, array $meta): array
     {
@@ -1435,7 +1479,7 @@ final class GameplayWorldKnowledgeBatch
     /**
      * @param array<string, mixed> $event
      * @param array<string, mixed> $meta
-     * @return array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}|null
+     * @return array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}|null
      */
     private function resolveSpeakerNpc(array $event, array $meta, string $data): ?array
     {
@@ -1451,7 +1495,7 @@ final class GameplayWorldKnowledgeBatch
 
     /**
      * @param list<string> $names
-     * @return list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}>
+     * @return list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}>
      */
     private function resolveNpcList(array $names): array
     {
@@ -1466,7 +1510,7 @@ final class GameplayWorldKnowledgeBatch
         return array_values($out);
     }
 
-    /** @return array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}|null */
+    /** @return array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}|null */
     private function lookupNpcByName(string $name): ?array
     {
         $key = mb_strtolower(trim($name), 'UTF-8');
@@ -1475,7 +1519,7 @@ final class GameplayWorldKnowledgeBatch
     }
 
     /**
-     * @param list<array{id: int, name: string, tag: string, topics: list<string>, learns: bool, tracked: bool}> $npcs
+     * @param list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> $npcs
      * @return list<string>
      */
     private function witnessTags(array $npcs): array

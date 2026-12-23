@@ -633,16 +633,18 @@ namespace game_rpc_detail {
     return static_cast<std::size_t>(characters) <= max;
 }
 
-// The NPC editor's request: exactly the playthrough, the session, the request id, the NPC (form id and plugin) and `extra`,
-// for this session. Nothing for anything else, the player or a form created in the save (0xFF......).
+// The NPC editor's request: exactly the playthrough, the session, the request id, the NPC (form id and plugin) and `extra`
+// (and `second`, when named), for this session. Nothing for anything else, the player or a form created in the save (0xFF......).
 [[nodiscard]] inline std::optional<NpcTravel::Request> npc_editor_request(const json::Value& params, std::string_view session,
-                                                                          std::string_view extra) {
+                                                                          std::string_view extra,
+                                                                          std::string_view second = {}) {
     const auto* expected = params.find("errand_generation");
     if (expected && (!std::holds_alternative<std::uint64_t>(expected->storage()) || !expected->as_uint64() ||
                      expected->as_uint64() > core::RuntimeGeneration::maximum_wire_value))
         return std::nullopt;
-    if (params.as_object().size() != (expected ? 7u : 6u) ||
-        !only_keys(params, {"playthrough_id", "session_id", "request_id", "form_id", "origin_plugin", extra, "errand_generation"}))
+    if (params.as_object().size() != (expected ? 7u : 6u) + (second.empty() ? 0u : 1u) ||
+        !only_keys(params, {"playthrough_id", "session_id", "request_id", "form_id", "origin_plugin", extra, "errand_generation",
+                            second.empty() ? extra : second}))
         return std::nullopt;
     const auto* playthrough = params.find("playthrough_id");
     const auto* session_id = params.find("session_id");
@@ -656,7 +658,7 @@ namespace game_rpc_detail {
     const auto form_id = parse_hex_form(form->as_string());
     if (!form_id || *form_id == 0x14 || (*form_id >> 24) == 0xFF) return std::nullopt;
     return NpcTravel::Request{*form_id, plugin->as_string(), playthrough->as_string(),
-                              NpcTravel::Action::VISIT, expected ? expected->as_uint64() : 0};
+                              NpcTravel::Action::VISIT, expected ? expected->as_uint64() : 0, 0, {}};
 }
 
 // A character.spawn request (protocol v2 $defs/params/character.spawn): exactly the eight keys, for this session.
@@ -976,6 +978,39 @@ namespace game_rpc_detail {
             echo.emplace_back("action", word);
             echo.emplace_back("outcome", std::string{outcome});
             echo.emplace_back("can_return", result->canReturn);
+            return RpcResult::success(json::Value{std::move(echo)});
+        });
+    }
+    if (reads.travel) {
+        // Background Life sends one NPC to a discovered place while neither is loaded. Waits for the script like npc.travel; an
+        // unanswered move is `failed` and never retried by the server.
+        table.add("bgl.travel", [travel = reads.travel, session = reads.session_id](const json::Value& params,
+                                                                                  std::chrono::milliseconds deadline) {
+            const auto until = std::chrono::steady_clock::now() + deadline - std::min(std::chrono::milliseconds{50}, deadline / 10);
+            auto request = npc_editor_request(params, session, "location_form_id", "location_origin_plugin");
+            const auto* form = params.find("location_form_id");
+            const auto* plugin = params.find("location_origin_plugin");
+            if (!request || !request->expectedGeneration || !form || !form->is_string() || !plugin || !plugin->is_string() ||
+                !valid_plugin(plugin->as_string()))
+                return RpcResult::failure("invalid_params");
+            const auto place = parse_hex_form(form->as_string());
+            if (!place || *place == 0) return RpcResult::failure("invalid_params");
+            request->action = NpcTravel::Action::PLACE;
+            request->locationForm = *place;
+            request->locationPlugin = plugin->as_string();
+            const auto [status, start] = travel(std::move(*request), deadline);
+            if (status != GameReadStatus::ok) return read_failure(status);
+            if (!start) return RpcResult::failure("failed");
+            auto outcome = start->outcome;
+            while (!outcome && std::chrono::steady_clock::now() < until) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{10});
+                if (const auto result = NpcTravel::get().result(start->ticket)) outcome = result->outcome;
+            }
+            if (!outcome) return RpcResult::failure("failed");
+            auto echo = npc_editor_echo(params);
+            echo.emplace_back("location_form_id", form->as_string());
+            echo.emplace_back("location_origin_plugin", plugin->as_string());
+            echo.emplace_back("outcome", std::string{*outcome == NpcTravel::Outcome::DONE ? "done" : "blocked"});
             return RpcResult::success(json::Value{std::move(echo)});
         });
     }
