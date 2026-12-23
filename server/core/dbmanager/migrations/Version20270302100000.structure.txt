@@ -1,0 +1,109 @@
+column|public|core_automation_fact|expires_at|timestamp with time zone|timestamptz|YES||
+column|public|core_automation_fact|fact_key|text|text|NO||
+column|public|core_automation_fact|npc_id|bigint|int8|NO||
+column|public|core_automation_fact|playthrough_id|text|text|NO||
+column|public|core_automation_fact|session_id|text|text|NO||
+column|public|core_automation_fact|updated_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_automation_fact|value|text|text|NO||
+column|public|core_automation_happening|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_automation_happening|depth|integer|int4|NO|0|
+column|public|core_automation_happening|event|text|text|NO||
+column|public|core_automation_happening|id|bigint|int8|NO||
+column|public|core_automation_happening|payload|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_automation_happening|playthrough_id|text|text|NO||
+column|public|core_automation_job|answer|text|text|YES||
+column|public|core_automation_job|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_automation_job|error|text|text|YES||
+column|public|core_automation_job|id|uuid|uuid|NO||
+column|public|core_automation_job|kind|text|text|NO||
+column|public|core_automation_job|playthrough_id|text|text|NO||
+column|public|core_automation_job|request|jsonb|jsonb|NO||
+column|public|core_automation_job|run_id|uuid|uuid|NO||
+column|public|core_automation_job|status|text|text|NO|'waiting'::text|
+column|public|core_automation_job|updated_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_automation_run|actors|jsonb|jsonb|NO|'[]'::jsonb|
+column|public|core_automation_run|checkpoints|jsonb|jsonb|NO|'[]'::jsonb|
+column|public|core_automation_run|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_automation_run|created_gamets|bigint|int8|YES||
+column|public|core_automation_run|depth|integer|int4|NO|0|
+column|public|core_automation_run|executed|integer|int4|NO|0|
+column|public|core_automation_run|id|uuid|uuid|NO||
+column|public|core_automation_run|name|text|text|NO||
+column|public|core_automation_run|origin|text|text|NO||
+column|public|core_automation_run|playthrough_id|text|text|NO||
+column|public|core_automation_run|program|jsonb|jsonb|NO||
+column|public|core_automation_run|reason|text|text|YES||
+column|public|core_automation_run|releasing|boolean|bool|NO|false|
+column|public|core_automation_run|revision|integer|int4|NO|0|
+column|public|core_automation_run|session_id|text|text|YES||
+column|public|core_automation_run|status|text|text|NO|'active'::text|
+column|public|core_automation_run|threads|jsonb|jsonb|NO||
+column|public|core_automation_run|updated_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_automation_run|vars|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_automation_script|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_automation_script|description|text|text|NO|''::text|
+column|public|core_automation_script|id|bigint|int8|NO||
+column|public|core_automation_script|name|text|text|NO||
+column|public|core_automation_script|params|jsonb|jsonb|NO|'[]'::jsonb|
+column|public|core_automation_script|plugin_hidden|boolean|bool|NO|false|
+column|public|core_automation_script|plugin_id|text|text|YES||
+column|public|core_automation_script|plugin_runtime|boolean|bool|NO|false|
+column|public|core_automation_script|program|jsonb|jsonb|NO||
+column|public|core_automation_script|updated_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_automation_trigger|added_by|text|text|NO|'player'::text|
+column|public|core_automation_trigger|args|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_automation_trigger|cooldown_minutes|integer|int4|NO|0|
+column|public|core_automation_trigger|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_automation_trigger|event|text|text|NO||
+column|public|core_automation_trigger|filter|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_automation_trigger|fired|integer|int4|NO|0|
+column|public|core_automation_trigger|history|jsonb|jsonb|NO|'[]'::jsonb|
+column|public|core_automation_trigger|id|uuid|uuid|NO||
+column|public|core_automation_trigger|last_fired_gamets|bigint|int8|YES||
+column|public|core_automation_trigger|last_result|text|text|YES||
+column|public|core_automation_trigger|once|boolean|bool|NO|false|
+column|public|core_automation_trigger|playthrough_id|text|text|NO||
+column|public|core_automation_trigger|plugin_hidden|boolean|bool|NO|false|
+column|public|core_automation_trigger|plugin_id|text|text|YES||
+column|public|core_automation_trigger|plugin_key|text|text|YES||
+column|public|core_automation_trigger|revision|integer|int4|NO|0|
+column|public|core_automation_trigger|script_id|bigint|int8|NO||
+column|public|core_automation_trigger|state|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_automation_trigger|status|text|text|NO|'active'::text|
+column|public|core_automation_trigger|updated_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_automation_fact|core_automation_fact_pkey|p|t|PRIMARY KEY (playthrough_id, npc_id, fact_key)
+constraint|public|core_automation_happening|core_automation_happening_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_automation_job|core_automation_job_kind_check|c|t|CHECK ((kind = ANY (ARRAY['decide'::text, 'ask'::text, 'line'::text, 'narrate'::text])))
+constraint|public|core_automation_job|core_automation_job_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_automation_job|core_automation_job_run_fkey|f|t|FOREIGN KEY (run_id) REFERENCES core_automation_run(id) ON DELETE CASCADE
+constraint|public|core_automation_job|core_automation_job_status_check|c|t|CHECK ((status = ANY (ARRAY['waiting'::text, 'running'::text, 'done'::text, 'failed'::text])))
+constraint|public|core_automation_run|core_automation_run_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_automation_run|core_automation_run_status_check|c|t|CHECK ((status = ANY (ARRAY['active'::text, 'completed'::text, 'failed'::text, 'cancelled'::text, 'rewound'::text])))
+constraint|public|core_automation_script|core_automation_script_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_automation_trigger|core_automation_trigger_added_by_check|c|t|CHECK ((added_by = ANY (ARRAY['player'::text, 'plugin'::text])))
+constraint|public|core_automation_trigger|core_automation_trigger_cooldown_check|c|t|CHECK (((cooldown_minutes >= 0) AND (cooldown_minutes <= 10080)))
+constraint|public|core_automation_trigger|core_automation_trigger_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_automation_trigger|core_automation_trigger_script_fkey|f|t|FOREIGN KEY (script_id) REFERENCES core_automation_script(id) ON DELETE CASCADE
+constraint|public|core_automation_trigger|core_automation_trigger_status_check|c|t|CHECK ((status = ANY (ARRAY['active'::text, 'off'::text, 'spent'::text])))
+constraint|public|core_history_event|history_request_or_manual|c|t|CHECK (((request_id IS NOT NULL) OR ((COALESCE((event_payload ->> 'type'::text), ''::text) = ANY (ARRAY['relationship_manual'::text, 'visual_manual'::text, 'diary_control'::text, 'middleterm_control'::text, 'middleterm_regeneration'::text, 'npc_editor'::text, 'script_event'::text])) AND (NOT ((event_payload ->> 'delivery_state'::text) IS DISTINCT FROM 'derived'::text)))))
+index|public|core_automation_fact|core_automation_fact_pkey|CREATE UNIQUE INDEX core_automation_fact_pkey ON public.core_automation_fact USING btree (playthrough_id, npc_id, fact_key)
+index|public|core_automation_happening|core_automation_happening_cursor_idx|CREATE INDEX core_automation_happening_cursor_idx ON public.core_automation_happening USING btree (playthrough_id, event, id)
+index|public|core_automation_happening|core_automation_happening_pkey|CREATE UNIQUE INDEX core_automation_happening_pkey ON public.core_automation_happening USING btree (id)
+index|public|core_automation_job|core_automation_job_pkey|CREATE UNIQUE INDEX core_automation_job_pkey ON public.core_automation_job USING btree (id)
+index|public|core_automation_job|core_automation_job_run_idx|CREATE INDEX core_automation_job_run_idx ON public.core_automation_job USING btree (run_id)
+index|public|core_automation_job|core_automation_job_waiting_idx|CREATE INDEX core_automation_job_waiting_idx ON public.core_automation_job USING btree (status, created_at)
+index|public|core_automation_run|core_automation_run_active_uidx|CREATE UNIQUE INDEX core_automation_run_active_uidx ON public.core_automation_run USING btree (playthrough_id, lower(name)) WHERE (status = 'active'::text)
+index|public|core_automation_run|core_automation_run_pkey|CREATE UNIQUE INDEX core_automation_run_pkey ON public.core_automation_run USING btree (id)
+index|public|core_automation_run|core_automation_run_playthrough_idx|CREATE INDEX core_automation_run_playthrough_idx ON public.core_automation_run USING btree (playthrough_id, created_at)
+index|public|core_automation_script|core_automation_script_name_uidx|CREATE UNIQUE INDEX core_automation_script_name_uidx ON public.core_automation_script USING btree (lower(name))
+index|public|core_automation_script|core_automation_script_pkey|CREATE UNIQUE INDEX core_automation_script_pkey ON public.core_automation_script USING btree (id)
+index|public|core_automation_trigger|core_automation_trigger_pkey|CREATE UNIQUE INDEX core_automation_trigger_pkey ON public.core_automation_trigger USING btree (id)
+index|public|core_automation_trigger|core_automation_trigger_playthrough_idx|CREATE INDEX core_automation_trigger_playthrough_idx ON public.core_automation_trigger USING btree (playthrough_id, status)
+index|public|core_automation_trigger|core_automation_trigger_plugin_uidx|CREATE UNIQUE INDEX core_automation_trigger_plugin_uidx ON public.core_automation_trigger USING btree (playthrough_id, plugin_id, plugin_key) WHERE (plugin_id IS NOT NULL)
+index|public|core_automation_trigger|core_automation_trigger_script_idx|CREATE INDEX core_automation_trigger_script_idx ON public.core_automation_trigger USING btree (script_id)
+table|public|core_automation_fact|BASE TABLE
+table|public|core_automation_happening|BASE TABLE
+table|public|core_automation_job|BASE TABLE
+table|public|core_automation_run|BASE TABLE
+table|public|core_automation_script|BASE TABLE
+table|public|core_automation_trigger|BASE TABLE

@@ -26,6 +26,9 @@ use Synth\Core\DbManager\Dao\ActorIdentityDao;
 use Synth\Core\DbManager\Dao\AiQuestDao;
 use Synth\Core\DbManager\Dao\AuditRequestDao;
 use Synth\Core\DbManager\Dao\AutomationDao;
+use Synth\Core\DbManager\Dao\AutomationFeedDao;
+use Synth\Core\DbManager\Dao\AutomationLibraryDao;
+use Synth\Core\DbManager\Dao\AutomationRunDao;
 use Synth\Core\DbManager\Dao\BglActivityDao;
 use Synth\Core\DbManager\Dao\BglEncounterDao;
 use Synth\Core\DbManager\Dao\BglEnrollmentDao;
@@ -311,7 +314,7 @@ final class Database
         WorldKnowledgeDeathTallyDao::class,
         NpcPlaceDao::class,
         NpcScheduleDao::class,
-        AutomationDao::class,
+        AutomationDao::class, AutomationRunDao::class, AutomationLibraryDao::class, AutomationFeedDao::class,
         NpcTaskDao::class,
         BglEnrollmentDao::class,
         BglPositionDao::class,

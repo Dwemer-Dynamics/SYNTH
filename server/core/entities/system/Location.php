@@ -67,6 +67,20 @@ final class Location extends AbstractLocation
         return WorldspaceDao::current($db)->mapOfRef($plugin, $baseid);
     }
 
+    /** The place with this plugin-local identity, or null when the catalog has never seen it. */
+    public static function findByRef(string $plugin, int $baseid): ?self
+    {
+        $mapped = LocationDao::current()->findByRef($plugin, $baseid);
+
+        return $mapped === null ? null : self::copyOf($mapped);
+    }
+
+    /** The place and what it lies in, nearest first. @return list<array<string, mixed>> */
+    public static function ancestry(int $locationId): array
+    {
+        return LocationDao::current()->ancestry($locationId);
+    }
+
     /** The location id. */
     public function locationId(): int
     {
