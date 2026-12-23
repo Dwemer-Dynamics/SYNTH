@@ -531,6 +531,9 @@ public:
         // Settings > Conversations spoken line timing, same place and reason.
         if (result.size() < capabilities_max)
             result.push_back("dialogue.speech_timing.v1");
+        // Settings > Conversations open mic rows, same place and reason.
+        if (result.size() < capabilities_max)
+            result.push_back("audio.open_mic_settings.v1");
         return result;
     }
 

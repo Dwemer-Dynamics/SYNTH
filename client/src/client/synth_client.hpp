@@ -271,6 +271,10 @@ public:
     [[nodiscard]] std::optional<protocol_native::SpeechTiming> speech_timing() const noexcept {
         return protocol_native::SpeechTiming::unpack(speech_timing_.load(std::memory_order_acquire));
     }
+    // The server's open mic rows from this session's accepted init (audio.open_mic_settings.v1), or none.
+    [[nodiscard]] std::optional<protocol_native::OpenMicSettings> open_mic_settings() const noexcept {
+        return protocol_native::OpenMicSettings::unpack(open_mic_settings_.load(std::memory_order_acquire));
+    }
     [[nodiscard]] bool timed_rechat_ready() const noexcept {
         return timed_rechat_.load() && rechat_scene_ready() && delivery_receipts_ready();
     }
@@ -731,6 +735,7 @@ public:
             timed_rechat_.store(false);
             conversation_tuning_.store(0, std::memory_order_release);
             speech_timing_.store(0, std::memory_order_release);
+            open_mic_settings_.store(0, std::memory_order_release);
             delivery_receipts_negotiated_.store(false, std::memory_order_release);
             conversation_negotiated_.store(false, std::memory_order_release);
             // A new generation is a load or reconnect: the old conversation never carries over.
@@ -870,6 +875,9 @@ public:
             speech_timing_.store(framed_init && status->speech_timing &&
                 std::ranges::find(options_.capabilities, "dialogue.speech_timing.v1") != options_.capabilities.end()
                 ? status->speech_timing->pack() : 0U, std::memory_order_release);
+            open_mic_settings_.store(framed_init && status->open_mic &&
+                std::ranges::find(options_.capabilities, "audio.open_mic_settings.v1") != options_.capabilities.end()
+                ? status->open_mic->pack() : 0U, std::memory_order_release);
             conversation_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->conversation && uses_conversation_contract(),
                 std::memory_order_release);
@@ -3575,6 +3583,7 @@ private:
     std::atomic_bool native_turn_negotiated_{}, vr_wait_negotiated_{};
     std::atomic_bool timed_rechat_{};
     std::atomic<std::uint64_t> speech_timing_{}; // 0, or SpeechTiming::pack().
+    std::atomic<std::uint64_t> open_mic_settings_{}; // 0, or OpenMicSettings::pack().
     std::atomic<std::uint32_t> conversation_tuning_{}; // 0, or 1 << 31 | delay_seconds << 8 | volume_percent.
     std::atomic_bool delivery_receipts_negotiated_{};
     std::atomic_bool conversation_negotiated_{};
