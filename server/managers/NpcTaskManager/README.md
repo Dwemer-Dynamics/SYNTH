@@ -41,7 +41,8 @@ history, memories or NPC metadata.
 Offers: CreateTask while the NPC has fewer than 5 open tasks, ResolveTask while it has one, RememberPlace when the scene
 has a game location, GoToPlace while it remembers a place (or is offered a discovered place) and the game lists
 `action.go_to_place`, SetSchedule when a flat game lists `npc.schedules` and
-`NPC_ROUTINES_IN_CONVERSATION` is on (default on). Every offer needs a v2 request of a placed NPC.
+`NPC_ROUTINES_IN_CONVERSATION` is on (default on); `NPC_ROUTINES_BACKGROUND` (default off) lets a Background Life run do the
+same (`managers/BglManager/README.md`, Plans). Every offer needs a v2 request of a placed NPC.
 
 ## Travel to discovered places
 

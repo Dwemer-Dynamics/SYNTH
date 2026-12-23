@@ -72,7 +72,9 @@ final class BglLifePrompt
 
             return self::section($entries, BglLife::deliveryStates($db, $owner['playthrough'], $load, $letters),
                 BglLife::playerLetters($db, $owner['playthrough'], $owner['form_id'], $load, 1), $met, $owner['gamets'], $playerName,
-                $done, $caps, $trading && $rule['merchant'] !== 'none' ? $rule['merchant'] : null);
+                $done, $caps, $trading && $rule['merchant'] !== 'none' ? $rule['merchant'] : null,
+                $rule['drive'] === 'none' || !BglDrive::enabled() ? ''
+                    : BglDrive::home($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']));
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'BglLifePrompt', 'The Background Life section was left out (' . $exception::class . ').');
 
@@ -88,9 +90,10 @@ final class BglLifePrompt
      * @param list<array<string, mixed>> $done its activity (BglActivity::recent), newest first
      * @param int|null $caps its off-screen purse while the economy runs for it
      * @param string|null $shop the kind of shop it keeps while the economy runs
+     * @param string $home where a driven NPC calls home; '' when it has none
      */
     private static function section(array $entries, array $delivery, array $sent, array $met, int $now, string $playerName,
-        array $done = [], ?int $caps = null, ?string $shop = null): string
+        array $done = [], ?int $caps = null, ?string $shop = null, string $home = ''): string
     {
         $journal = new AdventureJournal();
         $recent = static fn (array $entry, int $days): bool => $now <= 0
@@ -140,7 +143,7 @@ final class BglLifePrompt
                         self::MAX_TALK, 'UTF-8'))));
         }
         // Reserve the purse, trade rules and player letter before admitting optional history.
-        $tail = '';
+        $tail = $home === '' ? '' : "\nYou call " . self::escape($home) . ' home.';
         if ($caps !== null) {
             $tail .= "\nCaps you have put by on your own: about {$caps}.";
         }
@@ -178,7 +181,7 @@ final class BglLifePrompt
         // Never displace letters or split a price. These category rates apply only to off-screen NPC purchases.
         if ($caps !== null && isset(BglEconomy::MERCHANTS[$shop])) {
             $rates = array_map(static fn (string $kind): string => BglEconomy::GOODS_NAMES[$kind] . ' '
-                . BglEconomy::GOODS[$kind], BglEconomy::MERCHANTS[$shop]);
+                . BglEconomy::buyPrice($kind), BglEconomy::MERCHANTS[$shop]);
             $line = "\nYour current selling rates to other NPCs only (caps per unit). These imply no stock or player quote. "
                 . implode(', ', $rates) . '.';
             if (strlen($body . $line) <= self::MAX_BYTES) {
