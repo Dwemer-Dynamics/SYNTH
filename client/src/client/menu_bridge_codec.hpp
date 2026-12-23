@@ -33,8 +33,9 @@ public:
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
         // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
         bool locations{}, initialize{}, quest_stop{}, custom_location{};
-        // The chat Scene drawer's Narrator tab: the private narrator, and talking to an unselected roster narrator.
-        bool narrator{}, narrator_address{};
+        // The chat Scene drawer's Narrator tab: the private narrator, talking to an unselected roster narrator, and
+        // talking to the whole chorus.
+        bool narrator{}, narrator_address{}, narrator_chorus{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -81,7 +82,7 @@ public:
     // A Custom Location card press, as the page sent it; the host checks the values (features/utilities/CustomLocation.h).
     // types is the comma-joined list of the ticked types; radius 0 keeps the size on update.
     struct PlaceAction { std::string action, name, description, types; Id place{}, radius{}; };
-    // A Narrator tab press: talk, npcs, select, retire, comment, library (read) or save. narrator is a definition id, or
+    // A Narrator tab press: talk, chorus, npcs, select, retire, comment, library (read) or save. narrator is a definition id, or
     // empty for the selected narrator (talk), the first narrator (library) or a new one (save).
     struct NarratorAction {
         Id request{};
@@ -597,6 +598,8 @@ public:
                 narrator.find_first_not_of("0123456789abcdef", 3) == std::string::npos));
             if ((action == "narratorNpcs" || action == "narratorComment") && count == 7) {
                 press.act = action == "narratorNpcs" ? "npcs" : "comment";
+            } else if (action == "narratorChorus" && count == 7 && allowed_.narrator_chorus) {
+                press.act = "chorus";
             } else if ((action == "narratorTalk" || action == "narratorLibrary") && count == 8 && named) {
                 press.act = action == "narratorTalk" ? "talk" : "library";
                 press.narrator = narrator;
@@ -1120,6 +1123,7 @@ private:
         if (allowed_.send && allowed_.manual_group) result.emplace_back("manualGroup");
         if (allowed_.narrator) result.emplace_back("narrator");
         if (allowed_.narrator && allowed_.narrator_address) result.emplace_back("narratorAddress");
+        if (allowed_.narrator && allowed_.narrator_chorus) result.emplace_back("narratorChorus");
         if (allowed_.suggestions) result.emplace_back("chatSuggest");
         if (allowed_.send) result.emplace_back("send");
         if (allowed_.activate) result.emplace_back("npcActivate");

@@ -569,6 +569,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
         allowed.narrator = owner->narrator_menu_ready();
         allowed.narrator_address = allowed.narrator && owner->narrator_address_ready();
+        allowed.narrator_chorus = allowed.narrator && owner->narrator_chorus_ready();
         if (owner->connection_ready()) {
             allowed.voice_ticket = ui::detail::voice_import.ticket();
             allowed.locations = owner->location_readback().phase != utilities::LocationReadback::Phase::unavailable;

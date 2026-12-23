@@ -590,6 +590,7 @@ public:
     // negotiated. A roster narrator other than the selected one needs narrator.roster.v1.
     [[nodiscard]] bool narrator_menu_ready() const { return narrator_.ready() && client_.runtime_variant() == "flat"; }
     [[nodiscard]] bool narrator_address_ready() const { return client_.private_narrator_address_ready(); }
+    [[nodiscard]] bool narrator_chorus_ready() const { return client_.private_narrator_chorus_ready(); }
     [[nodiscard]] PrivateNarrator::View narrator_menu_view() const { return narrator_.view(); }
 
     // Game thread: one Narrator tab press, as the matching `/narrator` command would run it. False when nothing was sent.
@@ -604,6 +605,7 @@ public:
                 return narrator_.set_talking(true);
             return narrator_.talk_named(std::move(snapshot), narrator);
         }
+        if (act == "chorus") return narrator_.talk_chorus(std::move(snapshot));
         if (act == "select") return narrator_.select(std::move(snapshot), narrator);
         if (act == "retire") return narrator_.retire_named(std::move(snapshot), narrator);
         if (act == "comment") {

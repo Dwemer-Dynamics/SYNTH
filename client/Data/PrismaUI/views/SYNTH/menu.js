@@ -2680,7 +2680,7 @@
         const fields = Array.from(panel.querySelectorAll('[data-narrator-field]'));
         const limits = {name: 64, personality: 4000, background: 4000, style: 2000, voice: 128};
         let state = null, rows = [], shown = '', revision = 0, pending = 0, pendingAct = '', timer, loaded = false;
-        let pressTimer, keepFocus = null, wasTalking = null, goal = null, unconfirmedNew = false;
+        let pressTimer, keepFocus = null, wasTalking = null, goal = null, goalLocks = false, goalMissed = '', unconfirmedNew = false;
         // The host waits up to 18 s for the server; the page waits a little longer.
         const libraryTimeout = 22000;
 
@@ -2715,10 +2715,11 @@
             const reviewing = review.dataset.mode === 'conflict';
             // The library's newest revision: the state's, or this panel's read when that is newer.
             const latest = Math.max(entry?.latest || 0, shown && entry ? revision : 0);
-            byId('narrator-select').disabled = busy || !loaded || !shown || dirty() || reviewing ||
+            // A Make Active, Retire or save-and-apply still waiting for the narrator keeps both locked.
+            byId('narrator-select').disabled = busy || !loaded || !shown || dirty() || reviewing || goalLocks ||
                 (state?.selected === shown && !!entry && entry.revision >= latest);
             byId('narrator-retire').hidden = !state?.retire || !entry;
-            byId('narrator-retire').disabled = busy || !entry;
+            byId('narrator-retire').disabled = busy || !entry || goalLocks;
             byId('narrator-discard').disabled = busy || !dirty();
             byId('narrator-save').disabled = busy || !loaded || !dirty() || reviewing;
             byId('narrator-comment').disabled = busy || !state?.selected || !can('send');
@@ -2774,8 +2775,12 @@
         function drawList() {
             list.replaceChildren();
             const talkingTo = state?.talking && !state.chorus && !state.object ? state.addressed || state.selected : '';
-            for (const entry of state?.roster || []) {
-                const talking = talkingTo === entry.id;
+            // As in CHIM 4, the whole chorus comes first once the save has a second narrator (`/narrator chorus`).
+            const chorus = can('narratorChorus') && !!state?.selected && state.roster.length >= 2;
+            const rows = chorus ? [{id: 'chorus', name: 'Everyone in the chorus'}, ...state.roster] : state?.roster || [];
+            for (const entry of rows) {
+                const everyone = entry.id === 'chorus';
+                const talking = everyone ? !!state.talking && !!state.chorus : talkingTo === entry.id;
                 const row = document.createElement('li');
                 row.className = 'scene-row narrator-row';
                 row.dataset.id = entry.id;
@@ -2788,11 +2793,13 @@
                 talk.className = 'scene-direct';
                 talk.textContent = talking ? '✓ Talking' : 'Talk';
                 talk.setAttribute('aria-pressed', String(talking));
-                talk.title = talking ? 'Talk to the NPCs again' : 'Talk to ' + entry.name;
+                talk.title = talking ? 'Talk to the NPCs again' :
+                    everyone ? 'Talk to every narrator in the chorus. Start a line with a name to choose who answers.' : 'Talk to ' + entry.name;
                 // Talking to a narrator that is not the active one needs a newer server.
-                talk.disabled = !state.available || (!talking && entry.id !== state.selected && !can('narratorAddress'));
+                talk.disabled = !state.available || (!talking && !everyone && entry.id !== state.selected && !can('narratorAddress'));
                 if (talk.disabled && state.available) talk.title = 'Make ' + entry.name + ' active to talk to it.';
-                talk.onclick = () => press(talking ? 'narratorNpcs' : 'narratorTalk', talking ? {} : {narrator: entry.id}, talk);
+                talk.onclick = () => press(talking ? 'narratorNpcs' : everyone ? 'narratorChorus' : 'narratorTalk',
+                    talking || everyone ? {} : {narrator: entry.id}, talk);
                 row.append(label, talk);
                 list.append(row);
             }
@@ -2800,7 +2807,7 @@
             note.textContent = !state?.available ? 'The narrator is unavailable on this server.' :
                 !state.loaded ? 'Reading narrators...' :
                 !state.roster.length ? 'No narrator in this save yet. Create one under Edit Narrators, then Make Active.' :
-                state.chorus ? 'Talking to the narrator chorus.' : state.object ? 'Talking to an object.' : '';
+                state.chorus && !chorus ? 'Talking to the narrator chorus.' : state.object ? 'Talking to an object.' : '';
             note.hidden = !note.textContent;
         }
 
@@ -2813,19 +2820,28 @@
                 !selected ? 'No narrator active' + (answering ? '. ' + answering : '') : 'Active: ' + selected + (answering ? '. ' + answering : '');
         }
 
-        // A routing press (Talk, Talk to NPCs, Make Active, Retire, Comment) is answered by the next state.
-        function press(action, fields = {}, focus = null, until = null) {
-            if (!session || disconnected || pendingClose) return;
+        // A routing press (Talk, Talk to NPCs, Make Active, Retire, Comment) is answered by the next state. until says what
+        // the state must show; locks keeps Make Active and Retire off meanwhile; missed replaces the status if it never does.
+        // False when nothing was sent.
+        function press(action, fields = {}, focus = null, until = null, {locks = false, missed = 'No answer from the narrator. Try again.'} = {}) {
+            if (!session || disconnected || pendingClose) return false;
             clearTimeout(pressTimer);
+            // A newer press replaces a waiting one, and its status with it.
+            if (goal) say('');
             if (focus && document.activeElement === focus) keepFocus = focus.closest('li')?.dataset.id || action;
             list.querySelectorAll('button').forEach(node => { node.disabled = true; });
             goal = until;
+            goalLocks = !!until && locks;
+            goalMissed = missed;
+            sync();
             pressTimer = setTimeout(() => {
-                if (goal) say('No answer from the narrator. Try again.');
+                if (goal) say(goalMissed);
                 goal = null;
+                goalLocks = false;
                 if (state) receiveState(state, true);
             }, 8000);
             command(action, fields);
+            return true;
         }
 
         function read(id) {
@@ -2896,7 +2912,9 @@
             // A press's status stays until the state shows what it asked for.
             if (goal && goal(state)) {
                 goal = null;
+                goalLocks = false;
                 say('');
+                sync();
             }
             if (!goal) clearTimeout(pressTimer);
             // A list press disabled its button; give focus back to the same row once it is drawn again.
@@ -2943,9 +2961,21 @@
                 say(keep && dirty() ? 'Save unconfirmed. Your edits are kept; check them and save again.' : '');
             } else if (outcome === 'saved' || outcome === 'created') {
                 fill(data.shown);
-                const entry = state?.roster.find(row => row.id === shown);
-                say((outcome === 'created' ? 'Created. Make Active to use it in this save.' : 'Saved.') +
-                    (entry ? ' Make Active to use the new version in this save.' : ''));
+                const id = shown, saved = revision;
+                const entry = state?.roster.find(row => row.id === id);
+                // As in CHIM 4, saving the active narrator puts the new version into this save at once.
+                const behind = 'Saved. Make Active to use the new version in this save.';
+                if (outcome === 'saved' && id && state?.selected === id &&
+                    press('narratorSelect', {narrator: id}, null, next => next.selected === id &&
+                        (next.roster.find(row => row.id === id)?.revision || 0) >= saved,
+                        {locks: true, missed: 'Saved, but not applied to this save. Make Active to apply it.'})) {
+                    say('Saved. Applying it to this save...');
+                } else if (outcome === 'saved' && id && state?.selected === id) {
+                    say(behind);
+                } else {
+                    say(outcome === 'created' ? 'Created. Make Active to use it in this save.' :
+                        entry ? behind : 'Saved.');
+                }
             } else if (outcome === 'conflict') {
                 review.dataset.server = JSON.stringify(data.shown || null);
                 ask('conflict', data.shown ? 'This narrator changed on the server since you opened it. Keep your edits to save over it, or discard them.' :
@@ -3035,7 +3065,7 @@
             say('Making ' + name(id) + ' active...');
             if (document.activeElement === byId('narrator-select')) byId('narrator-close').focus();
             press('narratorSelect', {narrator: id}, null, next => next.selected === id &&
-                (next.roster.find(row => row.id === id)?.revision || 0) >= revision);
+                (next.roster.find(row => row.id === id)?.revision || 0) >= revision, {locks: true});
         };
         byId('narrator-retire').onclick = () => ask('retire', 'Retire ' + name(shown) + ' from this save? The server keeps it, ' +
             'and an older save still has it.', 'Keep Narrator', 'Retire Narrator');
@@ -3059,7 +3089,7 @@
                 const id = shown;
                 say('Retiring ' + name(id) + '...');
                 byId('narrator-close').focus();
-                return press('narratorRetire', {narrator: id}, null, next => !next.roster.some(row => row.id === id));
+                return press('narratorRetire', {narrator: id}, null, next => !next.roster.some(row => row.id === id), {locks: true});
             }
             for (const field of fields) field.value = field.dataset.saved;
             profile.value = profile.dataset.saved;
@@ -3084,6 +3114,7 @@
                 clearTimeout(timer);
                 clearTimeout(pressTimer);
                 goal = null;
+                goalLocks = false;
                 unconfirmedNew = false;
                 pendingAct = '';
                 review.dataset.server = review.dataset.target = '';
