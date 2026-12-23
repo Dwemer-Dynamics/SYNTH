@@ -2081,6 +2081,14 @@ function synth_protocol_owns_rechat(array $event): bool
 // Rechat may inspect the scene or end its conversation, but may not mutate game inventory, movement or combat.
 function synth_rechat_action_code_allowed(string $code): bool
 {
+    if ($code === \Synth\Managers\ActionsManager\PerformSongAction::ACTION) {
+        try {
+            $cfg = \Synth\Managers\ConfigManager\ConfigManager::shared();
+            return (bool) $cfg->effective('MUSIC_AUTONOMOUS') && \Synth\Managers\ActionsManager\PerformSongAction::hasMusicConnector($cfg);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
     return in_array($code,['CheckInventory','Inspect','InspectSurroundings','ReadQuests','EndConversation'],true);
 }
 
