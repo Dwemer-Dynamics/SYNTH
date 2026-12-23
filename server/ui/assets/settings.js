@@ -50,6 +50,7 @@ const synthSettingsLayout = (() => {
     ]};
     const SMALL_EVENT_TILES = {keeps: true, list: [
         [['fast_travel'], 'Places You Travel', 'Your party knows where you have been.'],
+        [['location_discovered'], 'Places You Discover', 'NPCs know when you find a new place on the map.'],
         [['location_cleared'], 'Places You Clear', 'NPCs know which places you and your party cleared.'],
         [['crime_witnessed'], 'Crimes They See', 'Witnesses remember a theft, an attack or a murder.'],
         [['downed'], 'People Going Down', 'NPCs notice when someone falls badly hurt.'],
@@ -159,7 +160,7 @@ const synthSettingsLayout = (() => {
                     ['COMPACT_NPC_CONTEXT_HISTORY', {choices: ['Line By Line', 'Compact Story']}], 'PROMPT_TIMESTAMP', 'PROMPT_TIMESTAMP_EXACT',
                     ['CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', {more: true}]]],
                 ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT', ['EVENT_TYPE_FILTER', {tiles: EVENT_TILES}]]],
-                ['Small Gameplay Events', '', [['WORLD_EVENTS_IGNORED', {tiles: SMALL_EVENT_TILES}], 'PLAYER_CONSUME_HISTORY']],
+                ['Small Gameplay Events', '', [['WORLD_EVENTS_IGNORED', {tiles: SMALL_EVENT_TILES}], ['PICKUP_MIN_CAPS', {unit: 'caps'}], 'PLAYER_CONSUME_HISTORY']],
                 ['Save Loading', 'What happens to memories when you load an older save.', ['NEVER_CLEAR_RELATIONSHIP_DATA', ['SAVE_ROLLBACK_PROMPT_DAYS', {unit: 'days'}]]]]],
             ['Scene', '🏞️', [
                 ['Items', '', ['GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'SHORTER_NEARBY_ITEM_LIST', 'ITEM_AUTO_DESCRIPTIONS_ENABLED',

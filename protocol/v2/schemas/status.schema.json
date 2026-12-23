@@ -17,6 +17,7 @@
     "retarget": {"properties": {"code": {"const": "speech_retarget"}}},
     "isolated_render": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "conversation_tuning": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
+    "pickup_min_caps": {"properties": {"code": {"pattern": "^init_([a-z0-9_]+_)?accepted$"}}},
     "place_vision_known": {"required": ["place_vision"]},
     "agents_deactivate": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}},
     "capabilities_max": {"properties": {"code": {"enum": ["init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted", "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted", "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_vr_exchange_inventory_accepted", "init_inventory_512_accepted", "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted", "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted", "init_quest_tracking_accepted"]}}}
@@ -326,6 +327,16 @@
     "speech_events": {
       "$comment": "context.world_events.speech.v1 (flat): player_speech_challenge world events",
       "type": "boolean"
+    },
+    "discovery_events": {
+      "$comment": "context.world_events.discovery.v1 (flat): location_discovered world events",
+      "type": "boolean"
+    },
+    "pickup_min_caps": {
+      "$comment": "context.pickup_minimum.v1 (flat): the lowest total value a recorded pickup may have; 0 records every pickup",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
     },
     "event_comments": {
       "type": "boolean"

@@ -64,6 +64,11 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
     `context.world_events.speech.v1` (granted as `status.speech_events: true`; otherwise refused with HTTP 422):
     `<Player> persuaded <NPC>.` or `<Player> failed to persuade <NPC>.` (`actor` is the NPC, `outcome` is `succeeded` or
     `failed`). Quickstart's Simple prompt size ticks it in `WORLD_EVENTS_IGNORED`.
+  - A place the player discovered on the map, only from a client that listed `context.world_events.discovery.v1`
+    (granted as `status.discovery_events: true`; otherwise refused with HTTP 422): `<Player> discovered <Location>.`
+- `PICKUP_MIN_CAPS` (0 by default) goes to a flat client that listed `context.pickup_minimum.v1` as
+  `status.pickup_min_caps` in the init acknowledgement. The client drops pickups whose stack is worth less, because the
+  server never sees a price. Its own `[RpgEvents] PickupMinValue` still counts: the higher of the two wins.
 
 A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up`, `furniture_used`,
 `location_cleared`, `terminal_hacked`, `lock_picked`, `items_crafted`, `settlement_built`, `items_harvested`,

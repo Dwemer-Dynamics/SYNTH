@@ -378,6 +378,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'GROUP_ORDER_LIMIT' => 'Companions Per Group Order',
             'SHORTER_NEARBY_ITEM_LIST' => 'Group Matching Items',
             'WORLD_EVENTS_IGNORED' => 'Small Gameplay Events',
+            'PICKUP_MIN_CAPS' => 'Record Pickups Worth At Least',
             'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY' => 'Focus Chat Context',
             'CONTEXT_HISTORY_MAX_TOKENS' => 'History Size Cap',
             'GLOBAL_STT_CONNECTOR_ID' => 'Speech Recognition',
