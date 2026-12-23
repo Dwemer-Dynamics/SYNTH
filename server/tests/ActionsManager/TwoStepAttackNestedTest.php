@@ -183,10 +183,25 @@ final class TwoStepAttackNestedTest extends TestCase
         self::assertSame(['action' => ''], ActionResolver::fieldsFor(['action' => 'TakeCapsFromPlayer', 'target' => 'Piper', 'amount' => 250], $capsOffered));
         self::assertSame(['action' => ''], ActionResolver::fieldsFor(['action' => 'TakeCapsFromPlayer', 'target' => 'Nate', 'item' => 'Stimpak', 'amount' => 250], $capsOffered));
         self::assertSame(['action' => ''], ActionResolver::fieldsFor(['action' => 'TakeCapsFromPlayer', 'target' => 'Nate', 'amount' => 0], $capsOffered));
+        self::assertSame(['action' => ''], ActionResolver::fieldsFor(['action' => 'TakeCapsFromPlayer', 'target' => 'Nate', 'amount' => 250, 'location' => 'Diamond City'], $capsOffered));
 
         self::assertTrue(CombatDecideFirst::namesPlayer('Nate'));
         self::assertNotNull(PlayerExchange::normalizeTakeCapsArguments(['target' => 'Nate', 'amount' => 100]));
         self::assertNull(PlayerExchange::normalizeTakeCapsArguments(['target' => 'Preston Garvey', 'amount' => 100]));
+        self::assertNull(PlayerExchange::normalizeTakeCapsArguments(['target' => 'Nate', 'amount' => 100, 'location' => 'Diamond City']));
+    }
+
+    public function testDeclaredActionResolvesOptInGoThroughForReceipts(): void
+    {
+        require_once dirname(__DIR__, 2) . '/managers/MessageHandler/Native/synth_protocol_state.php';
+        $byCode = \synth_protocol_declared_action('GoThrough');
+        $byWire = \synth_protocol_declared_action('go_through');
+        self::assertNotNull($byCode);
+        self::assertNotNull($byWire);
+        self::assertSame('action.go_through', $byCode->capability);
+        self::assertSame('go_through', $byCode->wireName());
+        self::assertSame('action.go_through', $byWire->capability);
+        self::assertSame('go_through', $byWire->wireName());
     }
 
     public function testInspectSurroundingsFollowUpAppendsFixedRuleIdempotently(): void

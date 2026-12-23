@@ -174,7 +174,10 @@ final class ActionResolver
 
         // TakeCapsFromPlayer: the player is always the source; a target naming the player is kept.
         if ($canonicalCode === 'TakeCapsFromPlayer') {
-            $normalized = PlayerExchange::normalizeTakeCapsArguments($answer, $playerName);
+            $normalized = PlayerExchange::normalizeTakeCapsArguments(
+                array_diff_key($answer, ['action' => true]),
+                $playerName
+            );
             return $normalized === null
                 ? ['action' => '']
                 : ['action' => $offerKey, 'amount' => (string) $normalized['amount']];
