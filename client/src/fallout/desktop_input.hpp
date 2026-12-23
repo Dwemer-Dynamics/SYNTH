@@ -124,7 +124,7 @@ private:
         const auto ptt_enabled = settings.push_to_talk_enabled && talk_key != 0 && talk_key < down_.size();
         using Owner = Session::CaptureOwner;
         const auto capture_owner = session->capture_owner();
-        if (capture_owner == Owner::none && !ptt_enabled && !settings.open_microphone) return true;
+        if (capture_owner == Owner::none && !ptt_enabled && !session->open_mic_enabled()) return true;
 
         const auto capture = [&](bool retain_actor) -> Session::Snapshot {
             const auto* owner = session.get();
@@ -157,7 +157,7 @@ private:
             if (session->begin_voice_capture(snapshot)) return true;
         }
         // A failed or blocked push-to-talk press never suspends or finishes an open-mic take.
-        if (settings.open_microphone && current()) {
+        if (session->open_mic_wanted() && current()) {
             const auto event = session->pump_open_microphone(now);
             using MicrophoneEvent = Session::MicrophoneEvent;
             if (event != MicrophoneEvent::none) {
