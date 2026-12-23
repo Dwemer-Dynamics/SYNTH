@@ -543,6 +543,12 @@ public:
         assert_game_thread();
         return false;
     }
+    // Game thread: whether an NPC can play each IDLE of a plugin (local FormIDs) as an imported gesture (game RPC
+    // gesture.check), one state per id. Flat only, like start_npc_travel.
+    [[nodiscard]] virtual std::optional<std::vector<std::string_view>> check_gestures(std::string_view, std::span<const std::uint32_t>) {
+        assert_game_thread();
+        return std::nullopt;
+    }
 };
 
 }  // namespace synth::runtime

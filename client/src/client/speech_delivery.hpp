@@ -262,7 +262,7 @@ public:
                 !private_terminal && !admission->actors.empty()) {
                 const auto& speaker = admission->actors.front();
                 gesture = presentation::DialogueCaption::Gesture{speaker.form_id, speaker.origin_plugin, speaker.playthrough_id,
-                    dialogue.gesture->cue, dialogue.gesture->idle_form_id};
+                    dialogue.gesture->cue, dialogue.gesture->plugin, dialogue.gesture->idle_form_id};
             }
             if (combat_bark && !admission->actors.empty())
                 admission->combat_speaker_form_id = admission->actors.front().form_id;

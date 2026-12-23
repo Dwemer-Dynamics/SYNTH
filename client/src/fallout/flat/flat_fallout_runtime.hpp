@@ -108,6 +108,17 @@ public:
         assert_game_thread();
         return say_ && say_(request, text);
     }
+    // The imported gesture check (fallout/flat/flat_gesture.hpp). Without it no check is answered.
+    using GestureCheckPump = std::function<std::vector<std::string_view>(std::string_view, std::span<const std::uint32_t>)>;
+    void set_gesture_check_pump(GestureCheckPump check) {
+        assert_game_thread();
+        gesture_check_ = std::move(check);
+    }
+    [[nodiscard]] std::optional<std::vector<std::string_view>> check_gestures(std::string_view plugin,
+                                                                              std::span<const std::uint32_t> local_ids) override {
+        assert_game_thread();
+        return gesture_check_ ? std::optional{gesture_check_(plugin, local_ids)} : std::nullopt;
+    }
     // Create Character placement (fallout/flat/FlatCharacterSpawn). Without the pumps nothing is placed.
     using CreationStartPump = std::function<CharacterPlacement::Start(const CharacterPlacement::Request&)>;
     using CreationFinishPump = std::function<std::optional<CharacterPlacement::Receipt>(const CharacterPlacement::Request&,
@@ -140,6 +151,7 @@ private:
     std::function<bool()> orders_;
     TravelPump travel_;
     SayPump say_;
+    GestureCheckPump gesture_check_;
     CreationStartPump creation_start_;
     CreationFinishPump creation_finish_;
     PositionsPump position_snapshot_;

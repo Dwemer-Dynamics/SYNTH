@@ -484,11 +484,16 @@ animation name, form override or receipt. Older clients receive ordinary dialogu
 `speech.gesture.v1` is flat v2 only; a VR or v1 declaration is rejected at ingress. Only an init whose status carries
 `speech_gesture: true` grants it, and the server grants it only while `DIALOGUE_GESTURES` is on. Then one NPC dialogue
 line of a direct reply to `input_text` or `input_audio` may carry `payload.gesture`
-(`response-line.schema.json#/$defs/gesture`): `cue` (`^[a-z][a-z0-9_]{0,47}$`), `plugin` (always `Fallout4.esm`) and
-`form_id` (the IDLE record's local FormID, `0x` and six uppercase hex digits). The cue comes from the reply's mood; there is
+(`response-line.schema.json#/$defs/gesture`): `cue` (`^[a-z][a-z0-9_]{0,47}$`), `plugin` (a plugin file name,
+no path) and `form_id` (the IDLE record's local FormID, `0x` and six uppercase hex digits, not zero). The cue comes from the reply's mood; there is
 no model call. It rides the first NPC line sent once the reply's mood and action are known: the first line when the
 model names them before its message, otherwise a later line (the last sentence waits for the end of the stream). A reply with an action, Rechat, narrator and trigger lines never carry one. The client refuses a malformed
 gesture on its own and still delivers the line.
+
+Imported gestures (2027-01-27): `speech.gesture.custom.v1` is flat v2 only and listed beside `speech.gesture.v1`; there is no
+extra grant. Only a request that lists it may get a gesture other than the 13 reviewed `Fallout4.esm` records, so an older
+client keeps getting reviewed gestures. The server stores an imported record only after `gesture.check` answered `ok`, and
+the client repeats that check before it plays one.
 
 ## Object NPCs (2027-01-02)
 
@@ -751,7 +756,7 @@ server that runs the channel and its RPC bridge answers the init status with `rp
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
   `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`,
   `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`, `npc.travel`, `npc.say`,
-  `character.spawn`. A client
+  `gesture.check`, `character.spawn`. A client
   answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
   `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
   `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
@@ -763,6 +768,8 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   `form_id` and `origin_plugin`, then `action` (`visit`, `teleport` or `return`) or `text` (1 to 500 characters). The
   two NPC methods also accept an optional positive safe integer `errand_generation`. Errands require it and its
   exact echo. The dispatcher uses that generation or rejects the call. Older clients reject the extra key.
+  `gesture.check` takes exactly `session_id`, `request_id`, `plugin` (as in a line's `gesture`) and `form_ids` (1 to 32
+  local FormIDs, `0x` and six uppercase hex digits), so a request stays within the client's 1024-byte receive limit.
   The snapshot parameters are defined below. `character.spawn` is defined below. The others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
@@ -838,6 +845,11 @@ Results (`$defs/result`, each a closed object):
 - `npc.say` (flat only; VR never lists it; NPC editor, 2026-12-18): the five ids echoed and `state`: `sent` when the
   exact-speech queue (the one `SYNTHNative.SpeakExact` fills) took the line for the named NPC, loaded and alive in this
   playthrough; `not_sent` otherwise. Voice, subtitles and lip movement then follow the `external_tts` trigger route.
+- `gesture.check` (flat only; VR never lists it; imported gestures, 2027-01-27): `session_id`, `request_id` and `plugin`
+  echoed, and `states`, one `form_id` and `state` per asked-for record in order. `ok` means an NPC can play it: an IDLE of
+  that plugin on the human behaviour graph, started by one of the reviewed one-shot events, with no parent idle, no
+  conditions and a third-person human clip. Otherwise `plugin_missing`, `record_missing`, `not_idle` or `not_playable`.
+  It reads records only and plays nothing. Another session is `invalid_params`.
 - `character.spawn` (Create Character, 2026-12-21; flat only, VR never lists it): exactly `playthrough_id`, `session_id`,
   `request_id` (the UUID ticket the open in-game menu minted), `creation_key` (UUID, one per created character),
   `name` (1 to 240 characters), `allow_new`, `character` (`face`: a Fallout4.esm face donor's six hex digits, `race`

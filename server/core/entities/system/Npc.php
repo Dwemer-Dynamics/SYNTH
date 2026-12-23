@@ -143,6 +143,19 @@ final class Npc extends AbstractNpc
         return isset($rows[0]['id']) ? (int) $rows[0]['id'] : null;
     }
 
+    /** `male` or `female` for the character linked to this wire speaker in its save, else null. */
+    public static function genderOfActor(object $db, array $actor): ?string
+    {
+        $ids = [$actor['playthrough_id'] ?? null, $actor['form_id'] ?? null, $actor['origin_plugin'] ?? null];
+        if (array_filter($ids, is_string(...)) !== $ids || str_starts_with($ids[1], '0xFF')) {
+            return null;
+        }
+        $id = self::editorIdForActor($db, $ids[0], $ids[1], $ids[2], '');
+        $gender = $id === null ? '' : strtolower(trim((string) (NpcDao::current($db)->row($id)['gender'] ?? '')));
+
+        return in_array($gender, ['male', 'female'], true) ? $gender : null;
+    }
+
     /** The whole row of one NPC, or null. @return array<string, mixed>|null */
     public static function row(int $id): ?array
     {

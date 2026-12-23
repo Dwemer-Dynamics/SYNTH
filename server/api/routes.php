@@ -335,8 +335,8 @@ if ($route === 'edit/action-catalog' || preg_match('#^edit/action-catalog/[^/]+$
     return;
 }
 
-// The Animations page's Enabled switches (managers/DialogueManager/GestureCatalog); own gates.
-if ($route === 'edit/gesture-variants/enabled') {
+// The Animations page's Enabled switches and imported packs (managers/DialogueManager/GestureCatalog, GesturePack); own gates.
+if ($route === 'edit/gesture-variants/enabled' || $route === 'edit/gesture-variants/packs') {
     require __DIR__ . '/v1/editing/gesture-variants.php';
     return;
 }

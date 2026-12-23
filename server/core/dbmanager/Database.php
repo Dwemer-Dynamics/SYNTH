@@ -61,6 +61,7 @@ use Synth\Core\DbManager\Dao\FactionDao;
 use Synth\Core\DbManager\Dao\FactionExportDao;
 use Synth\Core\DbManager\Dao\FactionOverrideDao;
 use Synth\Core\DbManager\Dao\FavoriteSettingsDao;
+use Synth\Core\DbManager\Dao\GestureClipDao;
 use Synth\Core\DbManager\Dao\GestureVariantChoiceDao;
 use Synth\Core\DbManager\Dao\HistoryEventDao;
 use Synth\Core\DbManager\Dao\HistoryRollbackDao;
@@ -225,6 +226,7 @@ final class Database
         NpcProfileRevisionDao::class,
         NpcProfileRefreshRequestDao::class,
         MessageQueueDao::class,
+        GestureClipDao::class,
         GestureVariantChoiceDao::class,
         HistoryEventDao::class,
         ProtocolEventDao::class,

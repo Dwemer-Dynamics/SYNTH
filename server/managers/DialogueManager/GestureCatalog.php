@@ -5,7 +5,9 @@
  *
  * The cue comes from the mood the line already carries, so a gesture costs no model call. Off unless the global
  * DIALOGUE_GESTURES is on; the init grants the capability only then, and VR never lists it. The Animations page can
- * switch a single gesture off (GestureVariantChoice); every gesture is on as shipped.
+ * switch a single gesture off (GestureVariantChoice); every gesture is on as shipped. A cue may also have imported
+ * gestures (GesturePack, core_gesture_clip): one variant that is on is picked at random. They go only to a request that
+ * lists speech.gesture.custom.v1, so an older client keeps getting stock ones.
  *
  * Every idle below is a Fallout4.esm IDLE record read from the game master: no parent idle, no conditions, the human
  * behaviour graph (RaiderRootBehavior), played standing. The one exception is laugh (ActionCustomLaughingStandingA),
@@ -16,11 +18,16 @@ declare(strict_types=1);
 namespace Synth\Managers\DialogueManager;
 
 use Synth\Core\DbManager\Editor\EditError;
+use Synth\Core\Entities\System\GestureClip;
 use Synth\Core\Entities\System\GestureVariantChoice;
+use Synth\Core\Entities\System\Npc;
 
 final class GestureCatalog
 {
     public const CAPABILITY = 'speech.gesture.v1';
+    public const CUSTOM_CAPABILITY = 'speech.gesture.custom.v1';
+    /** The switch key of an imported gesture is this and its id. */
+    public const CUSTOM_KEY = 'custom:';
     public const SETTING = 'DIALOGUE_GESTURES';
     public const PLUGIN = 'Fallout4.esm';
     // Request-local: this response already decided its gesture (sent one, or ruled it out).
@@ -85,12 +92,34 @@ final class GestureCatalog
         return $rows;
     }
 
+    /** @return list<string> */
+    public static function cues(): array
+    {
+        return array_keys(self::CUES);
+    }
+
+    public static function isCue(string $cue): bool
+    {
+        return isset(self::CUES[$cue]);
+    }
+
+    public static function isStock(string $plugin, string $formId): bool
+    {
+        return strcasecmp($plugin, self::PLUGIN) === 0 && in_array($formId, self::CUES, true);
+    }
+
     /**
-     * Switches one gesture on or off for every NPC.
+     * Switches one gesture on or off for every NPC. An imported gesture has its own switch, so it is never `chosen`.
      * @return array{key:string,enabled:bool,chosen:bool}
      */
     public static function setEnabled(string $cue, bool $enabled): array
     {
+        if (str_starts_with($cue, self::CUSTOM_KEY)) {
+            if (!GestureClip::setEnabled(\Synth\Bootstrap::db(), substr($cue, strlen(self::CUSTOM_KEY)), $enabled)) {
+                throw EditError::notFound('Unknown custom animation.');
+            }
+            return ['key' => $cue, 'enabled' => $enabled, 'chosen' => false];
+        }
         if (!isset(self::CUES[$cue])) throw EditError::notFound('No gesture has this name.');
         return ['key' => $cue, 'enabled' => $enabled,
             'chosen' => GestureVariantChoice::choose(\Synth\Bootstrap::db(), $cue, $enabled, true)];
@@ -117,17 +146,40 @@ final class GestureCatalog
     /**
      * The wire gesture for a mood, or null when the mood has no confirmed idle or its gesture is switched off.
      * @param array<string, bool> $choices the owner's switches (GestureVariantChoice::all)
+     * @param array<string, list<array>> $custom imported gestures this line may use, by cue (customFor)
      */
-    public static function forMood(string $mood, array $choices = []): ?array
+    public static function forMood(string $mood, array $choices = [], array $custom = []): ?array
     {
-        return self::wire(self::MOODS[strtolower(trim($mood))] ?? null, $choices);
+        return self::wire(self::MOODS[strtolower(trim($mood))] ?? null, $choices, $custom);
     }
 
-    /** The wire gesture for a cue; null for no cue, or one that is switched off. */
-    private static function wire(?string $cue, array $choices): ?array
+    /** One variant of the cue that is on, as the wire gesture; null for no cue, or when every variant is off. */
+    private static function wire(?string $cue, array $choices, array $custom): ?array
     {
-        return $cue === null || !($choices[$cue] ?? true) ? null
-            : ['cue' => $cue, 'plugin' => self::PLUGIN, 'form_id' => self::CUES[$cue]];
+        if ($cue === null) return null;
+        $variants = $custom[$cue] ?? [];
+        if ($choices[$cue] ?? true) $variants[] = ['cue' => $cue, 'plugin' => self::PLUGIN, 'form_id' => self::CUES[$cue]];
+        return $variants ? $variants[array_rand($variants)] : null;
+    }
+
+    /**
+     * The imported gestures that are on and fit the speaker, by cue; none for a client that does not list the capability.
+     * A speaker whose gender is unknown gets only gestures for any gender.
+     * @return array<string, list<array{cue:string,plugin:string,form_id:string}>>
+     */
+    private static function customFor(array $event, array $speaker): array
+    {
+        if (!in_array(self::CUSTOM_CAPABILITY, $event['capabilities'] ?? [], true)) return [];
+        $clips = array_filter(GestureClip::all(\Synth\Bootstrap::db()), static fn (array $clip): bool => $clip['enabled']);
+        $gender = array_diff(array_column($clips, 'gender'), ['any'])
+            ? Npc::genderOfActor(\Synth\Bootstrap::db(), $speaker) : null;
+        $custom = [];
+        foreach ($clips as $clip) {
+            if ($clip['gender'] === 'any' || $clip['gender'] === $gender) {
+                $custom[$clip['category']][] = ['cue' => $clip['category'], 'plugin' => $clip['mod'], 'form_id' => GesturePack::formId($clip)];
+            }
+        }
+        return $custom;
     }
 
     /**
@@ -138,8 +190,9 @@ final class GestureCatalog
      * and action (the structured-output schema and JSON_DIALOGUE_FORMAT_REORDER both put them after the message), so the
      * decision waits for the first NPC line sent once both are known. The last sentence stays buffered until the stream
      * ends, so every reply has such a line; with the mood named first it is the first line.
+     * @param array $speaker the line's wire speaker; its gender picks among imported gestures
      */
-    public static function forLine(array $event, array $line, bool $streamed, bool $batchHasCommand): ?array
+    public static function forLine(array $event, array $line, bool $streamed, bool $batchHasCommand, array $speaker = []): ?array
     {
         if (($line['speech_role'] ?? '') !== 'npc' || \Synth\Bootstrap::config(self::DECIDED)) return null;
         if (!self::supported($event) || !self::enabled()
@@ -162,6 +215,7 @@ final class GestureCatalog
         // An unreadable switch means no gesture: one that is off must never play, and the line itself still goes out.
         try {
             $choices = GestureVariantChoice::all(\Synth\Bootstrap::db());
+            $custom = self::customFor($event, $speaker);
         } catch (\Throwable $error) {
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'gestures', 'switches unreadable: ' . get_class($error));
             return null;
@@ -171,7 +225,7 @@ final class GestureCatalog
         if (TurnState::current()->toastRequested && is_string($spoken)
             && in_array(\Synth\Bootstrap::gameRequest()[0] ?? '', ['inputtext', 'inputtext_s'], true)
             && preg_match('/^(?:cheers|a toast)[.!]*$/iD', trim($spoken)) === 1
-            && ($toast = self::wire('toast', $choices)) !== null) {
+            && ($toast = self::wire('toast', $choices, $custom)) !== null) {
             return $toast;
         }
         // Only a complete, unambiguous speaker-relative direction or greeting overrides the mood.
@@ -185,8 +239,8 @@ final class GestureCatalog
                 'hello', 'hello there', 'hi', 'hey there' => 'greet',
                 default => null,
             };
-            if (($gesture = self::wire($cue, $choices)) !== null) return $gesture;
+            if (($gesture = self::wire($cue, $choices, $custom)) !== null) return $gesture;
         }
-        return self::forMood($mood, $choices);
+        return self::forMood($mood, $choices, $custom);
     }
 }
