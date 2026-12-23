@@ -65,7 +65,7 @@ final class BglJournal
                 if ($row['kind'] === 'sent') {
                     $entry['kind'] = 'letter';
                     $entry['title'] = 'From you to ' . $names[$form];
-                    $entry['status'] = $data['read'] ? 'read' : ($load['gamets'] >= $data['arrives'] ? 'arrived' : 'travelling');
+                    $entry['status'] = BglLetters::sentStatus($data['postage'], $data['read'], $load['gamets'] >= $data['arrives']);
                 } elseif ($row['kind'] === 'letter') {
                     $entry['status'] = self::letterStatus($states[$row['id']] ?? null);
                 }

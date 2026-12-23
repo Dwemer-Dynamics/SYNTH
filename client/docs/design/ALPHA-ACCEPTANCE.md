@@ -510,7 +510,9 @@ See [BACKGROUND-LIFE.md](BACKGROUND-LIFE.md). No gameplay or deployment proof.
 - [ ] Flat in game: a delivered letter waits through combat and menus, then the courier's message box names the sender and
   title; Read shows every page of a long letter; `status` answers `delivered`, then `read`.
 - [ ] Flat in game: Later offers it again after 10 minutes, three offers at most; a load forgets it (`unknown`).
-- [ ] VR: builds; `bgl.letter.deliver` is not listed in `session.info`.
+- [ ] Flat in game, with a Courier Fee: Pay takes exactly the caps the box names, once; Don't send takes none and the letter is
+  not sent; no answer within Courier Wait sends it free; loading an earlier save gives the caps back and asks again.
+- [ ] VR: builds; `bgl.letter.deliver` and `bgl.letter.collect` are not listed in `session.info`.
 
 See [BACKGROUND-LIFE.md](BACKGROUND-LIFE.md). No gameplay or deployment proof.
 

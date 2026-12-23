@@ -776,7 +776,7 @@ server that runs the channel and its RPC bridge answers the init status with `rp
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
   `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`,
   `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`, `npc.travel`, `npc.say`,
-  `gesture.check`, `character.spawn`, `bgl.travel`. A client
+  `gesture.check`, `character.spawn`, `bgl.travel`, `bgl.letter.collect`. A client
   answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
   `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
   `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
@@ -790,6 +790,8 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   exact echo. The dispatcher uses that generation or rejects the call. Older clients reject the extra key.
   `bgl.travel` takes exactly `playthrough_id`, `session_id`, `request_id`, `errand_generation` (required), `form_id`,
   `origin_plugin`, and the place as `location_form_id` and `location_origin_plugin`.
+  `bgl.letter.collect` takes exactly `playthrough_id`, `errand_generation` (required), `letter_id` (a positive integer),
+  `mode` (`ask` or `release`), `to_name` (1 to 128 characters) and `fee` (1 to 10000 caps).
   `gesture.check` takes exactly `session_id`, `request_id`, `plugin` (as in a line's `gesture`) and `form_ids` (1 to 32
   local FormIDs, `0x` and six uppercase hex digits), so a request stays within the client's 1024-byte receive limit.
   The snapshot parameters are defined below. `character.spawn` is defined below. The others take none.
@@ -855,6 +857,14 @@ Results (`$defs/result`, each a closed object):
   `delivered` after it, `read` once the player opened it. `status` answers `unknown` for a letter the game does not hold. A
   load, new game or main menu forgets every letter. No save loaded or another playthrough is `failed`; 16 unread letters
   held is `busy`.
+- `bgl.letter.collect` (flat only; VR never lists it; Background Life courier fee, 2026-12-23): `playthrough_id`,
+  `errand_generation` and `letter_id` echoed, `state` and `charged`. `ask` keeps the fee of a letter the player wrote until
+  the player has been out of combat and every menu for a few seconds; the game's message box then asks for the caps, or for
+  what the player carries when that is less. `state` is `waiting` until the player answered and the caps were taken, `paid`
+  with the caps taken in `charged`, `free` (released, or the player carries none), `declined`, or `unknown` when the game
+  could not verify what was taken. `charged` is 0 for every state but `paid`. `release` ends a question
+  whose caps are not taken yet as `free`; a settled one keeps its state. A letter is asked for and charged at most once per load. A load, new game or main
+  menu forgets every fee. No save loaded, another playthrough or another generation is `failed`; no room is `busy`.
 - `npc.travel` (flat only; VR never lists it; NPC editor, 2026-12-18): the five ids and `action` echoed, `outcome` and
   `can_return` (a marker is kept for the NPC now). `visit` moves the player to the NPC; `teleport` (Bring here) places a
   persistent marker where the NPC stands, unless one is kept already, and moves the NPC to the player; `return` (Send back)

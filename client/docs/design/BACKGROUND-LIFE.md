@@ -104,6 +104,21 @@ Code: `src/features/bgl/BglLetterInbox.{h,cpp}` (engine-free: the letters, the s
 `src/net/game_rpc_reads.hpp` (the method, answered on the channel thread without the game thread), and
 `src/flat/plugin_entry.cpp` (binds the playthrough and generation every frame and shows the boxes).
 
+## Game call `bgl.letter.collect`: the courier's fee (flat only)
+
+The server's `bgl-letters` worker asks for the caps of a letter the player wrote, only while its `BGL_COURIER_FEE` is set.
+
+- **Params:** `playthrough_id`, `errand_generation`, `letter_id`, `mode` (`ask` or `release`), `to_name`, `fee` (1 to 10000).
+- **Answer:** the three ids, `state` (`waiting`, `paid`, `free`, `declined`, `unknown`) and `charged` (0 unless `paid`).
+- `features/bgl/BglCourierFees` keeps the question until the player has been out of combat and every menu for 5 seconds. The
+  box then names the caps: **Pay** or **Don't send**. A player who carries less is asked for what they have; one who carries
+  none sends it free.
+- The next clear frame takes the caps (`fallout/flat/FlatCourierFee`): only the live currency object the confirmed caps
+  transfer accepts, from the player's largest stack, never more than the box named. The inventory is read before and after. A
+  difference it cannot verify answers `unknown` and stops all caps deals for that game run.
+- A letter is charged at most once per load. A load forgets every fee, together with the caps it took. `release` ends an
+  unanswered question as `free`; a charge that is running keeps its outcome.
+
 ## Drive mode and the caps economy (server only)
 
 P31's drive mode, jobs, merchants and off-screen caps run on the server alone (`server/managers/BglManager/README.md`, "Drive
@@ -123,7 +138,7 @@ address library for VR).
 
 ## VR
 
-VR never registers or lists `actors.positions` or `bgl.letter.deliver`. The reads involved have not been checked against the VR address library,
+VR never registers or lists `actors.positions`, `bgl.letter.deliver` or `bgl.letter.collect`. The reads involved have not been checked against the VR address library,
 and a missing address crashes the game, so the method stays off there until that is confirmed. The courier needs the
 message box, which is flat only until its VR address is verified in a headset.
 

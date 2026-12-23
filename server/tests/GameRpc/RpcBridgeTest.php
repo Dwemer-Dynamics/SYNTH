@@ -180,7 +180,7 @@ final class RpcBridgeTest extends TestCase
     {
         $this->assertSame(['ping', 'session.info', 'inventory.player', 'world.nearby_items', 'game.state', 'quests.active',
             'actor.inventory', 'actor.perception', 'actors.positions', 'bgl.letter.deliver', 'actors.positions.snapshot',
-            'npc.travel', 'npc.say', 'gesture.check', 'character.spawn', 'bgl.travel'], GameRpcMethods::METHODS);
+            'npc.travel', 'npc.say', 'gesture.check', 'character.spawn', 'bgl.travel', 'bgl.letter.collect'], GameRpcMethods::METHODS);
         $perception = ['form_id' => '0x0001A2B3', 'origin_plugin' => 'Fallout4.esm', 'playthrough_id' => 'p1'];
         $this->assertSame($perception, GameRpcMethods::cleanParams('actor.perception', $perception));
         $this->assertNull(GameRpcMethods::cleanParams('actor.perception', $perception + ['radius' => 9]));

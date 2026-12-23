@@ -185,10 +185,10 @@ final class BglHistoryDao
                 WHERE x.playthrough_id = :playthrough AND $entry
                 UNION ALL
                 SELECT p.id, p.gamets, p.created_at, p.npc_form_id, 'sent',
-                       jsonb_build_object('text', p.body, 'arrives', p.arrives_gamets, 'read',
+                       jsonb_build_object('text', p.body, 'postage', postage.state, 'arrives', postage.arrives_gamets, 'read',
                            EXISTS (SELECT 1 FROM public.core_bgl_run r WHERE r.id = p.read_run_id
                                AND r.playthrough_id = p.playthrough_id AND r.npc_form_id = p.npc_form_id AND $read))
-                FROM public.core_bgl_player_letter p JOIN selected USING (npc_form_id)
+                FROM public.core_bgl_player_letter p JOIN selected USING (npc_form_id) " . BglLifeDao::postage('p') . "
                 WHERE p.playthrough_id = :playthrough AND $sent
                 UNION ALL
                 SELECT c.id, c.gamets, c.created_at, coalesce(first_npc.npc_form_id, second_npc.npc_form_id), 'meeting',

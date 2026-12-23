@@ -90,6 +90,7 @@ final class WorkerRegistry
     // Seconds between the end of one run and the start of the next, for workers that always ran on a timer:
     // the legacy manager ticked 5 seconds after each pass and the speech loop restarted after 1 second.
     // The extension-events queue is polled on the same 5-second tick, and so are the diary and summary jobs that tick ran.
+    // bgl-letters asks the game for the courier's fee, whose answer the player waits on, on that tick too.
     // memory-sources and memory-embedding have no fixed cadence: they back off when idle or failing and become due as soon as
     // an earlier worker of the lane did work, or a wake signal (WorkerWake) names them.
     public const FIXED_SECONDS = [
@@ -101,6 +102,7 @@ final class WorkerRegistry
         Player2HealthWorker::NAME => 5,
         SpeechWorker::NAME => 1,
         ExtensionEventsWorker::NAME => 5,
+        BglLettersWorker::NAME => 5,
     ];
 
     /**

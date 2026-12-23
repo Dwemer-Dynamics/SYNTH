@@ -33,6 +33,8 @@ final class BglLifePrompt
     private const MAX_LETTER = 600;
     private const MAX_TALK = 300;
     private const MET_SHOWN = 3;
+    /** The player's letters looked through for the newest one that left. */
+    private const SENT_READ = 5;
     private const ACTIVITY_SHOWN = 3;
     private const MAX_BYTES = 2400;
 
@@ -71,7 +73,8 @@ final class BglLifePrompt
                 ? BglEconomy::purse($owner['playthrough'], $owner['form_id'], $rule, $load + ['gamets' => $owner['gamets']])['caps'] : null;
 
             return self::section($entries, BglLife::deliveryStates($db, $owner['playthrough'], $load, $letters),
-                BglLife::playerLetters($db, $owner['playthrough'], $owner['form_id'], $load, 1), $met, $owner['gamets'], $playerName,
+                array_values(array_filter(BglLife::playerLetters($db, $owner['playthrough'], $owner['form_id'], $load, self::SENT_READ),
+                    static fn (array $sent): bool => $sent['postage'] === 'sent')), $met, $owner['gamets'], $playerName,
                 $done, $caps, $trading && $rule['merchant'] !== 'none' ? $rule['merchant'] : null,
                 $rule['drive'] === 'none' || !BglDrive::enabled() ? ''
                     : BglDrive::home($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']));
@@ -85,7 +88,7 @@ final class BglLifePrompt
     /**
      * @param list<array{id: int, kind: string, title: ?string, body: string, location_name: string, gamets: int}> $entries newest first
      * @param array<int, string> $delivery the courier state of the NPC's letters (BglLife::deliveryStates)
-     * @param list<array{body: string, gamets: int, arrives_gamets: int, read: bool}> $sent the player's newest letter to the NPC
+     * @param list<array{body: string, gamets: int, arrives_gamets: int, read: bool}> $sent the player's letters to the NPC, newest first
      * @param list<array{with: string, with_form_id: ?string, place_name: string, gamets: int, summary: ?string}> $met newest first
      * @param list<array<string, mixed>> $done its activity (BglActivity::recent), newest first
      * @param int|null $caps its off-screen purse while the economy runs for it

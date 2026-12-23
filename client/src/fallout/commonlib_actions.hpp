@@ -91,6 +91,31 @@ struct EquipmentInventory final {
     });
 }
 
+#if !defined(SYNTH_WITH_F4SEVR)
+// Why `object` may not be moved as caps, or nothing when it is the live Fallout currency.
+[[nodiscard]] inline std::optional<runtime::RuntimeActionResult> currency_refusal(const RE::TESBoundObject& object) {
+    using Status = runtime::RuntimeActionStatus;
+    // Exact 1.11.240: CommonLib's getter signature and initialization-array offset are stale.
+    // Read only the initialized currency slot; never invoke its lazy constructor. See CAPS-CURRENCY-AUDIT.md.
+    const auto module = REX::FModule::GetExecutingModule();
+    static REL::Relocation<std::uintptr_t> defaults{REL::ID(4796209)};
+    if (module.GetFileVersion().pack() != REL::Version{1, 11, 240, 0}.pack() ||
+        defaults.address() != module.GetBaseAddress() + 0x30E78E0)
+        return runtime::RuntimeActionResult{Status::unavailable, "currency observation is unsupported on this runtime"};
+    const auto* bytes = reinterpret_cast<const unsigned char*>(defaults.address());
+    std::uintptr_t vtable{};
+    std::memcpy(&vtable, bytes, sizeof(vtable));
+    if (vtable != module.GetBaseAddress() + 0x24AAF98 || bytes[0xC83] != 1)
+        return runtime::RuntimeActionResult{Status::unavailable, "Fallout currency object is not initialized"};
+    RE::TESForm* currency{};
+    std::memcpy(&currency, bytes + 0x38, sizeof(currency));
+    if (currency != &object || object.GetFormID() != 0x0000000F || !object.Is(RE::ENUM_FORM_ID::kMISC) ||
+        !plugin_name_equal(origin_plugin(object), "Fallout4.esm"))
+        return runtime::RuntimeActionResult{Status::rejected, "caps transfer does not match the live Fallout currency object"};
+    return std::nullopt;
+}
+#endif
+
 // Resolves and mutates only the exact live actor represented by the canonical protocol identity.
 [[nodiscard]] inline runtime::RuntimeActionResult execute_action(
     const runtime::RuntimeActionRequest& request) {
@@ -191,24 +216,7 @@ struct EquipmentInventory final {
             plugin_name_equal(origin_plugin(*object), "Fallout4.esm"))
             return {Status::rejected, "currency requires the dedicated caps contract"};
         if (request.name == runtime::RuntimeActionName::give_caps || taking_caps) {
-            // Exact 1.11.240: CommonLib's getter signature and initialization-array offset are stale.
-            // Read only the initialized currency slot; never invoke its lazy constructor. See CAPS-CURRENCY-AUDIT.md.
-            const auto module = REX::FModule::GetExecutingModule();
-            static REL::Relocation<std::uintptr_t> defaults{REL::ID(4796209)};
-            if (module.GetFileVersion().pack() != REL::Version{1, 11, 240, 0}.pack() ||
-                defaults.address() != module.GetBaseAddress() + 0x30E78E0)
-                return {Status::unavailable, "currency observation is unsupported on this runtime"};
-            const auto* bytes = reinterpret_cast<const unsigned char*>(defaults.address());
-            std::uintptr_t vtable{};
-            std::memcpy(&vtable, bytes, sizeof(vtable));
-            if (vtable != module.GetBaseAddress() + 0x24AAF98 || bytes[0xC83] != 1)
-                return {Status::unavailable, "Fallout currency object is not initialized"};
-            RE::TESForm* currency{};
-            std::memcpy(&currency, bytes + 0x38, sizeof(currency));
-            if (currency != object ||
-                object->GetFormID() != 0x0000000F || !object->Is(RE::ENUM_FORM_ID::kMISC) ||
-                !plugin_name_equal(origin_plugin(*object), "Fallout4.esm"))
-                return {Status::rejected, "caps transfer does not match the live Fallout currency object"};
+            if (auto refused = currency_refusal(*object)) return std::move(*refused);
         }
         auto before = equipment_inventory(*actor, *object);
         const auto recipient_before = equipment_inventory(*recipient, *object);
