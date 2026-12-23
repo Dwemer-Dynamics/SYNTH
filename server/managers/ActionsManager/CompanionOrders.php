@@ -245,7 +245,7 @@ final class CompanionOrders
                 || ($state['in_combat'] ?? null) !== false || ($state['hostile_to_player'] ?? null) !== false
                 || ($state['life_state'] ?? 'unknown') !== 'alive' || ($state['line_of_sight'] ?? 'unavailable') === 'blocked') continue;
             $eligible[] = ['actor' => $identities[$key], 'state' => $state];
-            if (count($eligible) === self::GROUP_LIMIT) break;
+            if (count($eligible) === self::groupLimit()) break;
         }
         if (count($eligible) < 2) return null;
         $members = [];
@@ -295,7 +295,7 @@ final class CompanionOrders
         if ($ask !== null && self::willingnessOn()) {
             $text = ($event['type'] ?? '') === 'input_text' ? strval($event['payload']['text'] ?? '') : strval($transcript);
             // The two plans are disjoint. Ask once, then keep each accepted actor in its original action only.
-            $members = array_slice([...$plan['members'], ...$release], 0, self::GROUP_LIMIT);
+            $members = array_slice([...$plan['members'], ...$release], 0, self::groupLimit());
             [$accepted, $answers] = self::groupWillingness($db, $event, $plan['code'], $text, $members, $ask);
             $keys = array_map('synth_wait_actor_key', $accepted);
             $agreed = static fn(array $member): bool => in_array(synth_wait_actor_key($member), $keys, true);
@@ -309,6 +309,12 @@ final class CompanionOrders
         \Synth\Bootstrap::set('SYNTH_ORDER_GROUP_PLAN', ['owner' => $owner, 'code' => $plan['code'], 'speaker' => $context['target'],
             'members' => $plan['members'], 'release' => $release, 'emitted' => false] + ($answers === null ? [] : ['answers' => $answers]));
         return true;
+    }
+
+    // GROUP_ORDER_LIMIT: the most NPCs one spoken order reaches.
+    private static function groupLimit(): int
+    {
+        return max(2, min(self::GROUP_LIMIT, intval(\Synth\Bootstrap::config('GROUP_ORDER_LIMIT') ?? self::GROUP_LIMIT)));
     }
 
     // GROUP_ORDER_WILLINGNESS: off by default, since it is one extra model call before the reply.
