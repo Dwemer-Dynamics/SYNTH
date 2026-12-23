@@ -63,6 +63,14 @@ editor's `AuthoredRelationshipEdit::body`, keeps the stored private notes and si
 `RelationshipConfig::replace` (the web PUT's compare-and-set) under the Globals session guard. Schedules are
 `ScheduleEditor::owner` and `::read`, read-only in game.
 
+## Flat NPC editor History
+
+`settings.npc.history.v1` pages `NpcRecentHistory::page` for the NPC (CHIM 4's NpcRecentHistory): the NPC manager's event
+types naming it in the loaded playthrough, plus the editor notes it was told. `settings.npc.history.add.v1` is CHIM 4's
+Add Event: `NpcEditorEvent::create` for the NPC alone, written by `NpcEditorEventDao::write` with this flat context as its
+save scope (an exact current snapshot is required, else refused). `EditorNotes::promptBlock` puts the speaking NPC's newest
+notes in its character prompt, read through the loaded save's history ancestry.
+
 ## Flat chat Narrator tab
 
 The chat Scene drawer's Narrator tab lists the narrators the save applied. Talk, Talk to NPCs, Make Active,

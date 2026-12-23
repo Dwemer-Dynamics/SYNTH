@@ -1832,7 +1832,7 @@
             button.setAttribute('aria-selected', String(active));
             button.tabIndex = active ? 0 : -1;
         });
-        for (const name of ['roleplay', 'info', 'relationships', 'actions', 'schedules'])
+        for (const name of ['roleplay', 'info', 'relationships', 'actions', 'schedules', 'history'])
             byId('npc-tab-' + name).hidden = !npcEdit.snapshot || tab !== name;
         startNpcTab();
         updateNpcActions();
@@ -1860,6 +1860,7 @@
         showNpcTab(npcEdit.tab);
         renderRelations();
         renderSchedules();
+        renderHistory();
         updateNpcActions();
     }
 
@@ -1911,6 +1912,7 @@
             data.generation !== work.generation || data.editor !== work.editor) return;
         clearTimeout(npcEditTimer);
         npcEdit.work = null;
+        if (work.editor === 'history' || work.editor === 'historyAdd') return receiveNpcHistory(work, data);
         if (work.editor !== 'read' && work.editor !== 'save') return receiveNpcTab(work, data);
         const npc = data.values?.npc;
         const outcomes = work.editor === 'read' ? ['read'] : ['saved', 'conflict', 'refused'];
@@ -1964,6 +1966,7 @@
         Object.assign(npcEdit, { target, web, snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose });
         npcEdit.draft.clear();
         resetNpcTabs();
+        resetNpcHistory();
         byId('npc-editor-title').textContent = 'NPC Profile';
         byId('npc-editor-subtitle').textContent = byId('npc-editor-initial').textContent = '';
         hideHelp();
@@ -1992,8 +1995,9 @@
 
     function requestCloseNpcEditor() {
         if (!npcEditor.open) return;
-        if (npcEdit.work?.editor === 'save' || npcEdit.work?.editor === 'relationSave') return npcStatus('A save is still running.', true);
+        if (['save', 'relationSave', 'historyAdd'].includes(npcEdit.work?.editor)) return npcStatus('A save is still running.', true);
         if (npcRel.dirty) return npcStatus('Save or undo this relationship change before closing the NPC.', true);
+        if (byId('history-text')?.value.trim()) return npcStatus('Add or clear the History note before closing the NPC.', true);
         if (!npcEdit.draft.size) return closeNpcEditor();
         if (review.open) return;
         // The unsaved-changes review on close, as for Global Settings and profiles.
@@ -2053,13 +2057,16 @@
             else if (npcRel.other !== null && (npcRel.state === 'error' || (npcRel.pair && !npcRel.bound))) readPair(true);
         } else if (npcEdit.tab === 'schedules' && (!npcSchedules || npcSchedulesState === 'error')) {
             readSchedules();
+        } else if (npcEdit.tab === 'history' && (!npcHist.loaded || npcHist.state === 'error')) {
+            readHistory(npcHist.offset);
         }
     }
 
     function refreshNpcTab() {
         if (npcEdit.work) return;
-        if (!npcEdit.snapshot || npcEdit.blocked || !['relationships', 'schedules'].includes(npcEdit.tab)) return readNpcEditor();
+        if (!npcEdit.snapshot || npcEdit.blocked || !['relationships', 'schedules', 'history'].includes(npcEdit.tab)) return readNpcEditor();
         if (npcEdit.tab === 'schedules') return readSchedules();
+        if (npcEdit.tab === 'history') return readHistory(npcHist.offset);
         if (npcRel.other !== null) return readPair(true);
         readRelations(npcRel.offset);
     }
@@ -2348,6 +2355,109 @@
         byId('schedules-web').onclick = event => openWeb(event, npcEdit.web);
     }
 
+
+    // History: CHIM 4's page of the NPC's events and Add Event. A note is private to this NPC, which remembers it.
+    const npcHist = { loaded: false, offset: 0, total: 0, events: [], available: true, state: '' };
+    const HISTORY_TYPES = { dialogue: 'Dialogue', 'player.action': 'Player Action', 'npc.action': 'NPC Action',
+        'time.skip': 'Time Skip', 'editor.event': 'Editor Note', other: 'Other' };
+
+    function resetNpcHistory() {
+        Object.assign(npcHist, { loaded: false, offset: 0, total: 0, events: [], available: true, state: '' });
+        if (byId('history-text')) {
+            byId('history-text').value = '';
+            byId('history-note').textContent = '';
+            byId('history-type').value = '';
+        }
+    }
+
+    function readHistory(offset) {
+        if (!npcCanAsk() || !sendNpcEditor('history', { base: npcEditRequest, offset })) return;
+        Object.assign(npcHist, { loaded: true, offset, state: 'loading' });
+        historyNote('');
+        renderHistory();
+    }
+
+    function historyNote(text, error = false) {
+        byId('history-note').textContent = text;
+        byId('history-note').classList.toggle('error', error);
+    }
+
+    function addHistoryEvent() {
+        const note = byId('history-text').value.trim();
+        if (!note || [...note].length > 4000 || note.includes('\0')) return historyNote('Write between 1 and 4000 characters.', true);
+        if (!npcCanAsk() || !sendNpcEditor('historyAdd', { base: npcEditRequest, text: note })) return;
+        historyNote('Adding...');
+        renderHistory();
+    }
+
+    // The loaded page; the type filter only filters it, as in CHIM 4.
+    function renderHistory() {
+        const list = byId('history-list');
+        if (!list) return;
+        list.replaceChildren();
+        const ask = npcCanAsk();
+        byId('history-add').disabled = !ask || npcHist.state !== 'ready' || !npcHist.available;
+        byId('history-type').disabled = npcHist.state !== 'ready';
+        const pages = Math.max(1, Math.ceil(npcHist.total / 25));
+        byId('history-paging').hidden = npcHist.state !== 'ready' || !npcHist.available || !npcHist.total;
+        byId('history-page').textContent = 'Page ' + Math.min(npcHist.offset / 25 + 1, pages) + ' of ' + pages + ' (' +
+            npcHist.total + (npcHist.total === 1 ? ' event)' : ' events)');
+        byId('history-newer').disabled = !ask || !npcHist.offset;
+        byId('history-older').disabled = !ask || npcHist.offset + 25 >= Math.min(npcHist.total, 100025);
+        const note = text => list.append(element('p', 'npc-editor-note', text));
+        if (npcHist.state === 'loading') return note('Loading history...');
+        if (npcHist.state === 'error') return note('The history could not be read. Press Refresh to try again.');
+        if (npcHist.state !== 'ready') return;
+        if (!npcHist.available) return note('Missing: the SYNTH server does not have the playthrough of this game or this NPC.');
+        if (!npcHist.events.length) return note('No events are stored for this NPC.');
+        const type = byId('history-type').value;
+        const shown = npcHist.events.filter(event => !type || event.type === type);
+        if (!shown.length) return note('No events of this type on this page.');
+        for (const event of shown) {
+            const card = element('article', 'npc-schedule');
+            const pills = element('div', 'npc-schedule-pills');
+            pills.append(element('span', 'npc-pill' + (event.type === 'editor.event' ? ' good' : ''), HISTORY_TYPES[event.type]));
+            if (event.time) pills.append(element('span', 'npc-history-time', event.time));
+            if (event.recipients > 1) pills.append(element('span', 'npc-history-time', 'Shared with ' + event.recipients + ' NPCs'));
+            card.append(pills, element('strong', '', event.text.trim() || '(No text)'));
+            list.append(card);
+        }
+    }
+
+    function receiveNpcHistory(work, data) {
+        const values = data.values;
+        const valid = data.ok === true && !!values && typeof values.available === 'boolean' && Array.isArray(values.events) &&
+            values.events.length <= 25 && Number.isSafeInteger(values.total) &&
+            values.events.every(event => HISTORY_TYPES[event?.type] && typeof event.text === 'string') &&
+            (work.editor === 'history' ? data.outcome === 'read' && values.offset === work.offset :
+                ['saved', 'refused'].includes(data.outcome) && values.offset === 0);
+        if (!valid) {
+            npcEdit.blocked = 'read';
+            npcRel.bound = false;
+            npcHist.state = 'error';
+            if (work.editor === 'historyAdd') historyNote('Not sure the event was added. Press Refresh to check.', true);
+            npcStatus('Could not show this. Press Refresh to try again.', true);
+            return renderNpcEditor();
+        }
+        Object.assign(npcHist, { loaded: true, state: 'ready', available: values.available, events: values.events,
+            total: values.total, offset: values.offset });
+        if (work.editor === 'historyAdd') {
+            if (data.outcome === 'saved') {
+                byId('history-text').value = '';
+                historyNote('Added. This NPC will remember it.');
+            } else {
+                historyNote(data.message, true);
+            }
+        }
+        renderNpcEditor();
+    }
+
+    if (npcEditor) {
+        byId('history-add').onclick = addHistoryEvent;
+        byId('history-type').onchange = renderHistory;
+        byId('history-newer').onclick = () => readHistory(Math.max(0, npcHist.offset - 25));
+        byId('history-older').onclick = () => readHistory(npcHist.offset + 25);
+    }
 
     const panelTabs = [globalsTab, profilesTab, npcTab, localTab];
     let profileRequest = 0, awaitingProfile = 0, profileTimer, inspection;

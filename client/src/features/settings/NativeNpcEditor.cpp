@@ -76,6 +76,8 @@ std::string_view NativeNpcEditor::wireType() const {
     if (editor == "relation") return "settings.npc.relation.v1";
     if (editor == "relationSave") return "settings.npc.relation.save.v1";
     if (editor == "schedules") return "settings.npc.schedules.v1";
+    if (editor == "history") return "settings.npc.history.v1";
+    if (editor == "historyAdd") return "settings.npc.history.add.v1";
     return "settings.npc.v1";
 }
 
@@ -162,6 +164,17 @@ bool NativeNpcEditor::accept(std::string_view argCommand, const NativeNpcEditor*
                 tabFields.emplace_back("locked", required(command, "locked").as_bool());
                 used = 13;
             }
+        } else if (op == "history") {
+            const auto offset = required(command, "offset").as_uint64();
+            if (offset > 100000 || offset % 25) return false;
+            tabFields = {{"offset", offset}};
+            used = 7;
+        } else if (op == "historyAdd") {
+            // At most 4000 characters without NUL. The server's NpcEditorEvent checks the note itself.
+            const auto& note = required(command, "text").as_string();
+            if (note.empty() || characters(note) > 4000 || note.find('\0') != std::string::npos) return false;
+            tabFields = {{"text", note}};
+            used = 7;
         } else if (op == "move") {
             const auto& action = required(command, "op").as_string();
             if (action != "visit" && action != "teleport" && action != "return") return false;
@@ -220,6 +233,24 @@ void NativeNpcEditor::decodeTab(const json::Value& argValues, std::string_view a
             check(entry.as_object().size() == 5 && (activity == "sleep" || activity == "work" || activity == "meet") &&
                 required(entry, "from").as_uint64() <= 23 && required(entry, "to").as_uint64() <= 23 &&
                 (place.is_null() || shownText(place, 512)) && required(entry, "once").is_bool());
+        }
+        return;
+    }
+    if (editor == "history" || editor == "historyAdd") {
+        const auto& events = required(argValues, "events").as_array();
+        const auto offset = editor == "history" ? required(json::Value{tabFields}, "offset").as_uint64() : 0;
+        check((editor == "history" ? argOutcome == "read" : argOutcome == "saved" || argOutcome == "refused") &&
+            values.size() == 4 && required(argValues, "available").is_bool() && events.size() <= 25 &&
+            required(argValues, "total").as_uint64() <= 100000000 && required(argValues, "offset").as_uint64() == offset);
+        for (const auto& event : events) {
+            const auto& type = required(event, "type").as_string();
+            const auto& time = required(event, "time");
+            const auto& recipients = required(event, "recipients");
+            check(event.as_object().size() == 5 && record(required(event, "id")) &&
+                (type == "dialogue" || type == "player.action" || type == "npc.action" || type == "time.skip" ||
+                 type == "editor.event" || type == "other") && (time.is_null() || shownText(time, 32)) &&
+                shownText(required(event, "text"), 16000) &&
+                (recipients.is_null() || (recipients.as_uint64() >= 1 && recipients.as_uint64() <= 12)));
         }
         return;
     }

@@ -9,7 +9,7 @@ namespace synth::client {
 
 struct NativeNpcEditor {
     std::uint64_t opening, generation, request;
-    // read, save, relations, relation, relationSave, schedules or move. A read names the view's listed NPC
+    // read, save, relations, relation, relationSave, schedules, history, historyAdd or move. A read names the view's listed NPC
     // (known:<page> or group:<page>:<index>) for the host to resolve.
     std::string editor, target;
     // The placement the host resolved for the read. Every later operation reuses it and never takes one from the view.
