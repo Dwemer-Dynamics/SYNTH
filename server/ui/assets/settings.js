@@ -146,20 +146,20 @@ const synthSettingsLayout = (() => {
         ],
         'context-knowledge': [
             ['Prompt Sections', '🧩', [
-                ['', 'Choose what NPC dialogue prompts show, omit or group.', [CONTEXT]],
+                ['', 'Choose what NPC dialogue prompts show, omit or group.', [CONTEXT, ['FIRST_MEETING_EXCHANGES', {unit: 'exchanges'}]]],
                 ['Reply Instructions', 'Guidance and answer rules sent with every reply.', ['PROMPT_HEAD', ['EMOTEMOODS', {chips: true}],
                     ['PROMPT_HEAD_MARKDOWN_ENABLED', {more: true}]]]]],
             ['History', '📜', [
                 ['Conversation History', '', ['CONTEXT_HISTORY', ['CONTEXT_HISTORY_MAX_TOKENS', {unit: 'tokens'}],
                     ['COMPACT_NPC_CONTEXT_HISTORY', {choices: ['Line By Line', 'Compact Story']}], 'PROMPT_TIMESTAMP', 'PROMPT_TIMESTAMP_EXACT',
-                    ['CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', {more: true}]]],
+                    ['CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', {more: true}], ['GAME_START_DATE', {date: true, more: true}]]],
                 ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT', ['EVENT_TYPE_FILTER', {tiles: EVENT_TILES}]]],
                 ['Small Gameplay Events', '', [['WORLD_EVENTS_IGNORED', {tiles: SMALL_EVENT_TILES}], 'PLAYER_CONSUME_HISTORY']],
                 ['Save Loading', 'What happens to memories when you load an older save.', ['NEVER_CLEAR_RELATIONSHIP_DATA', ['SAVE_ROLLBACK_PROMPT_DAYS', {unit: 'days'}]]]]],
             ['Scene', '🏞️', [
                 ['Items', '', ['GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'SHORTER_NEARBY_ITEM_LIST', 'ITEM_AUTO_DESCRIPTIONS_ENABLED',
                     ['ITEM_AUTO_DESCRIPTIONS_PER_HOUR', {min: 1, max: 120}], ['ITEM_BLACKLIST', {more: true}]]],
-                ['Places', '', ['LOCATION_VICINITY', ['LOCATION_NEAR_METRES', {unit: 'metres'}], 'NPC_GO_TO_DISCOVERED',
+                ['Places', '', ['LOCATION_VICINITY', ['LOCATION_BESIDE_METRES', {unit: 'metres'}], ['LOCATION_NEAR_METRES', {unit: 'metres'}], 'NPC_GO_TO_DISCOVERED',
                     ['LOCATION_BLACKLIST', {more: true}]]],
                 ['NPC Perception', '', ['NPC_PERCEPTION_ENABLED', ['NPC_PERCEPTION_MAX_AGE_SECONDS', {unit: 'seconds'}], 'POWER_AWARENESS_ENABLED',
                     'CONDITION_CONTEXT_ENABLED', ['VISUAL_CONTEXT_SCENE_TTL_MINUTES', {unit: 'minutes', more: true}],
@@ -431,7 +431,8 @@ SynthUi.page('settings', ctx => {
         player_illness: 'Falling Ill', player_magazine_read: 'Reading A Magazine', player_speech_challenge: 'Speech Challenge'};
     const BUCKETS = {enabled_sections: 'Top-Level Sections', enabled_character_subsections: 'Character Subsections', enabled_appearance_subsections:
         'Appearance / State Subsections', enabled_general_subsections: 'General Instruction Subsections',
-        enabled_world_details: 'World Details', enabled_extra_sections: 'Scene And Story Sections', enabled_nearby_actor_subsections: 'Nearby Actor Details'};
+        enabled_world_details: 'World Details', enabled_extra_sections: 'Scene And Story Sections', enabled_added_sections: 'Observed Scene Sections',
+        enabled_nearby_actor_subsections: 'Nearby Actor Details'};
 
     const PICKERS = ['LOCATION_BLACKLIST', 'ITEM_BLACKLIST'];
 
@@ -986,7 +987,7 @@ SynthUi.page('settings', ctx => {
             return {control: input, field: input, check, read: () => (input.value.trim() === '' ? '' : Number(input.value)), write: value => { input.value = value ?? ''; }};
         }
         const long = type === 'longstring';
-        const input = long ? h('textarea', {id, disabled, rows: 4, spellcheck: 'true'}) : h('input', {type: type === 'url' ? 'url' : 'text', id, disabled});
+        const input = long ? h('textarea', {id, disabled, rows: 4, spellcheck: 'true'}) : h('input', {type: type === 'url' ? 'url' : extra.date ? 'date' : 'text', id, disabled});
         return {control: input, read: () => input.value, write: value => { input.value = value === null || value === undefined ? '' : String(value); }};
     };
 

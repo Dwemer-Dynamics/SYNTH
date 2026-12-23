@@ -231,15 +231,25 @@ final class LocationVicinity
         $exclude = $place === null ? [] : array_values(array_filter([$place['location_id'], $place['region_id']], 'is_int'));
         $candidates = [];
         $reach = self::nearUnits();
-        foreach ($locations->nearestDiscovered($currentMap, $anchor[0], $anchor[1], $playthrough, $exclude, self::NEAR_LIMIT) as $near) {
+        // Hidden Places leaves names out, so more places are read to still fill the line.
+        $hidden = array_filter(array_map('trim', explode(',', mb_strtolower((string) self::setting('LOCATION_BLACKLIST')))), static fn (string $name): bool => $name !== '');
+        foreach ($locations->nearestDiscovered($currentMap, $anchor[0], $anchor[1], $playthrough, $exclude, $hidden === [] ? self::NEAR_LIMIT : 8) as $near) {
             if ($near['distance'] <= $reach) $candidates[] = [$near['distance'], $near['name']];
         }
         foreach ($named as $near) {
             if ($inside === null || $near['place_id'] !== $inside['place_id']) $candidates[] = [$near['distance'], $near['name']];
         }
+        foreach ($hidden as $name) {
+            $candidates = array_filter($candidates, static fn (array $near): bool => !str_contains(mb_strtolower($near[1]), $name));
+        }
         usort($candidates, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
         $parts = [];
+        $beside = (float) self::setting('LOCATION_BESIDE_METRES') * self::UNITS_PER_METRE;
         foreach (array_slice($candidates, 0, self::NEAR_LIMIT) as [$distance, $name]) {
+            if ($beside > 0 && $distance <= $beside) {
+                $parts[] = self::name($name).' (right here)';
+                continue;
+            }
             $metres = (int) max(50, round($distance / self::UNITS_PER_METRE / 50) * 50);
             $parts[] = self::name($name).' (about '.($metres >= 1000 ? number_format($metres / 1000, 1).' km' : $metres.' m').')';
         }
@@ -250,13 +260,17 @@ final class LocationVicinity
     /** How far a nearby place may be, in game units (LOCATION_NEAR_METRES). */
     private static function nearUnits(): float
     {
-        try {
-            $metres = \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('LOCATION_NEAR_METRES');
-        } catch (\Throwable) {
-            $metres = null;
-        }
+        return (self::setting('LOCATION_NEAR_METRES') ?? self::NEAR_METRES) * self::UNITS_PER_METRE;
+    }
 
-        return ($metres ?? self::NEAR_METRES) * self::UNITS_PER_METRE;
+    /** A setting's value, or null when it cannot be read. */
+    private static function setting(string $key): mixed
+    {
+        try {
+            return \Synth\Managers\ConfigManager\ConfigManager::shared()->effective($key);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** The named places the playthrough sees within reach of the anchor, nearest first; [] when they cannot be read. */

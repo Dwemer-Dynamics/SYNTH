@@ -60,6 +60,24 @@ final class NpcRecentHistoryDao
     }
 
     /**
+     * How many earlier requests the reader of this native history answered to the player aloud, counted up to $limit. $cte is a
+     * native history CTE (NativeHistorySql); $requestId is the request being answered now, which never counts.
+     */
+    public function exchangesWithPlayer(string $cte, string $requestId, int $limit): int
+    {
+        return (int) $this->connection()->fetchOne(
+            JsonbOperatorSql::plain($cte) . ' SELECT count(*) FROM (
+                SELECT DISTINCT h.session_id, h.request_id FROM native_history n
+                  JOIN public.core_history_event h ON h.id = n.history_event_id
+                 WHERE n.type = \'chat\' AND n.speaker_identity_id = n.reader_identity_id
+                   AND n.receipt_speech->>\'listener_identity_id\' = n.reader_player_id::text
+                   AND h.request_id IS NOT NULL AND h.request_id <> :request
+                 LIMIT ' . max(1, min(50, $limit)) . ') answered',
+            ['request' => $requestId]
+        );
+    }
+
+    /**
      * The newest editor notes the reader of this native history was told, oldest first. $cte is a native history CTE
      * (NativeHistorySql) whose native_history_scopes bound the read to the loaded save's ancestry.
      *
