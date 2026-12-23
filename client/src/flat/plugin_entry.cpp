@@ -1840,6 +1840,11 @@ void pump_runtime_impl(bool& dub_checked) {
                 if (!sent) menu_picker_refusal = controls.revision;
                 pickers.pending = sent || controls.pending;
             }
+            // The chat's Hypnosis mode sends `/hypnosis` lines through the ordinary send; it needs to know whether
+            // Hypnosis is offered and whether Undo is.
+            const auto hypnosis = session->hypnosis_state();
+            pickers.hypnosis = synth::client::MenuBridgeCodec::Controls::Hypnosis{
+                hypnosis.offered, hypnosis.undo, hypnosis.busy, hypnosis.reason, hypnosis.undo_name};
             // A refusal stays visible until the control state moves on.
             if (menu_picker_refusal == controls.revision) pickers.status = "Server settings are busy or unavailable; try again";
             flat_menu::publish_controls(std::move(pickers));

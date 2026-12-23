@@ -963,6 +963,75 @@ public:
             }) == tasks::SubmitResult::accepted;
     }
 
+    // One shown caption's delete (CHIM 4's per-line delete). Captions carry no history ids, so the worker reads this
+    // load's saved history (context/history) and picks the saved line of that exact speaker: a whole line equal to the
+    // caption, newest first, skipping `occurrence` newer equal ones as the page counted them; else, when no whole line
+    // matches, the one saved line holding the caption as a sentence (ChatPanel::sentenceOf). An ambiguous caption is
+    // never guessed. context/history-delete then keeps lines of an earlier load or still referenced.
+    // outcome: deleted, missing, kept (reason earlier_load or referenced), unconfirmed or unavailable.
+    struct LineWork {
+        core::CancellationToken session, child;
+        SynthClient::ContextReceipt receipt;
+        std::string speaker, text;
+        std::uint64_t occurrence{};
+        core::SnapshotClock::time_point deadline;
+        std::string outcome{"unavailable"}, reason;
+        // Set once the delete request is posted: from then on only the answer can say what happened.
+        std::atomic_bool started{}, done{};
+    };
+
+    [[nodiscard]] bool queue_line_delete(std::shared_ptr<LineWork> job) {
+        const auto token = job->child;
+        if (!token.child_of(job->session) || token.is_cancelled() || !job->receipt ||
+            saved_receipt(job->session) != job->receipt) return false;
+        return network_.try_submit("network", tasks::TaskClass::background, job->deadline, token,
+            [this, job, token](const core::CancellationToken&) {
+                const auto current = [&] {
+                    return !token.is_cancelled() && saved_receipt(job->session) == job->receipt &&
+                        core::SnapshotClock::now() < job->deadline;
+                };
+                try {
+                    const auto& playthrough = job->receipt->playthrough_id;
+                    const auto& session = job->receipt->session_id;
+                    const auto [status, body] = current() ? client_.post_chat_panel("context/history",
+                        ChatPanel::encodeHistoryRead(playthrough, session)) : std::pair<int, std::string>{};
+                    const auto history = status == 200 ? ChatPanel::decodeHistory(body, session) : std::nullopt;
+                    const ChatPanel::Line* found{};
+                    if (history) {
+                        job->outcome = "missing";
+                        const auto shown = ChatPanel::spaced(job->text);
+                        std::vector<const ChatPanel::Line*> whole, part;
+                        for (auto line = history->lines.rbegin(); line != history->lines.rend(); ++line) {
+                            if (line->role == "player" || line->speaker != job->speaker) continue;
+                            const auto saved = ChatPanel::spaced(line->text);
+                            if (saved == shown) whole.push_back(&*line);
+                            else if (ChatPanel::sentenceOf(saved, shown)) part.push_back(&*line);
+                        }
+                        if (job->occurrence < whole.size()) found = whole[job->occurrence];
+                        else if (whole.empty() && job->occurrence == 0 && part.size() == 1) found = part.front();
+                    }
+                    if (found && current()) {
+                        job->started.store(true, std::memory_order_release);
+                        const auto [deleted_status, deleted_body] = client_.post_chat_panel("context/history-delete",
+                            ChatPanel::encodeHistoryDelete(playthrough, session, found->id));
+                        const auto kept = deleted_status == 200 ? ChatPanel::decodeDeleted(deleted_body, found->id) : std::nullopt;
+                        if (!kept) job->outcome = "unconfirmed";
+                        else if (*kept == "not_visible" || *kept == "absent") job->outcome = "missing";
+                        else if (!kept->empty()) {
+                            job->outcome = "kept";
+                            job->reason = *kept == "earlier_load" ? "earlier_load" : "referenced";
+                        } else {
+                            job->outcome = "deleted";
+                            ChatPanel::get().removeRecent(token.generation().value(), job->speaker, job->text, job->occurrence);
+                        }
+                    } else if (found) job->outcome = "unavailable";
+                } catch (...) {
+                    job->outcome = job->started.load(std::memory_order_acquire) ? "unconfirmed" : "unavailable";
+                }
+                job->done.store(true, std::memory_order_release);
+            }) == tasks::SubmitResult::accepted;
+    }
+
     [[nodiscard]] bool suggestions_ready() const noexcept { return client_.suggestions_ready(); }
 
     // Check live input ownership before asking, displaying or sending a draft.
@@ -2558,6 +2627,9 @@ public:
         const auto actor=identity(*found);
         return queue_text_for_actor(std::move(snapshot),std::move(text),actor);
     }
+
+    // The chat's Hypnosis mode and Undo Hypnosis button (game thread).
+    [[nodiscard]] HypnosisCommand::State hypnosis_state() const { return hypnosis_.state(); }
 
     // Readable notes: ReadableNotes owns admission order, receipts and retries; the host captures each fresh scene.
     bool observe_note_read(core::ReadableNoteGate::Read read) {

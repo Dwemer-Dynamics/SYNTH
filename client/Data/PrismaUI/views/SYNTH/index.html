@@ -441,6 +441,7 @@
                             </details>
                         </div>
                         <div id="mood-editor" class="row" role="group" aria-label="Custom mood" hidden>
+                            <span class="mood-editor-title" aria-hidden="true">Custom Mood</span>
                             <input id="mood-draft" aria-label="Custom mood" autocomplete="off" placeholder="e.g. tired but hopeful">
                             <button type="button" id="mood-cancel">Cancel</button>
                             <button type="button" id="mood-use">Use</button>
@@ -457,7 +458,11 @@
                         <button id="reply-refresh">Suggest Replies</button>
                         <output id="reply-status" role="status"></output>
                     </div>
-                    <output id="send-status"></output>
+                    <!-- The status line, with Undo Hypnosis at its right end once a Hypnosis can be undone (CHIM 4). -->
+                    <div id="send-row" class="row">
+                        <output id="send-status"></output>
+                        <button id="chat-hypnosis-undo" type="button" hidden>Undo Hypnosis</button>
+                    </div>
                     <output id="controls-status"></output>
                     <div class="row toolbar">
                         <div id="context-bar" class="row" hidden>
