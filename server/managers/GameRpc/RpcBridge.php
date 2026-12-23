@@ -89,7 +89,8 @@ final class RpcBridge
             ? json_decode($text) : null;
         $frame = json_decode($text, true);
         if (is_int($frame['id'] ?? null) && in_array($this->pending[$frame['id']]['method'] ?? null,
-            [GameRpcMethods::NPC_TRAVEL, GameRpcMethods::NPC_SAY], true)) {
+            [GameRpcMethods::NPC_TRAVEL, GameRpcMethods::NPC_SAY, GameRpcMethods::NPC_ORDER, GameRpcMethods::AUTOMATION_STATE,
+                GameRpcMethods::NARRATOR_CUE], true)) {
             // As in OpenAiCompatibleDriver, count members outside strings before and after decoding.
             // Duplicate keys (even escaped aliases) disappear on decode and can reverse a receipt.
             $encoded = json_encode(json_decode($text));
@@ -304,7 +305,8 @@ final class RpcBridge
         if ($call === null) {
             return;
         }
-        if (in_array($call['method'], [GameRpcMethods::QUESTS_ACTIVE, GameRpcMethods::NPC_TRAVEL, GameRpcMethods::NPC_SAY], true)
+        if (in_array($call['method'], [GameRpcMethods::QUESTS_ACTIVE, GameRpcMethods::NPC_TRAVEL, GameRpcMethods::NPC_SAY,
+            GameRpcMethods::NPC_ORDER, GameRpcMethods::AUTOMATION_STATE, GameRpcMethods::NARRATOR_CUE], true)
             || ($call['method'] === GameRpcMethods::ACTORS_POSITIONS && isset($body['result']['merchant_generation']))) {
             // Partial encoding can turn non-finite numbers into zero. Fail closed and preserve floating-point types.
             $json = json_encode($body, JSON_PRESERVE_ZERO_FRACTION);

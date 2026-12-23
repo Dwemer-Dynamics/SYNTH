@@ -365,19 +365,18 @@ final class WorldKnowledgeGameplayDao
 
     /**
      * Extends one live fact of the load's playthrough (learned at or before the load's game time and still told at it; a fact
-     * without an expiry within $windowDays) by $days game days from the later of its expiry and the load's game time, at most
-     * $maxDays after it was learned, once per game day. Returns ['expires_gamets' => int] when extended, 'not_live' when there
-     * is no such fact, 'renewed_today' when it was renewed on the load's game day already, 'max_days' when it is told for
-     * $maxDays already, or null when the load changed.
+     * without an expiry within $windowDays): it is told $days game days from the load's game time, once per game day. Returns
+     * ['expires_gamets' => int] when extended, 'not_live' when there is no such fact, 'renewed_today' when it was renewed on
+     * the load's game day already, 'lives_longer' when it is told that long already, or null when the load changed.
      *
      * @param array{session_id: string, generation: int, playthrough_id: string, gamets: int} $load
      * @return array{expires_gamets: int}|string|null
      */
-    public function extendFact(array $load, int $factId, int $days, int $gamesPerDay, int $windowDays, int $maxDays): array|string|null
+    public function extendFact(array $load, int $factId, int $days, int $gamesPerDay, int $windowDays): array|string|null
     {
         $connection = $this->connection();
 
-        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use ($connection, $load, $factId, $days, $gamesPerDay, $windowDays, $maxDays): array|string|null {
+        return TimelineStateDao::using($this->entityManager)->editWorld($load['playthrough_id'], function () use ($connection, $load, $factId, $days, $gamesPerDay, $windowDays): array|string|null {
             if (!self::loadHeld($connection, $load)) {
                 return null;
             }
@@ -398,10 +397,9 @@ final class WorldKnowledgeGameplayDao
                 && intdiv((int) $fact['renewed_gamets'], $gamesPerDay) >= intdiv($now, $gamesPerDay)) {
                 return 'renewed_today';
             }
-            $expires = max((int) $fact['expires'],
-                min((int) $fact['gamets'] + $maxDays * $gamesPerDay, max((int) $fact['expires'], $now) + $days * $gamesPerDay));
-            if ($expires === (int) $fact['expires']) {
-                return 'max_days';
+            $expires = $now + $days * $gamesPerDay;
+            if ($expires <= (int) $fact['expires']) {
+                return 'lives_longer';
             }
             $connection->executeStatement(
                 'UPDATE public.core_worldknowledge_fact SET expires_gamets = ?, renewed_gamets = ? WHERE id = ?',
@@ -494,8 +492,22 @@ final class WorldKnowledgeGameplayDao
     }
 
     /**
-     * Stops telling that a registered NPC died because it is alive again at $gamets: each of its death facts (rule death, or
-     * a witnessed murder it folded into, rule crime with it as subject) learned at or before $gamets and still told then ends
+     * How many facts play itself taught about a subject from $from until before $to; with $textEnd, only those whose text
+     * ends with it (the place of a fact about the player).
+     */
+    public function countFacts(string $playthroughId, string $subjectTag, int $from, int $to, string $textEnd = ''): int
+    {
+        return (int) $this->connection()->fetchOne(
+            "SELECT count(*) FROM public.core_worldknowledge_fact
+              WHERE playthrough_id = ? AND subject_tag = ? AND source = 'game' AND gamets >= ? AND gamets < ?
+                AND right(fact_text, length(CAST(? AS text))) = ?",
+            [$playthroughId, $subjectTag, $from, $to, $textEnd, $textEnd]
+        );
+    }
+
+    /**
+     * Stops telling that a registered NPC died because it is alive again at $gamets: each of its death facts (rule death, a
+     * witnessed murder it folded into, rule crime with it as subject, or the copy on the place, rule happening) learned at or before $gamets and still told then ends
      * just before $gamets, which also ends its rumor spread and its renewals. Returns how many. Runs inside the caller's
      * transaction.
      */
@@ -505,7 +517,7 @@ final class WorldKnowledgeGameplayDao
             function () use ($playthroughId, $actorIdentityId, $gamets) {
                 return $this->connection()->executeStatement(
                     "UPDATE public.core_worldknowledge_fact SET expires_gamets = CAST(? AS bigint) - 1
-                      WHERE playthrough_id = ? AND starts_with(renew_key, ?) AND rule IN ('death', 'crime') AND source = 'game'
+                      WHERE playthrough_id = ? AND starts_with(renew_key, ?) AND rule IN ('death', 'crime', 'happening') AND source = 'game'
                         AND gamets <= ? AND (expires_gamets IS NULL OR expires_gamets >= ?)",
                     [$gamets, $playthroughId, 'actor-death:' . $actorIdentityId . ':', $gamets, $gamets]
                 );

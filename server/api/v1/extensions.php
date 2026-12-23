@@ -13,6 +13,7 @@ require_once __DIR__ . '/../../lib/autoload.php';
 require_once dirname(__DIR__, 2) . '/managers/ExtensionManager/ExtensionManager.php';
 require_once dirname(__DIR__, 2) . '/lib/management_request_guard.php';
 
+use Synth\Managers\AutomationManager\PluginAutomations;
 use Synth\Managers\ExtensionManager\ExtensionManager;
 
 (static function () use ($route, $method): void {
@@ -76,6 +77,7 @@ use Synth\Managers\ExtensionManager\ExtensionManager;
         } else {
             $manager->disable($id, $bootDatabase);
         }
+        PluginAutomations::switched($manager, $id, $bootDatabase);
         $row = array_values(array_filter($manager->summary(), static fn(array $item): bool => $item['id'] === $id))[0]
             ?? ['id' => $id, 'enabled' => false, 'status' => 'disabled'];
         synthApiSend(200, ['ok' => true, 'extension' => $row]);

@@ -6,6 +6,7 @@
 #include "../core/cancellation.hpp"
 #include "../core/runtime_identity.hpp"
 #include "../core/snapshot.hpp"
+#include "../features/automation/AutomationState.h"
 #include "../features/bgl/BglPositions.h"
 #include "../features/npcs/CharacterPlacement.h"
 #include "../features/npcs/NpcTravel.h"
@@ -567,6 +568,12 @@ public:
     // Game thread: whether an NPC can play each IDLE of a plugin (local FormIDs) as an imported gesture (game RPC
     // gesture.check), one state per id. Flat only, like start_npc_travel.
     [[nodiscard]] virtual std::optional<std::vector<std::string_view>> check_gestures(std::string_view, std::span<const std::uint32_t>) {
+        assert_game_thread();
+        return std::nullopt;
+    }
+    // Game thread: the clock, the player's fight and place and up to AutomationState::MAX_ACTORS NPCs (game RPC
+    // automation.state). Flat only, like start_npc_travel.
+    [[nodiscard]] virtual std::optional<AutomationState::Read> read_automation_state(std::span<const AutomationState::Target>) {
         assert_game_thread();
         return std::nullopt;
     }

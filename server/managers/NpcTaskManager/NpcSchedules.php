@@ -192,8 +192,11 @@ final class NpcSchedules
             if ($meetings && $load && count($entries) < self::MAX_ENTRIES) {
                 Errands::append($db, $event, $entries);
             }
+            // A running script directs its NPCs alone; their routine comes back when it ends.
+            $claimed = $entries === [] ? [] : AutomationRun::claimedActors($playthrough);
 
-            return $entries;
+            return $claimed === [] ? $entries : array_values(array_filter($entries, static fn (array $entry): bool =>
+                !in_array(strtolower("{$entry['actor']['form_id']}|{$entry['actor']['origin_plugin']}"), $claimed, true)));
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'NpcSchedules', 'Routines were not read for the game (' . $exception::class . ').');
 

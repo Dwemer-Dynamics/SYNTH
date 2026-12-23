@@ -56,11 +56,12 @@ final class GameplayLearners
      * A severity rating of a new fact. With Rumors off it keeps no spread steps, so the fact stays with its audience.
      *
      * @param list<string> $regions
+     * @param list<string> $factions the subject's factions (RumorSubject)
      * @return array<string, mixed>
      */
-    public function rate(int $score, int $gamets, string $place, array $regions): array
+    public function rate(int $score, int $gamets, string $place, array $regions, array $factions = []): array
     {
-        $rating = RumorSeverity::rate($score, $gamets, $place, $regions, $this->settings->severity);
+        $rating = RumorSeverity::rate($score, $gamets, $place, $regions, $this->settings->severity, factions: $factions);
 
         return $this->settings->rumors ? $rating : ['spread' => []] + $rating;
     }

@@ -67,6 +67,7 @@
 #include "fallout/native_fault_recorder.hpp"
 #include "fallout/flat/FlatLookAt.h"
 #include "fallout/flat/FlatActorPositions.h"
+#include "fallout/flat/FlatAutomationState.h"
 #include "fallout/flat/FlatCharacterSpawn.h"
 #include "fallout/flat/FlatNpcTravel.h"
 #include "fallout/flat/FlatPerceptionScan.h"
@@ -395,6 +396,7 @@ void bind_runtime_to_game_thread() {
         return scan;
     });
     runtime->set_positions_pump(synth::FlatActorPositions::read);
+    runtime->set_automation_state_pump(synth::FlatAutomationState::read);
     // NPC editor (npc.travel, npc.say): a line goes to the same exact-speech queue as SYNTHNative.SpeakExact, only for the
     // named live NPC of this playthrough.
     runtime->set_npc_editor_pumps(synth::FlatNpcTravel::start, [](const synth::NpcTravel::Request& request, std::string_view text) {

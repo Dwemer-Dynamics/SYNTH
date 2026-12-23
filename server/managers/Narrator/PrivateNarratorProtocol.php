@@ -31,7 +31,8 @@ final class PrivateNarratorProtocol
     public const READING_OPS = ['start', 'next', 'stop'];
     // Smart Wait (flat): trigger kind smart_wait carries the player's description of a finished wait and its hours.
     public const SMART_WAIT_CAPABILITY = 'narrator.smart_wait.v1';
-    public const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'quest', 'readable', 'smart_wait'];
+    // Automations: trigger kind automation carries the id of the script line that narrator.cue asked for, and no text.
+    public const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'quest', 'readable', 'smart_wait', 'automation'];
     // The longest Smart Wait description in UTF-8 bytes, and the longest wait the game's Wait menu offers.
     public const SMART_WAIT_TEXT_BYTES = 500;
     public const SMART_WAIT_MAX_HOURS = 24;
@@ -145,7 +146,8 @@ final class PrivateNarratorProtocol
         $invalid = static fn() => synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.trigger', 'issue' => 'narrator_trigger_invalid']]);
         if (!is_array($trigger) || array_is_list($trigger)) $invalid();
         $kind = $trigger['kind'] ?? null;
-        $required = match ($kind) { 'readable' => ['kind', 'text'], 'smart_wait' => ['kind', 'text', 'hours'], default => ['kind'] };
+        $required = match ($kind) { 'readable' => ['kind', 'text'], 'smart_wait' => ['kind', 'text', 'hours'],
+            'automation' => ['kind', 'cue_id'], default => ['kind'] };
         synth_protocol_expect_exact_keys($trigger, $required, $kind === 'readable' ? ['title'] : [], 'payload.trigger');
         if (!in_array($kind, self::TRIGGER_KINDS, true)) $invalid();
         foreach (['title' => 128, 'text' => 2000] as $field => $limit) {
@@ -154,6 +156,8 @@ final class PrivateNarratorProtocol
             if (!is_string($value) || trim($value) === '' || mb_strlen($value) > $limit || str_contains($value, "\0")
                 || preg_match('//u', $value) !== 1) $invalid();
         }
+        if ($kind === 'automation' && (!is_string($trigger['cue_id'])
+            || preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/', $trigger['cue_id']) !== 1)) $invalid();
         if ($kind === 'smart_wait') {
             // One line without control characters, as the client sends it, and the hours of a wait the game finished.
             $hours = $trigger['hours'];

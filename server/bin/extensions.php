@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__).'/lib/autoload.php';
 
+use Synth\Managers\AutomationManager\PluginAutomations;
 use Synth\Managers\ExtensionManager\ExtensionManager;
 
 $manager = new ExtensionManager(dirname(__DIR__));
@@ -62,15 +63,18 @@ try {
             break;
         case 'enable':
             $manager->enable($id, $bootDatabase);
+            PluginAutomations::switched($manager, $id, $bootDatabase);
             echo "Enabled {$id}.\n";
             break;
         case 'uninstall':
             if (PHP_SAPI !== 'cli' || ($argc !== 3 && !($argc === 4 && $argv[3] === '--delete-settings'))) exit(2);
             $manager->uninstall($id, $argc === 4, $bootDatabase);
-            echo "Uninstalled {$id}. Package files and database data retained.\n";
+            PluginAutomations::switched($manager, $id, $bootDatabase, $argc === 4);
+            echo "Uninstalled {$id}. Package files and database data retained".($argc === 4 ? ', except its settings and automations' : '').".\n";
             break;
         case 'disable':
             $manager->disable($id, $bootDatabase);
+            PluginAutomations::switched($manager, $id, $bootDatabase);
             echo "Disabled {$id}.\n";
             break;
         default:

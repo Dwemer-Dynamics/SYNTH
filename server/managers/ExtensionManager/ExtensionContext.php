@@ -7,8 +7,8 @@ namespace Synth\Managers\ExtensionManager;
 use Synth\Core\DbManager\Dao\ExtensionDataDao;
 
 // What an extension may use besides its payloads: its id, its settings, its key/value store and, with the storage.tables
-// permission, its own tables. The store and the database connect on first use, so register() (which must not touch the
-// database) can hold the context safely.
+// permission, its own tables, and with the automations permission its scripts and triggers. The store and the database
+// connect on first use, so register() (which must not touch the database) can hold the context safely.
 final class ExtensionContext
 {
     private ?ExtensionStoreInterface $store = null;
@@ -46,5 +46,12 @@ final class ExtensionContext
     {
         if (!in_array('storage.tables', $this->permissions, true)) throw new \LogicException('permission_missing:storage.tables');
         return $this->database ??= new ExtensionDatabase($this->id, $this->daoSource !== null ? ($this->daoSource)() : ExtensionDataDao::current());
+    }
+
+    // The extension's own automations. Needs the automations permission in the manifest.
+    public function automations(): ExtensionAutomations
+    {
+        if (!in_array('automations', $this->permissions, true)) throw new \LogicException('permission_missing:automations');
+        return new ExtensionAutomations($this->id);
     }
 }

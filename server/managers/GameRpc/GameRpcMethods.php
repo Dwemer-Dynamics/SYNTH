@@ -26,18 +26,33 @@ final class GameRpcMethods
     public const NPC_SAY = 'npc.say';
     public const GESTURE_CHECK = 'gesture.check';
     public const CHARACTER_SPAWN = 'character.spawn';
+    public const NPC_ORDER = 'npc.order';
+    public const AUTOMATION_STATE = 'automation.state';
     public const BGL_TRAVEL = 'bgl.travel';
+    public const NARRATOR_CUE = 'narrator.cue';
     public const BGL_LETTER_COLLECT = 'bgl.letter.collect';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
         self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER,
         self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY, self::GESTURE_CHECK,
-        self::CHARACTER_SPAWN, self::BGL_TRAVEL, self::BGL_LETTER_COLLECT];
+        self::CHARACTER_SPAWN, self::NPC_ORDER, self::AUTOMATION_STATE, self::BGL_TRAVEL, self::NARRATOR_CUE,
+        self::BGL_LETTER_COLLECT];
     /** Most caps the courier may ask for one letter. */
     public const MAX_LETTER_FEE = 10000;
     /** Most IDLE records one gesture.check may name; keeps the frame within the client's 1024-byte receive limit. */
     public const MAX_GESTURE_FORMS = 32;
     /** The NPC editor's moves (npc.travel `action`). */
     public const TRAVEL_ACTIONS = ['visit', 'teleport', 'return'];
+    /** The closed orders of the automations (npc.order `action`), each with the keys its `arguments` must have. */
+    public const ORDER_ARGUMENTS = [
+        'wait_here' => [], 'release_wait' => [], 'follow_player' => [], 'stop_following' => [], 'take_a_seat' => [],
+        'come_closer' => [], 'return_home' => [], 'sleep' => [],
+        'move_to' => ['target_form_id', 'target_origin_plugin'],
+        'go_to_place' => ['location', 'location_form_id', 'location_origin_plugin'],
+        'give_item' => ['target_form_id', 'target_origin_plugin', 'item', 'amount'],
+        'give_caps' => ['target_form_id', 'target_origin_plugin', 'amount'],
+    ];
+    /** Most NPCs one automation.state call may name. */
+    public const MAX_STATE_ACTORS = 8;
     /** Longest npc.say line, in characters; it also stays within MAX_SAY_BYTES. */
     public const MAX_SAY_TEXT = 500;
     public const MAX_SAY_BYTES = 1000;
@@ -189,6 +204,27 @@ final class GameRpcMethods
         }
         if ($method === self::CHARACTER_SPAWN) {
             return self::cleanCharacterSpawn($params);
+        }
+        if ($method === self::NPC_ORDER) {
+            return self::cleanOrder($params);
+        }
+        if ($method === self::NARRATOR_CUE) {
+            return self::cleanScoped($params, ['playthrough_id', 'session_id', 'request_id'], []);
+        }
+        if ($method === self::AUTOMATION_STATE) {
+            $actors = $params['actors'] ?? null;
+            unset($params['actors']);
+            $clean = self::cleanScoped($params, ['playthrough_id', 'session_id', 'request_id'], []);
+            if ($clean === null || !is_array($actors) || !array_is_list($actors) || count($actors) > self::MAX_STATE_ACTORS) {
+                return null;
+            }
+            foreach ($actors as $actor) {
+                if (!is_array($actor) || count($actor) !== 2 || !self::validNpc($actor['form_id'] ?? null, $actor['origin_plugin'] ?? null)) {
+                    return null;
+                }
+            }
+
+            return $clean + ['actors' => $actors];
         }
         if ($method === self::NEARBY_ITEMS) {
             $clean = [];
@@ -382,6 +418,54 @@ final class GameRpcMethods
             && self::validActor($clean['form_id'], $clean['origin_plugin']) && $clean['form_id'] !== '0x00000014'
             && !str_starts_with($clean['form_id'], '0xFF') && self::validActor($clean['location_form_id'], $clean['location_origin_plugin'])
             ? $clean + ['errand_generation' => $generation] : null;
+    }
+
+    /**
+     * npc.order: exactly the playthrough, session and request ids, a placed NPC, one action of ORDER_ARGUMENTS and, for the
+     * actions that need them, exactly its arguments. Only a gift may name the player as its target.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanOrder(array $params): ?array
+    {
+        $action = $params['action'] ?? null;
+        $arguments = $params['arguments'] ?? [];
+        $clean = self::cleanScoped(array_diff_key($params, ['arguments' => true]),
+            ['playthrough_id', 'session_id', 'request_id', 'form_id', 'origin_plugin', 'action'], []);
+        if ($clean === null || !self::validNpc($clean['form_id'], $clean['origin_plugin']) || !isset(self::ORDER_ARGUMENTS[$action])
+            || !is_array($arguments) || count($arguments) !== count(self::ORDER_ARGUMENTS[$action])
+            || array_diff(self::ORDER_ARGUMENTS[$action], array_keys($arguments)) !== []) {
+            return null;
+        }
+        if ($arguments === []) {
+            return $clean;
+        }
+        $kind = isset($arguments['location_form_id']) ? 'location' : 'target';
+        $form = $arguments["{$kind}_form_id"] ?? null;
+        $plugin = $arguments["{$kind}_origin_plugin"] ?? null;
+        if (!is_string($form) || !is_string($plugin) || !self::validActor($form, $plugin) || str_starts_with($form, '0xFF')
+            || ($action === 'move_to' && $form === '0x00000014')) {
+            return null;
+        }
+        foreach (['location', 'item'] as $key) {
+            if (array_key_exists($key, $arguments) && (!is_string($arguments[$key]) || trim($arguments[$key]) === ''
+                || !mb_check_encoding($arguments[$key], 'UTF-8') || strlen($arguments[$key]) > 255)) {
+                return null;
+            }
+        }
+        if (array_key_exists('amount', $arguments) && (!is_int($arguments['amount']) || $arguments['amount'] < 1 || $arguments['amount'] > 1000000)) {
+            return null;
+        }
+
+        return $clean + ['arguments' => $arguments];
+    }
+
+    /** A placed NPC: an actor that is not the player and not a form created in the save. */
+    private static function validNpc(mixed $formId, mixed $plugin): bool
+    {
+        return is_string($formId) && is_string($plugin) && self::validActor($formId, $plugin)
+            && $formId !== '0x00000014' && !str_starts_with($formId, '0xFF');
     }
 
     /** A runtime form id (`0x` and eight uppercase hex digits) with the plugin file that defines it. */

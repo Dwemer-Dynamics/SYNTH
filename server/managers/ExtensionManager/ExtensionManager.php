@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Synth\Managers\ExtensionManager;
 
 foreach (['Hooks', 'HookResults', 'ExtensionInterface', 'DeferredEventSink', 'ExtensionStoreInterface', 'ExtensionStore',
-    'DatabaseExtensionStore', 'MigrationChecker', 'ExtensionDatabase', 'ExtensionMigrator', 'ExtensionContext', 'ExtensionRegistrar',
+    'DatabaseExtensionStore', 'MigrationChecker', 'ExtensionDatabase', 'ExtensionMigrator', 'ExtensionAutomations', 'ExtensionContext', 'ExtensionRegistrar',
     'ExtensionRoute', 'GuardedWorker', 'ManifestValidator', 'ExtensionState', 'FileEventQueue'] as $__file) require_once __DIR__.'/'.$__file.'.php';
 unset($__file);
 require_once dirname(__DIR__, 2).'/workers/WorkerInterface.php';
@@ -251,7 +251,7 @@ final class ExtensionManager
             $manifest = json_decode(strval(file_get_contents($file)), true);
             $errors = json_last_error() === JSON_ERROR_NONE ? ManifestValidator::validate($manifest, $id)
                 : ['extension.json is not valid JSON: '.json_last_error_msg()];
-            if ($errors === []) $errors = $this->migrationProblems($id, $manifest);
+            if ($errors === []) $errors = [...$this->migrationProblems($id, $manifest), ...$this->contentOf($id, $manifest)['problems']];
             $found[$id] = ['manifest' => $errors === [] ? $manifest : null, 'errors' => $errors, 'enabled' => in_array($id, $enabled, true)];
         }
         ksort($found);
@@ -332,6 +332,24 @@ final class ExtensionManager
         }, $bootDatabase);
     }
 
+    // Whether an installed extension asks for the automations permission, enabled or not.
+    public function mayAutomate(string $id): bool
+    {
+        return in_array('automations', $this->manifestOf($id)['permissions'] ?? [], true);
+    }
+
+    /** What every enabled, valid extension with the automations permission ships, by id. @return array<string, array{scripts: list<array>, triggers: list<array>}> */
+    public function automationContent(): array
+    {
+        $shipped = [];
+        foreach ($this->state->exists() ? $this->state->read()['enabled'] : [] as $id) {
+            if (!$this->mayAutomate($id)) continue;
+            $content = $this->contentOf($id, $this->manifestOf($id));
+            if ($content['problems'] === []) $shipped[$id] = $content;
+        }
+        return $shipped;
+    }
+
     /** @return array<string, string> enabled extensions that failed to load, with the reason */
     public function failures(): array
     {
@@ -403,6 +421,22 @@ final class ExtensionManager
     }
 
     // ---- Internals ----
+
+    // An installed extension's manifest; empty when it is missing or invalid.
+    private function manifestOf(string $id): array
+    {
+        $file = $this->root.'/extensions/'.$id.'/extension.json';
+        $manifest = preg_match(self::ID_PATTERN, $id) === 1 && is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        return ManifestValidator::validate($manifest, $id) === [] ? $manifest : [];
+    }
+
+    /** What the files named under the manifest's `content` hold. @return array{scripts: list<array>, triggers: list<array>, problems: list<string>} */
+    private function contentOf(string $id, array $manifest): array
+    {
+        if (($manifest['content'] ?? []) === []) return ['scripts' => [], 'triggers' => [], 'problems' => []];
+        require_once dirname(__DIR__, 2).'/lib/autoload.php';
+        return \Synth\Managers\AutomationManager\PluginAutomations::read($this->root.'/extensions/'.$id, $manifest);
+    }
 
     /** @return list<string> */
     private function migrationProblems(string $id, array $manifest): array

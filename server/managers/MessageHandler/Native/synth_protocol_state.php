@@ -448,6 +448,7 @@ function synth_protocol_persist_context($db, array $event, string $sessionId, ar
         if ($newActorEvents) {
             \Synth\Managers\WorldKnowledgeManager\GameplayLearning::actorDeaths($db, $event);
         }
+        \Synth\Managers\WorldKnowledgeManager\GameplayLearning::placeFound($db, $event);
         // Finish the new checkpoint inside admission's transaction/lock. These facts belong to
         // this capture; subsequent dialogue/worker writes must never move an acknowledged frontier.
         if (!$contexts->finalizeHistoryFrontier($sessionId, $generation, $sequence, $playthroughId, strval($event['request_id']))) {
@@ -1070,7 +1071,7 @@ function synth_protocol_record_action_receipt($db, array $wireEvent, array $row,
     if ($written) {
         \Synth\Managers\ExtensionManager\CommittedEvents::action($db, strval($row['actor_playthrough'] ?? ''),
             strval($result['action_id']), $declared->code, $receipt['outcome'],
-            \Synth\Bootstrap::config('SYNTH_PRIVATE_NARRATOR_ACTION_RESULT') === false);
+            \Synth\Bootstrap::config('SYNTH_PRIVATE_NARRATOR_ACTION_RESULT') === false, (string) $actorName);
     }
     if ($written && $declared->code === 'DirectorCommand' && \Synth\Managers\ActionsManager\ActionReceipt::confirms($receipt)
         && ($result['status'] ?? '') === 'succeeded') {

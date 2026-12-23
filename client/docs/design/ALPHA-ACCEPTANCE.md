@@ -1173,6 +1173,17 @@ the frozen origin capture.
   history; a far NPC answers not_sent; a second line within three seconds answers rate_limited.
 - [ ] VR: session.info never lists npc.travel or npc.say, and the In game buttons answer unavailable.
 
+## Automation orders and state (flat)
+
+- [ ] An automation that sends an NPC to a discovered place: the NPC walks there and the step finishes on arrival, not before.
+- [ ] Give 5 caps to the player from an automation: exactly 5 arrive once, also when the answer is slow.
+- [ ] An NPC that waits for an automation waits longer than 90 seconds and is released when the automation ends or is stopped.
+- [ ] An order to an NPC in a fight, hostile or far away is refused; the automation says why in its recent runs.
+- [ ] Load an older save while an automation runs: no order of the old load is carried out.
+- [ ] A script with "Let the narrator speak": the selected narrator says the line once, after current speech, and the script goes on
+  when the line ends. Without a selected narrator the step fails with a reason.
+- [ ] VR: session.info never lists npc.order, automation.state or narrator.cue.
+
 ## In-game Hypnosis (flat)
 
 - [ ] With NPC Hypnosis off, `/hypnosis Be cheerful` answers that Hypnosis is off and makes no model call; the init carries no

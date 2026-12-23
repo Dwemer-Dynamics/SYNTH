@@ -9,10 +9,11 @@ namespace Synth\Managers\ExtensionManager;
 //
 // API 1.1 added the hooks marked below to the four of 1.0 (the 1.0 names and payloads are unchanged), so every
 // extension written for 1.0 still loads: a manifest asking for ^1.0 is accepted by a 1.1 host. API 1.2 added
-// relationship.evaluation.context, which runs in the relationship worker, never while the game waits.
+// relationship.evaluation.context, which runs in the relationship worker, never while the game waits. API 1.3 adds no hook: it
+// adds the manifest's `content` and the automations permission.
 final class Hooks
 {
-    public const API_VERSION = '1.2';
+    public const API_VERSION = '1.3';
 
     // ---- Filters: run while the game or the dashboard waits. ----
 

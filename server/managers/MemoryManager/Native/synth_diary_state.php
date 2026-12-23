@@ -46,6 +46,28 @@ function synth_diary_lock_binding($db, array $binding): array
     return $row;
 }
 
+// The one state the request's own snapshot holds for this NPC; null when it is missing, renamed or listed twice.
+function synth_diary_actor_state($db,array $event,array $identity): ?array
+{
+    $states=synth_protocol_original_context($db,$event)['payload']['actor_states'] ?? [];
+    $matches=[];
+    foreach (is_array($states) ? $states : [] as $state) {
+        $actor=$state['actor'] ?? null;
+        if (!is_array($actor) || ($actor['playthrough_id'] ?? null)!==$identity['playthrough_id']
+            || strcasecmp($actor['form_id'] ?? '',$identity['form_id'])!==0
+            || strcasecmp($actor['origin_plugin'] ?? '',$identity['origin_plugin'])!==0) continue;
+        $matches[]=$state;
+    }
+    return count($matches)===1 && ($matches[0]['actor']['display_name'] ?? null)===($identity['display_name'] ?? null) ? $matches[0] : null;
+}
+
+// Why this NPC would write: the request's own reason for a party member, nearby_wait or nearby_sleep for anyone else.
+function synth_diary_npc_reason($db,array $event,array $identity): string
+{
+    $reason=$event['payload']['reason'];
+    return $reason==='manual' || (synth_diary_actor_state($db,$event,$identity)['teammate'] ?? null)===true ? $reason : 'nearby_'.$reason;
+}
+
 // Admission resolves only explicitly requested, snapshot-visible NPCs; it never registers a new actor by name.
 // Only batch admission may skip an ineligible wait NPC. Existing jobs must fail closed on revalidation.
 function synth_diary_npc_binding($db, array $event, array $identity, bool $skipIneligibleWait=false): ?array
@@ -56,22 +78,9 @@ function synth_diary_npc_binding($db, array $event, array $identity, bool $skipI
     $requested=false;
     foreach ($event['payload']['actors'] ?? [] as $actor) if (synth_protocol_canonical_json($actor)===synth_protocol_canonical_json($identity)) $requested=true;
     if (!$requested) throw new LogicException('Diary actor not requested.');
-    if ($event['payload']['reason']==='wait') {
-        $context=synth_protocol_original_context($db,$event);
-        $states=$context['payload']['actor_states'] ?? [];
-        $matches=[];
-        foreach (is_array($states) ? $states : [] as $state) {
-            $actor=$state['actor'] ?? null;
-            if (!is_array($actor) || ($actor['playthrough_id'] ?? null)!==$identity['playthrough_id']
-                || strcasecmp($actor['form_id'] ?? '',$identity['form_id'])!==0
-                || strcasecmp($actor['origin_plugin'] ?? '',$identity['origin_plugin'])!==0) continue;
-            $matches[]=$state;
-        }
-        if (count($matches)!==1 || ($matches[0]['teammate'] ?? null)!==true
-            || ($matches[0]['actor']['display_name'] ?? null)!==($identity['display_name'] ?? null)) {
-            if ($skipIneligibleWait) return null;
-            throw new LogicException('Wait diary requires a unique acknowledged teammate.');
-        }
+    if ($event['payload']['reason']==='wait' && synth_diary_actor_state($db,$event,$identity)===null) {
+        if ($skipIneligibleWait) return null;
+        throw new LogicException('Wait diary requires a unique acknowledged NPC.');
     }
     $bindings=synth_profile_refresh_bindings($db,array_replace($event,['payload'=>['actors'=>[$identity],'include_narrator'=>false]]));
     if (count($bindings)!==1) throw new LogicException('Diary actor has no unique existing profile.');
@@ -327,7 +336,7 @@ function synth_diary_publish_character($db, int $inputId, array $value, ?string 
         $binding=synth_diary_revalidate_binding($db,$event,$input,$role);
         $locked=synth_diary_lock_binding($db,$binding);
         if ($role==='npc' && $event['payload']['reason']!=='manual') {
-            \Synth\Managers\Diary\DiaryConsent::requirePublication($locked,$event['payload']['reason'],$dispatch,
+            \Synth\Managers\Diary\DiaryConsent::requirePublication($locked,$input['automation']['reason'] ?? $event['payload']['reason'],$dispatch,
                 $input['automation']['consent_fingerprint'] ?? null);
         }
         $resultJson=json_encode($value,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);

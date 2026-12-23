@@ -314,6 +314,14 @@ final class TurnPromptBuilder
         } catch (\Throwable $notesError) {
             \Logger::error("[editor-notes] prompt block skipped (" . get_class($notesError) . ")");
         }
+        // What scripts and plugins say is true of this NPC and the player right now (managers/AutomationManager/PublicFacts).
+        try {
+            $privateThoughtsBlock .= \Synth\Managers\AutomationManager\PublicFacts::promptBlock();
+        } catch (\SYNTHProtocolCancelled $cancelled) {
+            throw $cancelled;
+        } catch (\Throwable $factsError) {
+            \Logger::error("[automations] public facts skipped (" . get_class($factsError) . ")");
+        }
         // An object NPC (NpcRegistration\ObjectNpcWire) is an item, not a body: it hears and talks, and nothing more.
         if (!empty((\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA') ?? [])['object_binding'] ?? null)) {
             $privateThoughtsBlock .= "\n\nYou are an object, not a person or a creature. You cannot move, walk, follow, fight, pick anything up or "

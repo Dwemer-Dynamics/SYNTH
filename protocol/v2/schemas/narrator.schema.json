@@ -726,7 +726,8 @@
             "bored",
             "quest",
             "readable",
-            "smart_wait"
+            "smart_wait",
+            "automation"
           ]
         },
         "title": {
@@ -744,6 +745,11 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "maximum": 24
+        },
+        "cue_id": {
+          "$comment": "automation only: the request_id of the narrator.cue call this turn answers.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
         }
       },
       "allOf": [
@@ -811,6 +817,27 @@
                   }
                 ]
               }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "automation"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "cue_id"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "cue_id"
+              ]
             }
           }
         }

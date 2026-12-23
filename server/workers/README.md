@@ -51,6 +51,8 @@ later), so the contracts survive that change unchanged.
 | `rumor-judge` | `RumorJudge/RumorJudgeWorker` | native: the optional rumor judge, asks the Two-Step connector (`CORE_CONNECTOR_TWO_STEP`) whether up to 8 undecided World Knowledge rumors would spread (`spread` or `none`) and writes the verdicts unless the load changed; one LLM call per 8 rumors; off unless `WORLDKNOWLEDGE_RUMOR_JUDGE`. Also retires rumors with no model call: deletes up to 200 facts per unit that expired more than `WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS` game days ago (0, the default, never) |
 | `item-descriptions` | `ItemDescriptions/ItemDescriptionsWorker` | native: an automatic description for an item the game reported without one (`managers/LibraryManager/AutoItemDescriptions`, one LLM call per item on the Small Tasks Model), stored with origin `auto` only into a gap; off unless `ITEM_AUTO_DESCRIPTIONS_ENABLED`, capped by `ITEM_AUTO_DESCRIPTIONS_PER_HOUR` |
 | `character-generate` | `CharacterGenerate/CharacterGenerateWorker` | native: the in-game Create Character menu's AI drafts (`managers/CharacterManager/CharacterCreator`, one LLM call per draft on the profile connector), first in the general lane and woken by `WorkerWake`; a draft waits behind a run already in progress, and a busy model puts it back |
+| `automations` | `Automations/AutomationsWorker` | native: checks the armed triggers and moves the running scripts of the loaded save (`managers/AutomationManager`), no LLM; one pass a second while a game answers and something is armed or running, otherwise it ends at once |
+| `automation-models` | `Automations/AutomationModelsWorker` | native: answers what a script asks a model (`decide`, `ask`, improvised lines; `managers/AutomationManager/ScriptModels`, one LLM call per question), woken by `WorkerWake` |
 | `timeline-prune` | `TimelinePrune/TimelinePruneWorker` | native: deletes the oldest unanswered timelines past `SAVED_TIMELINES_KEPT` per playthrough through the save rollback's deletion, no LLM; every 10 minutes, off at 0 (the default) |
 | `player2health` | `Player2/Player2HealthWorker` | manager task `player2health`, via `workers/Legacy/task_dispatch.php` |
 | `extension-events` | `ExtensionEvents/ExtensionEventsWorker` | native: drains `ExtensionManager`'s `FileEventQueue` (no database) |
@@ -93,12 +95,14 @@ The supervisor runs one **lane** per process (`WorkerRegistry::LANES`), so slow 
 | Lane | Workers | Cadence (`WorkerRegistry::FIXED_SECONDS`) |
 | --- | --- | --- |
 | `general` | `wait-diary`, `memory-context`, `memory-sources`, `memory-embedding`, `middleterm`, `relationship`, `dynamicprofile`, `biography-autofill`, `bgl-track`, `bgl-life`, `bgl-letters`, `player2health`, `extension-events`, `rumor-scan`, `rumor-judge` | 5 seconds after each run, what the manager's tick was; `memory-sources`, `memory-embedding`, `biography-autofill`, `bgl-track`, `bgl-life`, `rumor-scan` and `rumor-judge` have no fixed cadence (idle back-off, woken by earlier workers' progress or a wake signal) |
+| `automations` | `automations` | 5 seconds after each run (one run lasts up to 60 seconds while there is work) |
+| `automationmodels` | `automation-models` | idle back-off, woken by a script's question |
 | `speech` | `tts` | 1 second after each run (10-second dispatch window, the dispatcher polls every 0.5 s inside it) |
 
 `profile` is in no lane: `synthSpawnProfileAutofillWorker` starts `php bin/worker.php profile --job=<file>` detached for each
 request, as it started the script before. A worker without a fixed cadence uses the scheduler's idle back-off.
 Each lane has its own lock and heartbeat: `log/worker-supervisor.{lock,json}` (general) and
-`log/worker-supervisor-speech.{lock,json}`.
+`log/worker-supervisor-<lane>.{lock,json}` (the others).
 
 ## Commands
 
