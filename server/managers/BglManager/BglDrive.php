@@ -10,7 +10,8 @@
  * Fallout 4 does not move unloaded NPCs on a server's word, so a trip is the NPC's own story: it is told in its prompts and on
  * the page, and the game's position reads still say where its body is. A visit, and a deal with an enrolled merchant, becomes
  * a meeting of the two (core_bgl_encounter) that BglConversation may write. The NPC's P17 routine steers its days: a work
- * shift happens only inside its work window. Nothing here changes the game or the save. Rules: README.md.
+ * shift happens only inside its work window. With NPC_ROUTINES_BACKGROUND on, it may also change that routine
+ * (`plan`). Nothing here changes the game or the save. Rules: README.md.
  */
 declare(strict_types=1);
 
@@ -20,7 +21,10 @@ use Synth\Core\Entities\System\BglActivity;
 use Synth\Core\Entities\System\BglEncounter;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\NpcPlace;
+use Synth\Core\Entities\System\NpcSchedule;
 use Synth\Managers\ContextManager\AdventureJournal;
+use Synth\Managers\NpcTaskManager\NpcSchedules;
+use Synth\Managers\NpcTaskManager\NpcTaskActions;
 use Synth\Managers\WorldKnowledgeManager\GameplayLearning;
 
 final class BglDrive
@@ -29,7 +33,7 @@ final class BglDrive
     // The drive of a roster NPC without its own rules while the NPC Defaults control is Drive (CHIM 4's bgl.control); never
     // stored, so the page cannot set it.
     public const DEFAULT_DRIVE = 'any';
-    public const ACTIONS = ['work', 'sell', 'buy', 'travel', 'socialize', 'rest'];
+    public const ACTIONS = ['work', 'sell', 'buy', 'travel', 'socialize', 'rest', 'plan'];
     public const DRIVE_TEXT = ['work' => 'working at their job', 'trade' => 'trading: buying, selling and making a profit',
         'socialize' => 'seeing the people they know', 'travel' => 'travelling the Commonwealth', 'rest' => 'resting and keeping to themselves',
         self::DEFAULT_DRIVE => 'living their own life: working, trading, seeing people, travelling or resting as they see fit'];
@@ -47,6 +51,8 @@ final class BglDrive
     private const PACE_SLOTS = 6;
     private const PACE_ROWS = 12;
     private const REST_AFTER = 3;
+    // The done choices searched for the NPC's last rest (tired()).
+    private const REST_ROWS = 40;
 
     /** Whether driven NPCs act: BGL_DRIVE (off by default) with the inner life on. */
     public static function enabled(): bool
@@ -65,6 +71,47 @@ final class BglDrive
     {
         return $rules[$npcFormId] ?? ['drive' => BglRoster::setting('BGL_NPC_CONTROL') === 'drive' ? self::DEFAULT_DRIVE : 'none',
             'job' => isset(BglEconomy::JOBS[BglRoster::setting('BGL_NPC_JOB')]) ? BglRoster::setting('BGL_NPC_JOB') : 'none', 'merchant' => 'none'];
+    }
+
+    /** Where an NPC calls home: the place of its own sleep routine, else BGL_NPC_HOME; '' without one. */
+    public static function home(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin): string
+    {
+        foreach (NpcSchedule::forNpc($db, $playthroughId, $npcFormId, $npcPlugin) as $entry) {
+            if ($entry['activity'] === 'sleep' && $entry['place'] !== null) {
+                return $entry['place']['name'];
+            }
+        }
+
+        return mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) BglRoster::setting('BGL_NPC_HOME'))), 0, 128, 'UTF-8');
+    }
+
+    /**
+     * Whether a driven NPC has been awake for BGL_MAX_AWAKE_HOURS game hours (0, the default: no limit), counted from its last
+     * rest or the end of its sleep hours, whichever is newer; from its oldest choice when it has neither.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     */
+    private static function tired(string $playthroughId, string $npcFormId, string $npcPlugin, array $load): bool
+    {
+        $hours = BglRoster::bounded('BGL_MAX_AWAKE_HOURS', 0, 0, 72);
+        $done = $hours === 0 ? [] : BglActivity::ownDone(null, $playthroughId, $npcFormId, $load, 0, self::REST_ROWS);
+        if ($done === []) {
+            return false;
+        }
+        $rests = array_filter($done, static fn (array $row): bool => $row['action'] === 'rest');
+        $woke = $rests === [] ? null : max(array_column($rests, 'gamets'));
+        $minute = intdiv(($load['gamets'] % BglInnerLife::GAMETS_PER_DAY) * 1440, BglInnerLife::GAMETS_PER_DAY);
+        foreach (NpcSchedule::forNpc(null, $playthroughId, $npcFormId, $npcPlugin) as $entry) {
+            if ($entry['activity'] === 'sleep') {
+                $start = $entry['start_minute'];
+                $end = $entry['end_minute'];
+                $asleep = $start < $end ? $minute >= $start && $minute < $end : $minute >= $start || $minute < $end;
+                $woke = max($woke ?? 0, $load['gamets'] - ($asleep ? 0
+                    : intdiv((($minute - $end + 1440) % 1440) * BglInnerLife::GAMETS_PER_DAY, 1440)));
+            }
+        }
+
+        return $load['gamets'] - ($woke ?? min(array_column($done, 'gamets'))) >= BglEconomy::hours($hours);
     }
 
     /** The lists a rule takes its words from. @return array{drive: list<string>, job: list<string>, merchant: list<string>} */
@@ -118,9 +165,12 @@ final class BglDrive
         if (!is_string($plugin) || trim($plugin) === '') {
             return null;
         }
-        foreach (NpcPlace::forNpc(null, $playthroughId, $formId, self::OWN_PLACES, $plugin) as $own) {
-            $places[] = $own['name'];
+        $home = self::home(null, $playthroughId, $formId, $plugin);
+        if ($home !== '') {
+            $places[] = $home;
         }
+        $remembered = array_column(NpcPlace::forNpc(null, $playthroughId, $formId, self::OWN_PLACES, $plugin), 'name');
+        array_push($places, ...$remembered);
         foreach (BglEnrollment::roster(null, $playthroughId, false, BglRoster::MAX_LISTED) as $row) {
             $where = trim((string) ($row['location_name'] ?? '')) ?: trim((string) ($row['cell_name'] ?? ''));
             if ($row['npc_form_id'] === $formId || $row['dead'] === true || $row['dead'] === 't' || count($people) >= self::PEOPLE_LISTED) {
@@ -155,13 +205,27 @@ final class BglDrive
             $places !== [] ? 'travel' : null,
             $people !== [] ? 'socialize' : null,
             'rest',
+            BglRoster::setting('NPC_ROUTINES_BACKGROUND') === true ? 'plan' : null,
         ]));
+        $tired = self::tired($playthroughId, $formId, $plugin, $load);
+        if ($tired) {
+            // Too long awake: it goes home or rests, nothing else.
+            $places = array_values(array_filter($places, static fn (string $candidate): bool => $home !== ''
+                && mb_strtolower($candidate, 'UTF-8') === mb_strtolower($home, 'UTF-8')));
+            $actions = $places !== [] ? ['travel', 'rest'] : ['rest'];
+        }
 
         $journal = new AdventureJournal();
         $data = "What {$name} does with their days: " . self::DRIVE_TEXT[$rule['drive']] . ".\n";
         $routine = BglEconomy::routineText($playthroughId, $formId, $plugin);
         if ($routine !== null) {
             $data .= "{$name}'s daily routine: {$routine}.\n";
+        }
+        if ($home !== '') {
+            $data .= "Home: {$home}.\n";
+        }
+        if ($tired) {
+            $data .= "{$name} has been awake too long and can only rest" . ($places !== [] ? ' or go home' : '') . " now.\n";
         }
         if ($purse !== null) {
             $data .= 'Job: ' . ($rule['job'] === 'none' ? 'none' : $rule['job']) . '. Caps: ' . $purse['caps'] . '. Carries: '
@@ -174,14 +238,14 @@ final class BglDrive
             $data .= "Merchants {$name} knows of:\n" . implode("\n", array_map(static fn (array $merchant): string => '- '
                 . $merchant['name'] . ' (' . $merchant['kind'] . ($merchant['place'] === '' ? '' : ', at ' . $merchant['place'])
                 . ($merchant['here'] ? ', here' : '') . '): sells ' . implode(', ', array_map(static fn (string $goods): string => $goods
-                    . ' ' . BglEconomy::GOODS[$goods] . ' caps each', $merchant['goods'])) . '; has ' . $merchant['caps'] . ' caps to buy with',
+                    . ' ' . BglEconomy::buyPrice($goods) . ' caps each', $merchant['goods'])) . '; has ' . $merchant['caps'] . ' caps to buy with',
                 $merchants)) . "\n";
             $data .= BglTracker::knownStock($playthroughId, $load, $merchants);
         }
         if ($places !== []) {
             $data .= "Places {$name} could go: " . implode('; ', $places) . ".\n";
         }
-        if ($people !== []) {
+        if ($people !== [] && !$tired) {
             $data .= "People {$name} could visit:\n" . implode("\n", array_map(static fn (array $person): string => '- ' . $person['name']
                 . ($person['place'] === '' ? '' : ' (last at ' . $person['place'] . ')'), $people)) . "\n";
         }
@@ -223,10 +287,13 @@ final class BglDrive
                 in_array('travel', $actions, true) ? '  {"name": "travel", "place": one of the places listed}: go there' : null,
                 in_array('socialize', $actions, true) ? '  {"name": "socialize", "with": one of the people listed}: go and see them' : null,
                 '  {"name": "rest"}: rest where they are' . ($pace['rest'] ? ' (what they would rather do now)' : ''),
+                !in_array('plan', $actions, true) ? null : '  {"name": "plan", "activity": "sleep"' . ($remembered === [] ? '' : ' or "work"')
+                    . ', "from_hour": 0 to 23, "to_hour": 0 to 23' . ($remembered === [] ? '' : ', "place": one of '
+                        . implode('; ', $remembered)) . '}: change when they do that each day; only when their routine no longer fits',
             ])) . "\n";
 
-        return ['npc_plugin' => $plugin, 'rule' => $rule, 'actions' => $actions, 'places' => $places, 'people' => $people,
-            'merchants' => $merchants, 'data' => $data, 'system' => $system, 'pace' => $pace];
+        return ['npc_name' => $name, 'npc_plugin' => $plugin, 'rule' => $rule, 'tired' => $tired, 'actions' => $actions, 'places' => $places,
+            'people' => $people, 'merchants' => $merchants, 'data' => $data, 'system' => $system, 'pace' => $pace];
     }
 
     /**
@@ -296,7 +363,8 @@ final class BglDrive
     /**
      * The action of a run's answer, cut to its known keys; null when the answer has none or names no known action.
      *
-     * @return array{name: string, goods: ?string, count: ?int, with: ?string, place: ?string, reason: ?string}|null
+     * @return array{name: string, goods: ?string, count: ?int, with: ?string, place: ?string, activity: ?string, from_hour: mixed,
+     *     to_hour: mixed, reason: ?string}|null
      */
     public static function parse(string $answer): ?array
     {
@@ -316,6 +384,8 @@ final class BglDrive
             'count' => is_int($count) || (is_string($count) && preg_match('/^[0-9]{1,3}$/D', $count) === 1) ? (int) $count : null,
             'with' => $text($action['with'] ?? $action['from'] ?? $action['to'] ?? null, 128),
             'place' => $text($action['place'] ?? null, 128),
+            'activity' => is_string($action['activity'] ?? null) ? strtolower(trim($action['activity'])) : null,
+            'from_hour' => $action['from_hour'] ?? null, 'to_hour' => $action['to_hour'] ?? null,
             'reason' => $text($action['reason'] ?? null, self::MAX_REASON)];
     }
 
@@ -323,7 +393,8 @@ final class BglDrive
      * Checks a run's action against what the run offered and returns the activity to store, done or refused. Call inside the
      * run's transaction, so the purse it reads is the one the write lands on.
      *
-     * @param array{name: string, goods: ?string, count: ?int, with: ?string, place: ?string, reason: ?string} $action
+     * @param array{name: string, goods: ?string, count: ?int, with: ?string, place: ?string, activity: ?string, from_hour: mixed,
+     *     to_hour: mixed, reason: ?string} $action
      * @param array<string, mixed> $offer as offer() made it
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
      * @param array{name: string, text: string} $place
@@ -332,7 +403,10 @@ final class BglDrive
     public static function settle(string $playthroughId, string $npcFormId, array $action, array $offer, array $load, array $place): array
     {
         if (!in_array($action['name'], $offer['actions'], true)) {
-            return self::activity($action, 'refused', 'not_offered', $place['name']);
+            return self::activity($action, 'refused', $offer['tired'] ? 'too_tired' : 'not_offered', $place['name']);
+        }
+        if ($action['name'] === 'plan') {
+            return self::plan($playthroughId, $npcFormId, $action, $offer, $load, $place);
         }
         if (in_array($action['name'], ['work', 'sell', 'buy'], true)) {
             return BglEconomy::settle($playthroughId, $npcFormId, $offer['npc_plugin'], $action, $offer['rule'], $load,
@@ -367,6 +441,52 @@ final class BglDrive
 
         return self::activity($action, 'refused', $key !== '' && $key === mb_strtolower($place['name'], 'UTF-8') ? 'already_there'
             : 'unknown_place', $place['name']);
+    }
+
+    /**
+     * Writes a run's change to the NPC's own sleep or work hours, under the rules of a plan made while talking (Set_Schedule):
+     * a remembered place, no overlap, and no change to the player's own entry while NPC_ROUTINES_CHANGE_YOURS is off.
+     *
+     * @param array<string, mixed> $action
+     * @param array<string, mixed> $offer
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @param array{name: string, text: string} $place
+     * @return array<string, mixed>
+     */
+    private static function plan(string $playthroughId, string $npcFormId, array $action, array $offer, array $load, array $place): array
+    {
+        $refuse = static fn (string $code): array => self::activity($action, 'refused', $code, $place['name']);
+        $activity = (string) $action['activity'];
+        if (!in_array($activity, NpcSchedule::ACTIVITIES, true)) {
+            return $refuse('bad_activity');
+        }
+        $entry = NpcTaskActions::scheduleEntry(null, ['playthrough' => $playthroughId, 'form_id' => $npcFormId,
+            'plugin' => $offer['npc_plugin'], 'gamets' => $load['gamets']], $activity, $action['from_hour'], $action['to_hour'],
+            (string) $action['place'], 'today');
+        if (is_string($entry)) {
+            return $refuse($entry);
+        }
+        foreach (NpcSchedule::forNpc(null, $playthroughId, $npcFormId, $offer['npc_plugin']) as $current) {
+            if ($current['activity'] !== $activity) {
+                continue;
+            }
+            if ($current['authored'] && !NpcSchedules::mayChangeYours()) {
+                return $refuse('your_routine');
+            }
+            if ($current['start_minute'] === $entry['start'] && $current['end_minute'] === $entry['end']
+                && ($current['place']['name'] ?? '') === ($entry['place']['name'] ?? '')) {
+                return $refuse('same_plan');
+            }
+        }
+        if (!NpcSchedule::set(null, $playthroughId, $npcFormId, $offer['npc_plugin'], $offer['npc_name'], $activity, $entry['start'],
+            $entry['end'], $entry['place'], $overlap)) {
+            return $refuse('plan_overlap');
+        }
+        // The row keeps the hours in its reason, so the page and the NPC's prompts can tell what it planned.
+        $hours = 'to ' . $activity . ' ' . NpcSchedules::window($entry['start'], $entry['end']);
+
+        return self::activity(['reason' => mb_substr($hours . ($action['reason'] === null ? '' : '; ' . $action['reason']), 0,
+            self::MAX_REASON, 'UTF-8')] + $action, 'done', null, $entry['place']['name'] ?? '');
     }
 
     /**
@@ -414,7 +534,9 @@ final class BglDrive
         $at = $row['place_name'] === '' ? '' : ' at ' . $row['place_name'];
         $with = $row['other_name'] === null ? '' : (string) $row['other_name'];
         if ($row['status'] !== 'done') {
-            return "{$name} meant to " . ($row['action'] === 'socialize' ? 'see someone' : $row['action']) . ' but could not ('
+            return "{$name} meant to " . match ($row['action']) {
+                'socialize' => 'see someone', 'plan' => 'change their routine', default => $row['action'],
+            } . ' but could not ('
                 . self::refusalText((string) $row['refusal']) . ').';
         }
         $text = match ($row['action']) {
@@ -424,6 +546,7 @@ final class BglDrive
             'travel' => "{$name} went to " . ($row['place_name'] !== '' ? $row['place_name'] : 'another place')
                 . ($with !== '' ? " to find {$with}" : ''),
             'socialize' => "{$name} went to see {$with}{$at}",
+            'plan' => "{$name} changed their daily routine{$at}",
             default => "{$name} rested{$at}",
         };
 
@@ -457,6 +580,12 @@ final class BglDrive
             'unknown_npc' => 'no such person',
             'unknown_place' => 'no way there',
             'already_there' => 'already there',
+            'too_tired' => 'awake for too long',
+            'bad_activity', 'bad_hours' => 'no such hours',
+            'no_place' => 'they remember no place for it',
+            'your_routine' => 'you set that routine',
+            'same_plan' => 'that is their routine already',
+            'plan_overlap' => 'the hours overlap their other routine',
             default => 'not possible now',
         };
     }

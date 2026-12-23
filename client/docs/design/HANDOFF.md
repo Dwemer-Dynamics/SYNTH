@@ -1173,3 +1173,8 @@ Check cancellation and focus restoration on the supported flat runtime.
 ## Social toast
 
 Direct flat replies can return a player toast through the existing optional speech gesture. See [speech gestures](SPEECH-POLISH.md#gesture-idles-on-the-first-line-a81-3).
+
+## Automation orders and state
+
+The flat client answers two more game calls, `npc.order` and `automation.state` (protocol v2 README). An order runs through
+the same preparation and handlers as that action of a dialogue reply. VR does not list either call. In-game acceptance is open.

@@ -119,6 +119,16 @@ public:
         assert_game_thread();
         return gesture_check_ ? std::optional{gesture_check_(plugin, local_ids)} : std::nullopt;
     }
+    // The automations' state read (fallout/flat/FlatAutomationState). Without it no read is answered.
+    using AutomationStatePump = std::function<std::optional<AutomationState::Read>(std::span<const AutomationState::Target>)>;
+    void set_automation_state_pump(AutomationStatePump read) {
+        assert_game_thread();
+        automation_state_ = std::move(read);
+    }
+    [[nodiscard]] std::optional<AutomationState::Read> read_automation_state(std::span<const AutomationState::Target> targets) override {
+        assert_game_thread();
+        return automation_state_ ? automation_state_(targets) : std::nullopt;
+    }
     // Create Character placement (fallout/flat/FlatCharacterSpawn). Without the pumps nothing is placed.
     using CreationStartPump = std::function<CharacterPlacement::Start(const CharacterPlacement::Request&)>;
     using CreationFinishPump = std::function<std::optional<CharacterPlacement::Receipt>(const CharacterPlacement::Request&,
@@ -152,6 +162,7 @@ private:
     TravelPump travel_;
     SayPump say_;
     GestureCheckPump gesture_check_;
+    AutomationStatePump automation_state_;
     CreationStartPump creation_start_;
     CreationFinishPump creation_finish_;
     PositionsPump position_snapshot_;

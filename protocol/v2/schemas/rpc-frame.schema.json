@@ -325,6 +325,38 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "npc.order"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/npc.order"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "automation.state"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/automation.state"
+              }
+            }
+          }
         }
       ]
     },
@@ -400,6 +432,12 @@
             },
             {
               "$ref": "#/$defs/result/character_spawn"
+            },
+            {
+              "$ref": "#/$defs/result/npc_order"
+            },
+            {
+              "$ref": "#/$defs/result/automation_state"
             }
           ]
         },
@@ -462,7 +500,9 @@
         "npc.travel",
         "npc.say",
         "gesture.check",
-        "character.spawn"
+        "character.spawn",
+        "npc.order",
+        "automation.state"
       ]
     },
     "form_id": {
@@ -950,6 +990,278 @@
             "maxItems": 32,
             "items": {
               "$ref": "response-line.schema.json#/$defs/gesture/properties/form_id"
+            }
+          }
+        }
+      },
+      "npc.order": {
+        "title": "One closed order of the server automations to one NPC of this load (flat only). The same request_id asks again about the same order and never gives it twice; a request_id with a different order is refused.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "form_id",
+          "origin_plugin",
+          "action"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "action": {
+            "enum": [
+              "wait_here",
+              "release_wait",
+              "follow_player",
+              "stop_following",
+              "take_a_seat",
+              "come_closer",
+              "move_to",
+              "go_to_place",
+              "return_home",
+              "sleep",
+              "give_item",
+              "give_caps"
+            ]
+          },
+          "arguments": {
+            "type": "object"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "move_to"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "arguments"
+              ],
+              "properties": {
+                "arguments": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "target_form_id",
+                    "target_origin_plugin"
+                  ],
+                  "properties": {
+                    "target_form_id": {
+                      "$ref": "#/$defs/form_id"
+                    },
+                    "target_origin_plugin": {
+                      "$ref": "#/$defs/origin_plugin"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "go_to_place"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "arguments"
+              ],
+              "properties": {
+                "arguments": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "location",
+                    "location_form_id",
+                    "location_origin_plugin"
+                  ],
+                  "properties": {
+                    "location": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "location_form_id": {
+                      "$ref": "#/$defs/form_id"
+                    },
+                    "location_origin_plugin": {
+                      "$ref": "#/$defs/origin_plugin"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "give_item"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "arguments"
+              ],
+              "properties": {
+                "arguments": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "target_form_id",
+                    "target_origin_plugin",
+                    "item",
+                    "amount"
+                  ],
+                  "properties": {
+                    "target_form_id": {
+                      "$ref": "#/$defs/form_id"
+                    },
+                    "target_origin_plugin": {
+                      "$ref": "#/$defs/origin_plugin"
+                    },
+                    "item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "give_caps"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "arguments"
+              ],
+              "properties": {
+                "arguments": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "target_form_id",
+                    "target_origin_plugin",
+                    "amount"
+                  ],
+                  "properties": {
+                    "target_form_id": {
+                      "$ref": "#/$defs/form_id"
+                    },
+                    "target_origin_plugin": {
+                      "$ref": "#/$defs/origin_plugin"
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000000
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "wait_here",
+                    "release_wait",
+                    "follow_player",
+                    "stop_following",
+                    "take_a_seat",
+                    "come_closer",
+                    "return_home",
+                    "sleep"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "arguments": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "maxProperties": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "automation.state": {
+        "title": "The game state the server automations check (flat only): the clock, the player and up to 8 NPCs of this load.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "actors"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "actors": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "form_id",
+                "origin_plugin"
+              ],
+              "properties": {
+                "form_id": {
+                  "$ref": "#/$defs/form_id"
+                },
+                "origin_plugin": {
+                  "$ref": "#/$defs/origin_plugin"
+                }
+              }
             }
           }
         }
@@ -1863,6 +2175,295 @@
                   ]
                 }
               }
+            }
+          }
+        }
+      },
+      "npc_order": {
+        "title": "npc.order: the ids and the order echoed, `pending` (ask again with the same request_id), `done` (the game confirmed it) or `refused` (`detail` says why), and whether Go To Place saw the NPC at the place",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "form_id",
+          "origin_plugin",
+          "action",
+          "state",
+          "detail",
+          "at_place"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "action": {
+            "enum": [
+              "wait_here",
+              "release_wait",
+              "follow_player",
+              "stop_following",
+              "take_a_seat",
+              "come_closer",
+              "move_to",
+              "go_to_place",
+              "return_home",
+              "sleep",
+              "give_item",
+              "give_caps"
+            ]
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "done",
+              "refused"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "at_place": {
+            "type": "boolean"
+          }
+        }
+      },
+      "automation_state": {
+        "title": "automation.state: the ids echoed, the game clock, whether a menu is open, the player, each NPC found (`distance` in game units, null outside the area of the player; `sees_player` null when detection was not asked) and the request indexes of those not found",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "game_time_ticks",
+          "menu",
+          "player",
+          "actors",
+          "missing"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "game_time_ticks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "menu": {
+            "type": "boolean"
+          },
+          "player": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "in_combat",
+              "interior",
+              "cell",
+              "worldspace",
+              "location"
+            ],
+            "properties": {
+              "in_combat": {
+                "type": "boolean"
+              },
+              "interior": {
+                "type": "boolean"
+              },
+              "cell": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "form_id",
+                      "origin_plugin",
+                      "name"
+                    ],
+                    "properties": {
+                      "form_id": {
+                        "$ref": "#/$defs/form_id"
+                      },
+                      "origin_plugin": {
+                        "$ref": "#/$defs/origin_plugin"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              "worldspace": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "form_id",
+                      "origin_plugin",
+                      "name"
+                    ],
+                    "properties": {
+                      "form_id": {
+                        "$ref": "#/$defs/form_id"
+                      },
+                      "origin_plugin": {
+                        "$ref": "#/$defs/origin_plugin"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              "location": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "form_id",
+                      "origin_plugin",
+                      "name"
+                    ],
+                    "properties": {
+                      "form_id": {
+                        "$ref": "#/$defs/form_id"
+                      },
+                      "origin_plugin": {
+                        "$ref": "#/$defs/origin_plugin"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "actors": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "form_id",
+                "origin_plugin",
+                "loaded",
+                "alive",
+                "in_combat",
+                "hostile",
+                "teammate",
+                "distance",
+                "sees_player",
+                "location"
+              ],
+              "properties": {
+                "form_id": {
+                  "$ref": "#/$defs/form_id"
+                },
+                "origin_plugin": {
+                  "$ref": "#/$defs/origin_plugin"
+                },
+                "loaded": {
+                  "type": "boolean"
+                },
+                "alive": {
+                  "type": "boolean"
+                },
+                "in_combat": {
+                  "type": "boolean"
+                },
+                "hostile": {
+                  "type": "boolean"
+                },
+                "teammate": {
+                  "type": "boolean"
+                },
+                "distance": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "sees_player": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "location": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "form_id",
+                        "origin_plugin",
+                        "name"
+                      ],
+                      "properties": {
+                        "form_id": {
+                          "$ref": "#/$defs/form_id"
+                        },
+                        "origin_plugin": {
+                          "$ref": "#/$defs/origin_plugin"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "missing": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
             }
           }
         }

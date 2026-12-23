@@ -18,13 +18,12 @@ use Synth\Managers\NpcTaskManager\NpcTaskActions;
 
 final class BglEconomy
 {
-    /** Goods kinds with the caps one unit costs at a merchant; a merchant or the market pays SELL_FACTOR of it. */
+    /** Goods kinds with the caps one unit is worth; buyPrice() and salePrice() turn it into what a deal moves. */
     public const GOODS = ['food' => 6, 'water' => 10, 'chems' => 30, 'ammo' => 2, 'scrap' => 3, 'weapons' => 60, 'armor' => 45,
         'clothing' => 15];
     public const GOODS_NAMES = ['food' => 'food', 'water' => 'purified water', 'chems' => 'chems and stimpaks',
         'ammo' => 'rounds of ammunition', 'scrap' => 'scrap and junk', 'weapons' => 'weapons', 'armor' => 'armor pieces',
         'clothing' => 'clothing'];
-    public const SELL_FACTOR = 0.5;
     /** What a shift of each job earns: caps drawn from a range, or goods it brings in. */
     public const JOBS = [
         'farmer' => ['goods' => 'food', 'min' => 2, 'max' => 5],
@@ -80,6 +79,22 @@ final class BglEconomy
     public static function enabled(): bool
     {
         return BglDrive::enabled() && BglRoster::setting('BGL_ECONOMY') === true;
+    }
+
+    /** The caps $count units of a goods kind bring in: BGL_SALE_PRICE (0 to 1, default half) of their worth, rounded down. */
+    public static function salePrice(string $goods, int $count): int
+    {
+        $share = BglRoster::setting('BGL_SALE_PRICE');
+
+        return (int) floor(self::GOODS[$goods] * $count * (is_numeric($share) ? max(0.0, min(1.0, (float) $share)) : 0.5));
+    }
+
+    /** The caps one unit costs at a merchant: BGL_PURCHASE_PRICE (1 to 5, default 1) times its worth, rounded up. */
+    public static function buyPrice(string $goods): int
+    {
+        $times = BglRoster::setting('BGL_PURCHASE_PRICE');
+
+        return (int) ceil(self::GOODS[$goods] * (is_numeric($times) ? max(1.0, min(5.0, (float) $times)) : 1.0));
     }
 
     /** Most caps one NPC's purse holds (BGL_CAPS_MAX, 100 to 20000). */
@@ -274,8 +289,17 @@ final class BglEconomy
             $amount = random_int($job['min'], $job['max']);
             $where = $shift !== null && $shift !== '' ? $shift : $place['name'];
             if (isset($job['goods'])) {
-                return ($purse['goods'][$job['goods']] ?? 0) + $amount > self::MAX_PACK ? $refuse('pack_full')
-                    : ['goods' => $job['goods'], 'goods_count' => $amount] + BglDrive::activity($action, 'done', null, $where);
+                // BGL_NPC_JOB_ITEM: other goods of about the same worth, or the caps the job's own goods would sell for.
+                $item = BglRoster::setting('BGL_NPC_JOB_ITEM');
+                if ($item === 'caps') {
+                    $amount = max(1, self::salePrice($job['goods'], $amount));
+                } else {
+                    $goods = isset(self::GOODS[$item]) ? $item : $job['goods'];
+                    $amount = max(1, (int) round($amount * self::GOODS[$job['goods']] / self::GOODS[$goods]));
+
+                    return ($purse['goods'][$goods] ?? 0) + $amount > self::MAX_PACK ? $refuse('pack_full')
+                        : ['goods' => $goods, 'goods_count' => $amount] + BglDrive::activity($action, 'done', null, $where);
+                }
             }
 
             return $purse['caps'] + $amount > $max ? $refuse('purse_full')
@@ -304,7 +328,7 @@ final class BglEconomy
         $where = $merchant === null || $merchant['place'] === '' ? $place['name'] : $merchant['place'];
         $other = $merchant === null ? [] : ['other_form_id' => $merchant['form_id'], 'other_name' => $merchant['name']];
         if ($action['name'] === 'sell') {
-            $value = (int) floor(self::GOODS[$goods] * $count * self::SELL_FACTOR);
+            $value = self::salePrice($goods, $count);
 
             return match (true) {
                 ($purse['goods'][$goods] ?? 0) < $count => $refuse('not_carried'),
@@ -316,7 +340,7 @@ final class BglEconomy
                     + BglDrive::activity($action, 'done', null, $where),
             };
         }
-        $cost = self::GOODS[$goods] * $count;
+        $cost = self::buyPrice($goods) * $count;
 
         return match (true) {
             $cost > self::tradeMaxCaps() => $refuse('over_trade_cap'),
