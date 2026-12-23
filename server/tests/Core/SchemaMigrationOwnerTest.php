@@ -107,6 +107,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         'Synth\\Migrations\\Version20270125100100',
         'Synth\\Migrations\\Version20270125110000',
         'Synth\\Migrations\\Version20270125120000',
+        'Synth\\Migrations\\Version20270125120100',
+        'Synth\\Migrations\\Version20270125120200',
     ];
     private const BASELINE = self::SHIPPED_VERSIONS[0];
     private const LATER = 'Synth\\Migrations\\Version29990101000001';
@@ -327,8 +329,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     {
         $result = $this->bootstrap();
         self::assertSame(0, $result['exit'], $result['output']);
-        self::assertCount(97, self::SHIPPED_VERSIONS);
-        self::assertSame('Synth\\Migrations\\Version20270125120000', self::latestShippedVersion());
+        self::assertCount(99, self::SHIPPED_VERSIONS);
+        self::assertSame('Synth\\Migrations\\Version20270125120200', self::latestShippedVersion());
         self::assertStringContainsString('schema migrations recorded: '.count(self::SHIPPED_VERSIONS).' (latest '.self::latestShippedVersion().')', $result['output']);
         self::assertSame(self::SHIPPED_VERSIONS, array_keys($this->recorded()));
     }
