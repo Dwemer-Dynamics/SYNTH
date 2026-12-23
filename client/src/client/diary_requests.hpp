@@ -227,7 +227,7 @@ public:
                                 if (match) return true;
                                 match = &actor;
                             }
-                            return !match || !match->teammate() || match->name() != identity.display_name;
+                            return !match || match->name() != identity.display_name;
                         });
                     }
                     auto admission = client_.request_diary(protocol_native::DiaryRequest{

@@ -217,7 +217,7 @@ const synthSettingsLayout = (() => {
                 ['First Biographies', '', ['BIOGRAPHY_AUTOFILL_ENABLED', ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}]]],
                 ['NPC Diaries', ['The writing prompt is in the ', ['Prompts Manager', '/configuration', {tab: 'prompts'}], '. Allow each NPC on the ',
                     ['NPCs', '/configuration', {tab: 'npcs'}], ' page. A ', ['profile', '/configuration', {tab: 'profiles'}], ' can choose for itself. Your own diary is on the ',
-                    ['Player', '/configuration', {tab: 'player'}], ' page.'], ['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED',
+                    ['Player', '/configuration', {tab: 'player'}], ' page.'], ['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED', 'AUTO_DIARY_NEARBY_ENABLED',
                     ['DIARY_COOLDOWN', {unit: 'seconds'}], ['CONTEXT_HISTORY_DIARY', {max: 200, unit: 'events'}]]]]],
         ],
         'world': [

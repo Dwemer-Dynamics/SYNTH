@@ -15,7 +15,7 @@ function synth_diary_admit_request($db): string
         synth_protocol_validate_payload('diary_request',$event['payload'],$event['protocol_version']);
         synth_diary_assert_owner($connection,$event);
         // Automatic audiences can contain unprofiled strangers. Validate visibility first, without creating profiles.
-        $actors=[];$queued=0;$disabled=0;
+        $actors=[];$queued=0;$disabled=0;$nearby=0;
         foreach ($event['payload']['actors'] as $actor) {
             if ($event['payload']['reason']!=='manual') {
                 $bindings=synth_profile_refresh_bindings($db,array_replace($event,
@@ -28,7 +28,11 @@ function synth_diary_admit_request($db): string
         if ($event['payload']['include_narrator']) synth_diary_narrator_binding($db,$event);
         if ($event['payload']['include_player']) synth_diary_player_owned_binding($db,$event,'player');
         foreach ($actors as $actor) {
-            if (synth_diary_enqueue_npc($db,$actor)===null) ++$disabled;else ++$queued;
+            // A wait can end in a crowd, so at most four NPCs outside the party write about it.
+            $outsider=$event['payload']['reason']==='wait' && synth_diary_npc_reason($db,$event,$actor)==='nearby_wait';
+            if (($outsider && $nearby>=4) || synth_diary_enqueue_npc($db,$actor)===null) { ++$disabled;continue; }
+            ++$queued;
+            if ($outsider) ++$nearby;
         }
         if ($event['payload']['include_narrator']) {
             if (synth_diary_enqueue_narrator($db)===null) ++$disabled;else ++$queued;
@@ -73,20 +77,22 @@ function synth_diary_prepare_npc($db, array $identity): ?int
         $npc=synth_diary_lock_binding($db,$binding);
         $profile=isset($npc['profile_id']) ? \Synth\Core\DbManager\Dao\ProfileDao::current($db)->rowById(intval($npc['profile_id'])) : [];
         if ($profile===null) throw new LogicException('Diary profile unavailable.');
-        $automation=synth_diary_resolve_automation('npc',$event['payload']['reason'],$npc,$profile,\Synth\Bootstrap::snapshot());
+        $reason=synth_diary_npc_reason($db,$event,$identity);
+        $automation=synth_diary_resolve_automation('npc',$reason,$npc,$profile,\Synth\Bootstrap::snapshot());
         if (!synth_diary_automation_available($db,$event,$binding,'npc',$automation)) return null;
         $environment=DiaryConnector::environment(\Synth\Bootstrap::snapshot());
         $forced=DiaryConnector::forcedId();
         $dispatch=null;
         if ($event['payload']['reason']!=='manual') {
             [$id]=DiaryConnector::select('npc',$npc,$profile,$environment,$forced);
-            $dispatch=DiaryConsent::approvedDispatch((int)$npc['id'],$event['payload']['reason'],$id);
+            $dispatch=DiaryConsent::approvedDispatch((int)$npc['id'],$reason,$id);
             if (!$dispatch) {
                 Logger::info('[diary] Automatic NPC diary skipped: no_consent.');
                 return null;
             }
             // Pin this grant even if the player later approves the same destination again.
             $automation['consent_fingerprint']=$dispatch->grantFingerprint;
+            $automation['reason']=$reason;
         }
         $settings=synth_diary_resolve_settings('npc',$npc,$profile,$environment,
             static fn(int $id)=>$dispatch?->connector() ?? \Synth\Core\DbManager\Dao\LlmConnectorDao::current($db)->driverAndMaxTokens($id),
@@ -271,7 +277,7 @@ function synth_diary_run_job($db, int $jobId, ?callable $generate=null, ?callabl
             $locked=synth_diary_lock_binding($db,$binding);
             $jobs=\Synth\Core\DbManager\Dao\WorkerJobDao::current($db);
             if (!$jobs->lockAdvisoryKey('synth.diary.actor:'.$job['actor_identity_id'])) throw new RuntimeException('Unable to lock diary actor.');
-            $reason=$event['payload']['reason'];
+            $reason=$input['automation']['reason'] ?? $event['payload']['reason'];
             $automatic=$input['diary_role']==='npc' && $reason!=='manual';
             // Claim even a disabled job so the leased failure path can retire it.
             $author=$automatic && DiaryConsent::enabledForJob($locked,$reason) ? (int)$locked['id'] : null;
@@ -285,7 +291,7 @@ function synth_diary_run_job($db, int $jobId, ?callable $generate=null, ?callabl
         \Synth\Bootstrap::set('SYNTH_DIARY_JOB_LEASE', ['id'=>$jobId,'token'=>$token,'transport_started'=>false]);
         $sending = false;
         try {
-            $dispatch=$author===null ? null : DiaryConsent::approvedDispatch($author,$input['owner']['payload']['reason'],
+            $dispatch=$author===null ? null : DiaryConsent::approvedDispatch($author,$input['automation']['reason'] ?? $input['owner']['payload']['reason'],
                 synth_diary_input_connector($input)['id'],job:true);
             if ($automatic && !$dispatch?->matchesGrant($input['automation']['consent_fingerprint'] ?? null)) {
                 throw new DiaryConsentRefused(DiaryConsentRefused::CHANGED,'Diary destination unavailable.');
