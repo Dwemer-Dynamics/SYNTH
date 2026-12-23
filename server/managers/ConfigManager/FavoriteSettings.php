@@ -269,4 +269,17 @@ final class FavoriteSettings {
         }, join: true);
         return self::project($snapshot);
     }
+
+    /** Requires the native owner's transaction. Toggle one eligible key in place, preserving all other entries. */
+    public function setKeyFlat(string $expected, string $key, bool $favorite): array {
+        if (!in_array($key, $this->eligible, true)) {
+            throw new \InvalidArgumentException();
+        }
+        return $this->edit($expected, static function (array $keys) use ($key, $favorite): array {
+            if (in_array($key, $keys, true) === $favorite) {
+                throw new \InvalidArgumentException();
+            }
+            return $favorite ? [...$keys, $key] : array_values(array_diff($keys, [$key]));
+        }, join: true);
+    }
 }

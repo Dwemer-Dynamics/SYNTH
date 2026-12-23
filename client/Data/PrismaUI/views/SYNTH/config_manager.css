@@ -74,8 +74,17 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm #global-rows [aria-checked="true"] strong { color: var(--accent); }
 .synth-mcm #global-rows .edited span::after { content: " (edited)"; color: var(--accent); }
 .synth-mcm .common-intro + section.starred-card h2 { margin-bottom: 10px; }
+.synth-mcm #global-rows .common-intro { grid-column: 1 / -1; }
 .synth-mcm #global-rows .starred-line { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 9px; }
-.synth-mcm #global-rows .starred-line .toggle-field { flex: 1; min-width: 0; margin-bottom: 0; }
+.synth-mcm #global-rows .starred-line:last-child { margin-bottom: 0; }
+.synth-mcm #global-rows .starred-line > :not(.star-button) { flex: 1; min-width: 0; margin-bottom: 0; }
+.synth-mcm #global-rows .web-setting-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    min-height: 36px; padding: 6px 8px; border: 1px solid var(--line); background: var(--panel-soft);
+}
+.synth-mcm #global-rows .web-setting-info { display: grid; gap: 2px; min-width: 0; flex: 1 1 140px; }
+.synth-mcm #global-rows .web-setting-title { color: var(--text); font-size: .8rem; font-weight: 600; overflow-wrap: anywhere; }
+.synth-mcm #global-rows .web-setting-badge { color: var(--muted); font-size: .75rem; }
 .synth-mcm #global-rows .star-button {
     flex: none; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 5px;
     background: transparent; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1;

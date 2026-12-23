@@ -1,6 +1,8 @@
 // Keep DOM counters independent of the transport and its private ownership stamps.
 #include "StarBridge.h"
 
+#include <algorithm>
+
 namespace synth::client {
 namespace {
 constexpr std::uint64_t maxId = core::RuntimeGeneration::maximum_wire_value;
@@ -8,6 +10,13 @@ constexpr std::uint64_t maxId = core::RuntimeGeneration::maximum_wire_value;
 const json::Value& required(const json::Value& argObject, std::string_view argName) {
     if (auto value = argObject.find(argName)) return *value;
     throw std::invalid_argument{"missing command field"};
+}
+
+json::Value::Array toJsonArray(const std::vector<std::string>& argKeys) {
+    json::Value::Array out;
+    out.reserve(argKeys.size());
+    for (const auto& key : argKeys) out.emplace_back(key);
+    return out;
 }
 }  // namespace
 
@@ -22,6 +31,7 @@ void StarBridge::close() {
     draftMode = false;
     pending.reset();
     shown.reset();
+    shownKeys.reset();
     base = sequence = 0;
 }
 
@@ -29,7 +39,7 @@ bool StarBridge::command(std::string_view argBody, Deadline argEnd) {
     if (pending || host.pending || host.session.is_cancelled() || argEnd <= NativeStars::Clock::now())
         return false;
     try {
-        return receive(json::parse(argBody, {512, 2, 128, 1, 8}), argBody, argEnd);
+        return receive(json::parse(argBody, {1024, 2, 256, 1, 8}), argBody, argEnd);
     } catch (const std::exception&) {
         return false;
     }
@@ -89,6 +99,7 @@ bool StarBridge::receive(const json::Value& argMessage, std::string_view argBody
             (draftMode && save.switches != host.view.draft) ||
             !host.edit(opening, base, save.switches)) return false;
         shown.reset();
+        shownKeys.reset();
         base = 0;
         ++request;
         if (!host.save(opening, request - 1, argEnd)) {
@@ -99,14 +110,31 @@ bool StarBridge::receive(const json::Value& argMessage, std::string_view argBody
         return true;
     }
     const auto next = field("ticket").as_uint64();
-    if (!host.negotiated || !host.view.positions || next <= ticket || next > maxId ||
+    const bool hasFavorites = host.view.favoriteKeys.has_value() || host.view.positions.has_value();
+    if (!host.negotiated || !hasFavorites || next <= ticket || next > maxId ||
         ((host.view.conflict || host.fenced()) && !(host.reconcile && type == "settings.common.read.v1"))) return false;
     if (type == "settings.common.read.v1" && count == 5 && display < maxId) {
         shown.reset();
+        shownKeys.reset();
         ticket = next;
         if (!host.stars(opening, argEnd)) return false;
         draftMode = true;
         pending = Pending{Operation::stars, next, argEnd};
+        return true;
+    }
+    if (host.view.starMode == NativeStars::Mode::keys_v2) {
+        if (type != "settings.common.set.v2" || count != 8 || next != ticket + 1 ||
+            !shownKeys || shownKeys != host.view.favoriteKeys || field("display").as_uint64() != display)
+            return false;
+        const auto& key = field("key").as_string();
+        const auto favorite = field("favorite").as_bool();
+        if (!NativeGlobals::validFavoriteKey(key) ||
+            (std::find(shownKeys->begin(), shownKeys->end(), key) != shownKeys->end()) == favorite)
+            return false;
+        shownKeys.reset();
+        ticket = next;
+        if (!host.change(opening, host.view.display, {0U, favorite, key}, argEnd)) return false;
+        pending = Pending{Operation::change, next, argEnd};
         return true;
     }
     if (type != "settings.common.set.v1" || count != 8 || next != ticket + 1 ||
@@ -159,9 +187,15 @@ std::optional<std::string> StarBridge::pump() {
         if (!view && operation == Operation::stars && host.current(opening) && !host.fenced())
             result.emplace_back("switchesOnly", true);
         if (view) {
-            result.emplace_back("positions", *view->positions);
-            if (operation == Operation::stars) shown = view->positions;
-            result.emplace_back("display", shown ? ++display : Id{});
+            if (view->starMode == NativeStars::Mode::keys_v2 && view->favoriteKeys) {
+                result.emplace_back("keys", toJsonArray(*view->favoriteKeys));
+                if (operation == Operation::stars) shownKeys = view->favoriteKeys;
+                result.emplace_back("display", shownKeys ? ++display : Id{});
+            } else {
+                result.emplace_back("positions", *view->positions);
+                if (operation == Operation::stars) shown = view->positions;
+                result.emplace_back("display", shown ? ++display : Id{});
+            }
         }
         return json::write(result);
     }
@@ -175,9 +209,13 @@ std::optional<std::string> StarBridge::pump() {
     result.emplace_back("revision", host.revision);
     result.emplace_back("values", NativeGlobals::project(view->observed));
     if (operation == Operation::read) {
-        if (view->positions) result.emplace_back("favorites", *view->positions);
+        if (view->favoriteKeys) result.emplace_back("favorites_keys", toJsonArray(*view->favoriteKeys));
+        else if (view->positions) result.emplace_back("favorites", *view->positions);
         const bool stars = host.negotiated && ticket < maxId && display < maxId;
-        if (stars) result.emplace_back("commonTicket", ticket + 1);
+        if (stars) {
+            result.emplace_back("commonTicket", ticket + 1);
+            if (view->starMode == NativeStars::Mode::keys_v2) result.emplace_back("commonMode", "keys-v2");
+        }
         if (host.reconcile) result.emplace_back("reconcile", true);
         // Preserve a dirty session across a downgrade without granting star access.
         draftMode = view->editable && view->draft != view->observed;

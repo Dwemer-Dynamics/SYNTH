@@ -1,5 +1,9 @@
 // Validate one Common membership operation against the displayed order.
 #include "NativeStars.h"
+#include "features/settings/NativeGlobals.h"
+
+#include <algorithm>
+#include <unordered_set>
 
 namespace synth::client {
 namespace {
@@ -16,7 +20,7 @@ bool validName(std::string_view argValue) {
 }
 }  // namespace
 
-bool NativeStars::acknowledge(const Owner& argCurrent, Id argSerial) {
+bool NativeStars::acknowledge(const Owner& argCurrent, Id argSerial, Mode argMode) {
     if (pending || argSerial <= serial || argSerial > maxId) return false;
     retire();
     serial = argSerial;
@@ -26,6 +30,9 @@ bool NativeStars::acknowledge(const Owner& argCurrent, Id argSerial) {
     for (auto id : {argCurrent.generation, argCurrent.sequence, argCurrent.opening})
         if (!id || id > maxId) return false;
     owner = argCurrent;
+    activeMode = argMode;
+    positions.clear();
+    keys.clear();
     uncertain = false;
     return true;
 }
@@ -38,29 +45,43 @@ std::optional<std::string> NativeStars::begin(const Owner& argCurrent, Id argSer
         retire();
         return {};
     }
-    auto next = positions;
+    const bool v2 = activeMode == Mode::keys_v2;
+    auto nextPositions = positions;
+    auto nextKeys = keys;
     if (argChange) {
-        if (receipt.empty() || argChange->position < 1 || argChange->position > 8) return {};
-        const auto digit = static_cast<char>('0' + argChange->position);
-        const auto index = next.find(digit);
-        if ((index != next.npos) == argChange->favorite) return {};
-        if (argChange->favorite) next += digit;
-        else next.erase(index, 1);
+        if (receipt.empty()) return {};
+        if (v2) {
+            if (!NativeGlobals::validFavoriteKey(argChange->key)) return {};
+            const auto found = std::find(nextKeys.begin(), nextKeys.end(), argChange->key);
+            if ((found != nextKeys.end()) == argChange->favorite) return {};
+            if (argChange->favorite) nextKeys.push_back(argChange->key);
+            else nextKeys.erase(found);
+        } else {
+            if (argChange->position < 1 || argChange->position > 8) return {};
+            const auto digit = static_cast<char>('0' + argChange->position);
+            const auto index = nextPositions.find(digit);
+            if ((index != nextPositions.npos) == argChange->favorite) return {};
+            if (argChange->favorite) nextPositions += digit;
+            else nextPositions.erase(index, 1);
+        }
     }
-    expected = {{"type", argChange ? "settings.star.save.v1" : "settings.star.v1"},
+    expected = {{"type", v2 ? (argChange ? "settings.star.save.v2" : "settings.star.v2")
+                            : (argChange ? "settings.star.save.v1" : "settings.star.v1")},
         {"opening", owner.opening}, {"request_id", argSerial}, {"generation", owner.generation},
         {"context_sequence", owner.sequence}, {"session_id", owner.session},
         {"playthrough_id", owner.playthrough}, {"context_request_id", owner.context}};
     auto payload = expected;
     payload.emplace_back("expected", argChange ? receipt : owner.edit);
     if (argChange) {
-        payload.emplace_back("position", static_cast<Id>(argChange->position));
+        if (v2) payload.emplace_back("key", argChange->key);
+        else payload.emplace_back("position", static_cast<Id>(argChange->position));
         payload.emplace_back("favorite", argChange->favorite);
     }
     auto body = json::write(payload);
     if (body.size() > 1024) return {};
     receipt.clear();
-    positions = std::move(next);
+    positions = std::move(nextPositions);
+    keys = std::move(nextKeys);
     serial = argSerial;
     deadline = argDeadline;
     pending = true;
@@ -81,7 +102,7 @@ void NativeStars::retire() {
     owner.publication.reset();
 }
 
-std::optional<std::string> NativeStars::finish(const Owner& argCurrent, Id argSerial,
+std::optional<NativeStars::Result> NativeStars::finish(const Owner& argCurrent, Id argSerial,
     int argStatus, std::string_view argBody) {
     if (!pending || argSerial != serial) return {};
     // Consume once. A lost or invalid save acknowledgement might already have committed.
@@ -91,15 +112,43 @@ std::optional<std::string> NativeStars::finish(const Owner& argCurrent, Id argSe
         return {};
     }
     if (argStatus != 200 || Clock::now() >= deadline) return {};
+    const bool v2 = activeMode == Mode::keys_v2;
     try {
-        const auto reply = json::parse(argBody, {2048, 2, 128, 1, 11});
+        const auto reply = v2 ? json::parse(argBody, {8192, 3, 128, 60, 12})
+                              : json::parse(argBody, {2048, 2, 128, 1, 11});
         const auto ok = reply.find("ok");
-        const auto order = reply.find("positions");
-        if (!ok || !ok->as_bool() || !order || reply.as_object().size() != (writing ? 10 : 11)) return {};
+        if (!ok || !ok->as_bool() || reply.as_object().size() != (writing ? 10 : 11)) return {};
         for (const auto& [key, value] : expected) {
             const auto echoed = reply.find(key);
             if (!echoed || *echoed != value) return {};
         }
+        if (v2) {
+            const auto order = reply.find("keys");
+            if (!order || !order->is_array()) return {};
+            const auto& items = order->as_array();
+            if (items.size() > 60) return {};
+            std::vector<std::string> received;
+            received.reserve(items.size());
+            std::unordered_set<std::string_view> seen;
+            seen.reserve(items.size());
+            for (const auto& item : items) {
+                if (!item.is_string() || !NativeGlobals::validFavoriteKey(item.as_string()) ||
+                    !seen.insert(item.as_string()).second) return {};
+                received.push_back(item.as_string());
+            }
+            if (writing) {
+                if (received != keys) return {};
+            } else {
+                const auto star = reply.find("star");
+                if (!star || !validReceipt(star->as_string()) || star->as_string() == owner.edit) return {};
+                keys = received;
+                receipt = star->as_string();
+            }
+            uncertain = false;
+            return Result{Mode::keys_v2, {}, std::move(received)};
+        }
+        const auto order = reply.find("positions");
+        if (!order) return {};
         const auto& digits = order->as_string();
         if (digits.size() > 8 || digits.find_first_not_of("12345678") != digits.npos) return {};
         for (std::size_t i = 0; i < digits.size(); ++i)
@@ -113,7 +162,7 @@ std::optional<std::string> NativeStars::finish(const Owner& argCurrent, Id argSe
             receipt = star->as_string();
         }
         uncertain = false;
-        return digits;
+        return Result{Mode::positions_v1, digits, {}};
     } catch (const std::exception&) {
         return {};
     }
