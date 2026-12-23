@@ -1331,7 +1331,7 @@ struct NearbyReferenceSnapshots final {
 inline constexpr double object_look_ray_distance = 1024.0;
 inline constexpr auto recent_aimed_object_lifetime = std::chrono::seconds{5};
 
-namespace detail {
+namespace object_probe {
 
 // Templated member probes keep MSVC /permissive- compliant across CommonLibF4 and CommonLibF4VR.
 template <class Light>
@@ -1374,7 +1374,7 @@ template <class Node>
     return false;
 }
 
-}  // namespace detail
+}  // namespace object_probe
 
 // Game-thread only: remembers the last aimed non-actor object for 5 seconds so opening the Item NPC panel
 // or Chat right after looking slightly away still offers it first.
@@ -1433,7 +1433,7 @@ private:
 [[nodiscard]] inline bool is_carryable_nearby_item(const RE::TESBoundObject& base, RE::ENUM_FORM_ID type) noexcept {
     if (!is_nearby_item_type(type)) return false;
     if (type == RE::ENUM_FORM_ID::kLIGH) {
-        return detail::light_is_carryable(base.As<RE::TESObjectLIGH>());
+        return object_probe::light_is_carryable(base.As<RE::TESObjectLIGH>());
     }
     return true;
 }
@@ -1453,7 +1453,7 @@ private:
         case RE::ENUM_FORM_ID::kTERM: return "terminal";
         case RE::ENUM_FORM_ID::kMSTT:
         case RE::ENUM_FORM_ID::kLIGH:
-            return detail::base_has_display_name(reference.GetObjectReference()) ? "activator" : std::string{};
+            return object_probe::base_has_display_name(reference.GetObjectReference()) ? "activator" : std::string{};
         default: return {};
     }
 }
@@ -1550,7 +1550,7 @@ private:
         } else if (distance <= object_look_ray_distance && (is_item || (poi_kind != "door" && poi_kind != "map_marker"))) {
             core::Vec3 bound_center = position;
             double bound_radius = 8.0;
-            (void)detail::read_world_bound_sphere(reference->Get3D(), bound_center, bound_radius);
+            (void)object_probe::read_world_bound_sphere(reference->Get3D(), bound_center, bound_radius);
             const core::Vec3 to_center{bound_center.x - observer.position().x,
                                        bound_center.y - observer.position().y,
                                        bound_center.z - observer.position().z};
