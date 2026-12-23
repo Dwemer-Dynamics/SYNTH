@@ -36,7 +36,7 @@ function synth_middleterm_regeneration_plan($db,array $event,int $actorId,int $n
         }
         $families[]=$row['source_family_id'];
     }
-    $sources=synth_middleterm_select_sources($rows,$prior);
+    $sources=synth_middleterm_select_sources($rows,1);
     if (count($sources)!==$count) return ['status'=>'source_bound_exceeded','target'=>$identity];
     $plan=['status'=>'ready','target'=>$identity,'prior'=>$prior,'source_family_ids'=>$families,'sources'=>$sources];
     // Bind confirmation to what was reviewed, including source/prior changes that do not alter the target control revision.

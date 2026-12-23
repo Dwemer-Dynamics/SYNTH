@@ -33,7 +33,7 @@ SynthUi.page('profiles', ctx => {
     const SWITCHES = [
         ['Profiles & Memories', [
             ['DYNAMIC_PROFILE_ENABLED', 'Dynamic Profile', 'Let gameplay evolve the profiles of NPCs using this profile.'],
-            ['MIDDLE_TERM_MEMORY_ENABLED', 'Recollections', 'Summarizes recent conversations for each NPC. The first update needs at least 5 eligible conversation summaries. Later updates need at least 10 new ones. An NPC’s own setting overrides this profile default.'],
+            ['MIDDLE_TERM_MEMORY_ENABLED', 'Recollections', 'Summarizes recent conversations for each NPC. How many summaries an update needs is in Global Settings. An NPC’s own setting overrides this profile.'],
         ]],
         ['Diary', [
             ['AUTO_DIARY_ENABLED', 'Auto Diary', 'Allows automatic diaries for nearby NPCs when the player sleeps. NPC settings can override these defaults. Approve each destination separately in NPC Info.'],
@@ -390,12 +390,19 @@ SynthUi.page('profiles', ctx => {
 
         const switches = h('section', {class: 'pf-section'}, h('h3', {text: 'Switches'}),
             ...SWITCHES.map(([title, rows]) => h('fieldset', {}, h('legend', {text: title}), h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help]) => {
+                // Global Settings holds a default for these; the profile follows it until it chooses for itself.
+                if (['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED', 'MIDDLE_TERM_MEMORY_ENABLED'].includes(key)) {
+                    const pick = h('select', {id: 'pf-meta-' + key}, h('option', {value: '', text: 'Follow Global Settings'}),
+                        h('option', {value: '1', text: 'On'}), h('option', {value: '0', text: 'Off'}));
+                    const initial = [undefined, null].includes(metadata[key]) ? '' : [true, 1, '1'].includes(metadata[key]) ? '1' : '0';
+                    pick.value = initial;
+                    // Keep an untouched value as it was stored when another metadata field changes.
+                    metaFields[key] = () => pick.value === initial ? metadata[key] : (pick.value || undefined);
+                    return h('div', {}, h('label', {for: pick.id, text: name}), pick, h('p', {class: 'st-help', text: help}));
+                }
                 const box = h('input', {type: 'checkbox', id: 'pf-meta-' + key});
-                const diary = key === 'AUTO_DIARY_ENABLED' || key === 'AUTO_DIARY_WAIT_ENABLED';
-                const initial = diary ? [true, 1, '1'].includes(metadata[key]) : ![undefined, null, '', false, 0, '0'].includes(metadata[key]);
-                box.checked = initial;
-                // Keep untouched diary values when another metadata field changes.
-                metaFields[key] = () => diary && box.checked === initial ? metadata[key] : (box.checked ? '1' : undefined);
+                box.checked = ![undefined, null, '', false, 0, '0'].includes(metadata[key]);
+                metaFields[key] = () => (box.checked ? '1' : undefined);
                 return h('label', {class: 'pf-check', for: box.id}, box, h('span', {text: name}), h('span', {class: 'st-help', text: help}));
             })))));
         const musicPerformer = h('select', {id: 'pf-meta-MUSIC_PERFORMER'},

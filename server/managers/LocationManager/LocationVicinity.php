@@ -32,8 +32,8 @@ final class LocationVicinity
 {
     // Fallout 4 units per metre (one unit is 1.428 cm).
     private const UNITS_PER_METRE = 70.0;
-    // Places further than this from the anchor are not "nearby" (about 1.2 km).
-    public const NEAR_UNITS = 84000.0;
+    // Places further than this from the anchor are not "nearby", unless LOCATION_NEAR_METRES says otherwise.
+    private const NEAR_METRES = 1200;
     public const NEAR_LIMIT = 3;
     private const NAME_BYTES = 80;
     private const NAMED_BYTES = 200;
@@ -230,8 +230,9 @@ final class LocationVicinity
         if ($currentMap === null || $anchor === null) return '';
         $exclude = $place === null ? [] : array_values(array_filter([$place['location_id'], $place['region_id']], 'is_int'));
         $candidates = [];
+        $reach = self::nearUnits();
         foreach ($locations->nearestDiscovered($currentMap, $anchor[0], $anchor[1], $playthrough, $exclude, self::NEAR_LIMIT) as $near) {
-            if ($near['distance'] <= self::NEAR_UNITS) $candidates[] = [$near['distance'], $near['name']];
+            if ($near['distance'] <= $reach) $candidates[] = [$near['distance'], $near['name']];
         }
         foreach ($named as $near) {
             if ($inside === null || $near['place_id'] !== $inside['place_id']) $candidates[] = [$near['distance'], $near['name']];
@@ -246,11 +247,23 @@ final class LocationVicinity
         return $parts === [] ? '' : 'Known places nearby: '.implode(', ', $parts).'.';
     }
 
-    /** The playthrough's named places within NEAR_UNITS of the anchor, nearest first; [] when they cannot be read. */
+    /** How far a nearby place may be, in game units (LOCATION_NEAR_METRES). */
+    private static function nearUnits(): float
+    {
+        try {
+            $metres = \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('LOCATION_NEAR_METRES');
+        } catch (\Throwable) {
+            $metres = null;
+        }
+
+        return ($metres ?? self::NEAR_METRES) * self::UNITS_PER_METRE;
+    }
+
+    /** The playthrough's named places within reach of the anchor, nearest first; [] when they cannot be read. */
     private static function namedNear(object $db, string $playthrough, int $currentMap, array $anchor): array
     {
         try {
-            return LocationPlace::near($db, $playthrough, $currentMap, $anchor[0], $anchor[1], self::NEAR_UNITS, LocationPlace::MAX_PER_PLAYTHROUGH);
+            return LocationPlace::near($db, $playthrough, $currentMap, $anchor[0], $anchor[1], self::nearUnits(), LocationPlace::MAX_PER_PLAYTHROUGH);
         } catch (\Throwable) {
             return [];
         }

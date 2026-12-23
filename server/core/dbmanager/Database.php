@@ -34,6 +34,8 @@ use Synth\Core\DbManager\Dao\BglLifeDao;
 use Synth\Core\DbManager\Dao\BglNavGraphDao;
 use Synth\Core\DbManager\Dao\BglPositionDao;
 use Synth\Core\DbManager\Dao\CatalogVersionDao;
+use Synth\Core\DbManager\Dao\CharacterCreationDao;
+use Synth\Core\DbManager\Dao\CharacterGenerateJobDao;
 use Synth\Core\DbManager\Dao\CharacterGenerationDao;
 use Synth\Core\DbManager\Dao\CharacterGenerationFieldDao;
 use Synth\Core\DbManager\Dao\CharacterGenerationRevisionDao;
@@ -371,6 +373,8 @@ final class Database
         WorldKnowledgeUpdateRuleDao::class,
         WorldKnowledgeGameplayStateDao::class,
         WorldKnowledgeGameplayContactDao::class,
+        CharacterCreationDao::class,
+        CharacterGenerateJobDao::class,
         MusicConnectorDao::class,
         SongDao::class,
     ];
