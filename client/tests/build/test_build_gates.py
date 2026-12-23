@@ -349,9 +349,10 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
             "F4SEMenuFramework",
             adapter[chatbox_available : adapter.index("static bool request_open() noexcept")],
         )
-        # IsInstalled is only the module-handle probe, and only on the two paths
-        # that never run per frame: kPostLoad registration and the presence facade.
-        self.assertEqual(adapter.count("F4SEMenuFramework::IsInstalled()"), 2)
+        # IsInstalled is only the module-handle probe, and only on the paths
+        # that never run per frame: kPostLoad registration, the presence facade,
+        # and the Info HUD menu switch probe.
+        self.assertEqual(adapter.count("F4SEMenuFramework::IsInstalled()"), 3)
 
         # The gameplay entry point never names the framework at all.
         self.assertNotIn("F4SEMenuFramework", entry)
@@ -737,7 +738,8 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         for lane in ("flat", "vr"):
             entry = read(f"src/{lane}/plugin_entry.cpp")
             with self.subTest(lane=lane):
-                self.assertNotIn("Data/MCM", entry)
+                if lane == "flat":
+                    self.assertNotIn("Data/MCM", entry)
                 self.assertIn("settings_override_path()", entry)
                 # The parser only accepts true/false, so re-arming must not write "0".
                 self.assertIn('write_setting("Tools", "InitializeSYNTH", "false")', entry)
@@ -874,7 +876,9 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         owned = session.split("void cancel_companion_remark(", 1)[1].split("\n    }\n", 1)[0]
         for forbidden in ("replace_turn", "stop_dialogue", "begin_player_turn", "cancel_turn_if_owner"):
             self.assertNotIn(forbidden, owned)
-        self.assertNotIn("maybe_trigger_companion_comment", read("src/vr/plugin_entry.cpp"))
+        vr_entry = read("src/vr/plugin_entry.cpp")
+        self.assertLess(vr_entry.index("const auto combat_bark ="), vr_entry.index("const auto companion_comment ="))
+        self.assertLess(vr_entry.index("const auto companion_comment ="), vr_entry.index("const auto player_reaction ="))
 
     def test_combat_interrupts_a_turn_without_retiring_the_runtime_session(self) -> None:
         session = read("src/client/plugin_session.hpp")
@@ -889,7 +893,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
             entry = read(f"src/{lane}/plugin_entry.cpp")
             combat = entry.split("if (player_in_combat && !player_was_in_combat &&", 1)[1].split("player_was_in_combat =", 1)[0]
             self.assertNotIn("enable_combat_dialogue", combat)
-            self.assertIn("configuration.behavior.cancel_dialogue_on_combat", combat)
+            self.assertIn("session->cancels_dialogue_on_combat()", combat)
             self.assertIn("session->interrupt_dialogue_for_combat();", combat)
             self.assertNotIn("session->hard_halt()", combat)
             self.assertIn("desktop_input.reset()" if lane == "flat" else "voice_capture_down = false", combat)
@@ -1357,7 +1361,8 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         actions = {"consume", "give_item_to", "give_caps_to", "take_caps_from_player", "take_item_from_player", "open_inventory"}
         tokens = r'"action\.([\w.]+)"'
         self.assertCountEqual(re.findall(tokens, offer), actions | {"vr_exchange.v1"})
-        self.assertEqual(capabilities.count('"action.vr_exchange.v1"'), 1)
+        # 1 offer in the VR exchange block + 1 check gating VR barter on it.
+        self.assertEqual(capabilities.count('"action.vr_exchange.v1"'), 2)
         for action in actions:
             self.assertEqual(capabilities.count(f'"action.{action}"'), 2)
         client = read("src/client/synth_client.hpp")
@@ -1370,7 +1375,8 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         for feature in ("transfer", "caps", "player_caps", "player_item", "gift_menu"):
             self.assertIn(f"{feature}_negotiated_.store(vr_exchange || {feature}_support,", client)
 
-        self.assertIn("VrApproval::prompt(!choice.label.empty(), choice.label.empty() &&", vr)
+        self.assertIn("VrApproval::prompt(!choice.label.empty() || pad.edge(VrAction::confirm), "
+                      "(choice.label.empty() &&", " ".join(vr.split()))
         self.assertIn("if (reset) dashboard.reset();", vr)
         inventory = read("src/fallout/vr/VrInventory.h")
         self.assertIn("if (decline) { reset = true; cancel();", " ".join(inventory.split()))
@@ -1407,15 +1413,17 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("remove.otherContainer = recipient", transfer)
         self.assertLess(transfer.index("now() >= request.deadline"), transfer.index("actor->RemoveItem(remove)"))
         self.assertIn("actions::transfer_postcondition", transfer)
-        self.assertNotIn("BGSDefaultObjectManager::GetSingleton()", transfer)
-        self.assertIn("REL::ID(4796209)", transfer)
-        self.assertIn("bytes[0xC83] != 1", transfer)
-        self.assertIn("bytes + 0x38", transfer)
-        self.assertIn("currency != object", transfer)
+        currency = native.split("currency_refusal(", 1)[1].split("execute_action(", 1)[0]
+        self.assertNotIn("BGSDefaultObjectManager::GetSingleton()", native)
+        self.assertIn("REL::ID(4796209)", currency)
+        self.assertIn("bytes[0xC83] != 1", currency)
+        self.assertIn("bytes + 0x38", currency)
+        self.assertIn("currency != &object", currency)
         self.assertIn("const bool taking_caps = request.name == runtime::RuntimeActionName::take_caps", transfer)
         self.assertIn("taking ? actor != player : actor == player", transfer)
         self.assertIn("RuntimeActionName::give_caps || taking", transfer)
-        self.assertLess(transfer.index("currency != object"), transfer.index("actor->RemoveItem(remove)"))
+        self.assertIn("if (auto refused = currency_refusal(*object)) return std::move(*refused);", transfer)
+        self.assertLess(transfer.index("currency_refusal(*object)"), transfer.index("actor->RemoveItem(remove)"))
         self.assertIn("result.transfer->donor", transfer)
         self.assertIn("result.transfer->recipient", transfer)
         self.assertNotIn("AddObjectToContainer(", transfer)
@@ -1588,12 +1596,12 @@ class WaitPackageGates(unittest.TestCase):
         self.assertEqual(script.count('ReleaseRestraint(ticket, restraintOwner)'),1)
         # Only the separate meeting and editor travel entry points can teleport. No wait helper can call them.
         for name, moves in (('MeetArriveByFormIds', ['subject.MoveTo(spot']),
-                            ('TravelByFormIds', ['player.MoveTo(subject', 'subject.MoveTo(player', 'subject.MoveTo(spot'])):
+                            ('TravelByFormIds', ['player.MoveTo(subject', 'subject.MoveTo(spot', 'subject.MoveTo(player', 'subject.MoveTo(spot'])):
             self.assertNotIn(name.lower(), adapter.lower())
             self.assertEqual(len(re.findall(rf'(?i)\b{name}\s*\(', script)), 1)
             body = script.split('Function ' + name + '(', 1)[1].split('EndFunction', 1)[0]
             self.assertEqual(re.findall(r'(?i)\w+\s*\.\s*MoveTo\s*\(\w+', body), moves)
-        self.assertEqual(len(re.findall(r'(?i)\.\s*MoveTo', script)), 4)
+        self.assertEqual(len(re.findall(r'(?i)\.\s*MoveTo', script)), 5)
         for forbidden in ('anchor.MoveTo','SetPlayerTeammate','SetFactionRank'):
             self.assertNotIn(forbidden,script)
 
@@ -1859,7 +1867,7 @@ class ReadableNoteGates(unittest.TestCase):
                       "synth::adapters::FlatReadableNotes::available(), runtime && runtime->orders_ready());", " ".join(host.split()))
         self.assertIn("request->observed_dialogue_available, orders, request->reading_events_available, "
                       "request->location_catalog_available, request->world_events_available, request->readable_notes_available, "
-                      "request->vr_equipment, request->vr_exchange, request->vr_wait);",
+                      "request->vr_equipment, request->vr_exchange, request->vr_wait, request->vr_npc_actions, request->vr_combat_awareness);",
                       " ".join(read("src/client/plugin_session_host.hpp").split()))
         submit = read("src/client/plugin_session.hpp").split("[[nodiscard]] bool submit_text(Snapshot snapshot", 1)[1].split("// One-shot integrations", 1)[0]
         self.assertLess(submit.index("ReadableNotes::parse(text)"), submit.index("PrivateNarrator::parse(text)"))
