@@ -360,6 +360,9 @@ class ConfigManager
         if ($key === 'CONVERSATIONS_NEARBY_VOLUME' && (!is_int($normalised) || $normalised < 1 || $normalised > 60)) {
             throw new InvalidArgumentException('Use 1 to 60 percent for nearby talk volume.');
         }
+        if ($key === 'INTERACT_RATE_PER_MINUTE' && (!is_int($normalised) || $normalised < 1 || $normalised > 30)) {
+            throw new InvalidArgumentException('Use 1 to 30 described actions per minute.');
+        }
         if ($key === 'MUSIC_PERFORMER' && !in_array($normalised, ['auto', 'allow', 'deny'], true)) {
             throw new InvalidArgumentException('Choose auto, allow or deny for musician capability.');
         }
