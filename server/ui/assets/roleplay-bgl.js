@@ -25,7 +25,7 @@ SynthUi.page('bgl', ctx => {
     const local = value => SynthUi.formatLocalTime(value);
     const formName = form => form ? (form.name || form.form_id) : '';
     // The map is the page itself; History is its sub-view.
-    const pageUrl = (filters = {}, history = true) => url.ui('/', {section: 'roleplay', tab: 'bgl',
+    const pageUrl = (filters = {}, history = true) => url.ui('/', {section: 'roleplay', tab: 'backgroundlife',
         bgl_tab: history ? 'history' : '', playthrough: pt === 'current' ? '' : pt, ...filters});
 
     // ---------------------------------------------------------------- History

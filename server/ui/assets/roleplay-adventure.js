@@ -12,7 +12,7 @@ SynthUi.page('roleplay-adventure', ctx => {
     let saves = null;
     // The address keeps the chosen save; the Adventure journal is the Events page's ?view=adventure.
     const asked = new URLSearchParams(window.location.search).get('playthrough') || '';
-    const here = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'eventlog', view: 'adventure', playthrough: asked, ...changes});
+    const here = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'events', view: 'adventure', playthrough: asked, ...changes});
     saveSelect.addEventListener('change', () => window.location.assign(here({playthrough: saveSelect.value, day: ''})));
     const layout = root.querySelector('[data-layout]');
     const calendar = root.querySelector('[data-calendar]');

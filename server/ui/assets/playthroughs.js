@@ -1,5 +1,5 @@
 /**
- * Playthrough Manager (templates/control-playthroughs.twig): the saved playthrough profiles from the read-only edit API
+ * Manage Saves (templates/control-playthroughs.twig): the saved playthrough profiles from the read-only edit API
  * (GET /api/v1/edit/playthrough-profile), newest game time first, with the active one marked, and the live event count
  * from GET /api/v1/home/summary. Runtime counts use a separate inactive ID from GET /api/v1/control/playthrough-impact.
  * After a count read, "Delete this playthrough's data…" opens a dialog that needs DELETE and the ID's first 8 characters,
@@ -25,9 +25,10 @@ SynthUi.page('playthroughs', ctx => {
     const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
 
     const details = root.querySelector('[data-impact] details');
-    const picker = details.querySelector('[data-impact-id]');
-    const more = details.querySelector('[data-impact-more]');
-    const message = details.querySelector('[data-impact-status]');
+    // The save picker and its status sit in Make A Copy (CHIM 4's layout); Delete A Save and the copy tools share them.
+    const picker = root.querySelector('[data-impact-id]');
+    const more = root.querySelector('[data-impact-more]');
+    const message = root.querySelector('[data-impact-status]');
     const counts = details.querySelector('[data-impact-counts]');
     const endpoint = url.root('/control/playthrough-impact');
     const labels = {
@@ -136,7 +137,7 @@ SynthUi.page('playthroughs', ctx => {
     });
     picker.addEventListener('change', () => inspect('read'));
     more.addEventListener('click', () => inspect('more'));
-    details.querySelector('[data-impact-refresh]').addEventListener('click', () => inspect('refresh'));
+    root.querySelector('[data-impact-refresh]').addEventListener('click', () => inspect('refresh'));
 
     const field = key => panel.querySelector('[data-' + key + ']');
     const snapshotButton = field('snapshot');
@@ -239,6 +240,9 @@ SynthUi.page('playthroughs', ctx => {
                 ].join(' · ')}));
             }
             field('more').hidden = !data.more;
+            // CHIM shows only "No copies yet." until there is a copy to restore.
+            field('copies-empty').hidden = catalogue.size > 0;
+            field('copies-form').hidden = catalogue.size === 0;
             resetTimeline();
             let message = catalogue.size + ' archives loaded.';
             if (unconfirmed && catalogue.has(unconfirmed)) {
@@ -530,7 +534,13 @@ SynthUi.page('playthroughs', ctx => {
         h('td', {}, 'Events: ' + Number(item.eventlog_count ?? 0).toLocaleString(),
             h('div', {text: 'World knowledge: ' + Number(item.worldknowledge_count ?? 0).toLocaleString()}),
             h('div', {class: 'synth-muted', text: size(item.size_bytes)})),
-        h('td', {text: item.notes ?? ''})), refreshActive);
+        h('td', {text: item.notes ?? ''})), refreshActive, total => {
+        // As in CHIM, Make A Copy shows its form only once a save is recorded; the save picker then loads.
+        const had = !field('make-form').hidden;
+        field('make-empty').hidden = total > 0;
+        field('make-form').hidden = total === 0;
+        if (total > 0 && !had && !picker.options.length) inspect('refresh');
+    });
 
     (async () => {
         try {

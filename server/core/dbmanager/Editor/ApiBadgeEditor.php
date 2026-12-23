@@ -5,7 +5,7 @@
  *
  * Global keys live in the shared dwemer `api_keys` store (one key for every Dwemer mod); SYNTH-only keys live in
  * public.core_api_badge. ApiBadgeDao owns both and keeps their rules: the key itself is write-only (never returned,
- * only "configured"), a blank key preserves the saved one, Clear is explicit and SYNTH-only, a global key cannot be
+ * only "configured" and, for a global key, a masked preview), a blank key preserves the saved one, Clear is explicit and SYNTH-only, a global key cannot be
  * emptied, a key a connector uses cannot be deleted, and an unreachable shared store answers 503 with nothing written.
  *
  * A record is keyed by store then key_id (/edit/api-badge/local/3, /edit/api-badge/shared/<uuid>). Its "id" is the
@@ -66,6 +66,7 @@ final class ApiBadgeEditor
                 $field('origin', 'string', true, false),
                 $field('revision', 'integer', false, false),
                 $field('configured', 'boolean', false, false),
+                $field('preview', 'string', false, false),
                 $field('api_key', 'string', true, true, true),
             ],
             'stores' => [ApiKeyRef::SHARED, ApiKeyRef::LOCAL],
@@ -224,13 +225,13 @@ final class ApiBadgeEditor
     }
 
     /**
-     * Returns the page form of a key with its key_id; never the secret.
+     * Returns the page form of a key with its key_id and masked preview; never the secret.
      *
      * @return array<string, mixed>
      */
     private static function item(ApiBadge $badge): array
     {
-        return $badge->toArray() + ['key_id' => $badge->ref()->id()];
+        return $badge->toArray() + ['key_id' => $badge->ref()->id(), 'preview' => $badge->preview()];
     }
 
     /**

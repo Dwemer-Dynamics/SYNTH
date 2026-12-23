@@ -56,6 +56,7 @@ final class DatabaseBackups
             'live_sessions' => DatabaseAdmin::liveSessions(self::LIVE_SESSION_MINUTES),
             'live_session_minutes' => self::LIVE_SESSION_MINUTES,
             'keep_safety' => BackupStore::KEEP_SAFETY,
+            'keep_scheduled' => BackupStore::KEEP_SCHEDULED,
             'backups' => $readiness['ready'] ? $this->store->list() : [],
         ];
     }
@@ -66,6 +67,24 @@ final class DatabaseBackups
         $this->requireReady();
 
         return BackupManifest::publicFields((new BackupRunner($this->settings, $this->store))->run('manual', $label, $includeRequestLogs));
+    }
+
+    /** Stores an uploaded backup archive (a file Download made). @return array<string, mixed> its public fields */
+    public function upload(string $file, string $label): array
+    {
+        $this->requireReady();
+
+        return BackupManifest::publicFields((new BackupRunner($this->settings, $this->store))->import($file, $label));
+    }
+
+    /** Makes one scheduled backup and keeps the newest KEEP_SCHEDULED of them (bin/db-backup.php --scheduled). @return array<string, mixed> */
+    public function scheduled(): array
+    {
+        $this->requireReady();
+        $manifest = (new BackupRunner($this->settings, $this->store))->run('scheduled', 'Scheduled', true);
+        $this->store->prune('scheduled', BackupStore::KEEP_SCHEDULED);
+
+        return BackupManifest::publicFields($manifest);
     }
 
     /** Deletes one backup. */
