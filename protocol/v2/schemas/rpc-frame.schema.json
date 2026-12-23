@@ -1479,7 +1479,7 @@
           "methods": {
             "type": "array",
             "uniqueItems": true,
-            "maxItems": 16,
+            "maxItems": 32,
             "items": {
               "$ref": "#/$defs/method"
             }
