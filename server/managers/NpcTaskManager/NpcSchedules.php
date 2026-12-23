@@ -27,6 +27,8 @@ final class NpcSchedules
     public const MAX_ENTRIES = 32;
 
     public const MEETINGS_SETTING = 'NPC_MEETINGS_ENABLED';
+    public const CONVERSATION_SETTING = 'NPC_ROUTINES_IN_CONVERSATION';
+    public const CHANGE_YOURS_SETTING = 'NPC_ROUTINES_CHANGE_YOURS';
 
     /** Whether one-time meetings with the player are on (NPC_MEETINGS_ENABLED, default off; off when settings are unreadable). */
     public static function meetingsEnabled(): bool
@@ -35,6 +37,26 @@ final class NpcSchedules
             return \Synth\Managers\ConfigManager\ConfigManager::shared()->effective(self::MEETINGS_SETTING) === true;
         } catch (Throwable) {
             return false;
+        }
+    }
+
+    /** Whether NPCs set and clear their own plans while talking (default on; on when settings are unreadable). */
+    public static function inConversation(): bool
+    {
+        try {
+            return \Synth\Managers\ConfigManager\ConfigManager::shared()->effective(self::CONVERSATION_SETTING) !== false;
+        } catch (Throwable) {
+            return true;
+        }
+    }
+
+    /** Whether NPCs may change or clear an entry the player set (default on; on when settings are unreadable). */
+    public static function mayChangeYours(): bool
+    {
+        try {
+            return \Synth\Managers\ConfigManager\ConfigManager::shared()->effective(self::CHANGE_YOURS_SETTING) !== false;
+        } catch (Throwable) {
+            return true;
         }
     }
 

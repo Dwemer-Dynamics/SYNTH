@@ -31,12 +31,19 @@ final class NpcSchedule
         return NpcScheduleDao::current($db)->forPlaythrough($playthroughId, $limit);
     }
 
+    /** @return list<array<string, mixed>> */
+    public static function recentOwnChanges(?object $db, string $playthroughId, int $minutes, int $limit): array
+    {
+        return NpcScheduleDao::current($db)->recentOwnChanges($playthroughId, $minutes, $limit);
+    }
+
     /** @param array{name: string, location_form_id: string, location_plugin: string}|null $place */
     public static function set(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName,
-        string $activity, int $startMinute, int $endMinute, ?array $place, ?string &$overlap = null, ?int $onceDay = null): bool
+        string $activity, int $startMinute, int $endMinute, ?array $place, ?string &$overlap = null, ?int $onceDay = null,
+        bool $authored = false): bool
     {
         return NpcScheduleDao::current($db)->set($playthroughId, $npcFormId, $npcPlugin, $npcName,
-            $activity, $startMinute, $endMinute, $place, $overlap, $onceDay);
+            $activity, $startMinute, $endMinute, $place, $overlap, $onceDay, $authored);
     }
 
     /** @return array{0: int, 1: int} the game time [from, to) of a meeting window on game day $day */
@@ -61,8 +68,9 @@ final class NpcSchedule
         return NpcScheduleDao::current($db)->rewind($playthroughId, $gamets);
     }
 
-    public static function clear(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, ?string $activity): int
+    public static function clear(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, ?string $activity,
+        bool $keepAuthored = false): int
     {
-        return NpcScheduleDao::current($db)->clear($playthroughId, $npcFormId, $npcPlugin, $activity);
+        return NpcScheduleDao::current($db)->clear($playthroughId, $npcFormId, $npcPlugin, $activity, $keepAuthored);
     }
 }

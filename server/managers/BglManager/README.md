@@ -109,6 +109,7 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_LIFE_CALLS_PER_HOUR` | 12 (1 to 120) | Most runs (model calls) in one real hour, all playthroughs together. |
 | `BGL_LIFE_CONNECTOR` | none | The connector; none uses the Dynamic Profile connector (`CORE_CONNECTOR_PROFILES`). A JSON driver (as the first-biography writer) is needed. |
 | `BGL_LETTER_TRAVEL_HOURS` | 6 (0 to 72) | Game hours a letter travels, either way. |
+| `BGL_LETTERS_PER_DAY` | 0 (0 to 100) | Most letters the player may send in one game day, all NPCs together. 0 is no limit. |
 | `BGL_LETTER_ROUTES` | off | A player's letter takes the routed walk to the NPC when that is longer (see Letters). |
 | `BGL_ENCOUNTERS` | off | Meetings of roster NPCs with each other and the player are recorded after each position read (needs `BGL_ENABLED`). |
 | `BGL_CONVERSATIONS` | off | Two roster NPCs that met hold a short conversation (needs `BGL_ENCOUNTERS` and `BGL_LIFE_ENABLED`). |
@@ -117,9 +118,10 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_NPC_SCHEDULE` | `standard` | NPC Defaults › Schedule (CHIM 4's `bgl.schedule`): `standard` or `daily` (see Inner life). |
 | `BGL_NPC_CONTROL` | `observe` | NPC Defaults › Control (CHIM 4's `bgl.control`): `drive` drives every roster NPC without its own rules (see Drive mode). |
 | `BGL_NPC_RELATION` | `detached` | NPC Defaults › Relation to you (CHIM 4's `bgl.relation`): `companion` treats every roster NPC as a companion. |
+| `BGL_NPC_JOB` | `none` | NPC Defaults › Job: the job of every roster NPC without its own rules (see Drive mode). |
 | `BGL_ECONOMY` | off | NPC Defaults › Economy (CHIM 4's `bgl.economy`, Off or Simulate): driven NPCs work shifts, sell and buy off screen with caps (needs `BGL_DRIVE`). Never changes the game. |
 
-**NPC Defaults.** CHIM 4's Background Life NPC Defaults card (Settings › World & Lore › Background Life). The four defaults
+**NPC Defaults.** CHIM 4's Background Life NPC Defaults card (Settings › World & Lore › Background Life). The five defaults
 match CHIM 4's, so a fresh install behaves as before. SYNTH has no per-NPC schedule or relation setting, so Schedule
 applies to every roster NPC, and Relation to every NPC the game has not marked as the player's teammate (roster reason
 `companion`, always a companion). Control applies to every NPC without a row in `core_bgl_npc_rule`; a row set on the page
@@ -321,7 +323,8 @@ no `delivered` receipt for it. Delivery needs no model call.
 **From the player.** The Background Life page's **Write a letter** (`POST edit/bgl/{pt}/letter`, 1 to 2000 characters)
 stores a letter to an enrolled NPC in `core_bgl_player_letter`, with the playthrough's newest load and an arrival
 `BGL_LETTER_TRAVEL_HOURS` game hours after its newest game time. One letter may wait per NPC: a second is refused
-(`letter_pending`) until the NPC has read the first. Once it has arrived, the NPC's next inner-life run reads it (at
+(`letter_pending`) until the NPC has read the first. With `BGL_LETTERS_PER_DAY` set, letters past it on the loaded
+game day are refused (`daily_limit`). Once it has arrived, the NPC's next inner-life run reads it (at
 most 3 at once) and stores that run as `read_run_id`; with `BGL_LIFE_LETTERS` on that run may answer with a letter to
 the player, whatever the NPC's roster reason and the 3-day letter gap. The answer travels back by courier.
 
@@ -391,7 +394,7 @@ change):
 | Rule | Words | Meaning |
 | --- | --- | --- |
 | Drive | `none` (default), `work`, `trade`, `socialize`, `travel`, `rest` | What the NPC does with its days. `none` keeps it observed only (chevo's `observe`). An NPC without a rule row takes the NPC Defaults control: `observe` is `none`, `drive` is `any` (it chooses among all actions; never stored). |
-| Job | `none` (default), `farmer`, `scavenger`, `laborer`, `guard`, `mechanic`, `doctor`, `bartender`, `caravan` | What a work shift earns. |
+| Job | `none` (default; without a rule row `BGL_NPC_JOB`), `farmer`, `scavenger`, `laborer`, `guard`, `mechanic`, `doctor`, `bartender`, `caravan` | What a work shift earns. |
 | Shop | `none` (default), `general`, `weapons`, `armor`, `chems`, `food`, `clothing` | The NPC is an enrolled merchant of that kind (a Fallout vendor or a settlement shop the player chose). |
 
 While `BGL_DRIVE` is on, the inner-life run of an NPC with a drive (`BglDrive::offer()`) tells the model what the NPC does with

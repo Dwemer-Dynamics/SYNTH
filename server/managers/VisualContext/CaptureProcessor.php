@@ -75,14 +75,15 @@ final class CaptureProcessor
         }
 
         // A background place look (place_describe) is described only while the setting is on and the place has none; a
-        // known or unnamed place is answered here, before anything is stored and without a vision call. The frame the game
+        // known or unnamed place, or one past the hour or session limit, is answered here, before anything is stored and without a vision call. The frame the game
         // uploaded for it is then referenced by nothing, so it is dropped again (a replay of this request answers the same).
         $placeDescribe = $request['interaction_mode'] === VisionLooks::PLACE_MODE;
         if ($placeDescribe) {
             if (!VisionLooks::backgroundPlacesEnabled()) {
                 throw new \SynthVisualRequestException(409, 'place_vision_disabled', 'Background place looks are off.');
             }
-            $skip = VisionLooks::placeSkipReason($request['world']['worldspace'], $request['world']['location']);
+            $skip = VisionLooks::placeSkipReason($request['world']['worldspace'], $request['world']['location'],
+                (string) $request['session_id']);
             if ($skip !== '') {
                 self::dropPlaceUpload($enginePath, $db, $request['media']);
                 return [200, true, ['code' => $skip]];

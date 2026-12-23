@@ -6,7 +6,8 @@
  * - A place look is keyed by its worldspace and location names and shared by every playthrough. A successful in-game
  *   Describe capture writes it (recordPlace), and "Keep as this place's look" in the gallery makes a capture's
  *   description its authored, locked text. With VISION_BACKGROUND_PLACES on, the flat game also sends one HUD-free
- *   place_describe capture when the player settles in a location; it is described only while the place has no look.
+ *   place_describe capture when the player settles in a location; it is described only while the place has no look, or
+ *   only one older than VISION_PLACE_REFRESH_HOURS, and within VISION_PLACES_PER_HOUR and VISION_PLACES_PER_SESSION.
  * - An NPC look is keyed by the core_npc id in one playthrough. "Describe appearance" in the gallery writes it, an
  *   explicit click that calls the vision connector once.
  * - Prompts show the authored text while it has any, else the described text (promptSection). A locked look never takes
@@ -20,6 +21,7 @@ namespace Synth\Managers\VisualContext;
 
 use InvalidArgumentException;
 use Synth\Core\Entities\System\VisionLook;
+use Synth\Core\Entities\System\VisualContext;
 
 final class VisionLooks
 {
@@ -30,6 +32,7 @@ final class VisionLooks
     public const PLACE_MODE = 'place_describe';
     public const PLACE_CAPABILITY = 'vision.place_background.v1';
     public const PLACE_SETTING = 'VISION_BACKGROUND_PLACES';
+    private const PLACE_REFRESH_SETTING = 'VISION_PLACE_REFRESH_HOURS';
     /** The init's place_vision_known list: at most this many keys, each at most this many bytes. */
     public const KNOWN_PLACES_MAX = 512;
     public const KNOWN_PLACE_KEY_BYTES = 300;
@@ -57,16 +60,36 @@ final class VisionLooks
 
     /**
      * Why a background place capture needs no vision call: 'place_unnamed' without a location, 'place_known' when the
-     * place already has a look (described, authored or locked), '' when it should be described.
+     * place already has a current look (described, authored or locked), 'place_limit' when this real hour or game session has
+     * its descriptions, '' when it should be described.
      */
-    public static function placeSkipReason(string $worldspace, string $location): string
+    public static function placeSkipReason(string $worldspace, string $location, string $sessionId): string
     {
         $key = self::placeKey($worldspace, $location);
         if ($key === '') {
             return 'place_unnamed';
         }
 
-        return VisionLook::placeKnown($key) ? 'place_known' : '';
+        if (VisionLook::placeKnown($key, self::limit(self::PLACE_REFRESH_SETTING, 720))) {
+            return 'place_known';
+        }
+        $perHour = self::limit('VISION_PLACES_PER_HOUR', 60);
+        $perSession = self::limit('VISION_PLACES_PER_SESSION', 500);
+
+        return ($perHour > 0 && VisualContext::countPlaceDescriptions(null) >= $perHour)
+            || ($perSession > 0 && VisualContext::countPlaceDescriptions($sessionId) >= $perSession) ? 'place_limit' : '';
+    }
+
+    /** A whole-number setting from 0 (no limit) to $max; 0 when settings are unreadable. */
+    private static function limit(string $key, int $max): int
+    {
+        try {
+            $value = \Synth\Managers\ConfigManager\ConfigManager::shared()->effective($key);
+        } catch (\Throwable) {
+            return 0;
+        }
+
+        return is_numeric($value) ? max(0, min($max, (int) $value)) : 0;
     }
 
     /** The key of a place look, '' when the location is unknown. */
@@ -78,7 +101,7 @@ final class VisionLooks
     }
 
     /**
-     * The init's place_vision_known list: keys of places that already have a look (described, authored or locked), newest
+     * The init's place_vision_known list: keys of places that already have a current look (described, authored or locked), newest
      * first, at most KNOWN_PLACES_MAX of at most KNOWN_PLACE_KEY_BYTES bytes each. The game skips their captures. null when
      * the read fails; the game then captures as before and the server still answers place_known.
      *
@@ -87,7 +110,8 @@ final class VisionLooks
     public static function knownPlaceKeys(): ?array
     {
         try {
-            return VisionLook::knownPlaceKeys(self::KNOWN_PLACES_MAX, self::KNOWN_PLACE_KEY_BYTES);
+            return VisionLook::knownPlaceKeys(self::KNOWN_PLACES_MAX, self::KNOWN_PLACE_KEY_BYTES,
+                self::limit(self::PLACE_REFRESH_SETTING, 720));
         } catch (\Throwable $error) {
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'known places not read: ' . get_class($error));
 
