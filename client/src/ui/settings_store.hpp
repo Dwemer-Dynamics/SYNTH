@@ -76,4 +76,30 @@ inline std::recursive_mutex settings_write_mutex;
     return write_setting(setting.section, setting.key, format_value(setting, value));
 }
 
+// Saves a typed Server Address as Server.BaseUrl in SYNTH_custom.ini, checked against the rest of `server` first.
+// Shared by the title page (V221) and the Settings Status tab. Returns the line shown under the field; saved
+// is true only after the write. The settings watcher reloads the file and SYNTH reconnects.
+struct AddressSave { bool saved{}; const char* notice{}; };
+[[nodiscard]] inline AddressSave save_server_address(const config::ServerConfig& server, std::string_view typed) {
+    auto candidate = config::Config{};
+    candidate.server = server;
+    candidate.server.base_url = config::detail::trim(typed);
+    if (candidate.server.base_url.empty()) return {false, "Enter the server address."};
+    if (candidate.server.base_url.size() > 512) return {false, "Enter a shorter address."};
+    try {
+        config::detail::validate(candidate);
+    } catch (const config::ConfigError&) {
+        try {
+            const auto url = config::detail::parse_url(candidate.server.base_url);
+            if (!config::detail::is_loopback_host(url.host))
+                return {false, "A remote server needs an https:// address and AllowRemote=true under [Server] in SYNTH_custom.ini."};
+        } catch (const config::ConfigError&) {}
+        return {false, "Enter a full address, like http://127.0.0.1:8087/synth/."};
+    }
+    std::scoped_lock lock{detail::settings_write_mutex};
+    if (!write_setting("Server", "BaseUrl", candidate.server.base_url))
+        return {false, "SYNTH could not write BaseUrl to SYNTH_custom.ini."};
+    return {true, "Server address saved."};
+}
+
 }  // namespace synth::ui

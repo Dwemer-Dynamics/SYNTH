@@ -85,14 +85,11 @@ SynthUi.page('music', ctx => {
 
     const paintCardMeta = (card, row, activeId) => {
         const pills = card.querySelector('[data-card-pills]');
-        const sub = card.querySelector('[data-card-status]');
         const badges = [];
         if (row.id === activeId) badges.push(h('span', {class: 'synth-pill is-ok', text: 'Active'}));
         if (row.key_status === 'Global key linked') badges.push(h('span', {class: 'conn-badge', text: 'API key'}));
         pills.replaceChildren(...badges);
         pills.hidden = badges.length === 0;
-        sub.textContent = row.key_status || '';
-        sub.hidden = !row.key_status;
     };
 
     const paintItemDetails = item => {
@@ -127,13 +124,12 @@ SynthUi.page('music', ctx => {
                 const name = h('a', {class: 'conn-link conn-name', href: url.ui('/configuration', {tab: 'musiccfg', record: String(row.id)}),
                     text: NAMES[driver] || row.service, 'aria-current': on ? 'page' : false});
                 const pills = h('div', {class: 'conn-pills', 'data-card-pills': ''});
-                const sub = h('p', {class: 'conn-sub', 'data-card-status': ''});
                 const card = h('div', {class: 'conn-card cp-card' + (on ? ' active' : ''), 'data-preset-id': String(row.id)},
                     h('div', {class: 'conn-head'},
                         h('span', {class: 'conn-badge cw-list-icon', role: 'img', 'aria-label': 'Service: ' + name.textContent},
                             h('span', {class: 'cw-mono', 'aria-hidden': 'true', text: MONOS[driver] || '?'})),
                         name),
-                    pills, sub);
+                    pills);
                 paintCardMeta(card, row, active);
                 cards.set(row.id, card);
                 return h('li', {}, card);

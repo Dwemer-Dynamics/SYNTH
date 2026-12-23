@@ -74,7 +74,9 @@ notes in its character prompt, read through the loaded save's history ancestry.
 ## Flat chat Narrator tab
 
 The chat Scene drawer's Narrator tab lists the narrators the save applied. Talk, Talk to NPCs, Make Active,
-Retire and Comment On This Scene run on the private narrator protocol, exactly as the `/narrator` commands do.
+Retire, Comment On This Scene and the Everyone in the chorus row (`/narrator chorus`, on narrator.conversation.v1) run on
+the private narrator protocol, exactly as the `/narrator` commands do. Saving the active narrator selects it again, so the
+save takes the new version at once, as in CHIM 4.
 Edit Narrators reads and saves the private narrator library through POST `narrator/native`
 ([messages](../../protocol/v2/README.md#flat-chat-narrator-library)). `NativeNarratorEditor` binds each
 request to the current flat context and calls `PrivateNarratorLibrary::read` and `::save`, the Narration page's
