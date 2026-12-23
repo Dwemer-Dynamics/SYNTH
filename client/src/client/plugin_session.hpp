@@ -40,6 +40,7 @@
 #include "client/location_catalog_sync.hpp"
 #include "client/item_description_sync.hpp"
 #include "client/player_menu_voice.hpp"
+#include "client/silent_line_voice.hpp"
 #include "client/spectator_sync.hpp"
 #include "features/director/DirectorSceneRequest.h"
 #include "client/visual_capture.hpp"
@@ -408,6 +409,7 @@ public:
         locations_.shutdown(tasks::ShutdownMode::cancel_pending);
         items_.shutdown(tasks::ShutdownMode::cancel_pending);
         menu_voice_lane_.shutdown(tasks::ShutdownMode::cancel_pending);
+        silent_line_lane_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.join_jobs();
         control_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.halt_playback();
@@ -1482,6 +1484,21 @@ public:
     void drain_notifications(Present&& present) { notifications_.drain(std::forward<Present>(present)); }
 
     [[nodiscard]] const config::Config& configuration() const noexcept { return configuration_; }
+    // Settings > Conversations > Cancel On Player Combat when set on the web, otherwise the game's own setting.
+    [[nodiscard]] bool cancels_dialogue_on_combat() const noexcept {
+        const auto timing = client_.speech_timing();
+        return timing ? timing->cancel_on_combat.value_or(configuration_.behavior.cancel_dialogue_on_combat)
+                      : configuration_.behavior.cancel_dialogue_on_combat;
+    }
+
+    // Whether the open mic is on: Settings > Conversations when set there, otherwise the game's own setting.
+    [[nodiscard]] bool open_mic_enabled() const noexcept { return dialogue_.open_mic_rules().enabled; }
+    // Whether the host must pump the open mic: also once it was switched off, until its last recording has closed.
+    [[nodiscard]] bool open_mic_wanted() const noexcept {
+        return open_mic_enabled() || capture_owner() == CaptureOwner::open_mic;
+    }
+    // Game thread, every frame: Settings > Conversations > Pause In Combat follows the player's combat.
+    void observe_player_combat(bool in_combat) noexcept { player_in_combat_ = in_combat; }
 
     using ControlState = ServerControl::State;
 
@@ -1800,6 +1817,21 @@ public:
         return menu_voice_.observe(generation, player_info, text, goodbye, npc_line, PlayerMenuVoice::Clock::now());
     }
 
+    // Game thread (flat pump): whether Voice Silent Game Lines needs the dialogue sampler (SilentLineVoice).
+    [[nodiscard]] bool silent_lines_wanted(std::uint64_t generation) const {
+        return generation == cancellation_.token().generation().value() && connection_ready() && client_.silent_lines();
+    }
+
+    // Game thread (flat pump), only while wanted: true while Hold Next Choice must hold new dialogue menu presses.
+    [[nodiscard]] bool observe_silent_line(std::uint64_t generation, SilentLineVoice::Observed seen) {
+        const auto grant = client_.silent_lines();
+        if (!grant) return false;
+        if (seen.line && dubs_.covers(*seen.line)) seen.silent.reset();
+        const bool free = !halting() && !composing_.load() && !dialogue_.recording() && !requests_.responses() &&
+            !speech_.jobs_active() && speech_.captions_idle();
+        return silent_lines_.observe(generation, *grant, seen, free, SilentLineVoice::Clock::now());
+    }
+
     // Game thread, with a periodic snapshot: reports one item without a known description (ItemDescriptionSync).
     void note_item_descriptions(runtime::IFalloutRuntime& runtime, const Snapshot& snapshot) {
         if (snapshot && snapshot->generation() == cancellation_.token().generation())
@@ -1900,6 +1932,7 @@ public:
     void stop_dialogue() {
         if (terminal_.load(std::memory_order_acquire)) return;
         speech_.stop_dub();
+        silent_lines_.clear();
         observations_.clear_enemy_awareness();
         cancel_voice_capture();
         actions_.stop_wait();
@@ -2299,7 +2332,7 @@ public:
     [[nodiscard]] bool filler_quiet(bool drained_submission = false) const {
         return !terminal_.load() && !halting_.load() && !runtime_paused() && (drained_submission || !composing_.load()) &&
             !dialogue_.recording() && !player_voice_active() && !narrator_.talking() &&
-            !(configuration_.input.open_microphone && !configuration_.audio.open_mic_muted);
+            !(open_mic_enabled() && !configuration_.audio.open_mic_muted);
     }
 
     [[nodiscard]] std::shared_ptr<FillerAdmission> filler_capture_candidate() {
@@ -2846,11 +2879,11 @@ public:
     // Only speech boundaries request a game-thread snapshot; idle/recording frames do no scene work.
     [[nodiscard]] MicrophoneEvent pump_open_microphone(core::SnapshotClock::time_point now) {
         // Stop optional output before the passive recorder can open, including calibration retries.
-        if (configuration_.input.open_microphone && !configuration_.audio.open_mic_muted && !dialogue_.recording())
+        if (open_mic_enabled() && !configuration_.audio.open_mic_muted && !dialogue_.recording())
             speech_.cancel_filler();
         const auto pumped = dialogue_.pump_open_microphone(now,
             runtime_paused_.load(std::memory_order_acquire) || composing_.load(std::memory_order_acquire) ||
-            terminal_.load(std::memory_order_acquire), !speech_.playback_idle(), [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::new_line); });
+            terminal_.load(std::memory_order_acquire), !speech_.playback_idle(), player_in_combat_, [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::new_line); });
         if (pumped.voiced) mark_activity(now);
         set_open_mic_duck(pumped.duck);
         return pumped.event;
@@ -3614,6 +3647,7 @@ private:
     std::atomic<std::uint64_t> rollback_checked_generation_{};
     // Game thread only: a Continue Speaking from the chat window, as (generation, target form id), until the window closes.
     std::optional<std::pair<std::uint64_t, std::uint32_t>> continue_pending_;
+    bool player_in_combat_{}; // Game thread only, from observe_player_combat.
     std::atomic_bool runtime_paused_{};
     // Steady-clock tick count of the last pause start; read on resume to extend the bored clock.
     std::atomic<core::SnapshotClock::rep> runtime_paused_since_{};
@@ -3652,6 +3686,18 @@ private:
             speech_.play_player_menu_line(std::move(audio), generation, dialogue_.background_turn(),
                                           "menu-voice-" + std::to_string(++menu_voice_lines_));
         }}};
+    // Voice Silent Game Lines (flat): its own two workers, so the next line is prepared while one is still on its way.
+    tasks::TaskLanes silent_line_lane_{{tasks::LaneConfig{std::string{SilentLineVoice::lane}, 4, 0, 1}}, 2};
+    std::uint64_t silent_line_count_{};
+    std::optional<core::CancellationSource> silent_line_clip_; // Ends one line without ending the player's turn.
+    SilentLineVoice silent_lines_{{client_, silent_line_lane_, cancellation_.token(),
+        [this](SilentLineVoice::Audio audio, const core::DialogueLine& line, std::uint64_t generation) {
+            silent_line_clip_.emplace(dialogue_.background_turn());
+            return speech_.play_silent_line(std::move(audio), line, generation, silent_line_clip_->token(),
+                                            "silent-line-" + std::to_string(++silent_line_count_));
+        },
+        [this] { if (silent_line_clip_) silent_line_clip_->cancel(); },
+        [this] { return speech_.playback_idle(); }}};
     ConversationHolds conversation_holds_;
     // A86-4: the NPC a player line was sent to, looking at the player until its reply starts. Any thread.
     PlayerAttention attention_;

@@ -540,6 +540,15 @@ public:
         // Settings > Conversations timing in the init acknowledgement. Last, so a full manifest keeps everything older.
         if (result.size() < capabilities_max)
             result.push_back("dialogue.conversation_tuning.v1");
+        // Settings > Conversations spoken line timing, same place and reason.
+        if (result.size() < capabilities_max)
+            result.push_back("dialogue.speech_timing.v1");
+        // Settings > Conversations open mic rows, same place and reason.
+        if (result.size() < capabilities_max)
+            result.push_back("audio.open_mic_settings.v1");
+        // Settings > NPC Voice silent game lines (flat), same place and reason.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("dialogue.silent_lines.v1");
         // A place the player discovered (location_discovered, after the server's discovery_events grant) and the server's
         // Record Pickups Worth At Least. Only for a server that took 256 capabilities; VR never lists them.
         if (variant == core::RuntimeVariant::flat && world_events_available && capabilities_max >= 256 &&

@@ -510,7 +510,7 @@ bool pump_vr_observations(synth::core::SnapshotClock::time_point now, bool menu)
     const auto& configuration = session->configuration();
     talk.online = status.connected;
     talk.recording = session->player_voice_recording();
-    talk.open_mic = configuration.input.open_microphone;
+    talk.open_mic = session->open_mic_enabled();
     talk.muted = configuration.audio.open_mic_muted;
     talk.paused = session->runtime_paused() || !control_status_confirmed;
     talk.peak = session->microphone_peak();
@@ -606,11 +606,12 @@ void pump_runtime_impl() {
             profile_timer_paused_at = {};
         }
         if (player_in_combat && !player_was_in_combat &&
-            configuration.behavior.cancel_dialogue_on_combat) {
+            session->cancels_dialogue_on_combat()) {
             session->interrupt_dialogue_for_combat();
             voice_capture_down = false;
         }
         player_was_in_combat = player_in_combat;
+        session->observe_player_combat(player_in_combat);
         if (const auto caption = session->presentation_capture_candidate(now)) {
             const auto* owner = session.get();
             const auto generation = runtime->generation();
@@ -819,7 +820,7 @@ void pump_runtime_impl() {
             return snapshot;
         };
         // [VRInput] controller bindings work alongside the keyboard hotkeys.
-        const bool read_proximity = configuration.input.open_microphone &&
+        const bool read_proximity = session->open_mic_enabled() &&
                                     configuration.vr_input.pause_open_mic_when_headset_off;
         const auto pad = vr_input.sample(configuration.vr_input, read_proximity, now);
         if (VrInput::talk_status().state == TalkState::recording &&
@@ -861,7 +862,7 @@ void pump_runtime_impl() {
             present_notification(headset_off ? "SYNTHVR: headset off, open mic paused" : "SYNTHVR: open mic resumed");
         }
         if (!regular_dialogue_blocked && !voice_capture_down && !open_mic_headset_off &&
-            configuration.input.open_microphone) {
+            session->open_mic_wanted()) {
             const auto event = session->pump_open_microphone(now);
             using MicrophoneEvent = synth::client::PluginSession::MicrophoneEvent;
             if (event != MicrophoneEvent::none) {

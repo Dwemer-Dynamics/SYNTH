@@ -5,6 +5,7 @@
 #endif
 
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/flat/flat_silent_lines.hpp"
 #include "fallout/flat/flat_speech_exclusion.hpp"
 #include "core/event_witness.hpp"
 #include "protocol/json.hpp"
@@ -45,6 +46,7 @@ public:
         core::DialogueLine line;
         std::string_view topic_kind{"misc"};
         std::string dub_voice; // Empty on any conflict or incomplete source evidence.
+        std::optional<bool> silent; // Voice Silent Game Lines only: whether the line has no voice; empty when unknown.
     };
     struct Witnesses final {
         std::vector<core::ActorSnapshot> actors; // Speaker first, then witnesses.
@@ -141,7 +143,7 @@ public:
     }
 
     // One nonblocking manager read lease and one source spin-lock attempt. Contention is unavailable, never absence.
-    [[nodiscard]] static Sample sample(bool check_dub = false) {
+    [[nodiscard]] static Sample sample(bool check_dub = false, bool check_silent = false) {
         using Display = RE::BSTValueEventSource<RE::HUDSubtitleDisplayEvent>;
         static_assert(offsetof(RE::SubtitleManager, subtitlePriorityArray) == 0x08);
         static_assert(offsetof(RE::SubtitleManager, currentSpeaker) == 0x20);
@@ -211,9 +213,12 @@ public:
         if (!json::detail::valid_utf8(result.line.text) || !result.line.valid()) return Sample{};
         result.status = Status::present;
         const auto* cell = actor->GetParentCell();
-        const bool local = cell && cell == player->GetParentCell() && eligible(*actor) &&
-            !iequals(result.line.topic_info_plugin, "SYNTH.esp") && result.line.speaker.form_id >> 24 != 0xFF &&
-            FlatRechatExclusion::owned_speaker() != result.line.speaker.form_id &&
+        const bool nearby = cell && cell == player->GetParentCell() && eligible(*actor) &&
+            !iequals(result.line.topic_info_plugin, "SYNTH.esp") && result.line.speaker.form_id >> 24 != 0xFF;
+        if (check_silent && nearby)
+            result.silent = FlatSilentLines::silent(*actor, const_cast<RE::TESTopicInfo&>(*info), result.line.text,
+                                                    FlatSilentLines::Clock::now());
+        const bool local = nearby && FlatRechatExclusion::owned_speaker() != result.line.speaker.form_id &&
             FlatSpeechExclusion::owned_speaker() != result.line.speaker.form_id;
         result.eligible = local && FlatSpeechExclusion::native_dialogue_playing(*actor);
         if (check_dub && exact && local && !result.eligible && player_dialogue_open() &&

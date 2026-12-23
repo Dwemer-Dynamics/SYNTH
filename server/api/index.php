@@ -95,6 +95,7 @@ $synthApiBodyLimits = [
     'dialogue/suggestions' => 4096,
     'dialogue/scene-note' => 4096,           // a scene.note request: a note of at most 500 characters
     'npc/view' => 1024,                      // an npc.view.read request
+    'npc/silent-line' => 4096,               // a synth.npc_voice.silent_line.v1 document: a line of at most 1000 bytes
     'vision/describe' => 1048576,            // a visual-context event; the image itself goes to media.php
     'voice/preview.php' => 4096,
     'voice/samples.php' => 4096,
