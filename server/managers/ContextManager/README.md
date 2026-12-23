@@ -66,8 +66,11 @@ and markup characters and are cut to 80 characters; they are shown as labels, ne
 A live scan is stored as the NPC's newest (`core_npc_perception`, one row per playthrough, form ID and lower-case plugin,
 migration `Version20261209210000`). When the live read fails, the stored scan is shown while it is from the same session and
 at most 60 seconds old, and is checked again first. Any failure shows nothing. The section lists at most 24 tags, nearest
-first, with Fallout 4 distances in metres (70 units per metre). Nothing goes to history or memory. The general setting `NPC_PERCEPTION_ENABLED`
+first, with Fallout 4 distances in metres (70 units per metre). The general setting `NPC_PERCEPTION_ENABLED`
 (Context group, default on) skips the game read and the section.
+With `NPC_PERCEPTION_REMEMBER` on (default off), `NotableSights` keeps up to 5 bodies or enemies of a live scan as private
+notes of that NPC, each at most once per game day. They are `npc_editor` history rows marked `Private sighting`, so they follow
+the save, show on the NPC's History and can be deleted there. `EditorNotes` shows the newest 5 as `<things_you_noticed>`.
 `stored()` lists the newest scan of each NPC for "What NPCs See" on the PipVision page (`GET /api/v1/roleplay/perception`):
 the save being played, or the last scanned one, at most 100 NPCs. It reads the table only and never asks the game.
 

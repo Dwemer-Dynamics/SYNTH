@@ -24,6 +24,18 @@ final class NpcRecentHistory
         return NpcRecentHistoryDao::current($db)->notesForReader($cte, $limit);
     }
 
+    /** What the reader noticed itself (see NpcRecentHistoryDao::sightsForReader). */
+    public static function sightsForReader(object $db, string $cte, int $limit, ?array $load = null, int $since = 0): array
+    {
+        return NpcRecentHistoryDao::current($db)->sightsForReader($cte, $limit, $load, $since);
+    }
+
+    /** Keeps what the NPC noticed (see NpcEditorEventDao::recordSights). */
+    public static function recordSights(object $db, array $save, int $actorIdentityId, array $bodies): void
+    {
+        NpcEditorEventDao::current($db)->recordSights($save, $actorIdentityId, $bodies);
+    }
+
     /** NpcEditorEvent's write: one note for the bound recipients in its own transaction, or the owner's copy removed. */
     public static function writeNote(array $scope, array $bindings, ?string $body, ?int $eventId): array
     {

@@ -73,8 +73,32 @@ final class NpcRecentHistoryDao
                     AND h.playthrough_id = s.playthrough_id AND h.id <= s.cutoff
                 JOIN public.core_npc_editor_memory m ON m.history_event_id = h.id AND m.actor_identity_id = s.reader_identity_id
                WHERE h.request_id IS NULL AND h.event_payload->>\'type\' = \'npc_editor\'
-                 AND h.event_payload->>\'delivery_state\' = \'derived\'
-               ORDER BY (h.event_payload->>\'gamets\')::bigint DESC, h.id DESC LIMIT ' . max(1, min(20, $limit))
+                 AND h.event_payload->>\'delivery_state\' = \'derived\' AND h.event_payload->>\'data\' <> ?
+               ORDER BY (h.event_payload->>\'gamets\')::bigint DESC, h.id DESC LIMIT ' . max(1, min(20, $limit)),
+            [NpcEditorEventDao::SIGHT]
+        );
+        return array_reverse(array_map('strval', $rows));
+    }
+
+    /**
+     * What the reader noticed itself (NotableSights), read as notesForReader reads its notes, oldest first. With $load, also what
+     * it noticed in that load after its newest context, from $since (game time) on.
+     *
+     * @param array{session_id: string, generation: int}|null $load
+     * @return list<string>
+     */
+    public function sightsForReader(string $cte, int $limit, ?array $load = null, int $since = 0): array
+    {
+        $rows = $this->connection()->fetchFirstColumn(
+            JsonbOperatorSql::plain($cte) . " SELECT m.body FROM native_history_scopes s
+                JOIN public.core_history_event h ON h.session_id = s.session_id AND h.generation = s.generation
+                    AND h.playthrough_id = s.playthrough_id AND (h.id <= s.cutoff OR (s.session_id = ? AND s.generation = ?))
+                JOIN public.core_npc_editor_memory m ON m.history_event_id = h.id AND m.actor_identity_id = s.reader_identity_id
+               WHERE h.request_id IS NULL AND h.event_payload->>'type' = 'npc_editor'
+                 AND h.event_payload->>'delivery_state' = 'derived' AND h.event_payload->>'data' = ?
+                 AND (h.event_payload->>'gamets')::bigint >= ?
+               ORDER BY (h.event_payload->>'gamets')::bigint DESC, h.id DESC LIMIT " . max(1, min(200, $limit)),
+            [$load['session_id'] ?? '', $load['generation'] ?? 0, NpcEditorEventDao::SIGHT, $since]
         );
         return array_reverse(array_map('strval', $rows));
     }

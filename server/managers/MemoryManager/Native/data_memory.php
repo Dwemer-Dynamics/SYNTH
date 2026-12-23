@@ -114,9 +114,12 @@ function isIndividualMemoryEnabledForNpc($npcName)
     return $enabled;
 }
 
-/** Return the newest completed dialogue summaries older than the live context window, oldest first. */
-function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
+/** Return the newest $scenes completed dialogue summaries older than the live context window, oldest first. */
+function DataShortTermMemoryFor($npcName, int $contextWindowFloor, int $scenes = 1): array
 {
+    if ($scenes < 1) {
+        return [];
+    }
     $npcName = trim((string)$npcName);
     $native = (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2;
     if ($npcName === '' || (!$native && $npcName === 'The Narrator') || $contextWindowFloor <= 0) {
@@ -135,8 +138,7 @@ function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
     try {
         if ($native) {
             // The locked history scope selects the responder ID. The label only checks the caller.
-            $rows = synth_memory_recall(\Synth\Bootstrap::db(),$npcName,[],$contextWindowFloor,recent:true,
-                scenes:(int) (\Synth\Managers\ConfigManager\ConfigManager::shared()->effective('SHORT_TERM_MEMORY_SCENES') ?? 1));
+            $rows = synth_memory_recall(\Synth\Bootstrap::db(),$npcName,[],$contextWindowFloor,recent:true,scenes:$scenes);
         } else {
             $scopeConditionSql = dataGetMemoryScopeConditionSql($npcName);
             $companionConditionSql = dataGetMemoryCompanionConditionSql(
