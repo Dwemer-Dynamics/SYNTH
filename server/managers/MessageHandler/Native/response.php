@@ -397,7 +397,17 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     $recipe = $capability === \Synth\Managers\ActionsManager\InteractRecipe::CAPABILITY
         ? \Synth\Managers\ActionsManager\InteractRecipe::wireArguments($db, $targetName) : null;
     if ($capability === \Synth\Managers\ActionsManager\InteractRecipe::CAPABILITY && $recipe === null) return null;
-    if ($bare || $place !== null || $recipe !== null || $pace !== null || $capability === 'action.pickup_item') $targetName = '';
+    // Go_Through names one attested nearby load door; the game gets its canonical entrance_rid, never a free name.
+    $goThrough = null;
+    if ($capability === \Synth\Managers\ActionsManager\GoThroughAction::CAPABILITY) {
+        if (!\Synth\Managers\ActionsManager\GoThroughAction::supported($event)) return null;
+        $captured = $captured ?? synth_protocol_current_context($db, $event);
+        $entrances = is_array($captured) ? \Synth\Managers\ActionsManager\GoThroughAction::candidates($captured) : [];
+        $selection = \Synth\Managers\ActionsManager\GoThroughAction::selection(['target' => $targetName], $entrances);
+        if ($selection === null) return null;
+        $goThrough = \Synth\Managers\ActionsManager\GoThroughAction::result($selection);
+    }
+    if ($bare || $place !== null || $recipe !== null || $pace !== null || $goThrough !== null || $capability === 'action.pickup_item') $targetName = '';
     $target = $targetName === '' || $nativeTarget
         ? null : synth_protocol_resolve_speaker_identity($db, $targetName);
     // CheckInventory's legacy target slot is an item filter, not an actor to resolve.
@@ -443,6 +453,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     if ($place !== null) $arguments = $place;
     if ($recipe !== null) $arguments = $recipe;
     if ($pace !== null) $arguments = ['pace' => $pace];
+    if ($goThrough !== null) $arguments = $goThrough;
     if ($capability === 'action.pickup_item') {
         if (!isset($arguments['item'])) return null;
         $arguments = ['item' => $arguments['item']];

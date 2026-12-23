@@ -20,11 +20,22 @@ final class TurnResponse
 
         \Synth\Managers\ActionsManager\PerformSongAction::fulfillBufferedTurn($turn, $talkedSoFar);
 
+        // Record actually-sent actions on the reply's last history line (cleared if a receipt refuses/fails it).
+        self::noteSentActionsForHistory($db, is_array($alreadysent) ? $alreadysent : []);
+
         if (sizeof($talkedSoFar) == 0) {
             if (sizeof($alreadysent) > 0) { // AI only issued commands
 
                 \Synth\Core\DbManager\Dao\LogDao::current($db)->insert(time(), (string)nl2br((json_encode(\Synth\Bootstrap::config("DEBUG_DATA"), JSON_PRETTY_PRINT))), (string)(print_r($alreadysent, true)), (string)nl2br(("$receivedData in " . (microtime(true) - $startTime) . " secs ")));
-                if (($gameRequest[0] ?? "") === "cheatmode") {
+                if (self::isWordlessEndOrder($alreadysent) && ($gameRequest[0] ?? "") !== "cheatmode") {
+                    // Wordless end-order: emit the action alone and drop any empty placeholder speech line.
+                    $buffered = \Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_LINES') ?? [];
+                    if (is_array($buffered)) {
+                        self::stripWordlessPlaceholderLines($buffered);
+                        \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_LINES', $buffered);
+                    }
+                    \Logger::info("[ORDER] Wordless end-order action sent without placeholder speech line.");
+                } elseif (($gameRequest[0] ?? "") === "cheatmode") {
                     $cheatAck = "Done.";
                     $ackEmitted=false;
                     $ackLines=synth_character_constrain_lines([$cheatAck],synth_character_current_speech_policy(),$ackEmitted);
@@ -138,6 +149,11 @@ final class TurnResponse
         while(!getenv("PHPUNIT_TEST") && ob_get_length() && ob_end_flush());
         $synthResponseEmittedBeforePostrequest = false;
         if (synth_json_response_enabled()) {
+            $bufferedLines = \Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_LINES") ?? [];
+            if (is_array($bufferedLines) && $bufferedLines !== []) {
+                self::applySpeakPlayerLinesFlag($bufferedLines);
+                \Synth\Bootstrap::set("SYNTH_JSON_RESPONSE_LINES", $bufferedLines);
+            }
             \Logger::phaseStart("plugin_response_emit", [
                 "lines" => count(\Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_LINES") ?? []),
                 "streaming" => !empty(\Synth\Bootstrap::config('SYNTH_RESPONSE_STREAMING')),
@@ -178,5 +194,147 @@ final class TurnResponse
             $synthResponseEmittedBeforePostrequest = true;
         }
         return $synthResponseEmittedBeforePostrequest;
+    }
+
+    /**
+     * Whether Speak My Lines (PLAYER_TTS) is enabled; sent as `speak_player_lines` on player echo lines so the
+     * client holds silent player subtitles for reading time only when enabled.
+     */
+    public static function speakPlayerLinesEnabled(): bool
+    {
+        try {
+            if (class_exists(\Synth\Managers\ConfigManager\ConfigManager::class)) {
+                $val = \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('PLAYER_TTS');
+                if (is_bool($val)) {
+                    return $val;
+                }
+            }
+        } catch (\Throwable) {
+            // Fall back to Bootstrap config when ConfigManager is unavailable (unit tests).
+        }
+
+        return filter_var(\Synth\Bootstrap::config('PLAYER_TTS') ?? false, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
+     * Annotates buffered player-echo response lines with `speak_player_lines` (boolean).
+     *
+     * @param list<array<string, mixed>> $lines
+     */
+    public static function applySpeakPlayerLinesFlag(array &$lines, ?bool $enabled = null): void
+    {
+        $speak = $enabled ?? self::speakPlayerLinesEnabled();
+        foreach ($lines as &$line) {
+            if (!is_array($line)) {
+                continue;
+            }
+            $isPlayerLine = ($line['speech_role'] ?? null) === 'player'
+                || strtolower(trim(strval($line['listener'] ?? $line['metadata']['listener'] ?? ''))) === '__player_text_only';
+            if ($isPlayerLine) {
+                $line['speak_player_lines'] = $speak;
+                if (isset($line['metadata']) && is_array($line['metadata'])) {
+                    $line['metadata']['speak_player_lines'] = $speak;
+                }
+            }
+        }
+        unset($line);
+    }
+
+    /**
+     * True when every sent command in $alreadysent is a wordless end-order action (StopFollowing, ReleaseWait, EndOrder).
+     *
+     * @param array<mixed> $alreadysent
+     */
+    public static function isWordlessEndOrder(array $alreadysent): bool
+    {
+        if ($alreadysent === []) {
+            return false;
+        }
+        $found = false;
+        foreach ($alreadysent as $entry) {
+            $action = '';
+            if (is_string($entry)) {
+                $decoded = json_decode(trim($entry), true);
+                if (is_array($decoded) && is_string($decoded['action'] ?? null)) {
+                    $action = $decoded['action'];
+                } else {
+                    $action = trim($entry);
+                }
+            } elseif (is_array($entry) && is_string($entry['action'] ?? null)) {
+                $action = $entry['action'];
+            }
+            if ($action === '') {
+                return false;
+            }
+            if (!\Synth\Managers\ActionsManager\CompanionOrders::allowsEmptyMessage($action)) {
+                return false;
+            }
+            $found = true;
+        }
+
+        return $found;
+    }
+
+    /**
+     * Removes empty placeholder NPC speech lines when a wordless end-order leaves on its own.
+     *
+     * @param list<array<string, mixed>> $lines
+     */
+    public static function stripWordlessPlaceholderLines(array &$lines): void
+    {
+        $lines = array_values(array_filter($lines, static function ($line): bool {
+            if (!is_array($line)) {
+                return true;
+            }
+            if (strtolower(strval($line['action'] ?? '')) !== 'say') {
+                return true;
+            }
+            if (($line['speech_role'] ?? null) === 'player') {
+                return true;
+            }
+
+            return trim(strval($line['text'] ?? $line['subtitle'] ?? '')) !== '';
+        }));
+    }
+
+    /**
+     * Persists sent actions onto the turn's last reply history row (`reply_action`), so line-by-line history shows
+     * actions that actually left for the game.
+     *
+     * @param array<mixed> $alreadysent
+     */
+    private static function noteSentActionsForHistory(?object $db, array $alreadysent): void
+    {
+        if ($alreadysent === []) {
+            return;
+        }
+        $requestId = strval(\Synth\Bootstrap::requestEvent()['json']['request_id']
+            ?? (class_exists(\Logger::class) ? \Logger::getRequestId() : '')
+            ?? '');
+        if ($requestId === '') {
+            return;
+        }
+        foreach ($alreadysent as $entry) {
+            if (!is_string($entry)) {
+                continue;
+            }
+            $decoded = json_decode(trim($entry), true);
+            if (!is_array($decoded) || !is_string($decoded['action'] ?? null) || trim($decoded['action']) === '') {
+                continue;
+            }
+            $item = '';
+            $param = $decoded['parameter'] ?? null;
+            if (is_array($param) && is_string($param['item'] ?? null)) {
+                $item = $param['item'];
+            } elseif (is_string($decoded['parameter_string'] ?? null)) {
+                $item = $decoded['parameter_string'];
+            }
+            \Synth\Managers\ContextManager\TurnHistory::noteReplyAction(
+                $db,
+                $requestId,
+                trim($decoded['action']),
+                mb_substr(trim($item), 0, 256, 'UTF-8')
+            );
+        }
     }
 }

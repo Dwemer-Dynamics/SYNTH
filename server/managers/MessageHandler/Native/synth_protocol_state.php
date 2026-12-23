@@ -1040,7 +1040,9 @@ function synth_protocol_deactivated_actors_for_status($db, array $event): ?array
 function synth_protocol_declared_action(string $actionName): ?\Synth\Managers\ActionsManager\ActionDeclaration
 {
     return \Synth\Managers\ActionsManager\ActionRegistry::find($actionName)
-        ?? \Synth\Managers\ActionsManager\ActionRegistry::findByWireName($actionName);
+        ?? \Synth\Managers\ActionsManager\ActionRegistry::findByWireName($actionName)
+        ?? \Synth\Managers\ActionsManager\ActionDefinitions::forCode($actionName)
+        ?? \Synth\Managers\ActionsManager\ActionDefinitions::forWireName($actionName);
 }
 
 // Stores the receipt of a bound action result once and, for a confirmed DirectorCommand, runs the director. Runs after

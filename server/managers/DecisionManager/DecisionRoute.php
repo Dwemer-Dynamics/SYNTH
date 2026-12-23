@@ -49,10 +49,12 @@ final class DecisionRoute
         return $small === $id ? 0 : $small;
     }
 
-    // Always Use Actions Backup sends every action choice to the chat backup while one is usable.
-    public static function actionConnector(): int
+    // Always Use Actions Backup sends action choices to the chat backup while one is usable.
+    // Group decisions (group_plan, group_willingness) pass $actionChoice = false so they keep the decision model first
+    // and use the chat connector only as fallback.
+    public static function actionConnector(bool $actionChoice = true): int
     {
-        if (self::id('CORE_CONNECTOR_TWO_STEP') > 0
+        if ($actionChoice && self::id('CORE_CONNECTOR_TWO_STEP') > 0
             && filter_var(\Synth\Bootstrap::config('ACTIONS_BACKUP_ALWAYS') ?? false, FILTER_VALIDATE_BOOLEAN)) {
             $backup = self::chat('CORE_CONNECTOR_TWO_STEP');
             if ($backup > 0) {
@@ -60,6 +62,12 @@ final class DecisionRoute
             }
         }
         return self::connector();
+    }
+
+    // Agreed-order checks honor ACTIONS_BACKUP_ALWAYS just like action choices.
+    public static function agreedOrderConnector(): int
+    {
+        return self::actionConnector(true);
     }
 
     // Preserve an explicit task-specific chat assignment, including when it needs repair.

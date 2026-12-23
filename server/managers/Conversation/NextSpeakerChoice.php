@@ -23,6 +23,26 @@ final class NextSpeakerChoice
     private const MAX_LINE_CHARS = 1000;
 
     /**
+     * Tells whether a turn may open Rechat to nearby heard NPCs. An aimed or direct line (crosshair, chosen, named)
+     * outside whisper/private mode still opens Rechat to the NPCs who heard it, even though it skips group orders.
+     *
+     * @param array<string, mixed> $event
+     * @param list<array<string, mixed>> $candidates
+     */
+    public static function allowsOpenRechat(array $event, array $candidates): bool
+    {
+        if ($candidates === []) {
+            return false;
+        }
+        $mode = strtoupper(strval($event['payload']['control']['mode'] ?? 'STANDARD'));
+        if ($mode === 'WHISPER' || !empty($event['payload']['private'])) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
      * The picked actor key, NOBODY, or null when Who Speaks Next decides. The scene is read under the request lock and
      * the model is asked after it is released; the coordinator checks the pick against its own candidates again.
      */
