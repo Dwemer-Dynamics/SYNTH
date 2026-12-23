@@ -10,6 +10,7 @@
 #include "client/menu_panels.hpp"
 #include "features/settings/NpcDirectory.h"
 #include "features/settings/KnownNpcBridge.h"
+#include "features/settings/NativeNpcEditor.h"
 #include "client/menu_diary.hpp"
 #include "features/bgl/MenuLife.h"
 #include "features/narrator/MenuNarrator.h"
@@ -19,6 +20,7 @@
 #include "ui/menu_framework_ui.hpp"
 #include <PrismaUI_F4_Modern_API.h>
 
+#include <cmath>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -47,6 +49,7 @@ client::NpcDirectory<client::SynthClient::ContextReceipt> npcDirectory;
 client::SynthClient::KnownGrant wheelKnownGrant;
 constexpr std::string_view webPrefix = R"({"type":"settings.web.v1",)";
 constexpr std::string_view knownPrefix = R"({"type":"settings.known.v1",)";
+constexpr std::string_view npcEditorPrefix = R"({"type":"settings.npc.v1",)";
 
 // Carry the wheel's exact authority across view creation. Only the first snapshot may bind it.
 struct KnownSettings {
@@ -160,6 +163,12 @@ std::shared_ptr<client::NativeProfiles> profileInspection, profileBase;
 client::SynthClient::ContextReceipt profileInspectionReader, profileBaseOwner;
 std::uint64_t profileInspectionRequest{};
 Clock::time_point profileInspectionDeadline{};
+// The NPC editor's pending operation and its last answered read, which a save binds to.
+std::shared_ptr<client::NativeNpcEditor> npcEditorWork, npcEditorBase;
+client::SynthClient::ContextReceipt npcEditorReader, npcEditorBaseOwner;
+std::uint64_t npcEditorRequest{};
+Clock::time_point npcEditorDeadline{};
+bool settings_open_npc{};
 Clock::time_point settings_timeout{};
 bool settings_inbox{}, edit_queued{}; // protected by gate
 PrismaView settings_dom{};
@@ -237,16 +246,17 @@ void enqueue(PrismaView dom, const char* text, bool settings = false) noexcept {
     std::scoped_lock lock{gate};
     if (!receiving || overflow) return;
     if (!dom && settings != settings_inbox) return;
-    const auto limit = settings ? mcm::Bridge::maximum_command : std::size_t{32768};
-    const auto size = text ? strnlen(text, limit + 1) : 0;
+    const auto size = text ? strnlen(text, std::size_t{32769}) : 0;
     if (settings && !size) return;
     if (dom && settings_dom && dom != settings_dom) return;
     if (dom && dom == settings_dom) mcm::revoke(); // a second DOM retires any live editor
     // Panel reads share the bounded FIFO. A base revision marks a draft save.
     // The pump still validates the complete command before dispatch.
     const std::string_view command{text ? text : "", size};
-    const bool panelRead = (command.starts_with(R"({"type":"settings.profiles.v1",)") &&
-        command.find(R"(,"base":)") == std::string_view::npos) ||
+    // Only NPC editor saves may carry roleplay texts past the ordinary settings command limit.
+    const auto limit = settings && !command.starts_with(npcEditorPrefix) ? mcm::Bridge::maximum_command : std::size_t{32768};
+    const bool panelRead = ((command.starts_with(R"({"type":"settings.profiles.v1",)") ||
+        command.starts_with(npcEditorPrefix)) && command.find(R"(,"base":)") == std::string_view::npos) ||
         command.starts_with(R"({"type":"settings.npcs.v1",)") ||
         command.starts_with(knownPrefix) || command.starts_with(webPrefix) ||
         (command.starts_with(R"({"type":"settings.globals.v1",)") && command.find(R"(,"base":)") == std::string_view::npos);
@@ -448,25 +458,7 @@ constexpr std::uint64_t session_protocol = 2;
 // Saves the title page's Server Address as Server.BaseUrl in SYNTH_custom.ini, the file SYNTH Settings writes.
 // The settings watcher reloads it, and the startup page checks the new address on its next pump.
 static std::string save_address(std::string_view typed) {
-    auto candidate = config::Config{};
-    candidate.server = startup_server;
-    candidate.server.base_url = config::detail::trim(typed);
-    if (candidate.server.base_url.empty()) return "Enter the server address.";
-    if (candidate.server.base_url.size() > 512) return "Enter a shorter address.";
-    try {
-        config::detail::validate(candidate);
-    } catch (const config::ConfigError&) {
-        try {
-            const auto url = config::detail::parse_url(candidate.server.base_url);
-            if (!config::detail::is_loopback_host(url.host))
-                return "A remote server needs an https:// address and AllowRemote=true under [Server] in SYNTH_custom.ini.";
-        } catch (const config::ConfigError&) {}
-        return "Enter a full address, like http://127.0.0.1:8087/synth/.";
-    }
-    std::scoped_lock lock{ui::detail::settings_write_mutex};
-    if (!ui::write_setting("Server", "BaseUrl", candidate.server.base_url))
-        return "SYNTH could not write BaseUrl to SYNTH_custom.ini.";
-    return "Server address saved.";
+    return ui::save_server_address(startup_server, typed).notice;
 }
 
 // Capture again before focus or dispatch, retaining the hotkey recipient even when
@@ -523,6 +515,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         const bool npc_active = !npc_dead && owner->wheel_npc_active(*scene, target);
         const bool npc_follower = target_actor != scene->actors().end() && target_actor->teammate();
         const std::string npc_location = scene->world() ? scene->world()->location : std::string{};
+        // The snapshot keeps the race's editor ID for targeting; the wheel shows its displayed name, or nothing.
+        std::string npc_race;
+        if (const auto* actor = RE::TESForm::GetFormByID<RE::Actor>(target.form_id); actor && actor->race) {
+            const char* name = actor->race->GetFullName();
+            if (name && *name) npc_race.assign(name, std::min<std::size_t>(std::strlen(name), 64));
+        }
         Codec::Permissions allowed{.chat = npc_active, .send = npc_active, .activate = !npc_dead,
                                    .deactivate = npc_active && owner->can_deactivate_npc(*scene, target),
                                    .portrait = npc_active,
@@ -572,6 +570,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
         allowed.narrator = owner->narrator_menu_ready();
         allowed.narrator_address = allowed.narrator && owner->narrator_address_ready();
+        allowed.narrator_chorus = allowed.narrator && owner->narrator_chorus_ready();
         if (owner->connection_ready()) {
             allowed.voice_ticket = ui::detail::voice_import.ticket();
             allowed.locations = owner->location_readback().phase != utilities::LocationReadback::Phase::unavailable;
@@ -584,8 +583,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             scene->player().playthrough_id() != target.playthrough_id)) return false;
         allowed.initial_utilities = utilities;
         allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
+        allowed.place_stored = owner->place_stored(*scene);
+        const auto info_hud = ui::MenuFramework::status_hud_shown();
+        allowed.info_hud = info_hud.has_value();
         const auto state = codec.open(*scene, target.session, token, rows, allowed, true,
-                                      npc_location, npc_follower, npc_active, npc_dead, mod_version());
+                                      npc_location, npc_follower, npc_active, npc_dead, mod_version(), npc_race,
+                                      info_hud.value_or(false));
         if (state.empty()) return false;
         if (!focus_view()) return false;
         if (wheelDirectoryOwner && scene->player().playthrough_id() == target.playthrough_id) {
@@ -645,6 +648,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (mcm::owner.load() != mcm::Owner::render) return false;
         hud::submit(previous, target.session, *event.hud);
         return true;
+    }
+    if (event.info_hud) {
+        // The same switch as the Status HUD hotkey; the menu stays open and shows the new state.
+        ui::MenuFramework::toggle_status_hud();
+        const auto shown = ui::MenuFramework::status_hud_shown();
+        return shown && publish(epoch, codec.info_hud_reply(*scene, previous, event.info_hud, *shown));
     }
     if (event.narrator) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
@@ -748,6 +757,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (epoch != serial || session.is_cancelled() || !foreground() || !available() || captures_input()) return true;
         settings_session = session;
         utilities_return = std::move(back);
+        // The wheel Profile slot opens the menu target in the NPC editor. It needs the captured group.
+        settings_open_npc = event.settings_npc && directory.active();
         npcDirectory = std::move(directory);
         if (knownOwner) {
             knownSettings.receipt = std::move(knownOwner);
@@ -1071,11 +1082,10 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
                     protocol_native::player_mood_mode(controls.selection.mode) &&
                     owner.submit_text(scene, std::move(picker->text), &draft, nullptr, false, &*picker->action);
                 if (!view || epoch != serial) return true;
-                if (sent) {
-                    close();
-                    return true;
-                }
-                return publish(epoch, codec.interactState("refused")) || fail();
+                // CHIM 4 shows a result card instead of closing. A sent card closes after a moment, since speech waits
+                // while this menu is open.
+                if (sent) exchange->expires = Clock::now() + std::chrono::milliseconds{1500};
+                return publish(epoch, codec.interactState(sent ? "sent" : "refused")) || fail();
             }
             picker->step = Step::resume;
             // Require a document echo sent after the menu close, including on a fast server.
@@ -1214,6 +1224,12 @@ void close() noexcept {
         profileBase.reset();
         profileBaseOwner.reset();
         profileInspectionRequest = 0;
+        npcEditorWork.reset();
+        npcEditorBase.reset();
+        npcEditorReader.reset();
+        npcEditorBaseOwner.reset();
+        npcEditorRequest = 0;
+        settings_open_npc = false;
         settings_timeout = {};
     }
     if (startup_generation && startup_probe) startup_probe->request_stop();
@@ -1331,12 +1347,21 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
     native_choices = nearby;
     scene_id = scene.world()->scene;
     frozen = {*recipient};
-    rows = {{target.form_id, target.display_name, {}}};
+    // Straight-line game units from the player, as CHIM 4's scene list shows; zero when the actor is not in this capture.
+    const auto distance = [&](std::uint32_t form) -> std::uint32_t {
+        const auto it = std::ranges::find(scene.actors(), form, &core::ActorSnapshot::form_id);
+        if (it == scene.actors().end()) return 0;
+        const auto& a = it->position();
+        const auto& b = scene.player().position();
+        const double units = std::hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+        return std::isfinite(units) && units < 1e9 ? static_cast<std::uint32_t>(units) : 0;
+    };
+    rows = {{target.form_id, target.display_name, {}, true, distance(target.form_id)}};
     for (const auto& other : nearby) {
         if (rows.size() >= 16) break;
         if (other.display_name.empty() || std::ranges::find(rows, other.form_id, &Codec::Row::form) != rows.end()) continue;
         frozen.push_back(other);
-        rows.push_back({other.form_id, other.display_name, {}});
+        rows.push_back({other.form_id, other.display_name, {}, true, distance(other.form_id)});
     }
     return create_view();
 }
@@ -1467,6 +1492,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         const auto editor = commonView.lock();
         if (!utilities_return || settings_timeout != Clock::time_point{} ||
             (editor && editor->bridge.busy()) || (profileInspection && !profileInspection->expected.empty()) ||
+            (npcEditorWork && npcEditorWork->editor == "save") ||
             !mcm::leave_for_utilities(page, settings_revision, event.command)) return true;
         auto back = std::move(*utilities_return);
         close();
@@ -1497,7 +1523,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         if (event.command.starts_with(webPrefix)) {
             // A reopened page may not have visited Globals yet. Check the retained session draft.
             const auto editor = argOwner.commonEditor().lock();
-            if (!settings_revision || settings_timeout != Clock::time_point{} || (editor && editor->bridge.blocksWeb()) || profileInspection ||
+            if (!settings_revision || settings_timeout != Clock::time_point{} || (editor && editor->bridge.blocksWeb()) || profileInspection || npcEditorWork ||
                 !sampleReady().value_or(false) || !foreground() || !available() || !views.IsValid(view) ||
                 !views.HasFocus(view) || !mcm::ready_for_web(page)) return true;
             using Page = client::PluginSession::DashboardPage;
@@ -1545,6 +1571,47 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                     }
                 }
             }
+            return true;
+        }
+        if (event.command.starts_with(npcEditorPrefix)) {
+            if (!settings_revision) return false;
+            auto work = std::make_shared<client::NativeNpcEditor>();
+            work->opening = page.opening;
+            work->generation = page.generation;
+            work->request = npcEditorRequest + 1;
+            const auto receipt = argOwner.globalsReceipt(*settings_session);
+            // Ignore duplicates without retiring a newer request or consuming its sequence.
+            if (!work->accept(event.command, npcEditorBase.get())) return true;
+            bool valid = work->editor == "save" ? receipt == npcEditorBaseOwner : false;
+            // A read names a listed NPC. Resolve it to the placement the web handoff would open.
+            if (work->editor == "read" && receipt) {
+                if (knownSettings.receipt && knownSettings.bridge && knownBound.value_or(false) &&
+                    knownSettings.receipt->playthrough_id == receipt->playthrough_id &&
+                    work->target == "known:" + std::to_string(knownSettings.bridge->displayedRequest())) {
+                    if (const auto item = knownSettings.bridge->editor()) {
+                        work->actor = "local-" + item->local;
+                        work->plugin = item->plugin;
+                        valid = true;
+                    }
+                } else if (work->target.starts_with("group:")) {
+                    const auto& group = npcDirectory.editors(argOwner.diary_receipt(*settings_session));
+                    for (std::size_t i = 0; i < group.size(); ++i) {
+                        if (work->target != "group:" + std::to_string(npcDirectory.displayedRequest()) + ":" + std::to_string(i) ||
+                            group[i].playthrough_id != receipt->playthrough_id) continue;
+                        work->actor = group[i].form_id;
+                        work->plugin = group[i].origin_plugin;
+                        valid = true;
+                    }
+                }
+            }
+            npcEditorBase.reset();
+            npcEditorBaseOwner.reset();
+            npcEditorRequest = work->request;
+            npcEditorWork = work;
+            npcEditorReader = receipt;
+            npcEditorDeadline = now + std::chrono::seconds{9};
+            if (!valid || !npcEditorReader || !argOwner.readNpcEditor(work, npcEditorReader))
+                work->result.store(std::make_shared<const std::string>(work->unavailable()));
             return true;
         }
         if (event.command.starts_with(R"({"type":"settings.profiles.v1",)")) {
@@ -1615,12 +1682,33 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                 return true;
             }
         }
+        if (npcEditorWork) {
+            auto answer = npcEditorWork->result.load();
+            if (now >= npcEditorDeadline || (answer && (!npcEditorReader || argOwner.globalsReceipt(*settings_session) != npcEditorReader)))
+                answer = std::make_shared<const std::string>(npcEditorWork->unavailable());
+            if (answer) {
+                if (*answer != npcEditorWork->unavailable()) {
+                    npcEditorBase = npcEditorWork;
+                    npcEditorBaseOwner = npcEditorReader;
+                }
+                npcEditorWork.reset();
+                npcEditorReader.reset();
+                interop.InteropCall(view, mcm::Bridge::receiver, answer->c_str());
+                return true;
+            }
+        }
         if (expected_echo.empty()) {
             if (auto reply = mcm::take(page)) {
                 settings_timeout = {};
                 if (reply->empty()) return mcm::live() == page; // ignore malformed or replayed events
                 if (!settings_revision && reply->ends_with('}') && reply->size() + 11 <= 65536)
                     reply->insert(reply->size() - 1, R"(,"web":true)");
+                // This host answers settings.npc.v1. Older views ignore the flag.
+                if (!settings_revision && reply->ends_with('}') && reply->size() + 17 <= 65536)
+                    reply->insert(reply->size() - 1, R"(,"npcEditor":true)");
+                if (!settings_revision && std::exchange(settings_open_npc, false) && reply->ends_with('}') &&
+                    reply->size() + 15 <= 65536)
+                    reply->insert(reply->size() - 1, R"(,"openNpc":true)");
                 if (!settings_revision && knownSettings.receipt && !pumpKnown({}, &*reply)) return false;
                 ++settings_revision;
                 next_probe = now;

@@ -270,6 +270,8 @@ body .synth-subnav .tab-button {
     white-space: nowrap;
 }
 .synth-subnav .tab-buttons { flex-wrap: wrap; justify-content: center; min-width: 0; }
+/* The Control Panel's longer World Knowledge labels: slightly narrower tabs keep Diagnostics and Monitoring on one row. */
+@media (min-width: 901px) { .synth-subnav:has([data-category="diagnostics"]) .tab-button { padding-inline: 8px; } }
 @media (max-width: 900px) {
     .synth-subnav .tab-buttons { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: thin; }
     .synth-subnav .tab-groups .tab-group { flex: 1 1 100%; flex-direction: row; align-items: center; padding: 3px 6px; }

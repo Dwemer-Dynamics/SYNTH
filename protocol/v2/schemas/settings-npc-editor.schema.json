@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/settings-npc-editor.schema.json",
+  "title": "Flat NPC editor POST bodies and successful replies",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "session_id", "playthrough_id", "generation", "context_request_id", "context_sequence", "opening", "request_id"],
+  "properties": {
+    "type": {"enum": ["settings.npc.v1", "settings.npc.save.v1"]},
+    "session_id": {"$ref": "#/$defs/id"},
+    "playthrough_id": {"$ref": "#/$defs/id"},
+    "context_request_id": {"$ref": "#/$defs/id"},
+    "context_sequence": {"$ref": "#/$defs/sequence"},
+    "generation": {"$ref": "#/$defs/sequence"},
+    "opening": {"$ref": "#/$defs/sequence"},
+    "request_id": {"$ref": "#/$defs/sequence"},
+    "actor": {"type": "string", "pattern": "^(?:0x(?!FF)[0-9A-F]{8}|local-[0-9a-f]{6})$"},
+    "plugin": {"type": "string", "minLength": 5, "maxLength": 255, "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+\\.(?:[eE][sS][mMpPlL])$"},
+    "npc": {"$ref": "#/$defs/record"},
+    "expected": {"$ref": "#/$defs/hash"},
+    "columns": {
+      "type": "object",
+      "additionalProperties": false,
+      "not": {"maxProperties": 0},
+      "properties": {
+        "core": {"$ref": "#/$defs/text"},
+        "npc_static_bio": {"$ref": "#/$defs/text"},
+        "appearance": {"$ref": "#/$defs/text"},
+        "personality": {"$ref": "#/$defs/text"},
+        "occupation": {"$ref": "#/$defs/text"},
+        "speechstyle": {"$ref": "#/$defs/text"},
+        "voiceid": {"type": "string", "maxLength": 256},
+        "tags": {"$ref": "#/$defs/text"},
+        "worldknowledge_tags": {"$ref": "#/$defs/text"},
+        "emote_moods": {"$ref": "#/$defs/text"}
+      }
+    },
+    "ok": {"type": "boolean", "const": true},
+    "outcome": {"enum": ["read", "saved", "conflict", "refused"]},
+    "message": {"type": "string", "minLength": 1, "maxLength": 200},
+    "values": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["npc"],
+      "properties": {
+        "npc": {"$ref": "#/$defs/npc"}
+      }
+    }
+  },
+  "oneOf": [
+    {"properties": {"type": {"const": "settings.npc.v1"}}, "required": ["actor", "plugin"], "maxProperties": 10, "not": {"anyOf": [{"required": ["ok"]}, {"required": ["npc"]}, {"required": ["expected"]}, {"required": ["columns"]}]}},
+    {"properties": {"type": {"const": "settings.npc.save.v1"}}, "required": ["actor", "plugin", "npc", "expected", "columns"], "maxProperties": 13, "not": {"required": ["ok"]}},
+    {"required": ["ok", "outcome", "values"], "not": {"anyOf": [{"required": ["actor"]}, {"required": ["plugin"]}, {"required": ["npc"]}, {"required": ["expected"]}, {"required": ["columns"]}]}, "if": {"properties": {"outcome": {"enum": ["conflict", "refused"]}}}, "then": {"required": ["message"]}, "else": {"not": {"required": ["message"]}}}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "sequence": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "record": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+    "text": {"type": "string", "maxLength": 8000},
+    "npc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "revision", "name", "gender", "race", "base", "refid", "profile", "goals", "texts"],
+      "properties": {
+        "id": {"$ref": "#/$defs/record"},
+        "revision": {"$ref": "#/$defs/hash"},
+        "name": {"type": "string", "maxLength": 128},
+        "gender": {"type": "string", "maxLength": 64},
+        "race": {"type": "string", "maxLength": 128},
+        "base": {"type": "string", "maxLength": 64},
+        "refid": {"type": "string", "maxLength": 16},
+        "profile": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 128}, {"type": "null"}]},
+        "goals": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]},
+        "texts": {"type": "object", "additionalProperties": false, "required": ["core", "npc_static_bio", "appearance", "personality", "occupation", "speechstyle", "voiceid", "tags", "worldknowledge_tags", "emote_moods"], "properties": {"core": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "npc_static_bio": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "appearance": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "personality": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "occupation": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "speechstyle": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "voiceid": {"anyOf": [{"type": "string", "maxLength": 256}, {"type": "null"}]}, "tags": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "worldknowledge_tags": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "emote_moods": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}}}
+      }
+    }
+  }
+}

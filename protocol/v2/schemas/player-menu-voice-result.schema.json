@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/player-menu-voice-result.schema.json",
+  "title": "SYNTH JSON answer to Voice My Dialogue Choices: enabled or disabled for a probe; disabled, skipped or failed for a line. A voiced line answers 200 audio/wav instead",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "outcome"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.player_voice.menu_line.result.v1"
+    },
+    "outcome": {
+      "enum": [
+        "enabled",
+        "disabled",
+        "skipped",
+        "failed"
+      ]
+    },
+    "skip_goodbye": {
+      "$comment": "Probe answered enabled only: goodbye lines are not voiced",
+      "type": "boolean"
+    }
+  }
+}

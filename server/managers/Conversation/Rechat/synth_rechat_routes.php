@@ -607,7 +607,8 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
                 && !$spectating && !isset($marked['payload']['gesture']) && !isset($marked['payload']['drunk_until_ticks'])
                 && strlen($marked['payload']['text'] ?? '') <= 160) {
                 $mood = strtolower(trim(strval($metadata['metadata']['mood'] ?? '')));
-                $marked['payload']['rechat_timing'] = $mood === 'angry' ? 'interrupt' : 'overlap';
+                $timing = \Synth\Managers\Conversation\ConversationManager::rechatTimingFor($mood);
+                if ($timing !== null) $marked['payload']['rechat_timing'] = $timing;
             }
             if (!$privateObjectSpeaker && synth_rechat_can_prepare($event) && !$spectating && !isset($marked['payload']['gesture'])
                 && !isset($marked['payload']['drunk_until_ticks'])) {

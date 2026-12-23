@@ -8,7 +8,7 @@
 {% extends 'layouts/library.twig' %}
 {% set page = {key: 'biographies', class: 'library-page biographies-page', title: 'NPC Biographies', note: 'The biographies new NPCs start with: stock, uploaded and your own'} %}
 {% set library = {noun: 'biographies', add_label: 'Add Biography', search_label: 'Search NPC names...', kind: 'npcbio', delete_words: 'DELETE ALL BIOGRAPHIES'} %}
-{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/biographies.css">{% endblock %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/biographies.css?v=wp16-1">{% endblock %}
 {% block library_cards %}
 <div class="bio-cards" data-library-files data-kind="{{ library.kind }}" data-delete-words="{{ library.delete_words }}">
     <details class="synth-card library-card">
@@ -18,17 +18,17 @@
             <button type="submit" class="btn-primary" disabled>Preview CSV</button>
         </form>
         <div class="library-files">
-            <a class="button" href="{{ api_root_path }}/library/npcbio/example.csv" download>Example CSV</a>
-            <a class="button" href="{{ api_root_path }}/library/npcbio/export.csv" download>Export yours</a>
+            <a class="button" href="{{ api_root_path }}/library/npcbio/example.csv" download>Download Example CSV</a>
+            <a class="button" href="{{ api_root_path }}/library/npcbio/export.csv" download>Export My Biographies (CSV)</a>
         </div>
         <p>A CSV row replaces your template with the same name. Columns: npc_name, core, then the optional fields in the order of the example file.</p>
     </details>
     <details class="synth-card library-card">
         <summary><h2>Database Management</h2></summary>
         <p>Templates apply only when a new NPC registers. Edit NPCs that are already active in SYNTH NPCs.</p>
-        <p>Stock templates stay read-only. <strong>Edit copy</strong> saves your own template under the same name, and deleting it brings the stock one back.</p>
+        <p>Stock templates stay read-only. <strong>Edit Copy</strong> saves your own template under the same name, and deleting it brings the stock one back.</p>
         <p>Deleting all your templates cannot be undone. Stock templates stay.</p>
-        <div class="library-files"><button type="button" class="danger" data-library-delete-all>Delete all of yours</button></div>
+        <div class="library-files"><button type="button" class="btn-danger" data-library-delete-all>Delete All Custom &amp; Manual Biographies</button></div>
     </details>
 </div>
 <p class="synth-status" data-library-files-status role="status"></p>
