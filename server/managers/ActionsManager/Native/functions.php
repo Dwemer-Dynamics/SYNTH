@@ -246,6 +246,10 @@ function synthBuildTravelToActionPayload($destinationName, $existingPayload = nu
         : $destinationName;
 
     $resolvedLocation = synthResolveLocationForTravelAction($destinationName);
+    // TravelTo starts anywhere (outdoors, interiors, walled settlements) and replaces active companion orders.
+    $payload["anywhere"] = true;
+    $payload["replaces_active_order"] = true;
+
     if (is_array($resolvedLocation)) {
         $payload["location"] = $resolvedLocation["name"];
         $payload["target"] = $resolvedLocation["name"];
@@ -471,6 +475,13 @@ function synthActionCodeIsNegotiated(string $codeName): bool
     }
     if ($codeName===\Synth\Managers\ActionsManager\FollowActorOrder::CODE && ($event['protocol_version'] ?? 1)===2
         && !\Synth\Managers\ActionsManager\FollowActorOrder::supported($event)) return false;
+    if ($codeName===\Synth\Managers\ActionsManager\GoThroughAction::CODE) {
+        return \Synth\Managers\ActionsManager\GoThroughAction::supported($event)
+            && \Synth\Managers\ActionsManager\GoThroughAction::candidates($event) !== [];
+    }
+    if ($codeName==='TravelTo' && !\Synth\Managers\ActionsManager\TurnActionScope::travelToAllowed($event)) {
+        return false;
+    }
     // Use PipVision: owned flat player lines only, while ACTION_USE_PIPVISION is on and a vision connector is set.
     if ($codeName === 'UsePipVision' && !\Synth\Managers\ActionsManager\UsePipVision::offered($event)) return false;
     // PerformSong: server-owned action negotiated via music.performance.v1, live performer_role, MUSIC_CONNECTOR_ID > 0, and Option B eligibility.
@@ -1073,11 +1084,23 @@ function buildFunctionExecutionContextFromResponse($parsedResponse)
     }
     $parameterValue = $parsedResponse["target"] ?? "";
     $missingRequired = [];
+    $rejected = false;
 
     if (in_array($functionCodeName,['WaitHere','ReleaseWait','OpenInventory','FollowPlayer','StopFollowing','TakeASeat'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
-        // Preserve every raw non-speech field; only shared exact-empty placeholders are not wait arguments.
+        // Preserve every raw non-speech field; empty placeholders ("", "none", "null", "n/a") are not wait arguments.
         $parameterValue=array_diff_key($parsedResponse,array_flip(['action','character','listener','mood','message','lang','emotion','emotion_intensity']));
-        foreach (['target','item','amount'] as $key) if (($parameterValue[$key] ?? null)==='') unset($parameterValue[$key]);
+        foreach (['target','item'] as $key) {
+            if (is_string($parameterValue[$key] ?? null) && \Synth\Managers\ActionsManager\ActionDeclaration::isBlankArgument($parameterValue[$key])) {
+                unset($parameterValue[$key]);
+            }
+        }
+        if (($parameterValue['amount'] ?? null)==='') unset($parameterValue['amount']);
+    } elseif ($functionCodeName === 'Surrender') {
+        $parameterValue = '';
+        if (!\Synth\Managers\ActionsManager\CombatDecideFirst::acceptsSurrenderArguments(is_array($parsedResponse) ? $parsedResponse : [])) {
+            $missingRequired = ['target'];
+            $rejected = true;
+        }
     } elseif (in_array($functionCodeName,['Barter','GiveItemTo','GiveCapsTo','TakeCapsFromPlayer','TakeItemFromPlayer'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
         // Keep action fields separate from speech before strict transfer validation.
         $parameterValue = array_diff_key($parsedResponse, array_flip([
@@ -1092,9 +1115,25 @@ function buildFunctionExecutionContextFromResponse($parsedResponse)
         if (in_array($functionCodeName,['GiveItemTo','TakeItemFromPlayer'],true) && $quantity === '') unset($parameterValue['amount']);
         // A sale's amount is its price; an empty price is no offer, never a default.
         if ($functionCodeName === 'Barter' && $quantity === '') unset($parameterValue['amount']);
-        // The shared speech envelope requires an item field. Only its exact empty placeholder is not a caps argument.
-        if (in_array($functionCodeName,['GiveCapsTo','TakeCapsFromPlayer'],true) && ($parameterValue['item'] ?? null) === '') unset($parameterValue['item']);
+        // The shared speech envelope requires an item field. Blank placeholders ("", "none", "null", "n/a") are not caps arguments.
+        if (in_array($functionCodeName,['GiveCapsTo','TakeCapsFromPlayer'],true)
+            && is_string($parameterValue['item'] ?? null)
+            && \Synth\Managers\ActionsManager\ActionDeclaration::isBlankArgument($parameterValue['item'])) {
+            unset($parameterValue['item']);
+        }
+        if ($functionCodeName === 'TakeCapsFromPlayer') {
+            $normalizedCaps = \Synth\Managers\ActionsManager\PlayerExchange::normalizeTakeCapsArguments($parameterValue);
+            if ($normalizedCaps !== null) {
+                $parameterValue = $normalizedCaps;
+            }
+        }
     } elseif (is_array($functionDef)) {
+        if (is_array($parsedResponse) && $functionDef !== null) {
+            $decl = \Synth\Managers\ActionsManager\ActionDefinitions::forCode($functionCodeName);
+            if ($decl?->forbidsModelArguments() === true) {
+                $parsedResponse = \Synth\Managers\ActionsManager\ActionDeclaration::normalizeBlankArguments($parsedResponse);
+            }
+        }
         $parameterData = buildFunctionParameterValueFromResponse($functionDef, is_array($parsedResponse) ? $parsedResponse : []);
         $parameterValue = $parameterData["parameter_value"];
         $missingRequired = $parameterData["missing_required"];
@@ -1108,6 +1147,7 @@ function buildFunctionExecutionContextFromResponse($parsedResponse)
         "parameter_value" => $parameterValue,
         "parameter_string" => buildFunctionExecutionParameter($functionCodeName, $parameterValue),
         "missing_required" => $missingRequired,
+        "rejected" => $rejected,
         "has_required_parameters" => functionDefinitionHasRequiredParameters($functionDef),
         "parameter_is_empty" => functionExecutionParameterValueIsEmpty($parameterValue),
     ];
@@ -1132,6 +1172,11 @@ function queueFunctionExecutionCommand(&$commandBuffer, &$alreadySent, $executio
     $missingRequired = $executionContext["missing_required"] ?? [];
     if (count($missingRequired) > 0) {
         Logger::warn("{$connectorName}: Missing required parameter(s) for " . strval($executionContext["function_code_name"] ?? $actionName) . ": " . implode(", ", $missingRequired));
+    }
+
+    if (!empty($executionContext["rejected"])) {
+        Logger::warn("{$connectorName}: Rejected invalid argument(s) for " . strval($executionContext["function_code_name"] ?? $actionName));
+        return false;
     }
 
     if (!empty($executionContext["has_required_parameters"]) && !empty($executionContext["parameter_is_empty"])) {

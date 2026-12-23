@@ -23,24 +23,25 @@ namespace synth::client {
         name == "interact_recipe";
 }
 
-// VR runs every NPC action but Sleep (no VR bed scan), Take Held Item (no VR held item) and Interact Recipe (its described
-// wheel action is flat) through VrNpcAction.
+// VR runs every NPC action except Take Held Item (no VR held item) and Interact Recipe (its described wheel action is
+// flat) through VrNpcAction. Sleep uses VrNpcAction's cell bed scan and VR SYNTHWait.pex SleepByFormIds.
 [[nodiscard]] inline bool is_vr_npc_action(std::string_view name) noexcept {
-    return is_npc_action(name) && name != "sleep" && name != "take_held_item" && name != "interact_recipe";
+    return is_npc_action(name) && name != "take_held_item" && name != "interact_recipe";
 }
 
-// Flat always lists these; VR lists its subset only once its adapter is ready (vr_adapter_ready), so the server never
-// sends VR an action it cannot run. Take Held Item and Interact Recipe are listed on their own at the end of the manifest
-// (ContextPublication::capabilities).
+// Flat always lists these; VR lists its 7 core actions once its adapter is ready (vr_adapter_ready), keeping the 128-cap
+// first-launch budget intact, while action.sleep is appended in the capabilities_max >= 256 VR tail of
+// ContextPublication::capabilities. Take Held Item and Interact Recipe are listed on their own at the end of the manifest.
 inline void append_npc_action_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant,
                                            bool vr_adapter_ready = false) {
     if (variant != core::RuntimeVariant::flat && (variant != core::RuntimeVariant::vr || !vr_adapter_ready)) return;
     for (const auto* name : {"come_closer", "move_to", "surrender", "return_home", "sleep", "make_follower", "pickup_item", "go_to_place"})
-        if (variant == core::RuntimeVariant::flat || is_vr_npc_action(name)) capabilities.push_back(std::string{"action."} + name);
+        if (variant == core::RuntimeVariant::flat || (is_vr_npc_action(name) && std::string_view{name} != "sleep"))
+            capabilities.push_back(std::string{"action."} + name);
 }
 
 // Use PipVision: the exact capability, empty arguments and no target. The session freezes the frame for the action's
-// actor (VisualCapture::begin_action) and checks that actor live there; VR never advertises it, so never receives it.
+// actor (VisualCapture::begin_action) and checks that actor live there (flat or VR HMD desktop mirror).
 [[nodiscard]] inline bool is_use_pipvision(const protocol_native::Action& action) {
     return action.name == "use_pipvision" && action.capability == "action.use_pipvision" && !action.target &&
         action.arguments.is_object() && action.arguments.as_object().empty() && !action.action_id.empty();

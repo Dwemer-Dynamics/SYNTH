@@ -152,6 +152,12 @@ final class ActionCatalog
                 $need('A music preset selected in Global Settings.', $settings('MUSIC_CONNECTOR_ID'),
                     'Settings', $read(static fn (): bool => PerformSongAction::hasMusicConnector())),
             ],
+            // TravelTo is offered to any managed NPC (with or without Background Life), starts anywhere including
+            // interiors and walled settlements, replaces active orders, and refuses only inside an active quest scene.
+            'TravelTo' => [],
+            GoThroughAction::CODE => [
+                $need('Nearby load doors attested by the game client (flat only; no Background Life required).', '', '', null),
+            ],
             default => [],
         };
     }

@@ -153,7 +153,10 @@ public:
                                                              bool vr_reading_text = false, bool vr_save_rollback = false,
                                                              bool vr_combat_awareness = false,
                                                              bool background_npcs = false,
-                                                             bool npc_views = false) {
+                                                             bool npc_views = false,
+                                                             bool vr_detail_events = false,
+                                                             bool vr_frik = false,
+                                                             bool vr_bring_npc = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -559,6 +562,23 @@ public:
         if (variant == core::RuntimeVariant::flat && world_events_available && capabilities_max >= 256 &&
             result.size() + 2 <= capabilities_max)
             result.insert(result.end(), {"context.world_events.discovery.v1", "context.pickup_minimum.v1"});
+        // VR 256-capability tail (A107-VR1): appended only once the server advertised capabilities_max >= 256 so a
+        // saturated 128-cap first-launch VR init never drops protocol.capabilities_max.v1, agents.deactivate.v1,
+        // music.performance.v1 or context.actor_factions.
+        if (variant == core::RuntimeVariant::vr && capabilities_max >= 256) {
+            if (vr_detail_events && world_events_available &&
+                std::ranges::contains(result, "context.world_events.vr.v1") &&
+                result.size() < capabilities_max)
+                result.push_back("context.world_events.vr_detail.v1");
+            if (vr_frik && result.size() < capabilities_max)
+                result.push_back("runtime.frik");
+            if (vr_npc_actions && result.size() < capabilities_max)
+                result.push_back("action.sleep");
+            if (use_pipvision && result.size() < capabilities_max)
+                result.push_back("action.use_pipvision");
+            if (vr_bring_npc && player_confirm_available && result.size() < capabilities_max)
+                result.push_back("action.bring_npc");
+        }
         return result;
     }
 

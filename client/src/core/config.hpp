@@ -248,6 +248,7 @@ struct VrContextConfig {
     bool reading_text{};   // Book and magazine text read from the opened book's form.
     bool save_rollback{};  // The Keep or Delete question in the game's message box after loading an older save.
     bool combat_awareness{};  // Combat contacts, enemy awareness and Attack from mapped native IDs.
+    bool detail_events{};  // Lock, terminal hack, crafting, settlement building and perks from mapped native IDs.
 };
 
 // Flat passive overlays. Invalid display preferences fall back independently.
@@ -479,11 +480,75 @@ inline void validate(Config& config) {
     if (config.server.base_url.back() != '/') config.server.base_url.push_back('/');
 }
 
+inline bool apply_vr(Config& config,
+                     std::string_view section,
+                     std::string_view key,
+                     std::string_view value,
+                     const std::string& qualified) {
+    if (section == "VRHaptics" && key == "Enabled")
+        config.vr_haptics.enabled = parse_bool(value, qualified);
+    else if (section == "VRHaptics" && key == "Strength")
+        config.vr_haptics.strength = parse_range(value, 0, 100, qualified);
+    else if (section == "VRHaptics" && key == "Hand") {
+        using Hand = VrHapticsConfig::Hand;
+        const auto hand = lower(trim(value));
+        if (hand == "dominant") config.vr_haptics.hand = Hand::dominant;
+        else if (hand == "left") config.vr_haptics.hand = Hand::left;
+        else if (hand == "right") config.vr_haptics.hand = Hand::right;
+        else if (hand == "both") config.vr_haptics.hand = Hand::both;
+        else throw ConfigError{"invalid enum value for " + qualified};
+    }
+    else if (section == "VRHaptics" && key == "LeftHanded")
+        config.vr_haptics.left_handed = parse_bool(value, qualified);
+    else if (section == "VRWrist" && key == "Mode") {
+        using Mode = VrWristConfig::Mode;
+        const auto mode = lower(trim(value));
+        if (mode == "off") config.vr_wrist.mode = Mode::off;
+        else if (mode == "glance") config.vr_wrist.mode = Mode::glance;
+        else if (mode == "always") config.vr_wrist.mode = Mode::always;
+        else throw ConfigError{"invalid enum value for " + qualified};
+    }
+    else if (section == "VRWrist" && key == "Hand") {
+        using Hand = VrWristConfig::Hand;
+        const auto hand = lower(trim(value));
+        if (hand == "nondominant") config.vr_wrist.hand = Hand::non_dominant;
+        else if (hand == "left") config.vr_wrist.hand = Hand::left;
+        else if (hand == "right") config.vr_wrist.hand = Hand::right;
+        else throw ConfigError{"invalid enum value for " + qualified};
+    }
+    else if (section == "VRSubtitles" && key == "Directional")
+        config.vr_subtitles.directional = parse_bool(value, qualified);
+    else if (section == "VRSubtitles" && key == "Names")
+        config.vr_subtitles.names = parse_bool(value, qualified);
+    else if (section == "VRSubtitles" && key == "Arrows")
+        config.vr_subtitles.arrows = parse_bool(value, qualified);
+    else if (section == "VRSubtitles" && key == "MaxCharacters")
+        config.vr_subtitles.max_characters = parse_range(value, 0, 4096, qualified);
+    else if (section == "VRGestures" && key == "HeadNodShake")
+        config.vr_gestures.head_nod_shake = parse_bool(value, qualified);
+    else if (section == "VRGestures" && key == "Wave")
+        config.vr_gestures.wave = parse_bool(value, qualified);
+    else if (section == "VRFrik" && key == "Enabled")
+        config.vr_frik.enabled = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "CombatAwareness")
+        config.vr_context.combat_awareness = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "DetailEvents")
+        config.vr_context.detail_events = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "ReadingText")
+        config.vr_context.reading_text = parse_bool(value, qualified);
+    else if (section == "VRContext" && key == "SaveRollback")
+        config.vr_context.save_rollback = parse_bool(value, qualified);
+    else
+        return false;
+    return true;
+}
+
 inline void apply(Config& config,
                   std::string_view section,
                   std::string_view key,
                   std::string_view value) {
     const auto qualified = std::string{section} + "." + std::string{key};
+    if (apply_vr(config, section, key, value, qualified)) return;
     if (section == "Server" && key == "BaseUrl") config.server.base_url = trim(value);
     else if (section == "Server" && key == "ConnectTimeoutMs")
         config.server.connect_timeout_ms = parse_range(value, 1, 60'000, qualified);
@@ -722,57 +787,6 @@ inline void apply(Config& config,
     }
     else if (section == "Tools" && key == "InitializeSYNTH")
         config.tools.initialize_requested = parse_bool(value, qualified);
-    else if (section == "VRHaptics" && key == "Enabled")
-        config.vr_haptics.enabled = parse_bool(value, qualified);
-    else if (section == "VRHaptics" && key == "Strength")
-        config.vr_haptics.strength = parse_range(value, 0, 100, qualified);
-    else if (section == "VRHaptics" && key == "Hand") {
-        using Hand = VrHapticsConfig::Hand;
-        const auto hand = lower(trim(value));
-        if (hand == "dominant") config.vr_haptics.hand = Hand::dominant;
-        else if (hand == "left") config.vr_haptics.hand = Hand::left;
-        else if (hand == "right") config.vr_haptics.hand = Hand::right;
-        else if (hand == "both") config.vr_haptics.hand = Hand::both;
-        else throw ConfigError{"invalid enum value for " + qualified};
-    }
-    else if (section == "VRHaptics" && key == "LeftHanded")
-        config.vr_haptics.left_handed = parse_bool(value, qualified);
-    else if (section == "VRWrist" && key == "Mode") {
-        using Mode = VrWristConfig::Mode;
-        const auto mode = lower(trim(value));
-        if (mode == "off") config.vr_wrist.mode = Mode::off;
-        else if (mode == "glance") config.vr_wrist.mode = Mode::glance;
-        else if (mode == "always") config.vr_wrist.mode = Mode::always;
-        else throw ConfigError{"invalid enum value for " + qualified};
-    }
-    else if (section == "VRWrist" && key == "Hand") {
-        using Hand = VrWristConfig::Hand;
-        const auto hand = lower(trim(value));
-        if (hand == "nondominant") config.vr_wrist.hand = Hand::non_dominant;
-        else if (hand == "left") config.vr_wrist.hand = Hand::left;
-        else if (hand == "right") config.vr_wrist.hand = Hand::right;
-        else throw ConfigError{"invalid enum value for " + qualified};
-    }
-    else if (section == "VRSubtitles" && key == "Directional")
-        config.vr_subtitles.directional = parse_bool(value, qualified);
-    else if (section == "VRSubtitles" && key == "Names")
-        config.vr_subtitles.names = parse_bool(value, qualified);
-    else if (section == "VRSubtitles" && key == "Arrows")
-        config.vr_subtitles.arrows = parse_bool(value, qualified);
-    else if (section == "VRSubtitles" && key == "MaxCharacters")
-        config.vr_subtitles.max_characters = parse_range(value, 0, 4096, qualified);
-    else if (section == "VRGestures" && key == "HeadNodShake")
-        config.vr_gestures.head_nod_shake = parse_bool(value, qualified);
-    else if (section == "VRGestures" && key == "Wave")
-        config.vr_gestures.wave = parse_bool(value, qualified);
-    else if (section == "VRFrik" && key == "Enabled")
-        config.vr_frik.enabled = parse_bool(value, qualified);
-    else if (section == "VRContext" && key == "CombatAwareness")
-        config.vr_context.combat_awareness = parse_bool(value, qualified);
-    else if (section == "VRContext" && key == "ReadingText")
-        config.vr_context.reading_text = parse_bool(value, qualified);
-    else if (section == "VRContext" && key == "SaveRollback")
-        config.vr_context.save_rollback = parse_bool(value, qualified);
     else
         throw ConfigError{"unknown configuration key: " + qualified};
 }

@@ -19,8 +19,8 @@ namespace Synth\Managers\ContextManager;
 use DateInterval;
 use DateTimeImmutable;
 use DateTimeZone;
+use Synth\Managers\ActionsManager\ActionDefinitions;
 use Synth\Managers\ActionsManager\ActionReceipt;
-use Synth\Managers\ActionsManager\ActionRegistry;
 use Throwable;
 
 final class NpcActionOutcomes
@@ -51,6 +51,11 @@ final class NpcActionOutcomes
         'command_refused' => 'the game refuses it',
         'confirm_unavailable' => 'the player could not be asked',
         'cooldown' => 'it was done too recently',
+        'entrance_unavailable' => 'that entrance is not available',
+        'no_free_slot' => 'no travel slot was free',
+        'out_of_reach' => 'the entrance was out of reach',
+        'actors_unavailable' => 'the actor was unavailable',
+        'helper_unavailable' => 'the travel helper was unavailable',
     ];
 
     /**
@@ -116,7 +121,7 @@ final class NpcActionOutcomes
         }
         $lines = [];
         foreach (array_slice($rows, 0, self::MAX_RECEIPTS) as $row) {
-            $declaration = is_array($row) && is_string($row['action'] ?? null) ? ActionRegistry::find($row['action']) : null;
+            $declaration = is_array($row) && is_string($row['action'] ?? null) ? ActionDefinitions::forCode($row['action']) : null;
             $outcome = is_array($row) ? ($row['outcome'] ?? null) : null;
             $reason = is_array($row) ? ($row['reason'] ?? null) : null;
             if ($declaration === null || !is_string($outcome) || !isset(self::SAID[$outcome])
@@ -151,5 +156,38 @@ final class NpcActionOutcomes
         $actor = trim((string) (\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
 
         return self::prompt(self::read($db ?? (\Synth\Bootstrap::db() ?? null), $event['session_id'], $actor));
+    }
+
+    /**
+     * Formats one verified trade fact (barter or confirmed purchase) as sold, bought, paid or received in caps.
+     *
+     * @param list<array{name: string, count: int, form_id?: string}> $items
+     */
+    public static function describeTrade(string $actor, string $partner, string $direction, array $items): string
+    {
+        $give = $direction === 'give';
+        $allCaps = $items !== [];
+        foreach ($items as $item) {
+            $fid = strtoupper(trim((string) ($item['form_id'] ?? '')));
+            if ($fid !== '0X0000000F' && $fid !== '0000000F' && $fid !== 'F') {
+                $allCaps = false;
+                break;
+            }
+        }
+        if ($allCaps) {
+            $amount = array_sum(array_column($items, 'count'));
+
+            return $give
+                ? "{$actor} paid {$amount} caps to {$partner}."
+                : "{$actor} received {$amount} caps from {$partner}.";
+        }
+        $labels = array_map(static fn (array $item): string => "{$item['name']} x{$item['count']}", $items);
+        $list = count($labels) < 2
+            ? (string) ($labels[0] ?? '')
+            : implode(', ', array_slice($labels, 0, -1)) . ' and ' . end($labels);
+
+        return $give
+            ? "{$actor} sold {$list} to {$partner}."
+            : "{$actor} bought {$list} from {$partner}.";
     }
 }

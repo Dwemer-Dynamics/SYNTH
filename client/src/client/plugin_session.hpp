@@ -226,7 +226,10 @@ public:
                           configuration_.vr_context.reading_text && core::vr_native_context::book_text.load(),
                           configuration_.vr_context.save_rollback && core::vr_native_context::message_box.load(),
                           vr_combat_awareness && configuration_.vr_context.combat_awareness,
-                          configuration_.behavior.background_npcs, configuration_.behavior.npc_views),
+                          configuration_.behavior.background_npcs, configuration_.behavior.npc_views,
+                          configuration_.vr_context.detail_events && core::vr_native_context::detail_events.load(),
+                          configuration_.vr_frik.enabled && core::vr_native_context::frik_present.load(),
+                          core::vr_native_context::bring_npc.load()),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -1355,6 +1358,7 @@ public:
     [[nodiscard]] bool world_events_ready() const noexcept { return observations_.world_events_ready(); }
     [[nodiscard]] bool world_event_capture_ready() const noexcept { return observations_.world_event_capture_ready(); }
     [[nodiscard]] bool detail_events_ready() const noexcept { return client_.detail_events_ready(); }
+    [[nodiscard]] bool vr_detail_events_ready() const noexcept { return client_.vr_detail_events_ready(); }
     [[nodiscard]] bool detail_events_v2_ready() const noexcept { return client_.detail_events_v2_ready(); }
     [[nodiscard]] bool detail_events_v3_ready() const noexcept { return client_.detail_events_v3_ready(); }
     [[nodiscard]] bool activation_events_ready() const noexcept { return client_.activation_events_ready(); }

@@ -126,7 +126,7 @@ SynthUi.page('profiles', ctx => {
         if (!newForm.hidden) newForm.querySelector('input').focus();
     });
 
-    // Slot shortcuts and list cards share the same draft guard.
+    // List cards share the same draft guard.
     const selectProfile = id => {
         if (busy || (current?.profile.id !== id && !leaveCurrent())) return;
         if (current?.profile.id !== id) open(id);
@@ -160,19 +160,12 @@ SynthUi.page('profiles', ctx => {
         }
         $('[data-pf-summary]').textContent = current ? 'Profile: ' + (current.profile.label || '#' + current.profile.id)
             : profiles.length ? 'Choose a profile' : 'Profiles';
-        $('[data-pf-slots]').replaceChildren(...[1, 2, 3, 4].map(slot => {
-            const assigned = profiles.find(profile => Number(profile.slot) === slot);
-            const target = assigned ? h('button', {type: 'button', text: assigned.label || '#' + assigned.id}) : h('span', {text: 'Empty'});
-            if (assigned) target.addEventListener('click', () => selectProfile(assigned.id));
-            return h('div', {}, h('span', {text: 'Slot ' + slot}), target);
-        }));
         listBox.replaceChildren(...matches.slice(page * PAGE, page * PAGE + PAGE).map(profile => {
             const button = h('button', {type: 'button', class: 'pf-item' + (current?.profile.id === profile.id ? ' is-current' : '')
                 + (current?.profile.id === profile.id && current.dirty() ? ' is-dirty' : ''), 'aria-current': current?.profile.id === profile.id ? 'true' : null},
                 h('span', {class: 'pf-item-name', text: profile.label || 'Profile #' + profile.id}),
                 isNpcDefaults(profile) ? h('span', {class: 'synth-pill is-ok', text: 'NPC Defaults'}) : '',
                 isNarratorDefault(profile) ? h('span', {class: 'synth-pill', text: 'Narrator Default'}) : '',
-                profile.slot ? h('span', {class: 'pf-item-meta', text: 'Slot ' + profile.slot}) : '',
                 ...[['Standard LLM', llm, profile.llm_primary_id], ['Diary LLM', llm, profile.diary_connector_id],
                     ['TTS Connector', tts, profile.tts_connector_id]].map(([name, list, id]) =>
                     h('span', {class: 'pf-line'}, h('span', {text: name}), h('span', {text: connectorName(list, id) || (id ? 'Missing connector' : '—')}))));
@@ -370,11 +363,6 @@ SynthUi.page('profiles', ctx => {
 
         const label = h('input', {type: 'text', id: 'pf-label', maxlength: 200, value: profile.label ?? ''});
         fields.label = () => label.value.trim();
-        const taken = new Map(profiles.filter(item => item.id !== id && item.slot).map(item => [Number(item.slot), item.label || '#' + item.id]));
-        const slot = h('select', {id: 'pf-slot'}, h('option', {value: '', text: '—'}),
-            ...[1, 2, 3, 4].map(n => h('option', {value: String(n), disabled: taken.has(n), text: taken.has(n) ? `${n} (${taken.get(n)})` : String(n)})));
-        slot.value = profile.slot ? String(profile.slot) : '';
-        fields.slot = () => (slot.value === '' ? null : Number(slot.value));
         const prompt = h('textarea', {id: 'pf-prompt', rows: 4});
         prompt.value = profile.prompt ?? '';
         fields.prompt = () => (prompt.value.trim() === '' ? null : prompt.value);
@@ -383,7 +371,6 @@ SynthUi.page('profiles', ctx => {
             h('p', {class: 'st-help', text: 'ⓘ Core identity and runtime options for this profile.'}),
             h('div', {class: 'pf-core'},
                 h('div', {}, h('label', {for: 'pf-label', text: 'Name'}), label, h('p', {class: 'st-help', text: 'Shown when you assign the profile.'})),
-                h('div', {}, h('label', {for: 'pf-slot', text: 'Slot'}), slot),
                 h('div', {class: 'pf-defaults'},
                     npcDefaults ? h('span', {class: 'synth-pill is-ok', text: 'NPC Defaults'}) : makeDefault('npc', 'Make NPC Default'),
                     isNarratorDefault(profile) ? h('span', {class: 'synth-pill', text: 'Narrator Default'}) : makeDefault('narrator', 'Make Narrator Default'))),
@@ -670,11 +657,6 @@ SynthUi.page('profiles', ctx => {
             changed();
             status(line, 'Saving…');
             try {
-                if ('slot' in body && body.slot !== null) {
-                    // The slot must still be free: another tab may have taken it since the list was read.
-                    const check = await api.json(url.edit('/profile') + '?limit=10&filter[slot]=' + body.slot, {signal});
-                    if ((check.items || []).some(item => item.id !== id)) throw Object.assign(new Error(`Slot ${body.slot} is already assigned to another profile.`), {unknown: false});
-                }
                 Object.assign(body, await referenceGuard(body.metadata));
                 const answer = await api.json(patchPath(profile), {method: 'PATCH', body, purpose: api.EDIT, signal});
                 accept(answer, draft);

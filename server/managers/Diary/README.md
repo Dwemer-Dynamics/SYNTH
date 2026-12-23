@@ -69,3 +69,29 @@ They no longer match and require fresh consent in the NPC editor. New NPCs need 
 `DiaryRequestEvent::admit()` answers the v2 `diary_request` event: it admits one generation job
 (`synth_diary_admit_request` in `workers/Memory/Native/synth_diary_jobs.php`) and returns that admission stream, or
 `diary_rejected` when nothing was queued. api/v2 `PipelineRouter` calls it.
+
+## Diary prompt upgrades
+
+Wait, sleep, and manual NPC diaries send:
+
+- The diarist's full profile, including identity (name, race, gender, occupation) and factions (`DiaryPage::buildNpcProfileContext()`).
+- The previous diary page (when one exists) and the NPC's latest middle-term recollection (`DiaryPage::latestRecollection()`).
+- Up to `DIARY_HISTORY_EVENTS` (5 to 60, default 30) recent history lines, including group conversation lines.
+- Private first-person framing (`DiaryPage::PRIVATE_DIARY`) and plain-text output (`DiaryPage::NO_HEADING`) so the diary book writes the Fallout 4 date and time rather than the model.
+
+## Physical NPC diaries (server read)
+
+When `PHYSICAL_DIARIES_ENABLED` is enabled globally or on an NPC's metadata, the Fallout 4 client may poll `POST /api/v1/diary/page` with `{"type": "diary.physical", ..., "revision": "<sha256>"}`.
+
+- Returns each opted-in diarist's 10 newest visible entries with Fallout 4 dates and times.
+- A matching `revision` returns `unchanged: true` with an empty `books` array so unchanged diary text is not resent.
+
+## Manual CLI (`tools/diary-request.php`)
+
+From the `server/` directory, preview or inspect a manual NPC diary request with:
+
+```bash
+php tools/diary-request.php <npc_id|name> [--dry-run]
+```
+
+The tool inspects Auto Diary settings, builds the upgraded full-profile and recollection preview, and requires explicit confirmation before running any provider call.

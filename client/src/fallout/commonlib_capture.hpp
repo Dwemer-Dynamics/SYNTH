@@ -2286,18 +2286,28 @@ inline void reset_flat_capture_cache() noexcept {
 }
 #endif
 
-// VR rolling actor discovery, game pump only. A save lifetime, playthrough or cell change drops its handles.
+// VR capture cache, game pump only. Mirrors FlatCaptureCache: caches loaded_plugins per lifetime/playthrough,
+// active_quests on a 5s cadence, cell-scoped nearby_references and rolling actor discovery, and takes the fast
+// isolated path on actor_events captures.
 struct VrCaptureCache final {
     std::uint64_t lifetime{};
     std::string playthrough;
     std::uint32_t cell_form_id{};
+    std::vector<core::LoadedPlugin> loaded_plugins;
+    QuestCapture active_quests;
+    core::SnapshotClock::time_point next_quest_capture{};
+    NearbyReferenceSnapshots nearby_references;
     NearbyActorDiscovery actor_discovery;
 };
 
 inline VrCaptureCache vr_capture_cache;
 
+inline void reset_vr_capture_cache() noexcept {
+    vr_capture_cache = {};
+}
+
 [[nodiscard]] inline detail::CapturedRuntimeValues capture_vr(
-    core::SnapshotClock::time_point,
+    core::SnapshotClock::time_point now,
     runtime::RuntimeCapturePurpose purpose = runtime::RuntimeCapturePurpose::dialogue) {
     auto* player = RE::PlayerCharacter::GetSingleton();
     auto* camera = RE::PlayerCamera::GetSingleton();
@@ -2311,27 +2321,58 @@ inline VrCaptureCache vr_capture_cache;
     auto* right = named_node(root, {"PrimaryWandNode", "PrimaryWand"});
     const auto hmd_pose = pose(camera->cameraRoot->world);
     const auto bootstrap = purpose == runtime::RuntimeCapturePurpose::bootstrap;
+    const auto dialogue = purpose == runtime::RuntimeCapturePurpose::dialogue;
+    const auto isolated = purpose == runtime::RuntimeCapturePurpose::actor_events ||
+                          purpose == runtime::RuntimeCapturePurpose::player_inventory;
     const auto lifetime = save_context_store.lifetime();
+    if (vr_capture_cache.lifetime != lifetime || vr_capture_cache.playthrough != playthrough) {
+        reset_vr_capture_cache();
+        vr_capture_cache.lifetime = lifetime;
+        vr_capture_cache.playthrough = playthrough;
+    }
+    if (vr_capture_cache.loaded_plugins.empty()) {
+        vr_capture_cache.loaded_plugins = loaded_plugins();
+    }
     const auto* cell = player->GetParentCell();
     const auto cell_form_id = cell == nullptr ? 0 : cell->GetFormID();
-    if (vr_capture_cache.lifetime != lifetime || vr_capture_cache.playthrough != playthrough ||
-        vr_capture_cache.cell_form_id != cell_form_id) vr_capture_cache = {lifetime, playthrough, cell_form_id, {}};
-    auto references = bootstrap ? NearbyReferenceSnapshots{}
-                                : nearby_reference_snapshots(*player, hmd_pose);
-    auto quests = bootstrap ? QuestCapture{} : active_quest_snapshot(*player);
-    auto actors = bootstrap ? NearbyActorSnapshots{} : nearby_actors(*player, playthrough, &vr_capture_cache.actor_discovery);
-    auto plugins = loaded_plugins();
-    auto world = world_state(*player, ticks, plugins);
+    if (vr_capture_cache.cell_form_id != cell_form_id) {
+        vr_capture_cache.cell_form_id = cell_form_id;
+        vr_capture_cache.nearby_references = {};
+        vr_capture_cache.actor_discovery = {};
+    }
+
+    NearbyActorSnapshots actors;
+    if (!bootstrap && !isolated) {
+        actors = nearby_actors(*player, playthrough, &vr_capture_cache.actor_discovery);
+    }
+
+    if (bootstrap) vr_capture_cache.next_quest_capture = now + std::chrono::seconds{5};
+    const bool refresh_quests = !isolated && (dialogue || (!bootstrap && now >= vr_capture_cache.next_quest_capture));
+    if (refresh_quests) {
+        vr_capture_cache.active_quests = active_quest_snapshot(*player);
+        vr_capture_cache.next_quest_capture = now + std::chrono::seconds{5};
+    }
+    if (dialogue) {
+        vr_capture_cache.nearby_references = nearby_reference_snapshots(*player, hmd_pose);
+    }
+
+    auto world = world_state(*player, ticks, vr_capture_cache.loaded_plugins);
     return {actor_pose(*player), hmd_pose,
             left == nullptr ? std::nullopt : std::optional{pose(left->world)},
             right == nullptr ? std::nullopt : std::optional{pose(right->world)},
-            actor_snapshot(*player, playthrough, player, !bootstrap, !bootstrap),
+            actor_snapshot(*player, playthrough, player, dialogue && !menu_mode_active(), !bootstrap && !isolated),
             std::move(actors.actors),
-            ticks, std::move(world), std::move(plugins),
-            std::move(quests.quests),
-            std::move(references.items), std::move(references.points_of_interest),
-            std::move(quests.observation), std::move(references.items_observation),
-            std::move(references.points_of_interest_observation), std::move(actors.observation)};
+            ticks, std::move(world), vr_capture_cache.loaded_plugins,
+            vr_capture_cache.active_quests.quests,
+            vr_capture_cache.nearby_references.items,
+            vr_capture_cache.nearby_references.points_of_interest,
+            refresh_quests || vr_capture_cache.active_quests.observation == "unavailable"
+                ? vr_capture_cache.active_quests.observation : "cached",
+            dialogue || vr_capture_cache.nearby_references.items_observation == "unavailable"
+                ? vr_capture_cache.nearby_references.items_observation : "cached",
+            dialogue || vr_capture_cache.nearby_references.points_of_interest_observation == "unavailable"
+                ? vr_capture_cache.nearby_references.points_of_interest_observation : "cached",
+            std::move(actors.observation)};
 }
 
 }  // namespace synth::adapters::commonlib

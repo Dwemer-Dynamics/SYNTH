@@ -35,12 +35,13 @@ def controller_source(vr=False):
     reset = b'Function ResetOrdersByFormId(String ticket) Global'
     orders = orders.replace(reset, reset + b'\n    VrInventoryReceiptReady(ticket)')
     inventory = (ROOT / 'papyrus/Source/VrInventory.psc.inc').read_bytes().replace(b'\r\n', b'\n')
-    # The VR NPC actions (VrNpcAction): the owned NPC action block without Sleep, which VR never runs.
+    # The VR NPC actions (VrNpcAction): the owned NPC action block including SleepByFormIds,
+    # plus TravelByFormIds (action.bring_npc). ObserveRoom (FlatRoom.psc.inc) stays flat-only.
     npc = source[source.index(b'; Owned NPC actions'):source.index(b'; A meeting with the player')]
-    npc = npc[:npc.index(b'Function SleepByFormIds(')] + npc[npc.index(b"; The game's own recruitment"):]
+    travel = source[source.index(b'; NPC editor moves (npc.travel)'):source.index(b'; Create Character (character.spawn')]
     # Attack ([VRContext] CombatAwareness): the flat block, which owns no wait alias.
     attack = source[source.index(b'; Bounded action wrapper'):source.index(b'; Conversation navigation has separate')]
-    return source.splitlines()[0] + b'\n\n' + orders + b'\n' + wait + b'\n' + inventory + b'\n' + npc + b'\n' + attack
+    return source.splitlines()[0] + b'\n\n' + orders + b'\n' + wait + b'\n' + inventory + b'\n' + npc + b'\n' + travel + b'\n' + attack
 
 
 def canonical(data, vr=False):
@@ -77,7 +78,8 @@ def canonical(data, vr=False):
     if vr:
         required |= {'VrWaitByFormIds', 'ResetVrWait', 'VrInventoryReceiptReady', 'ClaimVrInventory', 'FinishedVrInventory', 'VrInventoryByFormIds'}
         required |= {'CurrentNpcAction', 'FinishedNpcAction', 'ComeCloserByFormId', 'MoveToActorByFormIds', 'SurrenderByFormId',
-            'ReturnHomeByFormIds', 'MakeFollowerByFormId', 'PickupByFormIds'}
+            'ReturnHomeByFormIds', 'SleepByFormIds', 'MakeFollowerByFormId', 'PickupByFormIds',
+            'CurrentTravel', 'FinishedTravel', 'TravelByFormIds'}
         required |= {'CurrentAttack', 'FinishedAttack', 'AttackByFormIds'}
     else:
         required |= {'Current', 'Finished', 'Observed', 'Apply', 'Reset', 'ApplyByFormIds', 'ResetByFormId',

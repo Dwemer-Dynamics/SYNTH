@@ -25,6 +25,8 @@ require_once dirname(__DIR__, 3) . '/lib/RequestBody.php';
 require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
 use Synth\Core\Entities\System\Npc;
+use Synth\Managers\CharacterManager\BiographyGenerator;
+use Synth\Managers\CharacterManager\BiographyRewrite;
 use Synth\Managers\CharacterManager\NpcAdmin;
 use Synth\Managers\CharacterManager\NpcHypnosis;
 
@@ -56,17 +58,27 @@ if (!isset($route, $method)) {
     $raw = \Synth\Lib\RequestBody::read();
     $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 6) : null;
     $allowed = match ($action) {
-        'ai-profile' => ['csrf_token', 'event_limit', 'selected_events', 'user_prompt', 'connector_id'],
+        'ai-profile' => [
+            'csrf_token', 'event_limit', 'selected_events', 'user_prompt', 'connector_id',
+            'fields', 'overwrite', 'include_dialogue', 'include_events', 'include_memory',
+            'include_sheet', 'preview_only', 'apply_fields',
+        ],
         'ai-profile/preview' => ['csrf_token', 'event_limit'],
         'hypnosis' => ['csrf_token', 'instruction'],
         default => ['csrf_token'],
     };
     $prompt = is_array($body) ? ($body['user_prompt'] ?? '') : null;
-    $connectorId = is_array($body) ? ($body['connector_id'] ?? '') : null;
+    $rawConnectorId = is_array($body) ? ($body['connector_id'] ?? '') : null;
+    $connectorId = is_int($rawConnectorId) ? (string) $rawConnectorId : $rawConnectorId;
+    $boolOk = static fn (string $k): bool => !is_array($body) || !array_key_exists($k, $body) || is_bool($body[$k]);
     if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []
         || !is_int($body['event_limit'] ?? 100) || !is_array($body['selected_events'] ?? [])
         || !is_string($prompt) || mb_strlen($prompt, 'UTF-8') > 4000
-        || !is_string($connectorId) || preg_match('/\A(?:[1-9][0-9]{0,9})?\z/', $connectorId) !== 1) {
+        || !is_string($connectorId) || preg_match('/\A(?:[1-9][0-9]{0,9})?\z/', $connectorId) !== 1
+        || (array_key_exists('fields', $body) && !is_array($body['fields']))
+        || (array_key_exists('apply_fields', $body) && !is_array($body['apply_fields']))
+        || !$boolOk('overwrite') || !$boolOk('include_dialogue') || !$boolOk('include_events')
+        || !$boolOk('include_memory') || !$boolOk('include_sheet') || !$boolOk('preview_only')) {
         synthApiRefuse(400, 'Send a JSON object with ' . implode(', ', $allowed) . '.', 'bad_body');
         return;
     }
@@ -125,6 +137,59 @@ if (!isset($route, $method)) {
             $preview = aiProfileBuildPreviewEvents($name, $current, $db, $eventLimit);
             synthApiSend(200, ['ok' => true, 'events' => $preview['events'], 'total_available' => $preview['total_available'],
                 'event_limit' => $eventLimit, 'middle_term_memory_included' => !empty($legacy->getExtendedData($current)['middle_term_memory'])]);
+            return;
+        }
+        if (array_key_exists('apply_fields', $body)) {
+            try {
+                $applied = BiographyRewrite::applyPreview((int) $id, $body['apply_fields'], (bool) ($body['overwrite'] ?? true));
+            } catch (\DomainException $refused) {
+                $reason = $refused->getMessage();
+                synthApiRefuse($reason === BiographyGenerator::NOT_FOUND ? 404 : 409, match ($reason) {
+                    BiographyGenerator::NOT_FOUND => 'No such NPC.',
+                    BiographyGenerator::LOCKED => 'Unlock the NPC profile before replacing its biography.',
+                    default => 'The profile changed while saving. Reload and try again.',
+                }, $reason);
+                return;
+            }
+            synthApiSend(200, ['ok' => true] + $applied);
+            return;
+        }
+        $usesOverhaul = array_key_exists('fields', $body)
+            || array_key_exists('overwrite', $body)
+            || array_key_exists('include_dialogue', $body)
+            || array_key_exists('include_events', $body)
+            || array_key_exists('include_memory', $body)
+            || array_key_exists('include_sheet', $body)
+            || array_key_exists('preview_only', $body);
+        if ($usesOverhaul) {
+            try {
+                $overhaul = (new BiographyGenerator())->rewrite((int) $id, [
+                    'fields' => $body['fields'] ?? null,
+                    'overwrite' => (bool) ($body['overwrite'] ?? true),
+                    'include_dialogue' => (bool) ($body['include_dialogue'] ?? false),
+                    'include_events' => (bool) ($body['include_events'] ?? true),
+                    'include_memory' => (bool) ($body['include_memory'] ?? true),
+                    'include_sheet' => (bool) ($body['include_sheet'] ?? true),
+                    'preview_only' => (bool) ($body['preview_only'] ?? false),
+                    'event_limit' => $eventLimit,
+                    'selected_events' => $body['selected_events'] ?? [],
+                    'user_prompt' => trim($prompt),
+                    'connector_id' => $connectorId !== '' ? (int) $connectorId : null,
+                ]);
+            } catch (\DomainException $refused) {
+                $reason = $refused->getMessage();
+                synthApiRefuse($reason === BiographyGenerator::NOT_FOUND ? 404 : 409, match ($reason) {
+                    BiographyGenerator::NO_CONNECTOR => 'Choose a connector in the dialog or configure a Biography connector in Settings first.',
+                    BiographyGenerator::NOT_FOUND => 'No such NPC.',
+                    BiographyGenerator::LOCKED => 'Unlock the NPC profile before generating its biography.',
+                    default => 'The profile changed while the model answered. Nothing was stored.',
+                }, $reason);
+                return;
+            } catch (\RuntimeException $unusable) {
+                synthApiRefuse(422, $unusable->getMessage() ?: 'The biography could not be generated.', 'not_generated');
+                return;
+            }
+            synthApiSend(200, ['ok' => true, 'preview_only' => (bool) ($body['preview_only'] ?? false)] + $overhaul);
             return;
         }
         $result = aiProfileGenerate(['db' => $db, 'name' => $name, 'connector_id' => $connectorId, 'user_prompt' => trim($prompt), 'event_limit' => $eventLimit,

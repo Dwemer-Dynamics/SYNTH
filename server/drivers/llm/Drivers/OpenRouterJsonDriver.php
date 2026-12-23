@@ -19,6 +19,10 @@ require_once($enginePath . "managers/ServerStatus/Native/tokenizer_helper_functi
 
 class OpenRouterJsonDriver
 {
+    // Values OpenRouter accepts in reasoning.effort and reasoning.mode.
+    public const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+    public const REASONING_MODES = ['standard', 'pro'];
+
     public $primary_handler;
     public $name;
 
@@ -54,6 +58,8 @@ class OpenRouterJsonDriver
     protected $_webbackup_func=false;
     protected $_remove_cot;
     protected $_disable_reasoning;
+    protected $_reasoning_config;
+    protected $_has_reasoning_metadata;
     protected $_cot_tag_base;
     protected $_output_buffer; 
     protected $_timeout;
@@ -85,6 +91,8 @@ class OpenRouterJsonDriver
         $this->_is_reasoning=false;
         $this->_remove_cot=true;
         $this->_disable_reasoning=true;
+        $this->_reasoning_config=[];
+        $this->_has_reasoning_metadata=false;
         $this->_cot_tag_base="think";
         $this->_output_buffer="";
         $this->_timeout=30;
@@ -152,6 +160,130 @@ class OpenRouterJsonDriver
         return $b_res;
     }
 
+
+    /**
+     * Rejects a metadata.reasoning value OpenRouter would refuse or this driver would ignore.
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function validateReasoning(mixed $reasoning, string $where = 'openrouterjson metadata.reasoning'): void
+    {
+        if ($reasoning === null) {
+            return;
+        }
+        if (!is_array($reasoning) || ($reasoning !== [] && array_is_list($reasoning))) {
+            throw new \InvalidArgumentException("{$where} must be an object.");
+        }
+        $unknown = array_diff(array_keys($reasoning), ['enabled', 'effort', 'max_tokens', 'exclude', 'mode']);
+        if ($unknown !== []) {
+            throw new \InvalidArgumentException(
+                "{$where} has unknown keys: " . implode(', ', $unknown) . '. Use enabled, effort, max_tokens, exclude or mode.'
+            );
+        }
+        foreach (['enabled', 'exclude'] as $flag) {
+            if (array_key_exists($flag, $reasoning) && $reasoning[$flag] !== null && !is_bool($reasoning[$flag])) {
+                throw new \InvalidArgumentException("{$where}.{$flag} must be true or false.");
+            }
+        }
+        if (array_key_exists('effort', $reasoning) && $reasoning['effort'] !== null
+            && (!is_string($reasoning['effort']) || !in_array($reasoning['effort'], self::REASONING_EFFORTS, true))) {
+            throw new \InvalidArgumentException("{$where}.effort must be one of: " . implode(', ', self::REASONING_EFFORTS) . '.');
+        }
+        if (array_key_exists('max_tokens', $reasoning) && $reasoning['max_tokens'] !== null
+            && (!is_int($reasoning['max_tokens']) || $reasoning['max_tokens'] < 1)) {
+            throw new \InvalidArgumentException("{$where}.max_tokens must be a whole number of at least 1.");
+        }
+        if (array_key_exists('mode', $reasoning) && $reasoning['mode'] !== null
+            && (!is_string($reasoning['mode']) || !in_array($reasoning['mode'], self::REASONING_MODES, true))) {
+            throw new \InvalidArgumentException("{$where}.mode must be standard or pro.");
+        }
+    }
+
+    /**
+     * Builds OpenRouter's reasoning object from metadata.reasoning and the reasoning_model flag.
+     *
+     * @param array<string, mixed>|null $configured
+     * @return array<string, bool|int|string>
+     */
+    public static function buildReasoning(?array $configured, bool $reasoningModel): array
+    {
+        self::validateReasoning($configured);
+        $configured = $configured ?? [];
+        $reasoning = [];
+
+        foreach (['enabled', 'exclude'] as $flag) {
+            if (is_bool($configured[$flag] ?? null)) {
+                $reasoning[$flag] = $configured[$flag];
+            }
+        }
+        if (!array_key_exists('exclude', $reasoning) && $reasoningModel) {
+            $reasoning['exclude'] = true;
+        }
+        if (($reasoning['enabled'] ?? null) === false) {
+            return $reasoning;
+        }
+
+        $maxTokens = $configured['max_tokens'] ?? null;
+        if (is_int($maxTokens) && $maxTokens > 0) {
+            $reasoning['max_tokens'] = $maxTokens;
+        } elseif (is_string($configured['effort'] ?? null) && in_array($configured['effort'], self::REASONING_EFFORTS, true)) {
+            $reasoning['effort'] = $configured['effort'];
+        }
+        if (is_string($configured['mode'] ?? null) && in_array($configured['mode'], self::REASONING_MODES, true)) {
+            $reasoning['mode'] = $configured['mode'];
+        }
+
+        return $reasoning;
+    }
+
+    /**
+     * Extracts metadata.reasoning from CONNECTOR['openrouterjson'] or the active connector row's metadata JSON.
+     */
+    public static function extractReasoningMetadata(array $connectorConfig, ?array $connectorRow = null): mixed
+    {
+        if (array_key_exists('reasoning', $connectorConfig)) {
+            return $connectorConfig['reasoning'];
+        }
+        if (array_key_exists('metadata', $connectorConfig)) {
+            $meta = $connectorConfig['metadata'];
+            if (is_string($meta)) {
+                $meta = json_decode($meta, true);
+            }
+            if (is_array($meta) && array_key_exists('reasoning', $meta)) {
+                return $meta['reasoning'];
+            }
+        }
+        if ($connectorRow === null && class_exists('\\Synth\\Bootstrap') && \Synth\Bootstrap::has('SYNTH_CORE_CURRENT_CONNECTOR_DATA')) {
+            $current = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_CONNECTOR_DATA');
+            if (is_array($current) && (($current['driver'] ?? 'openrouterjson') === 'openrouterjson')) {
+                $connectorRow = $current;
+            }
+        }
+        if (is_array($connectorRow) && array_key_exists('metadata', $connectorRow)) {
+            $meta = $connectorRow['metadata'];
+            if (is_string($meta)) {
+                $meta = json_decode($meta, true);
+            }
+            if (is_array($meta) && array_key_exists('reasoning', $meta)) {
+                return $meta['reasoning'];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Resolves and validates the OpenRouter reasoning payload for a connector config and optional row.
+     *
+     * @return array<string, bool|int|string>|null
+     */
+    public static function resolveReasoningPayload(array $connectorConfig, ?array $connectorRow = null): ?array
+    {
+        $configured = self::extractReasoningMetadata($connectorConfig, $connectorRow);
+        self::validateReasoning($configured);
+        $reasoningModel = filter_var($connectorConfig['reasoning_model'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $built = self::buildReasoning(is_array($configured) ? $configured : null, $reasoningModel);
+        return $built === [] ? null : $built;
+    }
 
     protected function isReasoningModel($s_model="") { //recognize a reasoning model that can hide <think> cot part with dedicated parameters
         $b_res = false;
@@ -339,6 +471,16 @@ class OpenRouterJsonDriver
         if (!$this->_is_reasoning)
             $this->_is_reasoning = $this->isReasoningModel($this->_model); // check if resoning model, use list of known reasoning models
         
+        $connectorCfg = \Synth\Bootstrap::config("CONNECTOR")[$this->name] ?? [];
+        $connectorCfg = is_array($connectorCfg) ? $connectorCfg : [];
+        $reasoningFlag = filter_var($connectorCfg["reasoning_model"] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $rawReasoning = self::extractReasoningMetadata($connectorCfg);
+        self::validateReasoning($rawReasoning);
+        $this->_has_reasoning_metadata = is_array($rawReasoning);
+        $this->_reasoning_config = self::buildReasoning(is_array($rawReasoning) ? $rawReasoning : null, $reasoningFlag);
+        if ($this->_has_reasoning_metadata) {
+            $this->_is_reasoning = true;
+        }
         $this->_timeout = intval(($this->_is_reasoning) ? 90 : 30); // reasoning models could think more than 2 minutes
     }   
     
@@ -785,6 +927,17 @@ class OpenRouterJsonDriver
             if ($this->_is_reasoning) {
                 $data["reasoning"] = array ('exclude' => true, 'effort' => 'low'); // reduce reasoning tokens - OpenAI
             }
+        }
+
+        if ($this->_has_reasoning_metadata) {
+            if ($this->_reasoning_config !== []) {
+                $data["reasoning"] = $this->_reasoning_config;
+            } else {
+                unset($data["reasoning"]);
+            }
+            unset($data["enable_thinking"]);
+        } elseif ($this->_reasoning_config !== []) {
+            $data["reasoning"] = $this->_reasoning_config;
         }
 
         if ($MAX_TOKENS<1) {
@@ -1327,6 +1480,17 @@ class OpenRouterJsonDriver
             if ($this->_is_reasoning) {
                 $data["reasoning"] = array ('exclude' => true, 'effort' => 'low'); // reduce reasoning tokens - OpenAI
             }
+        }
+
+        if ($this->_has_reasoning_metadata) {
+            if ($this->_reasoning_config !== []) {
+                $data["reasoning"] = $this->_reasoning_config;
+            } else {
+                unset($data["reasoning"]);
+            }
+            unset($data["enable_thinking"]);
+        } elseif ($this->_reasoning_config !== []) {
+            $data["reasoning"] = $this->_reasoning_config;
         }
 
         if ($MAX_TOKENS<1) {

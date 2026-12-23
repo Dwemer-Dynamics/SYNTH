@@ -30,6 +30,9 @@ final class WorldEvent
     // Kinds only a client that listed DETAIL_CAPABILITY may send; the init grants them as detail_events.
     public const DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'location_cleared'];
     public const DETAIL_CAPABILITY = 'context.world_events.detail.v1';
+    // VR 1.2.72 detail kinds behind context.world_events.vr_detail.v1 (init grant vr_detail_events).
+    public const VR_DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'settlement_built', 'player_perk_gained'];
+    public const VR_DETAIL_CAPABILITY = 'context.world_events.vr_detail.v1';
     // Kinds only a client that listed DETAIL_V2_CAPABILITY may send; the init grants them as detail_events_v2.
     public const DETAIL_V2_KINDS = ['settlement_built', 'items_harvested'];
     public const DETAIL_V2_CAPABILITY = 'context.world_events.detail.v2';
@@ -69,13 +72,15 @@ final class WorldEvent
     public const NAME_LIMIT = 128;
     // A mod_event's prompt line, in characters; the client bounds it to as many bytes.
     public const MOD_TEXT_LIMIT = 400;
+    // Base form ID of Fallout 4 Bottlecaps (0x0000000F).
+    public const CAPS_FORM_ID = '0x0000000F';
     // Fields each kind must carry and may carry, beside event_id, kind and age_ms.
     private const FIELDS = [
         'crime_witnessed' => [['crime', 'witnesses'], []],
         'fast_travel' => [['game_hours'], ['destination']],
         'furniture_used' => [['actor', 'object'], []],
         'item_picked_up' => [['object', 'count'], ['actor']],
-        'container_exchange' => [['actor', 'given', 'taken', 'truncated'], []],
+        'container_exchange' => [['actor', 'given', 'taken', 'truncated'], ['trade']],
         'downed' => [['actor'], []],
         'mod_event' => [['source', 'name', 'text'], []],
         'lock_picked' => [[], ['object']],
@@ -167,9 +172,10 @@ final class WorldEvent
         $pair = in_array('context.world_events', $caps, true)
             && in_array('context.world_events.vr.v1', $caps, true)
             && in_array(self::ACTIVATION_CAPABILITY, $caps, true);
+        $vrDetail = $pair && in_array(self::VR_DETAIL_CAPABILITY, $caps, true);
         foreach ($caps as $cap) {
             if (str_starts_with($cap, 'context.world_events.')
-                && (!$pair || !in_array($cap, ['context.world_events.vr.v1', self::ACTIVATION_CAPABILITY], true))) {
+                && (!$pair || !in_array($cap, ['context.world_events.vr.v1', self::ACTIVATION_CAPABILITY, self::VR_DETAIL_CAPABILITY], true))) {
                 return false;
             }
         }
@@ -188,15 +194,23 @@ final class WorldEvent
             }
             $seen = [];
             foreach ($batch as $entry) {
+                $kind = $entry['kind'] ?? '';
+                if ($vrDetail && in_array($kind, self::VR_DETAIL_KINDS, true)) {
+                    $objId = strtolower($entry['object']['form_id'] ?? '');
+                    if ($objId !== '' && str_starts_with($objId, '0xff')) {
+                        return false;
+                    }
+                    continue;
+                }
                 $id = strtolower($entry['object']['form_id'] ?? '');
                 if ($id === '' || str_starts_with($id, '0xff') || isset($seen[$id])) {
                     return false;
                 }
                 $seen[$id] = true;
-                if (($entry['kind'] ?? '') === 'object_activated') {
+                if ($kind === 'object_activated') {
                     continue;
                 }
-                if (($entry['kind'] ?? '') !== 'furniture_used'
+                if ($kind !== 'furniture_used'
                     || ($entry['actor']['form_id'] ?? '') !== $player['form_id']
                     || ($entry['actor']['origin_plugin'] ?? '') !== $player['origin_plugin']
                     || ($entry['actor']['display_name'] ?? '') !== ($player['display_name'] ?? '')) {
@@ -221,6 +235,23 @@ final class WorldEvent
     }
 
     /**
+     * Tells whether a VR 1.2.72 init asks for the five VR detail world-event kinds.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isVrDetailOffered(array $event): bool
+    {
+        return ($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72'
+            && self::isOffered($event) && in_array(self::VR_DETAIL_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    private static function hasVrDetail(array $event): bool
+    {
+        return ($event['runtime_variant'] ?? '') === 'vr' && ($event['runtime_version'] ?? '') === '1.2.72'
+            && in_array(self::VR_DETAIL_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /**
      * Tells whether an init asks for the small deeds on a lane that may have world events.
      *
      * @param array<string, mixed> $event The decoded wire event.
@@ -231,15 +262,18 @@ final class WorldEvent
     }
 
     /**
-     * Tells whether a validated list carries a small deed its event did not list DETAIL_CAPABILITY for.
+     * Tells whether a validated list carries a small deed its event did not list DETAIL_CAPABILITY (or VR_DETAIL_CAPABILITY) for.
      *
      * @param list<array<string, mixed>> $events Validated world events.
      * @param array<string, mixed> $event The decoded wire event that carries them.
      */
     public static function needsDetail(array $events, array $event): bool
     {
-        return !in_array(self::DETAIL_CAPABILITY, $event['capabilities'] ?? [], true)
-            && array_intersect(array_column($events, 'kind'), self::DETAIL_KINDS) !== [];
+        if (in_array(self::DETAIL_CAPABILITY, $event['capabilities'] ?? [], true)) {
+            return false;
+        }
+        $kinds = self::hasVrDetail($event) ? ['location_cleared'] : self::DETAIL_KINDS;
+        return array_intersect(array_column($events, 'kind'), $kinds) !== [];
     }
 
     /**
@@ -253,15 +287,18 @@ final class WorldEvent
     }
 
     /**
-     * Tells whether a validated list carries settlement work or gathering its event did not list DETAIL_V2_CAPABILITY for.
+     * Tells whether a validated list carries settlement work or gathering its event did not list DETAIL_V2_CAPABILITY (or VR_DETAIL_CAPABILITY) for.
      *
      * @param list<array<string, mixed>> $events Validated world events.
      * @param array<string, mixed> $event The decoded wire event that carries them.
      */
     public static function needsDetailV2(array $events, array $event): bool
     {
-        return !in_array(self::DETAIL_V2_CAPABILITY, $event['capabilities'] ?? [], true)
-            && array_intersect(array_column($events, 'kind'), self::DETAIL_V2_KINDS) !== [];
+        if (in_array(self::DETAIL_V2_CAPABILITY, $event['capabilities'] ?? [], true)) {
+            return false;
+        }
+        $kinds = self::hasVrDetail($event) ? ['items_harvested'] : self::DETAIL_V2_KINDS;
+        return array_intersect(array_column($events, 'kind'), $kinds) !== [];
     }
 
     /**
@@ -327,6 +364,7 @@ final class WorldEvent
     public static function needsPerk(array $events, array $event): bool
     {
         return !in_array(self::PERK_CAPABILITY, $event['capabilities'] ?? [], true)
+            && !self::hasVrDetail($event)
             && array_intersect(array_column($events, 'kind'), self::PERK_KINDS) !== [];
     }
 
@@ -459,12 +497,27 @@ final class WorldEvent
                 return $subject . ' picks up ' . self::stack($event['object'], $event['count']) . '.';
             case 'container_exchange':
                 $partner = $name($event['actor']);
+                $isTrade = ($event['trade'] ?? false) === true;
                 $parts = [];
                 if ($event['given'] !== []) {
-                    $parts[] = $playerName . ' gives ' . $partner . ' ' . self::stacks($event['given']);
+                    if ($isTrade && self::onlyCaps($event['given'])) {
+                        $amount = array_sum(array_column($event['given'], 'count'));
+                        $parts[] = $playerName . ' paid ' . $amount . ' caps to ' . $partner;
+                    } elseif ($isTrade) {
+                        $parts[] = $playerName . ' sold ' . self::stacks($event['given']) . ' to ' . $partner;
+                    } else {
+                        $parts[] = $playerName . ' gives ' . $partner . ' ' . self::stacks($event['given']);
+                    }
                 }
                 if ($event['taken'] !== []) {
-                    $parts[] = $playerName . ' takes ' . self::stacks($event['taken']) . ' from ' . $partner;
+                    if ($isTrade && self::onlyCaps($event['taken'])) {
+                        $amount = array_sum(array_column($event['taken'], 'count'));
+                        $parts[] = $playerName . ' received ' . $amount . ' caps from ' . $partner;
+                    } elseif ($isTrade) {
+                        $parts[] = $playerName . ' bought ' . self::stacks($event['taken']) . ' from ' . $partner;
+                    } else {
+                        $parts[] = $playerName . ' takes ' . self::stacks($event['taken']) . ' from ' . $partner;
+                    }
                 }
                 return implode('. ', $parts) . ($event['truncated'] ? ' (and more)' : '') . '.';
             case 'mod_event':
@@ -551,7 +604,8 @@ final class WorldEvent
             'item_picked_up' => self::validForm($event['object']) && self::validCount($event['count'])
                 && (!array_key_exists('actor', $event) || self::validForm($event['actor'])),
             'container_exchange' => self::validForm($event['actor']) && self::validStacks($event['given'])
-                && self::validStacks($event['taken']) && ($event['given'] !== [] || $event['taken'] !== []) && is_bool($event['truncated']),
+                && self::validStacks($event['taken']) && ($event['given'] !== [] || $event['taken'] !== [])
+                && is_bool($event['truncated']) && (!array_key_exists('trade', $event) || is_bool($event['trade'])),
             'downed' => self::validForm($event['actor']),
             'mod_event' => self::validModId($event['source']) && self::validModId($event['name'])
                 && is_string($event['text']) && mb_check_encoding($event['text'], 'UTF-8') && trim($event['text']) !== ''
@@ -624,6 +678,25 @@ final class WorldEvent
     private static function stack(array $form, int $count): string
     {
         return self::quote($form['display_name']) . ($count > 1 ? ' x' . $count : '');
+    }
+
+    /**
+     * Tells whether every stack in a trade side is Bottlecaps (0x0000000F).
+     *
+     * @param list<array<string, mixed>> $stacks
+     */
+    public static function onlyCaps(array $stacks): bool
+    {
+        if ($stacks === []) {
+            return false;
+        }
+        foreach ($stacks as $stack) {
+            if (strcasecmp((string) ($stack['form_id'] ?? ''), self::CAPS_FORM_ID) !== 0) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static function stacks(array $stacks): string
