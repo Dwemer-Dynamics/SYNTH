@@ -987,7 +987,8 @@ public:
 
     [[nodiscard]] std::string line(const Snapshot& now, Bridge::Opening opening, std::string_view token,
                                     std::string speaker, std::string body, bool player) {
-        if (!chat_ || token != token_ || !bridge_.refresh(now, opening, 1)) return {};
+        if (!chat_ || token != token_ ||
+            !(group_.empty() ? bridge_.refresh(now, opening) : bridge_.refresh(now, opening, 1))) return {};
         return message("chatAddLine", {{"context", token_}, {"speaker", speaker}, {"text", body},
                                        {"kind", player ? "player" : "npc"}});
     }

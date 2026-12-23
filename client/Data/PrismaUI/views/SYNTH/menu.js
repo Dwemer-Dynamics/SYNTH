@@ -2283,7 +2283,7 @@
     // Keep the first surviving visible row stable across eviction or snapshot replacement.
     function updateCaptions(earlier, live) {
         // The no-NPC chat's "Nothing said yet." gives way to the first caption.
-        captions.querySelector('.chat-empty')?.remove();
+        if (live || earlier.length) captions.querySelector('.chat-empty')?.remove();
         const follow = nearEnd();
         const rows = Array.from(captions.children);
         const top = captions.scrollTop;
