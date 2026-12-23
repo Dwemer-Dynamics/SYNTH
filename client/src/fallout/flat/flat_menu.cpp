@@ -151,6 +151,8 @@ bool queue_portrait(Owner& owner, std::shared_ptr<Portraits::Work> work) {
 
 Clock::time_point deadline{};
 std::optional<Target> recipient;
+// The menu opened with no NPC: the recipient carries only the session and save, with no actor.
+static bool untargeted() noexcept { return recipient && !recipient->form_id; }
 std::optional<core::CancellationToken> settings_session;
 std::weak_ptr<client::PluginSession::CommonEditor> commonView;
 // Retain identity and runtime order readiness. The replacement view must earn its own permissions and voice ticket.
@@ -525,9 +527,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!view || epoch != serial) return true;
     if (!scene || target.session.is_cancelled() || scene->generation() != target.session.generation() ||
         !foreground() || !scene->world() || scene->world()->scene != scene_id ||
-        !std::ranges::any_of(scene->actors(), [&](const auto& actor) {
-            return actor.alive() && !actor.disabled() && target.matches(actor);
-        }) || (core::runtime_form_id(target.form_id) && runtime_id != core::runtime_actor_store().id_for(target.form_id))) {
+        (untargeted() ? scene->player().playthrough_id() != target.playthrough_id :
+            !std::ranges::any_of(scene->actors(), [&](const auto& actor) {
+                return actor.alive() && !actor.disabled() && target.matches(actor);
+            })) || (core::runtime_form_id(target.form_id) && runtime_id != core::runtime_actor_store().id_for(target.form_id))) {
         close();
         return true;
     }
@@ -543,7 +546,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         const std::string npc_location = scene->world() ? scene->world()->location : std::string{};
         // The snapshot keeps the race's editor ID for targeting; the wheel shows its displayed name, or nothing.
         std::string npc_race;
-        if (const auto* actor = RE::TESForm::GetFormByID<RE::Actor>(target.form_id); actor && actor->race) {
+        if (const auto* actor = target.form_id ? RE::TESForm::GetFormByID<RE::Actor>(target.form_id) : nullptr; actor && actor->race) {
             const char* name = actor->race->GetFullName();
             if (name && *name) npc_race.assign(name, std::min<std::size_t>(std::strlen(name), 64));
         }
@@ -556,7 +559,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                                    .write_diary = npc_active, .update_npc = npc_active, .wait_here = npc_active,
                                    .follow_player = npc_active && companion_orders_ready && owner->configuration().behavior.companion_orders};
         allowed.manual_group = npc_active && owner->manual_group_ready();
-        if (auto receipt = owner->menu_receipt(target.session); Panels::matches(receipt, *scene)) {
+        if (auto receipt = owner->menu_receipt(target.session); !rows.empty() && Panels::matches(receipt, *scene)) {
             allowed.read_note = allowed.save_note = allowed.clear_note = npc_active;
             // Menu capabilities apply to the whole group. Never offer a profile
             // for a runtime form or another row outside the acknowledged audience.
@@ -733,9 +736,11 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     if (event.life_write) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
-        if (frozen.empty()) return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
+        // With no NPC, Run and Remove still act on roster rows; Enrol has nobody to add and is refused.
+        const Target nobody{};
         // A stale slot or a second action while one is pending is answered as not sent; the menu stays open.
-        if (life.startWrite(*owner, *event.life_write, target.session, previous.serial, frozen.front())) return true;
+        if (life.startWrite(*owner, *event.life_write, target.session, previous.serial, frozen.empty() ? nobody : frozen.front()))
+            return true;
         return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
     }
     if (event.diary) {
@@ -1457,6 +1462,21 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
     return create_view();
 }
 
+bool open_untargeted(const core::RuntimeSnapshot& scene, const core::CancellationToken& session) {
+    const auto& save = scene.player().playthrough_id();
+    if (!available() || captures_input() || !scene.world() || !scene.world()->scene ||
+        !scene.world()->scene->valid(scene.world()->interior) || session.is_cancelled() ||
+        session.generation() != scene.generation() || save.empty() || save == "unknown") return false;
+    runtime_id.clear();
+    recipient = Target{.session = session, .playthrough_id = save};
+    companion_orders_ready = false;
+    native_choices.clear();
+    scene_id = scene.world()->scene;
+    frozen.clear();
+    rows.clear();
+    return create_view();
+}
+
 // One bounded probe across openings. A retired check can finish, but cannot populate another page.
 static bool update_connection(const config::ServerConfig& server) {
     const auto now = Clock::now();
@@ -1593,8 +1613,13 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         scene_id = std::move(back.scene);
         runtime_id = std::move(back.runtime);
         companion_orders_ready = back.companion_orders_ready;
-        frozen = {*recipient};
-        rows = {{recipient->form_id, recipient->display_name, {}}};
+        if (untargeted()) {
+            frozen.clear();
+            rows.clear();
+        } else {
+            frozen = {*recipient};
+            rows = {{recipient->form_id, recipient->display_name, {}}};
+        }
         opening_utilities = true;
         return create_view();
     } else if (!event.command.empty() && focused && !event.command.starts_with(R"({"type":"mcmProbe",)")) {
@@ -1849,7 +1874,7 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     }
     const auto failure = [] {
         std::optional<Fallback> fallback;
-        if (!opening_utilities && active() && recipient && !focused && foreground() && !recipient->session.is_cancelled() &&
+        if (!opening_utilities && active() && recipient && !untargeted() && !focused && foreground() && !recipient->session.is_cancelled() &&
             (!available() || !provider.HasAnyActiveFocus() || (views.IsValid(view) && views.HasFocus(view))))
             fallback = Fallback{*recipient, std::move(native_choices)};
         close();
@@ -2050,9 +2075,9 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!view || serial != epoch) return {};
             if (!now || target.session.is_cancelled() || !now->world() || now->world()->scene != scene_id ||
                 now->generation() != generation || now->player().playthrough_id() != target.playthrough_id ||
-                !std::ranges::any_of(now->actors(), [&](const auto& actor) {
+                (!untargeted() && !std::ranges::any_of(now->actors(), [&](const auto& actor) {
                     return actor.alive() && !actor.disabled() && target.matches(actor);
-                })) return failure();
+                }))) return failure();
             const auto reply = panels.poll(codec, *now, owner->menu_receipt(target.session));
             if (reply.empty() || !publish(epoch, reply)) return failure();
             return {};

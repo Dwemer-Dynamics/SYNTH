@@ -613,6 +613,11 @@ output { color: var(--accent); font-size: 13px; }
 }
 #lines { flex: 1; overflow: auto; padding: 9px 14px 11px; white-space: pre-wrap; }
 #lines p { padding: 3px 0; font-size: 1.05em; line-height: 1.42; }
+/* CHIM 4 screen 42: the chat opened with nobody in range. */
+#recipient.is-nobody { color: var(--muted); font-style: italic; }
+#recipient.is-nobody::before { background: var(--muted); }
+#lines p.chat-empty { display: flex; height: 100%; align-items: center; justify-content: center; color: var(--muted); }
+.scene-empty { padding: 10px; border: 1px dashed var(--frame); color: var(--muted); }
 #lines strong { margin-right: 7px; }
 /* A saved caption's delete sits at the line's right end; the armed one turns red until the second press. */
 #lines p[data-text] { position: relative; padding-right: 30px; }
