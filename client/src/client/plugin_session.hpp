@@ -1984,9 +1984,10 @@ public:
         const auto deadline = snapshot->captured_at() + std::chrono::seconds{2};
         if (!activation_.queue_context_trigger("bored", actor, std::move(snapshot),
                                    "ambient exchange stopped", {}, {}, {}, deadline)) {
-            mark_activity(now - std::chrono::seconds{configuration_.behavior.bored_event_seconds});
+            mark_activity(now - activation_.bored_interval());
             return false;
         }
+        nearby_exchange_.store(true, std::memory_order_release);
         return true;
     }
 
@@ -2658,8 +2659,16 @@ public:
 
     // Open mic barge-in duck: NPC voices play at [OpenMic] BargeInDuckPercent while speech over them is
     // being confirmed. The host clears it on frames that skip the open mic pump.
+    // An ambient exchange the player is not in plays at the server's Nearby Talk Volume while the open mic hears them.
     void set_open_mic_duck(bool duck) noexcept {
-        speech_.set_duck(duck ? static_cast<float>(configuration_.audio.barge_in_duck_percent) / 100.0F : 1.0F);
+        if (nearby_exchange_.load(std::memory_order_acquire) && speech_.playback_idle() && requests_.responses() == 0 &&
+            rechat_.try_idle())
+            nearby_exchange_.store(false, std::memory_order_release);
+        auto factor = duck ? static_cast<float>(configuration_.audio.barge_in_duck_percent) / 100.0F : 1.0F;
+        if (const auto tuning = client_.conversation_tuning(); tuning && (duck || player_voice_active()) &&
+            nearby_exchange_.load(std::memory_order_acquire))
+            factor = std::min(factor, static_cast<float>(tuning->volume_percent) / 100.0F);
+        speech_.set_duck(factor);
     }
 
     // Settings-page calibration request ([OpenMic] Calibrate), started on the next open mic pump.
@@ -3031,6 +3040,7 @@ private:
         cancel_companion_remark();
         // A walk survives unrelated player input; only an already-started exchange is interrupted.
         social_.interrupt_dialogue();
+        nearby_exchange_.store(false, std::memory_order_release);
         conversation_holds_.clear();
         trace_->record(diagnostics::ConversationStage::turn_admitted,cancellation_.token().generation().value());
         speech_.cancel_filler();
@@ -3312,6 +3322,8 @@ private:
     // Steady-clock tick count of the last pause start; read on resume to extend the bored clock.
     std::atomic<core::SnapshotClock::rep> runtime_paused_since_{};
     std::atomic_bool composing_{};
+    // A bored-trigger ambient exchange is still playing or continuing; cleared once idle or when the player speaks.
+    std::atomic_bool nearby_exchange_{};
     std::atomic_bool halting_{};
     std::atomic_size_t halt_requests_{};
     // Location catalog export and first-entry upserts: one worker of its own, so a slow catalog batch never waits in
