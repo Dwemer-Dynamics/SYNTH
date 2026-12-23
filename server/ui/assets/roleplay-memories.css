@@ -139,3 +139,6 @@
     [data-page="roleplay-memories"] .memory-npc-search { min-width: 0; max-width: none; flex-basis: 100%; }
     [data-page="roleplay-memories"] .memory-npc-chosen { white-space: normal; }
 }
+/* WP9: CHIM's space above the view toolbar and above the no-save notice. */
+[data-page="roleplay-memories"] .memory-modebar { margin-top: 22px; }
+[data-page="roleplay-memories"] .memory-notice { margin-top: 26px; }

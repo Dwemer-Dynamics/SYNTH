@@ -41,6 +41,17 @@ entity: the same columns, metadata merge, connector locks, slot check, default-p
 reference refusals and `expected_revision`. A stale revision answers `conflict`; any other refusal
 answers `refused` with the editor's message. Both still carry a fresh snapshot.
 
+## Flat chat Narrator tab
+
+The chat Scene drawer's Narrator tab lists the narrators the save applied. Talk, Talk to NPCs, Make Active,
+Retire and Comment On This Scene run on the private narrator protocol, exactly as the `/narrator` commands do.
+Edit Narrators reads and saves the private narrator library through POST `narrator/native`
+([messages](../../protocol/v2/README.md#flat-chat-narrator-library)). `NativeNarratorEditor` binds each
+request to the current flat context and calls `PrivateNarratorLibrary::read` and `::save`, the Narration page's
+own code: the same field limits, the 16-narrator cap and `expected_revision`. A save needs
+`X-Synth-Request: edit-api` and direct local management access. A stale revision answers `conflict`; any
+other refusal answers `refused` with the library's message. Both still carry the current library.
+
 ## Flat Profiles edit fixture
 
 The existing direct flat POST to `/api/v1/settings/profiles` reads `settings.profiles.v1`.

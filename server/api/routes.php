@@ -67,9 +67,13 @@ $synthApiRoutes = [
     // The Narrator page's private narrator library (R13c): the list and a save; one narrator's retirement below.
     'narrator/private/conversation' => [['POST'], 'narrator/private.php'],
     'narrator/private' => [['GET', 'HEAD', 'POST'], 'narrator/private.php'],
+    // The chat Scene drawer's narrator editor (V210): the library read and save from the flat menu.
+    'narrator/native' => [['POST'], 'narrator/native.php'],
     'tts/studio' => [['POST'], 'tts/studio.php'],
     'tts/voice-preview' => [['POST'], 'tts/voice-preview.php'],
     'tts/voice-sample' => [['POST'], 'tts/voice-sample.php'],
+    'music/connector-test' => [['POST'], 'music/connector-test.php'],
+    'music/songs' => [['GET', 'POST'], 'music/songs.php'],
     'tts/voice-samples' => [['POST'], 'tts/voice-samples.php'],
     'tts/voice-types' => [['POST'], 'tts/voice-types.php'],
     // TTS Studio's Play sample (P43): one stored sample as audio/wav.

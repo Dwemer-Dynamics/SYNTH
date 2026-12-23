@@ -1011,3 +1011,45 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
     background: linear-gradient(var(--fo), var(--fo)) right 2px top 50% / 12px 10px no-repeat, var(--fo-ink);
 }
 #chat-halt.armed:is(:hover, :focus):not(:disabled) { background: var(--warn); border-color: var(--warn); color: var(--fo-ink); }
+/* Narrator tab (CHIM 4 chat screens 26-28, 41): narrator rows with Talk, Edit Narrators, then the editor card under it. */
+#narrator-tab { display: flex; flex-direction: column; gap: 8px; }
+#narrator-list { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.sections.with-narrator button { padding: 5px 8px; letter-spacing: .04em; white-space: nowrap; }
+.narrator-row, .narrator-row:first-child { border: 1px solid var(--frame); padding: 8px 10px; background: none; }
+.narrator-row > .scene-name { flex: 1; min-width: 0; }
+.narrator-row.is-talking { background: var(--wash); border-color: var(--fo); box-shadow: inset 3px 0 var(--fo); }
+.narrator-row .scene-direct { flex-shrink: 0; }
+#narrator-note { margin: 0; color: var(--muted); font-size: 13px; }
+#narrator-edit { align-self: flex-start; height: 28px; padding: 3px 10px; font-size: 13px; }
+#narrator-panel { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--frame); background: rgba(var(--fo-rgb), .04); }
+#narrator-panel[hidden], #narrator-tab[hidden], #narrator-review[hidden] { display: none; }
+#narrator-panel > header { display: flex; align-items: center; margin: 0; padding: 0 0 8px; background: none; border-bottom: 1px solid var(--line); }
+#narrator-panel > header::after { content: none; }
+#narrator-panel h3 { margin: 0; font-size: 16px; color: var(--fo); }
+#narrator-close { margin-left: auto; min-width: 28px; height: 28px; padding: 0 6px; font-size: 18px; line-height: 1; }
+#narrator-slot { margin: 0; color: var(--muted); font-size: 13px; }
+#narrator-slot:empty { display: none; }
+#narrator-form { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+#narrator-form > label, .narrator-pick label { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+#narrator-form input, #narrator-form textarea, #narrator-form select { width: 100%; font-weight: 400; }
+#narrator-form textarea { resize: vertical; }
+.narrator-pick { flex-wrap: wrap; gap: 6px; align-items: center; }
+.narrator-pick label { flex-basis: 100%; margin: 0; }
+.narrator-pick select { flex: 1; width: auto !important; min-width: 0; }
+.narrator-actions { flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#narrator-panel button { height: 28px; padding: 3px 8px; font-size: 13px; }
+#narrator-panel #narrator-close { padding: 0 6px; font-size: 18px; }
+#narrator-retire, #narrator-review-drop { background: var(--danger-fill); border-color: var(--danger-border); color: #ffd8cf; }
+#narrator-retire:is(:hover, :focus):not(:disabled), #narrator-review-drop:is(:hover, :focus) {
+    background: var(--danger-bright);
+    border-color: var(--danger-bright);
+    color: var(--fo-ink);
+}
+#narrator-status { margin: 0; color: var(--accent); font-size: 13px; }
+#narrator-status:empty { display: none; }
+.narrator-box { padding: 8px; border: 1px solid var(--frame); background: var(--wash); }
+.narrator-box p { margin: 0 0 6px; font-size: 13px; }
+.narrator-box .row { flex-wrap: wrap; gap: 6px; }
+.narrator-web-note { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+#narrator-history-label { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+#narrator-history p { margin: 4px 0 0; font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }

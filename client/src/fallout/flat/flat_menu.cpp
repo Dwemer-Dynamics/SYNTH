@@ -11,6 +11,7 @@
 #include "features/settings/KnownNpcBridge.h"
 #include "client/menu_diary.hpp"
 #include "features/bgl/MenuLife.h"
+#include "features/narrator/MenuNarrator.h"
 #include "client/connection_notice.hpp"
 #include "net/winhttp_transport.hpp"
 #include "client/plugin_session.hpp"
@@ -91,6 +92,38 @@ struct KnownSettings {
 KnownSettings knownSettings;
 client::MenuDiary diary;
 client::MenuLife life;
+// The chat Narrator tab's library editor for the open menu.
+client::MenuNarrator narratorMenu;
+
+// The Narrator tab's view of the private narrator: the save's roster, who typed chat goes to and the recent transcript.
+Codec::NarratorView narrator_view(const client::PluginSession& owner) {
+    Codec::NarratorView result;
+    const auto current = owner.narrator_menu_view();
+    result.available = current.available;
+    result.loaded = current.loaded;
+    result.talking = current.talking;
+    result.busy = current.busy;
+    result.chorus = current.chorus;
+    result.object = current.object;
+    result.retire = current.state.triggers_known;
+    result.selected = current.state.selected ? current.state.selected->definition_id : std::string{};
+    result.addressed = current.addressed;
+    for (const auto& entry : current.state.definitions) {
+        const auto latest = std::ranges::find(current.state.available, entry.definition_id,
+                                              &protocol_native::NarratorRef::definition_id);
+        result.roster.push_back({entry.definition_id, entry.display_name, entry.revision_id,
+                                 latest == current.state.available.end() ? 0 : latest->revision_id});
+    }
+    // The last lines only, each cut on a character boundary.
+    const auto& transcript = current.state.transcript;
+    for (auto it = transcript.size() > 8 ? transcript.end() - 8 : transcript.begin(); it != transcript.end(); ++it) {
+        auto text = it->text.substr(0, 600);
+        while (!text.empty() && text.size() < it->text.size() && (static_cast<unsigned char>(it->text[text.size()]) & 0xC0) == 0x80)
+            text.pop_back();
+        result.history.emplace_back(it->narrator ? it->display_name : std::string{}, std::move(text));
+    }
+    return result;
+}
 using Portraits = client::MenuPortraits<client::SynthClient::ContextReceipt>;
 Portraits portraits;
 client::SynthClient::ContextReceipt portrait_receipt;
@@ -536,6 +569,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 allowed.npc_diary = books.npc;
             }
         }
+        allowed.narrator = owner->narrator_menu_ready();
+        allowed.narrator_address = allowed.narrator && owner->narrator_address_ready();
         if (owner->connection_ready()) {
             allowed.voice_ticket = ui::detail::voice_import.ticket();
             allowed.locations = owner->location_readback().phase != utilities::LocationReadback::Phase::unavailable;
@@ -608,6 +643,22 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (event.hud) {
         if (mcm::owner.load() != mcm::Owner::render) return false;
         hud::submit(previous, target.session, *event.hud);
+        return true;
+    }
+    if (event.narrator) {
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        const auto& press = *event.narrator;
+        if (press.act == "library" || press.act == "save") {
+            // Bind the same acknowledged, save-owned receipt the other menu readers use.
+            if (const auto current = owner->diary_receipt(target.session);
+                current && *current && Panels::matches(*current, *scene) && target.playthrough_id == (*current)->playthrough_id)
+                narratorMenu.receipt = *current;
+            if (narratorMenu.startLibrary(*owner, press, target.session, previous.serial)) return true;
+            return publish(epoch, codec.narrator_library(press, press.act == "save" ? "not_sent" : "failed", {}, {}, {}, {}, 0));
+        }
+        // The next state is sent even when the press changed nothing, so the page always settles.
+        (void)owner->narrator_menu_press(scene, press.act, press.narrator);
+        codec.narrator_resend();
         return true;
     }
     if (event.life) {
@@ -806,6 +857,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         life.cancelWrite();
         life.cancelMap();
         life.receipt.reset();
+        narratorMenu.reset();
         expected_echo.clear();
         next_probe = Clock::now();
         start_portraits(true);
@@ -1192,6 +1244,7 @@ void close() noexcept {
     life.cancelWrite();
     life.cancelMap();
     life.receipt.reset();
+    narratorMenu.reset();
     saved.reset();
     recipient.reset();
     control_change.reset();
@@ -1711,6 +1764,24 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!view || serial != epoch) return {};
             reply.clear();
             if (!life.pollMap(*owner, session, codec, reply)) return failure();
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
+        } catch (...) { return failure(); }
+    }
+    if (focused && recipient && owner && owner->narrator_menu_ready()) {
+        try {
+            const auto epoch = serial;
+            // The narrator state is copied a few times a second, not every frame.
+            static Clock::time_point nextNarrator{};
+            std::string reply;
+            if (const auto now = Clock::now(); now >= nextNarrator) {
+                nextNarrator = now + std::chrono::milliseconds{200};
+                reply = codec.narrator_state(narrator_view(*owner));
+            }
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
+            reply.clear();
+            if (!narratorMenu.pollLibrary(*owner, recipient->session, codec, reply)) return failure();
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
         } catch (...) { return failure(); }

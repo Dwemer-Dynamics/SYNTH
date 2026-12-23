@@ -1,0 +1,461 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/narrator-library.schema.json",
+  "title": "Flat chat narrator editor POST bodies and successful replies (POST /api/v1/narrator/native)",
+  "$comment": "The chat Scene drawer reads and saves private narrators through the Narration page's library. A save names the definition and revision it showed, or null for both to create one. Every reply carries the whole live library; outcome conflict means the revision moved and nothing was written.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "session_id",
+    "playthrough_id",
+    "generation",
+    "context_request_id",
+    "context_sequence",
+    "opening",
+    "request_id"
+  ],
+  "properties": {
+    "type": {
+      "enum": [
+        "narrator.library.v1",
+        "narrator.library.save.v1"
+      ]
+    },
+    "session_id": {
+      "$ref": "#/$defs/id"
+    },
+    "playthrough_id": {
+      "$ref": "#/$defs/id"
+    },
+    "context_request_id": {
+      "$ref": "#/$defs/id"
+    },
+    "context_sequence": {
+      "$ref": "#/$defs/sequence"
+    },
+    "generation": {
+      "$ref": "#/$defs/sequence"
+    },
+    "opening": {
+      "$ref": "#/$defs/sequence"
+    },
+    "request_id": {
+      "$ref": "#/$defs/sequence"
+    },
+    "definition_id": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/definition_id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "expected_revision": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/revision"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "personality": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "background": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "style": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "voice": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "profile_id": {
+      "$ref": "#/$defs/profile_id"
+    },
+    "ok": {
+      "type": "boolean",
+      "const": true
+    },
+    "outcome": {
+      "enum": [
+        "read",
+        "saved",
+        "created",
+        "conflict",
+        "refused"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "narrators": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/row"
+      }
+    },
+    "shown": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/narrator"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "profiles": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/profile"
+      }
+    },
+    "max": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 256
+    }
+  },
+  "oneOf": [
+    {
+      "$comment": "read request",
+      "properties": {
+        "type": {
+          "const": "narrator.library.v1"
+        }
+      },
+      "required": [
+        "definition_id"
+      ],
+      "maxProperties": 9
+    },
+    {
+      "$comment": "save request",
+      "properties": {
+        "type": {
+          "const": "narrator.library.save.v1"
+        }
+      },
+      "required": [
+        "definition_id",
+        "expected_revision",
+        "name",
+        "personality",
+        "background",
+        "style",
+        "voice",
+        "profile_id"
+      ],
+      "maxProperties": 16,
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "ok"
+            ]
+          },
+          {
+            "required": [
+              "narrators"
+            ]
+          }
+        ]
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "definition_id": {
+              "type": "null"
+            },
+            "expected_revision": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "properties": {
+            "definition_id": {
+              "$ref": "#/$defs/definition_id"
+            },
+            "expected_revision": {
+              "$ref": "#/$defs/revision"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "$comment": "reply",
+      "required": [
+        "ok",
+        "outcome",
+        "narrators",
+        "shown",
+        "profiles",
+        "max"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "expected_revision"
+            ]
+          },
+          {
+            "required": [
+              "profile_id"
+            ]
+          },
+          {
+            "required": [
+              "name"
+            ]
+          },
+          {
+            "required": [
+              "personality"
+            ]
+          },
+          {
+            "required": [
+              "background"
+            ]
+          },
+          {
+            "required": [
+              "style"
+            ]
+          },
+          {
+            "required": [
+              "voice"
+            ]
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "conflict",
+                  "refused"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "message"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "message"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "saved",
+                  "created"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "definition_id"
+            ],
+            "properties": {
+              "type": {
+                "const": "narrator.library.save.v1"
+              },
+              "definition_id": {
+                "$ref": "#/$defs/definition_id"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "definition_id"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "narrator.library.v1"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "outcome": {
+                "const": "read"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "saved",
+                  "created",
+                  "conflict",
+                  "refused"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "definition_id": {
+      "type": "string",
+      "pattern": "^nd-[0-9a-f]{32}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "profile_id": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "narrator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "definition_id",
+        "revision_id",
+        "name",
+        "personality",
+        "background",
+        "style",
+        "voice",
+        "profile_id"
+      ],
+      "properties": {
+        "definition_id": {
+          "$ref": "#/$defs/definition_id"
+        },
+        "revision_id": {
+          "$ref": "#/$defs/revision"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1
+        },
+        "personality": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "background": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "style": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "voice": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "profile_id": {
+          "$ref": "#/$defs/profile_id"
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "definition_id",
+        "revision_id",
+        "name"
+      ],
+      "properties": {
+        "definition_id": {
+          "$ref": "#/$defs/definition_id"
+        },
+        "revision_id": {
+          "$ref": "#/$defs/revision"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    }
+  }
+}

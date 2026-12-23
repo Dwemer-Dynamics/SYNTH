@@ -341,6 +341,22 @@ class ConfigManager
             || ($normalised > 0 && !\Synth\Core\DbManager\Dao\ProfileDao::current()->exists($normalised)))) {
             throw new InvalidArgumentException('Choose an existing profile or None.');
         }
+        if ($key === 'MUSIC_CONNECTOR_ID' && ($normalised < 0 || $normalised > 2147483647
+            || ($normalised > 0 && !\Synth\Core\DbManager\Dao\MusicConnectorDao::current()->exists($normalised)))) {
+            throw new InvalidArgumentException('Choose a saved music preset or Off.');
+        }
+        if ($key === 'MUSIC_SINGING_VOICE' && (!is_string($normalised) || preg_match('/^[a-zA-Z0-9_-]{0,128}$/D', $normalised) !== 1)) {
+            throw new InvalidArgumentException('Use up to 128 letters, digits, hyphens or underscores for the singing voice ID.');
+        }
+        if ($key === 'MUSIC_COOLDOWN' && (!is_int($normalised) || $normalised < 0 || $normalised > 86400)) {
+            throw new InvalidArgumentException('Use 0 to 86400 seconds for the music cooldown.');
+        }
+        if ($key === 'MUSIC_DAILY_LIMIT' && (!is_int($normalised) || $normalised < 0 || $normalised > 1000)) {
+            throw new InvalidArgumentException('Use 0 to 1000 for the daily song limit.');
+        }
+        if ($key === 'MUSIC_PERFORMER' && !in_array($normalised, ['auto', 'allow', 'deny'], true)) {
+            throw new InvalidArgumentException('Choose auto, allow or deny for musician capability.');
+        }
         // A plain float cast can round a valid editor value before it reaches storage.
         $stored = $normalised;
         if (is_float($normalised)) {
