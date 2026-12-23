@@ -18,13 +18,19 @@ final class EventCommentTuning
     /** Seconds between any two unprompted lines. */
     public static function gap(): int
     {
-        return self::seconds('RPG_COMMENTS_MIN_GAP_SECONDS', 10, 600, EventCommentSpeaker::MIN_GAP_SECONDS);
+        return self::bounded('RPG_COMMENTS_MIN_GAP_SECONDS', 10, 600, EventCommentSpeaker::MIN_GAP_SECONDS);
+    }
+
+    /** Most unprompted lines in 10 minutes; 0 has no limit. */
+    public static function maxPerTenMinutes(): int
+    {
+        return self::bounded('RPG_COMMENTS_MAX_PER_10_MINUTES', 0, 60, EventCommentSpeaker::MAX_PER_10_MINUTES);
     }
 
     /** Seconds before the same NPC comments on another event. */
     public static function npcWait(): int
     {
-        return self::seconds('RPG_COMMENTS_NPC_WAIT_SECONDS', 0, 3600, EventCommentSpeaker::NPC_COOLDOWN_SECONDS);
+        return self::bounded('RPG_COMMENTS_NPC_WAIT_SECONDS', 0, 3600, EventCommentSpeaker::NPC_COOLDOWN_SECONDS);
     }
 
     /** Seconds before the same event is commented on again. */
@@ -33,7 +39,7 @@ final class EventCommentTuning
         $default = EventCommentCatalog::row($event)['cooldown'];
 
         return $event === EventCommentCatalog::QUEST_UPDATED
-            ? self::seconds('RPG_COMMENTS_QUEST_WAIT_SECONDS', 60, 3600, $default)
+            ? self::bounded('RPG_COMMENTS_QUEST_WAIT_SECONDS', 60, 3600, $default)
             : self::rules()[$event]['wait'] ?? $default;
     }
 
@@ -93,7 +99,7 @@ final class EventCommentTuning
         }
     }
 
-    private static function seconds(string $key, int $min, int $max, int $default): int
+    private static function bounded(string $key, int $min, int $max, int $default): int
     {
         $value = Bootstrap::config($key);
 

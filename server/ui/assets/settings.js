@@ -110,16 +110,19 @@ const synthSettingsLayout = (() => {
                 ['BORED_EVENT', {min: 0, max: 100, control: 'chance', unit: 'percent', help: 'Chance that an idle NPC starts a random conversation every few minutes.'}],
                 ['RECHAT_P', {min: 0, max: 100, control: 'chance', unit: 'percent', help: 'Chance that an NPC carries on a conversation with a follow-up line.'}],
                 ['RECHAT_H', {min: 0, max: 10, help: 'How many times NPCs go back and forth before a conversation ends.'}],
+                'CONVERSATIONS_BACKGROUND',
                 ['CONVERSATIONS_NEARBY_SIZE', {...SIZES, help: 'Most NPCs in one conversation you are not part of.'}],
                 ['CONVERSATIONS_YOUR_SIZE', {...SIZES, help: 'Most NPCs who can join in with follow-up lines after you speak.'}],
                 ['GROUP_ORDER_COMMANDS', {more: true, help: 'Orders such as "Both of you, follow me" reach every companion nearby. Needs companion orders on in the game. Flat only.'}],
                 ['GROUP_ORDER_LIMIT', {more: true}],
                 ['GROUP_ORDER_WILLINGNESS', {more: true, help: 'Your decision model first lets each NPC accept, refuse or ask what you mean. Adds one model call to each group order.'}],
+                ['CONVERSATIONS_REPLIES_AT_ONCE', {values: ['1', '2'], more: true}],
                 ['CONVERSATIONS_QUIET_SNEAKING', {more: true}], ['BORED_EVENT_SERVERSIDE', {more: true}], ['RECHAT_ALLOW_ACTIONS', {more: true}],
                 ['ENFORCE_STRICT_RECHAT_RESPONSE', {more: true, help: 'Each follow-up answers the NPC who just spoke.'}]]]]],
             ['How NPCs Reply', '🗨️', [
-                ['', '', ['REPLY_IN_VOICE_LANGUAGE', ['PRIVATE_THOUGHTS_ENABLED', {help: 'Each reply also keeps one short unspoken thought. Only that NPC reads it back later. Works with OpenAI JSON and OpenRouter JSON connectors.'}],
-                    'FOLLOWER_PROFILE_ID']],
+                ['', '', [['REPLY_LANGUAGE', {names: {auto: 'Automatic', en: 'English', de: 'German', es: 'Spanish', fr: 'French', ja: 'Japanese', it: 'Italian',
+                    pt: 'Portuguese', pl: 'Polish', ru: 'Russian', zh: 'Chinese (Mandarin)', ko: 'Korean'}}], 'REPLY_IN_VOICE_LANGUAGE', ['PRIVATE_THOUGHTS_ENABLED', {help: 'Each reply also keeps one short unspoken thought. Only that NPC reads it back later. Works with OpenAI JSON and OpenRouter JSON connectors.'}],
+                    'FOLLOWER_PROFILE_ID', ['ACTIONS_FAMILY_LINES', {more: true}]]],
                 ['Stage Directions', 'Stage directions in NPC replies. Your own speech is under Player Voice.', ['narrator:inline_narration_mode',
                     'narrator:remove_asterisks_from_npc_output', ['narrator:preserve_asterisks_in_context', {more: true}]]]]],
             ['Unprompted Speech', '📢', [
@@ -127,7 +130,7 @@ const synthSettingsLayout = (() => {
                     ['RPG_COMMENTS', {tags: true, help: 'Game events NPCs may react to when near you. An empty list stops event comments, unless a profile or NPC has its own list.'}],
                     ['RPG_COMMENTS_CHANCE', {help: 'Percent chance that an NPC comments on an event in the list.'}],
                     ['RPG_COMMENTS_RULES', {rules: true, more: true}], ['RPG_COMMENTS_NPC_WAIT_SECONDS', {unit: 'seconds', more: true}],
-                    ['RPG_COMMENTS_MIN_GAP_SECONDS', {unit: 'seconds'}],
+                    ['RPG_COMMENTS_MIN_GAP_SECONDS', {unit: 'seconds'}], ['RPG_COMMENTS_MAX_PER_10_MINUTES', {unit: 'lines'}],
                     ['RPG_COMMENTS_COMPANION_CHANCE', {help: 'Chance that a companion makes a remark after a fight.'}],
                     ['RPG_COMMENTS_PARTY_CHANCE', {control: 'chance', unit: 'percent', help: 'Chance that a companion remarks when someone joins or leaves the party. Needs Party Changes in the event list. Each remark is one model call. Flat only.'}],
                     ['RPG_COMMENTS_OVERHEARD_CHANCE', {control: 'chance', unit: 'percent', help: 'Chance that a companion remarks on two NPCs you both overheard. Needs Overheard Conversation in the event list. Each remark is one model call. Flat only.'}],
@@ -577,6 +580,8 @@ SynthUi.page('settings', ctx => {
     };
     // Rows saved outside /edit/config carry no setting revision of their own.
     const separate = row => Boolean(row.narration || row.profile);
+    // The Common list's ID of a row: its key, or for a row saved elsewhere the name FavoriteSettings::PAGE_ROWS gives it.
+    const starKey = row => row.narration ? 'NARRATOR_' + row.narration.toUpperCase() : row.profile ? 'DEFAULT_PROFILE_VOICE' : row.key;
     const folds = [];
     const refresh = () => {
         const dirty = dirtyRows();
@@ -1201,16 +1206,15 @@ SynthUi.page('settings', ctx => {
         };
         // Chat Mode stars like a setting; its row redraws itself, so it picks the star up from the holder.
         for (const row of [{key: 'CHAT_MODE', label: 'Chat Mode', node: holder, category: 'global-connectors', where: 'Models › Chat'}, ...catalog]) {
-            // Optional comment rows and rows saved elsewhere are outside the server's favorites catalog.
-            if (separate(row) || chances.has(row.key) || (row.node !== holder && byKey[row.key].readonly !== false)) continue;
+            if (row.node !== holder && !separate(row) && byKey[row.key].readonly !== false) continue;
             const marker = document.createComment('home');
             row.node.before(marker);
             const star = h('button', {type: 'button', class: 'btn-sm', 'data-favorite': '',
                 'aria-label': 'Show ' + row.label + ' on the Common tab'});
-            star.addEventListener('click', () => toggle(row.key, star));
+            star.addEventListener('click', () => toggle(starKey(row), star));
             if (row.node === holder) holder.star = star;
             row.node.querySelector('.st-row-head')?.prepend(star);
-            homes.set(row.key, {row, marker, category: row.category, where: row.where, star});
+            homes.set(starKey(row), {row, marker, category: row.category, where: row.where, star});
         }
         place();
     };

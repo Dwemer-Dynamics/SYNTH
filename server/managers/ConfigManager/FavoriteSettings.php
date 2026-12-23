@@ -17,6 +17,8 @@ final class FavoriteSettings {
         'GROUP_ORDER_COMMANDS', 'GROUP_ORDER_LIMIT', 'GROUP_ORDER_WILLINGNESS', 'REPLY_IN_VOICE_LANGUAGE',
         'RPG_COMMENTS_NPC_WAIT_SECONDS', 'RPG_COMMENTS_MIN_GAP_SECONDS', 'RPG_COMMENTS_QUEST_WAIT_SECONDS', 'COMBAT_BARK_COOLDOWN',
         'TTS_VOICE_SOUNDS', 'TTS_BUILTIN_PRONUNCIATIONS', 'SPEECH_ECHO_GUARD', 'SPEECH_FILLER_FILTER',
+        'RPG_COMMENTS_CHANCE', 'RPG_COMMENTS_COMPANION_CHANCE', 'RPG_COMMENTS_QUEST_CHANCE',
+        'REPLY_LANGUAGE', 'CONVERSATIONS_BACKGROUND', 'CONVERSATIONS_REPLIES_AT_ONCE', 'ACTIONS_FAMILY_LINES', 'RPG_COMMENTS_MAX_PER_10_MINUTES',
         'BORED_EVENT', 'RECHAT_P', 'RECHAT_H', 'RECHAT_ALLOW_ACTIONS', 'PRIVATE_THOUGHTS_ENABLED', 'FOLLOWER_PROFILE_ID', 'RPG_COMMENTS', 'RPG_COMMENTS_RULES',
         'RPG_COMMENTS_PARTY_CHANCE', 'RPG_COMMENTS_OVERHEARD_CHANCE', 'READING_COMMENTS', 'READING_COMMENT_EVERY', 'JEV_ACTIONS_ENABLED',
         'SINGLE_MODEL_MODE', 'DECISIONS_ENABLED', 'CORE_CONNECTOR_SMALL', 'CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_CHAT_BACKUP',
@@ -93,6 +95,11 @@ final class FavoriteSettings {
     ];
     // The Chat Mode card is starred like a setting but saves through its own endpoint.
     private const CHAT_MODE = 'CHAT_MODE';
+    // Rows of the Settings page that save through the Narrator or the default profile. settings.js starKey() makes the same IDs.
+    private const PAGE_ROWS = [
+        'NARRATOR_INLINE_NARRATION_MODE', 'NARRATOR_REMOVE_ASTERISKS_FROM_NPC_OUTPUT', 'NARRATOR_PRESERVE_ASTERISKS_IN_CONTEXT',
+        'NARRATOR_REMOVE_ASTERISKS_FROM_PLAYER_INPUT', 'NARRATOR_REMOVE_PLAYER_AUTOCHAT_ASTERISKS', 'DEFAULT_PROFILE_VOICE',
+    ];
     private readonly array $eligible;
 
     /** Search only the global editor's keys. Never send definitions, defaults or saved preferences. */
@@ -117,7 +124,7 @@ final class FavoriteSettings {
         if (!$eligible) {
             throw new \RuntimeException('Settings catalog unavailable.');
         }
-        $this->eligible = [self::CHAT_MODE, ...$eligible];
+        $this->eligible = [self::CHAT_MODE, ...self::PAGE_ROWS, ...$eligible];
     }
 
     /** Reject duplicate JSON members as well as fields outside the three scalar inputs. */
