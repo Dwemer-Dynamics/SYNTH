@@ -61,12 +61,14 @@ use Synth\Core\DbManager\Dao\FactionDao;
 use Synth\Core\DbManager\Dao\FactionExportDao;
 use Synth\Core\DbManager\Dao\FactionOverrideDao;
 use Synth\Core\DbManager\Dao\FavoriteSettingsDao;
+use Synth\Core\DbManager\Dao\GestureVariantChoiceDao;
 use Synth\Core\DbManager\Dao\HistoryEventDao;
 use Synth\Core\DbManager\Dao\HistoryRollbackDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionCustomDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionRequestDao;
 use Synth\Core\DbManager\Dao\IttConnectorDao;
+use Synth\Core\DbManager\Dao\LibraryRemovedDao;
 use Synth\Core\DbManager\Dao\LlmConnectorDao;
 use Synth\Core\DbManager\Dao\LlmRequestLogDao;
 use Synth\Core\DbManager\Dao\LocationCatalogStateDao;
@@ -217,11 +219,13 @@ final class Database
         NpcBiographyTemplateCustomDao::class,
         NpcBiographyGenerationDao::class,
         ItemDescriptionRequestDao::class,
+        LibraryRemovedDao::class,
         ReadableDao::class,
         NpcProfileRuleDao::class,
         NpcProfileRevisionDao::class,
         NpcProfileRefreshRequestDao::class,
         MessageQueueDao::class,
+        GestureVariantChoiceDao::class,
         HistoryEventDao::class,
         ProtocolEventDao::class,
         RechatChainDao::class,

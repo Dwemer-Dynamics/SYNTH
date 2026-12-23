@@ -7,10 +7,11 @@
  * The dialog's Edit button reads GET /api/v1/edit/locations/overrides/{id} and PATCHes it with the revision it read: the shown
  * name, description and Hidden NPC prompts use instead of the game's values; "Use game values" clears all three.
  *
- * Custom locations (CHIM's Source chips: All, Game, Custom (This Save); ?view=places opens the last) are the places the
- * player named in the current save, from GET /api/v1/edit/locations/places/{pt}, listed above the game rows. Add Custom
- * Location POSTs .../{pt}/here (the server asks the running game where the player is); a name opens Edit, which PATCHes
- * .../{pt}/{id} with the updated_at it read, and Delete removes one after a confirm.
+ * Custom locations (CHIM's Source chips: All, Game, Custom (Shared), Custom (This Save); ?view=places opens the last) are the
+ * places the player named in the current save or for every save, from GET /api/v1/edit/locations/places/{pt}, listed above the
+ * game rows. Add Custom Location POSTs .../{pt}/here (the server asks the running game where the player is); a name opens Edit,
+ * which PATCHes .../{pt}/{id} with the updated_at it read, Share With All Saves adds shared: true, and Delete removes one after
+ * a confirm.
  */
 SynthUi.page('locations', ctx => {
     'use strict';
@@ -39,10 +40,11 @@ SynthUi.page('locations', ctx => {
         state: STATES.includes(params.get('state')) ? params.get('state') : '',
         playthrough: /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(params.get('playthrough') ?? '') ? params.get('playthrough') : '',
         offset: offset <= MAX_OFFSET ? offset : 0,
-        // CHIM's Source filter: '' all, game (the catalog) or playthrough (this save's custom locations). The old
-        // Custom places link (?view=places) opens the custom locations.
-        source: ['game', 'playthrough'].includes(params.get('source')) ? params.get('source') : params.get('view') === 'places' ? 'playthrough' : '',
+        // CHIM's Source filter: '' all, game (the catalog), shared or playthrough (custom locations of every save or of this
+        // one). The old Custom places link (?view=places) opens this save's.
+        source: ['game', 'shared', 'playthrough'].includes(params.get('source')) ? params.get('source') : params.get('view') === 'places' ? 'playthrough' : '',
     };
+    const customOnly = ['shared', 'playthrough'].includes(state.source);
     const filtered = Boolean(state.q || state.worldspace || state.region || state.tag || state.state);
     const pageUrl = (changes = {}) => url.ui('/configuration', {tab: 'locations', ...state, offset: state.offset || '', ...changes});
     for (const button of root.querySelectorAll('[data-source]')) {
@@ -287,7 +289,7 @@ SynthUi.page('locations', ctx => {
             const total = Number(data.total ?? 0);
             paintSync(data.sync);
             paintFilters(data);
-            const games = state.source === 'playthrough' ? [] : items;
+            const games = customOnly ? [] : items;
             root.querySelector('[data-rows]').replaceChildren(...games.map(item => h('tr', {},
                 h('td', {}, h('button', {type: 'button', 'data-details': item.location_id,
                     'aria-label': 'Details of ' + locationName(item) + ', ' + ref(item.plugin, item.baseid), text: locationName(item)}),
@@ -299,7 +301,7 @@ SynthUi.page('locations', ctx => {
             const placeCount = await customRows(listedSave);
             root.querySelector('[data-region]').hidden = games.length + placeCount === 0;
             const pager = root.querySelector('[data-pager]');
-            pager.hidden = state.source === 'playthrough' || (state.offset === 0 && total <= LIMIT);
+            pager.hidden = customOnly || (state.offset === 0 && total <= LIMIT);
             const previous = pager.querySelector('[data-previous]');
             const next = pager.querySelector('[data-next]');
             previous.hidden = state.offset === 0;
@@ -309,11 +311,14 @@ SynthUi.page('locations', ctx => {
             const range = items.length
                 ? (state.offset + 1) + '–' + (state.offset + items.length) + ' of ' + total.toLocaleString() : '';
             pager.querySelector('[data-range]').textContent = range;
-            const message = state.source === 'playthrough'
-                ? (placeCount ? 'Showing ' + placeCount + ' custom locations.' : 'No custom locations in this save. Use Add Custom Location to add one.')
+            const message = customOnly
+                ? (placeCount ? 'Showing ' + placeCount + (state.source === 'shared' ? ' shared' : '') + ' custom location' + (placeCount === 1 ? '.' : 's.')
+                    : filtered ? 'No locations match these filters.'
+                        : state.source === 'shared' ? 'No shared custom locations yet. Use Add Custom Location to add one.'
+                            : 'No custom locations in this save. Use Add Custom Location to add one.')
                 : range ? 'Showing ' + range + ' locations.' : filtered && !state.offset ? 'No locations match these filters.' : emptyText(data, placeCount);
             status(line, message);
-            root.querySelector('[data-scope]').textContent = listedSave ? '' : 'No save is active: custom locations of a save are not listed, and custom locations cannot be changed until one is.';
+            root.querySelector('[data-scope]').textContent = listedSave ? '' : 'No save is active: custom locations of a save are not listed, and custom locations cannot be added until one is.';
             // A direct link waits for this list, including a retry after a failed read.
             if (asked) {
                 open(asked, null);
@@ -342,8 +347,8 @@ SynthUi.page('locations', ctx => {
         refresh.addEventListener('click', load);
     }
 
-    // ---- Custom locations (this save's named places, /api/v1/edit/locations/places/{pt}) ----
-    // Listed above the game rows on the first page of All and on Custom (This Save). The Hold, Type and Cleared filters
+    // ---- Custom locations (the named places of this save and of every save, /api/v1/edit/locations/places/{pt}) ----
+    // Listed above the game rows on the first page of All, and on the two Custom sources. The Region, Type and Cleared filters
     // keep game locations only; search matches a custom location's name.
     const placeRows = root.querySelector('[data-place-rows]');
     const addDialog = root.querySelector('[data-place-add-dialog]');
@@ -351,29 +356,32 @@ SynthUi.page('locations', ctx => {
     const placeLine = addDialog.querySelector('[data-place-status]');
     const editDialog = root.querySelector('[data-place-dialog]');
     const editForm = editDialog.querySelector('[data-place-edit]');
+    const shareButton = editDialog.querySelector('[data-place-share]');
     const editLine = editDialog.querySelector('[data-place-edit-status]');
     const addButton = root.querySelector('[data-place-add]');
     let placeSave = '';
     let byId = new Map();
     let editing = null;
     let busy = false;
-    const base = pt => url.edit('/locations/places/' + encodeURIComponent(pt));
+    // Without a save the shared places can still be changed; the server then needs no playthrough.
+    const base = pt => url.edit('/locations/places/' + encodeURIComponent(pt || 'current'));
     const failure = (reply, fallback) => (typeof reply?.data?.error === 'string' ? reply.data.error : fallback);
     const customRows = async save => {
         placeRows.replaceChildren();
         if (state.source === 'game' || state.offset > 0 || state.region || state.tag || state.state) return 0;
         try {
-            const data = await api.json(base(save || 'current'), {signal});
+            const data = await api.json(base(save), {signal});
             if (signal.aborted) return 0;
             placeSave = data.playthrough_id ?? '';
             addButton.disabled = !placeSave;
             const needle = state.q.toLowerCase();
-            const list = (Array.isArray(data.places) ? data.places : []).filter(place => !needle || String(place.name).toLowerCase().includes(needle));
+            const list = (Array.isArray(data.places) ? data.places : [])
+                .filter(place => (!customOnly || place.shared === (state.source === 'shared')) && (!needle || String(place.name).toLowerCase().includes(needle)));
             byId = new Map(list.map(place => [String(place.place_id), place]));
             placeRows.replaceChildren(...list.map(place => h('tr', {},
                 h('td', {}, h('button', {type: 'button', 'data-place-change': place.place_id, 'aria-label': 'Edit ' + place.name, text: place.name}),
                     place.description ? h('div', {class: 'synth-muted', text: place.description}) : null),
-                h('td', {}, h('span', {class: 'synth-pill', text: 'Custom (This Save)'})),
+                h('td', {}, h('span', {class: 'synth-pill', text: place.shared ? 'Custom (Shared)' : 'Custom (This Save)'})),
                 h('td', {text: place.worldspace || '—'}),
                 h('td', {}, h('span', {class: 'synth-muted', text: '—'})),
                 h('td', {}, h('button', {type: 'button', class: 'btn-sm btn-danger', 'data-place-delete': place.place_id, 'aria-label': 'Delete ' + place.name, text: 'Delete'})))));
@@ -387,10 +395,11 @@ SynthUi.page('locations', ctx => {
     addButton.addEventListener('click', async () => {
         // The save is read on demand when the list did not need custom rows (a filter or a later page).
         if (!placeSave) {
-            try { placeSave = (await api.json(base('current'), {signal})).playthrough_id ?? ''; } catch { placeSave = ''; }
+            try { placeSave = (await api.json(base(''), {signal})).playthrough_id ?? ''; } catch { placeSave = ''; }
         }
-        if (!placeSave) { status(line, 'No save is active: custom locations of a save cannot be changed until one is.', 'error'); return; }
+        if (!placeSave) { status(line, 'No save is active: custom locations cannot be added until one is.', 'error'); return; }
         status(placeLine, '');
+        placeForm.elements.shared.value = state.source === 'shared' ? 'yes' : 'no';
         addDialog.showModal();
         placeForm.elements.name.focus();
     });
@@ -404,7 +413,8 @@ SynthUi.page('locations', ctx => {
         const radius = Number(placeForm.elements.radius.value);
         const description = placeForm.elements.description.value.trim();
         if (!name) { status(placeLine, 'Give the place a name.', 'error'); placeForm.elements.name.focus(); return; }
-        const body = {name, ...(Number.isFinite(radius) && placeForm.elements.radius.value !== '' ? {radius} : {}), ...(description ? {description} : {})};
+        const body = {name, ...(Number.isFinite(radius) && placeForm.elements.radius.value !== '' ? {radius} : {}), ...(description ? {description} : {}),
+            ...(placeForm.elements.shared.value === 'yes' ? {shared: true} : {})};
         busy = true;
         status(placeLine, 'Asking the game where the player stands…');
         try {
@@ -416,7 +426,7 @@ SynthUi.page('locations', ctx => {
             closeAdd();
             busy = false;
             await load();
-            status(line, 'Named "' + (reply.data?.place?.name ?? name) + '".', 'ok');
+            status(line, 'Named "' + (reply.data?.place?.name ?? name) + '"' + (reply.data?.place?.shared ? ' for every save.' : '.'), 'ok');
         } catch (error) {
             if (signal.aborted || error?.name === 'AbortError') return;
             status(placeLine, error.message || 'The place could not be saved.', 'error');
@@ -435,12 +445,14 @@ SynthUi.page('locations', ctx => {
             editForm.elements.name.value = place.name;
             editForm.elements.radius.value = String(Math.round(place.radius));
             editForm.elements.description.value = place.description ?? '';
+            editDialog.querySelector('[data-place-scope]').textContent = place.shared ? 'Every save sees this place.' : 'Only this save sees this place.';
+            shareButton.hidden = place.shared;
             status(editLine, '');
             editDialog.showModal();
             editForm.elements.name.focus();
             return;
         }
-        if (!window.confirm('Delete "' + place.name + '"? NPCs will no longer know it.')) return;
+        if (!window.confirm('Delete "' + place.name + '"' + (place.shared ? ' from every save' : '') + '? NPCs will no longer know it.')) return;
         busy = true;
         try {
             const reply = await api.send(base(placeSave) + '/' + place.place_id, {method: 'DELETE', purpose: api.EDIT, signal});
@@ -464,11 +476,12 @@ SynthUi.page('locations', ctx => {
     };
     upgradeDialog(editDialog, '[data-place-cancel]', closeEdit);
     editDialog.addEventListener('cancel', event => { event.preventDefault(); closeEdit(); });
-    editForm.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (!editing || busy) return;
+    // Saves the edited fields; share also gives the place to every save.
+    const saveEdit = async share => {
+        if (!editing || busy || !editForm.reportValidity()) return;
         const {place} = editing;
-        const body = {expected_updated_at: place.updated_at};
+        if (share && !window.confirm('Share "' + place.name + '" with every save? It cannot be moved back into this save afterwards.')) return;
+        const body = {expected_updated_at: place.updated_at, ...(share ? {shared: true} : {})};
         const name = editForm.elements.name.value.trim();
         const radius = Number(editForm.elements.radius.value);
         const description = editForm.elements.description.value.trim();
@@ -485,14 +498,16 @@ SynthUi.page('locations', ctx => {
             closeEdit();
             busy = false;
             await load();
-            status(line, 'Saved "' + (reply.data?.place?.name ?? name) + '".', 'ok');
+            status(line, (share ? 'Shared "' : 'Saved "') + (reply.data?.place?.name ?? name) + (share ? '" with every save.' : '".'), 'ok');
         } catch (error) {
             if (signal.aborted || error?.name === 'AbortError') return;
             status(editLine, error.message || 'The place could not be saved.', 'error');
         } finally {
             busy = false;
         }
-    });
+    };
+    editForm.addEventListener('submit', event => { event.preventDefault(); saveEdit(false); });
+    shareButton.addEventListener('click', () => saveEdit(true));
 
     load();
 });

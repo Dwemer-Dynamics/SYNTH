@@ -1,9 +1,10 @@
 <?php
 
 /**
- * The CSV tools of the three library pages (R13c; formerly ui/npc_upload.php, ui/description_upload.php and
+ * The file tools of the three library pages (R13c; formerly ui/npc_upload.php, ui/description_upload.php and
  * ui/worldknowledge_upload.php): import a CSV of your entries, export them, download the example file and delete all of
- * yours. Stock entries are never touched. Descriptions and biographies are checked in full before import.
+ * yours. Biographies and descriptions also travel as JSON, are checked in full before import, and move to Recently
+ * Deleted instead of being erased. Stock entries are never touched.
  */
 declare(strict_types=1);
 
@@ -11,6 +12,7 @@ namespace Synth\Managers\LibraryManager;
 
 use Synth\Core\Entities\System\AuthoredLibrary;
 use Synth\Core\Entities\System\ItemDescriptionCustom;
+use Synth\Core\Entities\System\LibraryRemoved;
 use Synth\Core\DbManager\Dao\NpcBiographyTemplateCustomDao;
 use Synth\Core\DbManager\Dao\WorldknowledgeArticleDao;
 
@@ -29,6 +31,13 @@ final class LibraryCsv
     public const MAX_ROWS = 20000;
     private const MAX_ERRORS = 50;
 
+    /** kind => its JSON transfer: the format name, the list's member, the most entries and what they are called. */
+    private const TRANSFERS = [
+        'npcbio' => ['format' => 'synth-npc-biography-templates-1', 'list' => 'items', 'max' => 2000, 'noun' => 'biographies'],
+        'items' => ['format' => 'synth-item-descriptions-1', 'list' => 'rows', 'max' => 10000, 'noun' => 'item rows'],
+    ];
+    public const JSON_MAX_BYTES = 4194304;
+
     /** @param 'npcbio'|'items'|'worldknowledge' $kind */
     public function __construct(private readonly string $kind)
     {
@@ -40,13 +49,15 @@ final class LibraryCsv
     /** A null result means the supplied review no longer describes this exact transfer. */
     public function review(string $name, string $path, string $secret, ?string $expected): ?array
     {
-        $parsed = $this->parse($name, $path);
+        $json = strtolower(pathinfo($name, PATHINFO_EXTENSION)) === 'json';
+        $parsed = $json ? $this->parseTransfer($name, $path) : $this->parse($name, $path);
+        $unit = $json ? 'entry' : 'CSV record';
         $items = $this->kind === 'items';
 
         return AuthoredLibrary::transaction(
             $items,
             $expected !== null,
-            function (AuthoredLibrary $store) use ($parsed, $items, $secret, $expected): ?array {
+            function (AuthoredLibrary $store) use ($parsed, $items, $unit, $secret, $expected): ?array {
                 $digest = hash_init('sha256', HASH_HMAC, $secret);
                 hash_update($digest, serialize([$this->kind, $parsed['sha256'], $parsed['columns'], $parsed['delimiter']]));
                 $report = $parsed['invalid'];
@@ -60,17 +71,17 @@ final class LibraryCsv
                     $origin = $target['origin'] ?? null;
                     if ($items) {
                         $key = ['plugin' => $row['plugin'], 'baseid' => $row['baseid']];
-                        $row['origin'] = 'import';
                     } else {
                         $row['npc_name'] = $target['npc_name'] ?? $target['stock_name'] ?? $target['normalized'];
                         $key = ['npc_name' => $row['npc_name']];
                     }
+                    $row['origin'] = 'import';
                     $identity = $items ? serialize($key) : $target['normalized'];
                     $error = null;
                     if (isset($seen[$identity])) {
                         $status = 'duplicate';
                         ++$summary['duplicates'];
-                        $error = "Same key as CSV record {$seen[$identity]}.";
+                        $error = "Same key as $unit {$seen[$identity]}.";
                     } elseif ((int) ($target['matches'] ?? 0) > 1) {
                         $status = 'invalid';
                         ++$summary['invalid'];
@@ -89,7 +100,7 @@ final class LibraryCsv
                     } elseif ($target['version'] !== null) {
                         $status = 'replace';
                         ++$summary['collisions'];
-                        if ($items && $origin !== 'import') {
+                        if ($origin !== 'import') {
                             ++$summary['origin_changes'];
                         }
                     } else {
@@ -101,7 +112,7 @@ final class LibraryCsv
                     hash_update($digest, serialize([$number, $row, $target]));
                     if ($expected === null) {
                         $report[$number] = ['record' => $number, 'key' => $key, 'status' => $status,
-                            'origin' => $origin, 'new_origin' => $row['origin'] ?? null, 'error' => $error];
+                            'origin' => $origin, 'new_origin' => $row['origin'], 'error' => $error];
                     }
                 }
                 if (!$summary['invalid'] && !$summary['duplicates']) {
@@ -152,20 +163,53 @@ final class LibraryCsv
     /** Writes your entries as CSV to $out, in COLUMNS order. @param resource $out */
     public function export($out): void
     {
+        fputcsv($out, self::COLUMNS[$this->kind], ',', '"', '');
+        foreach ($this->exportRows() as $row) {
+            fputcsv($out, array_map(static fn(string $column): string => (string) ($row[$column] ?? ''), self::COLUMNS[$this->kind]), ',', '"', '');
+        }
+    }
+
+    /** Your biographies or descriptions as a JSON transfer file, which the import takes back. */
+    public function exportTransfer(): string
+    {
+        $transfer = self::TRANSFERS[$this->kind] ?? throw new \InvalidArgumentException('This library has no JSON export.');
+        $rows = $this->exportRows();
+        if ($rows === []) {
+            throw new \InvalidArgumentException('There is nothing of yours to export.');
+        }
+        if (count($rows) > $transfer['max']) {
+            throw new \InvalidArgumentException("A JSON file holds at most {$transfer['max']} {$transfer['noun']} and you have "
+                . count($rows) . '. Use the CSV export instead.');
+        }
+        $json = json_encode(['format' => $transfer['format'], $transfer['list'] => $rows],
+            JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (strlen($json) > self::JSON_MAX_BYTES) {
+            throw new \InvalidArgumentException('The JSON file would exceed 4 MiB. Use the CSV export instead.');
+        }
+
+        return $json;
+    }
+
+    /** Your entries, in COLUMNS order. @return list<array<string, mixed>> */
+    private function exportRows(): array
+    {
         $db = \Synth\Bootstrap::db();
         $rows = match ($this->kind) {
             'npcbio' => NpcBiographyTemplateCustomDao::current($db)->exportRows(),
             'items' => ItemDescriptionCustom::exportAuthored($db),
             'worldknowledge' => WorldknowledgeArticleDao::current($db)->exportCustom(),
         };
-        fputcsv($out, self::COLUMNS[$this->kind], ',', '"', '');
-        foreach ($rows as $row) {
-            // The previous importer stored an empty Relationships object as an empty array.
-            if ($this->kind === 'npcbio' && ($row['relationships'] ?? null) === '[]') {
-                $row['relationships'] = '{}';
+        if ($this->kind === 'npcbio') {
+            foreach ($rows as &$row) {
+                // The previous importer stored an empty Relationships object as an empty array.
+                if (($row['relationships'] ?? null) === '[]') {
+                    $row['relationships'] = '{}';
+                }
             }
-            fputcsv($out, array_map(static fn(string $column): string => (string) ($row[$column] ?? ''), self::COLUMNS[$this->kind]), ',', '"', '');
+            unset($row);
         }
+
+        return $rows;
     }
 
     /** Writes the example file to $out: the shipped one for biographies and World Knowledge. @param resource $out */
@@ -191,13 +235,12 @@ final class LibraryCsv
         }
     }
 
-    /** Deletes every one of your entries in this library; stock entries stay. */
+    /** Removes every one of your entries: biographies and descriptions move to Recently Deleted, articles are erased. */
     public function deleteAll(): void
     {
         $db = \Synth\Bootstrap::db();
         match ($this->kind) {
-            'npcbio' => NpcBiographyTemplateCustomDao::current($db)->truncate(),
-            'items' => ItemDescriptionCustom::deleteAuthored($db),
+            'npcbio', 'items' => LibraryRemoved::moveAll($db, $this->kind),
             'worldknowledge' => WorldknowledgeArticleDao::current($db)->deleteAllCustom(),
         };
     }
@@ -207,17 +250,24 @@ final class LibraryCsv
         if (strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'csv') {
             throw new \InvalidArgumentException('Only .csv files are taken.');
         }
+        $data = self::contents($path, self::MAX_BYTES, 'The file is larger than 8 MiB.');
+
+        return [...self::utf8($data), hash('sha256', $data)];
+    }
+
+    private static function contents(string $path, int $limit, string $tooLarge): string
+    {
         clearstatcache(true, $path);
         $size = @filesize($path);
-        if ($size === false || $size > self::MAX_BYTES) {
-            throw new \InvalidArgumentException('The file is larger than 8 MiB.');
+        if ($size === false || $size > $limit) {
+            throw new \InvalidArgumentException($tooLarge);
         }
-        $data = @file_get_contents($path, false, null, 0, self::MAX_BYTES + 1);
+        $data = @file_get_contents($path, false, null, 0, $limit + 1);
         if (!is_string($data) || strlen($data) !== $size || trim($data) === '') {
             throw new \InvalidArgumentException('The file is empty or could not be read.');
         }
 
-        return [...self::utf8($data), hash('sha256', $data)];
+        return $data;
     }
 
     // The file as UTF-8 and the encoding it arrived in: UTF-16 with or without a byte order mark, UTF-8 (BOM stripped) or
@@ -304,7 +354,7 @@ final class LibraryCsv
                 throw new \InvalidArgumentException('The file has more than ' . self::MAX_ROWS . ' rows. Split it and import the parts.');
             }
             try {
-                $rows[$number] = $this->authoredRow($header, $cells, $number);
+                $rows[$number] = $this->authoredRow($header, $cells, "CSV record $number");
             } catch (\InvalidArgumentException $error) {
                 $invalid[$number] = ['record' => $number, 'key' => null, 'status' => 'invalid',
                     'origin' => null, 'new_origin' => null, 'error' => $error->getMessage()];
@@ -318,17 +368,56 @@ final class LibraryCsv
             'sha256' => $sha256, 'rows' => $rows, 'invalid' => $invalid];
     }
 
+    /** Read a JSON transfer into the same reviewable rows as a CSV, numbered from 1. */
+    private function parseTransfer(string $name, string $path): array
+    {
+        $transfer = self::TRANSFERS[$this->kind] ?? throw new \InvalidArgumentException('Only .csv files are taken.');
+        $data = self::contents($path, self::JSON_MAX_BYTES, 'Choose a JSON file no larger than 4 MiB.');
+        $text = str_starts_with($data, "\xEF\xBB\xBF") ? substr($data, 3) : $data;
+        $file = json_decode($text, true, 8);
+        $list = is_array($file) ? $file[$transfer['list']] ?? null : null;
+        if (!is_array($list) || !array_is_list($list) || count($file) !== 2 || ($file['format'] ?? null) !== $transfer['format']) {
+            throw new \InvalidArgumentException("Choose a {$transfer['format']} JSON export.");
+        }
+        if ($list === [] || count($list) > $transfer['max']) {
+            throw new \InvalidArgumentException("A JSON file needs 1 to {$transfer['max']} {$transfer['noun']}.");
+        }
+        $columns = self::COLUMNS[$this->kind];
+        $required = $this->kind === 'items' ? $columns : ['npc_name', 'core'];
+        $rows = $invalid = [];
+        foreach ($list as $index => $entry) {
+            $number = $index + 1;
+            try {
+                if (!is_array($entry) || array_diff(array_keys($entry), $columns) || array_diff($required, array_keys($entry))) {
+                    throw new \InvalidArgumentException("Entry $number has a missing or unknown field.");
+                }
+                foreach ($entry as $value) {
+                    if ($value !== null && (!is_string($value) || str_contains($value, "\0"))) {
+                        throw new \InvalidArgumentException("Entry $number has a field that is not text.");
+                    }
+                }
+                $rows[$number] = $this->authoredRow(array_keys($entry), array_map(strval(...), array_values($entry)), "Entry $number");
+            } catch (\InvalidArgumentException $error) {
+                $invalid[$number] = ['record' => $number, 'key' => null, 'status' => 'invalid',
+                    'origin' => null, 'new_origin' => null, 'error' => $error->getMessage()];
+            }
+        }
+
+        return ['encoding' => 'UTF-8', 'delimiter' => 'json', 'columns' => $columns,
+            'sha256' => hash('sha256', $data), 'rows' => $rows, 'invalid' => $invalid];
+    }
+
     // The editor rejects control characters and the biography key column holds 128 characters.
     private static function validName(string $name): bool
     {
         return $name !== '' && mb_strlen($name, 'UTF-8') <= 128 && preg_match('/[\x00-\x1F\x7F]/', $name) === 0;
     }
 
-    private function authoredRow(array $header, array $cells, int $number): array
+    private function authoredRow(array $header, array $cells, string $entry): array
     {
         $columns = self::COLUMNS[$this->kind];
         if (count($cells) !== count($header) || count($cells) < 2) {
-            throw new \InvalidArgumentException("CSV record $number has the wrong number of columns.");
+            throw new \InvalidArgumentException("$entry has the wrong number of columns.");
         }
         $row = array_combine($header, $cells);
         if ($this->kind === 'npcbio') {
@@ -337,18 +426,18 @@ final class LibraryCsv
         }
         if (strtolower($row['npc_name'] ?? '') === 'npc_name'
             || (strtolower(trim($row['plugin'] ?? '')) === 'plugin' && strtolower(trim($row['baseid'])) === 'baseid')) {
-            throw new \InvalidArgumentException("CSV record $number repeats the header.");
+            throw new \InvalidArgumentException("$entry repeats the header.");
         }
         if ($this->kind === 'items') {
             $row['plugin'] = trim($row['plugin']);
             $id = trim($row['baseid']);
             if ($id === '' || mb_strlen($id, 'UTF-8') > 128) {
-                throw new \InvalidArgumentException("CSV record $number needs a base ID of 1 to 128 characters.");
+                throw new \InvalidArgumentException("$entry needs a base ID of 1 to 128 characters.");
             }
             $row['baseid'] = preg_match('/^(XX[0-9A-Fa-f]{6}|FEXXX[0-9A-Fa-f]{3}|[0-9A-Fa-f]{8})$/', $id) ? strtoupper($id) : $id;
         } else {
             if (!self::validName($row['npc_name']) || trim($row['core']) === '') {
-                throw new \InvalidArgumentException("CSV record $number needs a name of 1 to 128 characters without controls and a core description.");
+                throw new \InvalidArgumentException("$entry needs a name of 1 to 128 characters without controls and a core description.");
             }
             foreach ($columns as $column) {
                 if (($row[$column] ?? '') === '') {
@@ -359,7 +448,7 @@ final class LibraryCsv
             $json = $row['relationships'];
             if ($json !== null && (!str_starts_with(ltrim($json), '{')
                 || !(function_exists('json_validate') ? json_validate($json) : json_decode($json) instanceof \stdClass))) {
-                throw new \InvalidArgumentException("CSV record $number needs a JSON object in relationships.");
+                throw new \InvalidArgumentException("$entry needs a JSON object in relationships.");
             }
         }
         return $row;

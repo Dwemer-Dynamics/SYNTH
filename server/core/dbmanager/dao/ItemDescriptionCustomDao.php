@@ -137,12 +137,6 @@ final class ItemDescriptionCustomDao
         );
     }
 
-    /** Reset only entries owned by authors. */
-    public function deleteAuthored(): void
-    {
-        $this->connection()->executeStatement("DELETE FROM public.core_item_description_custom WHERE origin IN ('manual', 'import')");
-    }
-
     /** Every authored description for the CSV export, ordered by plugin then baseid. @return list<array<string, mixed>> */
     public function exportRows(): array
     {

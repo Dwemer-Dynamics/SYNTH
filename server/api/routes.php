@@ -164,10 +164,10 @@ if (preg_match('#^tts/cloning/[a-z]+(?:/[a-z]+)?$#D', $route) === 1) {
     $synthApiRoutes[$route] = [str_contains(substr($route, strlen('tts/cloning/')), '/') ? ['POST'] : ['GET', 'HEAD'], 'tts/cloning.php'];
 }
 
-// The library pages' CSV tools (R13c): downloads (GET) and import, delete all and catalog sync (POST); the handler checks the rest.
+// The library pages' file tools (R13c): downloads and Recently Deleted (GET); import, restore, delete all and catalog sync (POST); the handler checks the rest.
 if (preg_match('#^library/[a-z]+/[a-z.-]+$#D', $route) === 1
     || in_array($route, ['library/npcbio/import/review', 'library/items/import/review'], true)) {
-    $synthApiRoutes[$route] = [str_ends_with($route, '.csv') ? ['GET'] : ['POST'], 'library/files.php'];
+    $synthApiRoutes[$route] = [preg_match('#\.(?:csv|json)$|/removed$#D', $route) === 1 ? ['GET'] : ['POST'], 'library/files.php'];
 }
 
 // The SYNTH NPCs page's admin routes (R13c): gallery pictures, bulk actions and an NPC's picture; R13d added the template
@@ -332,6 +332,12 @@ if ($route === 'edit/database' || str_starts_with($route, 'edit/database/')) {
 // The Action Catalog's read-only views (managers/ActionsManager/ActionCatalog), GET or HEAD only.
 if ($route === 'edit/action-catalog' || preg_match('#^edit/action-catalog/[^/]+$#D', $route) === 1) {
     require __DIR__ . '/v1/editing/action-catalog.php';
+    return;
+}
+
+// The Animations page's Enabled switches (managers/DialogueManager/GestureCatalog); own gates.
+if ($route === 'edit/gesture-variants/enabled') {
+    require __DIR__ . '/v1/editing/gesture-variants.php';
     return;
 }
 

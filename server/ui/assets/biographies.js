@@ -4,7 +4,8 @@
  *
  * New names use lower case unless matching a stock name, and Relationships must be a JSON object seed (or empty).
  * Edit copy on a stock row creates your template under the same name; Delete removes yours (the stock one shows again)
- * and offers Undo, which stores the deleted template again.
+ * and offers Undo; it stays in Recently Deleted until it is restored. Templates typed or copied here are Manual, uploaded ones
+ * Custom.
  */
 SynthUi.page('biographies', ctx => {
     'use strict';
@@ -36,8 +37,8 @@ SynthUi.page('biographies', ctx => {
         if (/^\s*\[\s*\]\s*$/.test(record.relationships)) record.relationships = '{}';
         return record;
     };
-    let stockNames = new Map();
-    const ambiguous = new Set();
+    const nameRow = item => ({id: item.npc_name, name: item.npc_name,
+        text: [item.npc_name, item.core, item.worldknowledge_tags, item.occupation].join(' ')});
     // Empty text is stored as null and the name in lower case, as the classic page does; Relationships is checked.
     const toRecord = values => {
         const record = Object.fromEntries(NAMES.map(name => [name, values[name] === '' ? null : values[name]]));
@@ -59,29 +60,23 @@ SynthUi.page('biographies', ctx => {
         load: async ({listAll}) => {
             const [stock, custom] = await Promise.all([listAll('/npc-biography-template'), listAll(CUSTOM)]);
             // The combined database view replaces stock only on an exact spelling match.
-            stockNames = new Map();
-            ambiguous.clear();
             const exactStock = new Set(stock.map(item => item.npc_name));
-            for (const {npc_name: name, biography_alias} of stock) {
-                const key = biography_alias?.trim();
-                if (!key) continue;
-                if (stockNames.has(key)) ambiguous.add(key);
-                stockNames.set(key, name);
-            }
+            const stockNames = new Set(stock.map(item => item.biography_alias?.trim()).filter(Boolean));
             const customNames = new Set(custom.map(item => item.npc_name));
             return [
-                ...custom.map(item => ({source: 'custom', replaces: exactStock.has(item.npc_name),
+                ...custom.map(item => ({source: item.origin === 'manual' ? 'manual' : 'custom', replaces: exactStock.has(item.npc_name),
                     alias: !exactStock.has(item.npc_name) && stockNames.has(item.biography_alias?.trim()), item})),
                 ...stock.filter(item => !customNames.has(item.npc_name)).map(item => ({source: 'stock', replaces: false, item})),
-            ].map(row => ({...row, id: row.item.npc_name, name: row.item.npc_name,
-                text: [row.item.npc_name, row.item.core, row.item.worldknowledge_tags, row.item.occupation].join(' ')}))
+            ].map(row => ({...row, ...nameRow(row.item)}))
                 .sort((a, b) => a.name.localeCompare(b.name));
         },
+        removed: item => ({...nameRow(item), deleted: true}),
         columns: [
             {label: 'Name', class: 'library-name', cell: row => row.item.npc_name + (row.alias ? ' (different stock spelling)' : '')},
             {label: 'Summary', class: 'library-text', cell: row => h('span', {class: 'library-clamp', text: row.item.core || ''})},
             // CHIM's Details box: how many of the eight profile fields are filled, opening the template.
             {label: 'Details', class: 'library-small', cell: row => {
+                if (row.deleted) return '—';
                 const filled = PROFILE.filter(name => String(row.item[name] ?? '').trim() !== '').length;
                 const button = h('button', {type: 'button', class: 'bio-details', 'aria-label': 'View biography of ' + row.item.npc_name},
                     h('span', {text: filled + ' of ' + PROFILE.length + ' fields completed'}), h('small', {text: 'View'}));
@@ -115,19 +110,8 @@ SynthUi.page('biographies', ctx => {
 
     const remove = async row => {
         const name = row.item.npc_name;
-        const snapshot = pick(row.item);
-        if (snapshot.relationships?.trim() === '') snapshot.relationships = null;
-        const key = row.item.biography_alias?.trim();
-        const target = stockNames.get(key) ?? name;
-        if (!target.trim() || /[\x00-\x1f\x7f]/.test(target) || new Blob([target]).size > 512
-            || !snapshot.core?.trim() || !key || ambiguous.has(key) || !toRecord(snapshot)) {
-            ctx.toast('Cannot safely undo this deletion. Check the summary, relationships and name first.', {kind: 'error'});
-            return;
-        }
-        const detail = row.alias ? ' Undo will use the stock spelling and replace that template.'
-            : row.replaces ? ' The stock template shows again.' : '';
-        if (!window.confirm('Delete your template ' + name + '?' + detail)) return;
-        await library.removeAuthored(row.item, snapshot, name);
+        if (!window.confirm('Delete your template ' + name + '? It moves to Recently Deleted.' + (row.replaces ? ' The stock template shows again.' : ''))) return;
+        await library.removeAuthored(row.item, name);
     };
 
     ctx.root.querySelector('[data-library-add]').addEventListener('click', () => save('Add a biography template', null, false));

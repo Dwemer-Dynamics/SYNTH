@@ -4,7 +4,8 @@
  * One gesture idle per direct NPC reply, on its first line whose mood is known (speech.gesture.v1, flat only).
  *
  * The cue comes from the mood the line already carries, so a gesture costs no model call. Off unless the global
- * DIALOGUE_GESTURES is on; the init grants the capability only then, and VR never lists it.
+ * DIALOGUE_GESTURES is on; the init grants the capability only then, and VR never lists it. The Animations page can
+ * switch a single gesture off (GestureVariantChoice); every gesture is on as shipped.
  *
  * Every idle below is a Fallout4.esm IDLE record read from the game master: no parent idle, no conditions, the human
  * behaviour graph (RaiderRootBehavior), played standing. The one exception is laugh (ActionCustomLaughingStandingA),
@@ -13,6 +14,9 @@
 declare(strict_types=1);
 
 namespace Synth\Managers\DialogueManager;
+
+use Synth\Core\DbManager\Editor\EditError;
+use Synth\Core\Entities\System\GestureVariantChoice;
 
 final class GestureCatalog
 {
@@ -66,17 +70,30 @@ final class GestureCatalog
     ];
 
     /**
-     * Every reviewed cue for the web Animations page: its idle record and the moods that pick it.
-     * @return list<array{cue:string,plugin:string,form_id:string,editor_id:string,moods:list<string>}>
+     * Every reviewed cue for the web Animations page: its idle record, the moods that pick it and its switch. chosen says
+     * the switch is the owner's own, away from stock.
+     * @return list<array{cue:string,plugin:string,form_id:string,editor_id:string,moods:list<string>,enabled:bool,chosen:bool}>
      */
     public static function rows(): array
     {
+        $choices = GestureVariantChoice::all(\Synth\Bootstrap::db());
         $rows = [];
         foreach (self::CUES as $cue => $formId) {
             $rows[] = ['cue' => $cue, 'plugin' => self::PLUGIN, 'form_id' => $formId, 'editor_id' => self::EDITOR_IDS[$cue],
-                'moods' => array_keys(self::MOODS, $cue, true)];
+                'moods' => array_keys(self::MOODS, $cue, true), 'enabled' => $choices[$cue] ?? true, 'chosen' => isset($choices[$cue])];
         }
         return $rows;
+    }
+
+    /**
+     * Switches one gesture on or off for every NPC.
+     * @return array{key:string,enabled:bool,chosen:bool}
+     */
+    public static function setEnabled(string $cue, bool $enabled): array
+    {
+        if (!isset(self::CUES[$cue])) throw EditError::notFound('No gesture has this name.');
+        return ['key' => $cue, 'enabled' => $enabled,
+            'chosen' => GestureVariantChoice::choose(\Synth\Bootstrap::db(), $cue, $enabled, true)];
     }
 
     /** The flat v2 lane that listed the capability; VR and v1 never may. */
@@ -97,11 +114,20 @@ final class GestureCatalog
         return ($event['type'] ?? '') === 'init' && self::supported($event) && self::enabled();
     }
 
-    /** The wire gesture for a mood, or null when the mood has no confirmed idle. */
-    public static function forMood(string $mood): ?array
+    /**
+     * The wire gesture for a mood, or null when the mood has no confirmed idle or its gesture is switched off.
+     * @param array<string, bool> $choices the owner's switches (GestureVariantChoice::all)
+     */
+    public static function forMood(string $mood, array $choices = []): ?array
     {
-        $cue = self::MOODS[strtolower(trim($mood))] ?? null;
-        return $cue === null ? null : ['cue' => $cue, 'plugin' => self::PLUGIN, 'form_id' => self::CUES[$cue]];
+        return self::wire(self::MOODS[strtolower(trim($mood))] ?? null, $choices);
+    }
+
+    /** The wire gesture for a cue; null for no cue, or one that is switched off. */
+    private static function wire(?string $cue, array $choices): ?array
+    {
+        return $cue === null || !($choices[$cue] ?? true) ? null
+            : ['cue' => $cue, 'plugin' => self::PLUGIN, 'form_id' => self::CUES[$cue]];
     }
 
     /**
@@ -133,12 +159,20 @@ final class GestureCatalog
         \Synth\Bootstrap::set(self::DECIDED, true);
         $action = strtolower(trim(strval($reply['action'] ?? '')));
         if ($batchHasCommand || !in_array($action, ['', 'talk', 'none'], true)) return null;
-        // Require a reciprocal toast on this actual line. A refusal keeps its ordinary mood.
+        // An unreadable switch means no gesture: one that is off must never play, and the line itself still goes out.
+        try {
+            $choices = GestureVariantChoice::all(\Synth\Bootstrap::db());
+        } catch (\Throwable $error) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'gestures', 'switches unreadable: ' . get_class($error));
+            return null;
+        }
+        // Require a reciprocal toast on this actual line. A refusal or a switched-off cue keeps the line's ordinary mood.
         $spoken = $line['subtitle'] ?? $line['text'] ?? '';
         if (TurnState::current()->toastRequested && is_string($spoken)
             && in_array(\Synth\Bootstrap::gameRequest()[0] ?? '', ['inputtext', 'inputtext_s'], true)
-            && preg_match('/^(?:cheers|a toast)[.!]*$/iD', trim($spoken)) === 1) {
-            return ['cue' => 'toast', 'plugin' => self::PLUGIN, 'form_id' => self::CUES['toast']];
+            && preg_match('/^(?:cheers|a toast)[.!]*$/iD', trim($spoken)) === 1
+            && ($toast = self::wire('toast', $choices)) !== null) {
+            return $toast;
         }
         // Only a complete, unambiguous speaker-relative direction or greeting overrides the mood.
         // A question, refusal or longer line keeps the usual mood selection.
@@ -151,10 +185,8 @@ final class GestureCatalog
                 'hello', 'hello there', 'hi', 'hey there' => 'greet',
                 default => null,
             };
-            if ($cue !== null) {
-                return ['cue' => $cue, 'plugin' => self::PLUGIN, 'form_id' => self::CUES[$cue]];
-            }
+            if (($gesture = self::wire($cue, $choices)) !== null) return $gesture;
         }
-        return self::forMood($mood);
+        return self::forMood($mood, $choices);
     }
 }
