@@ -31,13 +31,13 @@ final class ScriptInterpreter
     public const CHECKPOINTS = 20;
     public const LOG_LINES = 30;
     /** Uses of one kind in a run. */
-    public const LIMITS = ['model' => 4, 'memory' => 8, 'event' => 8, 'state' => 20];
+    public const LIMITS = ['model' => 4, 'memory' => 8, 'event' => 8, 'state' => 20, 'narration' => 20];
     public const MODEL_PER_PASS = 2;
     /** Characters and values one variable may hold, so a list put into itself in a loop cannot grow without end. */
     public const VARIABLE_SIZE = 4000;
     private const LOG_TEXT = 300;
     private const MAX_REMEMBER = 2000;
-    private const ANSWER_SECONDS = ['decide' => 20, 'ask' => 60];
+    private const ANSWER_SECONDS = ['decide' => 20, 'ask' => 60, 'narrate' => 120];
 
     /** @var array<string, mixed> the run row being advanced */
     private array $run = [];
@@ -120,6 +120,7 @@ final class ScriptInterpreter
     /** After a load the game no longer holds any order, so a run starts over from the newest step the loaded save had reached. */
     private function rewind(int $now): void
     {
+        array_map(self::dropJob(...), $this->run['threads']);
         if ($now < $this->run['created_gamets']) {
             $this->run['status'] = 'rewound';
             $this->run['reason'] = 'loaded_before_script';
@@ -265,6 +266,8 @@ final class ScriptInterpreter
             case 'decide':
             case 'ask':
                 return $this->startAsk($index, $node);
+            case 'narrate':
+                return $this->startNarration($index, $node);
             case 'remember':
             case 'event':
             case 'state':
@@ -364,6 +367,8 @@ final class ScriptInterpreter
                 break;
             case 'ask':
                 return $this->pollAsk($index);
+            case 'narrate':
+                return $this->pollNarration($index);
             case 'leave':
                 // The pass that sent it never came back, so it may already be in the save.
                 $this->log($op['node']['path'], "the {$op['node']['type']} was not confirmed; not sent again");
@@ -457,6 +462,56 @@ final class ScriptInterpreter
         AutomationRun::deleteJob($op['job']);
         $this->run['threads'][$index]['op'] = null;
         $this->askSettled($index, $op['node'], $settled ? $job['answer'] : null, $settled ? $job['error'] : 'model_timeout');
+
+        return true;
+    }
+
+    /** Has the private narrator speak, and waits until the line was heard. @param array<string, mixed> $node */
+    private function startNarration(int $index, array $node): bool
+    {
+        $improvise = $node['mode'] === 'improvise';
+        if ($improvise) {
+            if ($this->models >= self::MODEL_PER_PASS) {
+                return false;
+            }
+            $this->models++;
+        }
+        $text = mb_substr(trim($this->fill($node['text'])), 0, $improvise ? ScriptValidator::MAX_TEXT : ScriptValidator::MAX_NARRATION);
+        $failure = $text === '' ? 'empty_text' : ($this->takeUse($improvise ? 'model' : 'narration') ? null : ($improvise ? 'model_limit' : 'narration_limit'));
+        if ($failure !== null) {
+            $this->nodeFailed($index, $node, $failure);
+
+            return true;
+        }
+        $job = ScriptModels::uuid();
+        $this->run['threads'][$index]['op'] = ['kind' => 'narrate', 'job' => $job, 'node' => $node, 'started' => microtime(true)];
+        // Stored before the game is asked. When its answer is lost the line is waited for, never asked for twice.
+        $this->persist();
+        AutomationRun::addJob($job, (string) $this->run['playthrough_id'], (string) $this->run['id'], 'narrate', ['mode' => $node['mode'], 'text' => $text]);
+        if (!$this->game->cue($job)) {
+            AutomationRun::deleteJob($job);
+            $this->run['threads'][$index]['op'] = null;
+            $this->nodeFailed($index, $node, 'narrate_not_delivered');
+        }
+
+        return true;
+    }
+
+    private function pollNarration(int $index): bool
+    {
+        $op = $this->run['threads'][$index]['op'];
+        $job = AutomationRun::job($op['job']);
+        $settled = in_array($job['status'] ?? null, ['done', 'failed'], true);
+        if (!$settled && microtime(true) - $op['started'] < self::ANSWER_SECONDS['narrate']) {
+            return false;
+        }
+        AutomationRun::deleteJob($op['job']);
+        $this->run['threads'][$index]['op'] = null;
+        if ($settled && $job['error'] === null) {
+            $this->nextNode($index);
+        } else {
+            $this->nodeFailed($index, $op['node'], $settled ? $job['error'] : 'turn_timeout');
+        }
 
         return true;
     }
@@ -617,6 +672,14 @@ final class ScriptInterpreter
         return true;
     }
 
+    /** Drops the job a thread waits for, so nothing answers or speaks it any more. @param array<string, mixed> $thread */
+    private static function dropJob(array $thread): void
+    {
+        if (in_array($thread['op']['kind'] ?? null, ['ask', 'narrate'], true)) {
+            AutomationRun::deleteJob($thread['op']['job']);
+        }
+    }
+
     private function stopThread(string $id): void
     {
         foreach ($this->run['threads'] as $index => $thread) {
@@ -627,9 +690,7 @@ final class ScriptInterpreter
                 continue;
             }
             $held = $thread['release'];
-            if (($thread['op']['kind'] ?? null) === 'ask') {
-                AutomationRun::deleteJob($thread['op']['job']);
-            }
+            self::dropJob($thread);
             $this->run['threads'][$index] = ['state' => 'cancelled', 'op' => null, 'release' => null] + $thread;
             if ($held !== null) {
                 $this->letGo($held);

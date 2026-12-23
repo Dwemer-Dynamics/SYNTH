@@ -1176,5 +1176,5 @@ Direct flat replies can return a player toast through the existing optional spee
 
 ## Automation orders and state
 
-The flat client answers two more game calls, `npc.order` and `automation.state` (protocol v2 README). An order runs through
-the same preparation and handlers as that action of a dialogue reply. VR does not list either call. In-game acceptance is open.
+The flat client answers three more game calls, `npc.order`, `automation.state` and `narrator.cue` (protocol v2 README). An order runs through
+the same preparation and handlers as that action of a dialogue reply. A narrator line waits until the private narrator is free. VR does not list these calls. In-game acceptance is open.

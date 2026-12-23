@@ -373,6 +373,22 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "narrator.cue"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/narrator.cue"
+              }
+            }
+          }
         }
       ]
     },
@@ -457,6 +473,9 @@
             },
             {
               "$ref": "#/$defs/result/bgl_travel"
+            },
+            {
+              "$ref": "#/$defs/result/narrator_cue"
             }
           ]
         },
@@ -522,7 +541,8 @@
         "character.spawn",
         "npc.order",
         "automation.state",
-        "bgl.travel"
+        "bgl.travel",
+        "narrator.cue"
       ]
     },
     "form_id": {
@@ -1286,6 +1306,27 @@
             }
           }
         ]
+      },
+      "narrator.cue": {
+        "title": "Asks the private narrator to speak one line of an automation when it is free (flat only). The same request_id asks again about the same line.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          }
+        }
       },
       "automation.state": {
         "title": "The game state the server automations check (flat only): the clock, the player and up to 8 NPCs of this load.",
@@ -2352,6 +2393,34 @@
           },
           "at_place": {
             "type": "boolean"
+          }
+        }
+      },
+      "narrator_cue": {
+        "title": "narrator.cue: the ids echoed, and whether the line waits for the narrator or cannot be spoken in this save",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "state"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "refused"
+            ]
           }
         }
       },

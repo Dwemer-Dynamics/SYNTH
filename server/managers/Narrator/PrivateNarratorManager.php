@@ -6,6 +6,7 @@ use Synth\Core\LlmDriver;
 use Synth\Core\NarratorOutput;
 use Synth\Core\NarratorRejected;
 use Synth\Core\DbManager\Dao\PrivateNarratorDao;
+use Synth\Core\Entities\System\AutomationRun;
 use Synth\Drivers\Tts\TtsWrapper;
 use Synth\Managers\DecisionManager\DecisionRoute;
 use Synth\Managers\DecisionManager\ChoiceQuestion;
@@ -73,7 +74,7 @@ final class PrivateNarratorManager
             }
             match ($event['type']) {
                 'narrator_command' => $event['payload']['action'] === 'read' ? $this->read($event) : $this->command($event['payload']),
-                'narrator_turn' => $this->turn($event),
+                'narrator_turn' => ($event['payload']['trigger']['kind'] ?? null) === 'automation' ? $this->scriptTurn($event) : $this->turn($event),
                 'narrator_receipt' => $this->receipt($event['payload']),
             };
         } catch (NarratorRejected $rejected) {
@@ -213,16 +214,37 @@ final class PrivateNarratorManager
         }
     }
 
-    private function turn(array $event): void
+    // A line an automation script asked for (managers/AutomationManager). The turn only names it; its words come from the stored
+    // script line, which one turn can take once. The script goes on when the line was heard, or fails that step.
+    private function scriptTurn(array $event): void
+    {
+        $job = $this->legacy(fn(): ?array => AutomationRun::claimNarration($event['payload']['trigger']['cue_id'],
+            strval($this->lane()['playthrough_id']), $event['session_id'], $event['request_id']));
+        $talks = ($this->settings['enabled'] ?? true) === true;
+        $sent = false;
+        try {
+            if ($job !== null && $talks) {
+                $sent = $this->turn($event, $job['request']);
+                return;
+            }
+            $this->output->emit('status', 'status', ['code' => 'narrator_trigger_skipped', 'detail' => $talks ? 'cue_unavailable' : 'disabled']);
+            $this->output->complete();
+        } finally {
+            if ($job !== null && !$sent) $this->legacy(fn() => AutomationRun::settleNarration($event['request_id'], $talks ? 'turn_failed' : 'narrate_not_delivered'));
+        }
+    }
+
+    // $script is the script line an automation turn speaks ({mode, text}). True when a reply was sent.
+    private function turn(array $event, ?array $script = null): bool
     {
         $payload = $event['payload'];
         if (array_key_exists('object', $payload)) {
             $this->objectTurn($event);
-            return;
+            return false;
         }
         if (array_key_exists('addressed', $payload)) {
             $this->addressedTurn($event);
-            return;
+            return false;
         }
         $lane = $this->lane();
         $state = $this->narrators->state($lane['state_id']);
@@ -250,11 +272,12 @@ final class PrivateNarratorManager
             $speaker = $routed['routed_id'];
         }
         // The speaker's applied revision, profile and speech settings, or the refusal code that makes it unable to speak.
-        $voice = function (string $id) use ($state): array|string {
+        $spokenAsWritten = ($script['mode'] ?? null) === 'line';
+        $voice = function (string $id) use ($state, $spokenAsWritten): array|string {
             $revision = $this->narrators->revision($state['applied'][$id]);
             if ($revision === null) return 'narrator_definition_unknown';
             $source = $this->narrators->profile($revision['profile_id'] === null ? null : intval($revision['profile_id']));
-            if ($source === null || !$this->llm->supports($source['connector'])) return 'narrator_provider_unsupported';
+            if ($source === null || (!$spokenAsWritten && !$this->llm->supports($source['connector']))) return 'narrator_provider_unsupported';
             $speech = $this->speech->settings(['npc_name' => trim($revision['name']), 'voiceid' => trim($revision['voice'])], $source['profile']);
             return $speech === null ? 'narrator_speech_unavailable' : [$revision, $source, $speech];
         };
@@ -271,13 +294,17 @@ final class PrivateNarratorManager
         // An automatic cue is admitted (switch, chance, cooldown) before anything is recorded; a refusal is silent.
         $cue = null;
         $chorus = null;
-        if ($payload['kind'] === 'trigger') {
+        if ($script !== null) {
+            // The player's script asked for this line, so no chance or cooldown applies and the lead voice speaks it.
+            $cue = ['label' => '(A script asked the narrator to speak.)', 'facts' => '',
+                'request' => 'Say one short line, in your own words, about this: '.$script['text']];
+        } elseif ($payload['kind'] === 'trigger') {
             // The lead voice's own switches, chances and cooldowns stand over the shared ones; $revision is still the lead's here.
             $skipped = PrivateNarratorTriggers::admit($this->narrators, $payload['trigger']['kind'], NarratorBehaviour::over($this->settings, $revision));
             if ($skipped !== null) {
                 $this->output->emit('status', 'status', ['code' => 'narrator_trigger_skipped', 'detail' => $skipped]);
                 $this->output->complete();
-                return;
+                return false;
             }
             $cue = $this->legacy(fn(): array => PrivateNarratorTriggers::cue($payload['trigger'], $context, $event));
             // Only after admission: with Automatic comments set to "Decision model picks", a chorus member may speak it.
@@ -343,7 +370,7 @@ final class PrivateNarratorManager
                 $this->narrators->failPending();
                 throw new \SYNTHProtocolCancelled('narrator_invitation_stale');
             }
-            $reply = $this->generate($source['connector'], $messages);
+            $reply = $spokenAsWritten ? $script['text'] : $this->generate($source['connector'], $messages);
             $this->output->assertActive();
             $lineId = $event['request_id'].':narrator';
             $voiced = $this->speech->synthesize($name, $lineId, $reply, $speech, ['request_id' => $event['request_id'],
@@ -371,7 +398,7 @@ final class PrivateNarratorManager
             $code = in_array($error->getMessage(), ['provider_output_oversized', 'provider_empty', 'speech_unavailable',
                 'provider_stream_incomplete', 'provider_stream_malformed'], true) ? $error->getMessage() : 'provider_failed';
             $this->output->fail('narrator_failed', $code);
-            return;
+            return false;
         }
         $this->output->emit('narrator_reply', 'narrator', ['narrator' => ['definition_id' => $speaker,
             'revision_id' => intval($revision['revision_id']), 'display_name' => $name],
@@ -382,6 +409,7 @@ final class PrivateNarratorManager
             && $speaker === $state['selected'] && in_array($revision['narrator_actions_enabled'] ?? true, [true, 't'], true))
             $this->offerAction($event, $context, $player, $text, $reply, $source['connector']);
         $this->output->complete();
+        return true;
     }
 
     // A typed or push-to-talk turn addressed to a bound talking object. The selection is not consulted: definition_id must be
@@ -757,6 +785,9 @@ final class PrivateNarratorManager
     {
         $receipt = $this->narrators->recordReceipt($payload, self::RECEIPT_STATES[$payload['outcome']]);
         [$stored, $stateId] = $receipt;
+        // A script waiting for this line goes on once it was heard, also when the player cut it short.
+        $this->legacy(fn() => AutomationRun::settleNarration($payload['narrator_request_id'],
+            in_array($stored, ['spoken', 'interrupted'], true) ? null : 'turn_failed'));
         if ($stored === 'cancelled') throw new NarratorRejected('narrator_reply_stale');
         $this->output->emit('status', 'status', ['code' => 'narrator_receipt_accepted', 'detail' => $stored]);
         $this->emitState($stateId, null, $this->conversation ? ($receipt[2] ?? null) : null);

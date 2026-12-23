@@ -36,6 +36,8 @@
             ['options', 'Choices', 'list', {required: true, rows: 3, hint: 'One per line; the first is used if the model gives no answer'}], ['about', 'As This NPC', 'who', {}], INTO]},
         ask: {group: 'AI', label: 'Ask the model for text', fields: [['prompt', 'What To Write', 'text', {required: true, max: 1000, rows: 2}], number('max_words', 'At Most (Words)', 200, {hint: '40'}), INTO]},
         remember: {group: 'AI', label: 'Give an NPC a memory', fields: [['npc', 'NPC', 'who', {required: true}], ['text', 'What They Remember', 'text', {required: true, rows: 2}]]},
+        narrate: {group: 'AI', label: 'Let the narrator speak', fields: [['mode', 'How', 'select', {choices: {'': 'These exact words', improvise: 'In their own words, about this'}}],
+            ['text', 'Words', 'text', {required: true, max: 500, rows: 2}]]},
         state: {group: 'AI', label: 'Tell an NPC something for a while', fields: [['npc', 'NPC', 'who', {required: true}], ['key', 'Name', 'name', {required: true, hint: 'Such as mood'}],
             ['value', 'Value', 'text', {required: true, max: 160}], number('minutes', 'Real Minutes', 60, {hint: 'As long as the server allows'})]},
         set: {group: 'Values', label: 'Keep a value', fields: [['var', 'Name', 'name', {required: true}]],

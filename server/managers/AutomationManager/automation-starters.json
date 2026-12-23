@@ -141,6 +141,21 @@
         ]
       },
       "trigger": {"event": "dialogue", "filter": {"text": {"field": "words"}}, "once": false, "cooldown_minutes": 5}
+    },
+    {
+      "id": "nightfall",
+      "title": "Nightfall",
+      "description": "Every night at 9, your narrator says a few words as darkness falls.",
+      "fields": [],
+      "script": {
+        "name": "Nightfall",
+        "description": "The narrator speaks as night falls.",
+        "params": [],
+        "program": [
+          {"type": "narrate", "mode": "improvise", "text": "Night falls over the Commonwealth around the player."}
+        ]
+      },
+      "trigger": {"event": "time", "filter": {"hour": 21, "minute": 0}, "once": false, "cooldown_minutes": 0}
     }
   ]
 }

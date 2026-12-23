@@ -609,6 +609,7 @@ struct GameRpcReads final {
     CharacterSpawner spawn{};                // Empty: character.spawn is not offered (flat only; VR places no one).
     RpcMethodTable::Method order{};          // Empty: npc.order is not offered (flat only; client/automation_rpc.hpp).
     RpcMethodTable::Method automation{};     // Empty: automation.state is not offered (flat only; client/automation_rpc.hpp).
+    RpcMethodTable::Method cue{};            // Empty: narrator.cue is not offered (flat only; client/automation_rpc.hpp).
 };
 
 namespace game_rpc_detail {
@@ -1094,6 +1095,7 @@ namespace game_rpc_detail {
     }
     if (reads.order) table.add("npc.order", std::move(reads.order));
     if (reads.automation) table.add("automation.state", std::move(reads.automation));
+    if (reads.cue) table.add("narrator.cue", std::move(reads.cue));
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     if (facts.runtime_variant == "flat" && reads.snapshot)
         table.add("actors.positions.snapshot", std::move(reads.snapshot));

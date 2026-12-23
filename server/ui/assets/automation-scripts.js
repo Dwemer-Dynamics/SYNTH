@@ -93,7 +93,7 @@ SynthUi.page('automation-scripts', ctx => {
         ownerPasses(isMine(item)) && matchesQuery(`${item.name} ${item.description ?? ''} ${item.params.map(param => param.name).join(' ')} ${item.plugin ?? ''}`));
 
     // What a running step is waiting for, by the kind of wait the server reports.
-    const WAITING = {sleep: 'waiting', watch: 'checking', ask: 'waiting for the model', decide: 'waiting for the model', leave: 'finishing', step: 'in progress'};
+    const WAITING = {sleep: 'waiting', watch: 'checking', ask: 'waiting for the model', decide: 'waiting for the model', narrate: 'waiting for the narrator', leave: 'finishing', step: 'in progress'};
     const runningItem = item => {
         const npcs = (item.npcs ?? []).filter(Boolean);
         const now = (item.doing ?? []).map(entry => {

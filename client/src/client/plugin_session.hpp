@@ -454,9 +454,10 @@ public:
         // So is the imported gesture check (gesture.check).
         transport::GestureChecker gestures;
         transport::CharacterSpawner spawn;
-        // And the server automations' orders and state read (npc.order, automation.state).
+        // And the server automations' orders, state read and narrator lines (npc.order, automation.state, narrator.cue).
         transport::RpcMethodTable::Method order;
         transport::RpcMethodTable::Method automation;
+        transport::RpcMethodTable::Method cue;
         if (variant == core::RuntimeVariant::flat) {
             const auto stopping = [this] {
                 return rpc_reads_stopping_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
@@ -470,9 +471,11 @@ public:
             spawn = transport::dispatched_character_spawn(dispatcher_, generation, stopping);
             const AutomationRpcSources sources{dispatcher_, automation_orders_, client_.runtime_session_id(),
                 [this] { return cancellation_.token(); }, [this] { return wait_action_lifetime(); }, stopping,
-                [this] { return configuration_.behavior.companion_orders; }};
+                [this] { return configuration_.behavior.companion_orders; },
+                [this](const std::string& id) { return narrator_.can_speak() && narrator_cues_.add(id, cancellation_.token().generation()); }};
             order = automation_order_method(sources);
             automation = automation_state_method(sources);
+            cue = automation_cue_method(sources);
         }
         rpc_spawn_offered_.store(static_cast<bool>(spawn), std::memory_order_release);
         notify_channel_.set_rpc(transport::RpcBinding{client_.runtime_session_id(), token,
@@ -487,7 +490,7 @@ public:
                                              return position_snapshot(params, deadline, binding);
                                          },
 #endif
-                                         std::move(spawn), std::move(order), std::move(automation)})
+                                         std::move(spawn), std::move(order), std::move(automation), std::move(cue)})
                 .handler()});
     }
 
@@ -2253,6 +2256,12 @@ public:
             if (!narrator_state_requested_) narrator_state_requested_ = narrator_.refresh(std::move(snapshot));
             return false;
         }
+        // A script's line comes first; it stays queued while the narrator cannot take it.
+        if (const auto id = narrator_cues_.next(cancellation_.token().generation(), now)) {
+            if (!narrator_.trigger(std::move(snapshot), {.kind = "automation", .cue_id = *id})) return false;
+            narrator_cues_.sent(*id);
+            return true;
+        }
         auto cue = narrator_triggers_.next(now, *kinds, context_.quest_reaction_sequence(*snapshot));
         if (!cue) return false;
         return narrator_.trigger(std::move(snapshot), {std::move(cue->kind), std::move(cue->title), std::move(cue->text)});
@@ -3653,6 +3662,7 @@ private:
     // Whether character.spawn is registered on the bound game RPC channel (Create Character).
     std::atomic_bool rpc_spawn_offered_{false};
     AutomationOrders automation_orders_;
+    NarratorCues narrator_cues_;
     std::atomic_bool rpc_reads_stopping_{false};
     // Optional wake-up channel (Server.WakeChannel). Declared after client_ so it stops first; it only signals
     // client_.wake_signal() and polling works unchanged without it.

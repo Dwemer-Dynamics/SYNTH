@@ -2314,12 +2314,23 @@ struct RuntimeActorResult { std::string operation, runtime_actor_id, status, rea
 enum class NarratorAction { state, select, cancel, transcript, bind_object, retire, accept_offer, decline_offer, read };
 enum class NarratorTurnKind { typed, voice, scene, trigger, guest };
 // One automatic cue (narrator.triggers.v1). Only a readable carries its note's text, and optionally a title. A
-// smart_wait (narrator.smart_wait.v1) carries the player's one-line description and the finished wait's game hours.
+// smart_wait (narrator.smart_wait.v1) carries the player's one-line description and the finished wait's game hours. An
+// automation carries only the id that narrator.cue named.
 struct NarratorTrigger {
     std::string kind;
     std::string title, text;
     double hours{};
+    std::string cue_id;
 };
+// The id of a script's narrator line: a lowercase UUID.
+[[nodiscard]] inline bool narrator_cue_id(std::string_view id) noexcept {
+    if (id.size() != 36) return false;
+    for (std::size_t i = 0; i < id.size(); ++i) {
+        const auto dash = i == 8 || i == 13 || i == 18 || i == 23;
+        if (dash ? id[i] != '-' : !((id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f'))) return false;
+    }
+    return true;
+}
 struct NarratorTurn {
     NarratorTurnKind kind{NarratorTurnKind::typed};
     std::string definition_id;
@@ -2437,8 +2448,10 @@ inline std::string encode_narrator_turn(const EventContext& context, const Narra
         const auto& trigger = *turn.trigger;
         const auto readable = trigger.kind == "readable";
         const auto smart_wait = trigger.kind == "smart_wait";
+        const auto automation = trigger.kind == "automation";
         // Byte limits keep the schema's character limits; the sender cuts on a character boundary.
-        if (!narrator_trigger_kind(trigger.kind) || (readable || smart_wait) == trigger.text.empty() ||
+        if ((!automation && !narrator_trigger_kind(trigger.kind)) || (automation ? !narrator_cue_id(trigger.cue_id) : !trigger.cue_id.empty()) ||
+            (readable || smart_wait) == trigger.text.empty() ||
             (!readable && !trigger.title.empty()) || trigger.title.size() > 128 || trigger.text.size() > 2000 ||
             smart_wait != (trigger.hours != 0.0) ||
             (smart_wait && (trigger.text.size() > 500 || !(trigger.hours > 0.0 && trigger.hours <= 24.0) ||
@@ -2450,6 +2463,7 @@ inline std::string encode_narrator_turn(const EventContext& context, const Narra
         if (!trigger.title.empty()) fields.emplace_back("title", json::Value{trigger.title});
         if (readable || smart_wait) fields.emplace_back("text", json::Value{trigger.text});
         if (smart_wait) fields.emplace_back("hours", json::Value{trigger.hours});
+        if (automation) fields.emplace_back("cue_id", json::Value{trigger.cue_id});
         payload.emplace_back("trigger", json::Value{std::move(fields)});
     }
     if (turn.speaker_choice) {
