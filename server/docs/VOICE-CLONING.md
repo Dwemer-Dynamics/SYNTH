@@ -63,7 +63,8 @@ The connector is the one dialogue would use: the NPC's profile connector, else t
 the NPC's saved voice, resolved to a local sample as in dialogue. An NPC without a saved voice is spoken with the
 connector's fallback voice, as in dialogue, and the reply carries `X-Voice-Fallback: 1`. Nothing is saved: no
 speech row, memory, event or NPC change. The audio is written to `soundcache` under a random name, read back and
-deleted with its request log at once.
+deleted with its request log at once. The line's text and outcome stay on the Request Logs page (Speech log) until
+retention removes them.
 
 Every preview is one provider call and may be charged, so one preview runs at a time (a second answers 429
 `busy`) and the provider call is bounded by a 20 second socket timeout. Failures answer

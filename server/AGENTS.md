@@ -105,6 +105,11 @@ The layout follows chevo (the CHIM 4 server) directory for directory, by the own
 | Extension | `extensions/<id>/` (see `managers/ExtensionManager/README.md`) | `Synth\Extensions\<Id>\*` |
 | New automated test | `tests/<Area>/` (shared helpers in `tests/Fixtures/`) | `Synth\Tests\*` |
 
+## Navbar art: no people, real references
+
+The web UI navbar background never shows people or humanoid figures, and its art is based on real reference
+pictures of Fallout 4, not made up. See "Navbar art" in `docs/UI-PAGE-SHELL.md`.
+
 ## Working method
 
 - Keep changes small enough to review and make migrations reversible where feasible.
