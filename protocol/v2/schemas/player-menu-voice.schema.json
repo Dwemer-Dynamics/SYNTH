@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/player-menu-voice.schema.json",
+  "title": "SYNTH Voice My Dialogue Choices (POST /api/v1/player/menu-voice): a probe asks whether the feature is on; a line names the player's chosen dialogue INFO and its words so the server can speak them with the player's voice",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "session_id",
+    "generation",
+    "kind"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.player_voice.menu_line.v1"
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "kind": {
+      "enum": [
+        "probe",
+        "line"
+      ]
+    },
+    "info_form_id": {
+      "$comment": "Line only: the runtime FormID of the player's INFO, 8 upper-case hex digits",
+      "type": "string",
+      "pattern": "[0-9A-F]{8}"
+    },
+    "text": {
+      "$comment": "Line only: the words on screen, without control characters",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "goodbye": {
+      "$comment": "Line only: the INFO belongs to a goodbye topic",
+      "type": "boolean"
+    }
+  }
+}

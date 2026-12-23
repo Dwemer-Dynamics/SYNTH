@@ -1,5 +1,23 @@
 # SYNTH protocol v2
 
+## Player dialogue-menu voice (2026-12-22)
+
+Voice My Dialogue Choices, flat only. `POST /api/v1/player/menu-voice` takes `synth.player_voice.menu_line.v1`
+(`schemas/player-menu-voice.schema.json`, `fixtures/notify/valid/player-menu-voice-*.json`). No capability is
+negotiated; the session and generation must be the active ones (409 otherwise).
+
+- `kind: probe`, sent when the dialogue menu opens, at most every 30 seconds: the JSON answer
+  `synth.player_voice.menu_line.result.v1` (`schemas/player-menu-voice-result.schema.json`) is `enabled` with
+  `skip_goodbye`, or `disabled`. On needs Speak My Lines (`PLAYER_TTS`), Voice My Dialogue Choices (`PLAYER_MENU_VOICE`)
+  and a player Voice Service. Until a probe answers `enabled` the client mutes and plays nothing.
+- `kind: line`, with `info_form_id` (the player's INFO as 8 upper-case hex digits), `text` (the words on screen, 1 to
+  1000 bytes, no control characters) and `goodbye`: the client mutes Fallout's stock voice of that line while it is on
+  screen and the server speaks the same words with the player's voice. The answer is 200 `audio/wav`, or the JSON result
+  with `disabled`, `skipped` (a goodbye line while `PLAYER_MENU_VOICE_SKIP_GOODBYE` is on) or `failed`. The client
+  drops a voice that arrives after an NPC line started or after 12 seconds.
+
+Fallout keeps its own dialogue timing: the NPC is not held, so it may answer over a long voiced line.
+
 ## Persistent manual NPC deactivation
 
 `agents.deactivate.v1` is an additive v2 capability for both flat and VR clients. Protocol v1 and older v2 clients
