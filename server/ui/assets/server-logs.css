@@ -81,7 +81,7 @@
 .slv-view { position:relative; }
 .slv-scroll { height:min(68dvh, 720px); min-height:260px; overflow:auto; overscroll-behavior:contain; background:var(--slv-bg); border:1px solid #444; border-radius:6px; }
 .slv-scroll:focus-visible { outline:2px solid var(--slv-accent); outline-offset:-2px; }
-.slv-lines { margin:0; padding:0; list-style:none; font:12px/1.45 Consolas,"Courier New",monospace; color:#dcdcdc; }
+.slv-lines { margin:0; padding:0; list-style:none; font:12px/1.45 var(--synth-font-body); color:#dcdcdc; }
 .slv-row { position:relative; display:grid; grid-template-columns:max-content 3.2em minmax(5em, max-content) minmax(0, 1fr) auto; align-items:baseline; gap:0 10px;
     padding:2px 8px 2px 10px; border-bottom:1px solid var(--slv-line); border-left:3px solid transparent; }
 .slv-row:hover { background:rgba(255,255,255,.035); }

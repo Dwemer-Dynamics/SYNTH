@@ -207,6 +207,23 @@
         command(action, fields, ticket);
     }
 
+    // The Info HUD tile shows On or Off, and its help offers the opposite, as in CHIM 4.
+    let infoHudPending = 0;
+    function showInfoHud(button, visible) {
+        button.setAttribute('aria-pressed', String(visible));
+        button.querySelector('.panel-state').textContent = visible ? 'On' : 'Off';
+        button.dataset.help = (visible ? 'Hide' : 'Show') + ' the Info HUD';
+    }
+
+    function receiveInfoHud(data) {
+        const button = byId('info-hud-button');
+        if (!infoHudPending || data.request !== infoHudPending || typeof data.visible !== 'boolean' || !button) return;
+        infoHudPending = 0;
+        button.removeAttribute('aria-busy');
+        showInfoHud(button, data.visible);
+        if (document.activeElement === button || button.matches(':hover')) showHelp(button);
+    }
+
     function receiveHud(data) {
         if (!hudPending || data.request !== hudPending.ticket) return;
         const {action, recovery, focus} = hudPending;
@@ -438,7 +455,9 @@
     }
     // Ends the choosing state; Cancel moves after the fields so it is the only button left. Compare and Give keep
     // an unsent description for the next opening.
+    const outcome = byId('interact-outcome');
     function busy(text) {
+        if (outcome) outcome.hidden = true;
         if (intent.value.trim()) keptDraft = intent.value;
         closeItems();
         fields.hidden = true;
@@ -477,13 +496,24 @@
         fields.hidden = true;
         fields.after(leave);
         const item = offered[chosen];
-        progress.textContent = data.state === 'compared' && item ?
-            'Done. ' + item.name + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
+        const state = data.state === 'compared' && !item ? 'unavailable' : data.state;
+        const label = {compared: 'Done', given: 'Done', sent: 'Sent', uncertain: 'Transfer Unconfirmed', refused: 'Not Sent',
+            empty: 'Nothing Happened'}[state] || 'Could Not Complete';
+        const text = state === 'compared' ?
+            item.name + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
             (data.count >= quantity.valueAsNumber ? 'enough for ' : 'short of ') + 'the selected ' + quantity.value + '.' :
-            data.state === 'given' ? 'Done. Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
-            data.state === 'uncertain' ? 'Transfer unconfirmed. Check both inventories before trying again.' :
-            data.state === 'refused' ? 'Not sent. Use a spoken chat mode, wait for the current reply, then reopen the wheel.' :
-            data.state === 'empty' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.';
+            state === 'given' ? 'Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
+            state === 'sent' ? 'Your action went to ' + name + '. Closing so you can watch their reaction.' :
+            state === 'uncertain' ? 'Check both inventories before trying again.' :
+            state === 'refused' ? 'Use a spoken chat mode, wait for the current reply, then reopen the wheel.' :
+            state === 'empty' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.';
+        if (outcome) {
+            progress.textContent = '';
+            outcome.dataset.outcome = state;
+            byId('interact-outcome-label').textContent = label;
+            byId('interact-outcome-message').textContent = text;
+            outcome.hidden = false;
+        } else progress.textContent = label + '. ' + text;
         leave.textContent = 'Close';
         leave.focus();
     }
@@ -501,6 +531,7 @@
             fields.hidden = true;
             fields.after(leave);
             picker.querySelector('.interact-target').textContent = byId('npc-wheel-name').textContent;
+            if (outcome) outcome.hidden = true;
             progress.textContent = 'Checking items...';
             leave.textContent = 'Cancel';
             picker.showModal();
@@ -624,12 +655,14 @@
         command('exchangeCancel');
     }
     if (exchangeReady) byId('exchange-cancel').onclick = cancelExchange;
+    if (exchangeReady && byId('exchange-close')) byId('exchange-close').onclick = cancelExchange;
     if (exchangeReady) exchangeDialog.oncancel = event => { event.preventDefault(); cancelExchange(); };
 
     function reset() {
         window.synthDropdown?.close(false);
         retireExchange();
         retireHud();
+        infoHudPending = 0;
         dismissDiscard();
         lastEditor = null;
         voiceRevision = 0;
@@ -895,7 +928,9 @@
         byId('target').hidden = !wheelReady;
         byId('fallback').hidden = wheelReady;
         byId('target-name').textContent = byId('npc-wheel-name').textContent = npc?.name || '';
-        byId('npc-wheel-detail').textContent = npc?.location || '';
+        // CHIM 4 detail line: race · location, each shown only when the host sends it.
+        const race = typeof npc?.race === 'string' && npc.race.length <= 64 ? npc.race : '';
+        byId('npc-wheel-detail').textContent = [race, npc?.location || ''].filter(Boolean).join(' · ');
         const chips = byId('npc-wheel-chips');
         chips.replaceChildren();
         if (npc) {
@@ -920,7 +955,7 @@
         if (activateSlot) activateSlot.hidden = !wheelReady || primarySlot !== 'npcActivate';
         wheel.querySelector('[data-slot=talk]').hidden = !wheelReady || primarySlot !== 'talk';
         wheel.querySelector('[data-slot=scene]').hidden = !wheelReady;
-        wheel.querySelector('[data-slot=profile]').hidden = !wheelReady || !can('profileRefresh');
+        wheel.querySelector('[data-slot=profile]').hidden = !wheelReady || (!can('profileRefresh') && !can('settings'));
         wheel.querySelector('[data-slot=npcBackgroundLife]').hidden = !wheelReady || !can('backgroundLife');
         const diarySlot = wheel.querySelector('[data-slot=npcDiary]');
         if (diarySlot) diarySlot.hidden = !wheelReady || !can('npcDiary');
@@ -1078,6 +1113,38 @@
             };
             if (header) headerButtons[action] = button;
             else byId('shortcuts').append(button);
+        }
+        // CHIM 4 ends the grid with the display switches. V209's Recent Context switch goes just before Info HUD.
+        if (wheelReady && can('infoHud')) {
+            const button = document.createElement('button');
+            button.id = 'info-hud-button';
+            button.className = 'setting-btn';
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(svg.namespaceURI, 'path');
+            path.setAttribute('d', 'M2 12Q12-3 22 12 12 27 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0');
+            svg.append(path);
+            const label = document.createElement('span');
+            label.textContent = 'Info HUD';
+            const state = document.createElement('span');
+            state.className = 'panel-state';
+            button.append(svg, label, state);
+            showInfoHud(button, data.infoHudVisible === true);
+            // The switch waits for the plugin's answer before it shows the new state; the menu stays open.
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose || infoHudPending || !can('infoHud')) return;
+                infoHudPending = ++request;
+                button.setAttribute('aria-busy', 'true');
+                const ticket = infoHudPending;
+                setTimeout(() => {
+                    if (infoHudPending !== ticket) return;
+                    infoHudPending = 0;
+                    button.removeAttribute('aria-busy');
+                }, panelTimeout);
+                command('infoHud', {}, ticket);
+            };
+            byId('shortcuts').append(button);
         }
         // Settings is the header gear and shares the left wheel position with Profile when the NPC is active.
         if (settingsShortcut) {
@@ -1645,6 +1712,13 @@
                 return;
             }
             if (action === 'profile') {
+                // As in CHIM 4, Profile opens this NPC in the Settings NPC editor. Without Settings, the chat profile.
+                if (can('settings')) {
+                    retireHud();
+                    destination = 'settings';
+                    command('settings', { npc: true });
+                    return;
+                }
                 if (!can('chat') || !can('profileRefresh')) return;
                 enterWheelSlot('profile');
                 return;
@@ -1814,9 +1888,24 @@
             if (!groups.has(row.group)) groups.set(row.group, Object.assign(document.createElement('optgroup'), {label: row.group || 'Other'}));
             groups.get(row.group).append(new Option(row.label, row.value));
         }
+        // CHIM 4's Event Inject opens the Scene Note. It is no server mode, so the picker keeps the mode in use.
+        if (can('standingNoteRead')) {
+            const group = 'Context Injection';
+            if (!groups.has(group)) groups.set(group, Object.assign(document.createElement('optgroup'), {label: group}));
+            groups.get(group).prepend(Object.assign(new Option('Event Inject', 'event-inject'), {title: 'Open the Scene Note all NPCs see'}));
+        }
         mode.append(...groups.values());
         mode.value = data.mode in speech ? '' : data.mode;
-        mode.onchange = () => setControl('mode', mode.value || 'STANDARD');
+        mode.onchange = () => {
+            if (mode.value === 'event-inject') {
+                mode.value = data.mode in speech ? '' : data.mode;
+                showScene(true);
+                showDescription(true);
+                note.focus();
+                return;
+            }
+            setControl('mode', mode.value || 'STANDARD');
+        };
         const model = byId('chat-model');
         model.replaceChildren(...data.models.map(row => new Option(row.label, row.value)));
         if (data.model === '') model.prepend(Object.assign(new Option('Model Slot', ''), {disabled: true}));
@@ -1876,6 +1965,14 @@
         if (can('chatAdvanced')) byId('chat-halt').after(byId('saved-tools'));
         else byId('context-bar').after(byId('saved-tools'));
         note.disabled = byId('save').disabled = byId('clear').disabled = true;
+        // CHIM 4's snapshot dot: filled when this place has a stored look, a ring when it has none, dim when unknown.
+        const vision = ['stored', 'missing'].includes(data.vision) ? data.vision : 'unknown';
+        const visionText = vision === 'stored' ? 'Snapshot stored for this location. Capture again to refresh it.'
+            : vision === 'missing' ? 'No snapshot stored for this location.' : 'Snapshot status unknown for this location.';
+        byId('vision-dot').className = 'vision-dot is-' + vision;
+        byId('vision-status').textContent = visionText;
+        byId('vision-dot').parentElement.title = 'PipVision. ' + visionText;
+        byId('vision-store').textContent = vision === 'stored' ? 'Refresh Snapshot' : 'Capture Snapshot';
         showScene(intent !== 'talk' || !can('send'));
         showDescription(intent === 'scene');
         (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
@@ -2252,7 +2349,7 @@
             targets.some((row, i) => row?.rid !== i + 1 || typeof row.name !== 'string')) return;
         byId('saved-tools').hidden = targets[0].name !== session.name || targets.slice(1).some(row => row.name === session.name) || !can('controlSet') || !can('send');
         sceneRows = targets;
-        for (const {rid, name, role, profile} of targets) {
+        for (const {rid, name, role, profile, distance} of targets) {
             // Internal ids stay hidden unless two NPCs share this name.
             const tag = targets.filter(row => row.name === name).length > 1 ? ' · #' + rid : '';
             const row = document.createElement('li');
@@ -2274,6 +2371,11 @@
             member.hidden = true;
             detail.append(member);
             label.append(detail);
+            // CHIM 4 shows each row's distance in metres (70 game units each); the host sends 0 when unknown.
+            const metres = document.createElement('small');
+            metres.className = 'scene-distance';
+            if (Number.isInteger(distance) && distance > 0) metres.textContent = Math.max(1, Math.round(distance / 70)) + ' m';
+            metres.hidden = !metres.textContent;
             const button = document.createElement('button');
             button.className = 'scene-profile';
             button.textContent = '⋯';
@@ -2309,8 +2411,8 @@
                 direct.setAttribute('aria-label', 'Talk directly to ' + name + tag);
                 direct.onclick = () => changeGroup('groupTalk', {rid});
                 // CHIM 4 row order: who, then the row's actions, then the group tick.
-                row.append(avatar, label, direct, button, box);
-            } else row.append(avatar, label, button);
+                row.append(avatar, label, metres, direct, button, box);
+            } else row.append(avatar, label, metres, button);
             list.append(row);
         }
         syncControls();
@@ -2660,6 +2762,7 @@
             return;
         }
         if (data.type === 'hudCorners') return receiveHud(data);
+        if (data.type === 'infoHud') return receiveInfoHud(data);
         if (data.type === 'voiceProgress') return voiceProgress(data);
         if (data.type === 'initializeProgress') return initializeProgress(data);
         if (data.type === 'locationProgress') return locationProgress(data);
@@ -2785,7 +2888,7 @@
         const fields = Array.from(panel.querySelectorAll('[data-narrator-field]'));
         const limits = {name: 64, personality: 4000, background: 4000, style: 2000, voice: 128};
         let state = null, rows = [], shown = '', revision = 0, pending = 0, pendingAct = '', timer, loaded = false;
-        let pressTimer, keepFocus = null, wasTalking = null, goal = null, unconfirmedNew = false;
+        let pressTimer, keepFocus = null, wasTalking = null, goal = null, goalLocks = false, goalMissed = '', unconfirmedNew = false;
         // The host waits up to 18 s for the server; the page waits a little longer.
         const libraryTimeout = 22000;
 
@@ -2820,10 +2923,11 @@
             const reviewing = review.dataset.mode === 'conflict';
             // The library's newest revision: the state's, or this panel's read when that is newer.
             const latest = Math.max(entry?.latest || 0, shown && entry ? revision : 0);
-            byId('narrator-select').disabled = busy || !loaded || !shown || dirty() || reviewing ||
+            // A Make Active, Retire or save-and-apply still waiting for the narrator keeps both locked.
+            byId('narrator-select').disabled = busy || !loaded || !shown || dirty() || reviewing || goalLocks ||
                 (state?.selected === shown && !!entry && entry.revision >= latest);
             byId('narrator-retire').hidden = !state?.retire || !entry;
-            byId('narrator-retire').disabled = busy || !entry;
+            byId('narrator-retire').disabled = busy || !entry || goalLocks;
             byId('narrator-discard').disabled = busy || !dirty();
             byId('narrator-save').disabled = busy || !loaded || !dirty() || reviewing;
             byId('narrator-comment').disabled = busy || !state?.selected || !can('send');
@@ -2879,8 +2983,12 @@
         function drawList() {
             list.replaceChildren();
             const talkingTo = state?.talking && !state.chorus && !state.object ? state.addressed || state.selected : '';
-            for (const entry of state?.roster || []) {
-                const talking = talkingTo === entry.id;
+            // As in CHIM 4, the whole chorus comes first once the save has a second narrator (`/narrator chorus`).
+            const chorus = can('narratorChorus') && !!state?.selected && state.roster.length >= 2;
+            const rows = chorus ? [{id: 'chorus', name: 'Everyone in the chorus'}, ...state.roster] : state?.roster || [];
+            for (const entry of rows) {
+                const everyone = entry.id === 'chorus';
+                const talking = everyone ? !!state.talking && !!state.chorus : talkingTo === entry.id;
                 const row = document.createElement('li');
                 row.className = 'scene-row narrator-row';
                 row.dataset.id = entry.id;
@@ -2893,11 +3001,13 @@
                 talk.className = 'scene-direct';
                 talk.textContent = talking ? '✓ Talking' : 'Talk';
                 talk.setAttribute('aria-pressed', String(talking));
-                talk.title = talking ? 'Talk to the NPCs again' : 'Talk to ' + entry.name;
+                talk.title = talking ? 'Talk to the NPCs again' :
+                    everyone ? 'Talk to every narrator in the chorus. Start a line with a name to choose who answers.' : 'Talk to ' + entry.name;
                 // Talking to a narrator that is not the active one needs a newer server.
-                talk.disabled = !state.available || (!talking && entry.id !== state.selected && !can('narratorAddress'));
+                talk.disabled = !state.available || (!talking && !everyone && entry.id !== state.selected && !can('narratorAddress'));
                 if (talk.disabled && state.available) talk.title = 'Make ' + entry.name + ' active to talk to it.';
-                talk.onclick = () => press(talking ? 'narratorNpcs' : 'narratorTalk', talking ? {} : {narrator: entry.id}, talk);
+                talk.onclick = () => press(talking ? 'narratorNpcs' : everyone ? 'narratorChorus' : 'narratorTalk',
+                    talking || everyone ? {} : {narrator: entry.id}, talk);
                 row.append(label, talk);
                 list.append(row);
             }
@@ -2905,7 +3015,7 @@
             note.textContent = !state?.available ? 'The narrator is unavailable on this server.' :
                 !state.loaded ? 'Reading narrators...' :
                 !state.roster.length ? 'No narrator in this save yet. Create one under Edit Narrators, then Make Active.' :
-                state.chorus ? 'Talking to the narrator chorus.' : state.object ? 'Talking to an object.' : '';
+                state.chorus && !chorus ? 'Talking to the narrator chorus.' : state.object ? 'Talking to an object.' : '';
             note.hidden = !note.textContent;
         }
 
@@ -2918,19 +3028,28 @@
                 !selected ? 'No narrator active' + (answering ? '. ' + answering : '') : 'Active: ' + selected + (answering ? '. ' + answering : '');
         }
 
-        // A routing press (Talk, Talk to NPCs, Make Active, Retire, Comment) is answered by the next state.
-        function press(action, fields = {}, focus = null, until = null) {
-            if (!session || disconnected || pendingClose) return;
+        // A routing press (Talk, Talk to NPCs, Make Active, Retire, Comment) is answered by the next state. until says what
+        // the state must show; locks keeps Make Active and Retire off meanwhile; missed replaces the status if it never does.
+        // False when nothing was sent.
+        function press(action, fields = {}, focus = null, until = null, {locks = false, missed = 'No answer from the narrator. Try again.'} = {}) {
+            if (!session || disconnected || pendingClose) return false;
             clearTimeout(pressTimer);
+            // A newer press replaces a waiting one, and its status with it.
+            if (goal) say('');
             if (focus && document.activeElement === focus) keepFocus = focus.closest('li')?.dataset.id || action;
             list.querySelectorAll('button').forEach(node => { node.disabled = true; });
             goal = until;
+            goalLocks = !!until && locks;
+            goalMissed = missed;
+            sync();
             pressTimer = setTimeout(() => {
-                if (goal) say('No answer from the narrator. Try again.');
+                if (goal) say(goalMissed);
                 goal = null;
+                goalLocks = false;
                 if (state) receiveState(state, true);
             }, 8000);
             command(action, fields);
+            return true;
         }
 
         function read(id) {
@@ -3001,7 +3120,9 @@
             // A press's status stays until the state shows what it asked for.
             if (goal && goal(state)) {
                 goal = null;
+                goalLocks = false;
                 say('');
+                sync();
             }
             if (!goal) clearTimeout(pressTimer);
             // A list press disabled its button; give focus back to the same row once it is drawn again.
@@ -3048,9 +3169,21 @@
                 say(keep && dirty() ? 'Save unconfirmed. Your edits are kept; check them and save again.' : '');
             } else if (outcome === 'saved' || outcome === 'created') {
                 fill(data.shown);
-                const entry = state?.roster.find(row => row.id === shown);
-                say((outcome === 'created' ? 'Created. Make Active to use it in this save.' : 'Saved.') +
-                    (entry ? ' Make Active to use the new version in this save.' : ''));
+                const id = shown, saved = revision;
+                const entry = state?.roster.find(row => row.id === id);
+                // As in CHIM 4, saving the active narrator puts the new version into this save at once.
+                const behind = 'Saved. Make Active to use the new version in this save.';
+                if (outcome === 'saved' && id && state?.selected === id &&
+                    press('narratorSelect', {narrator: id}, null, next => next.selected === id &&
+                        (next.roster.find(row => row.id === id)?.revision || 0) >= saved,
+                        {locks: true, missed: 'Saved, but not applied to this save. Make Active to apply it.'})) {
+                    say('Saved. Applying it to this save...');
+                } else if (outcome === 'saved' && id && state?.selected === id) {
+                    say(behind);
+                } else {
+                    say(outcome === 'created' ? 'Created. Make Active to use it in this save.' :
+                        entry ? behind : 'Saved.');
+                }
             } else if (outcome === 'conflict') {
                 review.dataset.server = JSON.stringify(data.shown || null);
                 ask('conflict', data.shown ? 'This narrator changed on the server since you opened it. Keep your edits to save over it, or discard them.' :
@@ -3140,7 +3273,7 @@
             say('Making ' + name(id) + ' active...');
             if (document.activeElement === byId('narrator-select')) byId('narrator-close').focus();
             press('narratorSelect', {narrator: id}, null, next => next.selected === id &&
-                (next.roster.find(row => row.id === id)?.revision || 0) >= revision);
+                (next.roster.find(row => row.id === id)?.revision || 0) >= revision, {locks: true});
         };
         byId('narrator-retire').onclick = () => ask('retire', 'Retire ' + name(shown) + ' from this save? The server keeps it, ' +
             'and an older save still has it.', 'Keep Narrator', 'Retire Narrator');
@@ -3164,7 +3297,7 @@
                 const id = shown;
                 say('Retiring ' + name(id) + '...');
                 byId('narrator-close').focus();
-                return press('narratorRetire', {narrator: id}, null, next => !next.roster.some(row => row.id === id));
+                return press('narratorRetire', {narrator: id}, null, next => !next.roster.some(row => row.id === id), {locks: true});
             }
             for (const field of fields) field.value = field.dataset.saved;
             profile.value = profile.dataset.saved;
@@ -3189,6 +3322,7 @@
                 clearTimeout(timer);
                 clearTimeout(pressTimer);
                 goal = null;
+                goalLocks = false;
                 unconfirmedNew = false;
                 pendingAct = '';
                 review.dataset.server = review.dataset.target = '';

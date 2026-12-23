@@ -1,5 +1,23 @@
 # SYNTH protocol v2
 
+## Player dialogue-menu voice (2026-12-22)
+
+Voice My Dialogue Choices, flat only. `POST /api/v1/player/menu-voice` takes `synth.player_voice.menu_line.v1`
+(`schemas/player-menu-voice.schema.json`, `fixtures/notify/valid/player-menu-voice-*.json`). No capability is
+negotiated; the session and generation must be the active ones (409 otherwise).
+
+- `kind: probe`, sent when the dialogue menu opens, at most every 30 seconds: the JSON answer
+  `synth.player_voice.menu_line.result.v1` (`schemas/player-menu-voice-result.schema.json`) is `enabled` with
+  `skip_goodbye`, or `disabled`. On needs Speak My Lines (`PLAYER_TTS`), Voice My Dialogue Choices (`PLAYER_MENU_VOICE`)
+  and a player Voice Service. Until a probe answers `enabled` the client mutes and plays nothing.
+- `kind: line`, with `info_form_id` (the player's INFO as 8 upper-case hex digits), `text` (the words on screen, 1 to
+  1000 bytes, no control characters) and `goodbye`: the client mutes Fallout's stock voice of that line while it is on
+  screen and the server speaks the same words with the player's voice. The answer is 200 `audio/wav`, or the JSON result
+  with `disabled`, `skipped` (a goodbye line while `PLAYER_MENU_VOICE_SKIP_GOODBYE` is on) or `failed`. The client
+  drops a voice that arrives after an NPC line started or after 12 seconds.
+
+Fallout keeps its own dialogue timing: the NPC is not held, so it may answer over a long voiced line.
+
 ## Persistent manual NPC deactivation
 
 `agents.deactivate.v1` is an additive v2 capability for both flat and VR clients. Protocol v1 and older v2 clients
@@ -1734,6 +1752,8 @@ The first three orders address only the captured NPC and have an empty arguments
 
 `dialogue.ambient_npc` opts an existing `bored` trigger into a public NPC-to-NPC origin. It requires `dialogue.turn_ownership`, `dialogue.rechat.ownership`, `dialogue.rechat.scene` and `dialogue.listener_identity`, plus explicit init acknowledgements `ambient_npc: true` and `rechat_scene: true`. It adds no trigger payload fields and does not fabricate a continuation parent. Older bored triggers retain their earlier behavior.
 
+`dialogue.conversation_tuning.v1` (flat and VR) asks for the server's Settings > Conversations timing. An accepted init (`init_*_accepted`) answers with `conversation_tuning`: exactly `delay_seconds` (0 to 900, Next Conversation Delay) and `volume_percent` (1 to 60, Nearby Talk Volume). The client then waits that long after the last activity before a `bored` trigger (at least 5 seconds) instead of `[BoredEvents] TimerSeconds`, and plays an ambient exchange at that volume while the open microphone hears the player. Values are read once per init. Without the capability the field is never sent and older clients keep their INI timer.
+
 The client admits at most one idle origin after its configured activity interval, with current nearby eligible NPCs, no active player input, action, response or speech, and ordinary Stop/pause/cancellation controls. The server independently requires an exact claimed owner and context received within ten seconds of its claim, current profiles for both distinct captured NPCs, calm living participants and a calm player, public Standard mode and a sixty-second same-session origin cooldown. Unknown visibility requires proximity within 784 world units; observed blocked sight is excluded. Participants must also be within 784 units of one another. These are proximity checks, not proof that all walls or vanilla speech are observable.
 
 The server owns the origin's exact speaker and listener. Model listener labels cannot redirect the emitted line to Player or another NPC, and frozen relationship routing uses that emitted line's actual hash and route. Only its real completed NPC line can authorize the existing finite profile-controlled continuation chain. Missing profiles suppress an origin; no provider profile generation or global-history fallback is used. Random continuation mode chooses among modes with an eligible captured reply, while explicit tight mode retains its addressee restriction. Private modes, probability, round limits and action policies remain in force.
@@ -1996,6 +2016,25 @@ game), slot, defaults and the overridable settings. Each setting has key, label,
 integer, number or select), `present`, the stored `value`, the `global` value, options for a select
 and an optional range. The host keeps the revision and fills `expected`; the view never sends it.
 A lost reply never confirms a write. Limit replies to 512 KiB.
+
+### Flat NPC editor
+
+POST `settings/profiles` with `X-Synth-Npc-Editor: editor-v1` and `X-Synth-Request: edit-api`.
+The [schema](schemas/settings-npc-editor.schema.json) reuses the eight flat publication fields.
+Both types send the placement the host resolved from the listed NPC: `actor` (`local-` plus six
+hex digits, or a full form ID that is not a runtime actor) and `plugin`. `settings.npc.v1` reads.
+`settings.npc.save.v1` also sends `npc` (the id the last read showed), `expected` (its revision)
+and `columns`: at least one of core, npc_static_bio, appearance, personality, occupation,
+speechstyle, voiceid, tags, worldknowledge_tags and emote_moods. Each is text of at most 8000
+bytes; the voice type is one line of at most 256 characters. Saves are limited to 32 KiB.
+
+The server resolves the placement as the web NPC handoff does and saves through the web NPC
+editor's recorded edit. Success echoes the owner and includes `ok`, `outcome` (read, saved,
+conflict or refused), `message` for a conflict or refusal, and `values.npc`: id, revision, name,
+gender, race, base, refid, the assigned profile label (or null), goals and the ten editable
+`texts`. Goals and texts are null when too long to edit in game. The host keeps the id and
+revision and fills `npc` and `expected`; the view never sends them. A lost reply never confirms
+a write.
 
 ### Flat chat narrator library
 

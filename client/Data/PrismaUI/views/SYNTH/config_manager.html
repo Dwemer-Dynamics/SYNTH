@@ -124,6 +124,45 @@
         <p id="known-identity" role="status" tabindex="0"></p>
         <footer><button id="known-return" class="button secondary compact" type="button">Back To Results</button></footer>
     </dialog>
+    <dialog id="npc-editor" aria-labelledby="npc-editor-title">
+        <header class="panel-header">
+            <div class="npc-editor-identity">
+                <span id="npc-editor-initial" class="npc-initial" aria-hidden="true"></span>
+                <div>
+                    <h2 id="npc-editor-title">NPC Profile</h2>
+                    <p id="npc-editor-subtitle"></p>
+                </div>
+            </div>
+            <button id="npc-editor-close" class="icon-button" type="button" aria-label="Close Editor">&times;</button>
+        </header>
+        <nav class="npc-editor-tabs" role="tablist" aria-label="NPC Editor Sections">
+            <button class="npc-editor-tab" type="button" role="tab" data-tab="roleplay" aria-controls="npc-tab-roleplay" aria-selected="true">Roleplay</button>
+            <button class="npc-editor-tab" type="button" role="tab" data-tab="info" aria-controls="npc-tab-info" aria-selected="false">Details</button>
+        </nav>
+        <div class="npc-editor-content">
+            <p id="npc-editor-loading" role="status">Loading NPC...</p>
+            <section id="npc-tab-roleplay" class="npc-editor-panel" role="tabpanel" hidden>
+                <div id="npc-roleplay-fields"></div>
+                <label class="npc-field">
+                    <span>Goals</span>
+                    <textarea id="npc-goals" rows="3" readonly></textarea>
+                    <small class="npc-field-note">Goals are read-only here.</small>
+                </label>
+                <button id="npc-editor-web" class="button secondary compact" type="button" hidden>Edit On Web</button>
+            </section>
+            <section id="npc-tab-info" class="npc-editor-panel" role="tabpanel" hidden>
+                <p class="npc-editor-note">Gender, race and IDs are read from the game.</p>
+                <div id="npc-info-shown" class="npc-editor-grid"></div>
+                <div id="npc-info-fields"></div>
+            </section>
+        </div>
+        <footer class="npc-editor-actions">
+            <span id="npc-editor-status" role="status"></span>
+            <button id="npc-editor-refresh" class="button secondary" type="button">&#8635; Refresh</button>
+            <button id="npc-editor-cancel" class="button secondary" type="button">Close</button>
+            <button id="npc-editor-save" class="button" type="button" disabled>Save</button>
+        </footer>
+    </dialog>
     <dialog id="global-review" aria-labelledby="review-title" aria-describedby="review-summary">
         <h2 id="review-title">Discard Unsaved Changes?</h2>
         <p id="review-summary"></p>
