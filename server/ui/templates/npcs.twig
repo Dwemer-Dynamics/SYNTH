@@ -13,7 +13,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'npcs', class: 'npcs-page', title: 'SYNTH NPCs', note: 'Every NPC SYNTH knows: biography, profile, voice and memory settings'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/npcs.css?v=knowledge-tags-1">
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/npcs.css?v=wp16-1">
 <style>
 .npcs-page .npcs-percent { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; font-size: 12px; align-items: center; gap: 5px; }
 .npcs-page .npcs-percent input { min-width: 0; width: 100%; margin: 0; }
@@ -153,4 +153,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/npc-worldknowledge-map.js" defer></script><script src="{{ ui_base_path }}/assets/npcs.js?v=wk-map-2c" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/npc-worldknowledge-map.js" defer></script><script src="{{ ui_base_path }}/assets/npcs.js?v=wp16-1" defer></script>{% endblock %}
