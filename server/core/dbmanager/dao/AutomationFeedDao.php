@@ -264,12 +264,12 @@ final class AutomationFeedDao
             ));
     }
 
-    /** Runs triggers started in the last hour, so no loop between automations can run on. @return array{all: int, own: int} */
+    /** Runs triggers and plugins started in the last hour, so no loop between automations can run on. @return array{all: int, own: int} */
     public function startsLastHour(string $playthrough, string $origin): array
     {
         $row = $this->connection()->fetchAssociative(
             "SELECT count(*) AS n, count(*) FILTER (WHERE origin = ?) AS own FROM public.core_automation_run
-              WHERE playthrough_id = ? AND starts_with(origin, 'trigger:') AND created_at > now() - interval '1 hour'",
+              WHERE playthrough_id = ? AND (starts_with(origin, 'trigger:') OR starts_with(origin, 'plugin:')) AND created_at > now() - interval '1 hour'",
             [$origin, $playthrough]
         );
 

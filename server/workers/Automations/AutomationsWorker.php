@@ -12,6 +12,7 @@ use Synth\Core\Entities\System\AutomationFeed;
 use Synth\Core\Entities\System\AutomationLibrary;
 use Synth\Core\Entities\System\AutomationRun;
 use Synth\Managers\AutomationManager\AutomationGame;
+use Synth\Managers\AutomationManager\PluginAutomations;
 use Synth\Managers\AutomationManager\ScriptInterpreter;
 use Synth\Managers\AutomationManager\Scripts;
 use Synth\Managers\AutomationManager\ScriptTriggers;
@@ -47,6 +48,10 @@ final class AutomationsWorker extends RuntimeWorker
     protected function runUnit(object $db): int
     {
         $started = microtime(true);
+        $playthrough = Scripts::playthrough();
+        if ($playthrough !== null) {
+            PluginAutomations::keepInStep($playthrough);
+        }
         if ($this->countPending($db) === 0) {
             return 0;
         }

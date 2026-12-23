@@ -52,7 +52,8 @@ SynthUi.page('automation-scripts', ctx => {
     // The whole trigger: when, then which script, with the values handed to it.
     const triggerSentence = item => {
         const args = Object.entries(item.args ?? {}).map(([name, value]) => `${escape(words(name))}: ${escape(clip(val(value)))}`);
-        return `${when(item.event, item.filter)} <span class="auto-arrow" aria-hidden="true">→</span><span class="visually-hidden">, then</span> run ${b(scriptLabel(item.script, item.script_owner))}`
+        const filter = item.filter.script ? {...item.filter, script: scriptLabel(item.filter.script, item.script_owner)} : item.filter;
+        return `${when(item.event, filter)} <span class="auto-arrow" aria-hidden="true">→</span><span class="visually-hidden">, then</span> run ${b(scriptLabel(item.script, item.script_owner))}`
             + (args.length ? ` <span class="auto-args">(${args.join(', ')})</span>` : '');
     };
     const SKIP_WORDS = {cooldown: 'still resting from its last run'};

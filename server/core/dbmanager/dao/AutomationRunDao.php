@@ -32,11 +32,11 @@ final class AutomationRunDao
     }
 
     /** The newest runs, ended ones included. @return list<array<string, mixed>> */
-    public function recent(string $playthrough, int $limit): array
+    public function recent(string $playthrough, int $limit, ?string $origin = null): array
     {
         return array_map(self::decoded(...), $this->connection()->fetchAllAssociative(
-            'SELECT * FROM public.core_automation_run WHERE playthrough_id = ? ORDER BY created_at DESC, id LIMIT '.max(1, $limit),
-            [$playthrough]
+            'SELECT * FROM public.core_automation_run WHERE playthrough_id = ?'.($origin === null ? '' : ' AND origin = ?').' ORDER BY created_at DESC, id LIMIT '.max(1, $limit),
+            $origin === null ? [$playthrough] : [$playthrough, $origin]
         ));
     }
 

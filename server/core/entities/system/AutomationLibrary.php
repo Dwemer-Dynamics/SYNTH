@@ -97,6 +97,12 @@ final class AutomationLibrary
         return AutomationLibraryDao::current()->pluginTriggers($playthrough, $plugin);
     }
 
+    /** Removes a plugin's shipped triggers, in every playthrough, whose key is not in $keep. Those it added while running stay. @param list<string> $keep */
+    public static function dropPluginTriggers(string $plugin, array $keep): void
+    {
+        AutomationLibraryDao::current()->dropPluginTriggers($plugin, $keep);
+    }
+
     /** @param array<string, mixed> $trigger id, script_id, event, filter, args, once, cooldown_minutes, state, plugin_id, plugin_key, added_by */
     public static function addTrigger(string $playthrough, array $trigger): void
     {

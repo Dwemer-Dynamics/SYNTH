@@ -7,7 +7,8 @@ extension files.
 ## Contract
 
 - **Discovery**: `extensions/*/extension.json`, validated by `ManifestValidator` (required `id`, `name`, `version`,
-  `api`, `entry`, `autoload`; optional `description`, `authors`, `license`, `homepage`, `hooks`, `settings`, `provides`, `permissions`).
+  `api`, `entry`, `autoload`; optional `description`, `authors`, `license`, `homepage`, `hooks`, `settings`, `provides`, `permissions`,
+  `content`).
   Unknown fields are refused and all problems are reported together. `id` equals the folder name; the autoload
   namespace is inside `Synth\Extensions\`.
 - **State**: `conf/extensions.json` (git-ignored): `{"enabled": [ids], "settings": {id: {name: value}}}`. No
@@ -33,9 +34,10 @@ the default and leaves the stored value untouched.
 Older hosts reject these fields even with the same API version. Omit both to support those hosts.
 Declaring bounds does not add a settings editor or grant write access.
 
-## Hooks (API 1.2)
+## Hooks (API 1.3)
 
-API 1.1 adds the hooks marked 1.1 and API 1.2 the one marked 1.2; the four of 1.0 are unchanged, so an extension written for
+API 1.1 adds the hooks marked 1.1 and API 1.2 the one marked 1.2. API 1.3 adds no hook, only
+[automations](#automations-api-13). The four of 1.0 are unchanged, so an extension written for
 `^1.0` still loads. Filters get
 a payload array and return one. Every result is checked by `HookResults`: a result that breaks its hook's rule is discarded,
 counted as an extension failure, and the value continues unchanged. Events only observe.
@@ -101,7 +103,7 @@ An extension lists every hook it uses in `hooks`; registering an unlisted hook s
   both. The state file is only written when a count changes.
 - To uninstall, run `php bin/extensions.php disable <id>` and then `php bin/extensions.php uninstall <id>`.
   This hides the package from discovery and clears its failure history. Settings stay unless you append
-  `--delete-settings` to uninstall. The host keeps package files, queued files, store, tables, migration
+  `--delete-settings` to uninstall, which also deletes the extension's scripts and triggers. The host keeps package files, queued files, store, tables, migration
   history and backups. No uninstall code runs. Explicit `enable <id>` restores discovery after validation.
   Drain old queued events while disabled before enabling again if they should be discarded.
 
@@ -130,7 +132,7 @@ best-effort and consumed once; the default stays inline delivery.
 
 ## Routes, workers, store and tables
 
-An extension declares what it adds in its manifest: `permissions` (`http.routes`, `storage.tables`) and `provides`
+An extension declares what it adds in its manifest: `permissions` (`http.routes`, `storage.tables`, `automations`) and `provides`
 (`routes`: `["GET notes/{name}"]`, `workers`: `["sync"]`). Registering something undeclared stops the extension from loading.
 
 - **Routes**: `$registrar->route('GET', 'notes/{name}', $handler)` answers `/api/v1/ext/<id>/notes/<name>`
@@ -165,6 +167,55 @@ then migration names. An empty name describes the whole extension. Exit zero mea
 `matching` or `no_sql` results, including an empty report (`{}`). On any other result or inspection
 failure the command exits nonzero. Stay paused and reconcile manually. It runs no extension code
 or migrations and cannot verify backups, table ownership or runtime readiness.
+
+## Automations (API 1.3)
+
+An extension with the `automations` permission can add scripts and triggers to Settings → Automations. The script language, the
+events and all limits are in [AutomationManager](../AutomationManager/README.md).
+
+### Shipped in files
+
+```json
+{"api": "^1.3", "permissions": ["automations"],
+ "content": {"scripts": "automations/scripts.json", "triggers": "automations/triggers.json"}}
+```
+
+```json
+{"scripts": [{"name": "greet", "description": "A greeting.", "params": [{"name": "who", "type": "actor", "default": "Piper Wright"}],
+  "program": [{"type": "say", "actor": {"param": "who"}, "mode": "line", "text": "Hello there."}]}]}
+```
+
+```json
+{"triggers": [{"script": "greet", "event": "sees", "filter": {"npc": "Piper Wright"}, "args": {"who": "Piper Wright"},
+  "cooldown_minutes": 60, "once": false}]}
+```
+
+- Both files are optional, at most 1 MB, and must lie inside the extension's folder. One problem makes the manifest invalid;
+  `php bin/extensions.php validate` lists them all.
+- `greet` is stored as `<id>.greet`. A trigger, and a `script_finished` filter, name the extension's own scripts without the id.
+- Every playthrough gets each trigger once. If the player switches it off, it stays off. A trigger for an NPC or place this
+  playthrough does not know yet is tried again later.
+- Changing a trigger in the file replaces it. Removing a script or trigger from the file removes it here too.
+- Disabling the extension hides what it added. Enabling it brings the same rows back.
+
+### From PHP
+
+`$context->automations()` returns `ExtensionAutomations`:
+
+| Method | Does |
+| --- | --- |
+| `saveScript($name, $description, $params, $program)` | Saves or replaces a script it made. It cannot replace a shipped one. |
+| `deleteScript($name)` | Deletes a script it made, with its triggers. |
+| `addTrigger($event, $filter, $script, $args, $once, $cooldownMinutes)` | Adds a trigger to the loaded playthrough. |
+| `editTrigger($triggerId, $args, $once, $cooldownMinutes, $filter)` | Changes a trigger it added; null keeps a value. |
+| `removeTrigger($triggerId)` | Removes a trigger it added, or switches off a shipped one. |
+| `triggers()` | Lists its triggers; `runtime` marks the added ones. |
+| `recordEvent($name, $fields, $actors)` | Records `plugin.<id>.<name>` for `event` triggers. |
+| `run($script, $args)`, `stop($scriptId)`, `runs($limit)` | Starts, stops and lists its own runs. |
+
+A refusal throws `InvalidArgumentException` with a plain message. Triggers, events and runs need a loaded save. `run()` asks the
+game and can wait for it, so call it from a worker, a route or a queued event. Its runs count toward the 60 starts an hour that
+one playthrough allows, and at 60 it refuses.
 
 ## Writing an extension
 
