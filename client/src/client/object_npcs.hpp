@@ -171,20 +171,70 @@ public:
         }
         if (refusal.empty() && busy_.exchange(true, std::memory_order_acq_rel)) refusal = "SYNTH is already making an NPC";
         if (!refusal.empty()) { notify_(std::move(refusal)); return; }
-        char form_id[11]{};
-        std::snprintf(form_id, sizeof(form_id), "0x%08X", item->form_id);
-        const auto playthrough = snapshot->player().playthrough_id();
-        protocol_native::Identity actor{form_id, *item->identity.ref_plugin, playthrough, command.name};
-        const auto ref_form_id = item->form_id;
-        const auto accepted = network_.try_submit("network", tasks::TaskClass::background,
-            tasks::TaskLanes::Clock::now() + std::chrono::seconds{30}, session_,
-            [this, release = std::make_shared<Release>(busy_), actor = std::move(actor), binding, playthrough,
-             bio = std::move(command.bio), is_private = command.is_private, voice_id = std::move(command.voice_id),
-             ref_form_id](const core::CancellationToken& cancellation) {
-                if (!stopped(cancellation))
-                    register_item(actor, binding, playthrough, bio, is_private, voice_id, ref_form_id, cancellation);
-            });
-        if (accepted != tasks::SubmitResult::accepted) notify_("SYNTH network queue is full; the NPC was not made");
+        if (!submit(*snapshot, std::move(command), *item, binding)) notify_("SYNTH network queue is full; the NPC was not made");
+    }
+
+    // The Item NPC panel (CHIM 4 screen 03) lists this many items at most, within this many game units of the player.
+    static constexpr std::size_t max_menu_items = 24;
+    static constexpr double menu_item_range = 1024.0;
+
+    // Game thread: the items the Item NPC panel offers, the aimed or held item first, then single items within
+    // menu_item_range, nearest first. Runtime-created items, talking objects and object NPCs are left out.
+    [[nodiscard]] std::vector<core::TalkingObjectCandidate> menu_items(
+        const core::RuntimeSnapshot& snapshot, const std::vector<protocol_native::NarratorObjectRef>& talking_objects) const {
+        std::vector<core::TalkingObjectCandidate> out;
+        const auto eligible = [&](const core::TalkingObjectCandidate& candidate) {
+            if (candidate.kind != core::TalkingObjectKind::item || candidate.identity.runtime_created() ||
+                candidate.display_name.empty() || !json::detail::valid_utf8(candidate.display_name) ||
+                (!candidate.held && candidate.distance > menu_item_range)) return false;
+            const auto binding = wire(candidate.identity);
+            if (std::ranges::find(talking_objects, binding) != talking_objects.end()) return false;
+            std::scoped_lock lock{mutex_};
+            return std::ranges::none_of(entries_, [&](const Entry& entry) { return entry.binding == binding; }) &&
+                std::ranges::none_of(out, [&](const auto& listed) { return listed.identity == candidate.identity; });
+        };
+        if (const auto scan = core::scan_talking_object(snapshot); scan.object && eligible(*scan.object)) out.push_back(*scan.object);
+        auto nearby = core::talking_object_candidates(snapshot);
+        std::ranges::stable_sort(nearby, {}, &core::TalkingObjectCandidate::distance);
+        for (auto& candidate : nearby) {
+            if (out.size() >= max_menu_items) break;
+            if (eligible(candidate)) out.push_back(std::move(candidate));
+        }
+        return out;
+    }
+
+    // The Item NPC panel's Create NPC: name, bio and voice as typed, checked like `/npc make`. Line breaks in the bio
+    // become spaces. Nothing when the name is empty or either text is too long or holds control characters.
+    [[nodiscard]] static std::optional<Command> menu_command(std::string_view name, std::string bio, bool is_private,
+                                                             std::string_view voice_id) {
+        for (auto& ch : bio)
+            if (ch == '\r' || ch == '\n' || ch == '\t') ch = ' ';
+        constexpr std::string_view space{" \t\r\n\v\f"};
+        const auto trim = [&](std::string_view value) {
+            const auto begin = value.find_first_not_of(space);
+            return begin == std::string_view::npos ? std::string_view{} : value.substr(begin, value.find_last_not_of(space) - begin + 1);
+        };
+        name = trim(name);
+        const auto text = trim(bio);
+        if (name.empty() || !clean(name, max_name_characters) || !clean(text, max_bio_characters) ||
+            (!voice_id.empty() && !protocol_native::valid_object_npc_voice_id(voice_id)))
+            return std::nullopt;
+        return Command{false, std::string{name}, std::string{text}, is_private, std::string{voice_id}};
+    }
+
+    // Game thread: register the item the Item NPC panel chose (one of menu_items when the menu opened), found again by its
+    // exact identity in this fresh snapshot. Returns the reason shown in the panel, or empty once the request is queued.
+    [[nodiscard]] std::string make_chosen(Snapshot snapshot, Command command, const core::TalkingObjectIdentity& chosen,
+                                          const std::vector<protocol_native::NarratorObjectRef>& talking_objects) {
+        if (!client_.uses_object_npc_contract()) return "Item NPCs are not available in this game version.";
+        if (!client_.object_npcs_ready() || terminal_.load(std::memory_order_acquire)) return "Item NPCs are not available on this server.";
+        if (!snapshot || snapshot->generation() != session_.generation()) return "Try again.";
+        const auto items = menu_items(*snapshot, talking_objects);
+        const auto item = std::ranges::find(items, chosen, &core::TalkingObjectCandidate::identity);
+        if (item == items.end()) return "That item is no longer here, or is already an NPC. Close the menu and open it again.";
+        if (busy_.exchange(true, std::memory_order_acq_rel)) return "SYNTH is already making an NPC. Wait a moment.";
+        if (!submit(*snapshot, std::move(command), *item, wire(item->identity))) return "SYNTH is busy. Try again in a moment.";
+        return {};
     }
 
     // Any thread: schedule an immediate refresh from the server on the next game-thread pump (e.g. after a wake hint).
@@ -424,6 +474,26 @@ private:
         double distance{};
         bool held{};
     };
+
+    // Game thread, busy_ already claimed: queue the registration of item on the network lane. False when the lane refused it
+    // (busy_ is then released by the dropped task).
+    [[nodiscard]] bool submit(const core::RuntimeSnapshot& snapshot, Command command, const core::TalkingObjectCandidate& item,
+                              const protocol_native::NarratorObjectRef& binding) {
+        auto release = std::make_shared<Release>(busy_);
+        char form_id[11]{};
+        std::snprintf(form_id, sizeof(form_id), "0x%08X", item.form_id);
+        const auto playthrough = snapshot.player().playthrough_id();
+        protocol_native::Identity actor{form_id, *item.identity.ref_plugin, playthrough, command.name};
+        const auto ref_form_id = item.form_id;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{30}, session_,
+            [this, release = std::move(release), actor = std::move(actor), binding, playthrough,
+             bio = std::move(command.bio), is_private = command.is_private, voice_id = std::move(command.voice_id),
+             ref_form_id](const core::CancellationToken& cancellation) {
+                if (!stopped(cancellation))
+                    register_item(actor, binding, playthrough, bio, is_private, voice_id, ref_form_id, cancellation);
+            }) == tasks::SubmitResult::accepted;
+    }
 
     [[nodiscard]] static bool equal_ci(std::string_view a, std::string_view b) noexcept {
         return std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
