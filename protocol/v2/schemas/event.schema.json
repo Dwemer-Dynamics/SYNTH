@@ -1757,6 +1757,44 @@
       }
     },
     {
+      "$comment": "discovery-events: location_discovered needs context.world_events.discovery.v1",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "world_events"
+            ],
+            "properties": {
+              "world_events": {
+                "contains": {
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "location_discovered"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "context.world_events.discovery.v1"
+            }
+          }
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "type": {
