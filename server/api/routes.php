@@ -34,6 +34,8 @@ $synthApiRoutes = [
     'dialogue/suggestions' => [['POST'], 'dialogue/suggestions.php'],
     'dialogue/scene-note' => [['POST'], 'dialogue/scene-note.php'],
     'diary/page' => [['POST'], 'diary/page.php'],
+    // Create Character in the in-game menu (managers/CharacterManager/CharacterCreator).
+    'character/creator' => [['POST'], 'character/creator.php'],
     'settings/favorites' => [['GET', 'POST'], 'settings/favorites.php'],
     ...(is_file(__DIR__ . '/v1/settings/star.php') ? ['settings/star' => [['POST'], 'settings/star.php']] : []),
     'settings/globals' => [['POST'], 'settings/globals.php'],

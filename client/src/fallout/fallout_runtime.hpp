@@ -7,6 +7,7 @@
 #include "../core/runtime_identity.hpp"
 #include "../core/snapshot.hpp"
 #include "../features/bgl/BglPositions.h"
+#include "../features/npcs/CharacterPlacement.h"
 #include "../features/npcs/NpcTravel.h"
 #include "../features/vision/NpcPerception.h"
 #include "../radio/diagnostic.hpp"
@@ -524,6 +525,18 @@ public:
     }
     // Separate provenance requirement. Never substitute the legacy map read.
     [[nodiscard]] virtual std::optional<BglPositions::Read> read_position_snapshot(std::span<const BglPositions::Target>) {
+        assert_game_thread();
+        return std::nullopt;
+    }
+    // Game thread: Create Character (game RPC character.spawn). The first step checks the request and starts the placement
+    // script, the second names the placed actor and gives its items. Only the flat adapter places anyone; every other adapter
+    // refuses and the method is never advertised there.
+    [[nodiscard]] virtual CharacterPlacement::Start start_character_spawn(const CharacterPlacement::Request&) {
+        assert_game_thread();
+        return {0, {}, "failed"};
+    }
+    [[nodiscard]] virtual std::optional<CharacterPlacement::Receipt> finish_character_spawn(const CharacterPlacement::Request&,
+                                                                                           std::uint32_t, bool) {
         assert_game_thread();
         return std::nullopt;
     }

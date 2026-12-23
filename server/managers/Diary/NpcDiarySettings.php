@@ -9,13 +9,14 @@ namespace Synth\Managers\Diary;
 use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\DbManager\Editor\EntityEditor;
 use Synth\Core\Entities\System\Npc;
+use Synth\Managers\ConfigManager\ConfigManager;
 
 final class NpcDiarySettings {
-    /** Keep profile matching strict and preserve PHP truthiness for legacy NPC choices. */
+    /** A profile without the key follows the global setting. Keep profile matching strict and preserve PHP truthiness for legacy NPC choices. */
     public static function switches(array $extended, array $metadata): array {
         $settings = [];
         foreach (['auto_diary_enabled', 'auto_diary_wait_enabled'] as $key) {
-            $inherited = in_array($metadata[strtoupper($key)] ?? null, ['1', 1, true], true);
+            $inherited = in_array($metadata[strtoupper($key)] ?? ConfigManager::shared()->effective(strtoupper($key)), ['1', 1, true], true);
             // Null and exactly the empty string inherit. Even whitespace is an explicit choice.
             $inherit = !isset($extended[$key]) || $extended[$key] === '';
             $enabled = !empty($extended[$key]);

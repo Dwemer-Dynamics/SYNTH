@@ -86,7 +86,9 @@ if (!isset($route, $method)) {
         }
         $fields = !empty($npcMetadata['DYNAMIC_PROFILE_FIELDS'])
             ? ['value' => $npcMetadata['DYNAMIC_PROFILE_FIELDS'], 'source' => 'npc']
-            : ['value' => $profileMetadata['DYNAMIC_PROFILE_FIELDS'] ?? [], 'source' => 'profile'];
+            : (isset($profileMetadata['DYNAMIC_PROFILE_FIELDS'])
+                ? ['value' => $profileMetadata['DYNAMIC_PROFILE_FIELDS'], 'source' => 'profile']
+                : ['value' => $config->effective('DYNAMIC_PROFILE_FIELDS') ?? [], 'source' => 'global']);
 
         $relationships = null;
         if ($npc['actor_identity_id'] !== null && (int) $npc['actor_identity_id'] <= 2147483647) {

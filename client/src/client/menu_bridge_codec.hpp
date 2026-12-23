@@ -31,6 +31,7 @@ public:
         bool write_diary{}, update_npc{}, wait_here{}, follow_player{};
         Id voice_ticket{};
         bool background_life{}, initial_utilities{}, hud_corners{}, manual_group{}, suggestions{};
+        bool character_creator{};
         // The main menu's Info HUD switch: the Status HUD hotkey's flag, offered when that card can be drawn.
         bool info_hud{};
         // The chat's PipVision dot for the current place: true stored, false missing, empty unknown.
@@ -94,6 +95,8 @@ public:
     // The Diaries view contract; the page sends and checks the same number.
     static constexpr Id diary_contract = 2;
     struct BglAction { Id request{}, slot{}; std::string direction, roster; };
+    // One Create Character request: the operation and its payload as the JSON text the page sent (the server checks it).
+    struct CreatorAction { Id request{}; std::string operation, payload; };
     // A roster row action: run or remove a displayed slot of the bound roster, or enrol the menu's NPC.
     struct BglWriteAction { Id request{}, slot{}; std::string act, roster; };
     // The Map tab's read of the maps, places and NPC points.
@@ -149,6 +152,7 @@ public:
         std::optional<BglWriteAction> life_write{};
         std::optional<BglMapAction> life_map{};
         std::optional<HudAction> hud{};
+        std::optional<CreatorAction> creator{};
         std::optional<NarratorAction> narrator{};
         Id group_request{};
         std::optional<std::uint32_t> choose_listener{}; // Zero releases the persistent Talk target.
@@ -316,8 +320,13 @@ public:
 
     [[nodiscard]] Event command(const Snapshot& now, std::string_view raw) {
         auto data = parse(raw);
+        // Only a Create Character command, or a Narrator tab save in chat, may use the wider limits.
+        if (!data) {
+            data = parse(raw, Wide::creator);
+            if (data && field(*data, "action") != "creator") data.reset();
+        }
         if (!data && allowed_.narrator && chat_) {
-            data = parse(raw, true);
+            data = parse(raw, Wide::narrator_save);
             if (data && field(*data, "action") != "narratorSave") return {};
         }
         if (!data || !opening_.serial || field(*data, "page") != page_ || field(*data, "token") != token_ ||
@@ -412,6 +421,18 @@ public:
                 const VoiceRequest voice{allowed_.voice_ticket, action == "voiceCancel"};
                 auto event = revoke();
                 event.voice = voice;
+                return event;
+            }
+            if (action == "creator" && count == 9 && allowed_.character_creator) {
+                static constexpr std::string_view operations[] = {"list", "state", "catalog", "generate", "generate_status",
+                                                                  "create", "save", "spawn"};
+                const auto operation = field(*data, "operation");
+                const auto* payload = data->find("payload");
+                if (!payload || !payload->is_string() || payload->as_string().size() > 30000 ||
+                    std::ranges::find(operations, std::string_view{operation}) == std::end(operations)) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.creator = CreatorAction{request, operation, payload->as_string()};
                 return event;
             }
             // The other Utilities cards close the menu like the voice import; the host runs them on the game thread.
@@ -1128,6 +1149,19 @@ public:
         return message("hudCorners", std::move(fields));
     }
 
+    // The server's answer to one Create Character request: its HTTP status and its JSON body (an object, or none).
+    [[nodiscard]] std::string creator_reply(const CreatorAction& action, int status, Value body) const {
+        Object fields{{"request", action.request}, {"status", Id(status > 0 ? status : 0)}, {"body", std::move(body)},
+                      {"version", 1}, {"type", "creatorReply"}, {"page", page_}, {"token", token_},
+                      {"generation", std::to_string(opening_.generation.value())}, {"opening", std::to_string(opening_.serial)}};
+        try {
+            // The catalog has more members than other replies; the page takes at most 128 KiB.
+            return json::write(std::move(fields), {131072, 10, 32768, 2048, 2048});
+        } catch (const json::Error&) {
+            return creator_reply(action, 0, Value{nullptr});
+        }
+    }
+
     // Expose list rows and page offsets only. Receipt, save identifiers, actors and entry IDs stay native.
     // keep is the new row of the NPC read last, or 0.
     [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryBook* book, Id keep = 0) const {
@@ -1178,10 +1212,14 @@ private:
         return id && *id <= core::RuntimeGeneration::maximum_wire_value ? *id : 0;
     }
 
-    // A Narrator tab save carries 14 members and longer text; only that command may use the wider limits.
-    static std::optional<Value> parse(std::string_view raw, bool narrator_save = false) {
+    // A Create Character command carries its payload as one long string; a Narrator tab save carries 14 members and longer
+    // text. Only those commands may use the wider limits.
+    enum class Wide { none, creator, narrator_save };
+    static std::optional<Value> parse(std::string_view raw, Wide wide = Wide::none) {
         try {
-            auto data = narrator_save ? json::parse(raw, {32768, 2, 16384, 1, 14}) : json::parse(raw, {32768, 2, 4096, 1, 13});
+            auto data = wide == Wide::narrator_save ? json::parse(raw, {32768, 2, 16384, 1, 14})
+                      : wide == Wide::creator      ? json::parse(raw, {32768, 2, 32768, 1, 13})
+                                                   : json::parse(raw, {32768, 2, 4096, 1, 13});
             if (number(data, "version") == 1) return data;
         } catch (const json::Error&) {}
         return {};
@@ -1190,6 +1228,7 @@ private:
     Array capabilities() const {
         Array result;
         if (!chat_ && allowed_.background_life) result.emplace_back("backgroundLife");
+        if (!chat_ && allowed_.character_creator) result.emplace_back("characterCreator");
         if (!chat_ && allowed_.player_diary) result.emplace_back("diary.player");
         if (!chat_ && allowed_.narrator_diary) result.emplace_back("diary.narrator");
         if (!chat_ && allowed_.npc_diary) result.emplace_back("diary.npc");

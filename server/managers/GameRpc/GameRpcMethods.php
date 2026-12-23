@@ -24,9 +24,11 @@ final class GameRpcMethods
     public const ACTORS_POSITIONS_SNAPSHOT = 'actors.positions.snapshot';
     public const NPC_TRAVEL = 'npc.travel';
     public const NPC_SAY = 'npc.say';
+    public const CHARACTER_SPAWN = 'character.spawn';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
         self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER,
-        self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY];
+        self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY,
+        self::CHARACTER_SPAWN];
     /** The NPC editor's moves (npc.travel `action`). */
     public const TRAVEL_ACTIONS = ['visit', 'teleport', 'return'];
     /** Longest npc.say line, in characters; it also stays within MAX_SAY_BYTES. */
@@ -156,6 +158,9 @@ final class GameRpcMethods
         if ($method === self::NPC_TRAVEL || $method === self::NPC_SAY) {
             return self::cleanNpcEditor($method, $params);
         }
+        if ($method === self::CHARACTER_SPAWN) {
+            return self::cleanCharacterSpawn($params);
+        }
         if ($method === self::NEARBY_ITEMS) {
             $clean = [];
             foreach ($params as $key => $value) {
@@ -172,6 +177,57 @@ final class GameRpcMethods
         }
 
         return self::isAllowed($method) && $params === [] ? [] : null;
+    }
+
+    /**
+     * character.spawn (Create Character): the load, the menu's request id, the placement's creation key, the name,
+     * `character` (the Fallout4.esm face donor, race, sex, protection and disposition) and up to 64 distinct Fallout4.esm
+     * items: eight keys, the client's limit. Whether a key is acceptable to place is the game's check.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanCharacterSpawn(array $params): ?array
+    {
+        $keys = ['allow_new', 'character', 'creation_key', 'items', 'name', 'playthrough_id', 'request_id', 'session_id'];
+        $given = array_keys($params);
+        sort($given);
+        $character = $params['character'] ?? null;
+        $traits = is_array($character) ? array_keys($character) : [];
+        sort($traits);
+        if ($given !== $keys || $traits !== ['disposition', 'face', 'protection', 'race', 'sex']) {
+            return null;
+        }
+        $uuid = '/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D';
+        if (!is_bool($params['allow_new']) || !is_string($params['request_id']) || !preg_match($uuid, $params['request_id'])
+            || !is_string($params['creation_key']) || !preg_match($uuid, $params['creation_key'])
+            || !is_string($character['face']) || !preg_match('/^[0-9A-F]{6}$/D', $character['face'])
+            || !in_array($character['race'], ['human', 'ghoul'], true) || !in_array($character['sex'], ['male', 'female'], true)
+            || !in_array($character['protection'], ['normal', 'protected', 'essential'], true)
+            || !in_array($character['disposition'], ['neutral', 'friendly', 'hostile'], true)
+            || !is_array($params['items']) || !array_is_list($params['items']) || count($params['items']) > 64) {
+            return null;
+        }
+        foreach (['playthrough_id', 'session_id'] as $key) {
+            if (!is_string($params[$key]) || $params[$key] === '' || strlen($params[$key]) > 128) {
+                return null;
+            }
+        }
+        $name = $params['name'];
+        if (!is_string($name) || trim($name) === '' || mb_strlen($name, 'UTF-8') > 240 || !preg_match('/^[^\x00-\x1f\x7f]+$/uD', $name)) {
+            return null;
+        }
+        $seen = [];
+        foreach ($params['items'] as $item) {
+            if (!is_array($item) || array_keys($item) !== ['id', 'count', 'equip'] || !is_string($item['id'])
+                || !preg_match('/^[0-9A-F]{6}$/D', $item['id']) || isset($seen[$item['id']]) || !is_int($item['count'])
+                || $item['count'] < 1 || $item['count'] > 1000000 || !is_bool($item['equip'])) {
+                return null;
+            }
+            $seen[$item['id']] = true;
+        }
+
+        return $params;
     }
 
     /**
