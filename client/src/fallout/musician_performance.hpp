@@ -331,27 +331,30 @@ inline void collect_keyword_editor_ids(const Form* form, std::vector<std::string
     }
 }
 
-[[nodiscard]] inline bool actor_in_kill_move(const RE::Actor& actor) noexcept {
-    if constexpr (requires { actor.boolFlags; }) {
-        return actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kIsInKillMove);
-    } else if constexpr (requires { actor.niFlags.flags; }) {
-        return (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kIsInKillMove)) != 0;
+template <class ActorT>
+[[nodiscard]] inline bool actor_in_kill_move(const ActorT& actor) noexcept {
+    if constexpr (requires { actor.boolFlags; ActorT::BOOL_FLAGS::kIsInKillMove; }) {
+        return actor.boolFlags.any(ActorT::BOOL_FLAGS::kIsInKillMove);
+    } else if constexpr (requires { actor.niFlags.flags; ActorT::BOOL_FLAGS::kIsInKillMove; }) {
+        return (actor.niFlags.flags & static_cast<std::uint32_t>(ActorT::BOOL_FLAGS::kIsInKillMove)) != 0;
     } else {
         return false;
     }
 }
 
-[[nodiscard]] inline bool actor_is_swimming(const RE::Actor& actor) noexcept {
-    if constexpr (requires { actor.IsSwimming(); }) {
-        return const_cast<RE::Actor&>(actor).IsSwimming();
-    } else if constexpr (requires { actor.boolFlags; }) {
-        return actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kUnderwater);
+template <class ActorT>
+[[nodiscard]] inline bool actor_is_swimming(const ActorT& actor) noexcept {
+    if constexpr (requires(ActorT& mutable_actor) { mutable_actor.IsSwimming(); }) {
+        return const_cast<ActorT&>(actor).IsSwimming();
+    } else if constexpr (requires { actor.boolFlags; ActorT::BOOL_FLAGS::kUnderwater; }) {
+        return actor.boolFlags.any(ActorT::BOOL_FLAGS::kUnderwater);
     } else {
         return false;
     }
 }
 
-[[nodiscard]] inline bool actor_weapon_sheathed(const RE::Actor& actor) noexcept {
+template <class ActorT>
+[[nodiscard]] inline bool actor_weapon_sheathed(const ActorT& actor) noexcept {
     if (actor.GetWeaponMagicDrawn()) return false;
     if constexpr (requires { actor.weaponState; }) {
         return actor.weaponState == RE::WEAPON_STATE::kSheathed;
@@ -360,7 +363,8 @@ inline void collect_keyword_editor_ids(const Form* form, std::vector<std::string
     }
 }
 
-[[nodiscard]] inline bool actor_staggered(const RE::Actor& actor) noexcept {
+template <class ActorT>
+[[nodiscard]] inline bool actor_staggered(const ActorT& actor) noexcept {
     if constexpr (requires { actor.staggered; }) {
         return actor.staggered != 0;
     } else {
@@ -368,11 +372,24 @@ inline void collect_keyword_editor_ids(const Form* form, std::vector<std::string
     }
 }
 
-[[nodiscard]] inline bool actor_in_sync_anim(const RE::Actor& actor) noexcept {
+template <class ActorT>
+[[nodiscard]] inline bool actor_in_sync_anim(const ActorT& actor) noexcept {
     if constexpr (requires { actor.inSyncAnim; }) {
         return actor.inSyncAnim != 0;
     } else {
         return false;
+    }
+}
+
+template <class NpcT>
+[[nodiscard]] inline const RE::TESClass* npc_class_of(const NpcT* npc) noexcept {
+    if (npc == nullptr) return nullptr;
+    if constexpr (requires { npc->cl; }) {
+        return npc->cl;
+    } else if constexpr (requires { npc->npcClass; }) {
+        return npc->npcClass;
+    } else {
+        return nullptr;
     }
 }
 
@@ -390,12 +407,7 @@ inline void collect_keyword_editor_ids(const Form* form, std::vector<std::string
     const auto* npc = actor.GetNPC();
     if (npc == nullptr) return false;
     // Class editor ID / full name
-    const RE::TESClass* npc_class{};
-    if constexpr (requires { npc->cl; }) {
-        npc_class = npc->cl;
-    } else if constexpr (requires { npc->npcClass; }) {
-        npc_class = npc->npcClass;
-    }
+    const RE::TESClass* npc_class = npc_class_of(npc);
     if (npc_class != nullptr) {
         if (is_class_faction_keyword_musician(adapters::commonlib::bounded_label(npc_class->GetFormEditorID()))) return true;
         if (is_class_faction_keyword_musician(adapters::commonlib::bounded_label(npc_class->GetFullName()))) return true;
