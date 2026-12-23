@@ -38,8 +38,8 @@ companion reads it aloud. It teaches no World Knowledge (`readTogether` is skipp
 the grant, a reading with no target is still refused (`reading_event_target_required`).
 
 The companions present (`actor_states` teammates) do learn, through World Knowledge, the registered NPCs the title
-or text names (`GameplayLearning::readTogether`, `heard_of`, at most 3 names, only while `WORLDKNOWLEDGE_GAMEPLAY` is
-on). They learn who is named, not the text itself. Paper notes never arrive as readings, so they teach nothing.
+or text names (`GameplayLearning::readTogether`, `heard_of`, at most
+`WORLDKNOWLEDGE_GAMEPLAY_BOOKS_TOPICS_PER_BOOK` (3) names, only while `WORLDKNOWLEDGE_GAMEPLAY` is on). They learn who is named, not the text itself. Paper notes never arrive as readings, so they teach nothing.
 
 Those companions (at most 4, never the player or the target) are also listed as `companions` in the row's party
 document. Their dialogue prompts, native `/talk` and legacy, then carry a short `<recent_reads>` block: the kind and

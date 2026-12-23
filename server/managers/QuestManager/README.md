@@ -91,11 +91,13 @@ active quests.
 - **Prompts.** An NPC named by an active quest (step NPC, cast or topic giver) gets `<authored_quests>`: the briefing,
   the current objective, what completes the step when it is that step's NPC, and its own topics. The narrator gets
   each active quest's current objective and its NPC. Only steps reached at or before the loaded game time count, so
-  loading an earlier save rewinds a quest.
+  loading an earlier save rewinds a quest. `QUEST_AUTHORED_ENABLED` off (default on) pauses prompts, progress and HUD
+  notices; the page still edits quests.
 - **Progress.** After an NPC answered a v2 player turn (`TurnPostRequest`), `AuthoredQuestProgression` offers the
   active quests whose current step names that NPC to the Jev decision connector (`CORE_CONNECTOR_DECISION`), with
   `none` allowed, a 0.6 confidence floor and a 4-second limit. A model answer completes at most one step. Off unless
-  `QUEST_AUTHORED_PROGRESSION_ENABLED` is on (default off: one decision call per eligible answer). The page can also
+  `QUEST_AUTHORED_PROGRESSION_ENABLED` is on (default off: one decision call per eligible answer).
+  With `QUEST_AUTHORED_PLAYER_ONLY` on (default off) the model sees only the player's line, not the NPC's answer. The page can also
   mark the current step done, restart, stop or delete a quest.
 - **Stop AI Quests in game.** The flat Utilities card asks twice, then sends control `ai_quests`/`stop_all` (capability
   `control.ai_quests`). `ControlEvent` stops every activation of the playthrough only while the asking session and
@@ -138,6 +140,5 @@ active quests.
 - A rule-driven watch set: `QuestStageRules::watched()` lists the stages to watch, but the client still reports only
   journal quests, so a stage the journal skips never fires its rule.
 - Authored quests: game-placed NPCs, items and letters in drafts and quests (chevo
-  `QuestAssetSync`, needs client code), a Pip-Boy quest entry for authored quests (client), and
-  progress from an NPC's own line (chevo's player-only switch off).
+  `QuestAssetSync`, needs client code) and a Pip-Boy quest entry for authored quests (client).
 - VR: quest events and reactions stay flat only.

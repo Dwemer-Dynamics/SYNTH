@@ -367,7 +367,8 @@ final class WorldKnowledgeGameplayDao
      * Extends one live fact of the load's playthrough (learned at or before the load's game time and still told at it; a fact
      * without an expiry within $windowDays) by $days game days from the later of its expiry and the load's game time, at most
      * $maxDays after it was learned, once per game day. Returns ['expires_gamets' => int] when extended, 'not_live' when there
-     * is no such fact, 'renewed_today' when it was renewed on the load's game day already, or null when the load changed.
+     * is no such fact, 'renewed_today' when it was renewed on the load's game day already, 'max_days' when it is told for
+     * $maxDays already, or null when the load changed.
      *
      * @param array{session_id: string, generation: int, playthrough_id: string, gamets: int} $load
      * @return array{expires_gamets: int}|string|null
@@ -399,6 +400,9 @@ final class WorldKnowledgeGameplayDao
             }
             $expires = max((int) $fact['expires'],
                 min((int) $fact['gamets'] + $maxDays * $gamesPerDay, max((int) $fact['expires'], $now) + $days * $gamesPerDay));
+            if ($expires === (int) $fact['expires']) {
+                return 'max_days';
+            }
             $connection->executeStatement(
                 'UPDATE public.core_worldknowledge_fact SET expires_gamets = ?, renewed_gamets = ? WHERE id = ?',
                 [$expires, $now, $factId]

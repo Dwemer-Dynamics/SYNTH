@@ -313,7 +313,7 @@ final class AutomationDao {
             }
 
             $changed = $db->executeStatement(
-                'UPDATE public.core_npc_schedule SET ' . $set . ', revision = revision + 1,
+                'UPDATE public.core_npc_schedule SET ' . $set . ', authored = true, revision = revision + 1,
                         updated_at = clock_timestamp()
                   WHERE playthrough_id = ? AND id = ? AND npc_form_id = ? AND npc_plugin = ? AND activity = ?
                     AND start_minute = ? AND end_minute = ? AND revision = ? AND xmin::text = ?

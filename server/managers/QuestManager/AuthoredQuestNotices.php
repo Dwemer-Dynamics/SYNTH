@@ -47,7 +47,7 @@ final class AuthoredQuestNotices
         $now = $event['payload']['world']['game_time_ticks'] ?? null;
         if (($event['type'] ?? '') !== 'context' || ($event['protocol_version'] ?? 1) !== 2 || ($event['runtime_variant'] ?? '') !== 'flat'
             || !in_array(self::CAPABILITY, is_array($event['capabilities'] ?? null) ? $event['capabilities'] : [], true)
-            || !is_string($playthrough) || $playthrough === '' || !is_int($now) || $now <= 0 || !self::enabled()) {
+            || !is_string($playthrough) || $playthrough === '' || !is_int($now) || $now <= 0 || !self::enabled() || !AuthoredQuests::running()) {
             return null;
         }
         try {

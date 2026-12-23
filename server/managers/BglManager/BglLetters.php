@@ -120,8 +120,8 @@ final class BglLetters
      * playthrough's newest game time, or later when routesEnabled() and the walk from where the running flat game says the
      * player is to the NPC's newest position is longer on the stored graph (at most MAX_ROUTED_HOURS); the time is fixed when
      * the letter is sent. The NPC reads it on its next inner-life run. Returns the letter id and its travel hours, or the
-     * refusal: `disabled`, `not_on_roster`, `no_game_time`, `bad_body` or `letter_pending` (the NPC has not read the last one
-     * yet).
+     * refusal: `disabled`, `not_on_roster`, `no_game_time`, `daily_limit` (BGL_LETTERS_PER_DAY letters sent this game day),
+     * `bad_body` or `letter_pending` (the NPC has not read the last one yet).
      *
      * @return array{letter_id: int, travel_hours: float}|string
      */
@@ -146,6 +146,11 @@ final class BglLetters
         $load = BglLife::load(null, null, $playthroughId);
         if ($load === null || $load['gamets'] <= 0) {
             return 'no_game_time';
+        }
+        $daily = BglRoster::bounded('BGL_LETTERS_PER_DAY', 0, 0, 100);
+        if ($daily > 0 && BglLife::countPlayerLetters(null, $playthroughId, $load,
+            intdiv($load['gamets'], BglInnerLife::GAMETS_PER_DAY) * BglInnerLife::GAMETS_PER_DAY) >= $daily) {
+            return 'daily_limit';
         }
         $travel = self::travel();
         if (self::routesEnabled()) {

@@ -273,6 +273,16 @@ class VisualContextDao
         );
     }
 
+    /** Background place captures described in this game session, or in the last real hour when $sessionId is null. */
+    public function countPlaceDescriptions(?string $sessionId): int
+    {
+        return (int) $this->connection()->fetchOne(
+            "SELECT count(*) FROM public.core_visual_context WHERE metadata->>'interaction_mode' = 'place_describe' AND description <> ''
+                AND " . ($sessionId === null ? "captured_at > now() - INTERVAL '1 hour'" : 'session_id = ?'),
+            $sessionId === null ? [] : [$sessionId]
+        );
+    }
+
     /** The metadata JSON text of one row, or null. */
     public function metadataJson(int $id): ?string
     {

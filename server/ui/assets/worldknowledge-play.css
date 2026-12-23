@@ -15,9 +15,10 @@
 .wk-gp-pill.is-on { background: rgba(110, 190, 110, .15); color: #9fd49f; }
 .wk-gp-pill.is-shadow { background: rgba(var(--synth-accent-rgb), .15); color: var(--synth-accent-bright); }
 .wk-gp-worker { color: var(--synth-text-muted); font-size: .85em; }
-.wk-gp-tiles { display: grid; grid-template-columns: repeat(4, minmax(92px, 1fr)); gap: 8px; }
+.wk-gp-tiles { display: grid; grid-template-columns: repeat(5, minmax(92px, 1fr)); gap: 8px; }
 .wk-gp-tiles[hidden] { display: none; }
 .wk-gp-tiles--rumors { grid-template-columns: repeat(5, 88px); margin: 0 0 14px; }
+.wk-gp-today { grid-column: 1 / -1; margin: 0; color: var(--synth-text-muted); font-size: .85em; }
 .worldknowledge-page button.wk-gp-tile {
     display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 0 !important; margin: 0 !important; padding: 8px 12px !important;
     border: 1px solid #353535 !important; border-radius: 6px; background: #1f1f1f !important; color: var(--synth-text) !important; font-weight: 400; line-height: 1.2;

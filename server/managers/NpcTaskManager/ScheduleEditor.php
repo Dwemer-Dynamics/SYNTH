@@ -72,7 +72,7 @@ final class ScheduleEditor
             return [$entry, null];
         }
         if (NpcSchedule::set(null, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'], $activity,
-            $entry['start'], $entry['end'], $entry['place'], $overlap, $entry['once_day'])) {
+            $entry['start'], $entry['end'], $entry['place'], $overlap, $entry['once_day'], authored: true)) {
             return null;
         }
 

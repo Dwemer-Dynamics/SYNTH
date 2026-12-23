@@ -163,6 +163,12 @@ final class BglLife
         return BglLifeDao::current($db)->playerLetters($playthroughId, $npcFormId, $load, $limit);
     }
 
+    /** @param array{session_id: string, generation: int, sequence: int} $load */
+    public static function countPlayerLetters(?object $db, string $playthroughId, array $load, int $from): int
+    {
+        return BglLifeDao::current($db)->countPlayerLetters($playthroughId, $load, $from);
+    }
+
     public static function countUncopiedDiaries(?object $db): int
     {
         return BglLifeDao::current($db)->countUncopiedDiaries();
