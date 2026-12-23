@@ -3526,6 +3526,145 @@ int main() {
             }
 #endif
         }
+        { // music.performance.v1: capability advertisement (flat & VR 128/256), performer_role on text/audio/bored/rechat, music_song_intro/music_song decode, and PR #476 pending song timeout protection.
+            // Both saturated flat first-launch (128 caps), flat 256, and VR 128/256 advertise music.performance.v1
+            // while preserving server-gated context.actor_factions.
+            for (const std::size_t cap_max : {std::size_t{128}, std::size_t{256}}) {
+                const auto flat_caps = synth::client::ContextPublication::capabilities(
+                    synth::core::RuntimeVariant::flat, true, true, true, true, true, true, true, true, true, true, true, true,
+                    true, true, true, true, true, true, true, true, true, true, true, cap_max, true);
+                CHECK(flat_caps.size() <= cap_max);
+                CHECK(std::ranges::count(flat_caps, "music.performance.v1") == 1);
+                CHECK(std::ranges::count(flat_caps, "context.actor_factions") == 1);
+
+                const auto vr_caps = synth::client::ContextPublication::capabilities(
+                    synth::core::RuntimeVariant::vr, true, true, true, true, false, true, true, true, false, true, true, true,
+                    true, true, true, false, true, true, true, false, false, false, false, cap_max, false, true, true,
+                    true, true, true, true, true);
+                CHECK(vr_caps.size() <= cap_max);
+                CHECK(std::ranges::count(vr_caps, "music.performance.v1") == 1);
+                CHECK(std::ranges::count(vr_caps, "context.actor_factions") == 1);
+            }
+
+            // PR #476 pending song timeout protection helper.
+            CHECK(synth::client::SynthClient::effective_turn_timeout_ms(30'000U, false) == 30'000U);
+            CHECK(synth::client::SynthClient::effective_turn_timeout_ms(30'000U, true) == 180'000U);
+            CHECK(synth::client::SynthClient::effective_turn_timeout_ms(240'000U, true) == 240'000U);
+
+            // End-to-end SynthClient round-trip over FakeHttpTransport.
+            struct MusicTransport final : synth::client::IHttpTransport {
+                std::vector<synth::client::HttpRequest> requests;
+                synth::client::HttpResult send(const synth::client::HttpRequest& req, const synth::client::Cancelled& cancelled) override {
+                    if (cancelled && cancelled()) return {synth::client::TransportFailure::cancelled, {}};
+                    requests.push_back(req);
+                    const auto ev = synth::json::parse(req.body);
+                    const auto type = synth::protocol_native::text(ev, "type");
+                    const auto req_id = synth::protocol_native::text(ev, "request_id");
+                    const auto turn_id = synth::protocol_native::text(ev, "turn_id");
+                    const auto gen = synth::protocol_native::integer(ev, "generation");
+                    const auto seq = synth::protocol_native::integer(ev, "context_sequence");
+                    const auto variant = synth::protocol_native::text(ev, "runtime_variant");
+                    const auto make = [&](std::string ltype, std::string lid, synth::json::Value payload) {
+                        return synth::json::write(synth::json::Value{synth::protocol_native::object({
+                            {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                            {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                            {"request_id", req_id}, {"turn_id", turn_id}, {"generation", gen},
+                            {"game", "fo4"}, {"runtime_variant", variant}, {"context_sequence", seq},
+                            {"payload", std::move(payload)}})}) + "\n";
+                    };
+                    std::string body = make("response_start", req_id + ":start",
+                        synth::json::Value{synth::protocol_native::object({{"server_version", "0.1.0"}, {"music_performance", true}})});
+                    if (type == "init") {
+                        body += make("status", req_id + ":status",
+                            synth::json::Value{synth::protocol_native::object({{"code", "init_accepted"}, {"rechat_scene", true}, {"music_performance", true}})});
+                    } else if (type == "context") {
+                        body += make("status", req_id + ":status",
+                            synth::json::Value{synth::protocol_native::object({{"code", "context_accepted"}})});
+                    } else {
+                        const auto speaker = synth::protocol_native::object({
+                            {"form_id", "0x0001A4D7"}, {"origin_plugin", "Fallout4.esm"},
+                            {"playthrough_id", "save:music"}, {"display_name", "Magnolia"}});
+                        const std::string sha(64, 'c');
+                        const auto speech = synth::protocol_native::object({
+                            {"schema", "synth.speech.v1"}, {"utterance_id", req_id + ":song"},
+                            {"cache_key", "0123456789abcdef0123456789abcdef"}, {"status", "ready"},
+                            {"deadline_ms", std::uint64_t{120000}},
+                            {"media", synth::json::Value{synth::protocol_native::object({
+                                {"schema", "synth.media.v1"}, {"media_id", "media/" + sha},
+                                {"content_type", "audio/wav"}, {"sha256", sha}, {"size", std::uint64_t{4400}}})}}});
+                        body += make("dialogue", req_id + ":d1", synth::json::Value{synth::protocol_native::object({
+                            {"speaker", synth::json::Value{speaker}}, {"text", "Let me tune up."}, {"music_song_intro", true}})});
+                        body += make("dialogue", req_id + ":d2", synth::json::Value{synth::protocol_native::object({
+                            {"speaker", synth::json::Value{speaker}}, {"text", "Goodneighbor rain..."},
+                            {"speech", synth::json::Value{speech}}, {"music_song", true}})});
+                    }
+                    body += make("response_end", req_id + ":end",
+                        synth::json::Value{synth::protocol_native::object({{"status", "complete"}})});
+                    return {synth::client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+                }
+                void cancel_all() noexcept override {}
+            };
+
+            MusicTransport music_transport;
+            synth::client::SynthClient music_client{music_transport, {
+                .runtime_session_id = "session:flat:music-e2e",
+                .runtime_variant = "flat",
+                .client_version = "0.1.0",
+                .runtime_version = "1.11.240",
+                .capabilities = {"dialogue.text", "dialogue.audio", "dialogue.turn_ownership",
+                                 "dialogue.rechat.ownership", "dialogue.rechat.scene", "music.performance.v1"},
+                .request_timeout_ms = 30'000,
+                .protocol_version = 2,
+            }};
+            const auto gen = synth::core::RuntimeGeneration::initial();
+            const auto init = music_client.initialize(gen.value(), "en-US");
+            CHECK(init.status == synth::client::RequestStatus::complete);
+            CHECK(music_client.uses_music_performance_contract());
+            CHECK(music_client.music_performance_acknowledged());
+
+            const synth::protocol_native::Identity player{"0x00000014", "Fallout4.esm", "save:music", "Sole Survivor"};
+            const synth::protocol_native::Identity npc{"0x0001A4D7", "Fallout4.esm", "save:music", "Magnolia"};
+            const auto ctx_out = music_client.publish_context(1, "save:music", player, npc, {npc}, {}, std::nullopt, {}, {}, {});
+            CHECK(ctx_out.status == synth::client::RequestStatus::complete);
+
+            // send_text with ControlSelection::performer_role = "musician" extends timeout to >= 180s and streams intro + song.
+            synth::protocol_native::ControlSelection sel;
+            sel.performer_role = "musician";
+            bool saw_intro{}, saw_song{};
+            const auto text_out = music_client.send_text("Sing a tune.", [&](const synth::protocol_native::Line& line) {
+                if (const auto* d = std::get_if<synth::protocol_native::Dialogue>(&line.payload)) {
+                    if (d->music_song_intro) saw_intro = true;
+                    if (d->music_song) saw_song = true;
+                }
+            }, ctx_out.context_binding, sel);
+            CHECK(text_out.status == synth::client::RequestStatus::complete && saw_intro && saw_song);
+            CHECK(music_transport.requests.back().timeout_ms >= 180'000U);
+            const auto text_wire = synth::json::parse(music_transport.requests.back().body);
+            CHECK(synth::protocol_native::text(synth::protocol_native::required(text_wire, "payload"), "performer_role") == "musician");
+
+            // send_audio with performer_role = "other".
+            const synth::protocol_native::Media wav{"media/" + std::string(64, 'a'), "audio/wav", std::string(64, 'a'), 44};
+            const auto audio_out = music_client.send_audio(wav, {}, ctx_out.context_binding, {}, {}, "other");
+            CHECK(audio_out.status == synth::client::RequestStatus::complete);
+            CHECK(music_transport.requests.back().timeout_ms >= 180'000U);
+            const auto audio_wire = synth::json::parse(music_transport.requests.back().body);
+            CHECK(synth::protocol_native::text(synth::protocol_native::required(audio_wire, "payload"), "performer_role") == "other");
+
+            // trigger bored with performer_role = "musician".
+            const auto bored_out = music_client.trigger("bored", npc, {}, std::nullopt, std::nullopt, ctx_out.context_binding,
+                std::nullopt, std::nullopt, std::nullopt, std::nullopt, {}, "musician");
+            CHECK(bored_out.status == synth::client::RequestStatus::complete);
+            const auto bored_wire = synth::json::parse(music_transport.requests.back().body);
+            CHECK(synth::protocol_native::text(synth::protocol_native::required(bored_wire, "payload"), "performer_role") == "musician");
+
+            // Explicit cancellation still aborts a pending music turn immediately.
+            synth::core::CancellationSource cancel_src{gen};
+            cancel_src.cancel();
+            auto cancelled_binding = ctx_out.context_binding;
+            cancelled_binding.cancellation = cancel_src.token();
+            const auto cancelled_out = music_client.send_text("Interrupted request", {}, cancelled_binding, sel);
+            CHECK(cancelled_out.status == synth::client::RequestStatus::cancelled);
+        }
         std::cout << "fake server tests passed (" << checks << " checks)\n";
         return 0;
     } catch (const std::exception& error) {

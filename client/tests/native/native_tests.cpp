@@ -1,5 +1,6 @@
 #include "client/object_npcs.hpp"
 #include "client/private_narrator.hpp"
+#include "client/synth_client.hpp"
 #include "core/cancellation.hpp"
 #include "core/event_witness.hpp"
 #include "core/object_npc_store.hpp"
@@ -8,6 +9,7 @@
 #include "core/save_context.hpp"
 #include "core/snapshot.hpp"
 #include "fallout/fake_fallout_runtime.hpp"
+#include "fallout/musician_performance.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
 #include "net/notify_wake.hpp"
 #include "voice/voice_sample_resolver.hpp"
@@ -1291,6 +1293,320 @@ void test_voice_types_reporting() {
     }
 }
 
+
+void test_musician_performance_probe_and_runtime_seams() {
+    using namespace synth::fallout::music;
+
+    const auto baseline_safe = []() {
+        return SafetyInput{
+            .non_player = true,
+            .loaded_3d = true,
+            .not_deleted = true,
+            .not_disabled = true,
+            .same_cell = true,
+            .actor_alive = true,
+            .player_alive = true,
+            .actor_not_bleeding_out = true,
+            .player_not_bleeding_out = true,
+            .actor_not_in_combat = true,
+            .player_not_in_combat = true,
+            .non_hostile = true,
+            .weapon_sheathed = true,
+            .not_swimming = true,
+            .not_sprinting = true,
+            .not_knocked_down = true,
+            .not_staggered = true,
+            .not_in_kill_move = true,
+            .not_in_power_armor = true,
+            .life_state_alive = true,
+            .normal_posture = true,
+            .occupying_ordinary_furniture = false,
+            .occupying_stage_furniture = false,
+        };
+    };
+
+    // Baseline safe ordinary NPC resolves to "other".
+    CHECK(is_physically_safe(baseline_safe()));
+    CHECK(classify_performer(baseline_safe(), {}) == PerformerRole::other);
+    CHECK(performer_role_wire(PerformerRole::other) == std::optional<std::string>{"other"});
+    CHECK(performer_role_wire(PerformerRole::musician) == std::optional<std::string>{"musician"});
+    CHECK(!performer_role_wire(PerformerRole::none).has_value());
+
+    // Every single hard physical safety gate failure yields PerformerRole::none.
+    for (int gate = 0; gate < 21; ++gate) {
+        auto unsafe = baseline_safe();
+        if (gate == 0) unsafe.non_player = false;
+        if (gate == 1) unsafe.loaded_3d = false;
+        if (gate == 2) unsafe.not_deleted = false;
+        if (gate == 3) unsafe.not_disabled = false;
+        if (gate == 4) unsafe.same_cell = false;
+        if (gate == 5) unsafe.actor_alive = false;
+        if (gate == 6) unsafe.player_alive = false;
+        if (gate == 7) unsafe.actor_not_bleeding_out = false;
+        if (gate == 8) unsafe.player_not_bleeding_out = false;
+        if (gate == 9) unsafe.actor_not_in_combat = false;
+        if (gate == 10) unsafe.player_not_in_combat = false;
+        if (gate == 11) unsafe.non_hostile = false;
+        if (gate == 12) unsafe.weapon_sheathed = false;
+        if (gate == 13) unsafe.not_swimming = false;
+        if (gate == 14) unsafe.not_sprinting = false;
+        if (gate == 15) unsafe.not_knocked_down = false;
+        if (gate == 16) unsafe.not_staggered = false;
+        if (gate == 17) unsafe.not_in_kill_move = false;
+        if (gate == 18) unsafe.not_in_power_armor = false;
+        if (gate == 19) unsafe.life_state_alive = false;
+        if (gate == 20) unsafe.normal_posture = false;
+        CHECK(!is_physically_safe(unsafe));
+        CHECK(classify_performer(unsafe, {true, true}) == PerformerRole::none);
+    }
+
+    // Ordinary furniture fails safety, while Option B Flat stage/mic furniture grants both posture exemption and musician role.
+    {
+        auto ordinary_seat = baseline_safe();
+        ordinary_seat.occupying_ordinary_furniture = true;
+        CHECK(!is_physically_safe(ordinary_seat));
+        CHECK(classify_performer(ordinary_seat, {true, true}) == PerformerRole::none);
+
+        auto stage_mic = baseline_safe();
+        stage_mic.normal_posture = false;
+        stage_mic.occupying_stage_furniture = true;
+        CHECK(is_physically_safe(stage_mic));
+        CHECK(classify_performer(stage_mic, {}) == PerformerRole::musician);
+
+        // Combat still overrides even stage furniture.
+        stage_mic.actor_not_in_combat = false;
+        CHECK(!is_physically_safe(stage_mic));
+        CHECK(classify_performer(stage_mic, {}) == PerformerRole::none);
+    }
+
+    // Layer 3a: class / faction / keyword editor-ID matching (positive, mod-compat, and false-positive rejection).
+    for (const std::string_view token : {
+             "SynthMusicianClass", "ThirdRailSingerFaction", "CommonwealthVocalist",
+             "WastelandSongwriter", "StagePerformerKW",
+             // Internal mod-compat token coverage only.
+             "ModBardClass", "NPC_Bard_Faction"}) {
+        CHECK(is_class_faction_keyword_musician(token));
+    }
+    for (const std::string_view non_match : {
+             "", "SettlerClass", "MinutemenFaction", "BombardierClass", "StarboardGuard", "Halberdier"}) {
+        CHECK(!is_class_faction_keyword_musician(non_match));
+    }
+    CHECK(classify_performer(baseline_safe(), {.class_faction_keyword_match = true}) == PerformerRole::musician);
+
+    // Layer 3b: carried Fallout 4 musical instruments (positive + all explicit junk/weapon exclusions + keyword override).
+    for (const auto& [ed, name] : std::vector<std::pair<std::string_view, std::string_view>>{
+             {"MiscHarmonica", "Harmonica"},
+             {"ModAcousticGuitar", "Acoustic Guitar"},
+             {"WEAP_Guitar", "Guitar"},
+             {"MiscBanjo", "Banjo"},
+             {"MiscViolin", "Violin"},
+             {"MiscFiddle", "Fiddle"},
+             {"MiscTrumpet", "Trumpet"},
+             {"MiscSaxophone", "Saxophone"},
+             {"MiscFlute", "Flute"},
+             {"MiscAccordion", "Accordion"},
+             {"MiscUkulele", "Ukulele"},
+             {"MiscMandolin", "Mandolin"},
+             {"CustomMusicalInstrument", "Musical Instrument"},
+             {"Instrument_Music_01", "Wasteland Horn"}}) {
+        CHECK(is_musical_instrument_item(ed, name));
+    }
+    for (const auto& [ed, name] : std::vector<std::pair<std::string_view, std::string_view>>{
+             {"JunkMicroscope", "Microscope"},
+             {"MedicalInstrumentTray", "Medical Instrument"},
+             {"SurgicalInstrument01", "Surgical Cutter"},
+             {"MiscEarExaminer", "Ear Examiner"},
+             {"ModDrumMagazine", "Drum Magazine"},
+             {"KeyDrumlinDiner", "Drumlin Diner Key"},
+             {"SubmachineGunDrum", "Submachine Gun"},
+             {"ToyGuitar01", "Toy Guitar"},
+             {"BrokenHarmonica01", "Broken Harmonica"}}) {
+        CHECK(!is_musical_instrument_item(ed, name));
+    }
+    // Explicit music keyword overrides junk/broken naming.
+    const std::array<std::string_view, 1> music_kw{"SynthInstrument"};
+    CHECK(is_musical_instrument_item("BrokenHarmonica01", "Broken Harmonica", music_kw));
+    const std::array<std::string_view, 1> music_kw2{"MusicInstrument"};
+    CHECK(is_musical_instrument_item("ToyGuitar01", "Toy Guitar", music_kw2));
+    CHECK(classify_performer(baseline_safe(), {.carried_instrument_match = true}) == PerformerRole::musician);
+
+    // Layer 3c: Flat stage / microphone / instrument furniture matching.
+    for (const auto& [ed, name] : std::vector<std::pair<std::string_view, std::string_view>>{
+             {"ThirdRailMicStand", "Microphone Stand"},
+             {"Furn_Mic_Stand", "Mic Stand"},
+             {"SingingStageMarker", "Stage"},
+             {"GuitarStoolFurn", "Guitar Stool"},
+             {"PianoBenchFurn", "Piano"},
+             {"Jukebox_Stage_01", "Jukebox"},
+             {"ThirdRailPerformerSpot", "Third Rail"}}) {
+        CHECK(is_stage_furniture(ed, name));
+    }
+    for (const auto& [ed, name] : std::vector<std::pair<std::string_view, std::string_view>>{
+             {"ChairWood01", "Wooden Chair"},
+             {"BedMattress01", "Mattress"},
+             {"SurgicalInstrumentTable", "Surgical Table"},
+             {"MedicalScanner", "Medical Pod"}}) {
+        CHECK(!is_stage_furniture(ed, name));
+    }
+
+    // Continuous live playback safety check.
+    const ContinueSafetyInput cont_ok{true, true, true, true, true, true, true, true, true, true, true, true, true, true, true};
+    CHECK(can_continue_performance(cont_ok));
+    for (int fail_case = 0; fail_case < 15; ++fail_case) {
+        auto bad = cont_ok;
+        if (fail_case == 0) bad.non_player = false;
+        if (fail_case == 1) bad.loaded_3d = false;
+        if (fail_case == 2) bad.not_deleted = false;
+        if (fail_case == 3) bad.not_disabled = false;
+        if (fail_case == 4) bad.same_cell = false;
+        if (fail_case == 5) bad.actor_alive = false;
+        if (fail_case == 6) bad.player_alive = false;
+        if (fail_case == 7) bad.actor_not_bleeding_out = false;
+        if (fail_case == 8) bad.player_not_bleeding_out = false;
+        if (fail_case == 9) bad.actor_not_in_combat = false;
+        if (fail_case == 10) bad.player_not_in_combat = false;
+        if (fail_case == 11) bad.non_hostile = false;
+        if (fail_case == 12) bad.weapon_sheathed = false;
+        if (fail_case == 13) bad.not_in_power_armor = false;
+        if (fail_case == 14) bad.not_knocked_down = false;
+        CHECK(!can_continue_performance(bad));
+    }
+
+    // FakeFalloutRuntime seam checks (both flat and VR).
+    for (const auto variant : {RuntimeVariant::flat, RuntimeVariant::vr}) {
+        synth::runtime::FakeFalloutRuntime rt{variant};
+        CHECK(!rt.probe_performer_role(0x0001A4D7).has_value());
+        CHECK(rt.can_continue_performance(0x0001A4D7));
+        rt.set_performer_role(0x0001A4D7, "musician");
+        CHECK(rt.probe_performer_role(0x0001A4D7) == std::optional<std::string>{"musician"});
+        rt.set_can_continue_performance(0x0001A4D7, false);
+        CHECK(!rt.can_continue_performance(0x0001A4D7));
+        CHECK(!rt.music_ducked());
+        rt.duck_music(true);
+        CHECK(rt.music_ducked());
+        rt.restore_music_safely();
+        CHECK(!rt.music_ducked());
+    }
+}
+
+
+void test_music_performance_client_round_trip_and_timeout_protection() {
+    using namespace synth;
+    // PR #476 pending song timeout protection helper.
+    CHECK(client::SynthClient::effective_turn_timeout_ms(30'000U, false) == 30'000U);
+    CHECK(client::SynthClient::effective_turn_timeout_ms(30'000U, true) == 180'000U);
+    CHECK(client::SynthClient::effective_turn_timeout_ms(240'000U, true) == 240'000U);
+
+    struct MusicTransport final : client::IHttpTransport {
+        std::vector<client::HttpRequest> requests;
+        client::HttpResult send(const client::HttpRequest& req, const client::Cancelled& cancelled) override {
+            if (cancelled && cancelled()) return {client::TransportFailure::cancelled, {}};
+            requests.push_back(req);
+            const auto ev = json::parse(req.body);
+            const auto type = protocol_native::text(ev, "type");
+            const auto req_id = protocol_native::text(ev, "request_id");
+            const auto turn_id = protocol_native::text(ev, "turn_id");
+            const auto gen = protocol_native::integer(ev, "generation");
+            const auto seq = protocol_native::integer(ev, "context_sequence");
+            const auto variant = protocol_native::text(ev, "runtime_variant");
+            const auto make = [&](std::string ltype, std::string lid, json::Value payload) {
+                return json::write(json::Value{protocol_native::object({
+                    {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                    {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                    {"request_id", req_id}, {"turn_id", turn_id}, {"generation", gen},
+                    {"game", "fo4"}, {"runtime_variant", variant}, {"context_sequence", seq},
+                    {"payload", std::move(payload)}})}) + "\n";
+            };
+            std::string body = make("response_start", req_id + ":start",
+                json::Value{protocol_native::object({{"server_version", "0.1.0"}, {"music_performance", true}})});
+            if (type == "init") {
+                body += make("status", req_id + ":status",
+                    json::Value{protocol_native::object({{"code", "init_accepted"}, {"music_performance", true}})});
+            } else if (type == "context") {
+                body += make("status", req_id + ":status",
+                    json::Value{protocol_native::object({{"code", "context_accepted"}})});
+            } else {
+                const auto speaker = protocol_native::object({
+                    {"form_id", "0x0001A4D7"}, {"origin_plugin", "Fallout4.esm"},
+                    {"playthrough_id", "save:music"}, {"display_name", "Magnolia"}});
+                const std::string sha(64, 'c');
+                const auto speech = protocol_native::object({
+                    {"schema", "synth.speech.v1"}, {"utterance_id", req_id + ":song"},
+                    {"cache_key", "0123456789abcdef0123456789abcdef"}, {"status", "ready"},
+                    {"deadline_ms", std::uint64_t{120000}},
+                    {"media", json::Value{protocol_native::object({
+                        {"schema", "synth.media.v1"}, {"media_id", "media/" + sha},
+                        {"content_type", "audio/wav"}, {"sha256", sha}, {"size", std::uint64_t{4400}}})}}});
+                body += make("dialogue", req_id + ":d1", json::Value{protocol_native::object({
+                    {"speaker", json::Value{speaker}}, {"text", "Let me tune up."}, {"music_song_intro", true}})});
+                body += make("dialogue", req_id + ":d2", json::Value{protocol_native::object({
+                    {"speaker", json::Value{speaker}}, {"text", "Goodneighbor rain..."},
+                    {"speech", json::Value{speech}}, {"music_song", true}})});
+            }
+            body += make("response_end", req_id + ":end",
+                json::Value{protocol_native::object({{"status", "complete"}})});
+            return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+        }
+        void cancel_all() noexcept override {}
+    };
+
+    for (const auto& [variant, ver] : std::vector<std::pair<std::string, std::string>>{{"flat", "1.11.240"}, {"vr", "1.2.72"}}) {
+        MusicTransport transport;
+        client::SynthClient sc{transport, {
+            .runtime_session_id = "session:" + variant + ":music-e2e",
+            .runtime_variant = variant,
+            .client_version = "0.1.0",
+            .runtime_version = ver,
+            .capabilities = {"dialogue.text", "dialogue.audio", "dialogue.turn_ownership",
+                             "dialogue.rechat.ownership", "music.performance.v1"},
+            .request_timeout_ms = 30'000,
+            .protocol_version = 2,
+        }};
+        const auto gen = RuntimeGeneration::initial();
+        CHECK(sc.initialize(gen.value(), "en-US").status == client::RequestStatus::complete);
+        CHECK(sc.uses_music_performance_contract());
+        CHECK(sc.music_performance_acknowledged());
+
+        const protocol_native::Identity player{"0x00000014", "Fallout4.esm", "save:music", "Sole Survivor"};
+        const protocol_native::Identity npc{"0x0001A4D7", "Fallout4.esm", "save:music", "Magnolia"};
+        const auto ctx = sc.publish_context(1, "save:music", player, npc, {npc}, {}, std::nullopt, {}, {}, {});
+        CHECK(ctx.status == client::RequestStatus::complete);
+
+        protocol_native::ControlSelection sel;
+        sel.performer_role = "musician";
+        bool saw_intro{}, saw_song{};
+        const auto text_out = sc.send_text("Play a song.", [&](const protocol_native::Line& line) {
+            if (const auto* d = std::get_if<protocol_native::Dialogue>(&line.payload)) {
+                if (d->music_song_intro) saw_intro = true;
+                if (d->music_song) saw_song = true;
+            }
+        }, ctx.context_binding, sel);
+        CHECK(text_out.status == client::RequestStatus::complete && saw_intro && saw_song);
+        CHECK(transport.requests.back().timeout_ms >= 180'000U);
+        CHECK(protocol_native::text(protocol_native::required(json::parse(transport.requests.back().body), "payload"), "performer_role") == "musician");
+
+        const protocol_native::Media wav{"media/" + std::string(64, 'a'), "audio/wav", std::string(64, 'a'), 44};
+        CHECK(sc.send_audio(wav, {}, ctx.context_binding, {}, {}, "other").status == client::RequestStatus::complete);
+        CHECK(transport.requests.back().timeout_ms >= 180'000U);
+        CHECK(protocol_native::text(protocol_native::required(json::parse(transport.requests.back().body), "payload"), "performer_role") == "other");
+
+        CHECK(sc.trigger("bored", npc, {}, std::nullopt, std::nullopt, ctx.context_binding,
+            std::nullopt, std::nullopt, std::nullopt, std::nullopt, {}, "musician").status == client::RequestStatus::complete);
+        CHECK(protocol_native::text(protocol_native::required(json::parse(transport.requests.back().body), "payload"), "performer_role") == "musician");
+
+        CHECK(sc.trigger("rechat", npc, {}, std::nullopt, std::nullopt, ctx.context_binding,
+            std::nullopt, std::nullopt, std::nullopt, protocol_native::RechatParent{"req-prev-1", "line-1"}, {}, "other").status == client::RequestStatus::complete);
+        CHECK(protocol_native::text(protocol_native::required(json::parse(transport.requests.back().body), "payload"), "performer_role") == "other");
+
+        // Explicit cancel still aborts immediately despite extended timeout protection.
+        core::CancellationSource cancel_src{gen};
+        cancel_src.cancel();
+        auto cancelled_binding = ctx.context_binding;
+        cancelled_binding.cancellation = cancel_src.token();
+        CHECK(sc.send_text("Cancelled line", {}, cancelled_binding, sel).status == client::RequestStatus::cancelled);
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -1308,6 +1624,8 @@ int main() {
         test_object_npc_parse_and_privacy();
         test_object_npc_store_and_cosave();
         test_object_npc_travel_drop_and_settings_refresh();
+        test_musician_performance_probe_and_runtime_seams();
+        test_music_performance_client_round_trip_and_timeout_protection();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {
