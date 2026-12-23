@@ -165,10 +165,14 @@ and First, Previous, a ten-number window, Next and Last.
 Profile choices show the name followed by its ID for keyboard search. Blank and unavailable labels show the ID alone.
 The NPC editor opens the saved shared profile in a new tab and marks unsaved selections separately.
 View assigned NPCs opens the list filtered by explicit assignment. Inherited defaults do not count.
+The profile filter reads the profiles in pages of 50 by ID when it is opened; a selection on another page stays listed.
+Recollections and Auto Greeting list the NPCs whose own setting is on (`npc_own[]`); Created Here lists the NPCs made with
+Create Character and those added or imported here with no game actor (`npc_created=1`).
 The two profile lists each load 500 rows in different orders. An ID outside the shared editor list stays unavailable.
 An unlisted current profile stays visible as a disabled option. The view and the open NPC (`&npc=<id>` or `&npc=new`) live in
-the address. The editor dialog has chevo's tabs: General (record fields plus the Private thoughts and Dynamic profile
-overrides, stored in `extended_data.PRIVATE_THOUGHTS_ENABLED`, the `dynamic_profile` column and
+the address. The editor dialog has chevo's tabs: General (record fields plus the Private thoughts, Recollections, Auto Greeting and Dynamic profile
+overrides, stored in `extended_data.PRIVATE_THOUGHTS_ENABLED`, `.middle_term_enabled` and `.salutation_after_a_while`, the
+`dynamic_profile` column and
 `metadata.DYNAMIC_PROFILE_FIELDS`), Roleplay, Relationships (the legacy text, and the authored relationships of
 [AUTHORED-RELATIONSHIPS.md](AUTHORED-RELATIONSHIPS.md) for the NPC's actor identity), Background Life (a placeholder
 until the Background Life work), History (the newest save snapshots, read only) and Info.
