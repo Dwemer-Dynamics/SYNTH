@@ -99,6 +99,12 @@ not frozen until Phase B.
 | `context.history` | `CONTEXT_HISTORY` | int 1-500 | 50 | G P N |
 | `context.history_diary` | `CONTEXT_HISTORY_DIARY` | int 0-500 (0 = use `context.history`) | 100 | G P |
 | `context.history_dynamic_profile` | `CONTEXT_HISTORY_DYNAMIC_PROFILE` | int 0-500 | 50 | G P |
+| `context.bridging_memories` | `BRIDGING_MEMORIES` | int 0-10 | 1 | G |
+| `context.npc_perception_remember` | `NPC_PERCEPTION_REMEMBER` | bool | false | G |
+| `biography.dynamic.min_events` | `DYNAMIC_PROFILE_MIN_EVENTS` | int 0-1000 | 0 (none needed) | G |
+| `biography.dynamic.min_update_events` | `DYNAMIC_PROFILE_SKIP_BELOW_EVENTS` | int 0-1000 | 0 (off) | G |
+| `biography.dynamic.max_tokens` | `DYNAMIC_PROFILE_MAX_TOKENS` | int 0-32000 | 0 (no limit) | G |
+| `biography.dynamic.interval_hours` | `DYNAMIC_PROFILE_INTERVAL_HOURS` | int 0-8760 game hours | 0 (no wait) | G |
 | `context.history_clean_focus` | `CLEAN_CONTEXT_FOCUS_CHAT_HISTORY` | int 0-500 | 25 | G |
 | `context.compact_npc_history` | `COMPACT_NPC_CONTEXT_HISTORY` | bool | true | G |
 | `context.short_term_memory_in_compact` | `SHORT_TERM_MEMORY_IN_COMPACT_CHAT` | bool | true | G |

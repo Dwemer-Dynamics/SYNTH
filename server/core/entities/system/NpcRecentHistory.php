@@ -24,6 +24,18 @@ final class NpcRecentHistory
         return NpcRecentHistoryDao::current($db)->notesForReader($cte, $limit);
     }
 
+    /** What the reader noticed itself (see NpcRecentHistoryDao::sightsForReader). */
+    public static function sightsForReader(object $db, string $cte, int $limit, ?array $load = null, int $since = 0): array
+    {
+        return NpcRecentHistoryDao::current($db)->sightsForReader($cte, $limit, $load, $since);
+    }
+
+    /** Keeps what the NPC noticed (see NpcEditorEventDao::recordSights). */
+    public static function recordSights(object $db, array $save, int $actorIdentityId, array $bodies): void
+    {
+        NpcEditorEventDao::current($db)->recordSights($save, $actorIdentityId, $bodies);
+    }
+
     /** How many earlier requests a native history reader answered to the player aloud, at most $limit. */
     public static function exchangesWithPlayer(object $db, string $cte, string $requestId, int $limit): int
     {
