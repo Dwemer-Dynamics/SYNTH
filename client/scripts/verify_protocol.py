@@ -181,6 +181,7 @@ PROFILE_PANEL_TYPES = {"settings.profiles.v1", "settings.profiles.save.v1"}
 PROFILE_EDITOR_TYPES = {"settings.profile.v1", "settings.profile.save.v1", "settings.profile.create.v1",
                         "settings.profile.delete.v1"}
 NPC_EDITOR_TYPES = {"settings.npc.v1", "settings.npc.save.v1"}
+NPC_TAB_TYPES = {"settings.npc.relations.v1", "settings.npc.relation.v1", "settings.npc.relation.save.v1", "settings.npc.schedules.v1"}
 NARRATOR_PANEL_TYPES = {"narrator.library.v1", "narrator.library.save.v1"}
 CHAT_PANEL_TYPES = {"history.read", "history.result", "history.delete", "history.deleted", "scene.note.read", "scene.note.save",
                     "scene.note.clear", "scene.note"}
@@ -199,6 +200,8 @@ def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
         return PROTOCOL / "v2/schemas/settings-profile-editor.schema.json"
     if "schema" not in value and value.get("type") in NPC_EDITOR_TYPES:
         return PROTOCOL / "v2/schemas/settings-npc-editor.schema.json"
+    if "schema" not in value and value.get("type") in NPC_TAB_TYPES:
+        return PROTOCOL / "v2/schemas/settings-npc-tabs.schema.json"
     if "schema" not in value and value.get("type") in NARRATOR_PANEL_TYPES:
         return PROTOCOL / "v2/schemas/narrator-library.schema.json"
     if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES:
@@ -253,7 +256,7 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             validate_payloads(message["payload"], path)
         return
     # Direct panel bodies have no payload envelope.
-    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES | DIARY_PANEL_TYPES | PROFILE_PANEL_TYPES | PROFILE_EDITOR_TYPES | NPC_EDITOR_TYPES | KNOWN_PANEL_TYPES | MODEL_PANEL_TYPES | NARRATOR_PANEL_TYPES:
+    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES | DIARY_PANEL_TYPES | PROFILE_PANEL_TYPES | PROFILE_EDITOR_TYPES | NPC_EDITOR_TYPES | NPC_TAB_TYPES | KNOWN_PANEL_TYPES | MODEL_PANEL_TYPES | NARRATOR_PANEL_TYPES:
         return
     if value.get("schema") in {
         "synth.media.v1",
