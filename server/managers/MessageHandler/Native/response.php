@@ -1198,7 +1198,7 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                 }
                 // speech.gesture.v1: one per direct reply without an action, on its first NPC line whose mood is known.
                 $gesture = \Synth\Managers\DialogueManager\GestureCatalog::forLine(\Synth\Bootstrap::requestEvent()['json'] ?? [],
-                    $line, $gestureStreamed, $batchHasCommand);
+                    $line, $gestureStreamed, $batchHasCommand, $speaker);
                 if ($gesture !== null) $payload['gesture'] = $gesture;
                 $until = \Synth\Managers\CharacterManager\DrunkState::stumbleUntil(
                     \Synth\Bootstrap::requestEvent()['json'] ?? [], $line, $speaker

@@ -1278,7 +1278,8 @@ function synth_protocol_validate_event(array $event): array
     if (isset($seen['action.sleep']) && $event['runtime_variant'] !== 'flat')
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_sleep_capability_required']]);
     // Gesture idles are flat-only; a VR or v1 declaration is refused rather than silently ignored.
-    if (isset($seen[\Synth\Managers\DialogueManager\GestureCatalog::CAPABILITY]) && !\Synth\Managers\DialogueManager\GestureCatalog::supported($event))
+    if ((isset($seen[\Synth\Managers\DialogueManager\GestureCatalog::CAPABILITY])
+        || isset($seen[\Synth\Managers\DialogueManager\GestureCatalog::CUSTOM_CAPABILITY])) && !\Synth\Managers\DialogueManager\GestureCatalog::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_speech_gesture_capability_required']]);
     // Voice name addressing is flat-only; a VR or v1 declaration is refused rather than silently ignored. Candidates ride
     // only on a bound voice turn of a session that listed it.

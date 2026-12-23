@@ -391,6 +391,7 @@ void bind_runtime_to_game_thread() {
         return actor && synth::integration::submit_papyrus_request(synth::integration::external_requests, SYNTH_EXTERNAL_SPEAK_EXACT,
                             std::bit_cast<std::int32_t>(actor->GetFormID()), text) == SYNTH_EXTERNAL_ACCEPTED;
     });
+    runtime->set_gesture_check_pump(synth::adapters::commonlib::FlatGesture::check);
     // Create Character (character.spawn): SYNTHWait places the SYNTH.esp base, then the actor is named and given its items.
     runtime->set_character_spawn_pumps(synth::FlatCharacterSpawn::start, synth::FlatCharacterSpawn::finish);
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1

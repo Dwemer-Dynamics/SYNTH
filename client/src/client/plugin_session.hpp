@@ -438,6 +438,8 @@ public:
         // The NPC editor's moves and lines (npc.travel, npc.say) are flat only as well.
         transport::NpcTravelStarter travel;
         transport::NpcSayer say;
+        // So is the imported gesture check (gesture.check).
+        transport::GestureChecker gestures;
         transport::CharacterSpawner spawn;
         if (variant == core::RuntimeVariant::flat) {
             const auto stopping = [this] {
@@ -448,6 +450,7 @@ public:
             positions = transport::dispatched_positions_reader(dispatcher_, generation, stopping);
             travel = transport::dispatched_npc_travel(dispatcher_, generation, stopping);
             say = transport::dispatched_npc_say(dispatcher_, generation, stopping);
+            gestures = transport::dispatched_gesture_check(dispatcher_, generation, stopping);
             spawn = transport::dispatched_character_spawn(dispatcher_, generation, stopping);
         }
         rpc_spawn_offered_.store(static_cast<bool>(spawn), std::memory_order_release);
@@ -457,6 +460,7 @@ public:
                                          [this] { return client_.quest_tracking_ready(); },
                                          variant == core::RuntimeVariant::flat, std::move(positions),
                                          variant == core::RuntimeVariant::flat, std::move(travel), std::move(say),
+                                         std::move(gestures),
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
                                          [this, binding](const json::Value& params, std::chrono::milliseconds deadline) {
                                              return position_snapshot(params, deadline, binding);

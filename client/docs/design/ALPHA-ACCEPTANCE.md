@@ -318,6 +318,12 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
 
 Check all thirteen gesture pairs (including greeting, speaker-relative left, right and back, and toast) with 128 and 256 entries, Exchange enabled, and denied grants. Check valid pairs and mismatches, including an interrupted visible text fallback. Verify exact actor, one idle attempt, natural exit, cooldown, native speech priority and mouth release on cancellation, unload and load. Confirm disabled settings, hidden text, zero intensity and VR stay unaffected. Inspect actual audio and text receipts separately.
 
+- [ ] Flat, save loaded: on Animations, review and import both presets. Each imported idle plays once on a standing human NPC.
+- [ ] Upload a row with a missing plugin, a missing record, a non-IDLE record and a furniture or looping idle. Each is named and
+      nothing is saved. Repeat at the main menu and with the game closed.
+- [ ] Switch a stock cue off with an imported one on, then both off. The imported idle plays, then none.
+- [ ] VR stays unaffected and Batch Upload reports that the running game cannot check animations.
+
 ## Speech polish
 
 See [SPEECH-POLISH.md](SPEECH-POLISH.md).
