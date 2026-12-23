@@ -137,11 +137,11 @@ final class ActionCatalog
 
                     return \synth_wait_group_commands_enabled();
                 }), 'Group orders ("Everyone, wait here")')],
-            InteractRecipe::CODE => [$need('Interact and Describe Your Own Actions turned on.', $settings('INTERACT_FREETEXT'), 'Settings',
+            InteractRecipe::CODE => [$need('Interact, Describe Your Own Actions and NPC Reactions turned on.', $settings('INTERACT_FREETEXT'), 'Settings',
                 $read(static function (): bool {
-                    $on = \Synth\Managers\ConfigManager\ConfigManager::shared()->effectiveMany(['INTERACT_ENABLED', 'INTERACT_FREETEXT']);
+                    $on = \Synth\Managers\ConfigManager\ConfigManager::shared()->effectiveMany(['INTERACT_ENABLED', 'INTERACT_FREETEXT', 'INTERACT_NPC_REACTION']);
 
-                    return $on['INTERACT_ENABLED'] !== false && $on['INTERACT_FREETEXT'] !== false;
+                    return !in_array(false, $on, true);
                 }), 'Describe Your Own Actions')],
             'GoToPlace' => [$need('Discovered places turned on.', $settings(NpcTaskActions::GO_TO_DISCOVERED_SETTING),
                 'Settings', $read(static fn (): bool => NpcTaskActions::goToDiscoveredEnabled()), 'Places discovered on the map')],

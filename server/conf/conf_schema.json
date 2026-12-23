@@ -939,6 +939,9 @@
  "INTERACT_ENABLED": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Lets you use Interact from the dialogue wheel. Off, the server turns down its actions, Compare and Give.","_title":"Interact"},
  "INTERACT_FREETEXT": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"Type an action in your own words and the NPC reacts to it. Off leaves Compare and Give.","_title":"Describe your own actions"},
  "INTERACT_RATE_PER_MINUTE": {"type":"integer","default":6,"min":1,"max":30,"userlvl":"basic","scope":"global","description":"Most described actions the server accepts in one minute of a game session.","_title":"Described actions per minute"},
+ "INTERACT_MAX_RANGE": {"type":"integer","default":0,"min":0,"max":8192,"userlvl":"basic","scope":"global","description":"Farthest an NPC may stand for Interact to work, in game units. 0 uses the dialogue wheel's own reach.","_title":"Interact reach"},
+ "INTERACT_MAX_STEPS": {"type":"integer","default":5,"min":1,"max":5,"userlvl":"basic","scope":"global","description":"Most effects one Interact recipe may have. A recipe with more is not offered.","_title":"Most effects per action"},
+ "INTERACT_NPC_REACTION": {"type":"boolean","default":true,"userlvl":"basic","scope":"global","description":"The NPC answers the action you describe. Off, the action is only remembered, and Interact recipes do not run.","_title":"NPC reactions"},
  "STT": {
  "_title":"Speech-to-Text Service",
  "WHISPER": {
