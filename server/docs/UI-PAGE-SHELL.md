@@ -307,8 +307,8 @@ R13b also ported the last small World and Control Panel pages and retired their 
   NPCs, the evaluation connector and the types; `current` picks the loaded or newest playthrough). Build preview reaches
   the relationship connector only when pressed.
 - `?section=control&tab=playthrough` (`control-playthroughs.twig`, `assets/playthroughs.js`): the saved playthroughs from the
-  read-only `playthrough-profile` entity. Saving, restoring and switching snapshots stay paused (owner), so the page has
-  no buttons for them.
+  read-only `playthrough-profile` entity, their copies (save, restore, delete, recover) and the timelines an older load left
+  behind, both through `/api/v1/control/timeline`. Save points open in the read-only `save-point` entity.
 
 R13b's fourth part added Narration and the Action Editor's owner-scoped edits:
 

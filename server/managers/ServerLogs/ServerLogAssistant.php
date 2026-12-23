@@ -42,14 +42,14 @@ final class ServerLogAssistant
     }
 
     /**
-     * The connector Diagnose uses: the Summaries connector (or connector $id when given), when it is one of the JSON chat
+     * The connector Diagnose uses: the Event Summaries model (or connector $id when given), when it is one of the JSON chat
      * drivers. Label and model only.
      *
      * @return array{id: int, label: string, model: string}|null
      */
     public static function connector(?int $id = null): ?array
     {
-        $id ??= (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_SUMMARY') ?? 0);
+        $id ??= \Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_SUMMARY');
         $row = $id > 0 ? (new \Synth\Core\DbManager\Connectors\LLMConnector())->getById($id) : null;
         if (!is_array($row) || !in_array($row['driver'] ?? '', self::DRIVERS, true)) {
             return null;

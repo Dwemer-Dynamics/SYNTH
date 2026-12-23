@@ -206,6 +206,8 @@ bool listening{}, focused{}, companion_orders_ready{};
 std::optional<MenuRequest> host_request;
 std::optional<Codec::ControlChange> control_change;
 std::optional<Codec::Controls> controls_sent;
+// The items the Item NPC panel listed at this opening, in the page's order (PluginSession::item_npc_choices).
+std::vector<core::TalkingObjectIdentity> itemNpcChoices;
 
 // A reply is valid only on the opening and recent context that requested it.
 struct Suggestions {
@@ -372,6 +374,18 @@ struct SavedSelection {
     ~SavedSelection() { child.cancel(); }
 };
 std::optional<SavedSelection> saved;
+
+// One shown caption's delete at a time, owned by this opening; the worker resolves and deletes the saved line.
+struct LineDeletion {
+    std::uint64_t opening, request;
+    core::CancellationSource child;
+    std::shared_ptr<client::PluginSession::LineWork> job;
+    Clock::time_point expires{Clock::now() + std::chrono::seconds{17}};
+
+    LineDeletion(const Target& target, std::uint64_t id) : opening(codec.opening().serial), request(id), child(target.session) {}
+    ~LineDeletion() { child.cancel(); }
+};
+std::optional<LineDeletion> line_deletion;
 
 std::string saved_step(client::PluginSession& owner, const Target& target, const core::RuntimeSnapshot& scene,
                        const Codec::SavedAction* action = nullptr) {
@@ -592,6 +606,22 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             scene->player().playthrough_id() != target.playthrough_id)) return false;
         allowed.initial_utilities = utilities;
         allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
+        // Item NPC (CHIM 4 screen 03): the aimed or held item first, then named single items nearby, nearest first.
+        itemNpcChoices.clear();
+        if (!utilities && owner->connection_ready() && owner->object_npcs_ready()) {
+            std::vector<std::string> labels;
+            const auto scan = core::scan_talking_object(*scene);
+            for (const auto& item : owner->item_npc_choices(*scene)) {
+                const bool aimed = labels.empty() && scan.object && scan.object->identity == item.identity;
+                // About 70 game units to the metre.
+                const auto metres = std::max<long long>(1, std::llround(item.distance / 70.0));
+                labels.push_back(item.display_name + (item.held ? " (held)" : aimed ? " (aimed at)"
+                    : ", " + std::to_string(metres) + " m away"));
+                itemNpcChoices.push_back(item.identity);
+            }
+            codec.item_npc_items(std::move(labels));
+            allowed.item_npc = true;
+        }
         allowed.place_stored = owner->place_stored(*scene);
         const auto info_hud = ui::MenuFramework::status_hud_shown();
         allowed.info_hud = info_hud.has_value();
@@ -749,6 +779,22 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (!owner->place_action(std::move(request))) codec.place_resend();
         return true;
     }
+    if (event.item_npc) {
+        // A refused Create NPC keeps the panel open with the reason; a queued one closes the menu, and the HUD tells the
+        // result once the server answers.
+        const auto& press = *event.item_npc;
+        std::string refusal;
+        if (!owner->connection_ready() || !owner->object_npcs_ready() || target.session.is_cancelled() ||
+            press.item >= itemNpcChoices.size() || scene->player().playthrough_id() != target.playthrough_id)
+            refusal = "Item NPCs are not available right now. Close the menu and try again.";
+        else if (auto created = client::ObjectNpcs::menu_command(press.name, press.bio, press.is_private, press.voice); !created)
+            refusal = "Type a name of up to 64 characters and a description of up to 1000 characters.";
+        else
+            refusal = owner->make_item_npc(scene, std::move(*created), itemNpcChoices[press.item]);
+        if (!refusal.empty()) return publish(epoch, codec.item_npc_state(press.request, std::move(refusal)));
+        close();
+        return true;
+    }
     if (event.settings) {
         // Keep Group independent of the optional paired reader.
         client::NpcDirectory<client::SynthClient::ContextReceipt> directory;
@@ -777,8 +823,30 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     if (event.saved) {
         suggestions.reset();
+        // One history delete at a time: Delete Events waits for a caption's delete to answer.
+        if (line_deletion && event.saved->action == "savedSelect")
+            return publish(epoch, codec.saved_state(event.saved->request, "unavailable"));
         const auto reply = saved_step(*owner, target, *scene, &*event.saved);
         return reply.empty() || publish(epoch, reply);
+    }
+    if (event.line_delete) {
+        const auto& asked = *event.line_delete;
+        if (line_deletion || saved) return publish(epoch, codec.line_deleted(asked.request, "busy"));
+        const auto receipt = owner->saved_receipt(target.session);
+        if (!receipt || !*receipt) return publish(epoch, codec.line_deleted(asked.request, "unavailable"));
+        auto& pending = line_deletion.emplace(target, asked.request);
+        auto job = std::make_shared<client::PluginSession::LineWork>();
+        job->session = target.session;
+        job->child = pending.child.token();
+        job->receipt = *receipt;
+        job->speaker = asked.speaker;
+        job->text = asked.text;
+        job->occurrence = asked.occurrence;
+        job->deadline = core::SnapshotClock::now() + std::chrono::seconds{15};
+        pending.job = job;
+        if (owner->queue_line_delete(std::move(job))) return true;
+        line_deletion.reset();
+        return publish(epoch, codec.line_deleted(asked.request, "unavailable"));
     }
     using Host = Codec::HostAction;
     using Kind = MenuRequest::Kind;
@@ -1255,6 +1323,7 @@ void close() noexcept {
     picker.reset();
     compareOffer.reset();
     compareReady = false;
+    itemNpcChoices.clear();
     (void)codec.close(true);
     portraits.close();
     exchange.reset();
@@ -1272,6 +1341,7 @@ void close() noexcept {
     life.receipt.reset();
     narratorMenu.reset();
     saved.reset();
+    line_deletion.reset();
     recipient.reset();
     control_change.reset();
     controls_sent.reset();
@@ -1927,6 +1997,25 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             const auto reply = saved_step(*owner, target, *scene);
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
+        } catch (...) { return failure(); }
+    }
+    // A line delete answers once: its outcome; unavailable when the worker never posted the delete in time; unconfirmed
+    // when a posted delete has no answer 30 seconds later.
+    if (line_deletion && focused && recipient) {
+        try {
+            const auto epoch = serial;
+            const auto& pending = *line_deletion;
+            const bool done = pending.job && pending.job->done.load(std::memory_order_acquire);
+            const bool started = pending.job && pending.job->started.load(std::memory_order_acquire);
+            const auto now = Clock::now();
+            if (pending.opening != codec.opening().serial) line_deletion.reset();
+            else if (done || (!started && now >= pending.expires) || now >= pending.expires + std::chrono::seconds{30}) {
+                const auto reply = done ? codec.line_deleted(pending.request, pending.job->outcome.c_str(), pending.job->reason)
+                                        : codec.line_deleted(pending.request, started ? "unconfirmed" : "unavailable");
+                line_deletion.reset();
+                if (!reply.empty() && !publish(epoch, reply)) return failure();
+                if (!view || serial != epoch) return {};
+            }
         } catch (...) { return failure(); }
     }
     // Poll even on idle frames. Capture can retire this session and destroy the view.

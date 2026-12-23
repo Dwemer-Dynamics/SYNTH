@@ -95,6 +95,58 @@ namespace synth {
         if (generation == argGeneration) recentLines = {};
     }
 
+    std::string ChatPanel::spaced(std::string_view argText) {
+        std::string result;
+        bool gap = false;
+        for (const char c : argText) {
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f') {
+                gap = !result.empty();
+                continue;
+            }
+            if (gap) result += ' ';
+            gap = false;
+            result += c;
+        }
+        return result;
+    }
+
+    bool ChatPanel::sentenceOf(std::string_view argLine, std::string_view argPart) {
+        // A sentence ends in . ! ? or an ellipsis, optionally followed by a closing quote or bracket.
+        const auto ends = [](std::string_view argText) {
+            while (!argText.empty()) {
+                if (argText.ends_with("\"") || argText.ends_with("'") || argText.ends_with(")")) argText.remove_suffix(1);
+                else if (argText.ends_with("\xE2\x80\x9D") || argText.ends_with("\xE2\x80\x99")) argText.remove_suffix(3);
+                else break;
+            }
+            return argText.ends_with('.') || argText.ends_with('!') || argText.ends_with('?') || argText.ends_with("\xE2\x80\xA6");
+        };
+        if (argPart.empty() || argPart.size() >= argLine.size()) return false;
+        for (auto at = argLine.find(argPart); at != std::string_view::npos; at = argLine.find(argPart, at + 1)) {
+            const auto after = at + argPart.size();
+            const bool opens = at == 0 || (argLine[at - 1] == ' ' && ends(argLine.substr(0, at - 1)));
+            const bool closes = after == argLine.size() || (argLine[after] == ' ' && ends(argPart));
+            if (opens && closes) return true;
+        }
+        return false;
+    }
+
+    void ChatPanel::removeRecent(std::uint64_t argGeneration, std::string_view argSpeaker, std::string_view argText,
+                                 std::uint64_t argOccurrence) {
+        const auto wanted = spaced(argText);
+        if (wanted.empty()) return;
+        std::scoped_lock lock{mutex};
+        if (generation != argGeneration) return;
+        // Counted over the captions recent() shows, newest first, as the page counted them.
+        for (auto& line : recentLines) {
+            if (!line) return;
+            if (line->vanilla || line->owner.is_cancelled() || line->speaker != argSpeaker || spaced(line->text) != wanted) continue;
+            if (argOccurrence--) continue;
+            line.reset();
+            std::rotate(&line, &line + 1, recentLines.data() + recentLines.size());
+            return;
+        }
+    }
+
     ChatPanel::Recent ChatPanel::recent(std::uint64_t argGeneration) const {
         std::scoped_lock lock{mutex};
         if (argGeneration && generation != argGeneration) return {};

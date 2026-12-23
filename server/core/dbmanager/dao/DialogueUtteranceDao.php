@@ -46,6 +46,15 @@ final class DialogueUtteranceDao
         return (bool) $row;
     }
 
+    /** The texts of the newest lines heard within $seconds, or made ready in that time and still waiting to play. @return list<array<string, mixed>>|null */
+    public function recentTexts(string $sessionId, int $seconds, int $limit): ?array
+    {
+        return $this->rowsOrNull("SELECT text FROM public.core_dialogue_utterance
+            WHERE session_id=:p1 AND ((state IN ('spoken','presented','interrupted') AND receipt_at>now()-make_interval(secs=>:p2))
+                OR (state='generated' AND created_at>now()-make_interval(secs=>:p2)))
+            ORDER BY COALESCE(receipt_at,created_at) DESC LIMIT :p3", [$sessionId, $seconds, $limit]);
+    }
+
     /** Delivery state of every line of one request and context. @return list<array<string, mixed>>|null */
     public function lineStates(string $sessionId, string $requestId, int $generation, int $contextSequence): ?array
     {

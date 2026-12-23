@@ -78,6 +78,9 @@ function synth_protocol_transcribe_media(array $media): string
         if (strlen($text) > 4096) {
             throw new RuntimeException('stt_transcript_too_large');
         }
+        if (\Synth\Drivers\Stt\TranscriptGuard::drops($text, $contentType === 'audio/wav' ? $temporary : null, strval($event['session_id'] ?? ''))) {
+            throw new SYNTHSpeechNotRecognized('speech_not_recognized');
+        }
         return $text;
     } finally {
         @unlink($temporary);
