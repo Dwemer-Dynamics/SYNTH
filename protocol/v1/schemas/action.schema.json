@@ -21,7 +21,7 @@
       "attack", "check_inventory", "come_closer", "consume", "equip_item",
       "decrease_walk_speed", "end_conversation", "follow", "follow_player",
       "stop_following", "give_caps_to", "give_item_to", "increase_walk_speed",
-      "inspect_actor", "inspect_surroundings", "make_follower", "move_to", "barter",
+      "inspect_actor", "inspect_surroundings", "interact_recipe", "make_follower", "move_to", "barter",
       "open_inventory", "pickup_item", "read_quests", "relax", "return_home", "go_to_place", "sleep", "surrender", "director_command",
       "set_pace", "spawn_caps", "spawn_item", "teleport_actor", "kill_target", "sheathe_weapon",
       "stop_walk", "take_a_seat", "take_caps_from_player", "take_held_item", "take_item_from_player", "travel_to",
@@ -44,6 +44,16 @@
         "instruction": {"type": "string", "minLength": 1, "maxLength": 1024},
         "speed": {"enum": ["walk", "jog", "run"]},
         "pace": {"enum": ["walk", "jog", "run", "default"]},
+        "recipe": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,16}:[a-z][a-z0-9_]{0,32}$"},
+        "revision": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "steps": {"type": "array", "minItems": 1, "maxItems": 5, "items": {
+          "type": "object", "additionalProperties": false, "required": ["effect", "value", "requires"],
+          "properties": {
+            "effect": {"enum": ["heal", "restore_limbs"]},
+            "value": {"type": "number", "minimum": 1, "maximum": 100},
+            "requires": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "integer", "minimum": 0, "maximum": 3}}
+          }
+        }},
         "location_form_id": {"type": "string", "pattern": "^0x[0-9A-F]{8}$"},
         "location_origin_plugin": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^/\\\\]+\\.(esm|esp|esl)$"}
       },

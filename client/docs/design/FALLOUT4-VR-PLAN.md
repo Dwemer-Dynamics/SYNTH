@@ -233,7 +233,7 @@ holding) and, from table version 3, tracked hand transforms. `[VRFrik] Enabled` 
 it off. Experimental `[VRGestures]` head nod/shake replies and wave greetings (both off by default)
 use OpenVR HMD/controller poses and FRIK hand state when present. `action.take_held_item` stays
 rejected on VR: FRIK exposes no grabbed-object query and no Fallout 4 VR grab API with a confirmed
-license is integrated.
+license is integrated. `action.interact_recipe` also stays flat-only: it answers the flat wheel's Describe Action.
 
 ### Profile C: Mad God's Overhaul
 

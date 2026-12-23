@@ -484,6 +484,9 @@ function synthActionCodeIsNegotiated(string $codeName): bool
     // Take Held Item: owned flat player lines only, while the captured scene holds exactly one item the player holds.
     if ($codeName === \Synth\Managers\ActionsManager\TakeHeldItem::CODE
         && !\Synth\Managers\ActionsManager\TakeHeldItem::offered(\Synth\Bootstrap::db() ?? null, $event)) return false;
+    // Interact Recipe: described wheel actions only, while a recipe is switched on.
+    if ($codeName === \Synth\Managers\ActionsManager\InteractRecipe::CODE
+        && !\Synth\Managers\ActionsManager\InteractRecipe::offered(\Synth\Bootstrap::db() ?? null, $event)) return false;
     if ($codeName==='ReadQuests' && !synth_protocol_player_journal_action_allowed()) return false;
     if (($event['protocol_version'] ?? 1)===2 && ($event['type'] ?? '')==='trigger'
         && ($event['payload']['kind'] ?? '')==='rechat' && !synth_rechat_action_code_allowed($codeName)) return false;
@@ -1493,6 +1496,13 @@ foreach (\Synth\Bootstrap::config("FUNCTIONS") as $n => $v) {
         \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'parameters'], ['type'=>'object','additionalProperties'=>false,
             'properties'=>['target'=>['type'=>'string','minLength'=>1,'maxLength'=>255],
                 'amount'=>['type'=>'integer','minimum'=>1,'maximum'=>1000000]],'required'=>['target','amount']]);
+        \Synth\Bootstrap::setAt('BASE_FUNCTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]);
+        \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
+    }
+    if ($codeName === \Synth\Managers\ActionsManager\InteractRecipe::CODE) {
+        // The recipes switched on now, listed after every catalog merge (InteractManager\InteractCompositions).
+        \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'description'], rtrim(strval(\Synth\Bootstrap::config('FUNCTIONS')[$n]['description'] ?? ''))
+            . ' Treatments: ' . \Synth\Managers\ActionsManager\InteractRecipe::choices(\Synth\Bootstrap::db() ?? null) . '.');
         \Synth\Bootstrap::setAt('BASE_FUNCTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]);
         \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
     }

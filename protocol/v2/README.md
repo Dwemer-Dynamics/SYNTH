@@ -377,6 +377,26 @@ to let go (it never forces a release), then requires the item to be unowned and 
 runs the existing flat pickup. One action result follows: `succeeded` with detail `item_transferred: ...`, or
 `rejected` with detail `not_released: ...`, `too_far: ...` or `rejected: ...`.
 
+## Interact Recipe (2027-01-27)
+
+`action.interact_recipe` is an optional flat-only capability. The client lists it in the guarded tail after
+`action.worn_gear.v1`; VR never lists it. The server action is off by default. When it is switched on, the server offers
+it only on a described wheel action (`input_text` with `player_action`) while at least one recipe is on. The action is
+`interact_recipe` with no target: it acts on the action's own actor. Its arguments are exactly:
+
+- `recipe`: the recipe id, such as `synth:mend`; `revision`: the version the server read it at (0 to 2147483647).
+- `steps`: 1 to 5 steps, run in order. `effect` is `heal` (Health points) or `restore_limbs` (condition points for every
+  crippled limb), `value` is 1 to 100, and `requires` lists earlier step numbers (from 0) that must have applied.
+
+The game reads each value before and after it restores it. One action result follows. When the steps ran, its `detail` is
+`recipe:` and one outcome per step, joined by commas:
+
+- `applied`: a value rose. `failed`: the restore ran and nothing rose.
+- `refused`: there was nothing to restore. `skipped`: a required step did not apply.
+
+The status is `succeeded` when any step applied, else `failed` when any step failed, else `rejected`. A hostile, dead or
+absent NPC gets an ordinary refusal with a plain `detail`, and nothing runs.
+
 ## Combat orders started before the reply (2026-12-19)
 
 `action.before_reply.v1` is an optional capability for flat and VR. The client lists it in the guarded tail (after

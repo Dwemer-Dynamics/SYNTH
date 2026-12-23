@@ -325,6 +325,66 @@
                 ],
                 "properties": {
                   "name": {
+                    "const": "interact_recipe"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "properties": {
+              "action": {
+                "not": {
+                  "required": [
+                    "target"
+                  ]
+                },
+                "properties": {
+                  "capability": {
+                    "const": "action.interact_recipe"
+                  },
+                  "arguments": {
+                    "required": [
+                      "recipe",
+                      "revision",
+                      "steps"
+                    ],
+                    "maxProperties": 3
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "action"
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
                     "enum": [
                       "wait_here",
                       "release_wait"

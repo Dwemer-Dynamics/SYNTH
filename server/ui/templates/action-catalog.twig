@@ -8,10 +8,11 @@
   ui/assets/action-catalog.js (SynthUi.page('action-catalog')) fills it from GET /api/v1/edit/action-catalog and, when
   Check is pressed, GET /api/v1/edit/action-catalog/actor. A switched-on action that another setting holds back shows
   Not offered yet and an Also needs line linked to that setting (ActionCatalog::needs).
+  ui/assets/interact-recipes.js fills the Interact recipes panel from GET /api/v1/edit/interact-compositions.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'action-catalog', class: 'action-catalog-page', title: 'Actions', note: 'Choose which actions NPCs can take, and how each one reads to the model'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/action-catalog.css?v=wp16-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/action-catalog.css?v=wp21-1">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
 {% block page_body %}
 <p class="synth-status" data-status role="status" tabindex="-1">Loading actions…</p>
@@ -43,6 +44,21 @@
 <p class="synth-status" data-batch-status role="status"></p>
 <button type="button" data-check-batch hidden>Check saved actions</button>
 <div class="ac-list" data-rows></div>
+
+{# The stock Interact recipes, collapsed. Filled by interact-recipes.js only when Load recipes is pressed. #}
+<details class="ac-fold" data-ac-recipes>
+    <summary><span class="ac-fold-title">Interact recipes</span> <span class="ac-fold-note">Stock effects the game can run when an NPC interacts with a target.</span></summary>
+    <div class="ac-fold-body">
+        <p class="helper-text">Switch a recipe off, rename it, or change its steps and failure narration. Recipe IDs and targets stay fixed. Reset to stock removes your changes. Custom recipes are not available.</p>
+        <p class="helper-text">NPCs use these only while the Interact Recipe action above is on. The player starts one with Describe Action on that NPC. Not available in Fallout 4 VR.</p>
+        <div class="ac-meta-buttons">
+            <button type="button" data-ac-recipes-load aria-describedby="ac-recipes-status">Load recipes</button>
+        </div>
+        <p class="ac-meta-status" id="ac-recipes-status" data-ac-recipes-status role="status" tabindex="-1">Not loaded yet.</p>
+        <div data-ac-recipes-list></div>
+        <div class="ac-rc-editor" id="ac-rc-editor" data-ac-recipes-editor hidden></div>
+    </div>
+</details>
 
 <dialog class="ac-dialog" data-test-dialog aria-labelledby="ac-npc-title">
     <div class="ac-dialog-head synth-dialog-head"><h2 class="ac-dialog-title" id="ac-npc-title">Test An NPC</h2><button type="button" class="synth-dialog-close" data-test-close aria-label="Close">×</button></div>
@@ -89,4 +105,4 @@
 {% import 'components/ui.twig' as ui %}
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/action-catalog.js?v=wp16-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/action-catalog.js?v=wp21-1" defer></script><script src="{{ ui_base_path }}/assets/interact-recipes.js?v=wp21-1" defer></script>{% endblock %}

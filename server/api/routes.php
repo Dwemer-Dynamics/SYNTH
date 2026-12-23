@@ -333,6 +333,12 @@ if ($route === 'edit/action-catalog' || preg_match('#^edit/action-catalog/[^/]+$
     return;
 }
 
+// The stock Interact recipes (managers/InteractManager/InteractCompositionEditor); own gates.
+if ($route === 'edit/interact-compositions' || str_starts_with($route, 'edit/interact-compositions/')) {
+    require __DIR__ . '/v1/editing/interact-compositions.php';
+    return;
+}
+
 // Request Logs' Compare: one recorded request sent again to another connector, and the side-by-side read; own gates.
 if (preg_match('#^edit/llm-request-log/[^/]+/(?:replay|comparison)$#D', $route) === 1) {
     require __DIR__ . '/v1/editing/llm-request-replay.php';

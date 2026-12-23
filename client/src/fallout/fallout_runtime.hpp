@@ -76,6 +76,8 @@ enum class RuntimeActionName : unsigned char {
     move_to,
     // A SYNTH order: follow one named nearby actor (form = that actor's FormID), never the player.
     follow_actor,
+    // Interact Recipe (recipe_steps): restores the NPC's own Health or crippled limbs and reports each step; flat only.
+    interact_recipe,
 };
 
 enum class RuntimeActionStatus : unsigned char {
@@ -178,6 +180,13 @@ struct RuntimeActionRequest final {
         bool recipient_teammate;
     };
     std::optional<SelectedStack> selected_stack{};
+    // interact_recipe only: 1 to 5 steps in order. A step runs only when every earlier step it needs applied.
+    struct RecipeStep {
+        enum class Effect : unsigned char { heal, restore_limbs } effect{};
+        float value{};
+        std::vector<std::size_t> needs;
+    };
+    std::vector<RecipeStep> recipe_steps{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.

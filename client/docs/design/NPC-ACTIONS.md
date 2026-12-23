@@ -25,6 +25,13 @@ argument (Pick Up Item only its `item`; Move To only its target, a captured live
 not fighting; a NPC that SYNTH holds in Wait is refused until the wait is released (not Surrender or Pick Up). One NPC
 action runs at a time. The receipt is the ordinary action result with the observed sentence as its detail.
 
+## Interact Recipe
+
+`interact_recipe` (`FlatInteractRecipe`) answers a described wheel action. It restores the NPC's Health or crippled limbs
+with `ActorValueOwner::RestoreActorValue` (virtual slot 08) and needs no Papyrus call. It reads each value before and
+after, and its detail lists one outcome per step (protocol/v2/README.md, "Interact Recipe"). A NPC in combat may be
+treated; a hostile, dead or unloaded one is refused. Not run in game yet.
+
 ## Runtimes
 
 Flat runs all of them. VR 1.2.72 runs Come Closer, Move To, Surrender, Return Home, Make Follower, Pick Up Item and
@@ -32,7 +39,7 @@ Go To Place through `VrNpcAction` (client/src/fallout/vr/VrNpcAction.h): the sam
 controller script, and only native reads whose pinned VR address IDs are checked at load (303410, 996227,
 422985, 691815, 1573164, 1148686, 967277, 1376557, 548587). VR lists the seven together once that check and the
 natives pass. Sleep (no VR bed scan) and Take Held Item (no VR held item) stay flat-only: VR never lists them, its
-adapter answers `unsupported_runtime`, and the server refuses a VR `action.sleep`. No new `SYNTH.esp` record is needed:
+adapter answers `unsupported_runtime`, and the server refuses a VR `action.sleep`. Interact Recipe is flat-only too. No new `SYNTH.esp` record is needed:
 every call uses vanilla scripts by name. Implemented, headset proof pending.
 
 ## Not proven

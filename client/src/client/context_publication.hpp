@@ -393,6 +393,10 @@ public:
             result.push_back("speech.text_origin.v1");
         if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
             result.push_back("action.worn_gear.v1");
+        // Interact Recipe: a described wheel action may restore the NPC's Health or crippled limbs. The server action is off
+        // by default. VR has no described wheel action, so it never lists it.
+        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+            result.push_back("action.interact_recipe");
         // Older servers reject the desktop token on VR. Keep this optional after all single-item grants.
         if (vr_equipment_offered && result.size() < capabilities_max)
             result.push_back("action.vr_worn_gear.v1");

@@ -107,6 +107,18 @@ than 512 units from the player, and reports `succeeded` (detail `item_transferre
 `not_released: ...`, `too_far: ...` or `rejected: ...`). The server never moves an item. Ported from CHIM 4
 `TakeHeldItemAction`. Not checked with a live model or in game.
 
+### Interact Recipe
+
+InteractRecipe (`action.interact_recipe`, `Interact_Recipe`) lets the NPC accept a treatment the player describes on the
+wheel ("I bandage your arm"). It is **off by default** (declared `activated: false`; switch it on in the Action Editor)
+because it changes the NPC's Health and limbs. It is offered only on a described wheel action
+(`InteractManager\PlayerAction`), only to a flat game that lists the capability, and only while a recipe is switched on
+(`InteractRecipe::offered`). The prompt lists each recipe's name and effects. The model names a recipe and never an
+amount; the server fills in the steps from `InteractManager\InteractCompositions`. The answering NPC is the only target.
+The game answers one outcome per step, and `boundResultDetail` turns those into the recipe's narration. A recipe edited
+since then gives one plain line. No extra model call is made. Adapted from CHIM 4 Interact compositions. Not checked with
+a live model or in game.
+
 ### Tasks, places and routine
 
 CreateTask, ResolveTask, RememberPlace and SetSchedule are `server_action`s of `NpcTaskManager\NpcTaskActions`:

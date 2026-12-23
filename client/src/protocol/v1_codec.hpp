@@ -938,7 +938,7 @@ inline Line decode_line(std::string_view wire) {
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
         closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
                                   "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument", "location_form_id", "location_origin_plugin",
-                                  "pace", "worn"});
+                                  "pace", "worn", "recipe", "revision", "steps"});
         Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                        text(a,"capability"),identity(required(a,"actor")),std::move(target),
                        arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
@@ -974,6 +974,9 @@ inline Line decode_line(std::string_view wire) {
                 worn->as_array().size() < 2 || worn->as_array().size() > 10)
                 throw std::invalid_argument{"invalid worn gear selection"};
         }
+        // Interact Recipe alone carries a recipe; prepare_npc_action checks its closed steps.
+        if (decoded.name != "interact_recipe" && (arguments.find("recipe") || arguments.find("revision") || arguments.find("steps")))
+            throw std::invalid_argument{"recipe arguments on another action"};
         // Set Pace alone carries a pace; the order adapter checks the closed word.
         if (arguments.find("pace") && decoded.name != "set_pace") throw std::invalid_argument{"pace argument on another action"};
         // A plugin action (action.plugin) names only the registered id and its one text argument; no other action may.
