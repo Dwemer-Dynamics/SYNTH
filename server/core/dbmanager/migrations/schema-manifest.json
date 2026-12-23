@@ -1010,6 +1010,17 @@
             "files": {
                 "Version20270124100000.php": "601cf12bed31aaf2b8ef862a20639dbcd4600bfb7fe144fd7000226bdcd4118d"
             }
+        },
+        "Version20270124100100": {
+            "class": "Synth\\Migrations\\Version20270124100100",
+            "files": {
+                "Version20270124100100.php": "97f0c3d511465bbb3a9dd93de858aa0303acf91b6e431340edf3b18f98f85979",
+                "Version20270124100100.structure.txt": "285fbdf239fa717edeceb9cdab959c625706bad4c7e6aa8eb8da9c92106a592f"
+            },
+            "structure": {
+                "file": "Version20270124100100.structure.txt",
+                "entries": 1
+            }
         }
     }
 }

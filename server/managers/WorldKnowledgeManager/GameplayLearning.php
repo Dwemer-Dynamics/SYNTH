@@ -725,6 +725,7 @@ final class GameplayLearning
         return match (true) {
             is_array($result) => ['fact_id' => $factId] + $result,
             $result === 'renewed_today' => throw EditError::conflict('This rumor was already renewed today (game time).', 'renewed_today'),
+            $result === 'max_days' => throw EditError::conflict('A rumor is told for at most ' . self::MAX_MANUAL_DAYS . ' game days.', 'max_days'),
             $result === 'not_live' => throw EditError::notFound('No rumor told now has that id.'),
             default => throw EditError::conflict('The loaded game changed. Refresh and try again.', 'load_changed'),
         };
