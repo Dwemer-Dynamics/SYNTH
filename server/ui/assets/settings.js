@@ -44,8 +44,8 @@ const synthSettingsLayout = (() => {
                 ['JEV_ACTIONS_ENABLED', {more: true}], ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750, more: true}], ['JEV_ACTION_MIN_CONFIDENCE', {more: true}],
                 ['TWO_STEP_ACTIONS_ENABLED', {more: true}], ['CORE_CONNECTOR_TWO_STEP', {more: true}],
                 ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000, more: true}], ['QUEST_DRAFTS_CONNECTOR', {more: true}]]]]],
-            // No settings: rows that show and link SYNTH's speech, voice and vision connectors (voiceRows below).
-            [VOICE, '🎧', []],
+            // Speech, voice, vision links plus the active music preset selector (MUSIC_CONNECTOR_ID).
+            [VOICE, '🎧', [['', '', ['MUSIC_CONNECTOR_ID']]]],
         ],
         'prompt-rechat': [
             ['NPC Conversations', '💬', [['', ['Follow-up rounds, follow-up chance, bored chatter and actions in follow-ups can also be set per profile on the ',
@@ -61,6 +61,7 @@ const synthSettingsLayout = (() => {
                     'RPG_COMMENTS_PARTY_CHANCE', 'RPG_COMMENTS_OVERHEARD_CHANCE', 'QUEST_COMMENT', 'QUEST_COMMENT_CHANCE', ['QUEST_COMMENT_COOLDOWN', {more: true}]]],
                 ['Books', 'What companions say while a book is read aloud.', ['READING_COMMENTS', ['READING_COMMENT_EVERY', {more: true}]]]]],
             ['Player Voice', '🎙️', [['Player Speech', '', ['narrator:remove_asterisks_from_player_input', 'narrator:remove_player_autochat_asterisks']]]],
+            ['Music & Musicians', '🎵', [['', 'Controls who can sing, autonomous songs, saved-song reuse, and rate limits.', ['MUSIC_RESTRICT', 'MUSIC_AUTONOMOUS', 'MUSIC_MEMORIES', 'MUSIC_CACHE', ['MUSIC_COOLDOWN', {min: 0, max: 86400}], ['MUSIC_DAILY_LIMIT', {min: 0, max: 1000}]]]]],
         ],
         'context-knowledge': [
             ['Prompt Sections', '🧩', [
@@ -152,7 +153,10 @@ const synthSettingsLayout = (() => {
             RECHAT_MODE: 'Who Speaks Next', BORED_EVENT_SERVERSIDE: 'Smart Bored Events', PROMPT_CONTEXT_OPTIONS: 'Prompt Sections',
             QUEST_AUTHORED_PROGRESSION_ENABLED: 'AI Quest Progression', QUEST_AUTHORED_REWARDS_ENABLED: 'AI Quest Rewards',
             QUEST_AUTHORED_NOTICES: 'AI Quest HUD Notices', QUEST_DRAFTS_ENABLED: 'AI Quest Drafts', QUEST_DRAFTS_CONNECTOR: 'AI Quest Drafts Model',
-            QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Quest Shadow Decisions'};
+            QUEST_COMPANION_MEMORY: 'Companion Quest Memory', QUEST_SHADOW_DECIDE_ENABLED: 'Quest Shadow Decisions',
+            MUSIC_CONNECTOR_ID: 'Music Connector', MUSIC_RESTRICT: 'Only Musicians Sing', MUSIC_AUTONOMOUS: 'Autonomous Performances',
+            MUSIC_MEMORIES: 'Use Spoken Intro In Lyrics', MUSIC_CACHE: 'Reuse Saved Songs',
+            MUSIC_COOLDOWN: 'Performer Cooldown (Seconds)', MUSIC_DAILY_LIMIT: 'Daily Song Limit'};
         if (curated[key]) return curated[key];
         const label = chances.get(key) || labels[key];
         return typeof label === 'string' && label && label !== key ? label.replace(/(^|[\s(/-])(?!ms\b)[a-z]/g, word => word.toUpperCase())
@@ -542,7 +546,7 @@ SynthUi.page('settings', ctx => {
 
     // One control for a declared setting. Returns {control, read, write}; read() gives the value Save All sends.
     // `field` is the original input that settings-controls.js turns into CHIM's switch, segments, slider or stepper.
-    const controlFor = (definition, extra, id, connectors, profiles) => {
+    const controlFor = (definition, extra, id, connectors, profiles, musicConnectors) => {
         const type = String(definition.type || 'string');
         const disabled = definition.readonly === true;
         if (type === 'boolean') {
@@ -566,6 +570,8 @@ SynthUi.page('settings', ctx => {
         if (type.startsWith('foreign:') || values) {
             const choices = type.startsWith('foreign:core_profiles:')
                 ? [['0', '— None —'], ...profiles.map(item => [String(item.id), item.label || 'Profile #' + item.id])]
+                : type.startsWith('foreign:core_music_connector:')
+                ? [['0', 'Off'], ...musicConnectors.map(item => [String(item.id), item.label || item.service || 'Music #' + item.id])]
                 : type.startsWith('foreign:')
                 ? [['0', '— None —'], ...connectors.map(item => [String(item.id), item.label || item.model || 'LLM #' + item.id])]
                 : values.map(value => [value, value.charAt(0).toUpperCase() + value.slice(1)]);
@@ -1067,7 +1073,7 @@ SynthUi.page('settings', ctx => {
         return row;
     };
 
-    const render = (definitions, values, connectors, favorites, profiles, vrOff) => {
+    const render = (definitions, values, connectors, favorites, profiles, vrOff, musicConnectors) => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         llmConnectors = connectors;
         const modeHolder = h('div', {class: 'st-mode-holder'});
@@ -1121,7 +1127,7 @@ SynthUi.page('settings', ctx => {
             if (chance && (!configVersioned || definition.type !== 'integer' || definition.readonly !== false
                 || definition.default !== null || definition.global_only !== false || !validChance(valueOf[key])
                 || !validRevision(valueOf[key].revision))) return null;
-            const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors, profiles);
+            const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors, profiles, musicConnectors);
             const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : '') + (extra.more ? ' is-advanced' : ''), 'data-key': key},
                 h('div', {class: 'st-row-head'}, h('label', {for: id, class: 'st-label', text: label})),
                 made.control,
@@ -1410,9 +1416,9 @@ SynthUi.page('settings', ctx => {
         }
     });
     (async () => {
-        let schema, values, connectors, favorites, profiles, narrator;
+        let schema, values, connectors, favorites, profiles, narrator, music;
         try {
-            [schema, values, connectors, favorites, profiles, narrator] = await Promise.all([
+            [schema, values, connectors, favorites, profiles, narrator, music] = await Promise.all([
                 api.json(url.edit('/config/_schema'), {signal}),
                 api.json(url.edit('/config'), {signal}),
                 api.json(url.edit('/llm-connector') + '?limit=500&order=id', {signal}).catch(error => {
@@ -1428,6 +1434,10 @@ SynthUi.page('settings', ctx => {
                     if (error?.name === 'AbortError') throw error;
                     return null;
                 }),
+                api.json(url.edit('/music-connector') + '?limit=50&order=id', {signal}).catch(error => {
+                    if (error?.name === 'AbortError') throw error;
+                    return {items: []};
+                }),
             ]);
         } catch (error) {
             if (error?.name !== 'AbortError') status(statusLine, error.message || 'The settings could not be read.', 'error');
@@ -1441,9 +1451,14 @@ SynthUi.page('settings', ctx => {
         const vr = values.runtime_lane === 'vr' && Array.isArray(values.vr_unavailable);
         if (vr) panelsBox.before(h('p', {class: 'synth-status', role: 'status',
             text: 'Fallout 4 VR is connected. Settings marked Flat Only work in flat Fallout 4 only.'}));
+        const musicOrder = ['eleven', 'suno', 'minimax', 'ace'];
+        const musicItems = (Array.isArray(music.items) ? music.items : []).slice().sort((a, b) => {
+            const ai = musicOrder.indexOf(a.driver), bi = musicOrder.indexOf(b.driver);
+            return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.id - b.id;
+        });
         render(Array.isArray(schema.entity?.settings) ? schema.entity.settings : [], Array.isArray(values.items) ? values.items : [],
             Array.isArray(connectors.items) ? connectors.items : [], favorites, Array.isArray(profiles.items) ? profiles.items : [],
-            new Set(vr ? values.vr_unavailable : []));
+            new Set(vr ? values.vr_unavailable : []), musicItems);
     })();
 
     return release;

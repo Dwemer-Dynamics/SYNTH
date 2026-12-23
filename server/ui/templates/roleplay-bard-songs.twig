@@ -1,54 +1,72 @@
 {#
-  Playthrough > Songs (/ui/?section=roleplay&tab=bardsongs[&playthrough=ID]): CHIM's bard song library over the saved
-  repertoire, from /api/v1/roleplay/songs (managers/DialogueManager/SongLibrary). Search, bard and save filters, the
-  song list and a player with lyrics. ui/assets/bard-songs.js fills it. CHIM's Favourite, Delete and Singing voice are
-  absent: SYNTH stores no favourite flag or voice, and only the operator shell may remove a recording.
+  Playthrough > Songs: saved song library backed by /api/v1/music/songs (core_song).
+  Supports search, musician filter, playthrough filter, favourites filter/toggle, WAV streaming and download,
+  confirm-guarded permanent delete, lyrics, Fallout 4 recorded date, music service metadata, and singing voice.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'roleplay-bard-songs', class: 'roleplay-view bard-songs-page', title: 'Songs', note: 'Songs bards performed, with lyrics and audio'} %}
+{% set page = {key: 'roleplay-songs', class: 'roleplay-view songs-page', title: 'Songs', note: 'Songs musicians performed, with lyrics and audio'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/bard-songs.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
-<section class="bard-library" data-library aria-label="Saved bard songs">
-    <div class="bard-tools">
+<section class="song-library" data-library aria-label="Saved songs">
+    <div class="song-tools">
         <input data-search type="search" maxlength="300" placeholder="Search songs or lyrics" aria-label="Search songs or lyrics">
-        <select data-bard aria-label="Bard"><option value="">All bards</option></select>
+        <select data-performer aria-label="Musician"><option value="">All musicians</option></select>
         <select data-run aria-label="Playthrough"><option value="">All saves</option></select>
+        <button type="button" data-favourites aria-pressed="false">★ Favourites</button>
     </div>
     <p role="status" data-notice>Loading songs…</p>
-    <div class="bard-layout">
-        <div class="bard-catalogue">
-            <div class="bard-columns"><span data-count>Songs</span><span>Service</span><span>Length</span></div>
+    <div class="song-layout">
+        <div class="song-catalogue">
+            <div class="song-columns"><span data-count>Songs</span><span>Service</span><span>Length</span></div>
             <div data-list></div>
-            <div class="bard-pages" hidden><button type="button" data-back>Previous</button><span data-page></span><button type="button" data-next>Next</button></div>
+            <div class="song-pages" hidden><button type="button" data-back>Previous</button><span data-page></span><button type="button" data-next>Next</button></div>
         </div>
-        <article class="bard-player" hidden>
-            <div class="bard-art">
+        <article class="song-player" hidden>
+            <div class="song-art">
                 <svg viewBox="0 0 440 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-                    <circle cx="350" cy="48" r="29" fill="#ffc574" opacity=".74"/>
-                    <path fill="#855139" d="M0 90L43 53 80 66 144 18 187 61 217 40 284 78 321 49 350 67 387 33 440 68V120H0Z"/>
-                    <path fill="#cb8754" d="M86 62L144 18 175 50 145 34 139 43 132 37ZM194 59L217 40 252 60 219 49 214 54 210 51ZM359 58L387 33 415 51 388 42 383 47 379 44Z"/>
-                    <path fill="#492f28" d="M0 71L65 52 132 73 183 58 264 87 311 71 345 78 411 51 440 60V120H0Z"/>
-                    <path fill="#251e1c" d="M0 81Q100 71 235 97T440 68V120H0Z"/>
-                    <defs><path id="bard-fir" d="M0 0L-5 13H-2L-9 25H-5L-13 38H13L5 25H9L2 13H5Z" fill="#251e1c"/></defs>
-                    <use href="#bard-fir" transform="translate(10 37) scale(1.5)"/><use href="#bard-fir" x="34" y="48"/>
-                    <use href="#bard-fir" x="375" y="58"/><use href="#bard-fir" transform="translate(396 35) scale(1.4)"/>
-                    <use href="#bard-fir" transform="translate(428 14) scale(2)"/>
+                    <defs>
+                        <radialGradient id="song-stage-glow" cx="76%" cy="34%" r="48%">
+                            <stop offset="0%" stop-color="#ffd28a" stop-opacity=".85"/>
+                            <stop offset="55%" stop-color="#e07a3f" stop-opacity=".35"/>
+                            <stop offset="100%" stop-color="#261918" stop-opacity="0"/>
+                        </radialGradient>
+                    </defs>
+                    <rect width="440" height="120" fill="url(#song-stage-glow)"/>
+                    <circle cx="338" cy="40" r="24" fill="#ffd89a" opacity=".78"/>
+                    <path fill="#5d3629" d="M0 92H30V62H56V80H78V48H106V84H142V58H162V44H178V58H198V86H244V66H272V82H304V52H334V74H368V42H404V72H440V120H0Z"/>
+                    <path fill="#33201b" d="M0 98L58 84 114 94 176 78 242 96 312 80 374 92 440 82V120H0Z"/>
+                    <g fill="#f6c998" opacity=".45">
+                        <rect x="38" y="68" width="5" height="6"/><rect x="46" y="68" width="5" height="6"/>
+                        <rect x="86" y="56" width="5" height="7"/><rect x="94" y="56" width="5" height="7"/>
+                        <rect x="167" y="50" width="6" height="6"/><rect x="312" y="60" width="6" height="6"/>
+                        <rect x="378" y="52" width="6" height="7"/><rect x="388" y="52" width="6" height="7"/>
+                    </g>
+                    <path fill="#1e1715" d="M0 104Q120 96 240 107T440 99V120H0Z"/>
+                    <g stroke="#f4bd78" stroke-width="2" fill="none" opacity=".7">
+                        <line x1="398" y1="54" x2="398" y2="112"/>
+                        <rect x="392" y="42" width="12" height="15" rx="6" fill="#2c1d18"/>
+                        <path d="M388 112H408"/>
+                    </g>
                 </svg>
                 <div><h2 data-title></h2><span data-place></span></div>
             </div>
-            <div class="bard-content">
+            <div class="song-content">
                 <audio controls preload="metadata" aria-label="Listen to the selected song"></audio>
-                <div class="bard-actions">
+                <div class="song-actions">
+                    <button type="button" data-favourite aria-pressed="false">☆ Favourite</button>
                     <a data-download download>↓ Download WAV</a>
+                    <button type="button" class="danger" data-delete>Delete</button>
                 </div>
                 <div data-lyrics-block>
                     <h3>Lyrics</h3>
                     <p data-lyrics></p>
                 </div>
                 <dl>
-                    <dt>Added</dt><dd data-date></dd>
+                    <dt>Recorded</dt><dd data-date></dd>
                     <dt>Playthrough</dt><dd data-playthrough></dd>
                     <dt>Music</dt><dd data-provider></dd>
+                    <dt>Singing voice</dt><dd data-voice></dd>
                 </dl>
             </div>
         </article>
