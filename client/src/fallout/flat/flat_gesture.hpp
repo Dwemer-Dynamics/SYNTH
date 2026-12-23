@@ -4,8 +4,14 @@
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/flat/flat_speech_exclusion.hpp"
 #include "presentation/dialogue_presentation.hpp"
+#include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <span>
+#include <string>
+#include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace synth::adapters::commonlib {
 class FlatGesture final {
@@ -17,6 +23,7 @@ class FlatGesture final {
 
     // A valid wire form alone does not authorize an arbitrary idle.
     static bool reviewed(const Gesture& gesture) {
+        if (gesture.idle_plugin != "Fallout4.esm") return false;
         switch (gesture.idle_form_id) {
         case 0x038C7B: return gesture.cue == "positive_response";
         case 0x038C7A: return gesture.cue == "negative_response";
@@ -33,6 +40,38 @@ class FlatGesture final {
         case 0x141F3C: return gesture.cue == "applause";
         default: return false;
         }
+    }
+
+    // An imported idle (speech.gesture.custom.v1) by plugin and local FormID, with `idle` set when it is playable. It must
+    // work like the reviewed ones: a one-shot of the same human behaviour graph, with no parent branch or conditions, whose
+    // file is a third-person human clip. Both the graph and the one-shot events are read from the reviewed records.
+    static std::string_view inspect(std::string_view plugin, std::uint32_t local, RE::TESIdleForm*& idle) {
+        idle = nullptr;
+        auto* data = RE::TESDataHandler::GetSingleton();
+        if (!data) return "plugin_missing";
+        const auto* file = data->LookupModByName(plugin);
+        if (!file || file->compileIndex == 0xFF) return "plugin_missing";
+        const auto form_id = data->LookupFormID(local, plugin);
+        auto* form = form_id ? RE::TESForm::GetFormByID(form_id) : nullptr;
+        if (!form || form->IsDeleted() || !plugin_name_equal(origin_plugin(*form), plugin)) return "record_missing";
+        auto* candidate = form->As<RE::TESIdleForm>();
+        if (!candidate) return "not_idle";
+        // HeadShakeYes, PointForward and IdleCheeringStanding: dyn_Activation, dyn_Flavor and dyn_DoNotInterrupt.
+        bool one_shot{}, human{};
+        for (const auto stock_id : {0x038C7BU, 0x1793E3U, 0x10BA3AU}) {
+            const auto* stock = RE::TESForm::GetFormByID<RE::TESIdleForm>(stock_id);
+            if (!stock || stock->behaviorGraphName.empty() || stock->animEventName.empty()) continue;
+            human = human || plugin_name_equal(candidate->behaviorGraphName.c_str(), stock->behaviorGraphName.c_str());
+            one_shot = one_shot || plugin_name_equal(candidate->animEventName.c_str(), stock->animEventName.c_str());
+        }
+        std::string path{candidate->animFileName.c_str()};
+        std::ranges::transform(path, path.begin(), [](unsigned char ch) {
+            return ch == '/' ? '\\' : static_cast<char>(std::tolower(ch));
+        });
+        if (!human || !one_shot || candidate->parentIdle || candidate->conditions.head ||
+            !(path.starts_with("$(subgraph)\\") || path.contains("\\character\\animations\\"))) return "not_playable";
+        idle = candidate;
+        return "ok";
     }
 
     // Refuse replaced bases, other saves, dynamic references and native scene or mouth owners.
@@ -88,10 +127,13 @@ class FlatGesture final {
             process->furnitureIdle || process->currentFurniture || process->occupiedFurniture ||
             process->reservationSlot >= 0 || actor.weaponState != RE::WEAPON_STATE::kSheathed ||
             actor.IsSwimming() || actor.DoGetSprinting() || !(std::abs(actor.DoGetCurrentSpeed()) <= 0.1F)) return;
-        auto* idle = RE::TESForm::GetFormByID<RE::TESIdleForm>(gesture.idle_form_id);
+        const bool stock = reviewed(gesture);
+        RE::TESIdleForm* idle{};
+        if (stock) idle = RE::TESForm::GetFormByID<RE::TESIdleForm>(gesture.idle_form_id);
+        else inspect(gesture.idle_plugin, gesture.idle_form_id, idle);
         // The wire pair authorizes a standing cheer. Prefer the standalone beer animation when installed.
-        const char* plugin = "Fallout4.esm";
-        if (toast) {
+        std::string_view plugin = gesture.idle_plugin;
+        if (toast && stock) {
             auto* data = RE::TESDataHandler::GetSingleton();
             if (auto* chug = data ? data->LookupForm<RE::TESIdleForm>(0x04B661, "DLCNukaWorld.esm") : nullptr) {
                 idle = chug;
@@ -99,7 +141,7 @@ class FlatGesture final {
             }
         }
         if (!idle || idle->IsDeleted() || !plugin_name_equal(origin_plugin(*idle), plugin) ||
-            (idle->parentIdle && gesture.cue != "laugh") || !actor.CanUseIdle(idle) ||
+            (idle->parentIdle && !(stock && gesture.cue == "laugh")) || !actor.CanUseIdle(idle) ||
             line.cancellation.is_cancelled() || !line.scene_ready(core::SnapshotClock::now())) return;
         recent_[gesture.speaker_form_id] = now;
         if (toast) toasts_[gesture.speaker_form_id] = now;
@@ -108,6 +150,13 @@ class FlatGesture final {
     }
 
 public:
+    // Game RPC gesture.check: for each local FormID of `plugin`, whether an NPC can play it as an imported gesture.
+    static std::vector<std::string_view> check(std::string_view plugin, std::span<const std::uint32_t> local_ids) {
+        std::vector<std::string_view> states;
+        RE::TESIdleForm* idle{};
+        for (const auto local : local_ids) states.push_back(inspect(plugin, local, idle));
+        return states;
+    }
     // The one-shot idle and optional per-frame mouth accent share the same live speaker checks.
     static Caption pump(const Caption& caption, std::uint64_t generation, bool enabled, bool paused,
                         bool expressions, bool caption_accepted) {
@@ -122,7 +171,7 @@ public:
             caption->admission->original->generation().value() != generation ||
             caption->admission->original->variant() != core::RuntimeVariant::flat ||
             caption->admission->actors.empty() || !caption->scene_ready(core::SnapshotClock::now()) ||
-            !reviewed(*caption->gesture) || menu_mode_active()) return {};
+            menu_mode_active()) return {};
         const auto state = caption->delivery->load(std::memory_order_acquire);
         if (state != presentation::DialogueDelivery::playing &&
             !(caption_accepted && state == presentation::DialogueDelivery::reading)) return {};

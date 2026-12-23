@@ -9,7 +9,7 @@ Bounded calls from the server to the running game (chevo: `GameRpcClient` over t
   `GameTimeoutException`, `GameCallFailedException` (`errorCode`) or `GameRpcException`.
 - `GameRpcMethods`: the closed method list (`ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`,
   `quests.active`, `actor.inventory`, `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`,
-  `npc.travel`, `npc.say`), parameter bounds and the closed error codes. Unknown parameter keys are refused. A method on
+  `npc.travel`, `npc.say`, `gesture.check`), parameter bounds and the closed error codes. Unknown parameter keys are refused. A method on
   the list is only a request the game may answer; the client answers `method_unavailable` for a feature it does not have.
 - `AdvertisedMethods`: the methods the connected game lists in `session.info` `methods`. Every server caller checks it first; a
   client that does not list methods is treated as answering `ping` and `session.info` only.
@@ -57,6 +57,9 @@ for a request this bridge sent on that same connection. A malformed response clo
   Bring here and Send back with `npc.travel` (6000 ms) and Say a line with `npc.say` (2000 ms) for the loaded session only, when
   the channel holds exactly that session and `GameStateGuard` does not see it paused. The answer must echo the playthrough,
   session, request id and NPC; nothing is retried, and an unanswered call is reported as an unknown outcome. Flat only.
+- `GestureCheck` (the Animations page's Batch Upload, `DialogueManager\GesturePack`): asks `gesture.check` (4000 ms, at most
+  32 records per call) whether an NPC can play each IDLE of one plugin. The first bound session whose game offers it
+  answers, and the reply must echo the session, request and plugin and list every record in order. Flat only.
 - `RpcLoopback::boundSessions()` (`POST /rpc/sessions`) lists bound sessions for callers, such as workers, that have no session id.
 
 ## Not done

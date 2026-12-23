@@ -362,7 +362,21 @@ The Animations page (`/ui/configuration?tab=animations`) has one switch per gest
 stores a row in `core_gesture_variant_choice` only when the choice differs from stock; going back to stock deletes it.
 `forLine()` reads the choices for each line: a gesture that is off is never sent, and a switched-off toast, greeting
 or direction falls back to the line's mood. If the choices cannot be read, no gesture is sent.
-Route: `PATCH edit/gesture-variants/enabled`. `DIALOGUE_GESTURES` and the game's `[Speech] Gestures` must still be on.
+Route: `PATCH edit/gesture-variants/enabled`.
+
+`GesturePack` imports more gestures from a CSV, one mod per file (`core_gesture_clip`, at most 128 clips and 16 variants per
+cue with the stock one). The header is CHIM's `id,name,category,mod,animation,gender,enabled`:
+
+- `category` is one of the 13 cues, `mod` the plugin file name and `animation` the IDLE record's FormID with `00` first.
+- An import is all or nothing. The running flat game must first answer `gesture.check` with `ok` for every row, so a missing
+  plugin, a wrong record or an idle NPCs cannot play is refused by name.
+- Stock gestures are refused as rows. An existing ID keeps its switch and cannot move to another mod.
+- One variant that is on is picked at random. A `male` or `female` clip needs an NPC with that stored gender.
+- Only a request that lists `speech.gesture.custom.v1` can get an imported gesture; older clients keep the stock ones.
+
+The shipped examples are in `resources/gestures/`. Route: `POST edit/gesture-variants/packs`.
+
+`DIALOGUE_GESTURES` and the game's `[Speech] Gestures` must still be on.
 
 ## Social toast
 

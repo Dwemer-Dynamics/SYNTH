@@ -291,13 +291,16 @@ $dataLoaders = [
 
         return ['vars' => ['music_models' => class_exists($class) ? $class::MODELS : []]];
     },
-    // The Animations page's rows: GestureCatalog's reviewed cues with their switches, and whether gestures are on at all.
+    // The Animations page: GestureCatalog's reviewed cues and the imported clips with their switches, the shipped CSV
+    // presets, and whether gestures are on at all.
     'gestureCatalog' => static function (): array {
         try {
             \Synth\Core\DbManager\Database::boot(Bootstrap::boot(dirname(__DIR__, 2))->db);
             $catalog = \Synth\Managers\DialogueManager\GestureCatalog::class;
 
-            return ['vars' => ['gestures' => $catalog::rows(), 'gestures_on' => $catalog::enabled()]];
+            return ['vars' => ['gestures' => $catalog::rows(), 'gestures_on' => $catalog::enabled(),
+                'gesture_clips' => \Synth\Core\Entities\System\GestureClip::all(Bootstrap::db()),
+                'gesture_presets' => \Synth\Managers\DialogueManager\GesturePack::presets()]];
         } catch (\Throwable $error) {
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'animations', 'catalog read failed: ' . get_class($error));
 

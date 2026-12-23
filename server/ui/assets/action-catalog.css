@@ -287,8 +287,8 @@
 .action-catalog-page .ac-rc-add { align-items: center; margin-top: 8px; }
 .action-catalog-page .ac-rc-stock-details { margin-top: 8px; }
 .action-catalog-page .ac-rc-steps > .ac-meta-error:focus-visible { outline: 2px solid rgba(var(--synth-accent-rgb), 0.7); outline-offset: 2px; }
-.action-catalog-page .ac-rc-editor :where(input:not([type="checkbox"]), select, textarea) { box-sizing: border-box; max-width: none; margin-top: 0; padding: 4px 10px; }
-.action-catalog-page .ac-rc-editor :where(label) { margin: 0; font-weight: 400; }
+.action-catalog-page .ac-rc-editor :where(input:not([type="checkbox"]), select, textarea) { box-sizing: border-box; max-width: none; margin-top: 0; padding: 4px 10px; font-size: inherit; }
+.action-catalog-page .ac-rc-editor :where(label) { margin: 0; font-weight: 600; }
 .action-catalog-page .ac-rc-editor textarea { min-height: 0; font-family: inherit; }
 .action-catalog-page .ac-fold :is(.ac-fold-title, button, label, .ac-rc-requires > legend) { text-transform: capitalize; }
 .action-catalog-page .ac-rc-editor .ac-facts dd { line-height: 1.5; }
