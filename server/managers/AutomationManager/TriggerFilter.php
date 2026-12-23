@@ -256,7 +256,7 @@ final class TriggerFilter
         if (!isset($filter['script'])) {
             return [];
         }
-        $name = self::text($filter['script'], 'filter.script', 80);
+        $name = self::text($filter['script'], 'filter.script', 105);
         $name = $names === null ? $name : ScriptLibrary::show($name)['name'];
         if (strcasecmp($name, $script) === 0) {
             throw new InvalidArgumentException('filter.script: a script cannot wait for itself to finish; it would start again and again.');

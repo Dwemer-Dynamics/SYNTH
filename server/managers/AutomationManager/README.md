@@ -14,6 +14,7 @@ Runs the player's automations. An automation is a **trigger** (when), a **saved 
 | `ScriptLibrary` | Saved scripts with typed parameters |
 | `ScriptTriggers`, `TriggerFilter` | Notice events and start scripts |
 | `ScriptStarters` | The ready-made automations in `automation-starters.json` |
+| `PluginAutomations` | Scripts and triggers that extensions ship, kept in step with the enabled extensions |
 | `PublicFacts` | Short facts a script left on people, given to the dialogue prompt |
 | `Scripts` | Entry points: run, stop, report, and `happened()` for the rest of the server |
 
@@ -107,11 +108,23 @@ Values can use what happened, such as `{{place}}`, `{{text}}` or `{{npc}}`.
 | `give` | 100 of one item |
 | Running at once | 5 scripts in a playthrough; one script per name |
 | Triggers | 100 in a playthrough, cooldown 0 to 10,080 game minutes |
-| Starts | 20 an hour for one trigger, 60 an hour for a playthrough |
+| Starts | 20 an hour for one trigger, 60 an hour for a playthrough, runs started by extensions included |
 | Chains | A script started by a script can start another, 3 deep. A script cannot wait for itself to finish |
 
 There is no recursion: a script has no step that starts a script. Only `script_finished` and `event` triggers chain, and the
 depth, start and cooldown limits above end every chain.
+
+## From extensions
+
+An extension with the `automations` permission can ship scripts and triggers, and manage its own from PHP. The contract is in
+[ExtensionManager](../ExtensionManager/README.md#automations-api-13).
+
+- Its scripts are named `<extension id>.<name>`. They pass the same checks and limits as the player's.
+- The player can switch its triggers on and off and run its scripts, but not edit or delete them. "Make my own copy" gives an
+  editable script.
+- Disabling the extension hides its scripts and stops its triggers. A script that is already running finishes unless the player
+  stops it.
+- The `automations` worker checks for changes at least once a minute, so a switch or a new file also reaches a running server.
 
 ## Saves
 

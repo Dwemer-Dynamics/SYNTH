@@ -125,7 +125,7 @@ final class AutomationFeed
         return AutomationFeedDao::current()->facts($playthrough, $session, $names, $limit);
     }
 
-    /** Runs triggers started in the last hour, so no loop between automations can run on. @return array{all: int, own: int} */
+    /** Runs triggers and plugins started in the last hour, so no loop between automations can run on. @return array{all: int, own: int} */
     public static function startsLastHour(string $playthrough, string $origin): array
     {
         return AutomationFeedDao::current()->startsLastHour($playthrough, $origin);

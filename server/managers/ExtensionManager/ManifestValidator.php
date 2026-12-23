@@ -9,8 +9,8 @@ namespace Synth\Managers\ExtensionManager;
 final class ManifestValidator
 {
     private const REQUIRED = ['id', 'name', 'version', 'api', 'entry', 'autoload'];
-    private const OPTIONAL = ['description', 'authors', 'license', 'homepage', 'hooks', 'settings', 'provides', 'permissions'];
-    public const PERMISSIONS = ['http.routes', 'storage.tables'];
+    private const OPTIONAL = ['description', 'authors', 'license', 'homepage', 'hooks', 'settings', 'provides', 'permissions', 'content'];
+    public const PERMISSIONS = ['http.routes', 'storage.tables', 'automations'];
     public const ROUTE_PATTERN = '/^(GET|POST|PUT|PATCH|DELETE) ([a-z0-9_-]+|\{[a-z][a-z0-9_]*\})(\/([a-z0-9_-]+|\{[a-z][a-z0-9_]*\}))*$/D';
     public const WORKER_PATTERN = '/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/D';
     private const SETTING_TYPES = ['string', 'integer', 'boolean', 'enum'];
@@ -65,7 +65,7 @@ final class ManifestValidator
         return [...$errors, ...self::capabilityErrors($manifest)];
     }
 
-    // permissions, provides.routes and provides.workers: what the extension adds beyond hooks, declared up front.
+    // permissions, content, provides.routes and provides.workers: what the extension adds beyond hooks, declared up front.
     private static function capabilityErrors(array $manifest): array
     {
         $errors = [];
@@ -75,6 +75,17 @@ final class ManifestValidator
             if (!is_string($permission) || !in_array($permission, self::PERMISSIONS, true)) {
                 $errors[] = 'unknown permission: '.(is_string($permission) ? $permission : gettype($permission));
             }
+        }
+        $content = $manifest['content'] ?? [];
+        if (!is_array($content) || ($content !== [] && array_is_list($content))) $errors[] = 'content must be an object';
+        else {
+            foreach ($content as $key => $path) {
+                if (!in_array($key, ['scripts', 'triggers'], true)) $errors[] = "content: unknown field {$key}";
+                elseif (!is_string($path) || str_contains($path, '..') || preg_match('~^[A-Za-z0-9_-][A-Za-z0-9._/-]*\.json$~D', $path) !== 1) {
+                    $errors[] = "content.{$key} must be the relative path of a .json file inside the extension";
+                }
+            }
+            if ($content !== [] && !in_array('automations', $permissions, true)) $errors[] = 'content needs the automations permission';
         }
         $provides = $manifest['provides'] ?? [];
         if (!is_array($provides) || ($provides !== [] && array_is_list($provides))) return [...$errors, 'provides must be an object'];

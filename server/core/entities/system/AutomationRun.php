@@ -23,9 +23,9 @@ final class AutomationRun
     }
 
     /** The newest runs, ended ones included. @return list<array<string, mixed>> */
-    public static function recent(string $playthrough, int $limit): array
+    public static function recent(string $playthrough, int $limit, ?string $origin = null): array
     {
-        return AutomationRunDao::current()->recent($playthrough, $limit);
+        return AutomationRunDao::current()->recent($playthrough, $limit, $origin);
     }
 
     /** @return list<array<string, mixed>> */

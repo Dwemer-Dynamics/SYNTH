@@ -30,6 +30,8 @@ final class ScriptTriggers
     /** Marks the keys of triggers a plugin added while running, not in its files. */
     public const RUNTIME_KEY = 'rt:';
     private const BATCH = 50;
+    // A run's name holds 60 characters; a trigger's label takes the last ten.
+    private const NAME_ROOM = 50;
     // A row takes its id before it is committed, so reading starts this far back and remembers what it has read.
     private const MARGIN = 50;
 
@@ -408,9 +410,8 @@ final class ScriptTriggers
     /** Whether a run's name is the saved script's own, or the one a trigger gives its runs. */
     private static function ranAs(string $script, string $run): bool
     {
-        $base = str_replace('.', ' ', $script);
-
-        return mb_strtolower($run) === mb_strtolower($base) || preg_match('/\A'.preg_quote(mb_substr($base, 0, 40), '/').' t[0-9a-f]{8}\z/iu', $run) === 1;
+        return mb_strtolower($run) === mb_strtolower(Scripts::runName($script))
+            || preg_match('/\A'.preg_quote(Scripts::runName($script, self::NAME_ROOM), '/').' t[0-9a-f]{8}\z/iu', $run) === 1;
     }
 
     /** A stored memory, diary entry or relationship change; the happening holds only its id. @param array<string, mixed> $trigger @param array<string, mixed> $payload @return array<string, mixed>|null */
@@ -483,7 +484,7 @@ final class ScriptTriggers
             $script = ScriptLibrary::show($trigger['script']);
             $args = TriggerFilter::fill($trigger['args'], $match['values'], array_column($script['params'], 'type', 'name'));
             $run = Scripts::run($game, ScriptLibrary::withArguments($script['params'], $script['program'], $args),
-                mb_substr(str_replace('.', ' ', $script['name']), 0, 40)." t{$label}", false, $origin, $match['depth'] + 1);
+                Scripts::runName($script['name'], self::NAME_ROOM)." t{$label}", false, $origin, $match['depth'] + 1);
         } catch (InvalidArgumentException $refused) {
             $reason = mb_substr($refused->getMessage(), 0, 300);
             AutomationLibrary::recordFiring($trigger['id'], $entry + ['started' => false, 'reason' => $reason], "skipped ({$entry['what']}): {$reason}", self::HISTORY_KEEP);

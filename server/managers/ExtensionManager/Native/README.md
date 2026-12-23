@@ -28,7 +28,7 @@ and `autoload`. It rejects unknown fields.
 
 Use `version` for the extension release (for example, `1.0.0`) and `api` for the required
 [hook API](../Hooks.php). Only `^major.minor` is accepted. The major must match and the
-requested minor cannot exceed the host minor. On host `1.2`, `^1.0` and `^1.2` work.
+requested minor cannot exceed the host minor. On host `1.3`, `^1.0` and `^1.3` work.
 `^1.3`, `^2.0` and `^1.0.0` fail.
 
 Matching names and versions do not link a package to an extension. Manage extension

@@ -71,18 +71,25 @@ final class Scripts
     {
         $script = ScriptLibrary::show($name);
 
-        // A run's name takes no dot, so a plugin's "<plugin id>.<name>" runs as "<plugin id> <name>".
-        return self::run($game, ScriptLibrary::withArguments($script['params'], $script['program'], $args), str_replace('.', ' ', $script['name']), false, $origin);
+        return self::run($game, ScriptLibrary::withArguments($script['params'], $script['program'], $args), self::runName($script['name']), false, $origin);
+    }
+
+    /** What a saved script's runs are called: no dot, so a plugin's is "<plugin id> <name>", with the id cut to fit $room. */
+    public static function runName(string $script, int $room = 60): string
+    {
+        [$plugin, $name] = str_contains($script, '.') ? explode('.', $script, 2) : ['', $script];
+
+        return ltrim(mb_substr($plugin, 0, max(0, $room - 1 - mb_strlen($name))).' '.$name);
     }
 
     /** Stops an active run; its NPCs are let go on the worker's next pass. */
-    public static function stop(string $playthrough, string $id): bool
+    public static function stop(string $playthrough, string $id, string $reason = 'stopped by the player'): bool
     {
         $run = preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/', $id) === 1 ? AutomationRun::find($id) : null;
-        if ($run === null || $run['playthrough_id'] !== $playthrough || !AutomationRun::finish($id, 'cancelled', 'stopped by the player')) {
+        if ($run === null || $run['playthrough_id'] !== $playthrough || !AutomationRun::finish($id, 'cancelled', $reason)) {
             return false;
         }
-        self::announce(['status' => 'cancelled', 'reason' => 'stopped by the player'] + $run);
+        self::announce(['status' => 'cancelled', 'reason' => $reason] + $run);
         self::wake();
 
         return true;
