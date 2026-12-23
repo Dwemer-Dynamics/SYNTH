@@ -39,6 +39,7 @@ use Doctrine\Persistence\Mapping\RuntimeReflectionService;
 use Exception;
 use PgSql\Connection as PgSqlConnection;
 use RuntimeException;
+use Synth\Core\DbManager\Dao\LibraryRemovedDao;
 use Synth\Core\DbManager\Dao\NpcDao;
 use Synth\Core\DbManager\Database;
 use Synth\Core\Entities\System\MusicConnector;
@@ -460,6 +461,12 @@ final class EntityEditor
                         throw EditError::invalid('Edit Relationships before deleting so Undo can restore this biography.', 'invalid_value');
                     }
                 }
+                // Recently Deleted keeps the whole row, on the same transaction as the delete.
+                if ($name === 'item-description-custom') {
+                    LibraryRemovedDao::keep($this->db(), 'items', $before['plugin'], $before['baseid']);
+                } else {
+                    LibraryRemovedDao::keep($this->db(), 'npcbio', '', $before['npc_name']);
+                }
                 $this->deleteRecord($name, $key);
                 if ($this->libraryRow($name, $key) !== null) {
                     throw EditError::conflict('Deletion could not be verified.', 'verification_failed');
@@ -471,9 +478,7 @@ final class EntityEditor
             if (!$create && $expected === $before) {
                 return $before;
             }
-            if ($name === 'item-description-custom') {
-                $expected['origin'] = 'manual';
-            }
+            $expected['origin'] = 'manual';
             unset($expected['revision']);
             $stored = $create ? $this->insertRecord($name, $values) : $this->updateRecord($name, $key, $values);
             foreach ($expected as $field => $value) {
@@ -622,6 +627,10 @@ final class EntityEditor
         }
 
         $conflict = '';
+        if ($name === 'npc-biography-template-custom') {
+            // The column defaults to import, for every other writer.
+            $insert['origin'] = ['manual', 'text'];
+        }
         if ($name === 'item-description-custom') {
             // Validate both readback keys before an upsert can replace supplied text.
             $this->keyCondition($name, [$insert['baseid'][0] ?? null, $insert['plugin'][0] ?? null]);
@@ -863,7 +872,7 @@ final class EntityEditor
             $keyParams[] = $expectedRevision;
             $keyTypes[] = 'text';
         }
-        if ($name === 'item-description-custom') {
+        if (in_array($name, self::LIBRARY, true)) {
             $set['origin'] = ['manual', 'text'];
         }
         $expressions = [];
@@ -1585,6 +1594,9 @@ final class EntityEditor
         if ($name === 'profile' || $name === 'npc' || $name === 'npc-biography-template-custom') {
             $record['revision'] = $row['revision'];
         }
+        if ($name === 'npc-biography-template-custom') {
+            $record['origin'] = $row['origin'];
+        }
         if ($name === 'item-description-custom' || $name === 'item-description') {
             $record['origin'] = $row['origin'];
             $record['revision'] = $row['revision'] ?? null;
@@ -1925,6 +1937,7 @@ final class EntityEditor
         if ($name === 'profile' || $name === 'npc') {
             $list[] = self::PROFILE_REVISION . ' AS revision';
         } elseif ($name === 'npc-biography-template-custom') {
+            $list[] = 'origin';
             $list[] = self::BIO_REVISION . ' AS revision';
         } elseif ($name === 'item-description-custom') {
             $list[] = 'origin';

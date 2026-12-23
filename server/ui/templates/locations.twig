@@ -6,13 +6,13 @@
 
   The catalog rows are read only (a resync is their only change). The record dialog's Edit button sets a game location's
   overrides (core_location_override, /api/v1/edit/locations/overrides/{id}): a shown name, a description and Hidden, which NPC
-  prompts read; "Use game values" clears them. The Custom places view (?view=places) lists the places the player named (core_location_place,
-  managers/LocationManager/LocationPlaces): name the spot the player stands on, rename it, change its radius or description,
-  or delete it, through /api/v1/edit/locations/places.
+  prompts read; "Use game values" clears them. The Custom sources list the places the player named for this save or for
+  every save (core_location_place, core_location_place_shared, managers/LocationManager/LocationPlaces): name the spot the player stands on, rename it, change its radius or description,
+  share it or delete it, through /api/v1/edit/locations/places.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Game locations synced from Fallout 4 and your custom locations, kept in one list'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=wp16-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=wp20-1">{% endblock %}
 {% block page_body %}
 <section class="locations-sync" aria-label="Location sync" data-sync>
     <p class="locations-sync-summary" data-sync-summary>Reading the sync state…</p>
@@ -27,10 +27,11 @@
             <div class="locations-source-buttons" role="group" aria-labelledby="locations-source-label">
                 <button type="button" data-source="" aria-pressed="false">All</button>
                 <button type="button" data-source="game" aria-pressed="false" title="Exported from the game">Game</button>
+                <button type="button" data-source="shared" aria-pressed="false" title="Custom locations every save sees">Custom (Shared)</button>
                 <button type="button" data-source="playthrough" aria-pressed="false" title="Custom locations of the current save only">Custom (This Save)</button>
             </div>
         </div>
-        <label><span class="locations-label">Hold:</span><select name="region"><option value="">Any hold</option></select></label>
+        <label><span class="locations-label">Region:</span><select name="region"><option value="">Any region</option></select></label>
         <label><span class="locations-label">Type:</span><select name="tag"><option value="">Any type</option></select></label>
         <label><span class="locations-label">Cleared:</span><select name="state"><option value="">Any</option><option value="cleared">Cleared</option><option value="not_cleared">Not cleared</option></select></label>
     </div>
@@ -47,7 +48,7 @@
 <p class="synth-status" data-status role="status" tabindex="-1">Loading locations…</p>
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Locations" data-region hidden>
     <table class="synth-table control-table">
-        <thead><tr><th scope="col">Name</th><th scope="col">Source</th><th scope="col">Hold</th><th scope="col">Type</th><th scope="col">Cleared</th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col">Source</th><th scope="col">Region</th><th scope="col">Type</th><th scope="col">Cleared</th></tr></thead>
         <tbody data-place-rows></tbody>
         <tbody data-rows></tbody>
     </table>
@@ -63,6 +64,10 @@
         </div>
         <p class="synth-muted">Names the spot where the player stands, such as a camp or a home. NPCs are told when the player is there. Outdoors only, with flat Fallout 4 running this save.</p>
         <p class="synth-status" data-place-status role="status" tabindex="-1"></p>
+        <fieldset class="locations-choice"><legend>Who Sees It</legend>
+            <label><input type="radio" name="shared" value="no" checked> This save only</label>
+            <label><input type="radio" name="shared" value="yes"> Every save (shared)</label>
+        </fieldset>
         <div class="locations-place-fields">
             <label>Name <input name="name" maxlength="80" required autocomplete="off" placeholder="Red Rocket Camp"></label>
             <label>Radius (game units, 70 per metre) <input type="number" name="radius" min="256" max="20000" step="1" value="2048"></label>
@@ -74,8 +79,9 @@
     <form method="dialog" data-place-edit>
         <div class="control-dialog-head">
             <h2 id="place-edit-title" class="control-dialog-title">Edit place</h2>
-            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-place-cancel>Cancel</button></div>
+            <div class="control-dialog-actions"><button type="submit">Save</button><button type="button" data-place-share>Share With All Saves</button><button type="button" data-place-cancel>Cancel</button></div>
         </div>
+        <p class="synth-muted" data-place-scope></p>
         <p class="synth-status" data-place-edit-status role="status"></p>
         <div class="locations-place-fields">
             <label>Name <input name="name" maxlength="80" required autocomplete="off"></label>
@@ -120,4 +126,4 @@
     </form>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=wp16-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=wp20-1" defer></script>{% endblock %}

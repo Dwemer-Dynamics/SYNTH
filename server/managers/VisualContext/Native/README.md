@@ -12,11 +12,12 @@ claims the named action once before the provider call (`ActionsManager\UsePipVis
 
 `place_describe` (v2, flat only) is a background place look: it has no `subject` and needs
 `vision.place_background.v1` beside `visual_context.describe`. `CaptureProcessor` refuses it with
-`place_vision_disabled` while `VISION_BACKGROUND_PLACES` is off, answers `ok` with `code` `place_known` or
-`place_unnamed` before storing anything when the place already has a look (described, authored or locked) or no
-location (then dropping the frame the game just uploaded while nothing refers to it), and otherwise describes
+`place_vision_disabled` while `VISION_BACKGROUND_PLACES` is off, answers `ok` with `code` `place_known`,
+`place_unnamed` or `place_limit` before storing anything when the place already has a look (authored, locked, or
+described within `VISION_PLACE_REFRESH_HOURS`; 0, the default, means ever), has no location, or
+`VISION_PLACES_PER_HOUR` or `VISION_PLACES_PER_SESSION` (0, the default, is no limit) is reached (then dropping the frame the game just uploaded while nothing refers to it), and otherwise describes
 the place alone (no people, no reaction) and keeps the text with `VisionLooks::recordPlace`.
 It is stored as `describe` in `core_visual_context`; its request keeps the real mode.
 The init status that grants `place_vision` also lists `place_vision_known` (`VisionLooks::knownPlaceKeys`): the
-lowercase `worldspace|location` keys of places that already have a look, newest first, at most 512 of at most 300
+lowercase `worldspace|location` keys of places that count as `place_known`, newest first, at most 512 of at most 300
 bytes each. The game skips those places, so it captures only new ones; a failed read sends no list.

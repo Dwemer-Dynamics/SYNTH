@@ -4,7 +4,7 @@
  *
  * A base ID in a FormID form (XX000001, FEXXX801 or eight hex digits) is stored in upper case, as the classic page does.
  * A plugin is required: the edit API names a record by its key segments, so a stored row with an empty plugin is shown
- * read-only here. Delete removes yours and offers Undo. An automatic description (origin auto) shows an Auto pill; Edit saves
+ * read-only here. Delete moves yours to Recently Deleted and offers Undo. An automatic description (origin auto) shows an Auto pill; Edit saves
  * it as yours and Delete removes it (library/items/auto-delete), and it is not written again.
  */
 SynthUi.page('descriptions', ctx => {
@@ -19,6 +19,7 @@ SynthUi.page('descriptions', ctx => {
     ];
     const key = item => item.baseid + '\u0000' + item.plugin;
     const normalizeId = id => (/^(XX[0-9A-Fa-f]{6}|FEXXX[0-9A-Fa-f]{3}|[0-9A-Fa-f]{8})$/.test(id) ? id.toUpperCase() : id);
+    const nameRow = item => ({id: key(item), name: item.name || item.baseid, text: [item.baseid, item.plugin, item.name, item.description].join(' ')});
     const pick = item => ({baseid: item.baseid, plugin: item.plugin, name: item.name ?? '', description: item.description ?? ''});
 
     const library = SynthUi.library.mount(ctx, {
@@ -34,10 +35,10 @@ SynthUi.page('descriptions', ctx => {
                 // Rows typed here (origin manual) are Manual and every other row of yours Custom, as CHIM names them.
                 ...custom.map(item => ({source: item.origin === 'manual' ? 'manual' : 'custom', replaces: stockKeys.has(key(item)), item})),
                 ...stock.filter(item => !customKeys.has(key(item))).map(item => ({source: 'stock', replaces: false, note: item.origin === 'auto' ? 'automatic' : '', item})),
-            ].map(row => ({...row, id: key(row.item), name: row.item.name || row.item.baseid,
-                text: [row.item.baseid, row.item.plugin, row.item.name, row.item.description].join(' ')}))
+            ].map(row => ({...row, ...nameRow(row.item)}))
                 .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
         },
+        removed: nameRow,
         columns: [
             {label: 'Base ID', class: 'library-small synth-mono', cell: row => row.item.baseid},
             {label: 'Plugin', class: 'library-small', cell: row => row.item.plugin || '—'},
@@ -73,10 +74,8 @@ SynthUi.page('descriptions', ctx => {
 
     const remove = async row => {
         const label = row.item.name || row.item.baseid;
-        if (!window.confirm('Delete your description of ' + label + '?' + (row.replaces ? ' The supplied description shows again.' : ''))) return;
-        const {baseid, plugin, name, description} = row.item;
-        const snapshot = {baseid, plugin, name, description};
-        await library.removeAuthored(row.item, snapshot, label);
+        if (!window.confirm('Delete your description of ' + label + '? It moves to Recently Deleted.' + (row.replaces ? ' The supplied description shows again.' : ''))) return;
+        await library.removeAuthored(row.item, label);
     };
 
     // An automatic description is not an edit API record: delete it through the library route.
