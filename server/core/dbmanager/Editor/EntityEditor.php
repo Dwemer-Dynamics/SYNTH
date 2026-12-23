@@ -39,6 +39,7 @@ use Doctrine\Persistence\Mapping\RuntimeReflectionService;
 use Exception;
 use PgSql\Connection as PgSqlConnection;
 use RuntimeException;
+use Synth\Core\DbManager\Dao\LibraryRemovedDao;
 use Synth\Core\DbManager\Dao\NpcDao;
 use Synth\Core\DbManager\Database;
 use Synth\Core\Entities\System\MusicConnector;
@@ -167,7 +168,7 @@ final class EntityEditor
      * Lists records: limit (1..500, default 50), offset, order ("column" or "-column"), q (text search across text
      * columns), filter[column]=value (exact match), prefix[column]=text (a text column starting with text, any case;
      * the NPC list's letter filter) and exclude[column][]=value (none of up to 100 values; empty columns stay listed;
-     * the Event Log's hidden types).
+     * the Event Log's hidden types). The NPC list also takes npc_own[] and npc_created (npcListFilters()).
      *
      * @param array<string, mixed> $query
      * @return array{items: list<array<string, mixed>>, total: int, limit: int, offset: int}
@@ -178,6 +179,11 @@ final class EntityEditor
         $portraits = $name === 'context-event' && ($query['portraits'] ?? null) === '1';
         if ($portraits) {
             unset($query['portraits']);
+        }
+        $where = [];
+        if ($name === 'npc') {
+            $where = $this->npcListFilters($query);
+            unset($query['npc_own'], $query['npc_created']);
         }
         foreach (array_keys($query) as $parameter) {
             if (!in_array($parameter, self::LIST_PARAMETERS, true)) {
@@ -190,7 +196,6 @@ final class EntityEditor
             throw EditError::invalid('limit must be from 1 to ' . self::MAX_LIMIT . '.');
         }
 
-        $where = [];
         $params = [];
         $types = [];
         $filters = $query['filter'] ?? [];
@@ -301,6 +306,46 @@ final class EntityEditor
             'limit' => $limit,
             'offset' => $offset,
         ];
+    }
+
+    /**
+     * The NPC list's own filters as fixed SQL conditions.
+     *
+     * npc_own[]=recollections|auto_greeting: the NPC's own switch is on (what it inherits does not count), read as
+     * synth_middleterm_enabled() and synthResolveAutoGreetingEnabled() read it. npc_created=1: made with Create Character, or
+     * added or imported in the editor and neither registered by nor bound to a game actor.
+     *
+     * @param array<string, mixed> $query
+     * @return list<string>
+     */
+    private function npcListFilters(array $query): array
+    {
+        $where = [];
+        if (array_key_exists('npc_own', $query)) {
+            $own = $query['npc_own'];
+            if (!is_array($own) || $own === [] || !array_is_list($own)) {
+                throw EditError::invalid('npc_own must be given as npc_own[]=value.');
+            }
+            foreach ($own as $switch) {
+                $key = match ($switch) {
+                    'recollections' => 'middle_term_enabled',
+                    'auto_greeting' => 'salutation_after_a_while',
+                    default => throw EditError::invalid('npc_own takes recollections and auto_greeting.'),
+                };
+                $where[$key] = "LOWER(BTRIM(extended_data->>'{$key}')) IN ('1', 'true', 't', 'yes', 'on')";
+            }
+        }
+        if (array_key_exists('npc_created', $query)) {
+            if ($query['npc_created'] !== '1') {
+                throw EditError::invalid('npc_created takes only 1.');
+            }
+            // The game's registration always records last_seen_by, also for a legacy NPC with no actor identity.
+            $where[] = "(EXISTS (SELECT 1 FROM public.core_character_creation made WHERE made.character_id = core_npc.id)
+                OR (actor_identity_id IS NULL AND scope_playthrough_id IS NULL AND metadata->>'last_seen_by' IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM public.core_npc_actor actor WHERE actor.character_id = core_npc.id)))";
+        }
+
+        return array_values($where);
     }
 
     /** Match recorded names only within the event's own snapshot. Never guess between namesakes. */
@@ -460,6 +505,12 @@ final class EntityEditor
                         throw EditError::invalid('Edit Relationships before deleting so Undo can restore this biography.', 'invalid_value');
                     }
                 }
+                // Recently Deleted keeps the whole row, on the same transaction as the delete.
+                if ($name === 'item-description-custom') {
+                    LibraryRemovedDao::keep($this->db(), 'items', $before['plugin'], $before['baseid']);
+                } else {
+                    LibraryRemovedDao::keep($this->db(), 'npcbio', '', $before['npc_name']);
+                }
                 $this->deleteRecord($name, $key);
                 if ($this->libraryRow($name, $key) !== null) {
                     throw EditError::conflict('Deletion could not be verified.', 'verification_failed');
@@ -471,9 +522,7 @@ final class EntityEditor
             if (!$create && $expected === $before) {
                 return $before;
             }
-            if ($name === 'item-description-custom') {
-                $expected['origin'] = 'manual';
-            }
+            $expected['origin'] = 'manual';
             unset($expected['revision']);
             $stored = $create ? $this->insertRecord($name, $values) : $this->updateRecord($name, $key, $values);
             foreach ($expected as $field => $value) {
@@ -622,6 +671,10 @@ final class EntityEditor
         }
 
         $conflict = '';
+        if ($name === 'npc-biography-template-custom') {
+            // The column defaults to import, for every other writer.
+            $insert['origin'] = ['manual', 'text'];
+        }
         if ($name === 'item-description-custom') {
             // Validate both readback keys before an upsert can replace supplied text.
             $this->keyCondition($name, [$insert['baseid'][0] ?? null, $insert['plugin'][0] ?? null]);
@@ -863,7 +916,7 @@ final class EntityEditor
             $keyParams[] = $expectedRevision;
             $keyTypes[] = 'text';
         }
-        if ($name === 'item-description-custom') {
+        if (in_array($name, self::LIBRARY, true)) {
             $set['origin'] = ['manual', 'text'];
         }
         $expressions = [];
@@ -1585,6 +1638,9 @@ final class EntityEditor
         if ($name === 'profile' || $name === 'npc' || $name === 'npc-biography-template-custom') {
             $record['revision'] = $row['revision'];
         }
+        if ($name === 'npc-biography-template-custom') {
+            $record['origin'] = $row['origin'];
+        }
         if ($name === 'item-description-custom' || $name === 'item-description') {
             $record['origin'] = $row['origin'];
             $record['revision'] = $row['revision'] ?? null;
@@ -1925,6 +1981,7 @@ final class EntityEditor
         if ($name === 'profile' || $name === 'npc') {
             $list[] = self::PROFILE_REVISION . ' AS revision';
         } elseif ($name === 'npc-biography-template-custom') {
+            $list[] = 'origin';
             $list[] = self::BIO_REVISION . ' AS revision';
         } elseif ($name === 'item-description-custom') {
             $list[] = 'origin';

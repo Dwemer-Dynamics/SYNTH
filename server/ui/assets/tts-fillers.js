@@ -12,8 +12,8 @@ SynthUi.page('fillers', ({root, api, url, signal, guard}) => {
     // Keep the original revision until the draft is saved or discarded.
     function edit(row) {
         editing = row;
-        field('label').textContent = row ? 'Edit custom line' : 'New line';
-        field('save').textContent = row ? 'Save changes' : 'Add line';
+        field('label').textContent = row ? 'Edit Custom Line' : 'New Line';
+        field('save').textContent = row ? 'Save Changes' : 'Add Line';
         field('cancel').hidden = !row;
         input.value = row?.line ?? '';
         input.focus();
@@ -39,7 +39,7 @@ SynthUi.page('fillers', ({root, api, url, signal, guard}) => {
                 const control = document.createElement('button');
                 control.type = 'button';
                 control.id = 'filler-' + name.toLowerCase() + '-' + row.id;
-                control.className = 'action-button';
+                control.className = name === 'Edit' || name === 'Delete' ? 'btn-linklike' : 'action-button';
                 control.textContent = name;
                 control.setAttribute('aria-label', name + ' ' + row.line);
                 control.onclick = click;

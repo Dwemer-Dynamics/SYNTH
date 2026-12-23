@@ -36,10 +36,16 @@ final class Npc extends AbstractNpc
         return NameLookup::search('npc', $query);
     }
 
-    /** Only the last delivered speaker and the public fields needed by Global Settings. */
-    public static function previewSpeaker(array $session): ?array
+    /** The last delivered speaker, or $npc's own last line, with only the public fields needed by Global Settings. */
+    public static function previewSpeaker(array $session, ?int $npc = null): ?array
     {
-        return NpcDao::current()->previewSpeaker($session);
+        return NpcDao::current()->previewSpeaker($session, $npc);
+    }
+
+    /** NPCs who spoke in the loaded game, for the Prompt Preview picker. @return list<array{id: int, name: string}> */
+    public static function previewSpeakers(array $session): array
+    {
+        return NpcDao::current()->previewSpeakers($session);
     }
 
     /** @return array{form_id: string, origin_plugin: string, name: string}|null */
@@ -88,6 +94,16 @@ final class Npc extends AbstractNpc
         return NpcDao::current($db)->namesForPlaythrough($playthroughId, $limit);
     }
 
+    /**
+     * The characters whose own row or profile sets one of two on/off settings, as stored text.
+     *
+     * @return list<array{npc_name: string, learns: ?string, tracked: ?string}>
+     */
+    public static function learningSwitches(?object $db, string $playthroughId, string $learnsKey, string $trackedKey): array
+    {
+        return NpcDao::current($db)->learningSwitches($playthroughId, $learnsKey, $trackedKey);
+    }
+
     /** Only one character linked to the observed identity can own a death or return. */
     public static function registeredEventActor(object $db, string $playthrough, array $actor): ?int {
         if (($actor['playthrough_id'] ?? null) !== $playthrough || strtoupper($actor['form_id']) === '0X00000014') {
@@ -125,6 +141,19 @@ final class Npc extends AbstractNpc
             return null;
         }
         return isset($rows[0]['id']) ? (int) $rows[0]['id'] : null;
+    }
+
+    /** `male` or `female` for the character linked to this wire speaker in its save, else null. */
+    public static function genderOfActor(object $db, array $actor): ?string
+    {
+        $ids = [$actor['playthrough_id'] ?? null, $actor['form_id'] ?? null, $actor['origin_plugin'] ?? null];
+        if (array_filter($ids, is_string(...)) !== $ids || str_starts_with($ids[1], '0xFF')) {
+            return null;
+        }
+        $id = self::editorIdForActor($db, $ids[0], $ids[1], $ids[2], '');
+        $gender = $id === null ? '' : strtolower(trim((string) (NpcDao::current($db)->row($id)['gender'] ?? '')));
+
+        return in_array($gender, ['male', 'female'], true) ? $gender : null;
     }
 
     /** The whole row of one NPC, or null. @return array<string, mixed>|null */
@@ -171,6 +200,11 @@ final class Npc extends AbstractNpc
     public static function setPrivateThoughts(int $id, ?bool $enabled): bool
     {
         return NpcDao::current()->setPrivateThoughts($id, $enabled);
+    }
+
+    public static function setOwnSwitch(int $id, string $key, ?bool $enabled): bool
+    {
+        return NpcDao::current()->setOwnSwitch($id, $key, $enabled);
     }
 
     public static function setRelationshipSeed(int $id, array $seed): bool

@@ -41,10 +41,42 @@ entity: the same columns, metadata merge, connector locks, slot check, default-p
 reference refusals and `expected_revision`. A stale revision answers `conflict`; any other refusal
 answers `refused` with the editor's message. Both still carry a fresh snapshot.
 
+## Flat NPC editor
+
+The [editor messages](../../protocol/v2/README.md#flat-npc-editor) use the native Profiles
+endpoint with `X-Synth-Request: edit-api`, `X-Synth-Npc-Editor: editor-v1`, direct local
+management access and same-origin checks. `NativeNpcEditor` binds each request to the current
+flat context and resolves the placement with `Npc::editorIdForActor`, as the web NPC handoff does.
+A save runs the web NPC editor's PATCH: `CommittedEvents::editNpc` (recorded profile history in
+the same transaction) around `EntityEditor::update('npc', ...)`. Inside that locked transaction
+it first takes the Globals session guard (`RuntimeContext::guardOpenTransaction`), then compares the
+NPC's revision with `expected`. A changed NPC or placement answers
+`conflict`; any other refusal answers `refused` with the editor's message. Both carry a fresh
+snapshot.
+
+## Flat NPC editor tabs
+
+`NativeNpcTabs` answers the [tab messages](../../protocol/v2/README.md#flat-npc-editor-tabs) for the NPC at the
+host's placement. Relationships key on the NPC's `actor_identity_id` in the loaded playthrough. Reads use
+`RelationshipConfig::pair`, `::characters` and `::nonPlayerCharacters`. A save validates through the web
+editor's `AuthoredRelationshipEdit::body`, keeps the stored private notes and signals, and runs
+`RelationshipConfig::replace` (the web PUT's compare-and-set) under the Globals session guard. Schedules are
+`ScheduleEditor::owner` and `::read`, read-only in game.
+
+## Flat NPC editor History
+
+`settings.npc.history.v1` pages `NpcRecentHistory::page` for the NPC (CHIM 4's NpcRecentHistory): the NPC manager's event
+types naming it in the loaded playthrough, plus the editor notes it was told. `settings.npc.history.add.v1` is CHIM 4's
+Add Event: `NpcEditorEvent::create` for the NPC alone, written by `NpcEditorEventDao::write` with this flat context as its
+save scope (an exact current snapshot is required, else refused). `EditorNotes::promptBlock` puts the speaking NPC's newest
+notes in its character prompt, read through the loaded save's history ancestry.
+
 ## Flat chat Narrator tab
 
 The chat Scene drawer's Narrator tab lists the narrators the save applied. Talk, Talk to NPCs, Make Active,
-Retire and Comment On This Scene run on the private narrator protocol, exactly as the `/narrator` commands do.
+Retire, Comment On This Scene and the Everyone in the chorus row (`/narrator chorus`, on narrator.conversation.v1) run on
+the private narrator protocol, exactly as the `/narrator` commands do. Saving the active narrator selects it again, so the
+save takes the new version at once, as in CHIM 4.
 Edit Narrators reads and saves the private narrator library through POST `narrator/native`
 ([messages](../../protocol/v2/README.md#flat-chat-narrator-library)). `NativeNarratorEditor` binds each
 request to the current flat context and calls `PrivateNarratorLibrary::read` and `::save`, the Narration page's
@@ -949,7 +981,8 @@ other field), create (name, description?, radius 256 to 20000, tags?), update (p
 description, radius, tags; an empty description clears it) and remove (place_id). tags are at most 8 of home, camp,
 settlement, city, bar, shop, farm and landmark. The answer is place_result (detail: the outcome) with place_state {outcome:
 found, none, created, updated or removed; here: the place whose radius holds the player's spot, or null; count; limit}, or
-place_refused (also not_found). place_state is only ever sent with place_result.
+place_refused (also not_found). here and count cover this playthrough's own places; places shared by every playthrough are
+managed on the Locations page, and an update or remove of one is not_found. place_state is only ever sent with place_result.
 
 Flat sessions that register context.reading_events receive status.reading_events and may send one
 optional context.reading_event: the bounded title and text of something the player read. The server

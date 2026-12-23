@@ -141,9 +141,7 @@ class RuntimeContextDao
             if ($favorites && !$this->favoriteStorageReady()) {
                 throw new \DomainException();
             }
-            // Follow claim order (RequestExecutionDao then FactionDao). Only init needs the exclusive load lock.
-            if (!$db->fetchOne('SELECT pg_try_advisory_xact_lock(hashtext(?))::int', [$session])
-                || !$db->fetchOne('SELECT pg_try_advisory_xact_lock_shared(1178682196, 1)::int')) {
+            if (!$this->sessionLocks($session)) {
                 throw new \RuntimeException('Load busy.');
             }
 
@@ -177,6 +175,23 @@ class RuntimeContextDao
             }
             return $work();
         });
+    }
+
+    // Follow claim order (RequestExecutionDao then FactionDao). Only init needs the exclusive load lock.
+    private function sessionLocks(string $session): bool
+    {
+        $db = $this->connection();
+        return (bool) $db->fetchOne('SELECT pg_try_advisory_xact_lock(hashtext(?))::int', [$session])
+            && (bool) $db->fetchOne('SELECT pg_try_advisory_xact_lock_shared(1178682196, 1)::int');
+    }
+
+    /**
+     * withGlobalsLock's session guard for a write that already runs in its own transaction (an NPC edit records its
+     * history in one): the same session and load locks, then the locked owner check, all held until that commit.
+     */
+    public function guardOpenTransaction(array $request): bool
+    {
+        return $this->sessionLocks($request['session_id']) && $this->canReadGlobals($request, true);
     }
 
     /** An older still-active session must never edit the latest load's server settings. */
@@ -848,6 +863,20 @@ class RuntimeContextDao
                    WHERE newer.session_id = c.session_id AND newer.generation = c.generation AND newer.snapshot_sequence > c.snapshot_sequence)",
             [$sessionId, $generation, $sequence]
         ) !== false;
+    }
+
+    /** How far the snapshot's target stood from the player, in game units; null when the snapshot does not say. */
+    public function targetDistance(string $sessionId, int $generation, int $sequence): ?float
+    {
+        $distance = $this->connection()->fetchOne(
+            "SELECT s->>'distance' FROM public.core_runtime_context c
+                CROSS JOIN LATERAL jsonb_array_elements(c.context_payload->'actor_states') s
+              WHERE c.session_id = ? AND c.generation = ? AND c.snapshot_sequence = ? AND s->'actor' = c.context_payload->'target'
+              LIMIT 1",
+            [$sessionId, $generation, $sequence]
+        );
+
+        return is_numeric($distance) ? (float) $distance : null;
     }
 
     /**

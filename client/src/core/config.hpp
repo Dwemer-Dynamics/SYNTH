@@ -130,6 +130,12 @@ struct BehaviorConfig {
     // Flat [PipVision] BackgroundPlaces: offer vision.place_background.v1, so a new location gets one HUD-free picture the
     // server describes as its look. Off by default (one vision model call per place without a look); not checked in game yet.
     bool background_places{};
+    // Flat [PipVision] BackgroundNpcs: offer vision.npc_background.v1, so an NPC in view gets one HUD-free picture the
+    // server describes as its look. The server's VISION_BACKGROUND_NPCS decides and is off by default; not checked in game yet.
+    bool background_npcs{true};
+    // Flat [PipVision] NpcViews: offer vision.npc_view.v1, so an NPC you stand beside and that looks the same way gets one
+    // HUD-free picture of its view. The server's NPC_VIEW_PICTURE_MODE decides and is off by default; not checked in game yet.
+    bool npc_views{true};
     bool auto_portraits{};
     std::uint32_t dynamic_profile_minutes{30};
     bool dynamic_profile_include_narrator{true};
@@ -248,6 +254,7 @@ struct HudCorners {
     bool operator==(const HudCorners&) const = default;
     unsigned context{1};
     unsigned status{1};
+    bool recent{};  // [Menu] RecentContext: the passive Prisma Recent Context viewer while playing.
 };
 
 struct Config {
@@ -609,6 +616,10 @@ inline void apply(Config& config,
         config.behavior.auto_portraits = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "BackgroundPlaces")
         config.behavior.background_places = parse_bool(value, qualified);
+    else if (section == "PipVision" && key == "BackgroundNpcs")
+        config.behavior.background_npcs = parse_bool(value, qualified);
+    else if (section == "PipVision" && key == "NpcViews")
+        config.behavior.npc_views = parse_bool(value, qualified);
     else if (section == "PipVision" && key == "PortraitFOV") {
         config.behavior.pip_vision_portrait_fov = parse_range(value, 0, 90, qualified);
         if (config.behavior.pip_vision_portrait_fov != 0 && config.behavior.pip_vision_portrait_fov < 20)
@@ -694,6 +705,8 @@ inline void apply(Config& config,
         corner = value.size() == 1 && value.front() >= '0' && value.front() <= '3'
                      ? static_cast<unsigned>(value.front() - '0') : 1u;
     }
+    else if (section == "Menu" && key == "RecentContext")
+        config.hud_corners.recent = lower(trim(value)) == "true";  // a display preference never fails loading
     else if (section == "Menu" && key == "UiScale") {
         // A malformed display preference must not prevent startup or disable native chat.
         std::uint32_t percent{};

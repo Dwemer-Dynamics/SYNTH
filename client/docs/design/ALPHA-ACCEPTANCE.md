@@ -1,5 +1,14 @@
 # SYNTH open-alpha acceptance
 
+## Flat Item NPC panel
+
+- [ ] Open the launcher aiming at an item beside an NPC. Check the aimed item comes first, then nearby named single items
+  with distances, and no stacks, runtime-created items, talking objects or existing object NPCs.
+- [ ] Create a public and a private Item NPC with a picked and a Random voice. Check the menu closes, the HUD result, the
+  rename and glow, and that each answers when aimed at, held and carried.
+- [ ] Press Create NPC with an empty name, after the item was taken, and twice quickly. Check the panel shows the reason
+  and stays open. With no item near, check the panel says so and Create NPC is disabled.
+
 ## Flat offscreen schedules
 
 Track the unloaded actor, marker, B50 aliases and active B51 across several game minutes. Verify
@@ -309,6 +318,12 @@ switch, pending transfer, pause and reload. Confirm older clients and VR return 
 
 Check all thirteen gesture pairs (including greeting, speaker-relative left, right and back, and toast) with 128 and 256 entries, Exchange enabled, and denied grants. Check valid pairs and mismatches, including an interrupted visible text fallback. Verify exact actor, one idle attempt, natural exit, cooldown, native speech priority and mouth release on cancellation, unload and load. Confirm disabled settings, hidden text, zero intensity and VR stay unaffected. Inspect actual audio and text receipts separately.
 
+- [ ] Flat, save loaded: on Animations, review and import both presets. Each imported idle plays once on a standing human NPC.
+- [ ] Upload a row with a missing plugin, a missing record, a non-IDLE record and a furniture or looping idle. Each is named and
+      nothing is saved. Repeat at the main menu and with the game closed.
+- [ ] Switch a stock cue off with an imported one on, then both off. The imported idle plays, then none.
+- [ ] VR stays unaffected and Batch Upload reports that the running game cannot check animations.
+
 ## Speech polish
 
 See [SPEECH-POLISH.md](SPEECH-POLISH.md).
@@ -562,6 +577,28 @@ Both settings are off by default and only act on Fallout 4 1.11.240. No gameplay
 - [ ] VR: builds, and never lists `vision.place_background.v1`.
 
 Off on both sides by default. No gameplay or deployment proof.
+
+## Background NPC looks
+
+- [ ] Flat in game with the server's `VISION_BACKGROUND_NPCS` on: stand still for 10 seconds facing an NPC without a look
+  nearby. The HUD blinks off for one picture and the NPC's look appears on the PipVision Looks page; nobody speaks about it.
+- [ ] The picture shows that NPC, not a wall or a bystander, in first and third person.
+- [ ] The same NPC is not sent again in that session, and two pictures are at least two minutes apart.
+- [ ] No picture is taken in a menu, in combat, while recording or while an NPC talks. A PipVision key press wins.
+- [ ] VR: builds, and never lists `vision.npc_background.v1`.
+
+Off by default on the server. No gameplay or deployment proof.
+
+## NPC view pictures
+
+- [ ] Flat in game with the server's NPC View Picture on Shared View: talk to a follower, then stand beside them facing the
+  same way within a minute. The HUD blinks off once and the picture appears in the PipVision gallery; nobody speaks about it.
+- [ ] The follower's next reply can use the view ("How it looks from where you stand" in the prompt), and it is gone after
+  Sight Stays Current For.
+- [ ] No picture is taken face to face, through a wall, in a menu, in combat or while an NPC talks.
+- [ ] VR: builds, and never lists `vision.npc_view.v1`.
+
+Off by default on the server. No gameplay or deployment proof.
 
 ## Event comment speakers
 

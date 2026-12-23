@@ -58,11 +58,6 @@ final class ItemDescriptionCustom extends AbstractItemDescriptionCustom
         return ItemDescriptionCustomDao::current($db)->exportRows();
     }
 
-    public static function deleteAuthored(?object $db): void
-    {
-        ItemDescriptionCustomDao::current($db)->deleteAuthored();
-    }
-
     public static function importRow(?object $db, string $plugin, string $baseid, string $name, string $description): void
     {
         ItemDescriptionCustomDao::current($db)->importRow($plugin, $baseid, $name, $description);

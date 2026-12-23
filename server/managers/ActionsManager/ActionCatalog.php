@@ -118,12 +118,12 @@ final class ActionCatalog
             ['text' => $text, 'href' => $href, 'link' => $link, 'ready' => $ready, 'part' => $part];
         // The game lists these capabilities only with [Actions] CompanionOrders=true (client order_action.hpp).
         $orders = $need('SYNTH.ini [Actions] CompanionOrders=true in the game (flat only).', '', '', null);
-        $groupOrders = $need('Group companion orders turned on (GROUP_ORDER_COMMANDS). No page sets it yet.', '', '',
+        $groupOrders = $need('Group companion orders turned on. No page sets it yet.', '', '',
             $read(static fn (): bool => CompanionOrders::groupEnabled()), 'Group orders ("Both of you, follow me")');
 
         return match ($code) {
             UsePipVision::CODE => [
-                $need('Use PipVision turned on (ACTION_USE_PIPVISION).', $settings(UsePipVision::SETTING), 'Settings',
+                $need('Use PipVision turned on.', $settings(UsePipVision::SETTING), 'Settings',
                     $read(static fn (): bool => UsePipVision::enabled())),
                 $need('A PipVision connector.', '/configuration?tab=ittcfg', 'ITT',
                     $read(static fn (): bool => UsePipVision::connectorReady())),
@@ -131,18 +131,25 @@ final class ActionCatalog
             ],
             'Follow', 'SetPace' => [$orders],
             'FollowPlayer', 'StopFollowing', 'TakeASeat' => [$orders, $groupOrders],
-            'WaitHere', 'ReleaseWait' => [$need('Group wait orders turned on (WAIT_GROUP_COMMANDS). No page sets it yet.', '', '',
+            'WaitHere', 'ReleaseWait' => [$need('Group wait orders turned on. No page sets it yet.', '', '',
                 $read(static function (): bool {
                     require_once __DIR__ . '/Native/synth_wait_actions.php';
 
                     return \synth_wait_group_commands_enabled();
                 }), 'Group orders ("Everyone, wait here")')],
-            'GoToPlace' => [$need('Discovered places turned on (NPC_GO_TO_DISCOVERED).', $settings(NpcTaskActions::GO_TO_DISCOVERED_SETTING),
+            InteractRecipe::CODE => [$need('Interact, Describe Your Own Actions and NPC Reactions turned on.', $settings('INTERACT_FREETEXT'), 'Settings',
+                $read(static function (): bool {
+                    $on = \Synth\Managers\ConfigManager\ConfigManager::shared()->effectiveMany(['INTERACT_ENABLED', 'INTERACT_FREETEXT', 'INTERACT_NPC_REACTION']);
+
+                    return !in_array(false, $on, true);
+                }), 'Describe Your Own Actions')],
+            'GoToPlace' => [$need('Discovered places turned on.', $settings(NpcTaskActions::GO_TO_DISCOVERED_SETTING),
                 'Settings', $read(static fn (): bool => NpcTaskActions::goToDiscoveredEnabled()), 'Places discovered on the map')],
-            'SetSchedule' => [$need('Meetings turned on (NPC_MEETINGS_ENABLED).', $settings(NpcSchedules::MEETINGS_SETTING),
+            'SetSchedule' => [$need('Plans In Conversation turned on.', $settings(NpcSchedules::CONVERSATION_SETTING), 'Settings',
+                $read(static fn (): bool => NpcSchedules::inConversation())), $need('Meetings turned on.', $settings(NpcSchedules::MEETINGS_SETTING),
                 'Settings', $read(static fn (): bool => NpcSchedules::meetingsEnabled()), 'Meetings with the player')],
             PerformSongAction::ACTION => [
-                $need('A music preset selected in Global Settings (MUSIC_CONNECTOR_ID).', $settings('MUSIC_CONNECTOR_ID'),
+                $need('A music preset selected in Global Settings.', $settings('MUSIC_CONNECTOR_ID'),
                     'Settings', $read(static fn (): bool => PerformSongAction::hasMusicConnector())),
             ],
             default => [],
@@ -172,7 +179,7 @@ final class ActionCatalog
         try {
             require_once __DIR__ . '/Native/synth_jev_actions.php';
             $skipped = [];
-            if (\synth_jev_action_enabled() && \Synth\Managers\DecisionManager\DecisionRoute::connector() <= 0) {
+            if (\synth_jev_action_enabled() && \Synth\Managers\DecisionManager\DecisionRoute::actionConnector() <= 0) {
                 $skipped[] = 'decision';
             }
             // TwoStepActions refuses with not_configured on the same test.

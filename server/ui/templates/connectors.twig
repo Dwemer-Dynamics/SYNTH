@@ -12,7 +12,7 @@
 {% set llm = connector.tab == 'llm' %}
 {% set page = {key: 'connectors', class: 'connectors-page connectors-' ~ connector.tab ~ (services ? ' cp-on' : ''),
     title: connector.kind ~ ' Connectors', note: connector.note, head_class: 'cw-page-head'} %}
-{% block styles %}{% if connector.tab == 'ttscfg' %}{{ parent() }}{% endif %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/connectors.css?v=wp6">{% endblock %}
+{% block styles %}{% if connector.tab == 'ttscfg' %}{{ parent() }}{% endif %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/connectors.css?v=wp22-1">{% endblock %}
 {# TTS shares the section links with Studio, without its provider tabs. #}
 {% block page_tabs %}{% endblock %}
 {% block page_attrs %} data-entity="{{ connector.entity }}" data-kind="{{ connector.kind }}" data-tab="{{ connector.tab }}"{% endblock %}

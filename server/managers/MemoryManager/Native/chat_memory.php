@@ -1328,7 +1328,8 @@ function offerMemory($gameRequest, ?string $reply = null)
 
     \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'DataSearchMemoryByVector', "Using timeThreshold $timeThreshold");
     if ($native) {
-        $memories = MemoryRecall::search($memorySearchInput, $npc, (int) $timeThreshold, true, $reply);
+        $memories = MemoryRecall::search($memorySearchInput, $npc, (int) $timeThreshold, true, $reply,
+            (int) (\Synth\Managers\ConfigManager\ConfigManager::shared()->effective('MEMORY_RECALL_LIMIT') ?? 1));
     } elseif (\Synth\Bootstrap::config("FEATURES")["MEMORY_EMBEDDING"]["USE_TEXT2VEC"]) {
         $localStartTime = microtime(true);
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'DataSearchMemoryByVector calling', " : " . (microtime(true) - $localStartTime) . " seconds");
@@ -1348,7 +1349,7 @@ function offerMemory($gameRequest, ?string $reply = null)
         $hasPrimaryCandidate = isset($resFinal[0])
             && is_array($resFinal[0])
             && trim((string)($resFinal[0]['summary'] ?? '')) !== '';
-        if (!$hasPrimaryCandidate && isMinimeT5Enabled()) {
+        if (!$hasPrimaryCandidate && isMinimeEnabled()) {
             \Synth\Bootstrap::set('MEMORY_STRICT_FALLBACK_ATTEMPTED', true);
             $hadBypassSetting = \Synth\Bootstrap::exists('PATCH_BYPASS_MINIME_EXTRACT');
             $previousBypassSetting = \Synth\Bootstrap::config('PATCH_BYPASS_MINIME_EXTRACT') ?? null;
@@ -1426,21 +1427,21 @@ function offerMemory($gameRequest, ?string $reply = null)
 
     if (!empty($memory)) {
         Logger::trace("adding date to memory <".substr($memory,0,25)."...>");
-        $hoursAgo=round(($now-$memories[0]["gamets_truncated"]) * 0.0000024, 0);
-        if($hoursAgo > getGametsLimitFor($native ? $npc : \Synth\Bootstrap::config("SYNTH_NAME"))) {
-            $daysAgo = floor(($now-$memories[0]["gamets_truncated"]) * 0.0000001);
-            $fallout_date = gamets2str_format_date($memories[0]["gamets_truncated"], 'Y-m-d');
-            $s_prefix = "{$daysAgo} days ago, on {$fallout_date} ... ";
-        } else {
-            $s_prefix = "{$hoursAgo} hours ago ... ";
-            Logger::trace("Discarding memory because recent ($hoursAgo} hours ago ... )"); ////DataSearchMemoryByVector filter  by gamets, this should happend if using it
-            \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'MEMORY', "Discarding memory because recent ($hoursAgo} hours ago");
-            return "";// Do not offer memory if its recent
+        $dated = [];
+        // Only native recall can return more than one passing memory. The older path scored its first row alone.
+        foreach ($native ? $memories : [['summary' => $memory] + $memories[0]] as $recalled) {
+            $hoursAgo=round(($now-$recalled["gamets_truncated"]) * 0.0000024, 0);
+            if($hoursAgo <= getGametsLimitFor($native ? $npc : \Synth\Bootstrap::config("SYNTH_NAME"))) {
+                Logger::trace("Discarding memory because recent ($hoursAgo} hours ago ... )"); ////DataSearchMemoryByVector filter  by gamets, this should happend if using it
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'MEMORY', "Discarding memory because recent ($hoursAgo} hours ago");
+                continue;// Do not offer memory if its recent
+            }
+            $daysAgo = floor(($now-$recalled["gamets_truncated"]) * 0.0000001);
+            $fallout_date = gamets2str_format_date($recalled["gamets_truncated"], 'Y-m-d');
+            $dated[] = "{$daysAgo} days ago, on {$fallout_date} ... ".preg_replace('/#Tags:.*/', '', $recalled['summary']);
         }
-        $pattern = '/#Tags:.*/';
-        $replacement = '';
-        $output = preg_replace($pattern, $replacement, $memory);
-        $memory = $s_prefix . $output;
+        if ($dated === []) return "";
+        $memory = implode("\n", $dated);
         Logger::trace("Final memory <".substr($memory,0,25)."...>");
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'chat_helper_functions', "Final memory <".substr($memory,0,25)."...>");
 

@@ -73,15 +73,18 @@ final class TurnAdmission
     }
 
     // The one offered candidate other than the bound target that the transcript opens with, or null. No match, two or
-    // more matches (two NPCs named Nick) or a match on the bound target keep the turn. No model call.
+    // more matches (two NPCs named Nick) or a match on the bound target keep the turn. Only a line that opens with no
+    // offered name may ask the decision model, and only while SpeechTarget is switched on.
     private static function nameRetarget($db, array $event, string $transcript): ?array
     {
         $candidates = $event['payload']['name_candidates'] ?? null;
         if (!is_array($candidates) || !self::nameTargetingSupported($event) || !self::nameTargetingEnabled()) return null;
         $matches = ListenerRouter::addressed($transcript, array_map(static fn(array $candidate): string =>
             strval($candidate['display_name'] ?? ''), $candidates));
-        if (count($matches) !== 1) return null;
-        $named = $candidates[$matches[0]];
+        $index = count($matches) === 1 ? $matches[0]
+            : ($matches === [] ? SpeechTarget::addressed($transcript, $candidates, strval($event['request_id'] ?? '')) : null);
+        if ($index === null) return null;
+        $named = $candidates[$index];
         // Even the nearest listener becomes direct when explicitly named. Older clients reject a same-target retry.
         if (in_array('dialogue.manual_group.v1', $event['capabilities'] ?? [], true)) return $named;
         $bound = synth_protocol_original_context($db, $event)['target'] ?? null;

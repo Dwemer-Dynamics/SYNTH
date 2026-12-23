@@ -30,6 +30,10 @@ namespace synth {
 
         // Game thread. The live NPC that may say a line now: the named actor of this playthrough, loaded, alive and enabled.
         static RE::Actor* speaker(const NpcTravel::Request& argRequest);
+
+        // Game thread. The runtime form id of a Settings placement ("0x" plus eight hex digits, or "local-" plus six hex
+        // digits in the plugin), or zero when the plugin is not loaded.
+        static std::uint32_t placedForm(std::string_view argActor, std::string_view argPlugin);
     };
 
 }

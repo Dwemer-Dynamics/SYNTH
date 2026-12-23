@@ -365,8 +365,8 @@ See [BglManager](../managers/BglManager/README.md#history) for the history page,
 
 When an NPC is asked for a reply, the server asks the game (game RPC `actor.perception`, flat only) what that NPC has in
 front of its eyes and shows it as `<in_sight>`. The scan is checked and cleaned, stored as the NPC's newest
-(`core_npc_perception`), and reused for 60 seconds in the same session when a live read fails. Not built: chevo's view
-picture, object notes, noticed sightings, the Soulgaze Looks list and a setting. Only the DB-free `tests/GameRpc` cases and
+(`core_npc_perception`), and reused for 60 seconds in the same session when a live read fails. A picture of the NPC's view can
+add one line (`NPC_VIEW_PICTURE_MODE`, off; `VisualContext/NpcView`). Not built: object notes, noticed sightings, the Soulgaze Looks list and a setting. Only the DB-free `tests/GameRpc` cases and
 `php -l` ran; the migration has no structure file yet and never ran on a database. Not run with a game. See `managers/ContextManager/README.md` and [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#npc-perception).
 Paired with the SYNTH client `features/vision`.
 
@@ -1194,7 +1194,7 @@ Flat public NPC-pair gameplay and separate VR acceptance remain open.
 ## MiniMe v2
 
 [Native recall](../managers/MemoryManager/README.md) uses the existing memory service settings.
-Keep the local MiniMe listener on 8082 unless configured otherwise. Notifications already use 8092.
+MiniMe v2 listens on 8092. The notification publish port defaults to 18095 so the two never collide.
 Voice recall uses text only, including retargets, ambiguous older name-targeting clients and voice-rooted rechat. The optional classifier only affects the initial memory search. Service failure preserves text recall.
 
 ## Native memory recovery

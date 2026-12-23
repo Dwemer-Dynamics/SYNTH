@@ -293,6 +293,38 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "gesture.check"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/gesture.check"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "character.spawn"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/character.spawn"
+              }
+            }
+          }
         }
       ]
     },
@@ -362,6 +394,12 @@
             },
             {
               "$ref": "#/$defs/result/npc_say"
+            },
+            {
+              "$ref": "#/$defs/result/gesture_check"
+            },
+            {
+              "$ref": "#/$defs/result/character_spawn"
             }
           ]
         },
@@ -422,7 +460,9 @@
         "bgl.letter.deliver",
         "actors.positions.snapshot",
         "npc.travel",
-        "npc.say"
+        "npc.say",
+        "gesture.check",
+        "character.spawn"
       ]
     },
     "form_id": {
@@ -881,6 +921,146 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          }
+        }
+      },
+      "gesture.check": {
+        "title": "Imported gestures (flat only): whether an NPC of this game can play each IDLE record of one plugin, by local FormID.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "request_id",
+          "plugin",
+          "form_ids"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "plugin": {
+            "$ref": "response-line.schema.json#/$defs/gesture/properties/plugin"
+          },
+          "form_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "$ref": "response-line.schema.json#/$defs/gesture/properties/form_id"
+            }
+          }
+        }
+      },
+      "character.spawn": {
+        "title": "Create Character placement (character.spawn): place the created character of this load once, with the Fallout4.esm face donor, race, sex, protection and disposition (character), and give it up to 64 distinct Fallout4.esm items, worn or carried. request_id is the ticket the open in-game menu minted; creation_key names the one placement, so a retry finds the same actor and allow_new false never places another. Flat only.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "creation_key",
+          "name",
+          "allow_new",
+          "character",
+          "items"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+          },
+          "creation_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          },
+          "allow_new": {
+            "type": "boolean"
+          },
+          "character": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "face",
+              "race",
+              "sex",
+              "protection",
+              "disposition"
+            ],
+            "properties": {
+              "face": {
+                "type": "string",
+                "pattern": "^[0-9A-F]{6}$"
+              },
+              "race": {
+                "enum": [
+                  "human",
+                  "ghoul"
+                ]
+              },
+              "sex": {
+                "enum": [
+                  "male",
+                  "female"
+                ]
+              },
+              "protection": {
+                "enum": [
+                  "normal",
+                  "protected",
+                  "essential"
+                ]
+              },
+              "disposition": {
+                "enum": [
+                  "neutral",
+                  "friendly",
+                  "hostile"
+                ]
+              }
+            }
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "count",
+                "equip"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9A-F]{6}$"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "equip": {
+                  "type": "boolean"
+                }
+              }
+            }
           }
         }
       }
@@ -1635,6 +1815,95 @@
               "sent",
               "not_sent"
             ]
+          }
+        }
+      },
+      "gesture_check": {
+        "title": "gesture.check: the request echoed and one state per asked-for FormID, in order",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "request_id",
+          "plugin",
+          "states"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "plugin": {
+            "$ref": "response-line.schema.json#/$defs/gesture/properties/plugin"
+          },
+          "states": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "form_id",
+                "state"
+              ],
+              "properties": {
+                "form_id": {
+                  "$ref": "response-line.schema.json#/$defs/gesture/properties/form_id"
+                },
+                "state": {
+                  "enum": [
+                    "ok",
+                    "plugin_missing",
+                    "record_missing",
+                    "not_idle",
+                    "not_playable"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "character_spawn": {
+        "title": "character.spawn: the request echoed, the placed reference (rid), whether every placement step was verified (complete) and whether this was a retry of an earlier placement (repeated)",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "creation_key",
+          "rid",
+          "complete",
+          "repeated"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+          },
+          "creation_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+          },
+          "rid": {
+            "type": "string",
+            "pattern": "^0x[0-9A-F]{8}$"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "repeated": {
+            "type": "boolean"
           }
         }
       }

@@ -205,6 +205,7 @@ struct VisualResponse {
     std::string request_id, turn_id, capture_id, status, detail;
     std::uint64_t generation{};
     bool ok{};
+    std::string code{};
 };
 // The six actions the player confirms first (protocol/v2/README.md, "Player-confirmed actions and action receipts").
 inline constexpr std::array<std::string_view, 6> player_confirm_actions{
@@ -235,8 +236,8 @@ struct Action {
 };
 // conversation_id is the request's own id echoed by the server (dialogue.conversation); empty when none.
 struct Start { std::string server_version; std::string conversation_id; bool music_performance{}; };
-// One Fallout4.esm IDLE (local FormID) named by its reviewed cue.
-struct DialogueGesture { std::string cue; std::uint32_t idle_form_id{}; };
+// One IDLE (its plugin and local FormID) named by its cue: a reviewed Fallout4.esm one, or an imported one.
+struct DialogueGesture { std::string cue; std::string plugin; std::uint32_t idle_form_id{}; };
 struct Dialogue {
     Speaker speaker;
     std::string text;
@@ -280,6 +281,63 @@ struct PlaceState { std::string outcome; std::optional<PlaceHere> here; std::uin
 // game should export again and why. A reason is present exactly when an export is needed.
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
 struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
+// Settings > Conversations timing (dialogue.conversation_tuning.v1), carried only by an accepted init.
+struct ConversationTuning { std::uint32_t delay_seconds{}; std::uint32_t volume_percent{}; };
+// Settings > Conversations spoken line timing (dialogue.speech_timing.v1), carried only by an accepted init.
+// cancel_on_combat is present only when the web setting replaces the game's own [Behavior] CancelDialogueOnCombat.
+struct SpeechTiming {
+    std::uint32_t gap_ms{}, variation_percent{}, overlap_chance{}, overlap_ms{}, voices{};
+    std::optional<bool> cancel_on_combat;
+    // One word for an atomic, never zero for a real value.
+    [[nodiscard]] std::uint64_t pack() const noexcept {
+        return std::uint64_t{1} << 63U | std::uint64_t{gap_ms} << 32U | std::uint64_t{overlap_ms} << 20U |
+            std::uint64_t{overlap_chance} << 12U | std::uint64_t{variation_percent} << 4U | std::uint64_t{voices} << 2U |
+            (cancel_on_combat ? (*cancel_on_combat ? 2U : 1U) : 0U);
+    }
+    [[nodiscard]] static std::optional<SpeechTiming> unpack(std::uint64_t packed) noexcept {
+        if (packed == 0) return std::nullopt;
+        const auto part = [packed](unsigned shift, std::uint32_t mask) { return static_cast<std::uint32_t>(packed >> shift) & mask; };
+        SpeechTiming result{part(32, 0xFFFU), part(4, 0xFFU), part(12, 0xFFU), part(20, 0xFFFU), part(2, 0x3U), std::nullopt};
+        if (part(0, 0x3U) != 0) result.cancel_on_combat = part(0, 0x3U) == 2;
+        return result;
+    }
+};
+
+// Settings > NPC Voice silent game lines (dialogue.silent_lines.v1), carried only by an accepted init while they are on.
+struct SilentLines {
+    bool scenes{}, hold_choice{};
+    std::uint32_t wait_ms{};
+    // One word for an atomic, never zero for a real value.
+    [[nodiscard]] std::uint32_t pack() const noexcept {
+        return 1U << 31U | wait_ms << 2U | (hold_choice ? 2U : 0U) | (scenes ? 1U : 0U);
+    }
+    [[nodiscard]] static std::optional<SilentLines> unpack(std::uint32_t packed) noexcept {
+        if (packed == 0) return std::nullopt;
+        return SilentLines{(packed & 1U) != 0, (packed & 2U) != 0, packed >> 2U & 0x1FFFU};
+    }
+};
+
+// Settings > Conversations open mic rows (audio.open_mic_settings.v1), carried only by an accepted init. No `enabled`, and
+// zero for end_delay_ms or sensitivity, keep the game's own [OpenMic] setting.
+struct OpenMicSettings {
+    std::optional<bool> enabled;
+    bool ignore_while_npc_speaks{}, pause_in_combat{};
+    std::uint32_t end_delay_ms{}, min_speech_ms{}, sensitivity{}, per_minute{};
+    // One word for an atomic, never zero for a real value.
+    [[nodiscard]] std::uint64_t pack() const noexcept {
+        return std::uint64_t{1} << 63U | std::uint64_t{sensitivity} << 40U | std::uint64_t{end_delay_ms} << 28U |
+            std::uint64_t{min_speech_ms} << 16U | std::uint64_t{per_minute} << 8U | (pause_in_combat ? 8U : 0U) |
+            (ignore_while_npc_speaks ? 4U : 0U) | (enabled ? (*enabled ? 2U : 1U) : 0U);
+    }
+    [[nodiscard]] static std::optional<OpenMicSettings> unpack(std::uint64_t packed) noexcept {
+        if (packed == 0) return std::nullopt;
+        const auto part = [packed](unsigned shift, std::uint32_t mask) { return static_cast<std::uint32_t>(packed >> shift) & mask; };
+        OpenMicSettings result{std::nullopt, part(2, 1U) != 0, part(3, 1U) != 0, part(28, 0xFFFU), part(16, 0xFFFU),
+            part(40, 0x3FFFU), part(8, 0x3FU)};
+        if (part(0, 0x3U) != 0) result.enabled = part(0, 0x3U) == 2;
+        return result;
+    }
+};
 // One daily routine entry (npc.schedules, beside a context_accepted): sleep or work between two minutes of the game day,
 // at a remembered place's BGSLocation (required for work). A meet entry is one meeting with the player at a place, only
 // on game day once_day. The client applies it (client/npc_schedule.hpp).
@@ -307,6 +365,10 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     // context.vr_reading_text.v1 (VR 1.2.72): book and magazine text, with the reading grant.
     bool vr_reading_text{};
     bool rechat_timing{};
+    std::optional<ConversationTuning> conversation_tuning;
+    std::optional<SpeechTiming> speech_timing;
+    std::optional<OpenMicSettings> open_mic;
+    std::optional<SilentLines> silent_lines;
     // protocol.capabilities_max.v1: an accepted init's server takes up to this many capabilities (256), or 0 when unsaid.
     std::uint16_t capabilities_max{};
     // context.nearby_equipment.v1 (flat): the init grant for equipped-only samples of nearby NPCs.
@@ -318,6 +380,12 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool isolated_render{};
     // Beside place_vision: the lowercase worldspace|location keys of places that already have a look; none when unsaid.
     std::optional<std::vector<std::string>> place_vision_known;
+    // vision.npc_background.v1 (flat): the init grant for npc_describe captures, and beside it the lowercase
+    // playthrough|plugin|form id keys of NPCs that already have a look; none when unsaid.
+    bool npc_vision{};
+    std::optional<std::vector<std::string>> npc_vision_known;
+    // vision.npc_view.v1 (flat): the init grant for npc_view captures.
+    bool npc_view{};
     bool manual_group{}; bool worn_gear{};
     // agents.deactivate.v1 (flat and VR): init grant and context_accepted playthrough sync.
     bool agents_deactivate{};
@@ -800,22 +868,30 @@ inline NarratorState narrator_state(const json::Value& value) {
     }
     return out;
 }
+// A plugin file name an imported gesture may come from (response-line.schema.json $defs/gesture).
+[[nodiscard]] inline bool gesture_plugin(std::string_view plugin) noexcept {
+    const auto alnum = [](unsigned char ch) { return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'); };
+    return plugin.size() >= 5 && plugin.size() <= 123 && alnum(static_cast<unsigned char>(plugin.front())) &&
+           std::ranges::all_of(plugin, [&](unsigned char ch) { return alnum(ch) || ch == ' ' || ch == '.' || ch == '_' || ch == '-'; }) &&
+           (plugin.ends_with(".esm") || plugin.ends_with(".esp") || plugin.ends_with(".esl"));
+}
 // speech.gesture.v1: a malformed gesture is refused on its own; the line that carries it is still delivered.
 [[nodiscard]] inline std::optional<DialogueGesture> dialogue_gesture(const json::Value& value) noexcept {
     try {
         closed_object(value, {"cue", "plugin", "form_id"});
         auto cue = text(value, "cue");
+        auto plugin = text(value, "plugin");
         const auto form = text(value, "form_id");
         const auto upper_hex = [](unsigned char ch) { return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F'); };
         if (cue.empty() || cue.size() > 48 || cue.front() < 'a' || cue.front() > 'z' ||
             !std::ranges::all_of(cue, [](unsigned char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_'; }) ||
-            text(value, "plugin") != "Fallout4.esm" || form.size() != 8 || !form.starts_with("0x") ||
+            !gesture_plugin(plugin) || form.size() != 8 || !form.starts_with("0x") ||
             !std::ranges::all_of(std::string_view{form}.substr(2), upper_hex))
             return std::nullopt;
         std::uint32_t idle{};
         std::from_chars(form.data() + 2, form.data() + form.size(), idle, 16);
         if (idle == 0) return std::nullopt;
-        return DialogueGesture{std::move(cue), idle};
+        return DialogueGesture{std::move(cue), std::move(plugin), idle};
     } catch (...) {
         return std::nullopt;
     }
@@ -955,7 +1031,7 @@ inline Line decode_line(std::string_view wire) {
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
         closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
                                   "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument", "location_form_id", "location_origin_plugin",
-                                  "pace", "worn"});
+                                  "pace", "worn", "recipe", "revision", "steps"});
         Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                        text(a,"capability"),identity(required(a,"actor")),std::move(target),
                        arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
@@ -991,6 +1067,9 @@ inline Line decode_line(std::string_view wire) {
                 worn->as_array().size() < 2 || worn->as_array().size() > 10)
                 throw std::invalid_argument{"invalid worn gear selection"};
         }
+        // Interact Recipe alone carries a recipe; prepare_npc_action checks its closed steps.
+        if (decoded.name != "interact_recipe" && (arguments.find("recipe") || arguments.find("revision") || arguments.find("steps")))
+            throw std::invalid_argument{"recipe arguments on another action"};
         // Set Pace alone carries a pace; the order adapter checks the closed word.
         if (arguments.find("pace") && decoded.name != "set_pace") throw std::invalid_argument{"pace argument on another action"};
         // A plugin action (action.plugin) names only the registered id and its one text argument; no other action may.
@@ -1025,7 +1104,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "music_performance"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1253,6 +1332,23 @@ inline Line decode_line(std::string_view wire) {
             }
             std::get<Status>(line.payload).place_vision_known = std::move(keys);
         }
+        if (payload.find("npc_vision"))
+            std::get<Status>(line.payload).npc_vision = boolean(payload, "npc_vision");
+        if (const auto* known = payload.find("npc_vision_known")) {
+            // status.schema.json npc_vision_known: only beside npc_vision, with the bounds of place_vision_known.
+            if (!std::get<Status>(line.payload).npc_vision || !known->is_array() || known->as_array().size() > 512)
+                throw std::invalid_argument{"invalid npc_vision_known"};
+            std::vector<std::string> keys;
+            for (const auto& item : known->as_array()) {
+                if (!item.is_string() || item.as_string().size() < 2 || item.as_string().size() > 300 ||
+                    item.as_string().find('|') == std::string::npos)
+                    throw std::invalid_argument{"invalid npc_vision_known entry"};
+                keys.push_back(item.as_string());
+            }
+            std::get<Status>(line.payload).npc_vision_known = std::move(keys);
+        }
+        if (payload.find("npc_view"))
+            std::get<Status>(line.payload).npc_view = boolean(payload, "npc_view");
         if (const auto* retarget = payload.find("retarget"); retarget || std::get<Status>(line.payload).code == "speech_retarget") {
             if (!retarget || std::get<Status>(line.payload).code != "speech_retarget" || line.runtime_variant != "flat")
                 throw std::invalid_argument{"invalid speech retarget"};
@@ -1267,6 +1363,58 @@ inline Line decode_line(std::string_view wire) {
             if (integer(payload, "capabilities_max") != 256 || !code.starts_with("init_") || !code.ends_with("_accepted"))
                 throw std::invalid_argument{"invalid capabilities_max"};
             std::get<Status>(line.payload).capabilities_max = 256;
+        }
+        if (const auto* tuning = payload.find("conversation_tuning")) {
+            // status.schema.json conversation_tuning: an accepted init only, both whole numbers in range.
+            const auto& code = std::get<Status>(line.payload).code;
+            if (!code.starts_with("init_") || !code.ends_with("_accepted")) throw std::invalid_argument{"invalid conversation_tuning"};
+            closed_object(*tuning, {"delay_seconds", "volume_percent"});
+            const auto delay = integer(*tuning, "delay_seconds");
+            const auto volume = integer(*tuning, "volume_percent");
+            if (delay > 900 || volume < 1 || volume > 60) throw std::invalid_argument{"invalid conversation_tuning"};
+            std::get<Status>(line.payload).conversation_tuning =
+                ConversationTuning{static_cast<std::uint32_t>(delay), static_cast<std::uint32_t>(volume)};
+        }
+        if (const auto* timing = payload.find("speech_timing")) {
+            // status.schema.json speech_timing: an accepted init only, every number in range.
+            const auto& code = std::get<Status>(line.payload).code;
+            if (!code.starts_with("init_") || !code.ends_with("_accepted")) throw std::invalid_argument{"invalid speech_timing"};
+            closed_object(*timing, {"gap_ms", "variation_percent", "overlap_chance", "overlap_ms", "voices", "cancel_on_combat"});
+            const auto ranged = [timing](const char* key, std::uint32_t lowest, std::uint32_t highest) {
+                const auto value = integer(*timing, key);
+                if (value < lowest || value > highest) throw std::invalid_argument{"invalid speech_timing"};
+                return static_cast<std::uint32_t>(value);
+            };
+            SpeechTiming result{ranged("gap_ms", 0, 3000), ranged("variation_percent", 0, 50), ranged("overlap_chance", 0, 100),
+                ranged("overlap_ms", 0, 400), ranged("voices", 1, 2), std::nullopt};
+            if (timing->find("cancel_on_combat")) result.cancel_on_combat = boolean(*timing, "cancel_on_combat");
+            std::get<Status>(line.payload).speech_timing = result;
+        }
+        if (const auto* mic = payload.find("open_mic")) {
+            // status.schema.json open_mic: an accepted init only; a number that is left out keeps the game's own setting.
+            const auto& code = std::get<Status>(line.payload).code;
+            if (!code.starts_with("init_") || !code.ends_with("_accepted")) throw std::invalid_argument{"invalid open_mic"};
+            closed_object(*mic, {"enabled", "ignore_while_npc_speaks", "pause_in_combat", "end_delay_ms", "min_speech_ms", "sensitivity", "per_minute"});
+            const auto ranged = [mic](const char* key, std::uint32_t lowest, std::uint32_t highest) {
+                const auto value = integer(*mic, key);
+                if (value < lowest || value > highest) throw std::invalid_argument{"invalid open_mic"};
+                return static_cast<std::uint32_t>(value);
+            };
+            OpenMicSettings result{std::nullopt, boolean(*mic, "ignore_while_npc_speaks"), boolean(*mic, "pause_in_combat"),
+                mic->find("end_delay_ms") ? ranged("end_delay_ms", 300, 3000) : 0U, ranged("min_speech_ms", 0, 2000),
+                mic->find("sensitivity") ? ranged("sensitivity", 100, 10000) : 0U, ranged("per_minute", 0, 60)};
+            if (mic->find("enabled")) result.enabled = boolean(*mic, "enabled");
+            std::get<Status>(line.payload).open_mic = result;
+        }
+        if (const auto* lines = payload.find("silent_lines")) {
+            // status.schema.json silent_lines: an accepted init only.
+            const auto& code = std::get<Status>(line.payload).code;
+            closed_object(*lines, {"scenes", "wait_ms", "hold_choice"});
+            const auto wait = integer(*lines, "wait_ms");
+            if (!code.starts_with("init_") || !code.ends_with("_accepted") || wait < 0 || wait > 5000)
+                throw std::invalid_argument{"invalid silent_lines"};
+            std::get<Status>(line.payload).silent_lines = SilentLines{boolean(*lines, "scenes"), boolean(*lines, "hold_choice"),
+                static_cast<std::uint32_t>(wait)};
         }
         if (payload.find("agents_deactivate")) {
             const auto& code = std::get<Status>(line.payload).code;
@@ -1436,6 +1584,7 @@ inline VisualResponse decode_visual_response(std::string_view wire) {
     for (const auto key : {"provider", "model", "code"}) {
         if (root.find(key)) (void)text(root, key);
     }
+    if (root.find("code")) result.code = text(root, "code");
     for (const auto key : {"retryable", "replayed"}) {
         if (const auto* value = root.find(key); value && !value->is_bool())
             throw std::invalid_argument{"visual response flag is not boolean"};

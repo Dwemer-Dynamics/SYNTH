@@ -4,7 +4,8 @@
  * playthrough (GET /api/v1/edit/playthrough-profile) fills the Save bar. Without one, only Save and Voice show.
  * Character and Diary each save only their changed fields with PATCH /api/v1/player/background
  * ({purpose: SynthUi.api.EDIT}); leaving with unsaved changes asks first. Each Voice row saves on its own: the voice
- * fields through the same route, Respeech through PATCH /api/v1/edit/config/PLAYER_RESPEECH. Preview speaks the saved
+ * fields through the same route; Speak My Lines, Respeech, Voice My Dialogue Choices and Skip Goodbye Choices through
+ * PATCH /api/v1/edit/config/<key> (CONFIG_ROWS). Preview speaks the saved
  * voice (POST /api/v1/tts/studio) only when pressed, with the session token. Export and Import move the saved biography,
  * appearance and speech style as a file; an import only stages edits.
  */
@@ -22,6 +23,8 @@ SynthUi.page('player', ctx => {
     const VOICE = ['tts_connector_id', 'tts_voice_override', 'tts_elevenlabs_model_id', 'tts_elevenlabs_speed',
         'tts_elevenlabs_stability', 'tts_elevenlabs_similarity_boost', 'tts_elevenlabs_style',
         'tts_elevenlabs_use_speaker_boost', 'tts_elevenlabs_v3_audio_tags'];
+    // Voice rows that are Global Settings rather than player voice fields.
+    const CONFIG_ROWS = ['PLAYER_TTS', 'PLAYER_RESPEECH', 'PLAYER_MENU_VOICE', 'PLAYER_MENU_VOICE_SKIP_GOODBYE'];
     const keys = [...CHARACTER, ...DIARY, ...VOICE];
     const node = key => $('[data-field="' + key + '"]');
     const fields = [...CHARACTER, ...DIARY].map(node);
@@ -265,7 +268,7 @@ SynthUi.page('player', ctx => {
     const moreDetails = $('[data-voice-more]');
     const moreCount = $('[data-more-count]');
     const previewStatus = $('[data-preview-status]');
-    let respeech = null;
+    let configItems = new Map();
     const syncEleven = () => { $('[data-eleven]').hidden = !/elevenlabs/i.test(drivers.get(connectorSelect.value) ?? ''); };
     const paintMore = () => {
         const unsaved = rows.filter(row => moreDetails.contains(row.form) && row.changed()).length;
@@ -683,7 +686,8 @@ SynthUi.page('player', ctx => {
             savesFailed = !current || !any;
             active = current?.items?.[0] ?? null;
             saves = Number(any?.total) || 0;
-            respeech = Array.isArray(config?.items) ? config.items.find(item => item?.key === 'PLAYER_RESPEECH') ?? null : null;
+            configItems = new Map((Array.isArray(config?.items) ? config.items : [])
+                .filter(item => CONFIG_ROWS.includes(item?.key)).map(item => [item.key, item]));
             for (const item of connectors.items ?? []) {
                 drivers.set(String(item.id), String(item.driver ?? ''));
                 connectorSelect.append(h('option', {value: String(item.id), text: item.label || 'Connector #' + item.id}));
@@ -734,22 +738,23 @@ SynthUi.page('player', ctx => {
         if (validSummary(data)) revisions = data.revisions;
         else status(line, 'Saving unavailable. Reload with matching Player assets and server.', 'error');
 
-        // Voice rows: the player voice fields, and Respeech when the Global Setting was read.
+        // Voice rows: the player voice fields, and each Global Setting row that was read.
         const voice = data.voice ?? {};
         $('[data-voice]').hidden = true;
         $('[data-voice-main]').hidden = false;
         moreDetails.hidden = false;
         for (const rowForm of $$('form[data-row]')) {
-            const config = rowForm.dataset.row === 'PLAYER_RESPEECH';
-            if (config && (!respeech || typeof respeech.revision !== 'string')) {
+            const config = CONFIG_ROWS.includes(rowForm.dataset.row);
+            const item = configItems.get(rowForm.dataset.row);
+            if (config && (!item || typeof item.revision !== 'string')) {
                 rowForm.remove();
                 continue;
             }
             const row = makeRow(rowForm, config ? 'config' : 'background');
             if (config) {
-                row.saved = respeech.value === true;
-                row.fallback = respeech.default === true;
-                row.revision = respeech.revision;
+                row.saved = item.value === true;
+                row.fallback = item.default === true;
+                row.revision = item.revision;
             } else if (revisions) {
                 row.show(voice[row.key]);
                 row.saved = row.read();

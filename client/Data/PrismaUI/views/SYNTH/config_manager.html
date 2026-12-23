@@ -124,6 +124,113 @@
         <p id="known-identity" role="status" tabindex="0"></p>
         <footer><button id="known-return" class="button secondary compact" type="button">Back To Results</button></footer>
     </dialog>
+    <dialog id="npc-editor" aria-labelledby="npc-editor-title">
+        <header class="panel-header">
+            <div class="npc-editor-identity">
+                <span id="npc-editor-initial" class="npc-initial" aria-hidden="true"></span>
+                <div>
+                    <h2 id="npc-editor-title">NPC Profile</h2>
+                    <p id="npc-editor-subtitle"></p>
+                </div>
+            </div>
+            <button id="npc-editor-close" class="icon-button" type="button" aria-label="Close Editor">&times;</button>
+        </header>
+        <nav class="npc-editor-tabs" role="tablist" aria-label="NPC Editor Sections">
+            <button class="npc-editor-tab" type="button" role="tab" data-tab="roleplay" aria-controls="npc-tab-roleplay" aria-selected="true">Roleplay</button>
+            <button class="npc-editor-tab" type="button" role="tab" data-tab="relationships" aria-controls="npc-tab-relationships" aria-selected="false">Relationships</button>
+            <button class="npc-editor-tab" type="button" role="tab" data-tab="info" aria-controls="npc-tab-info" aria-selected="false">Details</button>
+            <button class="npc-editor-tab" type="button" role="tab" data-tab="actions" aria-controls="npc-tab-actions" aria-selected="false">Actions</button>
+            <button class="npc-editor-tab" type="button" role="tab" data-tab="schedules" aria-controls="npc-tab-schedules" aria-selected="false">Schedules</button>
+            <button class="npc-editor-tab" type="button" role="tab" data-tab="history" aria-controls="npc-tab-history" aria-selected="false">History</button>
+        </nav>
+        <div class="npc-editor-content">
+            <p id="npc-editor-loading" role="status">Loading NPC...</p>
+            <section id="npc-tab-roleplay" class="npc-editor-panel" role="tabpanel" hidden>
+                <div id="npc-roleplay-fields"></div>
+                <label class="npc-field">
+                    <span>Goals</span>
+                    <textarea id="npc-goals" rows="3" readonly></textarea>
+                    <small class="npc-field-note">Goals are read-only here.</small>
+                </label>
+                <button id="npc-editor-web" class="button secondary compact" type="button" hidden>Edit On Web</button>
+            </section>
+            <section id="npc-tab-info" class="npc-editor-panel" role="tabpanel" hidden>
+                <p class="npc-editor-note">Gender, race and IDs are read from the game.</p>
+                <div id="npc-info-shown" class="npc-editor-grid"></div>
+                <div id="npc-info-fields"></div>
+            </section>
+            <section id="npc-tab-relationships" class="npc-editor-panel" role="tabpanel" hidden>
+                <p id="relation-intro" class="npc-editor-note">Pick an NPC to compare.</p>
+                <div class="relation-picker">
+                    <label class="npc-field">
+                        <span>Other NPC</span>
+                        <input id="relation-search" type="search" maxlength="64" placeholder="Search NPCs">
+                    </label>
+                    <button id="relation-search-button" class="button secondary" type="button">Search</button>
+                </div>
+                <div id="relation-candidates" class="relation-candidates" role="group" aria-label="NPCs To Choose From"></div>
+                <div class="relation-paging">
+                    <button id="relation-back" class="button secondary compact" type="button">Previous</button>
+                    <span id="relation-page"></span>
+                    <button id="relation-next" class="button secondary compact" type="button">Next</button>
+                </div>
+                <div id="relation-direction" class="relation-direction" hidden>
+                    <strong id="relation-direction-label"></strong>
+                    <button id="relation-switch" class="button secondary compact" type="button">Switch Direction</button>
+                </div>
+                <div id="relation-view"></div>
+            </section>
+            <section id="npc-tab-actions" class="npc-editor-panel" role="tabpanel" hidden>
+                <article class="npc-action-card"><p>Travel to this NPC.</p><button class="button secondary" type="button" data-move="visit">Go To NPC</button></article>
+                <article class="npc-action-card"><p>Bring this NPC to you.</p><button class="button secondary" type="button" data-move="teleport">Bring Here</button></article>
+                <article class="npc-action-card"><p>Send this NPC back to where they were.</p><button class="button secondary" type="button" data-move="return">Send Back</button></article>
+                <p class="npc-editor-note">Settings closes first. The result shows on screen.</p>
+            </section>
+            <section id="npc-tab-schedules" class="npc-editor-panel" role="tabpanel" hidden>
+                <p class="npc-editor-note">Where this NPC goes each day.</p>
+                <div class="npc-schedules-head">
+                    <strong id="schedules-count">Schedules</strong>
+                    <button id="schedules-web" class="button secondary compact" type="button" hidden>Edit On Web</button>
+                </div>
+                <div id="schedules-list"></div>
+                <p class="npc-editor-note">Manage Background Life from the SYNTH menu.</p>
+            </section>
+            <section id="npc-tab-history" class="npc-editor-panel" role="tabpanel" hidden>
+                <div class="history-inject">
+                    <label class="npc-field">
+                        <span>Tell This NPC Something</span>
+                        <textarea id="history-text" rows="3" maxlength="4000" placeholder="News, a letter or a rumour this NPC should know."></textarea>
+                    </label>
+                    <button id="history-add" class="button" type="button" title="This NPC learns it now and remembers it.">Add Event</button>
+                </div>
+                <p id="history-note" class="npc-editor-note" role="status"></p>
+                <label class="npc-field history-filter">
+                    <span>Event Type</span>
+                    <select id="history-type">
+                        <option value="">All Types</option>
+                        <option value="dialogue">Dialogue</option>
+                        <option value="player.action">Player Action</option>
+                        <option value="npc.action">NPC Action</option>
+                        <option value="time.skip">Time Skip</option>
+                        <option value="editor.event">Editor Note</option>
+                        <option value="other">Other</option>
+                    </select>
+                </label>
+                <div id="history-list"></div>
+                <div class="relation-paging" id="history-paging">
+                    <button id="history-newer" class="button secondary compact" type="button">Newer</button>
+                    <span id="history-page"></span>
+                    <button id="history-older" class="button secondary compact" type="button">Older</button>
+                </div>
+            </section>
+        </div>
+        <footer class="npc-editor-actions">
+            <span id="npc-editor-status" role="status"></span>
+            <button id="npc-editor-refresh" class="button secondary" type="button">&#8635; Refresh</button>
+            <button id="npc-editor-cancel" class="button secondary" type="button">Close</button>
+            <button id="npc-editor-save" class="button" type="button" disabled>Save</button>
+        </footer>
+    </dialog>
     <dialog id="global-review" aria-labelledby="review-title" aria-describedby="review-summary">
         <h2 id="review-title">Discard Unsaved Changes?</h2>
         <p id="review-summary"></p>

@@ -40,6 +40,11 @@ outcome text the NPC is given. It is pure: it reads a copied turn context and th
 The legacy emission, intent, result and follow-up paths call it through thin hooks. The contract, limits and
 what is not proven are in [docs/CONFIRMED-TRADE.md](../../docs/CONFIRMED-TRADE.md).
 
+## One prompt line per action group
+
+`ACTIONS_FAMILY_LINES` (off by default) makes `ActionFamilyLines` list each family of `ActionDefinitions::FAMILIES` on one
+`AVAILABLE ACTION` line of the reply prompt. Names, descriptions and argument notes stay. Plugin actions keep their own line.
+
 ## Action registry and resolver
 
 Every built-in action is declared once, in `ActionDefinitions` (45 `ActionDeclaration`s in nine families: movement,
@@ -106,6 +111,18 @@ captured for that turn. The game waits up to 8 s for the player to let go, refus
 than 512 units from the player, and reports `succeeded` (detail `item_transferred: ...`) or `rejected` (detail
 `not_released: ...`, `too_far: ...` or `rejected: ...`). The server never moves an item. Ported from CHIM 4
 `TakeHeldItemAction`. Not checked with a live model or in game.
+
+### Interact Recipe
+
+InteractRecipe (`action.interact_recipe`, `Interact_Recipe`) lets the NPC accept a treatment the player describes on the
+wheel ("I bandage your arm"). It is **off by default** (declared `activated: false`; switch it on in the Action Editor)
+because it changes the NPC's Health and limbs. It is offered only on a described wheel action
+(`InteractManager\PlayerAction`), only to a flat game that lists the capability, and only while a recipe is switched on
+(`InteractRecipe::offered`). The prompt lists each recipe's name and effects. The model names a recipe and never an
+amount; the server fills in the steps from `InteractManager\InteractCompositions`. The answering NPC is the only target.
+The game answers one outcome per step, and `boundResultDetail` turns those into the recipe's narration. A recipe edited
+since then gives one plain line. No extra model call is made. Adapted from CHIM 4 Interact compositions. Not checked with
+a live model or in game.
 
 ### Tasks, places and routine
 
@@ -220,7 +237,7 @@ with no model call when it applies. Moved unchanged from `main_synth_pipeline.ph
     was ordered, otherwise the member with the lowest `action_id`; the others get no follow-up line. A member's wait
     consequence is recorded but, as before, history shows only the addressed NPC's.
   - Combat orders first (`CombatDecideFirst`, `COMBAT_DECIDE_FIRST`, off by default; owned v2 player text/audio turn,
-    flat or VR, streamed reply, needs a dedicated decision model or Small Background): while the captured player or addressed NPC is in
+    flat or VR, streamed reply, needs a dedicated decision model or Small Tasks Model): while the captured player or addressed NPC is in
     combat, one decision call (purpose `action.combat_first`, at most 2500 ms, confidence floor 0.55) picks from
     the turn's negotiated catalogue only: Attack on each distinct-named captured visible hostile (at most 6, closest
     first; repeated names are dropped), Surrender while the NPC fights the player, Consume of a stimpak the NPC carries,

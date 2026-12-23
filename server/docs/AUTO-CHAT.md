@@ -39,7 +39,7 @@ Open checks are in [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#auto-chat).
   native reader (older-save cutoffs apply) narrowed to the pair: player input addressed to the
   target and the target's own replies. Witnessed lines of other NPCs and observed vanilla dialogue
   are left out, never relabelled. Player bio and style come from the configured player profile.
-- Model: the configured `CORE_CONNECTOR_PLAYER` row with the existing `HTTP_TIMEOUT`. Supported:
+- Model: the configured `CORE_CONNECTOR_AUTO_CHAT` row, else `CORE_CONNECTOR_PLAYER`, else Small, with the existing `HTTP_TIMEOUT`. Supported:
   the fresh-install default OpenRouter row #2 (non-reasoning `openrouterjson`) and the Quickstart
   non-reasoning `openaijson` row. Any other or advanced configuration (reasoning families, extra
   parameters, unknown metadata) fails closed before config or network.

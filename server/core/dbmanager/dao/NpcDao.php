@@ -179,7 +179,8 @@ class NpcDao
             lower(COALESCE(n.extended_data->>'middle_term_enabled', '')) IN ('1', 'true', 't', 'yes', 'on')
             OR (
                 NOT jsonb_exists(COALESCE(n.extended_data, '{}'::jsonb), 'middle_term_enabled')
-                AND lower(COALESCE(p.metadata->>'MIDDLE_TERM_MEMORY_ENABLED', '')) IN ('1', 'true', 't', 'yes', 'on')
+                AND lower(COALESCE(p.metadata->>'MIDDLE_TERM_MEMORY_ENABLED',
+                    (SELECT config_value FROM public.core_config_setting WHERE scope = 'general' AND config_key = 'MIDDLE_TERM_MEMORY_ENABLED'), '')) IN ('1', 'true', 't', 'yes', 'on')
             )
         )"
         );
@@ -263,10 +264,52 @@ class NpcDao
         ));
     }
 
+    /**
+     * The characters of a playthrough whose own row or profile sets one of two on/off settings, as stored text.
+     *
+     * @return list<array{npc_name: string, learns: ?string, tracked: ?string}>
+     */
+    public function learningSwitches(string $playthroughId, string $learnsKey, string $trackedKey): array
+    {
+        return $this->connection()->fetchAllAssociative(
+            "SELECT * FROM (
+                SELECT n.npc_name,
+                       COALESCE(n.extended_data ->> CAST(:learns AS text), n.metadata ->> CAST(:learns AS text),
+                                p.metadata ->> CAST(:learns AS text)) AS learns,
+                       COALESCE(n.extended_data ->> CAST(:tracked AS text), n.metadata ->> CAST(:tracked AS text),
+                                p.metadata ->> CAST(:tracked AS text)) AS tracked
+                FROM public.core_npc n
+                LEFT JOIN public.core_profiles p ON p.id = n.profile_id
+                WHERE n.npc_name <> 'The Narrator' AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = :playthrough)
+                ORDER BY n.id
+             ) npc WHERE learns IS NOT NULL OR tracked IS NOT NULL",
+            ['learns' => $learnsKey, 'tracked' => $trackedKey, 'playthrough' => $playthroughId]
+        );
+    }
+
     /** Rows ordered by primary key, at most $limit. @return list<AbstractNpc> */
     public function findAll(int $limit = 1000): array
     {
         return array_values($this->fresh()->getRepository(AbstractNpc::class)->findBy([], ['id' => 'ASC'], max(1, $limit)));
+    }
+
+    /**
+     * The character Create Character placed as $formId (eight upper-case hex digits) in this playthrough while no runtime actor
+     * speaks as it yet, or null (core_character_creation, CharacterManager/CharacterCreator). On this DAO's session, so a runtime
+     * registration links the placed actor to the created profile in its own transaction.
+     */
+    public function placedCreatedCharacter(string $playthroughId, string $formId): ?int
+    {
+        $id = $this->connection()->fetchOne(
+            'SELECT c.character_id FROM public.core_character_creation c
+             WHERE c.playthrough_id = ? AND upper(c.bound_rid) = ?
+               AND NOT EXISTS (SELECT 1 FROM public.core_npc_runtime_actor r
+                               WHERE r.playthrough_id = c.playthrough_id AND r.character_id = c.character_id)
+             ORDER BY c.character_id DESC LIMIT 1',
+            [$playthroughId, '0X' . strtoupper($formId)]
+        );
+
+        return $id === false || $id === null ? null : (int) $id;
     }
 
     /**
@@ -525,6 +568,22 @@ class NpcDao
         return $this->connection()->executeStatement("UPDATE public.core_npc SET extended_data =
                 (COALESCE(extended_data, '{}'::jsonb) - 'PRIVATE_THOUGHTS_ENABLED') || ?::jsonb
             WHERE id = ? AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object')", [$override, $id]) > 0;
+    }
+
+    /**
+     * Sets one of the NPC's own switches, Recollections (middle_term_enabled) or Auto Greeting (salutation_after_a_while), or
+     * removes it (null) so its profile decides again. Everything else in extended_data stays.
+     */
+    public function setOwnSwitch(int $id, string $key, ?bool $enabled): bool
+    {
+        if (!in_array($key, ['middle_term_enabled', 'salutation_after_a_while'], true)) {
+            throw new \InvalidArgumentException('Unknown NPC switch.');
+        }
+        $override = $enabled === null ? '{}' : json_encode([$key => $enabled], JSON_THROW_ON_ERROR);
+
+        return $this->connection()->executeStatement("UPDATE public.core_npc SET extended_data =
+                (COALESCE(extended_data, '{}'::jsonb) - ?::text) || ?::jsonb
+            WHERE id = ? AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object')", [$key, $override, $id]) > 0;
     }
 
     /** Replace only relationships under the recorded edit's row lock. Keep sibling JSON numbers out of PHP. */
@@ -934,17 +993,36 @@ class NpcDao
         }
     }
 
-    /** Select the latest delivered line first so an ineligible speaker never reveals an older profile. */
-    public function previewSpeaker(array $session): ?array
+    /** NPCs with a delivered line in the loaded game, newest first. @return list<array{id: int, name: string}> */
+    public function previewSpeakers(array $session): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(<<<'SQL'
+            SELECT n.id, left(n.npc_name, 100) AS name
+              FROM (SELECT speaker_identity_id, max(receipt_at) AS last_at FROM public.core_dialogue_utterance
+                     WHERE session_id = ? AND generation = ? AND state IN ('spoken','presented') AND receipt_at IS NOT NULL
+                     GROUP BY speaker_identity_id) u
+              JOIN public.core_npc n ON n.actor_identity_id = u.speaker_identity_id AND n.npc_name <> 'The Narrator'
+             ORDER BY u.last_at DESC, n.id LIMIT 50
+            SQL, [$session['session_id'], $session['active_generation']]);
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'name' => (string) $row['name']], $rows);
+    }
+
+    /**
+     * Select the latest delivered line first so an ineligible speaker never reveals an older profile. $npc picks that NPC's
+     * latest line instead of the newest one of all.
+     */
+    public function previewSpeaker(array $session, ?int $npc = null): ?array
     {
         $plan = CharacterDao::PREVIEW_PLAN;
+        $speaker = $npc === null ? '' : 'AND speaker_identity_id = (SELECT actor_identity_id FROM public.core_npc WHERE id = ?)';
         $row = $this->connection()->fetchAssociative(<<<SQL
             WITH last_line AS (
                 SELECT session_id, generation, request_id, turn_id, speaker_identity_id, context_sequence, receipt_at,
                        prompt_call_id, prompt_plan_sha256
                   FROM public.core_dialogue_utterance
                  WHERE session_id = ? AND generation = ? AND state IN ('spoken','presented')
-                   AND receipt_at IS NOT NULL
+                   AND receipt_at IS NOT NULL $speaker
                  ORDER BY receipt_at DESC, created_at DESC, line_id DESC LIMIT 1
             )
             SELECT n.id, left(n.npc_name, 100) AS name,
@@ -995,7 +1073,7 @@ class NpcDao
               LEFT JOIN public.core_config_setting setting ON setting.scope = 'general'
                    AND setting.config_key = 'PROMPT_CONTEXT_OPTIONS'
              WHERE NOT EXISTS (SELECT 1 FROM public.core_npc other WHERE other.actor_identity_id = a.id AND other.id <> n.id)
-            SQL, [$session['session_id'], $session['active_generation'], $session['playthrough_id']]);
+            SQL, [$session['session_id'], $session['active_generation'], ...($npc === null ? [] : [$npc]), $session['playthrough_id']]);
 
         return $row === false ? null : $row;
     }

@@ -114,7 +114,7 @@ function isIndividualMemoryEnabledForNpc($npcName)
     return $enabled;
 }
 
-/** Return the newest completed dialogue summary older than the live context window. */
+/** Return the newest completed dialogue summaries older than the live context window, oldest first. */
 function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
 {
     $npcName = trim((string)$npcName);
@@ -135,8 +135,8 @@ function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
     try {
         if ($native) {
             // The locked history scope selects the responder ID. The label only checks the caller.
-            $rows = synth_memory_recall(\Synth\Bootstrap::db(),$npcName,[],$contextWindowFloor,recent:true);
-            $row = $rows[0] ?? [];
+            $rows = synth_memory_recall(\Synth\Bootstrap::db(),$npcName,[],$contextWindowFloor,recent:true,
+                scenes:(int) (\Synth\Managers\ConfigManager\ConfigManager::shared()->effective('SHORT_TERM_MEMORY_SCENES') ?? 1));
         } else {
             $scopeConditionSql = dataGetMemoryScopeConditionSql($npcName);
             $companionConditionSql = dataGetMemoryCompanionConditionSql(
@@ -144,8 +144,8 @@ function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
                 'companions',
                 'classifier'
             );
-            $row = \Synth\Core\DbManager\Dao\MemoryDao::current(\Synth\Bootstrap::db())->newestDialogueSummaryBefore(
-                $scopeConditionSql, $companionConditionSql, intval($contextWindowFloor));
+            $rows = [\Synth\Core\DbManager\Dao\MemoryDao::current(\Synth\Bootstrap::db())->newestDialogueSummaryBefore(
+                $scopeConditionSql, $companionConditionSql, intval($contextWindowFloor))];
         }
     } catch (SYNTHProtocolCancelled $exception) {
         throw $exception;
@@ -154,14 +154,14 @@ function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
         return [];
     }
 
-    $summary = trim(strval($row['summary'] ?? ''));
-    if ($summary === '') {
-        return [];
+    $messages = [];
+    foreach (array_reverse($rows) as $row) {
+        $summary = trim(strval($row['summary'] ?? ''));
+        if ($summary !== '') {
+            $messages[] = ['role' => 'user', 'content' => "#MEMORY: {$npcName} remembers this recent summary: [{$summary}]"];
+        }
     }
-    return [[
-        'role' => 'user',
-        'content' => "#MEMORY: {$npcName} remembers this recent summary: [{$summary}]",
-    ]];
+    return $messages;
 }
 
 function dataGetMemoryScopeConditionSql($npcName)
@@ -238,59 +238,11 @@ function DataSearchMemory($rawstring,$npcfilter,$timeThreshold=0) {
         $kwStringAny=implode(" | ",$rawstring);
         $kwStringAll=implode(" & ",$rawstring);
 
-    } else if (isMinimeT5Enabled()) {
-        // MiniMe keyword extraction
-        Logger::info("Using minime-t5 context");
-        $TEST_TEXT = synthNormalizeMemorySearchInput($rawstring);
-
-        $keywords=minimeExtract($TEST_TEXT);
-        $reponse=json_decode($keywords,true);
-
-        //print_r($reponse);
-
-        if (isset($reponse["is_memory_recall"]) && $reponse["is_memory_recall"]=="No") {
+    } else if (isMinimeEnabled()) {
+        // MiniMe v2 only says whether the line asks to recall; the keywords come from the text below.
+        if (minimeDetectMemory(synthNormalizeMemorySearchInput($rawstring)) === false) {
             return "";
-        } else  if (isset($reponse["is_memory_recall"])) {
-
-            if (isset($reponse["version"]) && $reponse["version"]==2) {
-                $altKeywords=explode(" ",lastNames(15,["inputtext"]));
-                $altKeywords=[];
-                $keywords=explode(" ",strtr($reponse["generated_tags"],["remember"=>"","Remember"=>""]));
-                $kwStringAny=implode(" | ",$keywords);
-                $kwStringAll=implode(" & ",$keywords);
-                $result = array_unique($keywords);
-            } else {
-                $altKeywords=explode(" ",lastNames(15,["inputtext"]));
-                $altKeywords=[];
-                $keywords=explode("|",strtr($reponse["generated_tags"],["remember"=>"","Remember"=>""]));
-                array_merge($keywords,$altKeywords);
-                $kw=[];
-
-                foreach ($keywords as $tag) {
-                    if (strlen($tag)<4)
-                        continue;
-
-
-                    $lkwPre="";
-                    foreach (explode(" ",$tag) as $stag) {
-                        $lkwPre.=ucfirst($stag);
-                    }
-
-                    //$lkw=hashtagify($tag);
-                    $lkw="#$lkwPre";
-
-                    if ($lkw) {
-                        $kw=array_merge($kw,explode(" ",$lkw));
-                    }
-                }
-                $result = array_unique($kw);
-
-                $kwStringAny=implode(" | ",$result);
-                $kwStringAll=implode(" & ",$result);
-            }
-            Logger::debug("CONTEXT SEARCH KEYWORDS FROM MINIME: ".print_r($result,true));
         }
-
     }
 
     if (empty($kwStringAll)) {
@@ -369,70 +321,16 @@ function DataSearchMemoryByVector($rawstring,$npcfilter,$useContextKw=false,$tim
             $kwStringAny=implode(" ",$rawstring);
             $kwStringAll=implode(" ",$rawstring);
 
-        } else if (isMinimeT5Enabled()) {
-            // MiniMe keyword extraction
-            Logger::info("Using minime-t5 context");
-            error_log("[DataSearchMemoryByVector] Using minime-t5 context");
+        } else if (isMinimeEnabled()) {
             $TEST_TEXT = synthNormalizeMemorySearchInput($rawstring);
-
-            error_log("[DataSearchMemoryByVector start] minimeExtract : " . (microtime(true) - $localStartTime) . " seconds");
             $TEST_TEXT = preg_replace('/[(),;:!?."\'-]/', ' ', $TEST_TEXT);
             $TEST_TEXT = preg_replace('/\s+/', ' ', trim($TEST_TEXT));
 
-            if (\Synth\Bootstrap::has('PATCH_BYPASS_MINIME_EXTRACT') && \Synth\Bootstrap::config("PATCH_BYPASS_MINIME_EXTRACT")) {
-                error_log("[DataSearchMemoryByVector ] PATCH_BYPASS_MINIME_EXTRACT");
-                $keywords=json_encode(["is_memory_recall"=>"Yes"]);
-            } else {
-                $keywords=minimeExtract($TEST_TEXT,true);// Only to check if memory is needed
-            }
-
-            error_log("[DataSearchMemoryByVector end] minimeExtract : " . (microtime(true) - $localStartTime) . " seconds");
-            $reponse=json_decode($keywords,true);
-
-            error_log("[DataSearchMemoryByVector end] minimeExtract : " .print_r($reponse,true));
-
-
-            if (isset($reponse["is_memory_recall"]) && $reponse["is_memory_recall"]=="No") {
+            // MiniMe v2 /memory-trigger decides whether memory is needed, unless the caller already asked for a search.
+            $bypass = \Synth\Bootstrap::has('PATCH_BYPASS_MINIME_EXTRACT') && \Synth\Bootstrap::config("PATCH_BYPASS_MINIME_EXTRACT");
+            if (!$bypass && minimeDetectMemory($TEST_TEXT) === false) {
                 return null;
-
-            }/* else  if (isset($reponse["is_memory_recall"])) {
-
-                if (isset($reponse["version"]) && $reponse["version"]==2) {
-                    $altKeywords=explode(" ",lastNames(15,["inputtext"]));
-                    $altKeywords=[];
-                    $keywords=explode(" ",strtr($reponse["generated_tags"],["remember"=>"","Remember"=>""]));
-                    $result = array_unique($keywords);
-
-                } else {
-                    $altKeywords=explode(" ",lastNames(15,["inputtext"]));
-                    $altKeywords=[];
-                    $keywords=explode("|",strtr($reponse["generated_tags"],["remember"=>"","Remember"=>""]));
-                    array_merge($keywords,$altKeywords);
-                    $kw=[];
-
-                    foreach ($keywords as $tag) {
-                        if (strlen($tag)<4)
-                            continue;
-
-
-                        $lkwPre="";
-                        foreach (explode(" ",$tag) as $stag) {
-                            $lkwPre.=ucfirst($stag);
-                        }
-
-                        //$lkw=hashtagify($tag);
-                        $lkw="$lkwPre";
-
-                        if ($lkw) {
-                            $kw=array_merge($kw,explode(" ",$lkw));
-                        }
-                    }
-                    $result = array_unique($kw);
-
-
-                }
-                Logger::debug("CONTEXT SEARCH KEYWORDS FROM MINIME: ".print_r($result,true));
-            }*/
+            }
 
         } else {
             error_log("[DataSearchMemoryByVector] Minime disabled; using dumb context fallback.");

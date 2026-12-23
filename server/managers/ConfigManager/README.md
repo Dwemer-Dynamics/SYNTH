@@ -8,8 +8,11 @@ over queued tools, ambient captures and repeatable work. A busy slot never selec
 existing timeout. A dispatched diary with an unknown outcome stops until reviewed. Relationships retain their retry cap.
 
 Unassigned summaries, recollections, profile generation and Director tasks can use Standard. This can incur provider
-charges. Check saved assignments before enabling it. Dedicated Decisions and Small Background retain their own routing
+charges. Check saved assignments before enabling it. Decision Model and Small Tasks Model retain their own routing
 and feature switches. PipVision still requires a vision connector. Unnamed vision endpoints have no shared model identity.
+
+`CONVERSATIONS_REPLIES_AT_ONCE` (Settings → Conversations, 2 by default) at 1 gives dialogue replies one shared slot over
+every model, with the same priorities and waits. Workers and page tools are outside it. Single Model Mode replaces it.
 
 ## Runtime lane
 
@@ -37,6 +40,28 @@ and gives no evidence that the NPC is nearby.
 **Edit on the web** uses the separately guarded NPC dashboard. The browser receives the
 playthrough, plugin and six-digit local placement ID. The dashboard resolves a unique linked
 row before redirecting. No session, selection handle or page witness goes in the link.
+
+## In-game NPC editor
+
+Settings > NPCs opens CHIM 4's NPC editor for a Known NPC or a wheel group member. Its Roleplay
+and Details tabs edit ten text columns through `NativeNpcEditor` on the profiles route (see
+`docs/PROTOCOL.md#flat-npc-editor`). The placement is resolved by `Npc::editorIdForActor`, as the
+web handoff does. A save is the web NPC editor's PATCH (`CommittedEvents::editNpc` around
+`EntityEditor::update`), with a revision check inside that locked transaction because the in-game
+editor keeps its read open. Gender, race, base and reference IDs, goals, the profile assignment and
+every other column stay on the web NPC editor.
+
+## In-game NPC editor tabs
+
+`NativeNpcTabs` adds the Relationships and Schedules tabs (`docs/PROTOCOL.md#flat-npc-editor-tabs`). The
+picker lists the playthrough's non-player characters, eight a page. A pair save is the web editor's PUT:
+the same validation, compare-and-set revision and private notes left as stored. Schedules are read-only;
+edits stay on the web. Actions run in the game after Settings closes, as the web editor's moves do.
+
+## In-game NPC editor History
+
+The History tab pages the NPC's events (`NpcRecentHistory`) and adds editor notes through `NpcEditorEvent`, owner only.
+The type filter only filters the loaded page, as in CHIM 4. Deleting a note stays on the web.
 
 ## Follower profile
 
@@ -75,9 +100,12 @@ empty strings. Sort for display only after reading the first 500 by ascending ID
 ## Common favorites
 
 The dashboard reads and changes one star at a time through settings/favorites. The ordered
-meta row ui.favorite_settings contains IDs only. Missing uses 16 page shortcuts. Empty stays
+meta row ui.favorite_settings contains IDs only. Missing uses CHIM 4's default stars. Empty stays
 empty. Unknown stored IDs keep their places and count against the 60-entry and 3840-byte limits.
 Reload on conflict. Save All and presets do not write this preference.
+FavoriteSettings::PAGE_ROWS names the starred rows that save elsewhere: the Narrator's stage-direction fields and the
+default profile's NPC Voice. settings.js starKey() makes the same IDs. The PLAYER_ rows are edited on the Player page, so
+Common links to them.
 
 FavoriteSettings::flat projects the eight switch positions. Its revision includes hidden entries.
 Only call setFlat after verifying native edit authority and locking the session and switches in

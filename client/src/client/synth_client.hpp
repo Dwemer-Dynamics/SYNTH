@@ -14,6 +14,8 @@
 #include "protocol/v1_codec.hpp"
 #include "protocol/recent_history.hpp"
 #include "protocol/item_describe_codec.hpp"
+#include "protocol/player_menu_voice_codec.hpp"
+#include "protocol/silent_line_codec.hpp"
 #include "net/notify_wake.hpp"
 #include "features/plugins/PluginActions.h"
 
@@ -144,6 +146,8 @@ struct VisualOutcome final {
     std::string turn_id;
     std::string capture_id;
     std::string detail;
+    // What an accepted capture was answered with when it was not described, such as view_limit.
+    std::string code{};
 };
 
 namespace director { class DirectorSceneRequest; }
@@ -259,6 +263,24 @@ public:
         return options_.protocol_version == 2 &&
             std::ranges::find(options_.capabilities, "dialogue.delivery_receipts") != options_.capabilities.end() &&
             std::ranges::find(options_.capabilities, "dialogue.turn_ownership") != options_.capabilities.end();
+    }
+    // The server's Next Conversation Delay and Nearby Talk Volume from this session's accepted init, or none.
+    [[nodiscard]] std::optional<protocol_native::ConversationTuning> conversation_tuning() const noexcept {
+        const auto packed = conversation_tuning_.load(std::memory_order_acquire);
+        if (packed == 0) return std::nullopt;
+        return protocol_native::ConversationTuning{(packed >> 8) & 0x3FFU, packed & 0xFFU};
+    }
+    // The server's spoken line timing from this session's accepted init (dialogue.speech_timing.v1), or none.
+    [[nodiscard]] std::optional<protocol_native::SpeechTiming> speech_timing() const noexcept {
+        return protocol_native::SpeechTiming::unpack(speech_timing_.load(std::memory_order_acquire));
+    }
+    // Voice Silent Game Lines from this session's accepted init (dialogue.silent_lines.v1), or none while it is off.
+    [[nodiscard]] std::optional<protocol_native::SilentLines> silent_lines() const noexcept {
+        return protocol_native::SilentLines::unpack(silent_lines_.load(std::memory_order_acquire));
+    }
+    // The server's open mic rows from this session's accepted init (audio.open_mic_settings.v1), or none.
+    [[nodiscard]] std::optional<protocol_native::OpenMicSettings> open_mic_settings() const noexcept {
+        return protocol_native::OpenMicSettings::unpack(open_mic_settings_.load(std::memory_order_acquire));
     }
     [[nodiscard]] bool timed_rechat_ready() const noexcept {
         return timed_rechat_.load() && rechat_scene_ready() && delivery_receipts_ready();
@@ -411,6 +433,19 @@ public:
         if (!place_vision_known_pending_.exchange(false, std::memory_order_acq_rel)) return std::nullopt;
         std::scoped_lock state_lock{state_mutex_};
         return std::exchange(place_vision_known_, std::nullopt);
+    }
+    // Background NPC looks (vision.npc_background.v1): the same rules, granted by an init that carried npc_vision.
+    [[nodiscard]] bool npc_vision_ready() const noexcept {
+        return npc_vision_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] std::optional<std::vector<std::string>> take_npc_vision_known() {
+        if (!npc_vision_known_pending_.exchange(false, std::memory_order_acq_rel)) return std::nullopt;
+        std::scoped_lock state_lock{state_mutex_};
+        return std::exchange(npc_vision_known_, std::nullopt);
+    }
+    // NPC view pictures (vision.npc_view.v1): the same rules, granted by an init that carried npc_view.
+    [[nodiscard]] bool npc_view_ready() const noexcept {
+        return npc_view_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
     [[nodiscard]] bool social_tasks_ready() const noexcept {
         return social_tasks_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -732,6 +767,10 @@ public:
             vr_wait_negotiated_.store(false, std::memory_order_release);
             native_turn_negotiated_.store(false, std::memory_order_release);
             timed_rechat_.store(false);
+            conversation_tuning_.store(0, std::memory_order_release);
+            speech_timing_.store(0, std::memory_order_release);
+            open_mic_settings_.store(0, std::memory_order_release);
+            silent_lines_.store(0, std::memory_order_release);
             delivery_receipts_negotiated_.store(false, std::memory_order_release);
             conversation_negotiated_.store(false, std::memory_order_release);
             // A new generation is a load or reconnect: the old conversation never carries over.
@@ -754,6 +793,8 @@ public:
             item_effects_negotiated_.store(false, std::memory_order_release);
             isolated_render_negotiated_.store(false, std::memory_order_release);
             place_vision_negotiated_.store(false, std::memory_order_release);
+            npc_vision_negotiated_.store(false, std::memory_order_release);
+            npc_view_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
             enemy_awareness_negotiated_.store(false, std::memory_order_release);
@@ -864,6 +905,19 @@ public:
                 std::memory_order_release);
             timed_rechat_.store((supported_init || vr_runtime) && status->rechat_timing &&
                 std::ranges::find(options_.capabilities, "speech.rechat_timing.v1") != options_.capabilities.end());
+            conversation_tuning_.store(framed_init && status->conversation_tuning &&
+                std::ranges::find(options_.capabilities, "dialogue.conversation_tuning.v1") != options_.capabilities.end()
+                ? 0x80000000U | (status->conversation_tuning->delay_seconds << 8) | status->conversation_tuning->volume_percent : 0U,
+                std::memory_order_release);
+            speech_timing_.store(framed_init && status->speech_timing &&
+                std::ranges::find(options_.capabilities, "dialogue.speech_timing.v1") != options_.capabilities.end()
+                ? status->speech_timing->pack() : 0U, std::memory_order_release);
+            open_mic_settings_.store(framed_init && status->open_mic &&
+                std::ranges::find(options_.capabilities, "audio.open_mic_settings.v1") != options_.capabilities.end()
+                ? status->open_mic->pack() : 0U, std::memory_order_release);
+            silent_lines_.store(framed_init && status->silent_lines &&
+                std::ranges::find(options_.capabilities, "dialogue.silent_lines.v1") != options_.capabilities.end()
+                ? status->silent_lines->pack() : 0U, std::memory_order_release);
             conversation_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->conversation && uses_conversation_contract(),
                 std::memory_order_release);
@@ -945,6 +999,18 @@ public:
             place_vision_known_ = place_vision_negotiated_.load(std::memory_order_acquire)
                 ? status->place_vision_known : std::nullopt;
             place_vision_known_pending_.store(place_vision_known_.has_value(), std::memory_order_release);
+            npc_vision_negotiated_.store(supported_init && options_.runtime_variant == "flat" && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->npc_vision &&
+                std::ranges::find(options_.capabilities, "vision.npc_background.v1") != options_.capabilities.end(),
+                std::memory_order_release);
+            // The NPCs that already have a look; the session never picks them.
+            npc_vision_known_ = npc_vision_negotiated_.load(std::memory_order_acquire)
+                ? status->npc_vision_known : std::nullopt;
+            npc_vision_known_pending_.store(npc_vision_known_.has_value(), std::memory_order_release);
+            npc_view_negotiated_.store(supported_init && options_.runtime_variant == "flat" && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->npc_view &&
+                std::ranges::find(options_.capabilities, "vision.npc_view.v1") != options_.capabilities.end(),
+                std::memory_order_release);
             social_tasks_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->social_tasks &&
                 std::ranges::find(options_.capabilities,"social.tasks.v1")!=options_.capabilities.end() &&
@@ -1908,21 +1974,22 @@ private:
         if (suggestions && !suggestions_ready()) return {409, {}};
         const bool narrator = route == "narrator/native";
         const bool reader = globals || narrator || route == "diary/page" || route == "bgl/page" || route == "bgl/action" || route == "bgl/map" || route == "context/exchange";
+        const bool creator = route == "character/creator";  // Create Character (client/menu_creator.hpp)
         if (route == "context/exchange" && !gift_menu_ready()) return {409, {}};
         if ((route == "bgl/page" || route == "bgl/action" || route == "bgl/map") && !background_life_allowed()) return {409, {}};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
-            if ((reader || profile || suggestions || route == "dialogue/scene-note") && !expected) return {409, {}};
+            if ((reader || profile || suggestions || creator || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
                 expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (route == "context/exchange" ? 2048U :
-                    inspection && profileEditorBody(body) ? 8192U : narrator ? narratorLibraryBodyLimit : reader ? 1024U : profile ? 20480U : 4096U) ||
-                (!reader && !profile && !suggestions && route != "dialogue/scene-note"))) return {409, {}};
+                    inspection && npcEditorBody(body) ? 32768U : inspection && profileEditorBody(body) ? 8192U : narrator ? narratorLibraryBodyLimit : reader ? 1024U : profile ? 20480U : creator ? 40960U : 4096U) ||
+                (!reader && !profile && !suggestions && !creator && route != "dialogue/scene-note"))) return {409, {}};
         }
-        if (!reader && !suggestions && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
+        if (!reader && !suggestions && !creator && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
             throw std::invalid_argument{"unknown chat panel route"};
         try {
-            const bool direct = reader || profile || suggestions || route == "dialogue/scene-note";
+            const bool direct = reader || profile || suggestions || creator || route == "dialogue/scene-note";
             if (direct && (!(suggestions ? suggestions_ready() : paired_menu_routes_ready()) || !transport_.supports_direct_menu())) return {0, {}};
             if (expected && !token.generation().valid()) return {409, {}};
             HttpRequest request{
@@ -1930,9 +1997,9 @@ private:
                 .target = "/api/v1/" + std::string{route},
                 .content_type = "application/json",
                 .body = std::move(body),
-                .timeout_ms = 8'000,
+                .timeout_ms = creator ? 10'000U : 8'000U,
                 .accept = "application/json",
-                .maximum_response_bytes = inspection ? 524288U : route == "settings/globals" ? 4096U : (globals || route == "context/exchange") ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
+                .maximum_response_bytes = inspection ? 524288U : route == "settings/globals" ? 4096U : (globals || route == "context/exchange") ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : creator ? 262144U : 16384U) : 256U * 1024U,
             };
 #if !defined(SYNTH_WITH_F4SEVR)
             request.common = common;
@@ -2360,12 +2427,21 @@ public:
             require_ready();
             if (interaction_mode != "store_only" && interaction_mode != "describe" &&
                 interaction_mode != "npc_portrait" && interaction_mode != "action_describe" &&
-                interaction_mode != "place_describe") {
+                interaction_mode != "place_describe" && interaction_mode != "npc_describe" &&
+                interaction_mode != "npc_view") {
                 throw std::invalid_argument{"invalid visual interaction mode"};
             }
             // A background place look names no subject and needs the init's place_vision grant (flat v2 only).
             if (interaction_mode == "place_describe" && (subject || !place_vision_negotiated_.load(std::memory_order_acquire))) {
                 throw std::invalid_argument{"place_describe requires the place_vision grant and no subject"};
+            }
+            // A background NPC look names its NPC and needs the init's npc_vision grant (flat v2 only).
+            if (interaction_mode == "npc_describe" && (!subject || !npc_vision_negotiated_.load(std::memory_order_acquire))) {
+                throw std::invalid_argument{"npc_describe requires the npc_vision grant and a subject"};
+            }
+            // An NPC view picture names the NPC whose view it shows and needs the init's npc_view grant (flat v2 only).
+            if (interaction_mode == "npc_view" && (!subject || !npc_view_negotiated_.load(std::memory_order_acquire))) {
+                throw std::invalid_argument{"npc_view requires the npc_view grant and a subject"};
             }
             // Use PipVision names its action, on a v2 flat session only; no other mode names one.
             if ((interaction_mode == "action_describe") != !action_id.empty() ||
@@ -2428,6 +2504,7 @@ public:
                 return outcome;
             }
             outcome.detail = response.detail;
+            outcome.code = response.code;
             if (result.response.status < 200 || result.response.status >= 300 || !response.ok) {
                 outcome.status = RequestStatus::http_failure;
                 if (outcome.detail.empty()) {
@@ -2796,6 +2873,78 @@ public:
             return protocol_native::decode_item_describe_result(result.response.body);
         } catch (const std::exception&) {
             return std::nullopt;
+        }
+    }
+
+    // Network worker: one Voice My Dialogue Choices request (POST /api/v1/player/menu-voice) for `generation`. The JSON
+    // outcome, or `voiced` with the WAV body; nullopt when the session moved on, the request failed or the answer was
+    // malformed.
+    [[nodiscard]] std::optional<protocol_native::PlayerMenuVoiceAnswer> player_menu_voice(
+        const protocol_native::PlayerMenuVoiceRequest& request, std::uint64_t generation, const Cancelled& cancelled) {
+        try {
+            std::string body;
+            {
+                std::scoped_lock state_lock{state_mutex_};
+                require_ready();
+                if (generation != generation_) return std::nullopt;
+                body = protocol_native::encode_player_menu_voice(options_.runtime_session_id, generation_, request);
+            }
+            const auto result = transport_.send(HttpRequest{
+                .method = HttpMethod::post,
+                .target = "/api/v1/player/menu-voice",
+                .content_type = "application/json",
+                .body = std::move(body),
+                .timeout_ms = request.probe ? 4'000U : 10'000U,
+                .accept = request.probe ? "application/json" : "audio/wav, application/json",
+                .maximum_response_bytes = request.probe ? 1024U : 8U * 1024U * 1024U,
+            }, [this, &cancelled] { return halted_.load(std::memory_order_acquire) || (cancelled && cancelled()); });
+            if (!result.delivered() || result.response.status != 200) return std::nullopt;
+            const auto& response = result.response;
+            if (!request.probe && response.content_type.starts_with("audio/wav")) {
+                if (response.body.size() <= 44 || !response.body.starts_with("RIFF") || response.body.compare(8, 4, "WAVE") != 0)
+                    return std::nullopt;
+                const auto* first = reinterpret_cast<const std::byte*>(response.body.data());
+                return protocol_native::PlayerMenuVoiceAnswer{"voiced", false,
+                    std::make_shared<const std::vector<std::byte>>(first, first + response.body.size())};
+            }
+            return protocol_native::decode_player_menu_voice_result(response.body);
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+
+    // Network worker: one Voice Silent Game Lines request (POST /api/v1/npc/silent-line) for `generation`. The WAV body,
+    // or null when the server has no voice for the line, the session moved on or the request failed.
+    [[nodiscard]] std::shared_ptr<const std::vector<std::byte>> silent_line(
+        const protocol_native::SilentLineRequest& request, std::uint64_t generation, const Cancelled& cancelled) {
+        try {
+            std::string body;
+            {
+                std::scoped_lock state_lock{state_mutex_};
+                require_ready();
+                if (generation != generation_) return {};
+                body = protocol_native::encode_silent_line(options_.runtime_session_id, generation_, request);
+            }
+            const auto result = transport_.send(HttpRequest{
+                .method = HttpMethod::post,
+                .target = "/api/v1/npc/silent-line",
+                .content_type = "application/json",
+                .body = std::move(body),
+                .timeout_ms = 10'000U,
+                .accept = "audio/wav, application/json",
+                .maximum_response_bytes = 8U * 1024U * 1024U,
+            }, [this, &cancelled] { return halted_.load(std::memory_order_acquire) || (cancelled && cancelled()); });
+            if (!result.delivered() || result.response.status != 200) return {};
+            const auto& response = result.response;
+            if (!response.content_type.starts_with("audio/wav")) {
+                (void)protocol_native::decode_silent_line_result(response.body);
+                return {};
+            }
+            if (response.body.size() <= 44 || !response.body.starts_with("RIFF") || response.body.compare(8, 4, "WAVE") != 0) return {};
+            const auto* first = reinterpret_cast<const std::byte*>(response.body.data());
+            return std::make_shared<const std::vector<std::byte>>(first, first + response.body.size());
+        } catch (const std::exception&) {
+            return {};
         }
     }
 
@@ -3571,6 +3720,10 @@ private:
     std::atomic_bool filler_negotiated_{};
     std::atomic_bool native_turn_negotiated_{}, vr_wait_negotiated_{};
     std::atomic_bool timed_rechat_{};
+    std::atomic<std::uint64_t> speech_timing_{}; // 0, or SpeechTiming::pack().
+    std::atomic<std::uint64_t> open_mic_settings_{}; // 0, or OpenMicSettings::pack().
+    std::atomic<std::uint32_t> silent_lines_{}; // 0, or SilentLines::pack().
+    std::atomic<std::uint32_t> conversation_tuning_{}; // 0, or 1 << 31 | delay_seconds << 8 | volume_percent.
     std::atomic_bool delivery_receipts_negotiated_{};
     std::atomic_bool conversation_negotiated_{};
     ConversationContinuity conversation_;
@@ -3598,6 +3751,10 @@ private:
     std::atomic_bool music_performance_negotiated_{};
     std::optional<std::vector<std::string>> place_vision_known_;  // guarded by state_mutex_
     std::atomic_bool place_vision_known_pending_{};
+    std::atomic_bool npc_vision_negotiated_{};
+    std::optional<std::vector<std::string>> npc_vision_known_;  // guarded by state_mutex_
+    std::atomic_bool npc_vision_known_pending_{};
+    std::atomic_bool npc_view_negotiated_{};
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;
     std::atomic_bool halted_{};

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Synth\Drivers\Itt\Drivers;
 
 use Synth\Drivers\Itt\Exception\IttException;
+use Synth\Drivers\Llm\Logging\MediaRequestRecorder;
 
 /** Image reading, JSON transport and answer extraction shared by the ITT drivers. */
 final class IttHttp
@@ -63,6 +64,9 @@ final class IttHttp
         }
         $curlError = curl_error($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+        if (class_exists(MediaRequestRecorder::class)) {
+            MediaRequestRecorder::noteTransport($status);
+        }
         curl_close($curl);
 
         if (!is_string($raw) || $raw === '' || $status < 200 || $status >= 300) {

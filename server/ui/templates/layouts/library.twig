@@ -11,7 +11,7 @@
   when it overrides styles; its scripts block must call parent() before its own module.
 #}
 {% extends 'layouts/page.twig' %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css?v=tablet-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css?v=wp22-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -27,7 +27,7 @@
         <a class="button" href="{{ api_root_path }}/library/{{ library.kind }}/example.csv" download>Example CSV</a>
         <a class="button" href="{{ api_root_path }}/library/{{ library.kind }}/export.csv" download>Export yours</a>
         {% if library.kind == 'worldknowledge' %}<button type="button" data-library-sync>Sync stock catalog</button>{% endif %}
-        <button type="button" class="danger" data-library-delete-all>Delete all of yours</button>
+        <button type="button" class="btn-danger" data-library-delete-all>Delete all of yours</button>
     </div>
     <p class="synth-status" data-library-files-status role="status"></p>
 </details>
@@ -80,4 +80,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/library.js?v=library-review-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/library.js?v=wp20-1" defer></script>{% endblock %}

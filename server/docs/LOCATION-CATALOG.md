@@ -24,7 +24,7 @@ Persistence follows [SCHEMA-REDESIGN.md](SCHEMA-REDESIGN.md) (PR #63): ORM entit
 | Records keyed by plugin + local FormID, decoded from a runtime rid with a plugin manifest sent first | The **client decodes** and sends `(origin_plugin, local_form_id)` | The SYNTH client already decodes every form through the loaded-plugin manifest (`location_ref`, `location_ancestry`). The server never sees a load-order FormID in the catalog, so a manifest cannot be stale or missing. |
 | Two HTTP endpoints, `batch` and `upsert` | One v2 event, `location_catalog`, with `mode` `batch` or `upsert` | SYNTH has one entry point (`main.php`), one envelope and one capability negotiation. A new endpoint would need its own authentication of session and lane. |
 | `hold_location_id`, walled-city worldspaces sharing Tamriel's map | `region_location_id` (nearest `LocTypeCity`/settlement-class ancestor, below) and worldspace-level `uses_parent_map` | Fallout 4 has no holds. It has one large map (the Commonwealth) and separate DLC worldspaces with their own maps. |
-| Curated and player-created rows (`kind` `curated`/`player`) | Player-named places in their own table, `core_location_place` (section 9); no curated kind | `core_location` keeps the game's own locations only (`kind = 'game'`, plugin and base id required and unique). A named place is a centre on a map and a radius, owned by one playthrough, which is chevo's player kind. Shared curated places are not built. |
+| Curated and player-created rows (`kind` `curated`/`player`) | Player-named places in their own tables, `core_location_place` (one playthrough) and `core_location_place_shared` (every playthrough) (section 9) | `core_location` keeps the game's own locations only (`kind = 'game'`, plugin and base id required and unique). A named place is a centre on a map and a radius, owned by one playthrough, which is chevo's player kind, or shared, which is its curated kind. |
 | Position computed on the server, never `(0, 0)` | Same | Rules can be corrected without asking the player to export again. |
 | `cleared` per playthrough in a state table | Same, plus `discovered` | The map marker's discovered/visible state is the other save-dependent fact the game exposes. |
 
@@ -316,22 +316,30 @@ management guard, answer `no-store` and refuse unknown query names.
 
 The catalog rows are **read-only**: the edit API's `location*` entities are read-only, and a new export is the only change to a
 game location's own row. The record dialog's **Edit** button sets the game location's overrides (section 10); the page's
-**Custom places** view (`?view=places`) writes named places (section 9). chevo's per-location type override is not ported.
+**Custom (Shared)** and **Custom (This Save)** sources (`?source=shared`, `?source=playthrough`) write named places (section 9). chevo's per-location type override is not ported.
 
 ## 9. Named places (A85-1)
 
-The player names the spot they stand on ("Red Rocket Camp", "Home") from the Locations page's Custom places view, and NPC
-prompts then say the player is at, or near, that place. chevo's player-kind custom locations, in SYNTH's shape.
+The player names the spot they stand on ("Red Rocket Camp", "Home") with Add Custom Location on the Locations page, and
+NPC prompts then say the player is at, or near, that place. chevo's player and curated custom locations, in SYNTH's shape.
 
 - **Storage.** `public.core_location_place` (migration `Version20270103100000`): `playthrough_id`, `name` (1 to 80 characters,
   unique per playthrough ignoring case), `description` (at most 1000 characters), `tags` (a JSON array, at most 12, unused so
   far), `map_worldspace_id` (the map worldspace, removed with it), `map_x`, `map_y` (never both 0) and `radius` (256 to 20000
   game units, default 2048). At most 64 places per playthrough (`LocationPlaceDao`). A place belongs to the playthrough, not to
   a save: loading an earlier save keeps it.
+- **Shared places (Custom (Shared)).** `public.core_location_place_shared` (migration `Version20270126100100`) has the same
+  columns without `playthrough_id`: at most 64 places, name unique ignoring case. Every playthrough sees them, in the list and
+  in prompts. They are a table of their own because a timeline bookmark saves and restores `core_location_place` for its
+  playthrough and must not change them. `place_id` comes from one sequence for both tables. A new place may not take the name
+  of a shared place or of another in its playthrough. When another playthrough already has a place of the same name, that
+  playthrough's own place wins there and the shared one is left out of its prompts. "Share With All Saves" moves a place to
+  the shared table under a new id; there is no way back. Named places never touch `core_location`: they are prompt text only,
+  so they do not rename or replace a synced game location and nothing travels to them.
 - **Naming.** `POST /api/v1/edit/locations/places/{pt}/here` asks the running flat game bound to that playthrough where the
   player is (one `actors.positions` call for the player, `BglTracker::player`, two-second timeout, never stored). It refuses with
   409 `no_game` (no game bound), `no_position` (no answer, or a worldspace the catalog does not know), `interior`, `name_taken`
-  or `limit`. VR does not list `actors.positions`, so it answers `no_position`.
+  `limit` or `shared_limit`. `"shared": true` makes the new place shared. VR does not list `actors.positions`, so it answers `no_position`.
 - **In-game command (A86-2).** In the SYNTH chat, `/place Red Rocket Camp` or `/place Red Rocket Camp | a short description`
   does the same through the wire event `place_name` (`LocationPlaceWire`, `place-name.schema.json`) with the default radius and
   the session's own game. `/place` alone shows the help. The command rides `rpc.game` and is sent only after an init status
@@ -346,11 +354,12 @@ prompts then say the player is at, or near, that place. chevo's player-kind cust
   The answer is `place_result` with `place_state` (the place at the spot afterwards, and this playthrough's count of 64) or
   `place_refused` (also `not_found`). Types are home, camp, settlement, city, bar, shop, farm and landmark
   (`LocationPlaces::CUSTOM_TAGS`, the `tags` column); the named-place line lists them ("Red Rocket Camp is a place the player
-  named (home, camp).").
-- **Changes.** `GET .../places/{pt}` lists them; `PATCH .../places/{pt}/{id}` changes the name, radius or description with the
-  `expected_updated_at` it read (409 `stale` otherwise); `DELETE .../places/{pt}/{id}` removes one. All behind the edit API
+  named (home, camp)."). The card and `/place` show, count and change this playthrough's places only: the card cannot say a
+  place is shared, so it never edits or removes one for every playthrough by surprise.
+- **Changes.** `GET .../places/{pt}` lists the playthrough's and the shared ones (`shared`); `PATCH .../places/{pt}/{id}` changes the name, radius or description with the
+  `expected_updated_at` it read (409 `stale` otherwise), and `"shared": true` shares it (`false` is 409 `one_way`); `DELETE .../places/{pt}/{id}` removes one. All behind the edit API
   gates (management guard, `LocalAccess`, `X-Synth-Request: edit-api`, JSON bodies of at most 4 KiB, `no-store`).
-- **Prompt.** `LocationVicinity` reads the playthrough's named places on the current map within 1.2 km of the same anchor as
+- **Prompt.** `LocationVicinity` reads the playthrough's and the shared named places on the current map within 1.2 km of the same anchor as
   the nearby line. Outdoors, when the anchor lies inside a place's radius, the situation gains `named_place`: "<name> is a place
   the player named." plus its description, at most 200 bytes. Other named places within 1.2 km join the `nearby` line with the
   discovered locations (three at most, nearest first). Both are JSON values of the situation, never instructions. The setting

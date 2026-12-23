@@ -9,8 +9,9 @@
  * POST /api/v1/npcs/{id}/picture; upload, delete, Reimagine and Animate are POST /api/v1/gallery/*, which take the session
  * token. The NPC is picked by name from GET /api/v1/edit/npc. ?portrait_for=<npc id>&npc=<name> opens the portrait picker.
  *
- * Descriptions (?view=looks): GET /api/v1/roleplay/looks; Edit and Lock send PATCH /api/v1/edit/looks/{id}
- * {authored, locked, expected}, Forget POST …/{id}/forget and Delete DELETE …/{id}.
+ * Descriptions (?view=looks): GET /api/v1/roleplay/looks, and What NPCs See from GET
+ * /api/v1/roleplay/perception. Edit and Lock send PATCH /api/v1/edit/looks/{id} {authored, locked, expected}, Forget
+ * POST …/{id}/forget and Delete DELETE …/{id}.
  */
 SynthUi.page('roleplay-pipvision', ctx => {
     'use strict';
@@ -38,6 +39,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
         if (view === 'looks' && !looksLoaded) {
             looksLoaded = true;
             loadLooks();
+            loadPerception();
         }
     };
     root.querySelectorAll('[data-pv-view]').forEach(button => button.addEventListener('click', () => showView(button.dataset.pvView, true)));
@@ -99,7 +101,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
 
     const renderCard = (entry, index) => {
         const label = isPlayer(entry) ? LABELS.player : LABELS[entry.kind];
-        const media = !entry.src ? h('span', {class: 'pv-missing', text: 'Picture unavailable'})
+        const media = !entry.src ? h('span', {class: 'pv-missing', text: entry.capture ? 'Picture not saved' : 'Picture unavailable'})
             : entry.video ? h('video', {src: entry.src, muted: true, loop: true, preload: 'metadata', playsinline: true})
             : h('img', {src: entry.src, alt: '', loading: 'lazy', decoding: 'async'});
         const button = h('button', {type: 'button', class: 'pv-thumb', 'aria-label': 'Open ' + entry.title}, media);
@@ -150,9 +152,20 @@ SynthUi.page('roleplay-pipvision', ctx => {
         entries = next.sort((a, b) => b.time - a.time);
         const bytes = fileList.reduce((sum, file) => sum + (file.size || 0), 0);
         const usage = gallery.querySelector('[data-pv-usage]');
-        usage.textContent = fileList.length + (fileList.length === 1 ? ' file · ' : ' files · ') + megabytes(bytes) + ' used'
-            + (captureList.length ? ' · ' + captureList.length + (captureList.length === 1 ? ' capture' : ' captures') : '');
-        usage.title = 'Image gallery files on this server. PipVision captures are kept with the game media and are not in this size.';
+        // The server's total also counts the captures' pictures and is the one the size limit is checked against.
+        const space = (captures.status === 'fulfilled' && captures.value.usage) || {used_bytes: bytes, limit_bytes: 0, keep: true};
+        const full = space.limit_bytes > 0 && space.used_bytes >= space.limit_bytes;
+        usage.textContent = fileList.length + (fileList.length === 1 ? ' file · ' : ' files · ')
+            + (captureList.length ? captureList.length + (captureList.length === 1 ? ' capture · ' : ' captures · ') : '')
+            + megabytes(space.used_bytes) + (space.limit_bytes ? ' of ' + megabytes(space.limit_bytes) : '') + ' used'
+            + (space.keep ? '' : ' · new captures are not saved');
+        const fullNote = gallery.querySelector('[data-pv-full]');
+        fullNote.hidden = !full;
+        if (full) {
+            fullNote.replaceChildren('The gallery is full. New captures are described but their pictures are not saved, and uploads and tools are off. '
+                + 'Nothing already here is deleted. Delete pictures, or raise Gallery Size Limit in ',
+            h('a', {href: url.ui('/configuration', {tab: 'settings', settings_tab: 'world'}), text: 'Settings → World & Lore'}), '.');
+        }
         loading.hidden = true;
         if (errors.length) report(alertBox, errors.join(' '));
         render();
@@ -193,7 +206,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
         current = index;
         const it = entry();
         const media = viewer.querySelector('[data-pv-media]');
-        media.replaceChildren(!it.src ? h('span', {class: 'pv-missing', text: 'Picture unavailable'})
+        media.replaceChildren(!it.src ? h('span', {class: 'pv-missing', text: it.capture ? 'Picture not saved' : 'Picture unavailable'})
             : it.video ? h('video', {src: it.src, controls: true, autoplay: true, loop: true})
             : h('img', {src: it.src, alt: it.capture?.description || it.title}));
         viewer.querySelector('[data-pv-title]').textContent = it.title;
@@ -504,6 +517,26 @@ SynthUi.page('roleplay-pipvision', ctx => {
             if (failed(error)) report(looksAlert, error.message || 'Descriptions could not be read.');
         }
     };
+    // What each NPC last had in front of its eyes: the stored scans, read-only.
+    const loadPerception = async () => {
+        const scans = looksRoot.querySelector('[data-pv-perception]');
+        const none = looksRoot.querySelector('[data-pv-perception-empty]');
+        try {
+            const data = await api.json(url.root('/roleplay/perception'), {signal});
+            scans.replaceChildren(...data.items.map(item => h('li', {class: 'pv-item'},
+                h('div', {class: 'pv-item-head'},
+                    h('span', {class: 'pv-kind', text: 'NPC'}),
+                    h('b', {class: 'pv-name', text: item.name}),
+                    h('span', {class: 'pv-meta', text: when(item.scanned_at)})),
+                h('p', {class: 'pv-text' + (item.lines.length ? '' : ' is-empty'), text: item.lines.join('\n') || 'Nothing in sight.'}),
+                item.partial ? h('p', {class: 'pv-meta', text: 'Not everything in sight was listed.'}) : null)));
+            scans.hidden = data.items.length === 0;
+            none.hidden = data.enabled && data.items.length !== 0;
+            none.textContent = data.enabled ? 'No scans yet.' : 'NPC Sight is turned off in Settings → Context & Memory.';
+        } catch (error) {
+            if (failed(error)) none.textContent = 'Scans could not be read.';
+        }
+    };
     const busy = (buttons, on) => buttons.forEach(button => { button.disabled = on; });
     const lookWrite = async (path, options, buttons) => {
         report(looksAlert, '');
@@ -531,7 +564,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
             title: item.locked ? 'Let new captures change this description again' : 'Keep this description: new captures will not change it'});
         const forget = h('button', {type: 'button', text: 'Forget description', disabled: item.locked || !item.description,
             title: 'Drop the text described from a capture, so the next capture describes it again'});
-        const remove = h('button', {type: 'button', class: 'danger', text: 'Delete', title: 'Delete this description, including your text'});
+        const remove = h('button', {type: 'button', class: 'btn-danger', text: 'Delete', title: 'Delete this description, including your text'});
         const buttons = [edit, lock, forget, remove];
         const meta = item.kind === 'npc' ? (item.worn ? 'Seen wearing ' + item.worn : '') : item.worldspace;
         const li = h('li', {class: 'pv-item' + (item.locked ? ' is-locked' : '')},

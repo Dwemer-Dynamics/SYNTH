@@ -46,7 +46,7 @@ synthRuntimeBootstrap($path, [
 require_once($path . "workers/Player2/Native/player2_health.php");
 require_once($path . "managers/ServerStatus/Native/auditing.php");
 require_once($path . "drivers/llm/Native/model_dynmodel.php");
-require_once($path . "drivers/llm/Native/minimet5_service.php");
+require_once($path . "drivers/llm/Native/minime_service.php");
 require_once($path . "lib/data_functions.php");
 require_once($path . "lib/chat_helper_functions.php");
 require_once($path . "drivers/llm/Native/lazy_xml.php");
@@ -407,6 +407,9 @@ $turnState->timing?->mark('game_reads');
 
 // Check if this event has been disabled before either direct or model responses.
 if (!empty(\Synth\Bootstrap::config('PROMPTS')[$gameRequest[0]]['extra']['dontuse'])) terminate();
+
+// With NPC Reactions off, a described Interact action is kept in history and nobody answers it.
+if (\Synth\Managers\InteractManager\PlayerAction::endsWithoutReply($turnContext->wireEvent)) terminate();
 
 // A scheduled reprise uses the admitted ambient pair and ends before the dialogue model.
 if ($gameRequest[0] === 'bored' && ((new \Synth\Managers\DialogueManager\SongLibrary($db))->ambient($turnContext->wireEvent)

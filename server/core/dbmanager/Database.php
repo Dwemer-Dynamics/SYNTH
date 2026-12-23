@@ -34,6 +34,8 @@ use Synth\Core\DbManager\Dao\BglLifeDao;
 use Synth\Core\DbManager\Dao\BglNavGraphDao;
 use Synth\Core\DbManager\Dao\BglPositionDao;
 use Synth\Core\DbManager\Dao\CatalogVersionDao;
+use Synth\Core\DbManager\Dao\CharacterCreationDao;
+use Synth\Core\DbManager\Dao\CharacterGenerateJobDao;
 use Synth\Core\DbManager\Dao\CharacterGenerationDao;
 use Synth\Core\DbManager\Dao\CharacterGenerationFieldDao;
 use Synth\Core\DbManager\Dao\CharacterGenerationRevisionDao;
@@ -59,12 +61,16 @@ use Synth\Core\DbManager\Dao\FactionDao;
 use Synth\Core\DbManager\Dao\FactionExportDao;
 use Synth\Core\DbManager\Dao\FactionOverrideDao;
 use Synth\Core\DbManager\Dao\FavoriteSettingsDao;
+use Synth\Core\DbManager\Dao\GestureClipDao;
+use Synth\Core\DbManager\Dao\GestureVariantChoiceDao;
 use Synth\Core\DbManager\Dao\HistoryEventDao;
 use Synth\Core\DbManager\Dao\HistoryRollbackDao;
+use Synth\Core\DbManager\Dao\InteractCompositionDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionCustomDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionRequestDao;
 use Synth\Core\DbManager\Dao\IttConnectorDao;
+use Synth\Core\DbManager\Dao\LibraryRemovedDao;
 use Synth\Core\DbManager\Dao\LlmConnectorDao;
 use Synth\Core\DbManager\Dao\LlmRequestLogDao;
 use Synth\Core\DbManager\Dao\LocationCatalogStateDao;
@@ -75,6 +81,7 @@ use Synth\Core\DbManager\Dao\LocationPlaceDao;
 use Synth\Core\DbManager\Dao\LocationStateDao;
 use Synth\Core\DbManager\Dao\LogDao;
 use Synth\Core\DbManager\Dao\McpAccessPolicyDao;
+use Synth\Core\DbManager\Dao\MediaRequestLogDao;
 use Synth\Core\DbManager\Dao\MediaObjectDao;
 use Synth\Core\DbManager\Dao\MemoryBatchControlDao;
 use Synth\Core\DbManager\Dao\MemoryBatchControlEventDao;
@@ -202,7 +209,7 @@ final class Database
      * @var list<class-string>
      */
     public const DAOS = [
-        ExtensionDataDao::class, LlmRequestLogDao::class, ConfigSettingDao::class, NpcActorDao::class, NpcRuntimeActorDao::class, PluginManifestRevisionDao::class,
+        ExtensionDataDao::class, LlmRequestLogDao::class, MediaRequestLogDao::class, ConfigSettingDao::class, NpcActorDao::class, NpcRuntimeActorDao::class, PluginManifestRevisionDao::class,
         LlmConnectorDao::class,
         TtsConnectorDao::class,
         SttConnectorDao::class,
@@ -215,11 +222,14 @@ final class Database
         NpcBiographyTemplateCustomDao::class,
         NpcBiographyGenerationDao::class,
         ItemDescriptionRequestDao::class,
+        LibraryRemovedDao::class,
         ReadableDao::class,
         NpcProfileRuleDao::class,
         NpcProfileRevisionDao::class,
         NpcProfileRefreshRequestDao::class,
         MessageQueueDao::class,
+        GestureClipDao::class,
+        GestureVariantChoiceDao::class,
         HistoryEventDao::class,
         ProtocolEventDao::class,
         RechatChainDao::class,
@@ -266,7 +276,9 @@ final class Database
         MiddletermReplacementDao::class,
         MiddletermResultDao::class,
         MiddletermSourceDao::class,
+        \Synth\Core\DbManager\Dao\SavePointRecordDao::class,
         \Synth\Core\DbManager\Dao\TimelineArchiveDao::class,
+        \Synth\Core\DbManager\Dao\TimelineBranchDao::class,
         \Synth\Core\DbManager\Dao\TimelineStateDao::class,
         PlaythroughProfileDao::class,
         PlaythroughDeleteDao::class,
@@ -348,6 +360,7 @@ final class Database
         ActionDao::class,
         TtsFillerDao::class,
         TtsPronunciationDao::class,
+        InteractCompositionDao::class,
         ItemDescriptionCustomDao::class,
         ItemDescriptionDao::class,
         FactionDao::class,
@@ -367,6 +380,8 @@ final class Database
         WorldKnowledgeUpdateRuleDao::class,
         WorldKnowledgeGameplayStateDao::class,
         WorldKnowledgeGameplayContactDao::class,
+        CharacterCreationDao::class,
+        CharacterGenerateJobDao::class,
         MusicConnectorDao::class,
         SongDao::class,
     ];

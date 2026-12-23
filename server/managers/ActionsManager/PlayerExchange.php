@@ -81,6 +81,10 @@ final class PlayerExchange {
             && \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('INTERACT_ENABLED') === false) {
             throw new \DomainException();
         }
+        if (str_starts_with($type, 'interact.') && !$terminal && !\Synth\Managers\InteractManager\PlayerAction::inReach(
+            $input['session_id'], $input['generation'], $input['context_sequence'])) {
+            throw new \DomainException();
+        }
         if ($give) {
             RuntimeContext::recordInteract($input, $terminal);
         } elseif (!RuntimeContext::allowsExchange($input)) {

@@ -291,8 +291,22 @@ $dataLoaders = [
 
         return ['vars' => ['music_models' => class_exists($class) ? $class::MODELS : []]];
     },
-    // The Animations page's rows: GestureCatalog's reviewed cues (code only, no database).
-    'gestureCatalog' => static fn (): array => ['vars' => ['gestures' => \Synth\Managers\DialogueManager\GestureCatalog::rows()]],
+    // The Animations page: GestureCatalog's reviewed cues and the imported clips with their switches, the shipped CSV
+    // presets, and whether gestures are on at all.
+    'gestureCatalog' => static function (): array {
+        try {
+            \Synth\Core\DbManager\Database::boot(Bootstrap::boot(dirname(__DIR__, 2))->db);
+            $catalog = \Synth\Managers\DialogueManager\GestureCatalog::class;
+
+            return ['vars' => ['gestures' => $catalog::rows(), 'gestures_on' => $catalog::enabled(),
+                'gesture_clips' => \Synth\Core\Entities\System\GestureClip::all(Bootstrap::db()),
+                'gesture_presets' => \Synth\Managers\DialogueManager\GesturePack::presets()]];
+        } catch (\Throwable $error) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'animations', 'catalog read failed: ' . get_class($error));
+
+            return ['vars' => ['gestures' => [], 'gestures_unavailable' => true]];
+        }
+    },
     // The Settings and Profiles pages' labels: each declared setting's display name (lib/settings.php, the names the
     // classic pages show) and the Context Selections choices with their defaults. Read from code and conf_schema.json
     // only: no database. Values and overrides come from the edit API.
@@ -303,7 +317,19 @@ $dataLoaders = [
             $labels[$key] = synthPrettySettingLabel((string) $key);
         }
 
-        return ['vars' => ['setting_labels' => $labels, 'context_options' => [
+        // What these settings use while unset; the edit API reports them as null. Named keys only: conf.php holds secrets.
+        $defaults = array_intersect_key(\Synth\Bootstrap::readConfiguration(dirname(__DIR__, 2)), array_flip(['BORED_EVENT',
+            'RECHAT_MODE', 'RECHAT_H', 'RECHAT_P', 'RECHAT_ALLOW_ACTIONS', 'RPG_COMMENTS', 'RPG_COMMENTS_CHANCE', 'EMOTEMOODS']));
+        $catalog = \Synth\Managers\ContextManager\EventCommentCatalog::class;
+        $events = [];
+        foreach (synthFlattenConfSchema()['RPG_COMMENTS']['values'] ?? [] as $key) {
+            // 'lockpick' is an older key that no client reports.
+            if ($key !== 'lockpick' && $catalog::has($event = $catalog::canonical($key))) {
+                $events[$key] = ['event' => $event, 'wait' => $catalog::row($event)['cooldown']];
+            }
+        }
+
+        return ['vars' => ['setting_labels' => $labels, 'local_defaults' => $defaults, 'comment_events' => $events, 'context_options' => [
             'catalog' => synthGetPromptContextOptionCatalog(),
             'defaults' => synthGetDefaultPromptContextOptions(),
         ]]];
@@ -394,7 +420,7 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
             if (in_array($wkView, ['gameplay', 'rumors', 'facts', 'people'], true)) {
                 $listMode = is_string($query['list'] ?? null) && in_array($query['list'], ['rumors', 'learned'], true)
                     ? $query['list']
-                    : ($wkView === 'facts' || $wkView === 'people' ? 'learned' : 'rumors');
+                    : ($wkView === 'rumors' ? 'rumors' : 'learned');
                 return $renderPage($request, $response, [
                     'template' => 'worldknowledge-play.twig', 'menu' => 'world', 'tab' => 'worldknowledge',
                     'no_store' => true, 'vars' => ['knowledge_view' => 'gameplay', 'knowledge_list' => $listMode],

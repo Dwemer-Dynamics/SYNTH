@@ -127,6 +127,34 @@ public:
         if (accepted != tasks::SubmitResult::accepted) notify_("SYNTH network queue is full; Hypnosis was not sent");
     }
 
+    // What the chat's Hypnosis mode and Undo Hypnosis button show: whether start() would take a request now (and why
+    // not), whether an undo token is held and for whom, and whether a request is running.
+    struct State final {
+        bool offered{};
+        std::string reason;
+        bool undo{};
+        std::string undo_name;
+        bool busy{};
+        bool operator==(const State&) const = default;
+    };
+
+    // Game thread: the same checks start() makes, without the snapshot.
+    [[nodiscard]] State state() const {
+        State result;
+        if (!client_.uses_npc_hypnosis_contract() || !actions::confirm::prompt().installed())
+            result.reason = "Hypnosis is not available in this game version.";
+        else if (!client_.npc_hypnosis_ready() || terminal_.load(std::memory_order_acquire))
+            result.reason = "Hypnosis is off. Turn on NPC Hypnosis in the server Settings.";
+        result.offered = result.reason.empty();
+        result.busy = busy_.load(std::memory_order_acquire);
+        std::scoped_lock lock{mutex_};
+        if (last_) {
+            result.undo = true;
+            result.undo_name = last_->actor.display_name.empty() ? std::string{"this NPC"} : last_->actor.display_name;
+        }
+        return result;
+    }
+
 private:
     struct Applied final {
         protocol_native::Identity actor;

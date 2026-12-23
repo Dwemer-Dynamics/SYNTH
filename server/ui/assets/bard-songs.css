@@ -39,13 +39,10 @@
     .songs-page .song-layout { grid-template-columns: minmax(0, 1fr); }
     .songs-page .song-player { position: static; grid-row: 1; }
     .songs-page .song-library .song-tools { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    .songs-page .song-library [data-search] { grid-column: 1 / -1; }
-    .songs-page .song-library [data-favourites] { grid-column: 1 / -1; }
 }
 @media (max-width: 530px) {
     .songs-page .song-library :is(.song-columns, .song-row) { grid-template-columns: minmax(0, 1fr) 50px; }
     .songs-page :is(.song-columns, .song-row) span:nth-child(2) { display: none; }
-    .songs-page .song-library .song-tools { grid-template-columns: minmax(0, 1fr); }
     .songs-page .song-library button[data-delete] { margin-left: 0; }
 }
 .songs-page .song-library button.song-row {

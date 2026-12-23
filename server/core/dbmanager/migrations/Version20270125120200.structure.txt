@@ -1,0 +1,1 @@
+column|public|core_npc_schedule|authored|boolean|bool|YES||

@@ -430,10 +430,18 @@ public:
         last_activity_at_ = now - last_activity_at_ > paused ? last_activity_at_ + paused : now;
     }
 
+    // Quiet time before a bored trigger: the server's Next Conversation Delay when this session negotiated it (never
+    // under 5 s, the INI minimum, so a 0 delay cannot send a trigger every frame), else [BoredEvents] TimerSeconds.
+    [[nodiscard]] std::chrono::seconds bored_interval() const noexcept {
+        if (const auto tuning = client_.conversation_tuning())
+            return std::chrono::seconds{std::max<std::uint32_t>(5, tuning->delay_seconds)};
+        return std::chrono::seconds{configuration_.behavior.bored_event_seconds};
+    }
+
     [[nodiscard]] bool claim_bored(core::SnapshotClock::time_point now) {
+        const auto interval = bored_interval();
         std::scoped_lock lock{activity_mutex_};
-        if (now - last_activity_at_ <
-            std::chrono::seconds{configuration_.behavior.bored_event_seconds}) {
+        if (now - last_activity_at_ < interval) {
             return false;
         }
         last_activity_at_ = now;

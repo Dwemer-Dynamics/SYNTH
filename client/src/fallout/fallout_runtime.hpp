@@ -7,6 +7,7 @@
 #include "../core/runtime_identity.hpp"
 #include "../core/snapshot.hpp"
 #include "../features/bgl/BglPositions.h"
+#include "../features/npcs/CharacterPlacement.h"
 #include "../features/npcs/NpcTravel.h"
 #include "../features/vision/NpcPerception.h"
 #include "../radio/diagnostic.hpp"
@@ -76,6 +77,8 @@ enum class RuntimeActionName : unsigned char {
     move_to,
     // A SYNTH order: follow one named nearby actor (form = that actor's FormID), never the player.
     follow_actor,
+    // Interact Recipe (recipe_steps): restores the NPC's own Health or crippled limbs and reports each step; flat only.
+    interact_recipe,
 };
 
 enum class RuntimeActionStatus : unsigned char {
@@ -178,6 +181,13 @@ struct RuntimeActionRequest final {
         bool recipient_teammate;
     };
     std::optional<SelectedStack> selected_stack{};
+    // interact_recipe only: 1 to 5 steps in order. A step runs only when every earlier step it needs applied.
+    struct RecipeStep {
+        enum class Effect : unsigned char { heal, restore_limbs } effect{};
+        float value{};
+        std::vector<std::size_t> needs;
+    };
+    std::vector<RecipeStep> recipe_steps{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.
@@ -370,6 +380,8 @@ struct RuntimeSpeechOwner final {
     core::CancellationToken cancellation;
     // The NPC the line addresses, when it is an NPC; never part of ownership identity.
     std::optional<RuntimeActorIdentity> listener{};
+    // SYNTH voices a silent game line (Voice Silent Game Lines): the NPC's own next line is never stopped for it.
+    bool game_line{};
 };
 
 // Fresh immutable coordinates for one owning clip, copied only on the game thread.
@@ -518,6 +530,18 @@ public:
         assert_game_thread();
         return std::nullopt;
     }
+    // Game thread: Create Character (game RPC character.spawn). The first step checks the request and starts the placement
+    // script, the second names the placed actor and gives its items. Only the flat adapter places anyone; every other adapter
+    // refuses and the method is never advertised there.
+    [[nodiscard]] virtual CharacterPlacement::Start start_character_spawn(const CharacterPlacement::Request&) {
+        assert_game_thread();
+        return {0, {}, "failed"};
+    }
+    [[nodiscard]] virtual std::optional<CharacterPlacement::Receipt> finish_character_spawn(const CharacterPlacement::Request&,
+                                                                                           std::uint32_t, bool) {
+        assert_game_thread();
+        return std::nullopt;
+    }
     // Game thread: starts one NPC editor move (game RPC npc.travel). Only the flat adapter moves anyone; every other adapter
     // returns nothing and the method is never advertised there.
     [[nodiscard]] virtual std::optional<NpcTravel::Start> start_npc_travel(const NpcTravel::Request&) {
@@ -539,6 +563,12 @@ public:
     [[nodiscard]] virtual bool can_continue_performance(std::uint32_t) {
         assert_game_thread();
         return true;
+    }
+    // Game thread: whether an NPC can play each IDLE of a plugin (local FormIDs) as an imported gesture (game RPC
+    // gesture.check), one state per id. Flat only, like start_npc_travel.
+    [[nodiscard]] virtual std::optional<std::vector<std::string_view>> check_gestures(std::string_view, std::span<const std::uint32_t>) {
+        assert_game_thread();
+        return std::nullopt;
     }
 };
 

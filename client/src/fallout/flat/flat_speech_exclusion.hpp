@@ -54,6 +54,7 @@ public:
             forget(true);
             return false;
         }
+        if (owner->game_line) return true;
         // The audited helper returns the exact current dialogue handle at index 0.
         // Index 1 is not established as dialogue and is deliberately untouched.
         const auto* native = dialogue_handle()(actor->currentProcess, 0);
@@ -119,6 +120,21 @@ public:
         return sound && sound->soundID == std::numeric_limits<std::uint32_t>::max();
     }
 
+    // Voice My Dialogue Choices: stops the player's own current dialogue sound through the same audited index-0
+    // handle, IsValid and Stop path. Called only while the server's voice of that line replaces it.
+    [[nodiscard]] static bool silence_player() {
+        if (!supported()) return false;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !player->currentProcess) return false;
+        const auto* native = dialogue_handle()(player->currentProcess, 0);
+        if (!native || native->soundID == std::numeric_limits<std::uint32_t>::max()) return true;
+        auto sound = *native;
+        sound.assumeSuccess = false;
+        sound.state = static_cast<std::uint8_t>(RE::BSSoundHandle::ASSUMED_STATE::kInitialized);
+        if (!valid()(&sound)) return true;
+        return stop()(&sound);
+    }
+
     [[nodiscard]] static std::optional<std::uint32_t> owned_speaker() noexcept {
         return owner_ ? std::optional{owner_->speaker.form_id} : std::nullopt;
     }
@@ -176,7 +192,7 @@ private:
 
     // When a line ends, its speaker (and listener, if muted) keep silent for the restore delay.
     static void hold_after_line(const runtime::RuntimeSpeechOwner& owner) {
-        if (hold_.restoreDelay().count() <= 0 || owner.cancellation.is_cancelled()) return;
+        if (hold_.restoreDelay().count() <= 0 || owner.cancellation.is_cancelled() || owner.game_line) return;
         const auto until = core::SnapshotClock::now() + hold_.restoreDelay();
         hold_.hold(owner.speaker, until);
         if (hold_.holdsListener() && owner.listener) hold_.hold(*owner.listener, until);

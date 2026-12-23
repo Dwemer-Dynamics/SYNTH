@@ -7,12 +7,14 @@
  * run in a fixed order and the first that fails is the reason nothing is said:
  *
  * 1. gap: an unprompted line (event comment, post-combat remark, bored line) was
- *    spoken within MIN_GAP_SECONDS;
- * 2. budget: MAX_PER_10_MINUTES unprompted lines were spoken in the last 10 minutes;
- * 3. cooldown: this event was commented on within its catalog cooldown;
+ *    spoken within the gap (MIN_GAP_SECONDS unless a setting changes it);
+ * 2. budget: MAX_PER_10_MINUTES unprompted lines (unless a setting changes it) were spoken in the last 10 minutes;
+ * 3. cooldown: this event was commented on within its wait (the catalog cooldown by default);
  * 4. disabled: no candidate has the event in its RPG_COMMENTS list, or a party
  *    event was offered no follower;
- * 5. npc_cooldown: every candidate left commented on an event within NPC_COOLDOWN_SECONDS.
+ * 5. npc_cooldown: every candidate left commented on an event within the NPC's wait (NPC_COOLDOWN_SECONDS by default).
+ *
+ * EventCommentTuning reads the settings behind the gap, the budget and both waits.
  *
  * The candidates left are scored: a follower +3, the speaker of the last
  * unprompted line -2, -1 per 1000 units of distance (at most -2), +0.5 when it
@@ -61,7 +63,7 @@ final class EventCommentSpeaker
     /** History window a caller must load: the budget window or the longest cooldown, whichever is longer. */
     public static function historySeconds(): int
     {
-        return max(self::BUDGET_WINDOW_SECONDS, EventCommentCatalog::longestCooldown(), self::NPC_COOLDOWN_SECONDS);
+        return max(self::BUDGET_WINDOW_SECONDS, EventCommentTuning::longestWait(), EventCommentTuning::npcWait());
     }
 
     /**
@@ -78,15 +80,17 @@ final class EventCommentSpeaker
         $none = static fn (string $reason): array => ['reason' => $reason, 'candidate' => null];
         $within = static fn (array $line, int $seconds): bool => $line['at'] > $now - $seconds;
 
-        if ($history !== [] && $within($history[0], self::MIN_GAP_SECONDS)) {
+        if ($history !== [] && $within($history[0], EventCommentTuning::gap())) {
             return $none(self::GAP);
         }
-        if (count(array_filter($history, static fn (array $line): bool => $within($line, self::BUDGET_WINDOW_SECONDS))) >= self::MAX_PER_10_MINUTES) {
+        $budget = EventCommentTuning::maxPerTenMinutes();
+        if ($budget > 0 && count(array_filter($history, static fn (array $line): bool => $within($line, self::BUDGET_WINDOW_SECONDS))) >= $budget) {
             return $none(self::BUDGET);
         }
         $comments = array_values(array_filter($history, static fn (array $line): bool => $line['event'] !== null));
+        $cooldown = EventCommentTuning::cooldown($event);
         foreach ($comments as $line) {
-            if ($line['event'] === $event && $within($line, $row['cooldown'])) {
+            if ($line['event'] === $event && $within($line, $cooldown)) {
                 return $none(self::COOLDOWN);
             }
         }
@@ -101,9 +105,10 @@ final class EventCommentSpeaker
         if ($enabled === []) {
             return $none(self::DISABLED);
         }
-        $rested = array_values(array_filter($enabled, static function (array $candidate) use ($comments, $within): bool {
+        $npcWait = EventCommentTuning::npcWait();
+        $rested = array_values(array_filter($enabled, static function (array $candidate) use ($comments, $within, $npcWait): bool {
             foreach ($comments as $line) {
-                if ($line['speaker'] === $candidate['key'] && $within($line, self::NPC_COOLDOWN_SECONDS)) {
+                if ($line['speaker'] === $candidate['key'] && $within($line, $npcWait)) {
                     return false;
                 }
             }
@@ -145,7 +150,7 @@ final class EventCommentSpeaker
         }
 
         require_once dirname(__DIR__, 2) . '/core/dbmanager/EntityManagerFactory.php';
-        return ConfigSettingDao::using(EntityManagerFactory::forSharedSession($db))->claimCooldown('conf', $gapKey, self::MIN_GAP_SECONDS)
+        return ConfigSettingDao::using(EntityManagerFactory::forSharedSession($db))->claimCooldown('conf', $gapKey, EventCommentTuning::gap())
             ? self::CHOSEN : 'gap_claimed';
     }
 

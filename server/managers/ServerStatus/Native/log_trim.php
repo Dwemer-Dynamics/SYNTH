@@ -65,12 +65,18 @@ function initializeLogTrimming($maxLines = 10000) {
             }
         }
 
-        // The database half of the request logs: retention for core_llm_request_log (days and row cap are meta settings).
+        // The database half of the request logs: retention for the model and media logs (days and row cap are meta settings).
         try {
             $pruned = \Synth\Drivers\Llm\Logging\DatabaseLlmRequestRecorder::prune();
             Logger::info("LLM request log retention applied: " . json_encode($pruned));
         } catch (Throwable $e) {
             Logger::warn("LLM request log retention failed: " . get_class($e));
+        }
+        try {
+            $pruned = \Synth\Drivers\Llm\Logging\MediaRequestRecorder::prune();
+            Logger::info("Media request log retention applied: " . json_encode($pruned));
+        } catch (Throwable $e) {
+            Logger::warn("Media request log retention failed: " . get_class($e));
         }
 
         $config->set('meta', 'AUTO_TRIM_LOGS_LAST_RUN', (string)$now);

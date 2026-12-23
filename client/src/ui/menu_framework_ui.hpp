@@ -802,7 +802,7 @@ inline void draw_page(const Page& page) {
             if (setting.section == "Menu" && setting.key == "ThemeColour") continue;
 #endif
 #if !defined(SYNTH_PRISMA_F4) || defined(SYNTH_WITH_F4SEVR)
-            if (setting.section == "Menu" && setting.key == "UiScale") continue;
+            if (setting.section == "Menu" && (setting.key == "UiScale" || setting.key == "RecentContext")) continue;
 #endif
             ImGuiMCP::PushID(setting.label);
             try {
@@ -953,9 +953,9 @@ inline void __stdcall render_dialogue() {
     static constexpr auto layout = [] {
         const auto& [scenes, safety, timeout, hold, mute, cooldown,
                      combat, allow, cancel, barks, period, comments, orders, pipvision,
-                     hud, subtitles, scale, portraits, notice] = behavior_page;
+                     hud, subtitles, scale, recent, theme, portraits, notice] = behavior_page;
         return std::array{scenes, safety, timeout, hold, mute, cooldown,
-                          hud, subtitles, scale, portraits, notice,
+                          hud, subtitles, scale, recent, theme, portraits, notice,
                           combat, allow, cancel, barks, period, comments, orders, pipvision};
     }();
     draw_page({pages[2].title, layout, pages[2].right_heading});
@@ -1362,7 +1362,9 @@ inline bool status_hud_requested = false;  // render thread only
 
 inline void __stdcall render_status_hud() {
     const bool show_status = status_hud_visible.load(std::memory_order_relaxed);
-    const bool show_recent = recent_on_hud && !chatbox.is_open() && !framework_input_captured.load(std::memory_order_relaxed);
+    // The flat Prisma viewer replaces the native caption while it is on screen; the status card still stacks below it.
+    const bool overlay = prisma_recent_shown.load(std::memory_order_relaxed);
+    const bool show_recent = recent_on_hud && !overlay && !chatbox.is_open() && !framework_input_captured.load(std::memory_order_relaxed);
     if (!show_status && !show_recent) return;
     const auto status = ChatPanel::get().status();
     if (!status.session) return;
@@ -1373,7 +1375,7 @@ inline void __stdcall render_status_hud() {
     const auto lines = show_recent ? ChatPanel::get().recent() : ChatPanel::Recent{};
     const auto layout = hud_layout(viewport->WorkPos.x, viewport->WorkPos.y,
                                    viewport->WorkSize.x, viewport->WorkSize.y,
-                                   corners, show_recent && lines.front(), show_status, ImGuiMCP::GetFontSize());
+                                   corners, show_recent && lines.front(), show_status, ImGuiMCP::GetFontSize(), overlay);
     if (layout.context) {
         const auto& box = *layout.context;
         ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{box.x, box.y}, ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{0.0f, 0.0f});
@@ -1639,6 +1641,14 @@ public:
 #if SYNTH_HAS_MENU_FRAMEWORK
         detail::status_hud_visible.store(!detail::status_hud_visible.load(std::memory_order_relaxed), std::memory_order_relaxed);
 #endif
+    }
+
+    // The main menu's Info HUD switch shows this flag; empty when the framework cannot draw the status card.
+    [[nodiscard]] static std::optional<bool> status_hud_shown() noexcept {
+#if SYNTH_HAS_MENU_FRAMEWORK
+        if (F4SEMenuFramework::IsInstalled()) return detail::status_hud_visible.load(std::memory_order_relaxed);
+#endif
+        return std::nullopt;
     }
 
     // `IsInstalled` is a plain `GetModuleHandleW` probe: it resolves no framework

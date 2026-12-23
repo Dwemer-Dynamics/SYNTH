@@ -40,7 +40,8 @@ public:
         bool operator==(const Actor&) const = default;
     };
 
-    enum class Action { invalid, send, read_note, save_note, clear_note, read_profile, assign, middle_term, random, roleplay, bgl };
+    // narrator: a line to the private narrator from the chat opened with no NPC (row zero, no recipient).
+    enum class Action { invalid, send, narrator, read_note, save_note, clear_note, read_profile, assign, middle_term, random, roleplay, bgl };
 
     // Personality, background, speech style and goals: what the in-game Profile may rewrite, each up to 4,000 bytes.
     static constexpr std::size_t roleplay_limit = 4000;
@@ -73,7 +74,8 @@ public:
         std::vector<std::uint64_t> slots;
     };
 
-    // The host supplies eligible forms from this capture, wheel recipient first.
+    // The host supplies eligible forms from this capture, wheel recipient first. No forms opens the menu with no NPC
+    // (CHIM 4's full menu): its actions need only the same session, save and scene, and every row action is refused.
     [[nodiscard]] std::optional<Opening> open(const RuntimeSnapshot& snapshot, CancellationToken session,
                                               std::span<const std::uint32_t> forms) {
         close();
@@ -81,7 +83,7 @@ public:
         const auto& save = snapshot.player().playthrough_id();
         if (serial_ == RuntimeGeneration::maximum_wire_value || session.is_cancelled() || session.generation() != snapshot.generation() ||
             save.empty() || save == "unknown" || !world || !world->scene || !world->scene->valid(world->interior) ||
-            forms.empty() || forms.size() > 16) return {};
+            forms.size() > 16) return {};
 
         std::vector<Actor> rows;
         for (auto form : forms) {
@@ -98,7 +100,9 @@ public:
     }
 
     [[nodiscard]] std::optional<Opening> chat(const RuntimeSnapshot& now, Opening wheel) {
-        if (serial_ == RuntimeGeneration::maximum_wire_value || chat_ || !current(now, wheel, 1)) return {};
+        // With no NPC rows the chat is the narrator-only one: it needs only the same session, save and scene.
+        if (serial_ == RuntimeGeneration::maximum_wire_value || chat_ ||
+            !(rows_.empty() ? current(now, wheel) : current(now, wheel, 1))) return {};
         interact_.reset();
         chat_ = true;
         opening_.serial = ++serial_;
@@ -128,10 +132,12 @@ public:
     }
 
     // The wheel's own actions apply only while its recipient is still the same actor in the same scene.
-    [[nodiscard]] bool wheel(const RuntimeSnapshot& now, Opening page) { return !chat_ && current(now, page, 1); }
+    [[nodiscard]] bool wheel(const RuntimeSnapshot& now, Opening page) {
+        return !chat_ && (rows_.empty() ? current(now, page) : current(now, page, 1));
+    }
 
     [[nodiscard]] std::optional<Actor> wheel_target(const RuntimeSnapshot& now, Opening page) {
-        if (!wheel(now, page)) return {};
+        if (rows_.empty() || !wheel(now, page)) return {};
         return rows_.front();
     }
 
@@ -253,10 +259,16 @@ public:
         return chat_ && current(now, page, row);
     }
 
+    // The narrator-only chat (no NPC rows) while its session, save and scene stay the same.
+    [[nodiscard]] bool refresh(const RuntimeSnapshot& now, Opening page) { return chat_ && current(now, page); }
+
     [[nodiscard]] std::optional<Ticket> begin(const RuntimeSnapshot& now, const Command& cmd) {
         if (!chat_ || cmd.opening != opening_ || cmd.request <= last_request_) return {};
         last_request_ = cmd.request;
-        if (!current(now, cmd.opening, cmd.row) || write_) return {};
+        // Only a narrator line uses row zero, and only in the chat with no NPC rows; every row action needs an NPC.
+        const bool nobody = cmd.action == Action::narrator;
+        if (nobody != !cmd.row || !(nobody ? current(now, cmd.opening) : current(now, cmd.opening, cmd.row)) || write_)
+            return {};
 
         const bool plain = !cmd.profile && !cmd.enabled && cmd.revision.empty() && !cmd.roleplay;
         const bool editing = cmd.row == profile_row_ && !profile_.revision.empty() &&
@@ -264,6 +276,9 @@ public:
         switch (cmd.action) {
         case Action::send:
             if (cmd.row != 1 || !plain || !valid_text(cmd.text, 4096)) return {};
+            break;
+        case Action::narrator:
+            if (!plain || !valid_text(cmd.text, 4096)) return {};
             break;
         case Action::save_note:
             // The host decoder supplies valid UTF-8. Count code points, not bytes.
@@ -297,7 +312,7 @@ public:
             return {};
         }
 
-        Ticket ticket{cmd, playthrough_, scene_, rows_[cmd.row - 1]};
+        Ticket ticket{cmd, playthrough_, scene_, cmd.row ? rows_[cmd.row - 1] : Actor{}};
         if (cmd.action == Action::read_profile) {
             profile_row_ = cmd.row;
             profile_ = {};
@@ -323,7 +338,7 @@ public:
                         cmd.action == Action::read_note ? note_read_ : write_;
         if (pending != ticket) return Outcome::drop;
         pending.reset();
-        if (!current(now, cmd.opening, cmd.row)) return Outcome::drop;
+        if (!(cmd.row ? current(now, cmd.opening, cmd.row) : current(now, cmd.opening))) return Outcome::drop;
         if (!acknowledged) return Outcome::failed;
         if (cmd.action == Action::read_profile || cmd.action == Action::assign ||
             cmd.action == Action::middle_term || cmd.action == Action::random || cmd.action == Action::roleplay ||
@@ -357,6 +372,19 @@ private:
         return actor;
     }
 
+    // An opening with no NPC stays current while its session, save and scene do.
+    bool current(const RuntimeSnapshot& now, Opening page) {
+        if (!page.serial || page != opening_ || !rows_.empty()) return false;
+        const auto& world = now.world();
+        if (session_.is_cancelled() || now.generation() != page.generation ||
+            now.player().playthrough_id() != playthrough_ || !world || world->scene != scene_ ||
+            !scene_.valid(world->interior)) {
+            close();
+            return false;
+        }
+        return true;
+    }
+
     bool current(const RuntimeSnapshot& now, Opening page, std::uint32_t row) {
         if (!page.serial || page != opening_ || !row || row > rows_.size()) return false;
         const auto& world = now.world();
@@ -386,7 +414,7 @@ private:
     bool interact_current(const RuntimeSnapshot& now, Opening page, const CancellationToken& session) {
         if (!now.game_time_ticks() || now.game_time_ticks() > RuntimeGeneration::maximum_wire_value ||
             now.variant() != RuntimeVariant::flat || !session_.same_owner(session) ||
-            session.is_cancelled() || !wheel(now, page)) return false;
+            session.is_cancelled() || rows_.empty() || !wheel(now, page)) return false;
         const auto& player = now.player();
         const auto& actor = *std::ranges::find(now.actors(), rows_.front().form, &ActorSnapshot::form_id);
         const auto from = player.position();

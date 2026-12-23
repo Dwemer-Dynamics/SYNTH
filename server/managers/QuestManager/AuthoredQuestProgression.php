@@ -65,10 +65,10 @@ final class AuthoredQuestProgression
         $requestId = $event['request_id'] ?? null;
         if (($event['protocol_version'] ?? 1) !== 2 || !in_array($turn->gameRequest[0] ?? '', ['inputtext', 'inputtext_s'], true)
             || !is_string($playthrough) || $playthrough === '' || !is_string($requestId) || !is_array($target) || $target === []
-            || synth_protocol_response_is_narrator() || !self::enabled()) {
+            || synth_protocol_response_is_narrator() || !self::enabled() || !AuthoredQuests::running()) {
             return;
         }
-        $connector = DecisionRoute::connector();
+        $connector = DecisionRoute::connector('CORE_CONNECTOR_QUEST_PROGRESS');
         $reply = trim(implode(' ', array_filter((array) \Synth\Managers\DialogueManager\TurnState::current()->talkedSoFar, 'is_string')));
         $characterId = AuthoredQuests::speakerId($turn->db, $playthrough, $target);
         if ($connector < 1 || $reply === '' || $characterId === null) {
@@ -92,14 +92,15 @@ final class AuthoredQuestProgression
                 . $quest['step']['trigger']['intent'];
             $options[] = ['id' => $id, 'description' => mb_substr($text, 0, self::MAX_DESCRIPTION_CHARS, 'UTF-8')];
         }
+        // Only You Advance AI Quests: the NPC's answer is not evidence.
+        $playerOnly = \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('QUEST_AUTHORED_PLAYER_ONLY') === true;
         $result = DecisionRoute::choice($connector, self::CONFIDENCE_FLOOR)->choose(new ChoiceQuestion(
             purpose: self::PURPOSE,
             instruction: \Synth\Managers\PromptManager\PromptControls::instruction('quest_progression'),
             context: [
                 'npc' => trim((string) ($target['display_name'] ?? '')),
                 'player_line' => mb_strcut((string) ($turn->gameRequest[3] ?? ''), 0, self::MAX_EXCHANGE_BYTES, 'UTF-8'),
-                'npc_reply' => mb_strcut($reply, 0, self::MAX_EXCHANGE_BYTES, 'UTF-8'),
-            ],
+            ] + ($playerOnly ? [] : ['npc_reply' => mb_strcut($reply, 0, self::MAX_EXCHANGE_BYTES, 'UTF-8')]),
             options: $options,
             fallback: ChoiceQuestion::NONE,
             allowNone: true,

@@ -266,7 +266,7 @@ public:
         if (((recent || globals) && !request.binding.empty()) || (!profile && !reader && !recent &&
             request.target != "/api/v1/dialogue/suggestions" && request.target != "/api/v1/dialogue/scene-note") ||
             request.method != HttpMethod::post || request.content_type != "application/json" ||
-            request.accept != "application/json" || request.body.empty() || request.body.size() > (inspection && profileEditorBody(request.body) ? 8192U :
+            request.accept != "application/json" || request.body.empty() || request.body.size() > (inspection && npcEditorBody(request.body) ? 32768U : inspection && profileEditorBody(request.body) ? 8192U :
                 narrator ? narratorLibraryBodyLimit : reader ? 1024U : recent ? 2048U : profile ? 20480U : 4096U) ||
             request.response_chunk || !request.timeout_ms || request.timeout_ms > 8000 ||
             !request.maximum_response_bytes || request.maximum_response_bytes > (known ? 655360U : inspection ? 524288U :
@@ -307,6 +307,9 @@ private:
         // The profile editor is a separate management consent with its own marker.
         if (direct && request.target == "/api/v1/settings/profiles" && profileEditorBody(request.body))
             headers += L"X-Synth-Request: edit-api\r\nX-Synth-Profile-Editor: editor-v1\r\n";
+        // The NPC editor is its own management consent on the same route.
+        if (direct && request.target == "/api/v1/settings/profiles" && npcEditorBody(request.body))
+            headers += L"X-Synth-Request: edit-api\r\nX-Synth-Npc-Editor: editor-v1\r\n";
         // A chat Narrator tab save is a management write, like the profile editor.
         if (direct && request.target == "/api/v1/narrator/native" && narratorLibrarySave(request.body))
             headers += L"X-Synth-Request: edit-api\r\n";

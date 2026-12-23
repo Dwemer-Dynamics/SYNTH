@@ -13,13 +13,15 @@
  *                 the order; text is what Search matches (lower case is applied here).
  *   columns       [{label, cell(row) -> Node|string, class}]; the Source and Actions columns are added here.
  *   actions(row)  [{label, run(row), danger, title}] buttons of one row.
+ *   removed(item) optional; the row ({name, text, ...page data}) of one deleted entry. The page then has a Recently Deleted
+ *                 view (?view=deleted, the card's data-library-view buttons), where the only action is Restore.
  * It returns {reload, edit(title, fields, values), write(run, done), offerUndo(text, undo)}:
  *   edit opens the dialog with fields [{name, label, kind: 'text'|'textarea', required, maxlength, readonly, help}] and
  *   resolves the trimmed values, or null on Cancel. write runs one change, toasts `done`, reloads, and keeps the API's
  *   own refusal text. offerUndo shows one Undo button under the toolbar until the next change.
  * Every value from a row enters the page as text (SynthUi.h); nothing becomes markup.
- * mount also wires the Batch card's CSV tools (R13c): review authored CSV or import articles, Delete all
- * of yours (typed words, checked again by the server) and, for World Knowledge, Sync stock catalog; each reloads the list.
+ * mount also wires the Batch card's file tools (R13c): review an authored CSV or JSON file or import articles, export JSON,
+ * restore every deleted entry, Delete all of yours (typed words, checked again by the server) and, for World Knowledge, Sync stock catalog; each reloads the list.
  */
 (() => {
     'use strict';
@@ -59,6 +61,7 @@
         const state = {
             ...(categories ? {category: params.get('category') || ''} : {}),
             ...(sortBox ? {order: params.get('order') === 'desc' ? 'desc' : ''} : {}),
+            ...(config.removed ? {view: params.get('view') === 'deleted' ? 'deleted' : ''} : {}),
             source: ['', ...config.sources].includes(params.get('source') ?? '') ? params.get('source') ?? '' : '',
             letter: LETTERS.includes(params.get('letter') ?? '') ? params.get('letter') : '',
             q: (params.get('q') ?? '').slice(0, 128),
@@ -105,7 +108,16 @@
             return button;
         };
 
+        const viewButtons = [...root.querySelectorAll('[data-library-view]')];
         const render = () => {
+            const deleted = state.view === 'deleted';
+            viewButtons.forEach(button => {
+                const active = button.dataset.libraryView === (state.view || '');
+                button.setAttribute('aria-pressed', String(active));
+                button.classList.toggle('is-active', active);
+            });
+            // Recently Deleted holds only the owner's entries, so its Source filter would say nothing.
+            sourcesBox.closest('.library-filter').hidden = deleted;
             // As CHIM's library-source.js: All, Stock, Custom, Manual (plus Removed where a page keeps it), without counts.
             sourcesBox.replaceChildren(...['', ...config.sources].map(source => filterButton(
                 source ? labels[source] : 'All', state.source === source, {source}, source ? hints[source] : 'Everything in use')));
@@ -124,7 +136,7 @@
                 if (letterFilter && state.letter) letterFilter.open = true;
             }
             const needle = state.q.toLowerCase();
-            const shown = rows.filter(row => (state.source === '' ? row.source !== 'removed' : row.source === state.source)
+            const shown = rows.filter(row => (deleted || state.source === '' ? row.source !== 'removed' : row.source === state.source)
                 && (!state.category || row.category === state.category)
                 && (state.letter === '' || letterOf(row.name) === state.letter)
                 && (needle === '' || row.text.toLowerCase().includes(needle)));
@@ -135,8 +147,8 @@
             body.replaceChildren(...slice.map(row => h('tr', {},
                 config.columns.map(column => h('td', {class: column.class}, column.cell(row))),
                 h('td', {}, badge(h, row, labels, hints)),
-                h('td', {class: 'library-actions'}, config.actions(row).map(action => {
-                    const button = h('button', {type: 'button', class: 'btn-sm' + (action.danger ? ' danger' : ''), title: action.title, text: action.label, disabled: action.disabled});
+                h('td', {class: 'library-actions'}, (deleted ? [restoreAction] : config.actions(row)).map(action => {
+                    const button = h('button', {type: 'button', class: 'btn-sm' + (action.danger ? ' btn-danger' : ''), title: action.title, text: action.label, disabled: action.disabled});
                     button.addEventListener('click', () => action.run(row));
                     return button;
                 })))));
@@ -147,27 +159,48 @@
                 // CHIM's count bar (library-list.js countHtml): highlighted range and total left, page and Refresh right.
                 status(line, '');
                 line.classList.add('library-count');
+                const noun = (deleted ? 'deleted ' : '') + config.noun;
                 const refresh = h('button', {type: 'button', class: 'library-refresh', text: 'Refresh'});
                 refresh.addEventListener('click', () => reload());
                 line.replaceChildren(
                     h('span', {}, shown.length ? ['Showing ', h('strong', {text: ((page - 1) * PAGE + 1).toLocaleString() + '–' + Math.min(page * PAGE, shown.length).toLocaleString()}),
-                        ' of ', h('strong', {text: shown.length.toLocaleString()}), ' ' + config.noun] : 'No ' + config.noun + ' match.'),
+                        ' of ', h('strong', {text: shown.length.toLocaleString()}), ' ' + noun] : 'No ' + noun + ' match.'),
                     h('span', {}, 'Page ', h('strong', {text: String(page)}), ' of ', h('strong', {text: String(pages)}), ' · ', refresh));
             }
             pager.hidden = pages <= 1;
-            const pageButton = (label, target, current) => {
-                const button = h('button', {type: 'button', class: 'btn-sm' + (current ? ' is-active' : ''), text: label, disabled: target < 1 || target > pages || current, 'aria-current': current ? 'page' : null});
-                button.addEventListener('click', () => { set({page: target}); head.closest('table')?.scrollIntoView({block: 'start'}); });
+            // CHIM's pager: Previous, the first page, two pages either side of the current one, the last page, Next.
+            const pageButton = (label, target, name) => {
+                const button = h('button', {type: 'button', text: label, 'aria-label': name, disabled: target < 1 || target > pages});
+                button.addEventListener('click', () => {
+                    set({page: target});
+                    pager.querySelector('[aria-current="page"]')?.focus({preventScroll: true});
+                });
                 return button;
             };
             const numbers = [];
-            for (let n = Math.max(1, page - 2); n <= Math.min(pages, page + 2); n++) numbers.push(pageButton(String(n), n, n === page));
-            pager.replaceChildren(pageButton('« Previous', page - 1, false), ...numbers, pageButton('Next »', page + 1, false));
+            let last = 0;
+            for (let n = 1; n <= pages; n++) {
+                if (n !== 1 && n !== pages && Math.abs(n - page) > 2) continue;
+                if (n - last > 1) numbers.push(h('span', {class: 'library-pager-gap', 'aria-hidden': 'true', text: '…'}));
+                numbers.push(n === page ? h('span', {'aria-current': 'page', tabindex: '-1', text: String(n)}) : pageButton(String(n), n, 'Go to page ' + n));
+                last = n;
+            }
+            pager.replaceChildren(pageButton('« Previous', page - 1, 'Previous page'), ...numbers, pageButton('Next »', page + 1, 'Next page'));
         };
 
+        const libraryKind = root.querySelector('[data-library-files]')?.dataset.kind;
+        // The deleted entries, as rows of the same table with the source they had and the day they were deleted.
+        const loadRemoved = async () => (await api.json(ctx.url.root('/library/' + libraryKind + '/removed'), {signal})).rows
+            .map(item => ({source: item.origin === 'manual' ? 'manual' : 'custom', note: 'deleted ' + new Date(item.removed_at).toLocaleDateString(),
+                item, ...config.removed(item)}))
+            .sort((a, b) => a.name.localeCompare(b.name));
+
         const reload = async () => {
+            const view = state.view;
             try {
-                rows = await config.load({listAll});
+                const next = view === 'deleted' ? await loadRemoved() : await config.load({listAll});
+                if (state.view !== view) return;
+                rows = next;
                 loaded = true;
                 render();
             } catch (error) {
@@ -194,6 +227,25 @@
             undoBox.replaceChildren(h('span', {text}), button);
             undoBox.hidden = false;
         };
+
+        // One deleted entry back as it was: the server keeps the whole row, its source and its exact spelling.
+        const restore = item => api.json(ctx.url.root('/library/' + libraryKind + '/restore'), {method: 'POST', purpose: api.EDIT, signal,
+            body: {key: config.keys.includes('npc_name') ? [item.npc_name] : [item.plugin, item.baseid], csrf_token: root.dataset.csrf || ''}});
+        const restoreAction = {label: 'Restore', title: 'Put this entry back', run: row => {
+            undoBox.hidden = true;
+            return write(() => restore(row.item), 'Restored ' + row.name + '.');
+        }};
+        // A link to ?view=deleted opens the card its buttons are in.
+        if (state.view === 'deleted') viewButtons[0]?.closest('details')?.setAttribute('open', '');
+        viewButtons.forEach(button => button.addEventListener('click', () => {
+            if (busy || reviewing || (state.view || '') === button.dataset.libraryView) return;
+            rows = [];
+            loaded = false;
+            status(line, 'Loading…');
+            set({view: button.dataset.libraryView, source: '', letter: '', q: '', page: 1});
+            search.elements.q.value = '';
+            reload();
+        }));
 
         let pendingDeletion = null;
 
@@ -292,13 +344,9 @@
             if (!matches(saved)) throw new Error('Save unconfirmed. Check the saved entry before retrying.');
         };
 
-        const removeAuthored = async (item, snapshot, label) => {
-            // Undo posts the full record, including JSON escaping, through the edit API.
-            if (new Blob([JSON.stringify(snapshot)]).size > 1048576) {
-                toast('This entry is too large to restore. Nothing was deleted.', {kind: 'error'});
-                return;
-            }
-            // An uncertain DELETE may only be checked, never replayed. Keep the snapshot across read failures.
+        // Deleting moves the entry to Recently Deleted; Undo restores it from there.
+        const removeAuthored = async (item, label) => {
+            // An uncertain DELETE may only be checked, never replayed.
             const previousUndo = undoBox.hidden ? [] : [...undoBox.childNodes];
             let uncertain = false;
             const check = async () => {
@@ -326,7 +374,7 @@
             const confirm = async run => {
                 if (busy) return;
                 if (await write(run, label + ' deleted.')) {
-                    offerUndo('Deleted ' + label + '.', () => store(snapshot, null), true);
+                    offerUndo('Deleted ' + label + '.', () => restore(item), true);
                 } else if (uncertain && !signal.aborted) {
                     pendingDeletion = check;
                     const button = h('button', {type: 'button', class: 'btn-sm', text: 'Check deletion'});
@@ -439,7 +487,7 @@
             event.preventDefault();
             set({q: search.elements.q.value.trim().slice(0, 128), page: 1});
         });
-        // ---- The Batch card's CSV tools (R13c). Writes carry the session token (data-csrf) and the edit API header. ----
+        // ---- The Batch card's file tools (R13c). Writes carry the session token (data-csrf) and the edit API header. ----
         const files = root.querySelector('[data-library-files]');
         if (files) {
             const kind = files.dataset.kind;
@@ -477,7 +525,7 @@
                     || data.total !== data.rows.length) return false;
                 const keys = new Set();
                 const counts = {create: 0, replace: 0, duplicate: 0, invalid: 0};
-                let previous = kind === 'npcbio' ? 0 : 1, changes = 0;
+                let previous = 0, changes = 0;
                 for (const row of data.rows) {
                     if (!Number.isSafeInteger(row?.record) || row.record <= previous
                         || typeof row.status !== 'string' || !Object.hasOwn(counts, row.status)) return false;
@@ -486,15 +534,12 @@
                     const rejected = row.status === 'invalid' || row.status === 'duplicate';
                     if (rejected ? !text(row.error) : row.error !== null) return false;
                     if (row.status === 'invalid' && row.key === null) continue;
-                    if (kind === 'npcbio') {
-                        if (!text(row.key?.npc_name) || row.origin !== null || row.new_origin !== null) return false;
-                    } else {
-                        // Legacy exports can include an empty plugin. Keep it distinct from every named plugin.
-                        if ((row.key?.plugin !== '' && !text(row.key?.plugin)) || !text(row.key?.baseid)) return false;
-                        if (!rejected && (row.new_origin !== 'import'
-                            || (row.status === 'replace' ? !text(row.origin) : row.origin !== null))) return false;
-                        if (row.status === 'replace' && row.origin !== 'import') changes++;
-                    }
+                    // Legacy exports can include an empty plugin. Keep it distinct from every named plugin.
+                    if (kind === 'npcbio' ? !text(row.key?.npc_name)
+                        : (row.key?.plugin !== '' && !text(row.key?.plugin)) || !text(row.key?.baseid)) return false;
+                    if (!rejected && (row.new_origin !== 'import'
+                        || (row.status === 'replace' ? !text(row.origin) : row.origin !== null))) return false;
+                    if (row.status === 'replace' && row.origin !== 'import') changes++;
                     if (!rejected) {
                         const id = kind === 'items' ? JSON.stringify([row.key.plugin, row.key.baseid]) : row.key.npc_name;
                         if (keys.has(id)) return false;
@@ -506,14 +551,14 @@
                     && (counts.invalid || counts.duplicate ? data.review_token === null : validRevision(data.review_token));
             };
 
-            const reviewCsv = async file => {
+            const reviewFile = async file => {
                 const cancel = h('button', {type: 'button', text: 'Cancel', autofocus: true});
                 const apply = h('button', {type: 'button', class: 'btn-primary', text: 'Apply', hidden: true});
-                const summary = h('div', {class: 'library-key library-field is-wide', role: 'status', text: 'Checking CSV…'});
+                const summary = h('div', {class: 'library-key library-field is-wide', role: 'status', text: 'Checking file…'});
                 const records = h('div', {class: 'library-key library-field is-wide', tabindex: 0});
-                const review = h('dialog', {class: 'library-dialog', 'aria-label': 'Review CSV'},
+                const review = h('dialog', {class: 'library-dialog', 'aria-label': 'Review file'},
                     h('form', {method: 'dialog'},
-                        h('div', {class: 'library-dialog-head'}, h('h2', {text: 'Review CSV · ' + file.name})),
+                        h('div', {class: 'library-dialog-head'}, h('h2', {text: 'Review File · ' + file.name})),
                         h('div', {class: 'library-fields'}, summary, records),
                         h('div', {class: 'library-dialog-actions'}, cancel, apply)));
                 let applying = false;
@@ -561,9 +606,9 @@
                     summary.replaceChildren(
                         h('p', {text: `${data.total} rows · ${data.encoding}`}),
                         h('p', {text: `New: ${data.creates} · Replacements: ${data.collisions} · Duplicates: ${data.duplicates} · Invalid: ${data.invalid}`}),
-                        h('p', {text: kind === 'items'
-                            ? `Replaces the full name and description. Existing origins changing to import: ${data.origin_changes}.`
-                            : 'Replaces the whole template. Blank or omitted optional fields become null, except worldknowledge_tags, which becomes empty text.'}));
+                        h('p', {text: (kind === 'items' ? 'Replaces the full name and description.'
+                            : 'Replaces the whole template. Blank or omitted optional fields become null, except worldknowledge_tags, which becomes empty text.')
+                            + ` Existing origins changing to import: ${data.origin_changes}.`}));
                     if (!data.review_token) summary.append('Fix every invalid or duplicate row and preview again. Nothing was imported.');
                     // Append bounded groups so a large upload does not build 20,000 nodes on open.
                     let offset = 0;
@@ -573,7 +618,7 @@
                         for (const row of data.rows.slice(offset, offset + PAGE)) {
                             const name = !row.key ? 'Missing key' : kind === 'items'
                                 ? (row.key.plugin || '(no plugin, read-only in editor)') + ' / ' + row.key.baseid : row.key.npc_name;
-                            const origin = row.status === 'replace' && kind === 'items' ? ' · ' + row.origin + ' → import' : '';
+                            const origin = row.status === 'replace' ? ' · ' + row.origin + ' → import' : '';
                             records.append(h('p', {text: `Row ${row.record} · ${row.status} · ${name}${origin}` + (row.error ? ' · ' + row.error : '')}));
                         }
                         offset += PAGE;
@@ -620,7 +665,7 @@
                 const file = importForm.elements.file.files[0];
                 if (!file) return;
                 if (kind !== 'worldknowledge') {
-                    if (authoredCsv && !opener.disabled && !pendingDeletion && !blocked() && !dialog.open) reviewCsv(file);
+                    if (authoredCsv && !opener.disabled && !pendingDeletion && !blocked() && !dialog.open) reviewFile(file);
                     return;
                 }
                 run(importForm.querySelector('button'), async () => {
@@ -641,12 +686,39 @@
             const deleteAll = files.querySelector('[data-library-delete-all]');
             deleteAll.addEventListener('click', () => {
                 const words = files.dataset.deleteWords;
-                const typed = window.prompt(`This deletes every entry of yours in this library and cannot be undone. Stock entries stay.
+                const typed = window.prompt((authoredCsv
+                    ? `This moves every Custom and Manual entry here to Recently Deleted, where Restore can bring them back. Stock entries stay.`
+                    : `This deletes every entry of yours in this library and cannot be undone. Stock entries stay.`) + `
 
 Type ${words} to continue.`);
                 if (typed === null) return;
                 if (typed.trim() !== words) { ctx.toast('Nothing was deleted: the words did not match.', {kind: 'error'}); return; }
-                run(deleteAll, async () => { await post('delete-all', {confirm: words}); ctx.status(filesLine, ''); ctx.toast('All of your entries were deleted.'); });
+                run(deleteAll, async () => { await post('delete-all', {confirm: words}); ctx.status(filesLine, ''); ctx.toast(authoredCsv ? 'All of your entries moved to Recently Deleted.' : 'All of your entries were deleted.'); });
+            });
+            files.querySelector('[data-library-restore-all]')?.addEventListener('click', event => {
+                if (!window.confirm(`Restore every deleted Custom and Manual entry? If one clashes with a current entry, nothing is restored.`)) return;
+                run(event.currentTarget, async () => {
+                    const answer = await post('restore-all', {});
+                    undoBox.hidden = true;
+                    ctx.status(filesLine, `Restored ${answer.restored.toLocaleString()} ${answer.restored === 1 ? 'entry' : 'entries'}.`);
+                });
+            });
+            // Fetched rather than linked, so a refusal (nothing to export, or too much for one file) shows here.
+            files.querySelector('[data-library-export-json]')?.addEventListener('click', async event => {
+                const button = event.currentTarget;
+                button.disabled = true;
+                ctx.status(filesLine, '');
+                try {
+                    const response = await fetch(ctx.url.root('/library/' + kind + '/export.json'), {cache: 'no-store', credentials: 'same-origin', signal});
+                    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'The export failed.');
+                    const link = h('a', {href: URL.createObjectURL(await response.blob()), download: 'synth_' + kind + '_custom.json'});
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+                } catch (error) {
+                    if (error?.name !== 'AbortError') ctx.status(filesLine, error.message, 'error');
+                } finally {
+                    button.disabled = false;
+                }
             });
             files.querySelector('[data-library-sync]')?.addEventListener('click', event => {
                 if (!window.confirm('Reinstall the stock catalog shipped with SYNTH? Your own articles stay.')) return;

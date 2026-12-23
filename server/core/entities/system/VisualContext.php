@@ -42,6 +42,30 @@ final class VisualContext extends AbstractVisualContext
         return VisualContextDao::current()->listRecent($limit);
     }
 
+    /** Background place and NPC captures described in this game session, or in the last real hour when $sessionId is null. */
+    public static function countBackgroundDescriptions(?string $sessionId): int
+    {
+        return VisualContextDao::current()->countBackgroundDescriptions($sessionId);
+    }
+
+    /** NPC view pictures described in the last real hour. */
+    public static function countViewDescriptions(): int
+    {
+        return VisualContextDao::current()->countViewDescriptions();
+    }
+
+    /** Disk space of every picture a capture refers to, each counted once. */
+    public static function pictureBytes(): int
+    {
+        return VisualContextDao::current()->pictureBytes();
+    }
+
+    /** Detaches a capture from its picture, unless it is the chosen player portrait; true when it was detached. */
+    public static function clearMedia(int $id): bool
+    {
+        return VisualContextDao::current()->clearMedia($id);
+    }
+
     /** Whether a row with this id exists. */
     public static function exists(int $id): bool
     {

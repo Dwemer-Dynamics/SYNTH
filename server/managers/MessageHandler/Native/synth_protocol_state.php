@@ -1867,6 +1867,10 @@ function synth_protocol_bind_action_result($db, array $wireEvent, array &$gameRe
     if (($wireEvent['protocol_version']??1)===2 && \Synth\Managers\ActionsManager\FollowActorOrder::isIntent(['name'=>$row['action_name'],'server_code'=>$row['action_name'],'capability'=>$row['capability']??''])) {
         $result['detail']=\Synth\Managers\ActionsManager\FollowActorOrder::boundResultDetail($wireEvent,$row);
     }
+    // An Interact recipe reports one outcome per step; the NPC and history get the recipe's narration for them.
+    if (($wireEvent['protocol_version']??1)===2 && ($row['capability']??'')===\Synth\Managers\ActionsManager\InteractRecipe::CAPABILITY) {
+        $result['detail']=\Synth\Managers\ActionsManager\InteractRecipe::boundResultDetail($db,$wireEvent,$row);
+    }
     if (($wireEvent['protocol_version'] ?? 1)===2
         && (($row['capability'] ?? '')==='action.read_quests' || in_array($row['action_name'],['ReadQuests','read_quests'],true))
         && !synth_protocol_player_journal_action_allowed()) {
@@ -2644,7 +2648,8 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
     if (synth_protocol_owns_rechat($wireEvent)) {
         if (!$db || !method_exists($db,'withNativeRequestLock')) throw new RuntimeException('owned_rechat_requires_claim');
         require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_prepare.php';
-        try {$ownedPreparation=synth_rechat_prepare_continuation($db,$wireEvent);}
+        try {$ownedPreparation=synth_rechat_prepare_continuation($db,$wireEvent,
+            \Synth\Managers\Conversation\NextSpeakerChoice::pick($db,$wireEvent));}
         catch (SYNTHRechatWaitForReceipt $error) {
             $stopReason='wait_for_receipt';
             return false;

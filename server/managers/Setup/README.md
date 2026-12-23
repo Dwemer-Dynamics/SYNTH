@@ -9,7 +9,7 @@
   key), Player2, the TTS service (the default profiles, profiles without one and those on the old preferred connector
   move to it; `ProfileDao::applyQuickstartTts`) and the STT service, in the classic page's order and with its rules.
   With `use_openrouter` it also fills empty OpenRouter slots (below) and returns each slot's outcome.
-- `probeMiniMe()`: parallel JSON POSTs to /memory-trigger and /embed at the fixed local MiniMe address on 8082. The compatible field requires both valid answers.
+- `probeMiniMe()`: parallel JSON POSTs to /memory-trigger and /embed at the fixed local MiniMe v2 address on 8092. The compatible field requires both valid answers.
 - `plan()` and `applyPromptSize()`: the prompt size step (below).
 
 The local model's Test and Apply call `drivers/llm/Native/local_llm_setup.php` unchanged. Routes: `GET`/`POST
@@ -20,7 +20,7 @@ The local model's Test and Apply call `drivers/llm/Native/local_llm_setup.php` u
 
 On a fresh install the decision and two-step slots are 0, so NPC actions get no decision model. PipVision's schema
 default is 0 too, but a fresh database seeds it with "Global ITT Connector" (OpenRouter, no key named), which counts as
-filled and is kept. Quickstart step 2 offers "Use OpenRouter for empty Small Background, two-step and vision slots" when an OpenRouter key
+filled and is kept. Quickstart step 2 offers "Use OpenRouter for empty Small Tasks Model, two-step and vision slots" when an OpenRouter key
 is saved (a usable shared key, as `keys.openrouter` reports) or being entered, and at least one slot is empty. The box
 is unticked by default: it adds model calls billed to that key. CHIM 4 reference: CHIM #598 (`7144f4cdd`).
 
@@ -32,7 +32,7 @@ is unticked by default: it adds model calls billed to that key. CHIM 4 reference
   the secret is never copied). A connector with the same Quickstart label, driver, model and key reference is reused,
   so saving again creates nothing new. A slot that already names a connector is never changed.
 - The setting is written with `synthSetGeneralSetting`. Quickstart preserves all feature switches and the dedicated decision assignment.
-  Local setup only fills an empty Small Background slot for a supported model with background tasks selected.
+  Local setup only fills an empty Small Tasks Model slot for a supported model with background tasks selected.
 - The answer is `{openrouter: {small|two_step|vision: filled|kept|off}}`; the page shows which slots OpenRouter now
   handles, which were kept and which stay off, then Continue goes Home.
 - Player2 for every LLM routes the profile slots only; these Global slots are not affected by it and the fill never
@@ -40,7 +40,7 @@ is unticked by default: it adds model calls billed to that key. CHIM 4 reference
 
 | Slot | Setting | Connector (label) | Driver, model, URL |
 | --- | --- | --- | --- |
-| Small Background | `CORE_CONNECTOR_SMALL` | Quickstart OpenRouter Small | openrouterjson, google/gemini-2.5-flash-lite, chat completions |
+| Small Tasks Model | `CORE_CONNECTOR_SMALL` | Quickstart OpenRouter Small | openrouterjson, google/gemini-2.5-flash-lite, chat completions |
 | Two-step | `CORE_CONNECTOR_TWO_STEP` | Quickstart OpenRouter Two-Step | `openrouterjson`, `google/gemini-2.5-flash-lite` (non-reasoning, seeded row's model), chat completions |
 | PipVision | `GLOBAL_ITT_CONNECTOR_ID` | Quickstart OpenRouter Vision | ITT `openrouter`, `google/gemini-2.5-flash` (the ITT schema default), chat completions |
 

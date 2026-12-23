@@ -16,6 +16,10 @@ final class VisionLookDao
     private const COLUMNS = 'id, subject_kind, subject_key, playthrough_id, subject_name, description, authored, locked, worn,
         source_capture_id, described_at, updated_at::text AS updated_at';
 
+    /** Locked and authored looks always count; a described one while younger than the bound hours (0: always). */
+    private const KNOWN = "(locked OR COALESCE(authored, '') <> '' OR (description <> '' AND (CAST(? AS integer) = 0
+        OR described_at IS NULL OR described_at > now() - (CAST(? AS integer) * INTERVAL '1 hour'))))";
+
     /** One look by id, or null. */
     public function find(int|string $id): ?AbstractVisionLook
     {
@@ -39,29 +43,57 @@ final class VisionLookDao
         );
     }
 
-    /** Whether the place look $placeKey has described or authored text or is locked. */
-    public function placeKnown(string $placeKey): bool
+    /** Whether the place look $placeKey is locked, authored or described within $maxAgeHours (0: ever). */
+    public function placeKnown(string $placeKey, int $maxAgeHours): bool
     {
         return $this->connection()->fetchOne(
             "SELECT 1 FROM public.core_vision_look
               WHERE subject_kind = 'location' AND subject_key = ? AND playthrough_id = ''
-                AND (locked OR description <> '' OR COALESCE(authored, '') <> '') LIMIT 1",
-            [$placeKey]
+                AND " . self::KNOWN . ' LIMIT 1',
+            [$placeKey, $maxAgeHours, $maxAgeHours]
         ) !== false;
     }
 
     /**
-     * The keys of place looks with described or authored text or a lock, most recently changed first, at most $limit,
+     * The keys of place looks placeKnown() accepts, most recently changed first, at most $limit,
      * each at most $maxBytes bytes. @return list<string>
      */
-    public function knownPlaceKeys(int $limit, int $maxBytes): array
+    public function knownPlaceKeys(int $limit, int $maxBytes, int $maxAgeHours): array
     {
         return array_map('strval', $this->connection()->fetchFirstColumn(
             "SELECT subject_key FROM public.core_vision_look
               WHERE subject_kind = 'location' AND playthrough_id = '' AND octet_length(subject_key) <= ?
-                AND (locked OR description <> '' OR COALESCE(authored, '') <> '')
-              ORDER BY updated_at DESC, id DESC LIMIT " . max(1, $limit),
-            [$maxBytes]
+                AND " . self::KNOWN . '
+              ORDER BY updated_at DESC, id DESC LIMIT ' . max(1, $limit),
+            [$maxBytes, $maxAgeHours, $maxAgeHours]
+        ));
+    }
+
+    /** Whether the NPC look $npcKey of this playthrough is locked, authored or described within $maxAgeHours (0: ever). */
+    public function npcKnown(string $npcKey, string $playthroughId, int $maxAgeHours): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_vision_look
+              WHERE subject_kind = 'npc' AND subject_key = ? AND playthrough_id = ? AND " . self::KNOWN . ' LIMIT 1',
+            [$npcKey, $playthroughId, $maxAgeHours, $maxAgeHours]
+        ) !== false;
+    }
+
+    /**
+     * The lowercase playthrough|plugin|form id of the NPCs npcKnown() accepts, most recently changed first, at most $limit,
+     * each at most $maxBytes bytes. @return list<string>
+     */
+    public function knownNpcKeys(int $limit, int $maxBytes, int $maxAgeHours): array
+    {
+        return array_map('strval', $this->connection()->fetchFirstColumn(
+            "SELECT lower(l.playthrough_id) || '|' || lower(a.origin_plugin) || '|' || lower(a.full_form_id)
+               FROM (SELECT id, subject_key, playthrough_id, updated_at FROM public.core_vision_look
+                      WHERE subject_kind = 'npc' AND " . self::KNOWN . ") l
+               JOIN public.core_npc n ON n.id::text = l.subject_key
+               JOIN public.core_actor_identity a ON a.id = n.actor_identity_id AND a.game = 'fo4' AND a.playthrough_id = l.playthrough_id
+              WHERE octet_length(l.playthrough_id) + octet_length(a.origin_plugin) + octet_length(a.full_form_id) + 2 <= ?
+              ORDER BY l.updated_at DESC, l.id DESC LIMIT " . max(1, $limit),
+            [$maxAgeHours, $maxAgeHours, $maxBytes]
         ));
     }
 

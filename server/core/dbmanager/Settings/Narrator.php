@@ -283,6 +283,7 @@ class Narrator
                 'bool',
                 \Synth\Bootstrap::has('REMOVE_PLAYER_AUTOCHAT_ASTERISKS') ? (bool)\Synth\Bootstrap::config('REMOVE_PLAYER_AUTOCHAT_ASTERISKS') : true,
             ],
+            'read_player_actions_as_typed' => ['READ_PLAYER_ACTIONS_AS_TYPED', 'bool', false],
             'preserve_asterisks_in_context' => ['PRESERVE_ASTERISKS_IN_CONTEXT', 'bool', false],
             'remove_asterisks_from_player_input' => [
                 'REMOVE_ASTERISKS_FROM_PLAYER_INPUT',

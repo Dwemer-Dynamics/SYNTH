@@ -20,7 +20,7 @@ function synth_middleterm_enabled(array $npc, array $profile): bool
     if (!is_array($extended)) $extended=synth_protocol_decode_json($extended);
     if (!is_array($metadata)) $metadata=synth_protocol_decode_json($metadata);
     $value=array_key_exists('middle_term_enabled',$extended) ? $extended['middle_term_enabled']
-        : ($metadata['MIDDLE_TERM_MEMORY_ENABLED'] ?? false);
+        : ($metadata['MIDDLE_TERM_MEMORY_ENABLED'] ?? \Synth\Managers\ConfigManager\ConfigManager::shared()->effective('MIDDLE_TERM_MEMORY_ENABLED'));
     return in_array(strtolower(trim(is_scalar($value) ? strval($value) : '')),['1','true','t','yes','on'],true);
 }
 
@@ -52,7 +52,8 @@ function synth_middleterm_visible($db, string $actor): ?array
 }
 
 // Freeze only complete chronological summaries within the request-size bound; never split a summary's text.
-function synth_middleterm_select_sources(array $rows, ?array $prior): array
+// Fewer than $minimum complete summaries select nothing.
+function synth_middleterm_select_sources(array $rows, int $minimum): array
 {
     $sources=[];$bytes=0;
     foreach ($rows as $row) {
@@ -66,7 +67,7 @@ function synth_middleterm_select_sources(array $rows, ?array $prior): array
         if (count($sources)>=100 || $bytes+$size>750000) break;
         $sources[]=$source;$bytes+=$size;
     }
-    return count($sources)>=($prior===null?5:10) ? $sources : [];
+    return count($sources)>=$minimum ? $sources : [];
 }
 
 // Admission snapshots exact sources, previous narrative and provider configuration fingerprint in one short transaction.
@@ -120,7 +121,9 @@ function synth_middleterm_capture($db,?int $approvalId=null): ?int
         } else {
             $prior=synth_middleterm_visible($db,$name);
             $rows=synth_middleterm_dao(static fn()=>\Synth\Core\DbManager\Dao\MiddletermSourceDao::current($db)->unusedSummaries($cte,$actor),'Unable to select narrative sources.');
-            $sources=synth_middleterm_select_sources($rows,$prior);
+            $minimum=max(1,(int)(\Synth\Managers\ConfigManager\ConfigManager::shared()->effective('MIDDLE_TERM_MEMORY_MIN_MEMORIES') ?? 10));
+            // A first recollection starts early, so a new NPC does not wait for a full refresh.
+            $sources=synth_middleterm_select_sources($rows,$prior===null ? min(5,$minimum) : $minimum);
             if (!$sources) return null;
         }
         $connector=(new \Synth\Core\DbManager\Connectors\LLMConnector())->getById(intval(\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_MEDIUMTERM') ?? 0));

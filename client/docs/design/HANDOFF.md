@@ -1,5 +1,20 @@
 # SYNTH developer handoff
 
+## Create Character
+
+Flat only. The menu's `creator` action (payload as JSON text, under 32 KiB) goes through `client/menu_creator.hpp` to
+`POST /api/v1/character/creator`; each request gets a UUID ticket, and a spawn's ticket is the one-use grant
+`character.spawn` must name. AI drafts are queued server-side and polled (`generate_status`), so no request holds the
+network lane. `character.spawn` places a SYNTH.esp Create Character base (`build_gameplay.py`, 0xD00 on, three per catalog
+face: normal, protected, essential, Traits only from the Fallout4.esm donor) through `SYNTHWait.CreateCharacterByFormIds`
+(PlaceAtMe, relationship rank, combat for hostile), then names the actor, adds and equips the recipe's items and asks for
+runtime-actor registration (`fallout/flat/FlatCharacterSpawn`). The tile shows only while the session offers the method and
+SYNTH.esp has the bases. Needs SYNTH.esp and SYNTHWait.pex rebuilt at packaging.
+
+Verify in game: the base's face and body come from the donor (presets are character-creation faces); the Traits voice type
+of a preset donor is the player's; Papyrus runs while the Prisma menu is open (if not, the placement answers after the menu
+closes and Retry Spawn confirms it); the placed actor registers as a runtime actor linked to the created profile.
+
 ## Optional VR journal
 
 Build the observer separately with the matching DLL. Older scripts still send four rows.
@@ -419,6 +434,25 @@ After the init's `place_vision` grant, `PlaceVision` (`client/place_vision.hpp`)
 4 s after arriving and 10 s after the last cell change, with no menu, combat, dialogue, reply, recording or other capture,
 the flat pump hides the HUD and sends one `place_describe` capture through `VisualCapture`, once per location per
 session. The server describes it only while the place has no look. Nothing is checked in game. See ALPHA-ACCEPTANCE.md.
+
+## Background NPC looks candidate
+
+Flat only: `[PipVision] BackgroundNpcs` (on) lists `vision.npc_background.v1` last in the guarded tail (256 only); the
+server's `VISION_BACKGROUND_NPCS` (off) decides. After the init's `npc_vision` grant, `NpcVision`
+(`client/npc_vision.hpp`) watches the periodic snapshots. Once the player has stood still for 10 s, the nearest calm NPC
+within 600 units and 25 degrees of the view, without a look and not tried this session, is due. One ray
+(`FlatPerceptionScan::playerSees`) rules out a wall, then the flat pump hides the HUD and sends one `npc_describe` capture,
+at most one every 2 minutes and under the same guards as a place. Nothing is checked in game. See ALPHA-ACCEPTANCE.md.
+
+## NPC view pictures candidate
+
+Flat only: `[PipVision] NpcViews` (on) lists `vision.npc_view.v1` after the background looks (256 only); the server's
+`NPC_VIEW_PICTURE_MODE` (off) decides. After the init's `npc_view` grant, an NPC that was just scanned for a reply
+(`actor.perception`) is the candidate for 60 s (`client/npc_view.hpp`). When the camera is idle, stands within 400 units of
+that NPC's eyes and looks the same way within 35 degrees (`FlatPerceptionScan::sharesView`), the flat pump hides the HUD and
+sends one `npc_view` capture. One picture per NPC every 90 s; `view_fresh` or `view_limit` pauses for 5 minutes. The camera is
+never moved. Face to face the two views are opposite, so this is mostly for a follower beside you. Nothing is checked in
+game. See ALPHA-ACCEPTANCE.md.
 
 ## NPC biography and SPECIAL candidate
 

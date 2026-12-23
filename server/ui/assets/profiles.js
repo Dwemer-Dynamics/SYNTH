@@ -31,14 +31,15 @@ SynthUi.page('profiles', ctx => {
 
     // The classic editor's switches (metadata keys), its connector roles and the keys its own controls own.
     const SWITCHES = [
-        ['Profiles & memories', [
+        ['Profiles & Memories', [
             ['DYNAMIC_PROFILE_ENABLED', 'Dynamic Profile', 'Let gameplay evolve the profiles of NPCs using this profile.'],
-            ['MIDDLE_TERM_MEMORY_ENABLED', 'Recollections', 'Summarizes recent conversations for each NPC. The first update needs at least 5 eligible conversation summaries. Later updates need at least 10 new ones. An NPC’s own setting overrides this profile default.'],
+            ['MIDDLE_TERM_MEMORY_ENABLED', 'Recollections', 'Summarizes recent conversations for each NPC. How many summaries an update needs is in Global Settings. An NPC’s own setting overrides this profile.'],
+            ['SALUTATION_AFTER_A_WHILE', 'Auto Greeting', 'NPCs greet you when you meet again at least one game day after you last spoke. An NPC’s own setting overrides this profile.'],
         ]],
         ['Diary', [
             ['AUTO_DIARY_ENABLED', 'Auto Diary', 'Allows automatic diaries for nearby NPCs when the player sleeps. NPC settings can override these defaults. Approve each destination separately in NPC Info.'],
-            ['AUTO_DIARY_WAIT_ENABLED', 'Auto Diary on wait', 'Also allows diaries when the player waits, for party members only. Both Auto Diary and this setting must be on for the NPC.'],
-            ['LATEST_DIARY_CONTEXT_ENABLED', 'Include latest diary entry', 'Add the NPC’s newest diary entry to every reply prompt.'],
+            ['AUTO_DIARY_WAIT_ENABLED', 'Auto Diary On Wait', 'Also allows diaries when the player waits, for party members only. Both Auto Diary and this setting must be on for the NPC.'],
+            ['LATEST_DIARY_CONTEXT_ENABLED', 'Include Latest Diary Entry', 'Add the NPC’s newest diary entry to every reply prompt.'],
         ]],
         ['LLM', [
             ['LLM_RANDOMIZER_ENABLED', 'LLM Randomizer', 'With Model slots, vary the four response slots. With Rotate between modes, use the eligible mode picked for each exchange. Turn this off to use Standard during mode rotation.'],
@@ -46,27 +47,27 @@ SynthUi.page('profiles', ctx => {
         ]],
     ];
     const CONNECTORS = [
-        ['Response connectors', 'In Chat Modes, choose Model slots to use these four connectors. Unassigned Standard falls back to the primary model.', [
+        ['Response Connectors', 'In Chat Modes, choose Model slots to use these four connectors. Unassigned Standard falls back to the primary model.', [
             ['llm_primary_id', 'Standard LLM', 'Normal roleplay replies; also native /talk.'],
             ['llm_secondary_id', 'Fast LLM', 'Lower latency for quick reactions.'],
             ['llm_tertiary_id', 'Powerful LLM', 'Deeper or more complex replies.'],
             ['llm_quaternary_id', 'Experimental LLM', 'A wildcard for variety.'],
         ]],
-        ['Other connectors', 'Voice, vision, diaries and structured background tasks.', [
+        ['Other Connectors', 'Voice, vision, diaries and structured background tasks.', [
             ['tts_connector_id', 'TTS Connector', 'The voice of spoken replies.', 'tts'],
             ['PROFILE_ITT_ID', 'PipVision', 'Describes images for this NPC. Untargeted images use Global.', 'itt', true, 'Global connector'],
             ['diary_connector_id', 'Diary LLM', 'Writes diary entries.'],
             ['llm_formatter_id', 'Formatter LLM', 'JSON formatting and structured background tasks.'],
         ]],
-        ['Backup connectors', 'Tried in order when LLM Fallback Chain is on. Native /talk tries them only while no line of the turn has been sent.', [
+        ['Backup Connectors', 'Tried in order when LLM Fallback Chain is on. Native /talk tries them only while no line of the turn has been sent.', [
             ['llm_fallback_id', 'Backup LLM 1', 'Tried first when the active connector fails.'],
             ['LLM_FALLBACK_2_ID', 'Backup LLM 2', 'Tried if backup 1 also fails.', 'llm', true],
             ['LLM_FALLBACK_3_ID', 'Backup LLM 3', 'Tried last.', 'llm', true],
         ]],
     ];
     const chances = {
-        RPG_COMMENTS_COMPANION_CHANCE: ['Companion combat', 'Requires combat end comments and companion participation.'],
-        RPG_COMMENTS_QUEST_CHANCE: ['Quest updates', 'Requires quest update comments and an informed NPC.'],
+        RPG_COMMENTS_COMPANION_CHANCE: ['Companion Combat', 'Requires combat end comments and companion participation.'],
+        RPG_COMMENTS_QUEST_CHANCE: ['Quest Updates', 'Requires quest update comments and an informed NPC.'],
     };
     const chanceKeys = Object.keys(chances);
     const percentage = value => Number.isInteger(value) && value >= 0 && value <= 100;
@@ -168,8 +169,8 @@ SynthUi.page('profiles', ctx => {
             const button = h('button', {type: 'button', class: 'pf-item' + (current?.profile.id === profile.id ? ' is-current' : '')
                 + (current?.profile.id === profile.id && current.dirty() ? ' is-dirty' : ''), 'aria-current': current?.profile.id === profile.id ? 'true' : null},
                 h('span', {class: 'pf-item-name', text: profile.label || 'Profile #' + profile.id}),
-                isNpcDefaults(profile) ? h('span', {class: 'synth-pill is-ok', text: 'NPC defaults'}) : '',
-                isNarratorDefault(profile) ? h('span', {class: 'synth-pill', text: 'Narrator default'}) : '',
+                isNpcDefaults(profile) ? h('span', {class: 'synth-pill is-ok', text: 'NPC Defaults'}) : '',
+                isNarratorDefault(profile) ? h('span', {class: 'synth-pill', text: 'Narrator Default'}) : '',
                 profile.slot ? h('span', {class: 'pf-item-meta', text: 'Slot ' + profile.slot}) : '',
                 ...[['Standard LLM', llm, profile.llm_primary_id], ['Diary LLM', llm, profile.diary_connector_id],
                     ['TTS Connector', tts, profile.tts_connector_id]].map(([name, list, id]) =>
@@ -269,7 +270,7 @@ SynthUi.page('profiles', ctx => {
 
     // Keep the original draft and revision until a confirmed reload succeeds.
     const reloadButton = line => {
-        const button = h('button', {type: 'button', hidden: true, text: 'Discard draft and reload'});
+        const button = h('button', {type: 'button', hidden: true, text: 'Discard Draft And Reload'});
         button.addEventListener('click', async () => {
             if (busy || !window.confirm('Discard this draft and load the stored profile?')) return;
             const id = current.profile.id;
@@ -314,7 +315,7 @@ SynthUi.page('profiles', ctx => {
 
         const npcDefaults = isNpcDefaults(profile);
         const protectedProfile = npcDefaults || isNarratorDefault(profile);
-        const saveProfile = h('button', {type: 'button', class: 'btn-save', text: 'Save profile', disabled: true});
+        const saveProfile = h('button', {type: 'button', class: 'btn-save', text: 'Save Profile', disabled: true});
         const testButton = h('button', {type: 'button', text: 'Test', title: 'Test the saved model slots, background connectors and voice'});
         testButton.addEventListener('click', () => testProfile(profile));
         const remove = h('button', {type: 'button', 'data-pf-delete': true, class: 'danger', text: 'Delete', disabled: protectedProfile || profiles.length <= 1,
@@ -383,19 +384,26 @@ SynthUi.page('profiles', ctx => {
                 h('div', {}, h('label', {for: 'pf-label', text: 'Name'}), label, h('p', {class: 'st-help', text: 'Shown when you assign the profile.'})),
                 h('div', {}, h('label', {for: 'pf-slot', text: 'Slot'}), slot),
                 h('div', {class: 'pf-defaults'},
-                    npcDefaults ? h('span', {class: 'synth-pill is-ok', text: 'NPC defaults'}) : makeDefault('npc', 'Make NPC default'),
-                    isNarratorDefault(profile) ? h('span', {class: 'synth-pill', text: 'Narrator default'}) : makeDefault('narrator', 'Make Narrator default'))),
+                    npcDefaults ? h('span', {class: 'synth-pill is-ok', text: 'NPC Defaults'}) : makeDefault('npc', 'Make NPC Default'),
+                    isNarratorDefault(profile) ? h('span', {class: 'synth-pill', text: 'Narrator Default'}) : makeDefault('narrator', 'Make Narrator Default'))),
             h('label', {for: 'pf-prompt', text: 'Profile Prompt'}), prompt,
             h('p', {class: 'st-help', text: 'Optional instructions added to every request of the NPCs using this profile.'}));
 
         const switches = h('section', {class: 'pf-section'}, h('h3', {text: 'Switches'}),
             ...SWITCHES.map(([title, rows]) => h('fieldset', {}, h('legend', {text: title}), h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help]) => {
+                // Global Settings holds a default for these; the profile follows it until it chooses for itself.
+                if (['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED', 'MIDDLE_TERM_MEMORY_ENABLED'].includes(key)) {
+                    const pick = h('select', {id: 'pf-meta-' + key}, h('option', {value: '', text: 'Follow Global Settings'}),
+                        h('option', {value: '1', text: 'On'}), h('option', {value: '0', text: 'Off'}));
+                    const initial = [undefined, null].includes(metadata[key]) ? '' : [true, 1, '1'].includes(metadata[key]) ? '1' : '0';
+                    pick.value = initial;
+                    // Keep an untouched value as it was stored when another metadata field changes.
+                    metaFields[key] = () => pick.value === initial ? metadata[key] : (pick.value || undefined);
+                    return h('div', {}, h('label', {for: pick.id, text: name}), pick, h('p', {class: 'st-help', text: help}));
+                }
                 const box = h('input', {type: 'checkbox', id: 'pf-meta-' + key});
-                const diary = key === 'AUTO_DIARY_ENABLED' || key === 'AUTO_DIARY_WAIT_ENABLED';
-                const initial = diary ? [true, 1, '1'].includes(metadata[key]) : ![undefined, null, '', false, 0, '0'].includes(metadata[key]);
-                box.checked = initial;
-                // Keep untouched diary values when another metadata field changes.
-                metaFields[key] = () => diary && box.checked === initial ? metadata[key] : (box.checked ? '1' : undefined);
+                box.checked = ![undefined, null, '', false, 0, '0'].includes(metadata[key]);
+                metaFields[key] = () => (box.checked ? '1' : undefined);
                 return h('label', {class: 'pf-check', for: box.id}, box, h('span', {text: name}), h('span', {class: 'st-help', text: help}));
             })))));
         const musicPerformer = h('select', {id: 'pf-meta-MUSIC_PERFORMER'},
@@ -424,7 +432,7 @@ SynthUi.page('profiles', ctx => {
             }
             const groups = [['Chat', 'Override the model for each named chat mode. Rotate uses these choices too.', chat], ...CONNECTORS];
             return h('section', {class: 'pf-section'}, h('h3', {text: 'Connector Selection'}),
-                h('p', {class: 'st-help', text: 'ⓘ Choose connector assignments for each role. Saved with Save profile.'}),
+                h('p', {class: 'st-help', text: 'ⓘ Choose connector assignments for each role. Saved with Save Profile.'}),
                 h('div', {class: 'pf-groups'},
                     ...groups.map(([title, note, rows]) => h('fieldset', {}, h('legend', {text: title}), h('p', {class: 'st-help', text: note}),
                         h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help, kind = 'llm', inMetadata = false, empty]) => {
@@ -486,7 +494,7 @@ SynthUi.page('profiles', ctx => {
             changed();
             overrideRows.get(key)?.node.querySelector('input, select, textarea')?.focus();
         });
-        const overrides = h('section', {class: 'pf-section'}, h('h3', {text: 'Differences from Global'}),
+        const overrides = h('section', {class: 'pf-section'}, h('h3', {text: 'Differences From Global'}),
             h('p', {class: 'st-help', text: 'Global → Profile → NPC. An override here replaces the global value for NPCs using this profile, unless the NPC sets its own. Clear inherits the global value again.'}),
             overrideList, h('div', {class: 'pf-add'}, picker));
 
@@ -504,7 +512,7 @@ SynthUi.page('profiles', ctx => {
             const now = read();
             return Object.fromEntries(Object.keys(now).filter(key => !same(now[key], saved[key])).map(key => [key, now[key]]));
         };
-        const chanceSave = h('button', {type: 'button', class: 'btn-save', text: 'Save chances'});
+        const chanceSave = h('button', {type: 'button', class: 'btn-save', text: 'Save Chances'});
         const chanceStatus = h('p', {class: 'synth-status', role: 'status'});
         const chanceRows = chanceKeys.map(key => {
             const [name, help] = chances[key];
@@ -560,7 +568,7 @@ SynthUi.page('profiles', ctx => {
             paint();
             return row;
         });
-        const chanceSection = h('section', {class: 'pf-section'}, h('h3', {text: 'Comment chances'}),
+        const chanceSection = h('section', {class: 'pf-section'}, h('h3', {text: 'Comment Chances'}),
             h('p', {class: 'st-help', text: '0% turns that event off. Inherit removes the profile override. These settings leave the event list and shared chance unchanged. Clones and imports keep saved chances. Missing values inherit.'}),
             chanceRows, chanceStatus, chanceSave);
         const hasDraft = () => Object.keys(draft).length > 0;
@@ -571,7 +579,7 @@ SynthUi.page('profiles', ctx => {
             saveProfile.disabled = busy || !reload.hidden || !other;
             chanceSave.disabled = busy || !reload.hidden || !hasDraft() || other || invalid || !versioned(profile, id);
             if (!busy && reload.hidden) {
-                const hint = hasDraft() && other ? 'Save profile first. Your chance edits will stay here.' : '';
+                const hint = hasDraft() && other ? 'Save Profile first. Your chance edits will stay here.' : '';
                 status(chanceStatus, versioned(profile, id) ? hint : 'Reload the page to get the profile revision before saving chances.');
             }
             listBox.querySelector('.pf-item.is-current')?.classList.toggle('is-dirty', current.dirty());
@@ -583,7 +591,7 @@ SynthUi.page('profiles', ctx => {
         $('[data-pf-delete]').replaceWith(remove);
         metadataButton.hidden = false;
         const assigned = h('a', {href: url.ui('/configuration', {tab: 'npc', profile: id}),
-            target: '_blank', rel: 'noopener', text: 'View assigned NPCs (new tab)'});
+            target: '_blank', rel: 'noopener', text: 'View Assigned NPCs (New Tab)'});
         const actions = h('div', {class: 'pf-actions'}, metadataButton, testButton, assigned);
         editorBox.replaceChildren(head, actions, core, connectors, switches, musicSection, chanceSection, overrides);
         syncPicker();
@@ -669,7 +677,7 @@ SynthUi.page('profiles', ctx => {
                 Object.assign(body, await referenceGuard(body.metadata));
                 const answer = await api.json(patchPath(profile), {method: 'PATCH', body, purpose: api.EDIT, signal});
                 accept(answer, draft);
-                toast(hasDraft() ? 'Profile saved. Save chances separately.' : 'Profile saved. NPCs using it pick up the change from their next request.');
+                toast(hasDraft() ? 'Profile saved. Save Chances separately.' : 'Profile saved. NPCs using it pick up the change from their next request.');
             } catch (error) { await failed(error); }
         });
         remove.addEventListener('click', async () => {
@@ -1033,7 +1041,7 @@ SynthUi.page('profiles', ctx => {
         if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) { status(metaStatus, 'Metadata must be a JSON object.', 'error'); return; }
         const stored = metadataOf(current.profile);
         if (chanceKeys.some(key => Object.hasOwn(metadata, key) !== Object.hasOwn(stored, key) || (Object.hasOwn(metadata, key) && JSON.stringify(metadata[key]) !== JSON.stringify(stored[key])))) {
-            status(metaStatus, 'Leave comment chances unchanged here. Use Comment chances to edit or clear them.', 'error');
+            status(metaStatus, 'Leave comment chances unchanged here. Use Comment Chances to edit or clear them.', 'error');
             return;
         }
         const id = current.profile.id;
@@ -1419,7 +1427,7 @@ SynthUi.page('profiles', ctx => {
             setBusy(false);
             current = null;
             open(answer.item.id);
-            toast('Profile created. Choose its connectors, then Save profile.');
+            toast('Profile created. Choose its connectors, then Save Profile.');
         } catch (error) {
             if (error?.name === 'AbortError') return;
             setBusy(false);

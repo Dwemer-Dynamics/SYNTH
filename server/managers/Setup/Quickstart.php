@@ -16,7 +16,7 @@ use Synth\Managers\MemoryManager\MiniMe\MiniMeClient;
 
 final class Quickstart
 {
-    public const MINIME_URL = 'http://127.0.0.1:8082/';
+    public const MINIME_URL = 'http://127.0.0.1:8092/';
     /** Form field prefix => the label a new key gets (the API Keys page's presets). */
     public const KEYS = ['openrouter' => 'OpenRouter', 'nanogpt' => 'Nano-GPT', 'deepgram' => 'Deepgram'];
     private const TTS_CHOICES = ['omnivoice', 'pockettts', 'chatterbox', 'xtts-fastapi', 'inworld'];
@@ -25,16 +25,16 @@ final class Quickstart
     private const NAMES = ['omnivoice' => 'OmniVoice', 'pockettts' => 'PocketTTS', 'chatterbox' => 'Chatterbox', 'xtts-fastapi' => 'XTTS',
         'parakeet' => 'Parakeet', 'deepgram' => 'Deepgram', 'localwhisper' => 'Local Whisper', 'whisper' => 'Whisper', 'gemini' => 'Gemini',
         'azure' => 'Azure', 'inworld' => 'Inworld', 'cartesia' => 'Cartesia', 'none' => 'Disabled'];
-    private const GENERAL_CONNECTORS = ['CORE_CONNECTOR_SMALL' => 'Small Background', 'CORE_CONNECTOR_DECISION' => 'Dedicated Decisions',
-        'CORE_CONNECTOR_SUMMARY' => 'Summaries', 'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections',
-        'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier', 'CORE_CONNECTOR_PROFILES' => 'Dynamic Profile',
-        'CORE_CONNECTOR_DIRECTOR' => 'Director Mode', 'RELLLM_CONNECTOR' => 'Relationship Management',
-        'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Custom WorldKnowledge LLM'];
+    private const GENERAL_CONNECTORS = ['CORE_CONNECTOR_SMALL' => 'Small Tasks Model', 'CORE_CONNECTOR_DECISION' => 'Decision Model',
+        'CORE_CONNECTOR_SUMMARY' => 'Event Summaries Model', 'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections Model',
+        'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Mood Model', 'CORE_CONNECTOR_PROFILES' => 'Biography Model',
+        'CORE_CONNECTOR_DIRECTOR' => 'Director Model', 'RELLLM_CONNECTOR' => 'Relationship Model',
+        'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Lore Lookup Model'];
     // "Use OpenRouter" fills these Global slots when they are empty (A82-6). Keep all feature switches as saved.
     private const OPENROUTER_SLOTS = [
-        'small' => ['setting' => 'CORE_CONNECTOR_SMALL', 'name' => 'Small Background',
+        'small' => ['setting' => 'CORE_CONNECTOR_SMALL', 'name' => 'Small Tasks Model',
             'label' => 'Quickstart OpenRouter Small'],
-        'two_step' => ['setting' => 'CORE_CONNECTOR_TWO_STEP', 'name' => 'Two-step actions',
+        'two_step' => ['setting' => 'CORE_CONNECTOR_TWO_STEP', 'name' => 'Actions Backup',
             'label' => 'Quickstart OpenRouter Two-Step'],
         'vision' => ['setting' => 'GLOBAL_ITT_CONNECTOR_ID', 'name' => 'PipVision',
             'label' => 'Quickstart OpenRouter Vision'],

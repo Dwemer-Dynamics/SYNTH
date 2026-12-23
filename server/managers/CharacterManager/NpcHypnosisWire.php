@@ -129,13 +129,13 @@ final class NpcHypnosisWire
     }
 
     /**
-     * NPC_HYPNOSIS_ENABLED and CORE_CONNECTOR_PROFILES: the stored general setting, else the configuration file's value.
+     * NPC_HYPNOSIS_ENABLED and CORE_CONNECTOR_PROFILES (else CORE_CONNECTOR_LARGE): the stored general setting, else the configuration file's value.
      *
      * @return array{enabled: bool, connector: int}
      */
     private static function settings(?object $db, array $config): array
     {
-        $keys = ['NPC_HYPNOSIS_ENABLED', 'CORE_CONNECTOR_PROFILES'];
+        $keys = ['NPC_HYPNOSIS_ENABLED', 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_LARGE'];
         $stored = [];
         if ($db !== null) {
             try {
@@ -147,6 +147,6 @@ final class NpcHypnosisWire
         $value = static fn (string $key) => $stored[$key] ?? $config[$key] ?? \Synth\Bootstrap::config($key);
 
         return ['enabled' => filter_var($value('NPC_HYPNOSIS_ENABLED') ?? false, FILTER_VALIDATE_BOOLEAN),
-            'connector' => (int) ($value('CORE_CONNECTOR_PROFILES') ?? 0)];
+            'connector' => (int) ($value('CORE_CONNECTOR_PROFILES') ?: $value('CORE_CONNECTOR_LARGE'))];
     }
 }

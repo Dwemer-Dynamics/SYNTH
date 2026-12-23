@@ -16,7 +16,7 @@
 #}
 {% extends 'layouts/tts-studio.twig' %}
 {% set page = {key: 'tts-studio', class: 'tts-studio-page', title: 'TTS Studio', note: 'Voice samples, fallback voices, filler lines and pronunciations for every TTS service'} %}
-{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-studio.css">{% endblock %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-studio.css?v=wp26-1">{% endblock %}
 {% block page_attrs %} data-studio-tab="{{ studio_tab }}" data-driver="{{ studio_item.driver|default('') }}" data-provider-label="{{ studio_item.label }}" data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -65,14 +65,14 @@
 {% elseif studio_tab == 'fallbacks' %}
 <section class="synth-card tts-section" aria-labelledby="tts-fallback-title">
     <h2 class="tts-section-title" id="tts-fallback-title">Fallback Voices</h2>
-    <p class="synth-muted">The voice each TTS connector speaks for an NPC with no saved voice, or when the provider rejects that voice. Leave a field blank to use the built-in voice (<code>maleadult02</code>, <code>femaleadult02</code>).</p>
+    <p class="synth-muted">The voice each TTS connector speaks for an NPC with no saved voice, or when the provider rejects that voice. Leave a field blank to use the built-in voice (<code>maleadult02</code>, <code>femaleadult02</code>). Under By Race, a voice for ghouls, children, super mutants, synths or robots wins over the gender voice.</p>
     <div class="tts-fallbacks" data-fallbacks>Loading connectors…</div>
 </section>
 {% else %}
 <div data-clone>
 <section class="synth-card tts-section" aria-labelledby="tts-provider-title">
     <div class="tts-section-head">
-        <h2 class="tts-section-title" id="tts-provider-title">{{ studio_item.label }} connectors</h2>
+        <h2 class="tts-section-title" id="tts-provider-title">{{ studio_item.label }} Connectors</h2>
         <p class="synth-muted">Saved TTS connectors that use {{ studio_item.label }}. Edit them under <a href="{{ ui_base_path }}/configuration?tab=ttscfg">TTS</a>.</p>
     </div>
     <ul class="tts-connector-list" data-provider-connectors aria-busy="true"><li class="synth-muted">Loading connectors…</li></ul>
@@ -83,7 +83,7 @@
             <strong>Status</strong>
             <div class="tts-check-line">
                 <span class="tts-badge" data-check-status>{{ studio_tab == 'cartesia' ? 'Guidance only' : 'Not checked' }}</span>
-                <button type="button" data-clone-check disabled>{{ studio_tab == 'inworld' ? 'Check workspace' : (studio_tab == 'cartesia' ? 'Show guidance' : 'Check connection') }}</button>
+                <button type="button" data-clone-check disabled>{{ studio_tab == 'inworld' ? 'Check Workspace' : (studio_tab == 'cartesia' ? 'Show Guidance' : 'Check Connection') }}</button>
             </div>
         </div>
     </div>
@@ -95,12 +95,12 @@
         {% if studio_tab in ['cartesia', 'inworld'] %}
         <p class="synth-muted">Each local sample in <code>data/voices</code> and its {{ studio_item.label }} clone. Dialogue also clones a voice the first time an NPC speaks with it, so sending them all ahead is optional.</p>
         {% else %}
-        <p class="synth-muted">Each local sample in <code>data/voices</code> and whether {{ studio_item.label }} has it. Nothing is read from the server until you press Check or Load speaker list.</p>
+        <p class="synth-muted">Each local sample in <code>data/voices</code> and whether {{ studio_item.label }} has it. Nothing is read from the server until you press Check or Load Speaker List.</p>
         {% endif %}
     </div>
     <div class="tts-actions">
-        {% if studio_tab not in ['cartesia', 'inworld'] %}<button type="button" data-clone-speakers disabled>Load speaker list</button>{% endif %}
-        {% if studio_tab in ['cartesia', 'inworld'] %}<button type="button" class="btn-danger" data-clone-clear disabled>Clear voice cache</button>{% endif %}
+        {% if studio_tab not in ['cartesia', 'inworld'] %}<button type="button" data-clone-speakers disabled>Load Speaker List</button>{% endif %}
+        {% if studio_tab in ['cartesia', 'inworld'] %}<button type="button" class="btn-danger" data-clone-clear disabled>Clear Voice Cache</button>{% endif %}
     </div>
     <div class="synth-table-scroll">
         <table class="tts-clone-table">
@@ -112,15 +112,15 @@
 <section class="synth-card tts-section" aria-labelledby="tts-batch-title">
     <h2 class="tts-section-title" id="tts-batch-title">Batch Process Missing Voices</h2>
     <div class="tts-actions">
-        <button type="button" class="btn-save" data-clone-batch disabled>Send missing voices</button>
-        {% if studio_tab not in ['cartesia', 'inworld'] %}<button type="button" data-clone-all disabled>Send all again</button>{% endif %}
+        <button type="button" class="btn-save" data-clone-batch disabled>Send Missing Voices</button>
+        {% if studio_tab not in ['cartesia', 'inworld'] %}<button type="button" data-clone-all disabled>Send All Again</button>{% endif %}
         <button type="button" data-clone-cancel hidden>Stop</button>
     </div>
     <div class="tts-batch" data-clone-progress hidden>
         <progress max="1" value="0" data-clone-bar></progress>
         <ol class="tts-batch-log" data-clone-log aria-label="Batch progress"></ol>
     </div>
-    <p class="synth-muted tts-cost">Send, re-send, delete and the batch call {{ studio_item.label }} once per voice{{ studio_tab in ['cartesia', 'inworld'] ? ', and each clone may be charged. The batch waits ' ~ (studio_tab == 'cartesia' ? 2 : 3) ~ ' seconds between voices and stops at a rate limit' : '' }}. Forget and Clear voice cache only drop SYNTH's saved clone IDs.</p>
+    <p class="synth-muted tts-cost">Send, re-send, delete and the batch call {{ studio_item.label }} once per voice{{ studio_tab in ['cartesia', 'inworld'] ? ', and each clone may be charged. The batch waits ' ~ (studio_tab == 'cartesia' ? 2 : 3) ~ ' seconds between voices and stops at a rate limit' : '' }}. Forget and Clear Voice Cache only drop SYNTH's saved clone IDs.</p>
 </section>
 </div>
 <section class="synth-card tts-section" aria-labelledby="tts-provider-audition-title">
@@ -178,4 +178,4 @@
 </template>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/tts-studio.js?v=library-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/tts-studio.js?v=wp26-1" defer></script>{% endblock %}

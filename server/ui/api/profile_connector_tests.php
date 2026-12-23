@@ -365,14 +365,18 @@ function profileConnectorTestsGlobalValue(string $fieldName, $default = '')
 function profileConnectorTestsBuildGlobalPlan(): array
 {
     $slotDefinitions = [
-        ['field' => 'CORE_CONNECTOR_PLAYER', 'type' => 'llm', 'label' => 'Player Respeech'],
-        ['field' => 'CORE_CONNECTOR_SUMMARY', 'type' => 'llm', 'label' => 'Summaries'],
-        ['field' => 'CORE_CONNECTOR_MEDIUMTERM', 'type' => 'llm', 'label' => 'Recollections model'],
-        ['field' => 'CORE_CONNECTOR_SCENECLASSIFIER', 'type' => 'llm', 'label' => 'Scene Classifier', 'enabled_by' => 'SCENE_CLASSIFIER_ENABLED', 'enabled_label' => 'Scene Classifier'],
-        ['field' => 'CORE_CONNECTOR_PROFILES', 'type' => 'llm', 'label' => 'Dynamic Profile'],
-        ['field' => 'CORE_CONNECTOR_DIRECTOR', 'type' => 'llm', 'label' => 'Director Mode'],
-        ['field' => 'RELLLM_CONNECTOR', 'type' => 'llm', 'label' => 'Relationship Management', 'enabled_by' => 'RELATIONSHIP_SYSTEM_ENABLED', 'enabled_label' => 'Relationship Management'],
-        ['field' => 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM', 'type' => 'llm', 'label' => 'Custom WorldKnowledge LLM', 'enabled_by' => 'WORLDKNOWLEDGE_CUSTOM', 'enabled_label' => 'Custom WorldKnowledge LLM'],
+        ['field' => 'CORE_CONNECTOR_CHAT_BACKUP', 'type' => 'llm', 'label' => 'Backup Chat Model'],
+        ['field' => 'CORE_CONNECTOR_SMALL', 'type' => 'llm', 'label' => 'Small Tasks Model'],
+        ['field' => 'CORE_CONNECTOR_LARGE', 'type' => 'llm', 'label' => 'Large Tasks Model'],
+        ['field' => 'CORE_CONNECTOR_PLAYER', 'type' => 'llm', 'label' => 'Reword My Lines Model'],
+        ['field' => 'CORE_CONNECTOR_AUTO_CHAT', 'type' => 'llm', 'label' => 'Auto Chat Model'],
+        ['field' => 'CORE_CONNECTOR_SUMMARY', 'type' => 'llm', 'label' => 'Event Summaries Model'],
+        ['field' => 'CORE_CONNECTOR_MEDIUMTERM', 'type' => 'llm', 'label' => 'Recollections Model'],
+        ['field' => 'CORE_CONNECTOR_SCENECLASSIFIER', 'type' => 'llm', 'label' => 'Scene Mood Model', 'enabled_by' => 'SCENE_CLASSIFIER_ENABLED', 'enabled_label' => 'Scene Mood'],
+        ['field' => 'CORE_CONNECTOR_PROFILES', 'type' => 'llm', 'label' => 'Biography Model'],
+        ['field' => 'CORE_CONNECTOR_DIRECTOR', 'type' => 'llm', 'label' => 'Director Model'],
+        ['field' => 'RELLLM_CONNECTOR', 'type' => 'llm', 'label' => 'Relationship Model', 'enabled_by' => 'RELATIONSHIP_SYSTEM_ENABLED', 'enabled_label' => 'Relationship Management'],
+        ['field' => 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM', 'type' => 'llm', 'label' => 'Lore Lookup Model', 'enabled_by' => 'WORLDKNOWLEDGE_CUSTOM', 'enabled_label' => 'Custom WorldKnowledge LLM'],
     ];
 
     $jobs = [];

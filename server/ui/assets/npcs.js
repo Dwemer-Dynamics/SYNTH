@@ -1,14 +1,17 @@
 /**
  * SYNTH NPCs (templates/npcs.twig): chevo's NPC list and editor (abeiro/chevo npc-editor.js), ported as behaviour.
  *
- * List: GET /api/v1/edit/npc pages of 48 by name, with q (search), filter[profile_id|npc_favorite|lock_profile] and
- * prefix[npc_name] (the letter row); First, Previous, a ten-number window, Next and Last. The view lives in the address
- * (q, profile, favorite, locked, letter, page, npc) so a reload or a shared link opens the same list and NPC.
+ * List: GET /api/v1/edit/npc pages of 48 by name, with q (search), filter[profile_id|npc_favorite|lock_profile],
+ * npc_own[] (Recollections, Auto Greeting), npc_created and prefix[npc_name] (the letter row); First, Previous, a ten-number
+ * window, Next and Last. The view lives in the address (q, profile, favorite, locked, recollections, greeting, created,
+ * letter, page, npc) so a reload or a shared link opens the same list and NPC. The profile filter reads the profiles in
+ * pages of 50 when it is opened.
  *
  * Editor (a dialog, also ?npc=<id> or ?npc=new): chevo's tabs General, Roleplay, Relationships, Schedule, Tasks, Background Life,
  * History and Info. Save sends only the changed columns with PATCH /edit/npc/{id} ({purpose: EDIT}); a new NPC is POST /edit/npc.
  * The per-NPC overrides are stored where the server reads them:
  * - Private thoughts (P11): extended_data.PRIVATE_THOUGHTS_ENABLED (true, false or absent for Inherit);
+ * - Recollections and Auto Greeting: extended_data.middle_term_enabled and .salutation_after_a_while, likewise;
  * - Dynamic profile: the dynamic_profile column (1, 0 or null) and metadata.DYNAMIC_PROFILE_FIELDS (absent: the profile's);
  * GET /edit/npc/{id}/settings explains what Inherit means for each. Authored relationships (P12) use the playthrough routes
  * of docs/AUTHORED-RELATIONSHIPS.md with the NPC's actor identity as the source. Background Life waits for P28.
@@ -43,6 +46,12 @@ SynthUi.page('npcs', ctx => {
     const PAGE = 48;
     const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
     const THOUGHTS = 'PRIVATE_THOUGHTS_ENABLED';
+    // The NPC's own On/Off/Inherit switches: [control, stored key, edit API field].
+    const OWN_SWITCHES = [
+        ['thoughts', THOUGHTS, 'private_thoughts_enabled'],
+        ['recollections', 'middle_term_enabled', 'recollections_enabled'],
+        ['greeting', 'salutation_after_a_while', 'auto_greeting_enabled'],
+    ];
     const MUSIC_PERFORMER = 'MUSIC_PERFORMER';
     const MUSIC_SINGING_VOICE = 'MUSIC_SINGING_VOICE';
     const MUSIC_PERFORMER_VALUES = ['auto', 'allow', 'deny'];
@@ -89,6 +98,9 @@ SynthUi.page('npcs', ctx => {
         favorite: params.get('favorite') === '1' ? '1' : '',
         dynamic: params.get('dynamic') === '1' ? '1' : '',
         locked: params.get('locked') === '1' ? '1' : '',
+        recollections: params.get('recollections') === '1' ? '1' : '',
+        greeting: params.get('greeting') === '1' ? '1' : '',
+        created: params.get('created') === '1' ? '1' : '',
         all: params.get('all') === '1' ? '1' : '',
         letter: LETTERS.includes(params.get('letter') ?? '') ? params.get('letter') : '',
         page: /^[1-9][0-9]{0,5}$/.test(params.get('page') ?? '') ? Number(params.get('page')) : 1,
@@ -127,14 +139,100 @@ SynthUi.page('npcs', ctx => {
 
     // ---- List ----
 
+    // CHIM's profile picker: the profiles in pages of 50 by ID, read when it is first opened. A failed or inconsistent page
+    // keeps the choices and the selection; a selection outside the page stays listed.
+    const profilePicker = (() => {
+        const PROFILES = 50;
+        const details = $('[data-npc-profiles]');
+        const summary = details.querySelector('summary');
+        const select = filters.elements.profile;
+        const note = details.querySelector('[role="status"]');
+        const [previous, next, refresh] = ['prev', 'next', 'refresh'].map(name => details.querySelector('[data-' + name + ']'));
+        let offset = 0;
+        let total = 0;
+        let reading = false;
+        let loaded = false;
+        const buttons = () => {
+            previous.disabled = reading || offset === 0;
+            next.disabled = reading || offset + PROFILES >= total;
+            refresh.disabled = reading;
+        };
+        const nameOf = id => profiles.find(profile => String(profile.id) === String(id))?.name ?? 'Profile #' + id;
+        const sync = () => {
+            select.querySelector('[data-pinned]')?.remove();
+            select.value = view.profile;
+            if (view.profile && select.selectedIndex < 0) {
+                select.append(h('option', {value: view.profile, text: nameOf(view.profile), selected: true, 'data-pinned': ''}));
+            }
+            summary.textContent = view.profile ? nameOf(view.profile) : 'All Profiles';
+            details.classList.toggle('is-active', Boolean(view.profile));
+        };
+        const load = async (wantedOffset = 0, moved = false) => {
+            if (reading) return;
+            const pressed = details.contains(document.activeElement) ? document.activeElement : null;
+            reading = true;
+            buttons();
+            note.textContent = 'Loading profile choices…';
+            let last = null;
+            try {
+                const data = await api.json(url.edit('/profile') + '?' + new URLSearchParams({limit: String(PROFILES), offset: String(wantedOffset), order: 'id'}), {signal});
+                if (!Number.isSafeInteger(data.total) || data.total < 0 || data.limit !== PROFILES || data.offset !== wantedOffset || !Array.isArray(data.items)
+                    || data.items.length !== Math.min(PROFILES, Math.max(0, data.total - wantedOffset))
+                    || data.items.some((item, index) => !validId(item?.id) || (index > 0 && Number(item.id) <= Number(data.items[index - 1].id)))) {
+                    throw new Error('The profile choices could not be verified.');
+                }
+                if (data.total > 0 && wantedOffset >= data.total) {
+                    // The page is gone because profiles were deleted: open the last one, once.
+                    if (moved) throw new Error('Profile choices changed.');
+                    last = Math.floor((data.total - 1) / PROFILES) * PROFILES;
+                    return;
+                }
+                offset = wantedOffset;
+                total = data.total;
+                loaded = true;
+                select.replaceChildren(h('option', {value: '', text: 'Any profile'}), ...data.items.map(item => h('option', {value: String(item.id),
+                    text: typeof item.label === 'string' && item.label.trim() ? item.label.trim().replace(/\s+/g, ' ') + ' · #' + item.id : 'Unnamed Profile · #' + item.id})));
+                sync();
+                note.textContent = (total ? (offset + 1) + '–' + (offset + data.items.length) + ' of ' + total + ' profiles, by ID.' : 'There are no profiles.')
+                    + (select.querySelector('[data-pinned]') ? ' Your selected profile is on another page.' : '');
+            } catch (error) {
+                if (error?.name !== 'AbortError') note.textContent = failure(error, 'The profiles could not be read.') + ' Your choices are kept. Refresh Profiles to retry.';
+            } finally {
+                reading = false;
+                buttons();
+                if (pressed && details.open && document.activeElement === document.body) (pressed.disabled ? summary : pressed).focus();
+                if (last !== null) load(last, true);
+            }
+        };
+        const close = focus => {
+            if (!details.open) return;
+            details.open = false;
+            if (focus) summary.focus();
+        };
+        details.addEventListener('toggle', () => { if (details.open && !loaded) load(); });
+        // On the page, because a button that is switched off while it reads drops the focus.
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || !details.open || event.defaultPrevented) return;
+            event.preventDefault();
+            close(true);
+        }, {signal});
+        document.addEventListener('click', event => { if (!details.contains(event.target)) close(false); }, {signal});
+        select.addEventListener('change', () => close(true));
+        previous.addEventListener('click', () => load(Math.max(0, offset - PROFILES)));
+        next.addEventListener('click', () => load(offset + PROFILES));
+        refresh.addEventListener('click', () => load());
+        return {sync};
+    })();
+
     const syncFilters = () => {
         filters.elements.q.value = view.q;
-        selectProfile(filters.elements.profile, view.profile);
         filters.elements.favorite.checked = view.favorite === '1';
         filters.elements.locked.checked = view.locked === '1';
         filters.elements.dynamic.checked = view.dynamic === '1';
+        for (const name of ['recollections', 'greeting', 'created']) filters.elements[name].checked = view[name] === '1';
+        profilePicker.sync();
         filters.elements.search_all.checked = view.all === '1';
-        clear.hidden = !(view.profile || view.favorite || view.dynamic || view.locked || view.letter);
+        clear.hidden = !(view.profile || view.favorite || view.dynamic || view.locked || view.recollections || view.greeting || view.created || view.letter);
         const letter = (label, value) => {
             const active = view.letter === value;
             const button = h('button', {type: 'button', class: 'npcs-letter' + (active ? ' is-active' : ''), 'aria-pressed': active ? 'true' : 'false', text: label});
@@ -227,6 +325,9 @@ SynthUi.page('npcs', ctx => {
         if (view.favorite) query.set('filter[npc_favorite]', '1');
         if (view.locked) query.set('filter[lock_profile]', '1');
         if (view.dynamic) query.set('filter[dynamic_profile]', '1');
+        if (view.recollections) query.append('npc_own[]', 'recollections');
+        if (view.greeting) query.append('npc_own[]', 'auto_greeting');
+        if (view.created) query.set('npc_created', '1');
         // Search All Text looks in every text column; unticked, the search matches the start of the name (it then
         // replaces the letter, which filters the same column).
         if (view.q && !view.all) query.delete('q');
@@ -281,6 +382,7 @@ SynthUi.page('npcs', ctx => {
         view.favorite = filters.elements.favorite.checked ? '1' : '';
         view.locked = filters.elements.locked.checked ? '1' : '';
         view.dynamic = filters.elements.dynamic.checked ? '1' : '';
+        for (const name of ['recollections', 'greeting', 'created']) view[name] = filters.elements[name].checked ? '1' : '';
         view.all = filters.elements.search_all.checked ? '1' : '';
         view.page = 1;
         loadList();
@@ -290,7 +392,7 @@ SynthUi.page('npcs', ctx => {
         if (event.target.name !== 'q' && (event.target.name !== 'search_all' || view.q)) filters.requestSubmit();
     });
     clear.addEventListener('click', () => {
-        Object.assign(view, {profile: '', favorite: '', dynamic: '', locked: '', letter: '', page: 1});
+        Object.assign(view, {profile: '', favorite: '', dynamic: '', locked: '', recollections: '', greeting: '', created: '', letter: '', page: 1});
         loadList();
     });
     clear.setAttribute('role', 'button');
@@ -546,18 +648,22 @@ SynthUi.page('npcs', ctx => {
     const objectOf = value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
     const isObjectNpc = record => record?.object_binding != null || objectOf(record?.metadata).object_npc === true;
     const itemSettingOn = (metadata, setting) => (setting.fallback ? metadata[setting.key] !== false : metadata[setting.key] === true);
-    const thoughtsValue = record => {
-        const own = objectOf(record.extended_data)[THOUGHTS];
-        return own === undefined || own === null || own === '' ? '' : (own === true || ['1', 'true', 'on', 'yes'].includes(String(own).toLowerCase()) ? 'on' : 'off');
+    const switchValue = (record, key) => {
+        const own = objectOf(record.extended_data)[key];
+        // A stored empty Recollections counts as Off in the game; the others inherit.
+        if (own === undefined || ((own === null || own === '') && key !== 'middle_term_enabled')) return '';
+        return own === true || ['1', 'true', 't', 'on', 'yes'].includes(String(own).toLowerCase()) ? 'on' : 'off';
     };
     const when = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? String(value ?? '') : d.toLocaleString(); };
 
-    // The override controls of General: private thoughts and the dynamic profile, explained by the settings read.
+    // The override controls of General: the NPC's own switches and the dynamic profile, explained by the settings read.
     const overrideBox = () => {
         const thoughts = tristate('private_thoughts', 'Private thoughts', [['', 'Inherit'], ['on', 'On'], ['off', 'Off']]);
+        const recollections = tristate('recollections', 'Recollections', [['', 'Inherit'], ['on', 'On'], ['off', 'Off']]);
+        const greeting = tristate('auto_greeting', 'Auto greeting', [['', 'Inherit'], ['on', 'On'], ['off', 'Off']]);
         const dynamic = tristate('dynamic_profile', 'Dynamic profile', [['', 'Inherit'], ['1', 'Yes'], ['0', 'No']]);
         const fieldBoxes = DYNAMIC_FIELDS.map(name => h('input', {type: 'checkbox', name: 'dynamic_field', value: name}));
-        const notes = {thoughts: h('small', {class: 'synth-muted'}), dynamic: h('small', {class: 'synth-muted'}), fields: h('small', {class: 'synth-muted'}),
+        const notes = {thoughts: h('small', {class: 'synth-muted'}), recollections: h('small', {class: 'synth-muted'}), greeting: h('small', {class: 'synth-muted'}), dynamic: h('small', {class: 'synth-muted'}), fields: h('small', {class: 'synth-muted'}),
             refresh: h('small', {class: 'synth-muted', role: 'status'})};
         const refresh = h('button', {type: 'button', class: 'btn-sm', text: 'Update Now', disabled: true});
         refresh.addEventListener('click', requestRefresh);
@@ -586,12 +692,14 @@ SynthUi.page('npcs', ctx => {
                 h('small', {class: 'synth-muted', text: 'Optional ElevenLabs voice ID for singing voice conversion (enter auto to use this NPC\'s saved ElevenLabs speech voice, or leave blank for the original singer). Requires Voice Conversion set to ElevenLabs on the active music preset; extra ElevenLabs charges apply.'}),
                 musicVoiceError));
         const node = h('fieldset', {class: 'npcs-overrides npcs-group is-wide'}, h('legend', {text: 'Memory And Behaviour'}),
+            h('label', {class: 'npcs-field'}, h('span', {text: '🧠 Recollections'}), recollections, notes.recollections),
+            h('label', {class: 'npcs-field'}, h('span', {text: '👋 Auto Greeting'}), greeting, notes.greeting),
             h('label', {class: 'npcs-field'}, h('span', {text: '💭 Private Thoughts'}), thoughts, notes.thoughts),
             h('label', {class: 'npcs-field'}, h('span', {text: '♻️ Dynamic Profile'}), dynamic, notes.dynamic),
             h('fieldset', {class: 'npcs-field npcs-dynamic-fields'}, h('legend', {text: 'Dynamic Profile Fields'}),
                 h('div', {class: 'npcs-checks'}, fieldBoxes.map(box => h('label', {class: 'npcs-check'}, box, h('span', {text: box.value})))), notes.fields),
             h('div', {class: 'npcs-field npcs-refresh'}, h('span', {text: 'Update The Dynamic Profile'}), h('div', {class: 'npcs-refresh-row'}, refresh, notes.refresh)));
-        return {node, musicNode, thoughts, dynamic, fieldBoxes, musicPerformer, musicVoice, validateMusicVoice, notes, refresh};
+        return {node, musicNode, thoughts, recollections, greeting, dynamic, fieldBoxes, musicPerformer, musicVoice, validateMusicVoice, notes, refresh};
     };
 
     // Update now (P13b): POST /edit/npc/{id}/profile-refresh wakes the game, which refreshes this NPC's dynamic profile
@@ -629,12 +737,13 @@ SynthUi.page('npcs', ctx => {
         const {overrides, settings} = editor;
         if (!settings) {
             const text = editor.id === null ? 'Saved with the NPC. Inherit follows its profile, then Global Settings.' : 'What Inherit means could not be read.';
-            [overrides.notes.thoughts, overrides.notes.dynamic, overrides.notes.fields].forEach(note => { note.textContent = text; });
+            [overrides.notes.thoughts, overrides.notes.recollections, overrides.notes.greeting, overrides.notes.dynamic, overrides.notes.fields].forEach(note => { note.textContent = text; });
             return;
         }
-        const pt = settings.private_thoughts;
-        overrides.notes.thoughts.textContent = 'Asks for a short unspoken thought with eligible lines; only this NPC reads it back later. Inherit: '
-            + (pt.inherited.value ? 'on' : 'off') + ' (from ' + (SOURCES[pt.inherited.source] || pt.inherited.source) + ').';
+        const inherits = setting => ' Inherit: ' + (setting.inherited.value ? 'on' : 'off') + ' (from ' + (SOURCES[setting.inherited.source] || setting.inherited.source) + ').';
+        overrides.notes.thoughts.textContent = 'Asks for a short unspoken thought with eligible lines; only this NPC reads it back later.' + inherits(settings.private_thoughts);
+        overrides.notes.recollections.textContent = 'Keeps a running summary of what this NPC lately remembers, refreshed in the background from its memories.' + inherits(settings.recollections);
+        overrides.notes.greeting.textContent = 'Lets this NPC greet you when you meet again at least one game day after you last spoke. Off keeps it quiet even when its profile is on.' + inherits(settings.auto_greeting);
         const dyn = settings.dynamic_profile;
         overrides.notes.dynamic.textContent = 'Yes updates the ticked fields from what this NPC lived and keeps a short "recent developments" note. '
             + 'Now ' + (dyn.value ? 'on' : 'off') + ' (from ' + (SOURCES[dyn.source] || dyn.source) + ').';
@@ -662,10 +771,11 @@ SynthUi.page('npcs', ctx => {
         if (dynamic !== (record.dynamic_profile ?? null)) out.dynamic_profile = dynamic;
 
         if (editor.relationshipSeed) out.relationship_seed = editor.relationshipSeed;
-        if (overrides.thoughts.value !== thoughtsValue(record)) {
-            const enabled = overrides.thoughts.value === '' ? null : overrides.thoughts.value === 'on';
-            if (editor.id === null) out.extended_data = {[THOUGHTS]: enabled};
-            else out.private_thoughts_enabled = enabled;
+        for (const [name, key, field] of OWN_SWITCHES) {
+            if (overrides[name].value === switchValue(record, key)) continue;
+            const enabled = overrides[name].value === '' ? null : overrides[name].value === 'on';
+            if (editor.id === null) out.extended_data = {...out.extended_data, [key]: enabled};
+            else out[field] = enabled;
         }
 
         const savedMeta = objectOf(record.metadata);
@@ -915,7 +1025,7 @@ SynthUi.page('npcs', ctx => {
         }
         editor.knowledge.sync(record);
         editor.showSavedProfile(record.profile_id);
-        if (!changed(overrides.thoughts)) overrides.thoughts.value = thoughtsValue(record);
+        for (const [name, key] of OWN_SWITCHES) if (!changed(overrides[name])) overrides[name].value = switchValue(record, key);
         if (!changed(overrides.dynamic)) overrides.dynamic.value = record.dynamic_profile === null || record.dynamic_profile === undefined ? '' : String(record.dynamic_profile ? 1 : 0);
         const metaForMusic = objectOf(record.metadata);
         const fields = metaForMusic.DYNAMIC_PROFILE_FIELDS;
@@ -1194,7 +1304,7 @@ SynthUi.page('npcs', ctx => {
             if (editor !== current || signal.aborted) return;
             const fresh = diaryBasis(id, row.item, read.settings?.diary_overrides);
             if (!fresh || row.ok !== true || read.ok !== true || read.npc_id !== id) throw new Error();
-            if (!read.settings.private_thoughts?.inherited || !read.settings.dynamic_profile
+            if (!read.settings.private_thoughts?.inherited || !read.settings.recollections?.inherited || !read.settings.auto_greeting?.inherited || !read.settings.dynamic_profile
                 || !read.settings.dynamic_profile_fields) throw new Error();
             const confirmed = write && confirmsDiary(basis, edits, receipt, fresh);
             current.record = row.item;
@@ -1671,7 +1781,7 @@ SynthUi.page('npcs', ctx => {
         $('[data-bulk-confirm]').hidden = !data.preview_digest;
         $('[data-bulk-label]').textContent = 'Type ' + words[data.action] + ' to confirm';
         apply.textContent = words[data.action];
-        apply.classList.toggle('danger', data.action === 'delete');
+        apply.classList.toggle('btn-danger', data.action === 'delete');
         review.hidden = false;
         names.scrollTop = 0;
         title.focus();
@@ -2642,7 +2752,7 @@ SynthUi.page('npcs', ctx => {
 
     const enableRecordActions = () => {
         knowledge.disabled = Number(editor.record.id) !== editor.id;
-        const remove = h('button', {type: 'button', class: 'danger', 'data-editor-delete': '', text: 'Delete'});
+        const remove = h('button', {type: 'button', class: 'btn-danger', 'data-editor-delete': '', text: 'Delete'});
         remove.addEventListener('click', deleteNpc);
         $('.npcs-tools').append(remove);
     };
@@ -2718,8 +2828,8 @@ SynthUi.page('npcs', ctx => {
         more.inert = true;
         status(editorLine, 'Saving…');
         const current = editor;
-        const {thoughts, dynamic, fieldBoxes, musicPerformer, musicVoice} = current.overrides;
-        const controls = [...Object.values(current.controls), thoughts, dynamic, ...fieldBoxes, musicPerformer, musicVoice, ...Object.values(current.itemSettings ?? {})];
+        const {thoughts, recollections, greeting, dynamic, fieldBoxes, musicPerformer, musicVoice} = current.overrides;
+        const controls = [...Object.values(current.controls), thoughts, recollections, greeting, dynamic, ...fieldBoxes, musicPerformer, musicVoice, ...Object.values(current.itemSettings ?? {})];
         const submitted = new Map(controls.map(control => [control, controlValue(control)]));
         try {
             const answer = editor.id === null
@@ -2806,8 +2916,6 @@ SynthUi.page('npcs', ctx => {
             profiles = [];
             toast('Profiles could not be read; the list shows profile numbers.', {kind: 'error'});
         }
-        const select = filters.elements.profile;
-        select.append(...profiles.map(profileOption));
         for (const bulkSelect of [$('[data-bulk-source]'), $('[data-bulk-target]')]) {
             bulkSelect.append(h('option', {value: '', text: 'Choose A Profile'}), ...profiles.map(profileOption));
         }

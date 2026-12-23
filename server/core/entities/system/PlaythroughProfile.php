@@ -26,8 +26,23 @@ final class PlaythroughProfile extends AbstractPlaythroughProfile
     }
 
     /** List detached scopes independently of the runtime selector. */
-    public static function timelines(string $after, bool $includeState = false): array {
-        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->catalogue($after, $includeState);
+    public static function timelines(string $after, bool $includeState = false, bool $deleted = false): array {
+        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->catalogue($after, $includeState, $deleted);
+    }
+
+    /** Review or commit moving copies to Recovery. @param list<string> $ids */
+    public static function timelineRemove(array $ids, ?array $review): ?array {
+        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->remove($ids, $review);
+    }
+
+    /** Put a deleted copy back in the list. */
+    public static function timelineRecover(string $id): ?array {
+        return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->recover($id);
+    }
+
+    /** History kept after an older save was loaded, one row per abandoned line of play. */
+    public static function otherTimelines(): array {
+        return \Synth\Core\DbManager\Dao\TimelineBranchDao::shared()->hidden();
     }
 
     /** Read one page of archived replies. */

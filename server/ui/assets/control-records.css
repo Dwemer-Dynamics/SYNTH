@@ -48,7 +48,7 @@
 .record-toolbar nav [aria-current] { color: var(--synth-accent) !important; border-color: currentColor !important; }
 .record-card > .synth-status, .record-meta { margin: 10px 0 0; font-size: .95em; }
 .record-meta details { display: inline-block; vertical-align: top; margin-left: 6px; font-size: .95em; }
-.record-meta summary, .record-log summary { cursor: pointer; color: var(--synth-accent); }
+.control-view .record-meta summary, .record-log summary { cursor: pointer; color: var(--synth-accent); }
 .record-log { margin-top: 20px; }
 .record-log summary { margin-bottom: 12px; }
 .record-card .synth-table-scroll {
@@ -107,7 +107,7 @@
     .record-toolbar .control-filters :is(input, select) { width: 100%; }
     .record-card .record-view { min-height: 32px !important; }
 }
-/* CHIM 4's layout: the page buttons on their own row, the filter form below, and the boxed empty state. */
-.request-logs-page .record-toolbar { flex-direction: column; align-items: flex-start; gap: 8px; margin: 0; }
+/* CHIM 4's layout: the page buttons, the filter form beside them when it fits, and the boxed empty state. */
+.request-logs-page .record-toolbar { margin: 0; }
 .record-toolbar .control-filters :is(button, .button) { align-self: flex-end; }
-.record-empty { margin: 20px 0 0; padding: 16px 12px; border: 1px solid var(--synth-border); border-radius: 8px; background: rgba(255, 255, 255, .02); color: var(--synth-text); font-size: 13px; }
+.record-empty { margin: 20px 0 0; padding: 16px 12px; border: 1px solid var(--synth-border); border-radius: 8px; background: rgba(255, 255, 255, .02); color: var(--synth-text-muted); font-size: 13px; }

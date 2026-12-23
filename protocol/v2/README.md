@@ -16,6 +16,24 @@ that omit it remain unchanged.
   `payload.speech` audio media. Song lines play full WAV duration without silence trimming, engage background music
   ducking, disable speculative Rechat overlap cuts, and discard rather than downgrade to silent text if audio fails.
 
+## Player dialogue-menu voice (2026-12-22)
+
+Voice My Dialogue Choices, flat only. `POST /api/v1/player/menu-voice` takes `synth.player_voice.menu_line.v1`
+(`schemas/player-menu-voice.schema.json`, `fixtures/notify/valid/player-menu-voice-*.json`). No capability is
+negotiated; the session and generation must be the active ones (409 otherwise).
+
+- `kind: probe`, sent when the dialogue menu opens, at most every 30 seconds: the JSON answer
+  `synth.player_voice.menu_line.result.v1` (`schemas/player-menu-voice-result.schema.json`) is `enabled` with
+  `skip_goodbye`, or `disabled`. On needs Speak My Lines (`PLAYER_TTS`), Voice My Dialogue Choices (`PLAYER_MENU_VOICE`)
+  and a player Voice Service. Until a probe answers `enabled` the client mutes and plays nothing.
+- `kind: line`, with `info_form_id` (the player's INFO as 8 upper-case hex digits), `text` (the words on screen, 1 to
+  1000 bytes, no control characters) and `goodbye`: the client mutes Fallout's stock voice of that line while it is on
+  screen and the server speaks the same words with the player's voice. The answer is 200 `audio/wav`, or the JSON result
+  with `disabled`, `skipped` (a goodbye line while `PLAYER_MENU_VOICE_SKIP_GOODBYE` is on) or `failed`. The client
+  drops a voice that arrives after an NPC line started or after 12 seconds.
+
+Fallout keeps its own dialogue timing: the NPC is not held, so it may answer over a long voiced line.
+
 ## Persistent manual NPC deactivation
 
 `agents.deactivate.v1` is an additive v2 capability for both flat and VR clients. Protocol v1 and older v2 clients
@@ -364,6 +382,33 @@ that already have a look (described, authored or locked), newest first, at most 
 compares its trimmed, lowercased location key with the list and captures none of them; a status without the list
 leaves every place due as before. A place described after the init still captures once and is answered `place_known`.
 
+## Background NPC looks (2026-12-23)
+
+`vision.npc_background.v1` is an optional flat-only capability, listed only while the player leaves `[PipVision]
+BackgroundNpcs` on, last in the guarded tail and only once the server advertised `capabilities_max` 256. An accepted flat
+v2 init carries `npc_vision: true` only while the server's `VISION_BACKGROUND_NPCS` is on. The game then posts a v2
+visual capture with `interaction_mode` `npc_describe` and the NPC as `subject`, at most once per NPC per session (once
+more after its first reply, when it has a stored character) and once every two minutes, while the player stands still
+with that NPC in view. The server answers `ok: true` with `code`
+`npc_unknown`, `npc_known` or `npc_limit` without a provider call; otherwise it describes the NPC and keeps the text as
+its look, or answers `npc_unseen` when the picture does not show it. No reaction follows. Refusals are
+`capability_not_negotiated` and `npc_vision_disabled`. VR never advertises the capability.
+
+Beside `npc_vision` the status may carry `npc_vision_known`: the lowercase `playthrough_id|origin_plugin|form_id`
+keys of the NPCs that already have a look, newest first, at most 512 keys of at most 300 bytes. The game captures none
+of them.
+
+## NPC view pictures (2026-12-23)
+
+`vision.npc_view.v1` is an optional flat-only capability, listed only while the player leaves `[PipVision] NpcViews` on,
+under the same guard as `vision.npc_background.v1` and after it. An accepted flat v2 init carries `npc_view: true` only while
+the server's `NPC_VIEW_PICTURE_MODE` is `shared` and NPC Perception is on. After an `actor.perception` read of an NPC, the
+game may post one v2 visual capture with `interaction_mode` `npc_view` and that NPC as `subject`: the picture is the player's
+camera, taken only while it stands near the NPC's eyes and looks the same way, so it shows about what the NPC sees. The
+server answers `ok: true` with `code` `npc_unknown`, `view_no_scan`, `view_fresh` or `view_limit` without a provider call;
+otherwise it describes the view and keeps the text beside the NPC's scan, or answers `view_unseen`. No reaction follows.
+Refusals are `capability_not_negotiated` and `npc_view_disabled`. VR never advertises the capability.
+
 ## Take Held Item (2026-12-19)
 
 `action.take_held_item` is an optional flat-only capability. The client lists it in the guarded tail after
@@ -374,6 +419,26 @@ arguments and no target; the game takes the held reference it captured for that 
 to let go (it never forces a release), then requires the item to be unowned and within 512 units of the player, and
 runs the existing flat pickup. One action result follows: `succeeded` with detail `item_transferred: ...`, or
 `rejected` with detail `not_released: ...`, `too_far: ...` or `rejected: ...`.
+
+## Interact Recipe (2027-01-27)
+
+`action.interact_recipe` is an optional flat-only capability. The client lists it in the guarded tail after
+`action.worn_gear.v1`; VR never lists it. The server action is off by default. When it is switched on, the server offers
+it only on a described wheel action (`input_text` with `player_action`) while at least one recipe is on. The action is
+`interact_recipe` with no target: it acts on the action's own actor. Its arguments are exactly:
+
+- `recipe`: the recipe id, such as `synth:mend`; `revision`: the version the server read it at (0 to 2147483647).
+- `steps`: 1 to 5 steps, run in order. `effect` is `heal` (Health points) or `restore_limbs` (condition points for every
+  crippled limb), `value` is 1 to 100, and `requires` lists earlier step numbers (from 0) that must have applied.
+
+The game reads each value before and after it restores it. One action result follows. When the steps ran, its `detail` is
+`recipe:` and one outcome per step, joined by commas:
+
+- `applied`: a value rose. `failed`: the restore ran and nothing rose.
+- `refused`: there was nothing to restore. `skipped`: a required step did not apply.
+
+The status is `succeeded` when any step applied, else `failed` when any step failed, else `rejected`. A hostile, dead or
+absent NPC gets an ordinary refusal with a plain `detail`, and nothing runs.
 
 ## Combat orders started before the reply (2026-12-19)
 
@@ -482,11 +547,16 @@ animation name, form override or receipt. Older clients receive ordinary dialogu
 `speech.gesture.v1` is flat v2 only; a VR or v1 declaration is rejected at ingress. Only an init whose status carries
 `speech_gesture: true` grants it, and the server grants it only while `DIALOGUE_GESTURES` is on. Then one NPC dialogue
 line of a direct reply to `input_text` or `input_audio` may carry `payload.gesture`
-(`response-line.schema.json#/$defs/gesture`): `cue` (`^[a-z][a-z0-9_]{0,47}$`), `plugin` (always `Fallout4.esm`) and
-`form_id` (the IDLE record's local FormID, `0x` and six uppercase hex digits). The cue comes from the reply's mood; there is
+(`response-line.schema.json#/$defs/gesture`): `cue` (`^[a-z][a-z0-9_]{0,47}$`), `plugin` (a plugin file name,
+no path) and `form_id` (the IDLE record's local FormID, `0x` and six uppercase hex digits, not zero). The cue comes from the reply's mood; there is
 no model call. It rides the first NPC line sent once the reply's mood and action are known: the first line when the
 model names them before its message, otherwise a later line (the last sentence waits for the end of the stream). A reply with an action, Rechat, narrator and trigger lines never carry one. The client refuses a malformed
 gesture on its own and still delivers the line.
+
+Imported gestures (2027-01-27): `speech.gesture.custom.v1` is flat v2 only and listed beside `speech.gesture.v1`; there is no
+extra grant. Only a request that lists it may get a gesture other than the 13 reviewed `Fallout4.esm` records, so an older
+client keeps getting reviewed gestures. The server stores an imported record only after `gesture.check` answered `ok`, and
+the client repeats that check before it plays one.
 
 ## Object NPCs (2027-01-02)
 
@@ -748,7 +818,8 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   connection. One RPC connection is bound per session; a newer one replaces the older.
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
   `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`,
-  `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`, `npc.travel`, `npc.say`. A client
+  `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`, `npc.travel`, `npc.say`,
+  `gesture.check`, `character.spawn`. A client
   answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
   `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
   `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
@@ -760,7 +831,9 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   `form_id` and `origin_plugin`, then `action` (`visit`, `teleport` or `return`) or `text` (1 to 500 characters). The
   two NPC methods also accept an optional positive safe integer `errand_generation`. Errands require it and its
   exact echo. The dispatcher uses that generation or rejects the call. Older clients reject the extra key.
-  The snapshot parameters are defined below. The others take none.
+  `gesture.check` takes exactly `session_id`, `request_id`, `plugin` (as in a line's `gesture`) and `form_ids` (1 to 32
+  local FormIDs, `0x` and six uppercase hex digits), so a request stays within the client's 1024-byte receive limit.
+  The snapshot parameters are defined below. `character.spawn` is defined below. The others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
 
@@ -835,6 +908,20 @@ Results (`$defs/result`, each a closed object):
 - `npc.say` (flat only; VR never lists it; NPC editor, 2026-12-18): the five ids echoed and `state`: `sent` when the
   exact-speech queue (the one `SYNTHNative.SpeakExact` fills) took the line for the named NPC, loaded and alive in this
   playthrough; `not_sent` otherwise. Voice, subtitles and lip movement then follow the `external_tts` trigger route.
+- `gesture.check` (flat only; VR never lists it; imported gestures, 2027-01-27): `session_id`, `request_id` and `plugin`
+  echoed, and `states`, one `form_id` and `state` per asked-for record in order. `ok` means an NPC can play it: an IDLE of
+  that plugin on the human behaviour graph, started by one of the reviewed one-shot events, with no parent idle, no
+  conditions and a third-person human clip. Otherwise `plugin_missing`, `record_missing`, `not_idle` or `not_playable`.
+  It reads records only and plays nothing. Another session is `invalid_params`.
+- `character.spawn` (Create Character, 2026-12-21; flat only, VR never lists it): exactly `playthrough_id`, `session_id`,
+  `request_id` (the UUID ticket the open in-game menu minted), `creation_key` (UUID, one per created character),
+  `name` (1 to 240 characters), `allow_new`, `character` (`face`: a Fallout4.esm face donor's six hex digits, `race`
+  `human` or `ghoul`, `sex`, `protection` `normal`, `protected` or `essential`, `disposition` `neutral`, `friendly` or
+  `hostile`) and `items` (at most 64 distinct Fallout4.esm item ids with `count` and `equip`). The client places the
+  character once per `creation_key`: a retry answers with the same actor, and `allow_new: false` never places another.
+  The result echoes the four ids and adds `rid` (the placed reference, `0x` and eight hex digits), `complete` (every
+  placement step verified) and `repeated` (an earlier placement answered). Only a spawn the open in-game menu forwarded
+  may place anyone: `request_id` must be its unused ticket, else `invalid_params`, which also means nothing was placed.
 - For an optional vendor chest sample, `actors.positions` additionally requires `session_id`, `merchant_generation`
   (active positive generation), `request_id` and at most two distinct stable NPCs. Echo all identifiers.
   A loaded living NPC may have `merchant_stacks` with one to six rows of `name` (up to 96 UTF-8 bytes),
@@ -1750,6 +1837,14 @@ The first three orders address only the captured NPC and have an empty arguments
 
 `dialogue.ambient_npc` opts an existing `bored` trigger into a public NPC-to-NPC origin. It requires `dialogue.turn_ownership`, `dialogue.rechat.ownership`, `dialogue.rechat.scene` and `dialogue.listener_identity`, plus explicit init acknowledgements `ambient_npc: true` and `rechat_scene: true`. It adds no trigger payload fields and does not fabricate a continuation parent. Older bored triggers retain their earlier behavior.
 
+`dialogue.conversation_tuning.v1` (flat and VR) asks for the server's Settings > Conversations timing. An accepted init (`init_*_accepted`) answers with `conversation_tuning`: exactly `delay_seconds` (0 to 900, Next Conversation Delay) and `volume_percent` (1 to 60, Nearby Talk Volume). The client then waits that long after the last activity before a `bored` trigger (at least 5 seconds) instead of `[BoredEvents] TimerSeconds`, and plays an ambient exchange at that volume while the open microphone hears the player. Values are read once per init. Without the capability the field is never sent and older clients keep their INI timer.
+
+`dialogue.speech_timing.v1` (flat and VR) asks for the server's spoken line timing. An accepted init (`init_*_accepted`) answers with `speech_timing`: `gap_ms` (0 to 3000, least time between two lines becoming audible), `variation_percent` (0 to 50, random change to that gap either way and to an overlap downwards), `overlap_chance` (0 to 100, how often a reply offered as `overlap` may start before its parent ends), `overlap_ms` (0 to 400, the most it may start early) and `voices` (1 or 2, NPC voices at once). `cancel_on_combat` is present only when the server setting replaces the game's own `[Behavior] CancelDialogueOnCombat`. The player's own lines never wait for the gap, and a reply that cuts its parent off ignores the gap, the chance and `overlap_ms`. A reply that may not overlap plays after its parent. Values are read once per init. Without the capability the field is never sent; without the field the client uses no gap, chance 100, 400 ms and two voices.
+
+`audio.open_mic_settings.v1` (flat and VR) asks for the server's open mic settings. An accepted init answers with `open_mic`: `ignore_while_npc_speaks` (speech over an NPC line never starts a turn), `pause_in_combat` (the microphone closes while the player is in combat), `min_speech_ms` (0 to 2000, how long speech must last before it starts a turn) and `per_minute` (0 to 60 lines, 0 for no limit). `enabled`, `end_delay_ms` (300 to 3000) and `sensitivity` (100 to 10000, the game's own peak scale) are present only when the server setting replaces the game's own `[OpenMic]` `Enabled`, `EndDelaySeconds` and `Sensitivity`. A sentence already being heard finishes before the microphone closes. The game's mute key and push-to-talk are not affected. Values are read once per init. Without the capability the field is never sent; without the field the game's own settings apply.
+
+`dialogue.silent_lines.v1` (flat only) offers to voice game lines that have no voice file. While Voice Silent Game Lines is on, an accepted init answers with `silent_lines`: `scenes` (scene lines too, not only dialogue menu replies), `wait_ms` (0 to 5000, how long a line waits for its voice before it stays silent) and `hold_choice` (new dialogue menu presses wait for a voiced reply). For each such line the client posts `synth.npc_voice.silent_line.v1` (`schemas/npc-silent-line.schema.json`, `fixtures/notify/valid/npc-silent-line*.json`) to `POST /api/v1/npc/silent-line`. The answer is `audio/wav` in the NPC's own voice, or `synth.npc_voice.silent_line.result.v1` with `disabled`, `skipped` or `failed`. A voice that arrives after `wait_ms` is not played but stays in the server's speech cache. Values are read once per init. Without the capability, or while the setting is off, the field is never sent and the client looks for no silent lines.
+
 The client admits at most one idle origin after its configured activity interval, with current nearby eligible NPCs, no active player input, action, response or speech, and ordinary Stop/pause/cancellation controls. The server independently requires an exact claimed owner and context received within ten seconds of its claim, current profiles for both distinct captured NPCs, calm living participants and a calm player, public Standard mode and a sixty-second same-session origin cooldown. Unknown visibility requires proximity within 784 world units; observed blocked sight is excluded. Participants must also be within 784 units of one another. These are proximity checks, not proof that all walls or vanilla speech are observable.
 
 The server owns the origin's exact speaker and listener. Model listener labels cannot redirect the emitted line to Player or another NPC, and frozen relationship routing uses that emitted line's actual hash and route. Only its real completed NPC line can authorize the existing finite profile-controlled continuation chain. Missing profiles suppress an origin; no provider profile generation or global-history fallback is used. Random continuation mode chooses among modes with an eligible captured reply, while explicit tight mode retains its addressee restriction. Private modes, probability, round limits and action policies remain in force.
@@ -2012,6 +2107,48 @@ game), slot, defaults and the overridable settings. Each setting has key, label,
 integer, number or select), `present`, the stored `value`, the `global` value, options for a select
 and an optional range. The host keeps the revision and fills `expected`; the view never sends it.
 A lost reply never confirms a write. Limit replies to 512 KiB.
+
+### Flat NPC editor
+
+POST `settings/profiles` with `X-Synth-Npc-Editor: editor-v1` and `X-Synth-Request: edit-api`.
+The [schema](schemas/settings-npc-editor.schema.json) reuses the eight flat publication fields.
+Both types send the placement the host resolved from the listed NPC: `actor` (`local-` plus six
+hex digits, or a full form ID that is not a runtime actor) and `plugin`. `settings.npc.v1` reads.
+`settings.npc.save.v1` also sends `npc` (the id the last read showed), `expected` (its revision)
+and `columns`: at least one of core, npc_static_bio, appearance, personality, occupation,
+speechstyle, voiceid, tags, worldknowledge_tags and emote_moods. Each is text of at most 8000
+bytes; the voice type is one line of at most 256 characters. Saves are limited to 32 KiB.
+
+The server resolves the placement as the web NPC handoff does and saves through the web NPC
+editor's recorded edit. Success echoes the owner and includes `ok`, `outcome` (read, saved,
+conflict or refused), `message` for a conflict or refusal, and `values.npc`: id, revision, name,
+gender, race, base, refid, the assigned profile label (or null), goals and the ten editable
+`texts`. Goals and texts are null when too long to edit in game. The host keeps the id and
+revision and fills `npc` and `expected`; the view never sends them. A lost reply never confirms
+a write.
+
+### Flat NPC editor tabs
+
+The same marked route and placement carry the Relationships and Schedules tabs
+([schema](schemas/settings-npc-tabs.schema.json)). `settings.npc.relations.v1` sends `query` (up to 64 bytes)
+and `offset` (a multiple of 8) and answers `self` (the NPC's character id, or null), up to eight `npcs`
+(id and name), `total` and `offset`. `settings.npc.relation.v1` sends `other` (a character id) and `reversed`
+and answers `pair`: source and target (id and name), `stored`, `revision`, `type`, `affinity`,
+`relation_detail`, `custom_info` and `locked`, or null with `refused` when either character is unknown.
+`settings.npc.relation.save.v1` adds `expected` (the shown pair's revision, filled by the host),
+`relation_type`, `affinity`, `relation_detail`, `custom_info` and `locked`; outcomes are saved, conflict or
+refused, each with the current pair. Private notes and signals never travel. `settings.npc.schedules.v1`
+answers `available`, up to 32 `entries` (activity sleep, work or meet, `from` and `to` hours, `place` or
+null, `once`) and `meetings`. Go To NPC, Bring Here and Send Back never reach the server: the host closes
+Settings and runs the flat NPC move itself.
+
+### Flat NPC editor History
+
+The same marked route and schema carry the History tab. `settings.npc.history.v1` sends `offset` (a multiple of 25).
+`settings.npc.history.add.v1` sends `text` (a note of 1 to 4000 characters) and answers saved or refused with a message.
+Both answer `available`, `total`, `offset` and up to 25 `events`, newest first: `id`, `type` (dialogue, player.action,
+npc.action, time.skip, editor.event or other), `time` (the Fallout date and time, or null), `text` and `recipients` (an
+editor note's recipient count, else null). An added note is private to the NPC, which remembers it on later turns.
 
 ### Flat chat narrator library
 

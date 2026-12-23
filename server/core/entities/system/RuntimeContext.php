@@ -77,10 +77,22 @@ final class RuntimeContext extends AbstractRuntimeContext
         return RuntimeContextDao::current()->withGlobalsLock($session, $scope, $keys, $work);
     }
 
+    /** The Globals session guard inside the caller's open transaction. */
+    public static function guardOpenTransaction(array $request): bool
+    {
+        return RuntimeContextDao::current()->guardOpenTransaction($request);
+    }
+
     /** Latest flat init and stored row versions, or an empty string if unavailable. */
     public static function globalsRevision(array $request, bool $lock, string $scope, array $keys): string
     {
         return RuntimeContextDao::current()->globalsRevision($request, $lock, $scope, $keys);
+    }
+
+    /** How far the snapshot's target stood from the player, in game units; null when the snapshot does not say. */
+    public static function targetDistance(string $sessionId, int $generation, int $sequence, ?object $db = null): ?float
+    {
+        return RuntimeContextDao::current($db)->targetDistance($sessionId, $generation, $sequence);
     }
 
     /** The canonical player matching the snapshot's saved identity, or zero. */

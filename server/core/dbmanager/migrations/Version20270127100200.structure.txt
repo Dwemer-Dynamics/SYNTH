@@ -1,0 +1,10 @@
+column|public|core_interact_composition|based_on_code_rev|integer|int4|NO||
+column|public|core_interact_composition|composition_id|text|text|NO||
+column|public|core_interact_composition|overrides|jsonb|jsonb|YES||
+column|public|core_interact_composition|revision|bigint|int8|NO||
+column|public|core_interact_composition|updated_at|timestamp with time zone|timestamptz|NO|CURRENT_TIMESTAMP|
+constraint|public|core_interact_composition|core_interact_composition_based_on_code_rev_check|c|t|CHECK (((based_on_code_rev >= 1) AND (based_on_code_rev <= 32767)))
+constraint|public|core_interact_composition|core_interact_composition_overrides_check|c|t|CHECK (((overrides IS NULL) OR ((jsonb_typeof(overrides) = 'object'::text) AND (octet_length((overrides)::text) <= 12000))))
+constraint|public|core_interact_composition|core_interact_composition_pkey|p|t|PRIMARY KEY (composition_id)
+constraint|public|core_interact_composition|core_interact_composition_revision_check|c|t|CHECK (((revision >= 1) AND (revision <= 65535)))
+index|public|core_interact_composition|core_interact_composition_pkey|CREATE UNIQUE INDEX core_interact_composition_pkey ON public.core_interact_composition USING btree (composition_id)

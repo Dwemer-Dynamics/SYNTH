@@ -23,18 +23,37 @@ Settings (Global Settings > World & Lore > Interact, CHIM's Interact settings wi
 - `INTERACT_FREETEXT` (on): off refuses described actions only; Compare and Give keep working.
 - `INTERACT_RATE_PER_MINUTE` (6, 1-30): most described actions admitted per game session in any 60 seconds
   (`rate_limited`, 429). A repeated request id is not counted twice.
-
-CHIM's `interact.max_range`, `interact.max_steps` and `interact.npc_reaction` have no SYNTH counterpart: there is no
-object targeting, effect planner or Narrator step here, so the NPC always answers the action itself.
+- `INTERACT_MAX_RANGE` (0, 0-8192 game units): farthest the picked NPC may stand, by the distance in the published
+  context. Beyond it, described actions (`interact_too_far`, 409) and the offer, Compare and Give reads (409) are
+  refused. 0 leaves the wheel's own reach. CHIM's default is 2048, for scenery; SYNTH's Interact only targets NPCs.
+- `INTERACT_MAX_STEPS` (5, 1-5): a recipe with more steps is not offered or accepted. One already sent still finishes.
+- `INTERACT_NPC_REACTION` (on): off ends a described action once it is in history, before the model call. Nobody
+  answers, and no recipe runs, because the NPC's answer is what chooses one.
 
 Public methods:
 
 - `issue($event)`: the ingress issue for an invalid field, or null.
-- `refusal($event)`: `interact_disabled` or `rate_limited` when the settings above turn the action down, or null.
+- `refusal($event)`: `interact_disabled`, `interact_too_far` or `rate_limited` when the settings above turn the action
+  down, or null.
+- `inReach($sessionId, $generation, $sequence)`: whether that publication's target is within `INTERACT_MAX_RANGE`.
+- `endsWithoutReply($event)`: whether the turn stops after history because NPC Reactions is off.
 - `historyText($event, $text)`: the line history keeps, `*<text>* (using <item>)`, with ` x<count>` above one.
 - `promptText($event, $text)`: prefixes the final user message so the model reacts to an action, not speech.
 
 The NPC answers through the normal dialogue turn, and the player's voice never speaks an action line. Any game
 action the turn leads to (including an ordinary player gift request in the text) still passes its own checks and the
-normal action allowlist; this class never moves an item or runs an effect. chevo's planner, composition and
-effect registry (`plan`, `runs`, `receipt`) are not ported.
+normal action allowlist; this class never moves an item or runs an effect.
+
+## Interact recipes
+
+A recipe is a named list of 1 to 5 steps an NPC may accept through the Interact Recipe action
+(`ActionsManager/InteractRecipe`, off by default). The Actions page edits them.
+
+- `InteractCompositions`: the two stock recipes (`synth:mend`, `synth:splint`) with their saved changes, and the ones
+  that may be offered now. A row in `core_interact_composition` holds only what the owner changed.
+- `InteractCompositionEditor`: the reads and writes behind `/api/v1/edit/interact-compositions`. Every write names the
+  revision it was made from; an older one is refused with the current recipe.
+- `InteractEffects`: the two effects the game runs, `heal` (Health) and `restore_limbs` (crippled limbs), 1 to 100 each.
+
+CHIM's stock "Revive focus" recipe is not ported: Fallout 4 has no Magicka, and Action Points do nothing visible for an
+NPC. chevo's planner and its `plan`, `runs` and `receipt` reads are not ported.
