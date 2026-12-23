@@ -7,11 +7,11 @@
  * shift, a sale or purchase (BglEconomy, with BGL_ECONOMY), a trip, a visit to another roster NPC, or a rest. The action rides
  * the run's one model call; the server checks it and stores it as core_bgl_activity with the run, done or refused.
  *
- * Fallout 4 does not move unloaded NPCs on a server's word, so a trip is the NPC's own story: it is told in its prompts and on
- * the page, and the game's position reads still say where its body is. A visit, and a deal with an enrolled merchant, becomes
+ * A trip is the NPC's own story: it is told in its prompts and on the page, and the game's position reads still say where its
+ * body is. Only with BGL_AUTO_DRIVE does the game also move an automatically added NPC there (BglTravel). A visit, and a deal with an enrolled merchant, becomes
  * a meeting of the two (core_bgl_encounter) that BglConversation may write. The NPC's P17 routine steers its days: a work
  * shift happens only inside its work window. With NPC_ROUTINES_BACKGROUND on, it may also change that routine
- * (`plan`). Nothing here changes the game or the save. Rules: README.md.
+ * (`plan`). Nothing in this class changes the game or the save. Rules: README.md.
  */
 declare(strict_types=1);
 
@@ -64,13 +64,29 @@ final class BglDrive
      * The rules that apply to one roster NPC: its own row from the Background Life page, else the NPC Defaults (BGL_NPC_CONTROL
      * Drive gives DEFAULT_DRIVE; BGL_NPC_JOB gives the job; no shop).
      *
-     * @param array<string, array{drive: string, job: string, merchant: string}> $rules BglActivity::rules()
+     * @param array<string, array{drive: string, job: string, merchant: string}> $rules rules()
      * @return array{drive: string, job: string, merchant: string}
      */
     public static function ruleOf(array $rules, string $npcFormId): array
     {
         return $rules[$npcFormId] ?? ['drive' => BglRoster::setting('BGL_NPC_CONTROL') === 'drive' ? self::DEFAULT_DRIVE : 'none',
             'job' => isset(BglEconomy::JOBS[BglRoster::setting('BGL_NPC_JOB')]) ? BglRoster::setting('BGL_NPC_JOB') : 'none', 'merchant' => 'none'];
+    }
+
+    /**
+     * Every rule that applies in a playthrough: the rows of the Background Life page, and DEFAULT_DRIVE for the NPCs without
+     * one that SYNTH may move (BglTravel::movable).
+     *
+     * @return array<string, array{drive: string, job: string, merchant: string}>
+     */
+    public static function rules(?object $db, string $playthroughId): array
+    {
+        $rules = BglActivity::rules($db, $playthroughId);
+        foreach (self::enabled() ? BglTravel::movable($db, $playthroughId) : [] as $formId) {
+            $rules[$formId] ??= ['drive' => self::DEFAULT_DRIVE] + self::ruleOf([], $formId);
+        }
+
+        return $rules;
     }
 
     /** Where an NPC calls home: the place of its own sleep routine, else BGL_NPC_HOME; '' without one. */
@@ -154,7 +170,7 @@ final class BglDrive
     {
         $formId = (string) $npc['npc_form_id'];
         $name = (string) $npc['npc_name'];
-        $rules = BglActivity::rules(null, $playthroughId);
+        $rules = self::rules(null, $playthroughId);
         $rule = self::ruleOf($rules, $formId);
         if (!self::enabled() || $rule['drive'] === 'none') {
             return null;

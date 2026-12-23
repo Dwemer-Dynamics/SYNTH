@@ -86,7 +86,7 @@ const synthSettingsLayout = (() => {
     ]};
 
     // CHIM 4's sections, in CHIM's order: [category, [[section, icon, [[group title or '', note, [setting or
-    // [setting, {min, max, values, unit, choices, more}]]]]]]]. A section is one card with its Jump To chip; its groups are
+    // [setting, {min, max, values, unit, choices, more, confirm}]]]]]]]. A section is one card with its Jump To chip; its groups are
     // subheadings. `more: true` keeps a setting behind the section's More Settings button. `choices: [off, on]` shows a switch
     // as CHIM's two segments with those words. `under: key` folds a setting into Use A Different Model For… below that row.
     // `help` replaces the server's description. `tags`, `rules` and `control: 'chance'` pick a special editor (controlFor).
@@ -225,6 +225,9 @@ const synthSettingsLayout = (() => {
                 ['', 'Times on this card are game hours. Position reads and the request limit use real time.', [['BGL_ENABLED', {help: 'Keeps a list of NPCs that live their own day and tracks where they are. No AI requests. Flat only. Off keeps the list and pauses it.'}],
                     ['BGL_AUTO_ENROLL', {help: 'Companions and NPCs you talk to often are added automatically. An NPC you removed is not added back.'}],
                     'BGL_MAP_REVEAL_ALL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200, unit: 'replies', help: 'Replies an NPC gives you in this playthrough before it is added. Companions are added at once.'}],
+                    ['BGL_AUTO_DRIVE', {help: 'Experimental. SYNTH can send NPCs it added to places you have discovered, while you are elsewhere. This can break quests and other mods that move NPCs. Each NPC\'s own setting wins. Needs Allow Drive Control. Flat only.',
+                        confirm: 'Let SYNTH move added NPCs?\n\nSYNTH can move NPCs and interrupt other mods. NPCs may leave the places you expect. Make a separate save before you turn this on.'}],
+                    ['BGL_AUTO_DRIVE_MIN_LINES', {min: 3, max: 200, unit: 'replies', help: 'Replies an NPC gives you before SYNTH may move it. It must also be added first.'}],
                     ['BGL_LIFE_ENABLED', {help: 'Listed NPCs think, write diaries and choose what to do while you are elsewhere. Each request is a model call. Off pauses it.'}],
                     ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72, presets: [2, 25, 48, 72], unit: 'hours', help: 'Game hours between two runs of a Standard NPC. Daily NPCs run once a game day.'}],
                     ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120, help: 'Most Background Life model calls per real hour, all playthroughs together.'}],
@@ -416,6 +419,7 @@ const synthSettingsLayout = (() => {
             INTERACT_ENABLED: 'Interact Option', INTERACT_FREETEXT: 'Describe Your Own Actions', INTERACT_RATE_PER_MINUTE: 'Described Actions Per Minute',
             INTERACT_MAX_RANGE: 'Interact Reach', INTERACT_MAX_STEPS: 'Most Effects Per Action', INTERACT_NPC_REACTION: 'NPC Reactions',
             BGL_AUTO_ENROLL: 'Add NPCs You Know To Background Life', BGL_AUTO_ENROLL_MIN_LINES: 'Lines Before An NPC Is Added',
+            BGL_AUTO_DRIVE: 'Let SYNTH Move Added NPCs (Experimental)', BGL_AUTO_DRIVE_MIN_LINES: 'Lines Before SYNTH May Move An NPC',
             BGL_LIFE_PERIOD_HOURS: 'Time Between Runs', BGL_LIFE_CALLS_PER_HOUR: 'AI Requests Per Hour', BGL_ENCOUNTERS: 'NPCs Meet Each Other',
             BGL_CONVERSATIONS: 'NPCs Talk To Each Other', BGL_CONVERSATIONS_PER_DAY: 'NPC Talks Per Day', BGL_DRIVE: 'Allow Drive Control',
             BGL_ROSTER_MAX: 'Most Background Life NPCs', BGL_TRACK_MINUTES: 'Time Between Position Reads', BGL_LIFE_NPCS_PER_RUN: 'NPCs Per Run',
@@ -1021,6 +1025,7 @@ SynthUi.page('settings', ctx => {
         }
         if (type === 'boolean') {
             const box = h('input', {type: 'checkbox', id, disabled});
+            if (extra.confirm) box.addEventListener('click', event => { if (box.checked && !window.confirm(extra.confirm)) event.preventDefault(); });
             return {control: box, field: box, read: () => box.checked,
                 write: value => { box.checked = value === true || value === 'true' || value === 1 || value === '1'; }};
         }

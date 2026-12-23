@@ -447,6 +447,10 @@ See `managers/BglManager/README.md`, "Drive mode" and "Caps economy and merchant
 - [ ] Rolling budget: deals of one purse over 24 game hours stop at `BGL_TRADE_BUDGET_CAPS`, also across midnight; a net
   change past `BGL_SUSPEND_NET_CAPS` is refused once as `caps_anomaly` (or `merchant_anomaly`) and suspends that purse for 24
   game hours; later suspended attempts do not extend it.
+- [ ] Moving added NPCs (flat, new client and `SYNTHWait.pex`): off by default. On, an automatically added NPC with enough
+  replies takes a trip to a discovered place while the player is elsewhere, and stands at its map marker on arrival. A companion,
+  an essential or quest NPC, an animal, a loaded NPC and one with its own rule `none` never move. A reload before the call
+  moves nobody. An older client and VR get no call.
 - [ ] A visit or a merchant deal stores a meeting, and with conversations on the two hold a trade talk.
 - [ ] Flat merchant dialogue. Compare stock and previous unit prices after closing barter. Test both
   directions, identical labels, a single unit, cancellation, vendor change, reload and expiry. Check

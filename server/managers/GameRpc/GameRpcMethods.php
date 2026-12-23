@@ -28,10 +28,11 @@ final class GameRpcMethods
     public const CHARACTER_SPAWN = 'character.spawn';
     public const NPC_ORDER = 'npc.order';
     public const AUTOMATION_STATE = 'automation.state';
+    public const BGL_TRAVEL = 'bgl.travel';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
         self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER,
         self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY, self::GESTURE_CHECK,
-        self::CHARACTER_SPAWN, self::NPC_ORDER, self::AUTOMATION_STATE];
+        self::CHARACTER_SPAWN, self::NPC_ORDER, self::AUTOMATION_STATE, self::BGL_TRAVEL];
     /** Most IDLE records one gesture.check may name; keeps the frame within the client's 1024-byte receive limit. */
     public const MAX_GESTURE_FORMS = 32;
     /** The NPC editor's moves (npc.travel `action`). */
@@ -173,6 +174,9 @@ final class GameRpcMethods
         }
         if ($method === self::NPC_TRAVEL || $method === self::NPC_SAY) {
             return self::cleanNpcEditor($method, $params);
+        }
+        if ($method === self::BGL_TRAVEL) {
+            return self::cleanTravel($params);
         }
         if ($method === self::GESTURE_CHECK) {
             $forms = $params['form_ids'] ?? null;
@@ -357,6 +361,26 @@ final class GameRpcMethods
         }
 
         return $clean + ['text' => $value];
+    }
+
+    /**
+     * bgl.travel: exactly the ids, the load's generation, a placed NPC (not the player, not a form created in the save) and
+     * the Location it goes to.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanTravel(array $params): ?array
+    {
+        $generation = $params['errand_generation'] ?? null;
+        unset($params['errand_generation']);
+        $clean = self::cleanScoped($params, ['playthrough_id', 'session_id', 'request_id', 'form_id', 'origin_plugin',
+            'location_form_id', 'location_origin_plugin'], []);
+
+        return $clean !== null && is_int($generation) && $generation >= 1 && $generation <= 9007199254740991
+            && self::validActor($clean['form_id'], $clean['origin_plugin']) && $clean['form_id'] !== '0x00000014'
+            && !str_starts_with($clean['form_id'], '0xFF') && self::validActor($clean['location_form_id'], $clean['location_origin_plugin'])
+            ? $clean + ['errand_generation' => $generation] : null;
     }
 
     /**
