@@ -199,7 +199,7 @@ final class PrivateNarratorManager
             try {
                 $ctx = ($this->context)();
                 if (is_array($ctx)) {
-                    $rewindGamets = intval($ctx['gamets'] ?? ($ctx['world']['gamets'] ?? 0));
+                    $rewindGamets = intval($ctx['payload']['world']['game_time_ticks'] ?? ($ctx['gamets'] ?? ($ctx['world']['gamets'] ?? 0)));
                 }
             } catch (\Throwable) {
                 $rewindGamets = 0;

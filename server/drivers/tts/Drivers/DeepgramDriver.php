@@ -103,7 +103,7 @@ namespace Synth\Drivers\Tts\Drivers {
         $endTimeTrans = microtime(true) - $startTimeTrans;
         $endTimeFull = microtime(true) - $startTimeFull;
 
-        if (!\\Synth\\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
+        if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
         file_put_contents($cachePath . $hash . ".txt", trim($textString) . "\n\rtotal call time:" . (microtime(true) - $startTimeTrans) . " sec\n\r");
         }
         \Synth\Bootstrap::append('DEBUG_DATA', "Deepgram TTS complete. FFMPEG time: $endTimeTrans sec, total $endTimeFull secs");
@@ -116,7 +116,7 @@ namespace Synth\Drivers\Tts\Drivers {
         Logger::error($errorMessage);
 
         $textString .= print_r($http_response_header, true) . ' ' . $error['message'];
-        if (!\\Synth\\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
+        if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
         file_put_contents($cachePath . $hash . ".err", trim($textString));
         }
 

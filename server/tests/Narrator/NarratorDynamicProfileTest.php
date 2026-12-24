@@ -189,12 +189,12 @@ final class NarratorDynamicProfileTest extends \DatabaseTestCase
         // values() must ALSO enforce consent and field filters so disabled/unchecked fields never leak to narrator_state.
         $valuesEnabled = NarratorDynamicProfile::values($playthrough, $state3, self::DEF_ID, $rev1, $db);
         self::assertSame(['personality', 'goals'], array_keys($valuesEnabled));
-        NarratorDynamicProfile::saveSetting($playthrough, self::DEF_ID, true, ['personality'], 1, $db);
+        NarratorDynamicProfileEntity::saveSetting($playthrough, self::DEF_ID, true, ['personality'], 1, $db);
         $valuesPersonalityOnly = NarratorDynamicProfile::values($playthrough, $state3, self::DEF_ID, $rev1, $db);
         self::assertSame(['personality'], array_keys($valuesPersonalityOnly));
-        NarratorDynamicProfile::saveSetting($playthrough, self::DEF_ID, false, ['personality'], 2, $db);
+        NarratorDynamicProfileEntity::saveSetting($playthrough, self::DEF_ID, false, ['personality'], 2, $db);
         self::assertSame([], NarratorDynamicProfile::values($playthrough, $state3, self::DEF_ID, $rev1, $db));
-        NarratorDynamicProfile::saveSetting($playthrough, self::DEF_ID, true, ['personality', 'goals'], 3, $db);
+        NarratorDynamicProfileEntity::saveSetting($playthrough, self::DEF_ID, true, ['personality', 'goals'], 3, $db);
 
         // Reloading earlier branch stateBranch (parent = state1) does NOT see state2's update.
         $appliedOnBranch = NarratorDynamicProfile::apply($playthrough, $stateBranch, $revisionRow1, $db);

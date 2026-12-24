@@ -171,7 +171,7 @@ namespace Synth\Drivers\Tts\Drivers {
             $endTimeTrans = microtime(true) - $startTimeTrans;
 
             // Add detailed logging like in xtts
-            if (!\\Synth\\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
+            if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
             file_put_contents(
                 SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . $fileName . ".txt",
                 trim($textString) . "\n$FFMPEG_FILTER\n\rtotal call time:" . (microtime(true) - $starTime) .
@@ -184,7 +184,7 @@ namespace Synth\Drivers\Tts\Drivers {
         } else {
             $textString .= print_r($http_response_header, true);
             \Synth\Bootstrap::setPath('DEBUG_DATA', ["XVASYNTH", "error"], "$textString");
-            if (!\\Synth\\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
+            if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
             file_put_contents(
                 SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . $fileName . ".err",
                 trim($textString)
