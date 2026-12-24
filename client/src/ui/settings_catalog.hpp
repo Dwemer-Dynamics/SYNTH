@@ -142,6 +142,7 @@ namespace detail {
 // mirrors SYNTH's INI for conflict checks and is never read back.
 // Theme Colour presets, in INI order. ui/theme_colour.hpp holds their colours.
 inline constexpr const char* theme_colours[] = {"Pip-Boy Green", "Amber", "Blue", "White", "Match Game HUD Colour"};
+inline constexpr const char* child_activation_modes[] = {"Auto", "Manual", "Off"};
 
 inline constexpr Setting hotkeys_page[] = {
     {"Chat & Tools", "", "", "", SettingKind::section},
@@ -229,11 +230,11 @@ inline constexpr Setting sound_page[] = {
     {"AI Voice Distance Scale", "Adjust AI NPC voice volume at distance.",
      "Audio", "DistanceScale", SettingKind::decimal, 0.1, 20.0, 0.1},
     {"Interior Playback Dropoff",
-     "Indoor playback dropoff aggressiveness. Lower values are less aggressive.",
-     "Audio", "PlaybackDropoffInteriorPercent", SettingKind::integer, 25, 200, 5},
+     "Indoor playback dropoff aggressiveness (requires Directional Audio). Lower values are less aggressive.",
+     "Audio", "PlaybackDropoffInteriorPercent", SettingKind::integer, 25, 200, 1},
     {"Exterior Playback Dropoff",
-     "Outdoor playback dropoff aggressiveness. Lower values are less aggressive.",
-     "Audio", "PlaybackDropoffExteriorPercent", SettingKind::integer, 25, 200, 5},
+     "Outdoor playback dropoff aggressiveness (requires Directional Audio). Lower values are less aggressive.",
+     "Audio", "PlaybackDropoffExteriorPercent", SettingKind::integer, 25, 200, 1},
     {"3D Sound Invert Heading", "Try this if 3D audio left and right are reversed.",
      "Audio", "InvertHeading", SettingKind::toggle},
     {"Skip Milliseconds at Beginning", "Skip silence at the beginning of generated voice clips.",
@@ -356,6 +357,9 @@ inline constexpr Setting auto_activate_page[] = {
      "AutoActivate", "AutoAddHostile", SettingKind::toggle},
     {"Include creatures in auto-activation", "Allow creatures as well as humanoid NPCs to be auto activated.",
      "AutoActivate", "AutoAddCreatures", SettingKind::toggle},
+    {"Children",
+     "How child NPCs are activated. Manual (default) skips auto-activation but allows manual activation; Off skips them completely.",
+     "AutoActivate", "ChildrenMode", SettingKind::choice, 0, 2, 1, child_activation_modes},
 };
 
 inline constexpr Setting hearing_page[] = {
@@ -427,6 +431,7 @@ inline constexpr std::array<Page, 6> pages{{
         if (key == "Enabled") return boolean(configuration.activation.enabled);
         if (key == "AutoAddHostile") return boolean(configuration.activation.include_hostile);
         if (key == "AutoAddCreatures") return boolean(configuration.activation.include_creatures);
+        if (key == "ChildrenMode") return static_cast<double>(configuration.activation.children_mode);
     } else if (section == "Distance") {
         if (key == "ActivatingNpcInterior") return configuration.activation.interior_distance;
         if (key == "ActivatingNpcExterior") return configuration.activation.exterior_distance;

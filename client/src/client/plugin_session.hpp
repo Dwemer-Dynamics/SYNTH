@@ -746,6 +746,7 @@ public:
         if (act == "chorus") return narrator_.talk_chorus(std::move(snapshot));
         if (act == "select") return narrator_.select(std::move(snapshot), narrator);
         if (act == "retire") return narrator_.retire_named(std::move(snapshot), narrator);
+        if (act == "update_profile") return narrator_.update_profile(std::move(snapshot));
         if (act == "comment") {
             const auto view = narrator_.view();
             if (!view.loaded || !view.state.selected) return false;
@@ -2432,6 +2433,7 @@ public:
         const auto eligible = [&](const core::ActorSnapshot& actor) {
             return targeting::dialogue_actor_available(actor) && actor.in_combat() &&
                    !activation_.is_deactivated(actor) &&
+                   targeting::child_activation_allowed(actor, configuration_.activation.children_mode, true) &&
                    (configuration_.activation.include_hostile || !actor.hostile_to_player());
         };
         auto selected = targeting::select_nearest(
@@ -3134,10 +3136,30 @@ public:
                               : "SYNTH open microphone unmuted");
     }
 
-    enum class DashboardPage { home, plugins, life, life_history, narrators, player, models, profiles, prompts, settings, npcs };
+#if !defined(SYNTH_WITH_F4SEVR)
+    // Flat-only Diary Audio helpers (#712): fetch bounded WAV chunk and play on the dedicated centered diary voice.
+    [[nodiscard]] SynthClient::DiaryAudioFetch fetch_diary_audio(std::string body, const Cancelled& stopped = {}) {
+        return client_.fetch_diary_audio(std::move(body), stopped);
+    }
+    [[nodiscard]] bool play_diary_wav(std::shared_ptr<const std::vector<std::byte>> wav_bytes) noexcept {
+        return speech_.play_diary_wav(std::move(wav_bytes));
+    }
+    void stop_diary_wav() noexcept { speech_.stop_diary_wav(); }
+    [[nodiscard]] bool diary_playing() const noexcept { return speech_.diary_playing(); }
+#endif
+
+    enum class DashboardPage { home, plugins, life, life_history, narrators, narrator_diary, player, models, profiles, prompts, settings, npcs };
 
     // Only native routes may extend the validated server base. Never accept a renderer URL.
     [[nodiscard]] std::string dashboard_url(DashboardPage page = DashboardPage::home, std::uint64_t profile = 0) const {
+        if (page == DashboardPage::narrator_diary) {
+            auto target = configuration_.server.base_url + "ui/?section=roleplay&tab=diaries#narrator";
+            if (const auto receipt = client_.poll_context(cancellation_.token().generation());
+                receipt && *receipt && !(*receipt)->playthrough_id.empty() && !(*receipt)->session_id.empty()) {
+                target += "/" + (*receipt)->playthrough_id + "/" + (*receipt)->session_id;
+            }
+            return target;
+        }
         auto target = configuration_.server.base_url +
             (page == DashboardPage::life ? "ui/?section=roleplay&tab=backgroundlife" :
              page == DashboardPage::life_history ? "ui/?section=roleplay&tab=backgroundlife&bgl_tab=history" :

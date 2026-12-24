@@ -139,7 +139,7 @@ public:
             if (!defaultConflict.empty()) reply.emplace_back("defaultConflict", std::move(defaultConflict));
             if (addressNotice) reply.emplace_back("addressNotice", std::move(*addressNotice));
             return json::write(std::move(reply),
-                {65536, 5, 1024, 33, 64});
+                {65536, 5, 1024, 33, 128});
         } catch (...) {
             // Never acknowledge an unreadable store or send exception text to the view.
             retire();

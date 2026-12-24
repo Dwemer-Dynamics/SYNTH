@@ -34,7 +34,8 @@
             "retire",
             "accept_offer",
             "decline_offer",
-            "read"
+            "read",
+            "update_profile"
           ]
         },
         "op": {
@@ -597,6 +598,31 @@
         },
         "reading": {
           "$ref": "#/$defs/reading"
+        },
+        "dynamic_profile": {
+          "$ref": "#/$defs/dynamic_profile"
+        }
+      }
+    },
+    "dynamic_profile": {
+      "$comment": "The selected narrator's last generated dynamic profile fields on this state lineage, shown separately from authored text.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "personality": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "style": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "goals": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
         }
       }
     },

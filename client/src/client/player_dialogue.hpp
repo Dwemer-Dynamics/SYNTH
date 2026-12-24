@@ -1215,6 +1215,7 @@ public:
         const auto now = core::SnapshotClock::now();
         const auto eligible_base = [&](const core::ActorSnapshot& actor, bool permit_deactivated) {
             if (!targeting::dialogue_actor_available(actor) ||
+                !targeting::child_activation_allowed(actor, configuration_.activation.children_mode, automatic) ||
                 (configuration_.behavior.scene_safety && actor.talking_to_player()) ||
                 (automatic && !configuration_.activation.include_hostile &&
                  actor.hostile_to_player())) {
@@ -1346,6 +1347,8 @@ public:
         const auto* actor = integration::external_actor(snapshot, form_id, now,
             configuration_.activation.automatic_hearing_distance);
         if (!actor || on_cooldown(actor_key(identity(*actor)), now) ||
+            (configuration_.activation.children_mode == config::ChildActivationMode::off &&
+             targeting::is_child_actor(*actor)) ||
             (!configuration_.activation.include_hostile && actor->hostile_to_player()) ||
             (actor->in_combat() && !configuration_.behavior.enable_combat_dialogue)) return nullptr;
         return actor;
@@ -1487,6 +1490,7 @@ private:
         const auto direct_eligible = [&](const core::ActorSnapshot& actor) {
             const auto key = actor_key(identity(actor));
             return actor.conversation_area_available() && targeting::dialogue_actor_available(actor) &&
+                targeting::child_activation_allowed(actor, configuration_.activation.children_mode, false) &&
                 (!narrow || targeting::distance(snapshot.player_pose().position(), actor.position()) <= range) &&
                 !(configuration_.behavior.scene_safety && actor.talking_to_player()) &&
                 (allow_direct_deactivated || !is_deactivated(key)) &&
@@ -1495,6 +1499,7 @@ private:
         const auto nearby_eligible = [&](const core::ActorSnapshot& actor) {
             return direct_eligible(actor) &&
                 !is_deactivated(actor_key(identity(actor))) &&
+                targeting::child_activation_allowed(actor, configuration_.activation.children_mode, true) &&
                 (configuration_.activation.include_hostile || !actor.hostile_to_player()) &&
                 (configuration_.behavior.enable_combat_dialogue || !actor.in_combat()) &&
                 targeting::automatic_actor_class_supported(actor.race(), configuration_.activation.include_creatures) &&

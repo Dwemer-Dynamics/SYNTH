@@ -77,7 +77,7 @@
         },
         "params": {
           "type": "object",
-          "maxProperties": 8
+          "maxProperties": 9
         },
         "deadline_ms": {
           "type": "integer",
@@ -405,6 +405,54 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "bgl.encounter.observe"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/bgl.encounter.observe"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "bgl.encounter.apply"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/bgl.encounter.apply"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "bgl.encounter.loot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/bgl.encounter.loot"
+              }
+            }
+          }
         }
       ]
     },
@@ -495,6 +543,15 @@
             },
             {
               "$ref": "#/$defs/result/bgl_letter_fee"
+            },
+            {
+              "$ref": "#/$defs/result/bgl_encounter_observe"
+            },
+            {
+              "$ref": "#/$defs/result/bgl_encounter_apply"
+            },
+            {
+              "$ref": "#/$defs/result/bgl_encounter_loot"
             }
           ]
         },
@@ -562,8 +619,94 @@
         "automation.state",
         "bgl.travel",
         "narrator.cue",
-        "bgl.letter.collect"
+        "bgl.letter.collect",
+        "bgl.encounter.observe",
+        "bgl.encounter.apply",
+        "bgl.encounter.loot"
       ]
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+    },
+    "encounter_plugin": {
+      "type": "string",
+      "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+\\.[eE][sS][mMpPlL]$",
+      "minLength": 5,
+      "maxLength": 255
+    },
+    "encounter_local_ref": {
+      "type": "string",
+      "pattern": "^(?:0x)?00(?!000000)[0-9A-F]{6}$"
+    },
+    "encounter_actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plugin",
+        "refid"
+      ],
+      "properties": {
+        "plugin": {
+          "$ref": "#/$defs/encounter_plugin"
+        },
+        "refid": {
+          "$ref": "#/$defs/encounter_local_ref"
+        }
+      }
+    },
+    "encounter_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plugin",
+        "baseid"
+      ],
+      "properties": {
+        "plugin": {
+          "$ref": "#/$defs/encounter_plugin"
+        },
+        "baseid": {
+          "$ref": "#/$defs/encounter_local_ref"
+        }
+      }
+    },
+    "encounter_outcome": {
+      "enum": [
+        "unhurt",
+        "minor_wound",
+        "serious_wound",
+        "incapacitated",
+        "surrendered",
+        "escaped",
+        "dead"
+      ]
+    },
+    "encounter_count_witness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "before",
+        "after"
+      ],
+      "properties": {
+        "before": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "after": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      }
     },
     "form_id": {
       "type": "string",
@@ -1562,6 +1705,124 @@
                 }
               }
             }
+          }
+        }
+      },
+      "bgl.encounter.observe": {
+        "title": "Background Life combat encounter observation (flat only): observe 1 to 6 stable NPCs for live combat eligibility and plain-stack loot.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "actors"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "actors": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": {
+              "$ref": "#/$defs/encounter_actor"
+            }
+          }
+        }
+      },
+      "bgl.encounter.apply": {
+        "title": "Background Life combat encounter outcome application (flat only): apply one resolved outcome idempotently by operation_id.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "operation_id",
+          "actor",
+          "other",
+          "outcome",
+          "observation_id",
+          "allowed"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "operation_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "actor": {
+            "$ref": "#/$defs/encounter_actor"
+          },
+          "other": {
+            "$ref": "#/$defs/encounter_actor"
+          },
+          "outcome": {
+            "$ref": "#/$defs/encounter_outcome"
+          },
+          "observation_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "allowed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "bgl.encounter.loot": {
+        "title": "Background Life combat encounter loot transfer (flat only): transfer 1 to 999 plain items idempotently by operation_id.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "operation_id",
+          "source",
+          "recipient",
+          "item",
+          "count",
+          "observation_id",
+          "allowed"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "operation_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "source": {
+            "$ref": "#/$defs/encounter_actor"
+          },
+          "recipient": {
+            "$ref": "#/$defs/encounter_actor"
+          },
+          "item": {
+            "$ref": "#/$defs/encounter_item"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999
+          },
+          "observation_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "allowed": {
+            "type": "boolean"
           }
         }
       }
@@ -2883,6 +3144,245 @@
           },
           "repeated": {
             "type": "boolean"
+          }
+        }
+      },
+      "bgl_encounter_observe": {
+        "title": "bgl.encounter.observe: echoed scope, positive game clock, and one status record per requested actor.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "gamets",
+          "actors"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "gamets": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "actors": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "required": [
+                "plugin",
+                "refid",
+                "status"
+              ],
+              "properties": {
+                "plugin": {
+                  "$ref": "#/$defs/encounter_plugin"
+                },
+                "refid": {
+                  "$ref": "#/$defs/encounter_local_ref"
+                },
+                "status": {
+                  "enum": [
+                    "observed",
+                    "missing",
+                    "unavailable",
+                    "duplicate"
+                  ]
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 128
+                },
+                "rid": {
+                  "type": "string",
+                  "pattern": "^(?:0x)?[0-9A-F]{8}$"
+                },
+                "is_dead": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "bgl_encounter_apply": {
+        "title": "bgl.encounter.apply: idempotent outcome application receipt echoed for one encounter actor.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "operation_id",
+          "observation_id",
+          "gamets",
+          "actor",
+          "other",
+          "intended_outcome",
+          "applied_outcome",
+          "status",
+          "downgraded",
+          "repeat",
+          "mutated",
+          "dead",
+          "reason"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "operation_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "observation_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "gamets": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "actor": {
+            "$ref": "#/$defs/encounter_actor"
+          },
+          "other": {
+            "$ref": "#/$defs/encounter_actor"
+          },
+          "intended_outcome": {
+            "$ref": "#/$defs/encounter_outcome"
+          },
+          "applied_outcome": {
+            "$ref": "#/$defs/encounter_outcome"
+          },
+          "status": {
+            "enum": [
+              "applied",
+              "failed",
+              "refused",
+              "unknown"
+            ]
+          },
+          "downgraded": {
+            "type": "boolean"
+          },
+          "repeat": {
+            "type": "boolean"
+          },
+          "mutated": {
+            "type": "boolean"
+          },
+          "dead": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          }
+        }
+      },
+      "bgl_encounter_loot": {
+        "title": "bgl.encounter.loot: idempotent loot transfer receipt with before/after inventory counts.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "operation_id",
+          "observation_id",
+          "gamets",
+          "source",
+          "recipient",
+          "item",
+          "requested_count",
+          "applied_count",
+          "status",
+          "repeat",
+          "source_count",
+          "recipient_count"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "operation_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "observation_id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "gamets": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "source": {
+            "$ref": "#/$defs/encounter_actor"
+          },
+          "recipient": {
+            "$ref": "#/$defs/encounter_actor"
+          },
+          "item": {
+            "$ref": "#/$defs/encounter_item"
+          },
+          "requested_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999
+          },
+          "applied_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999
+          },
+          "status": {
+            "enum": [
+              "applied",
+              "partial",
+              "failed",
+              "refused",
+              "unknown"
+            ]
+          },
+          "repeat": {
+            "type": "boolean"
+          },
+          "source_count": {
+            "$ref": "#/$defs/encounter_count_witness"
+          },
+          "recipient_count": {
+            "$ref": "#/$defs/encounter_count_witness"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
           }
         }
       }

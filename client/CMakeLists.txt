@@ -40,6 +40,10 @@ foreach(_synth_core_folder IN LISTS _synth_core_folders)
   list(APPEND _synth_core_globs "${CMAKE_CURRENT_SOURCE_DIR}/src/${_synth_core_folder}/*.cpp")
 endforeach()
 file(GLOB_RECURSE _synth_core_sources CONFIGURE_DEPENDS ${_synth_core_globs})
+if(SYNTH_BUILD_VR)
+  # Flat-only diary audio playback stays completely out of the VR static library & SYNTHVR.dll.
+  list(FILTER _synth_core_sources EXCLUDE REGEX ".*/features/diary/DiaryAudioPlayer\\.cpp$")
+endif()
 add_library(synth_core STATIC ${_synth_core_sources})
 add_dependencies(synth_core synth_build_info)
 target_include_directories(synth_core

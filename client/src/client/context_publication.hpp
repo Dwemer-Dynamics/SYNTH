@@ -199,7 +199,7 @@ public:
             "context.nearby_items", "context.points_of_interest", "agents.manage",
             "action.inspect_actor", "action.inspect_surroundings",
             "action.check_inventory", "action.read_quests", "action.end_conversation",
-            "action.sheathe_weapon", "narrator.private.v1", "narrator.object.v1", "narrator.triggers.v1", "narrator.roster.v1", "narrator.offers.v1",
+            "action.sheathe_weapon", "narrator.private.v1", "narrator.triggers.v1", "narrator.roster.v1", "narrator.offers.v1",
             // narrator.conversation.v1 also carries `/narrator chorus` (group turns); the full manifest has no room for its own entry.
             "narrator.conversation.v1",
             // Asks the server to advertise capabilities_max. Listed early so the optional tail below makes room for it; the
@@ -334,8 +334,9 @@ public:
         // In-game Hypnosis asks the player in the confirmation box first, so it needs that presenter; VR never lists it.
         if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < capabilities_max)
             result.push_back("npc.hypnosis.v1");
-        // Object NPCs (`/npc make`) are a flat chat command; VR never lists them.
-        if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+        // Object NPCs (npc.object.v1) are offered on both flat and VR v2 lanes.
+        if ((variant == core::RuntimeVariant::flat || variant == core::RuntimeVariant::vr) &&
+            result.size() < capabilities_max)
             result.push_back("npc.object.v1");
         // A follower's remark on two overheard lines; the server grants it only while its chance is above 0. Listed last
         // so a full manifest drops it instead of an existing capability.

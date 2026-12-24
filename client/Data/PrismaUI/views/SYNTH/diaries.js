@@ -10,7 +10,7 @@ window.synthDiariesVersion = 2;
 // Native -> web: receive({contract, request, role, diarist, offset, status: 'ready' | 'empty' | 'error', diarists?, keep?, entries?,
 // more?}); keep is the new row of the NPC read last, or 0
 // and portrait({contract, request, row, jpeg_base64}) for a row of the list that request returned.
-function createDiaryReader(byId, read, back) {
+function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorDiary) {
     const panel = byId('synth-diaries-panel');
     const authors = byId('diaries-authors');
     const column = panel.querySelector('.diaries-authors');
@@ -21,6 +21,7 @@ function createDiaryReader(byId, read, back) {
     const newer = byId('diaries-newer');
     const older = byId('diaries-older');
     const mine = byId('player-diary');
+    const narratorWeb = byId('narrator-diary-web');
     const empty = byId('empty-message').querySelector('p');
     const reasons = {manual: 'On Request', sleep: 'After Sleeping', wait: 'After Waiting'};
     const silhouette = '<svg viewBox="0 0 44 44"><path d="M22 7a9 9 0 1 1 0 18 9 9 0 1 1 0-18z M5 44q1-16 17-16t17 16z"/></svg>';
@@ -28,6 +29,19 @@ function createDiaryReader(byId, read, back) {
     let grants = {}, diarists = [], listRequest = 0;
     // The book shown or asked for, the offset its shown page starts at, the pending read and the last one asked for.
     let chosen = null, shown = 0, ticket = 0, timer, last = null;
+    // Active entry playback controls (#712); cleared on Stop, book switch, page turn, refresh or close.
+    let audioButton = null, audioStatus = null, audioEntry = 0, audioRequest = 0;
+
+    function clearAudio(message = '', sendStop = false) {
+        const wasPlaying = !!audioButton || audioEntry !== 0;
+        if (audioButton) audioButton.textContent = 'Play';
+        if (audioStatus) audioStatus.textContent = message || '';
+        if (!message) audioStatus = null;
+        audioButton = null;
+        audioEntry = 0;
+        audioRequest = 0;
+        if (sendStop && wasPlaying && typeof stopAudio === 'function') stopAudio();
+    }
 
     function show(id) {
         for (const name of ['loading-indicator', 'empty-message', 'error-message']) byId(name).hidden = name !== id;
@@ -51,6 +65,7 @@ function createDiaryReader(byId, read, back) {
 
     function request(role, diarist = 0, offset = 0) {
         if (panel.hidden || ticket) return;
+        clearAudio('', true);
         last = {role, diarist, offset};
         clearTimeout(timer);
         busy(true);
@@ -67,6 +82,7 @@ function createDiaryReader(byId, read, back) {
     }
 
     function clear() {
+        clearAudio('', true);
         window.synthDropdown?.close(false);
         settle();
         panel.hidden = true;
@@ -146,6 +162,7 @@ function createDiaryReader(byId, read, back) {
         grants = books;
         panel.hidden = false;
         mine.hidden = !books.player;
+        if (narratorWeb) narratorWeb.hidden = !books.narratorWeb;
         renderAuthors();
         if (books.npc) request('diarists');
         else choose(books.narrator ? {role: 'narrator', diarist: 0} : {role: 'player', diarist: 0});
@@ -180,6 +197,29 @@ function createDiaryReader(byId, read, back) {
             when.className = 'entry-timestamp';
             when.textContent = [reasons[row.reason], row.time].filter(Boolean).join(' · ');
             header.append(topic, when);
+            if (typeof playAudio === 'function' && (chosen?.role === 'npc' || chosen?.role === 'narrator') &&
+                Number.isSafeInteger(row.id) && row.id > 0) {
+                const entryStatus = document.createElement('span');
+                entryStatus.setAttribute('role', 'status');
+                const play = document.createElement('button');
+                play.type = 'button';
+                play.className = 'btn-retry';
+                play.textContent = 'Play';
+                play.title = "Read this entry aloud using the author's voice service";
+                play.onclick = () => {
+                    if (ticket || panel.hidden) return;
+                    const stopping = audioButton === play;
+                    clearAudio('', true);
+                    if (stopping) return;
+                    audioButton = play;
+                    audioStatus = entryStatus;
+                    audioEntry = row.id;
+                    play.textContent = 'Stop';
+                    entryStatus.textContent = 'Preparing audio...';
+                    audioRequest = playAudio(row.id) || 0;
+                };
+                header.append(entryStatus, play);
+            }
             const text = document.createElement('div');
             text.className = 'entry-text';
             text.textContent = row.content;
@@ -249,6 +289,26 @@ function createDiaryReader(byId, read, back) {
         img.src = 'data:image/jpeg;base64,' + bytes;
     }
 
+    function audioState(data) {
+        if (panel.hidden || !data || data.contract !== window.synthDiariesVersion) return;
+        if (audioRequest && data.request && data.request !== audioRequest) return;
+        if (audioEntry && data.entry && data.entry !== audioEntry) return;
+        if (data.status === 'loading') {
+            if (audioStatus) audioStatus.textContent = data.message || 'Preparing audio...';
+        } else if (data.status === 'playing') {
+            if (audioStatus) audioStatus.textContent = data.message || 'Playing...';
+        } else if (data.status === 'ready') {
+            clearAudio('', false);
+        } else if (data.status === 'busy' || data.status === 'error') {
+            clearAudio(data.message || 'Could not play diary audio.', false);
+        }
+    }
+
+    if (narratorWeb) narratorWeb.onclick = () => {
+        if (panel.hidden || typeof openNarratorDiary !== 'function') return;
+        clear();
+        openNarratorDiary();
+    };
     byId('diaries-close').onclick = () => {
         if (panel.hidden) return;
         clear();
@@ -290,5 +350,5 @@ function createDiaryReader(byId, read, back) {
             nodes[(i + (event.shiftKey ? -1 : 1) + nodes.length) % nodes.length]?.focus();
         }
     }
-    return {open, clear, receive, portrait, key, active: () => !panel.hidden};
+    return {open, clear, receive, portrait, audioState, key, active: () => !panel.hidden};
 }

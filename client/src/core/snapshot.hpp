@@ -688,6 +688,16 @@ public:
     [[nodiscard]] bool sprinting() const noexcept { return sprinting_; }
     [[nodiscard]] bool talking_to_player() const noexcept { return talking_to_player_; }
     [[nodiscard]] bool in_power_armor() const noexcept { return in_power_armor_; }
+    [[nodiscard]] bool is_child() const noexcept { return is_child_; }
+    [[nodiscard]] ActorSnapshot with_is_child(bool value) const & {
+        auto result = *this;
+        result.is_child_ = value;
+        return result;
+    }
+    [[nodiscard]] ActorSnapshot with_is_child(bool value) && noexcept {
+        is_child_ = value;
+        return std::move(*this);
+    }
     [[nodiscard]] const std::optional<PackageSnapshot>& current_package() const noexcept {
         return current_package_;
     }
@@ -802,6 +812,7 @@ private:
     std::optional<ActorCondition> actor_condition_;
     std::optional<bool> companion_faction_;
     std::optional<bool> hearing_path_clear_;
+    bool is_child_{false};
 };
 
 class RuntimeSnapshot final {
