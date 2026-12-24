@@ -9,11 +9,12 @@ declare(strict_types=1);
 // actionable error. The background processor is advisory and never changes the status code.
 
 $root = __DIR__;
+require_once $root . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'ServerBuild.php';
 $response = [
     'service' => 'SYNTH Server',
     'status' => 'unhealthy',
-    'version' => trim((string)@file_get_contents($root . DIRECTORY_SEPARATOR . '.version_number.txt')),
-    'build' => trim((string)@file_get_contents($root . DIRECTORY_SEPARATOR . '.version.txt')),
+    'version' => \Synth\Lib\ServerBuild::version($root),
+    'build' => \Synth\Lib\ServerBuild::build($root),
     'database' => false,
     'database_encoding' => '',
     'database_encoding_supported' => false,

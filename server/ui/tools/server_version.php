@@ -4,15 +4,9 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
 
-$versionFile = dirname(__DIR__, 2) . '/.version_number.txt';
-$serverVersionRaw = '0.7.2'; // Fallback when .version_number.txt is missing.
+require_once dirname(__DIR__, 2) . '/lib/ServerBuild.php';
 
-if (is_file($versionFile)) {
-    $versionContent = trim((string) file_get_contents($versionFile));
-    if ($versionContent !== '') {
-        $serverVersionRaw = $versionContent;
-    }
-}
+$serverVersionRaw = \Synth\Lib\ServerBuild::version(dirname(__DIR__, 2));
 
 echo json_encode([
     'serverVersion' => $serverVersionRaw,

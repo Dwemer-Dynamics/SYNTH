@@ -31,7 +31,7 @@ struct AdapterDescriptor final {
     std::span<const core::RuntimeCapability> capabilities;
 };
 
-inline constexpr Version synth_plugin_version{0, 1, 0, 0};
+inline constexpr Version synth_plugin_version{1, 0, 0, 0};
 inline constexpr Version flat_runtime_version{1, 11, 240, 0};
 inline constexpr Version flat_f4se_version{0, 7, 9, 0};
 inline constexpr Version vr_runtime_version{1, 2, 72, 0};

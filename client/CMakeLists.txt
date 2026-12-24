@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(SYNTH VERSION 0.1.0 LANGUAGES CXX)
+project(SYNTH VERSION 1.0.0 LANGUAGES CXX)
 
 include(CTest)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/DependencyPins.cmake")
@@ -31,6 +31,22 @@ add_custom_target(synth_build_info
   COMMENT "Refreshing the SYNTH build information header"
   VERBATIM)
 
+# Embedded default SYNTH.ini: built into synth_core (both SYNTH.dll and SYNTHVR.dll) so the plugin
+# writes F4SE/Plugins/SYNTH.ini on first start instead of shipping it in the release archive.
+set(SYNTH_DEFAULT_INI_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/Data/F4SE/Plugins/SYNTH.ini")
+set(SYNTH_DEFAULT_INI_HEADER "${SYNTH_BUILD_INFO_DIR}/synth_default_ini_text.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SYNTH_DEFAULT_INI_SOURCE}")
+set(_synth_default_ini_args
+  "-DSYNTH_DEFAULT_INI_SOURCE=${SYNTH_DEFAULT_INI_SOURCE}"
+  "-DSYNTH_DEFAULT_INI_HEADER=${SYNTH_DEFAULT_INI_HEADER}")
+execute_process(COMMAND "${CMAKE_COMMAND}" ${_synth_default_ini_args}
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/DefaultIni.cmake")
+add_custom_target(synth_default_ini
+  COMMAND "${CMAKE_COMMAND}" ${_synth_default_ini_args} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/DefaultIni.cmake"
+  BYPRODUCTS "${SYNTH_DEFAULT_INI_HEADER}"
+  COMMENT "Refreshing the embedded default SYNTH.ini header"
+  VERBATIM)
+
 # synth_core: the engine-free code, compiled once into a static library that the tests and the
 # plugin link. Every .cpp under these folders is picked up without editing this file; they must
 # not include game headers.
@@ -45,7 +61,7 @@ if(SYNTH_BUILD_VR)
   list(FILTER _synth_core_sources EXCLUDE REGEX ".*/features/diary/DiaryAudioPlayer\\.cpp$")
 endif()
 add_library(synth_core STATIC ${_synth_core_sources})
-add_dependencies(synth_core synth_build_info)
+add_dependencies(synth_core synth_build_info synth_default_ini)
 target_include_directories(synth_core
   PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
   PRIVATE "${SYNTH_BUILD_INFO_DIR}")
@@ -152,6 +168,17 @@ if(SYNTH_BUILD_CORE_TESTS)
     add_test(NAME synth-native-playback-tests COMMAND synth-native-playback-tests)
     set_tests_properties(synth-native-playback-tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
   endif()
+
+  # Offline acceptance checks for first-start SYNTH.ini generation and override precedence.
+  add_executable(synth-default-ini-accept "tools/default_ini_accept.cpp")
+  target_link_libraries(synth-default-ini-accept PRIVATE synth_core)
+  if(MSVC)
+    target_compile_options(synth-default-ini-accept PRIVATE /W4 /permissive- /EHsc)
+  else()
+    target_compile_options(synth-default-ini-accept PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+  add_test(NAME synth-default-ini-accept COMMAND synth-default-ini-accept)
+  set_tests_properties(synth-default-ini-accept PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
 if(SYNTH_BUILD_VR)
@@ -288,7 +315,7 @@ else()
     VERBATIM)
 endif()
 
-# Deploy: copies SYNTHVR.dll, its PDB, the default SYNTH.ini and the compiled Papyrus scripts to an
+# Deploy: copies SYNTHVR.dll, its PDB and the compiled Papyrus scripts to an
 # MO2 mod folder (cmake/Deploy.cmake). Off by default: nothing is deployed until SYNTH_DEPLOY_DIR
 # names a folder. Run it with: cmake --build <dir> --config <config> --target deploy
 set(SYNTH_DEPLOY_DIR "" CACHE PATH "MO2 mod folder the deploy target copies the plugin into (empty: deploy off)")

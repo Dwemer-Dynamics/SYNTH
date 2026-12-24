@@ -39,6 +39,7 @@ use Slim\Views\Twig;
 use Slim\Views\TwigMiddleware;
 use Synth\Bootstrap;
 use Synth\Core\Entities\System\Npc;
+use Synth\Lib\ServerBuild;
 use Synth\Lib\Ui\ManagementGuardMiddleware;
 use Synth\Managers\ConfigManager\FavoriteSettings;
 use Twig\TwigFunction;
@@ -190,7 +191,7 @@ $configurationPages = [
 ];
 $sectionPages = [
     // Home is the section's page with no tab (/?section=home, P40).
-    'home' => ['' => ['template' => 'home.twig', 'menu' => 'home', 'no_store' => true]],
+    'home' => ['' => ['template' => 'home.twig', 'menu' => 'home', 'no_store' => true, 'loader' => 'versions']],
     // P37: the Roleplay pages. Events (with delete and undo); tabs not here open their legacy page.
     'roleplay' => [
         'events' => ['template' => 'roleplay-events.twig', 'menu' => 'playthrough', 'tab' => 'events', 'no_store' => true],
@@ -255,6 +256,46 @@ $legacyLocation = static function (string $where, ?string $tab) use ($legacyHome
 // The data a page reads while it renders, by name. Each gets the request and returns the template variables it sets,
 // plus no_store when its result must not be cached. Keep loaders cheap: no backups, scans or external calls.
 $dataLoaders = [
+    // Home's version line: this server's version and release date, and the plugin version the game last sent
+    // during session initialization (falling back to the legacy conf value, else N/A).
+    'versions' => static function (): array {
+        $root = dirname(__DIR__, 2);
+        $reported = null;
+        try {
+            require_once $root . '/lib/runtime_bootstrap.php';
+            \Synth\Lib\Logger::suspendFileWrites();
+            if (function_exists('pg_connect')) {
+                $db = synthRuntimeConnectDatabase($root, 2);
+                $tables = $db->fetchOne(
+                    "SELECT to_regclass('public.core_runtime_session') AS sessions, to_regclass('public.core_config_setting') AS settings"
+                );
+                if (is_array($tables) && !empty($tables['sessions'])) {
+                    $row = $db->fetchOne(
+                        "SELECT client_version FROM public.core_runtime_session WHERE client_version IS NOT NULL AND btrim(client_version) <> '' ORDER BY updated_at DESC LIMIT 1"
+                    );
+                    if (is_array($row) && isset($row['client_version']) && is_string($row['client_version']) && trim($row['client_version']) !== '') {
+                        $reported = $row['client_version'];
+                    }
+                }
+                if ($reported === null && is_array($tables) && !empty($tables['settings'])) {
+                    $legacy = $db->fetchOne(
+                        "SELECT config_value FROM public.core_config_setting WHERE scope = 'conf' AND config_key = 'plugin_dll_version' LIMIT 1"
+                    );
+                    if (is_array($legacy) && isset($legacy['config_value']) && is_string($legacy['config_value']) && trim($legacy['config_value']) !== '') {
+                        $reported = $legacy['config_value'];
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // No database: the plugin version is not known.
+        }
+
+        return ['vars' => [
+            'server_version' => ServerBuild::version($root),
+            'server_release_date' => ServerBuild::RELEASE_DATE,
+            'plugin_version' => ServerBuild::formatPluginVersion($reported),
+        ]];
+    },
     // TTS Studio's open tab: ?tab= when it is a tab of ui/nav.php's studio row, else Voice Samples.
     'studioTab' => static function (ServerRequestInterface $request) use ($navigation): array {
         $tab = $request->getQueryParams()['tab'] ?? 'samples';

@@ -2839,7 +2839,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
 
 F4SE_PLUGIN_VERSION = []() noexcept {
     F4SE::PluginVersionData version{};
-    version.PluginVersion({0, 1, 0, 0});
+    version.PluginVersion({1, 0, 0, 0});
     version.PluginName("SYNTH");
     version.AuthorName("SYNTH contributors");
     version.UsesAddressLibrary(true);
@@ -2857,7 +2857,7 @@ F4SE_EXPORT bool F4SEPlugin_Query(const F4SE::QueryInterface* query, F4SE::Plugi
     }
     info->infoVersion = F4SE::PluginInfo::kVersion;
     info->name = "SYNTH";
-    info->version = REL::Version{0, 1, 0, 0}.pack();
+    info->version = REL::Version{1, 0, 0, 0}.pack();
     return environment_supported(query);
 }
 

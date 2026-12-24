@@ -10,7 +10,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'home', class: 'home-page', title: 'Home'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css?v=wp16-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css?v=1.0.0">{% endblock %}
 {% block page_head %}<h1 class="visually-hidden">SYNTH Home</h1>{% endblock %}
 {% block page_body %}
 {# Hero: who you are playing, when, and whether everything works. Saves lists saved playthroughs read-only; the game
@@ -38,6 +38,8 @@
             <button type="button" class="hd-btn hd-btn-small" id="test-dialogue" data-test-llm title="Sends one short request to the default NPC profile's Standard LLM. Provider charges may apply.">Test Reply Models</button>
             <a class="hd-link hd-refresh" href="{{ ui_base_path }}/?section=home"><span aria-hidden="true">↻</span>&nbsp;Refresh</a>
         </div>
+        {# Server and plugin versions; the plugin version comes from the latest game session handshake. #}
+        <p class="hd-version"><span>Server: {{ server_version|e }} ({{ server_release_date|e }})</span><span>Plugin: {{ plugin_version|default('N/A')|e }}</span></p>
     </div>
 </section>
 
