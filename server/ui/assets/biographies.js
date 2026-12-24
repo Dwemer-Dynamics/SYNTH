@@ -12,7 +12,7 @@ SynthUi.page('biographies', ctx => {
     const {h} = ctx;
     const CUSTOM = '/npc-biography-template-custom';
     const SEED_FORMAT = 'synth-sentiment-seed-1';
-    const SEED_KINDS = new Set(['npc', 'group']);
+    const SEED_KINDS = new Set(['npc']);
     const SEED_SOURCES = new Set(['Context', 'History']);
     const SEED_TEXTS = ['relation', 'note', 'best', 'worst'];
     const SEED_KEYS = new Set(['kind', 'vector', 'evidence', ...SEED_TEXTS]);
@@ -27,7 +27,7 @@ SynthUi.page('biographies', ctx => {
         {name: 'npc_static_bio', label: 'Background', kind: 'textarea'},
         {name: 'personality', label: 'Personality', kind: 'textarea'},
         {name: 'appearance', label: 'Appearance', kind: 'textarea'},
-        {name: 'sentiments', label: 'Sentiments', kind: 'textarea', help: 'Starting feelings toward people and groups, as synth-sentiment-seed-1 JSON (or empty). Stored with the NPC; not used in dialogue yet.'},
+        {name: 'sentiments', label: 'Sentiments', kind: 'textarea', help: 'Starting feelings toward other NPCs, as synth-sentiment-seed-1 JSON (or empty). Stored with the NPC; not used in dialogue yet.'},
         {name: 'occupation', label: 'Occupation', kind: 'textarea', rows: 2},
         {name: 'skills', label: 'Skills', kind: 'textarea', rows: 2},
         {name: 'speechstyle', label: 'Speech style', kind: 'textarea', rows: 2},
@@ -55,7 +55,7 @@ SynthUi.page('biographies', ctx => {
             }
             if (!isPlainObject(target) || Object.keys(target).some(key => !SEED_KEYS.has(key))
                 || !SEED_KINDS.has(target.kind) || !isPlainObject(target.vector) || !Array.isArray(target.evidence)) {
-                return 'Sentiment target "' + name + '" needs a kind ("npc" or "group"), a 17-feeling vector object and an evidence list.';
+                return 'Sentiment target "' + name + '" needs kind "npc", a 17-feeling vector object and an evidence list.';
             }
             const vecKeys = Object.keys(target.vector);
             if (vecKeys.length !== DIMENSIONS.length || DIMENSIONS.some(dim => {
