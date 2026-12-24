@@ -90,7 +90,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     background: transparent; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1;
 }
 .synth-mcm #global-rows .star-button:enabled:hover { border-color: var(--accent); color: var(--accent); }
-.synth-mcm #global-rows .star-button.active { color: var(--accent); }
+.synth-mcm #global-rows .star-button.active { color: #ffd700; }
 .synth-mcm #global-rows .star-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .synth-mcm #global-rows .star-button:disabled { opacity: .5; cursor: default; }
 .synth-mcm .global-actions { display: flex; flex-wrap: wrap; gap: 9px; justify-content: flex-end; margin-top: 10px; }

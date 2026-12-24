@@ -75,7 +75,7 @@ public:
         std::uint32_t distance{};
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
-    enum class HostAction { none, activate, deactivate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, server_plugins, server_narrators, server_player, server_life, server_life_history };
+    enum class HostAction { none, activate, deactivate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, server_plugins, server_narrators, server_narrator_diary, server_player, server_life, server_life_history };
     struct SavedAction {
         std::string action;
         Id request{}, previous{}, count{};
@@ -91,6 +91,12 @@ public:
         Id request{};
         std::string role;
         Id diarist{}, offset{};
+    };
+    // A Diaries audio playback press: Play one entry id, or Stop active diary playback (#712).
+    struct DiaryAudioAction {
+        Id request{};
+        Id entry{};
+        bool stop{};
     };
     // The Diaries view contract; the page sends and checks the same number.
     static constexpr Id diary_contract = 2;
@@ -122,10 +128,15 @@ public:
             Id revision{}, latest{};  // latest: the library's newest revision, 0 when the library retired it
             bool operator==(const Entry&) const = default;
         };
+        struct DynamicProfile {
+            std::string personality, style, goals;
+            bool operator==(const DynamicProfile&) const = default;
+        };
         bool available{}, loaded{}, talking{}, busy{}, chorus{}, object{}, retire{};
         std::string selected, addressed;
         std::vector<Entry> roster;
         std::vector<std::pair<std::string, std::string>> history;  // speaker, text; oldest first
+        std::optional<DynamicProfile> dynamic_profile;
         bool operator==(const NarratorView&) const = default;
     };
     struct HudAction {
@@ -143,6 +154,7 @@ public:
         std::optional<SavedAction> saved{};
         std::optional<LineDelete> line_delete{};
         std::optional<DiaryAction> diary{};
+        std::optional<DiaryAudioAction> diary_audio{};
         bool settings{}, settings_npc{};
         std::optional<VoiceRequest> voice{};
         UtilityAction utility{};
@@ -528,6 +540,16 @@ public:
                 result.life_write = BglWriteAction{request, act == "enrol" ? 0 : slot, act, act == "enrol" ? "" : roster};
                 return result;
             }
+            if (action == "diaryPlay" || action == "diaryStop") {
+                if (!allowed_.player_diary && !allowed_.narrator_diary && !allowed_.npc_diary) return {};
+                const bool stop = action == "diaryStop";
+                const auto entry = stop ? Id{0} : number(*data, "entry");
+                if (stop ? count != 7 : count != 8 || !entry) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event result;
+                result.diary_audio = DiaryAudioAction{request, entry, stop};
+                return result;
+            }
             if (action == "diaryRead" || action == "diaryBack") {
                 if (!allowed_.player_diary && !allowed_.narrator_diary && !allowed_.npc_diary) return {};
                 const auto role = field(*data, "role");
@@ -568,7 +590,7 @@ public:
             }
             if ((action == "npcPortrait" && allowed_.portrait) ||
                 (allowed_.dashboard && (action == "browserHome" || action == "serverPlayer" ||
-                    action == "serverNarrators" || action == "serverPlugins" ||
+                    action == "serverNarrators" || action == "serverNarratorDiary" || action == "serverPlugins" ||
                     (allowed_.background_life && (action == "serverLife" || action == "serverLifeHistory"))))) {
                 if (count != 7) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
@@ -576,6 +598,7 @@ public:
                 if (action == "browserHome") event.host = HostAction::server_home;
                 else if (action == "serverPlayer") event.host = HostAction::server_player;
                 else if (action == "serverNarrators") event.host = HostAction::server_narrators;
+                else if (action == "serverNarratorDiary") event.host = HostAction::server_narrator_diary;
                 else if (action == "serverPlugins") event.host = HostAction::server_plugins;
                 else if (action == "serverLife") event.host = HostAction::server_life;
                 else if (action == "serverLifeHistory") event.host = HostAction::server_life_history;
@@ -716,8 +739,8 @@ public:
             const auto narrator = field(*data, "narrator");
             const bool named = text("narrator", 64) && (narrator.empty() || (narrator.size() == 35 && narrator.starts_with("nd-") &&
                 narrator.find_first_not_of("0123456789abcdef", 3) == std::string::npos));
-            if ((action == "narratorNpcs" || action == "narratorComment") && count == 7) {
-                press.act = action == "narratorNpcs" ? "npcs" : "comment";
+            if ((action == "narratorNpcs" || action == "narratorComment" || action == "narratorUpdateProfile") && count == 7) {
+                press.act = action == "narratorNpcs" ? "npcs" : action == "narratorUpdateProfile" ? "update_profile" : "comment";
             } else if (action == "narratorChorus" && count == 7 && allowed_.narrator_chorus) {
                 press.act = "chorus";
             } else if ((action == "narratorTalk" || action == "narratorLibrary") && count == 8 && named) {
@@ -1082,10 +1105,18 @@ public:
         for (const auto& entry : state.roster)
             roster.emplace_back(Object{{"id", entry.id}, {"name", entry.name}, {"revision", entry.revision}, {"latest", entry.latest}});
         for (const auto& [speaker, line] : state.history) history.emplace_back(Object{{"speaker", speaker}, {"text", line}});
-        auto result = message("narratorState", {{"available", state.available}, {"loaded", state.loaded}, {"talking", state.talking},
+        Object fields{{"available", state.available}, {"loaded", state.loaded}, {"talking", state.talking},
             {"busy", state.busy}, {"chorus", state.chorus}, {"object", state.object}, {"retire", state.retire},
             {"selected", state.selected}, {"addressed", state.addressed}, {"roster", std::move(roster)},
-            {"history", std::move(history)}});
+            {"history", std::move(history)}};
+        if (state.dynamic_profile) {
+            Object dyn;
+            if (!state.dynamic_profile->personality.empty()) dyn.emplace_back("personality", state.dynamic_profile->personality);
+            if (!state.dynamic_profile->style.empty()) dyn.emplace_back("style", state.dynamic_profile->style);
+            if (!state.dynamic_profile->goals.empty()) dyn.emplace_back("goals", state.dynamic_profile->goals);
+            fields.emplace_back("dynamicProfile", std::move(dyn));
+        }
+        auto result = message("narratorState", std::move(fields));
         if (!result.empty()) narrator_sent_ = state;
         return result;
     }
@@ -1198,12 +1229,20 @@ public:
         } else if (book) {
             Array rows;
             for (const auto& entry : book->entries)
-                rows.emplace_back(Object{{"date", entry.date}, {"time", entry.time}, {"reason", entry.reason},
+                rows.emplace_back(Object{{"id", Id{entry.id}}, {"date", entry.date}, {"time", entry.time}, {"reason", entry.reason},
                                          {"topic", entry.topic}, {"content", entry.content}});
             fields.emplace_back("entries", std::move(rows));
             fields.emplace_back("more", book->more);
         }
         return message("diaryPage", std::move(fields), 1024U * 1024U);
+    }
+
+    // Diary audio playback state pushed back to diaries.js (#712).
+    [[nodiscard]] std::string diary_audio_state(Id request, Id entry, std::string_view state,
+                                                std::string_view detail = {}) const {
+        if (!opening_.serial || chat_) return {};
+        return message("diaryAudioState", {{"contract", diary_contract}, {"request", request}, {"entry", entry},
+                                           {"status", std::string{state}}, {"message", std::string{detail}}});
     }
 
     // A listed diarist's portrait, tied to the list read that numbered its row.

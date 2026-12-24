@@ -31,11 +31,22 @@ final class GameRpcMethods
     public const BGL_TRAVEL = 'bgl.travel';
     public const NARRATOR_CUE = 'narrator.cue';
     public const BGL_LETTER_COLLECT = 'bgl.letter.collect';
+    public const BGL_ENCOUNTER_OBSERVE = 'bgl.encounter.observe';
+    public const BGL_ENCOUNTER_APPLY = 'bgl.encounter.apply';
+    public const BGL_ENCOUNTER_LOOT = 'bgl.encounter.loot';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
         self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER,
         self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY, self::GESTURE_CHECK,
         self::CHARACTER_SPAWN, self::NPC_ORDER, self::AUTOMATION_STATE, self::BGL_TRAVEL, self::NARRATOR_CUE,
-        self::BGL_LETTER_COLLECT];
+        self::BGL_LETTER_COLLECT, self::BGL_ENCOUNTER_OBSERVE, self::BGL_ENCOUNTER_APPLY, self::BGL_ENCOUNTER_LOOT];
+    /** Most NPCs one bgl.encounter.observe call may name. */
+    public const MAX_ENCOUNTER_ACTORS = 6;
+    /** Most plain items one bgl.encounter.loot call may transfer. */
+    public const MAX_ENCOUNTER_LOOT_COUNT = 999;
+    /** Allowed bgl.encounter.apply outcome values. */
+    public const ENCOUNTER_OUTCOMES = [
+        'unhurt', 'minor_wound', 'serious_wound', 'incapacitated', 'surrendered', 'escaped', 'dead',
+    ];
     /** Most caps the courier may ask for one letter. */
     public const MAX_LETTER_FEE = 10000;
     /** Most IDLE records one gesture.check may name; keeps the frame within the client's 1024-byte receive limit. */
@@ -193,6 +204,15 @@ final class GameRpcMethods
         }
         if ($method === self::BGL_TRAVEL) {
             return self::cleanTravel($params);
+        }
+        if ($method === self::BGL_ENCOUNTER_OBSERVE) {
+            return self::cleanEncounterObserve($params);
+        }
+        if ($method === self::BGL_ENCOUNTER_APPLY) {
+            return self::cleanEncounterApply($params);
+        }
+        if ($method === self::BGL_ENCOUNTER_LOOT) {
+            return self::cleanEncounterLoot($params);
         }
         if ($method === self::GESTURE_CHECK) {
             $forms = $params['form_ids'] ?? null;
@@ -467,6 +487,146 @@ final class GameRpcMethods
         }
 
         return $clean + ['arguments' => $arguments];
+    }
+
+    /**
+     * bgl.encounter.observe: playthrough_id, session_id, UUID request_id, and 1 to 6 ordered {plugin, refid} actors.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanEncounterObserve(array $params): ?array
+    {
+        $actors = $params['actors'] ?? null;
+        unset($params['actors']);
+        $clean = self::cleanScoped($params, ['playthrough_id', 'session_id', 'request_id'], []);
+        if ($clean === null || !self::validUuid($clean['request_id'])
+            || !is_array($actors) || !array_is_list($actors) || $actors === []
+            || count($actors) > self::MAX_ENCOUNTER_ACTORS) {
+            return null;
+        }
+        $normalized = [];
+        foreach ($actors as $actor) {
+            $pair = self::cleanEncounterRef($actor, 'refid');
+            if ($pair === null) {
+                return null;
+            }
+            $normalized[] = $pair;
+        }
+
+        return $clean + ['actors' => $normalized];
+    }
+
+    /**
+     * bgl.encounter.apply: playthrough_id, session_id, UUID operation_id & observation_id, distinct {plugin, refid}
+     * actor/other, valid outcome enum, and boolean allowed consent flag.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanEncounterApply(array $params): ?array
+    {
+        $keys = ['actor', 'allowed', 'observation_id', 'operation_id', 'other', 'outcome', 'playthrough_id', 'session_id'];
+        $given = array_keys($params);
+        sort($given);
+        if ($given !== $keys) {
+            return null;
+        }
+        $scoped = self::cleanScoped(
+            array_intersect_key($params, array_flip(['playthrough_id', 'session_id', 'operation_id', 'observation_id'])),
+            ['playthrough_id', 'session_id', 'operation_id', 'observation_id'],
+            []
+        );
+        if ($scoped === null || !self::validUuid($scoped['operation_id']) || !self::validUuid($scoped['observation_id'])
+            || !is_bool($params['allowed']) || !is_string($params['outcome'])
+            || !in_array($params['outcome'], self::ENCOUNTER_OUTCOMES, true)) {
+            return null;
+        }
+        $actor = self::cleanEncounterRef($params['actor'], 'refid');
+        $other = self::cleanEncounterRef($params['other'], 'refid');
+        if ($actor === null || $other === null || self::sameEncounterActor($actor, $other)) {
+            return null;
+        }
+
+        return $scoped + [
+            'actor' => $actor,
+            'other' => $other,
+            'outcome' => $params['outcome'],
+            'allowed' => $params['allowed'],
+        ];
+    }
+
+    /**
+     * bgl.encounter.loot: playthrough_id, session_id, UUID operation_id & observation_id, distinct {plugin, refid}
+     * source/recipient, {plugin, baseid} item, count 1..999, and boolean allowed consent flag.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanEncounterLoot(array $params): ?array
+    {
+        $keys = ['allowed', 'count', 'item', 'observation_id', 'operation_id', 'playthrough_id', 'recipient', 'session_id', 'source'];
+        $given = array_keys($params);
+        sort($given);
+        if ($given !== $keys) {
+            return null;
+        }
+        $scoped = self::cleanScoped(
+            array_intersect_key($params, array_flip(['playthrough_id', 'session_id', 'operation_id', 'observation_id'])),
+            ['playthrough_id', 'session_id', 'operation_id', 'observation_id'],
+            []
+        );
+        if ($scoped === null || !self::validUuid($scoped['operation_id']) || !self::validUuid($scoped['observation_id'])
+            || !is_bool($params['allowed']) || !is_int($params['count'])
+            || $params['count'] < 1 || $params['count'] > self::MAX_ENCOUNTER_LOOT_COUNT) {
+            return null;
+        }
+        $source = self::cleanEncounterRef($params['source'], 'refid');
+        $recipient = self::cleanEncounterRef($params['recipient'], 'refid');
+        $item = self::cleanEncounterRef($params['item'], 'baseid');
+        if ($source === null || $recipient === null || $item === null || self::sameEncounterActor($source, $recipient)) {
+            return null;
+        }
+
+        return $scoped + [
+            'source' => $source,
+            'recipient' => $recipient,
+            'item' => $item,
+            'count' => $params['count'],
+            'allowed' => $params['allowed'],
+        ];
+    }
+
+    /** @return array<string, string>|null */
+    private static function cleanEncounterRef(mixed $value, string $idKey): ?array
+    {
+        if (!is_array($value) || count($value) !== 2
+            || !is_string($value['plugin'] ?? null) || !is_string($value[$idKey] ?? null)) {
+            return null;
+        }
+        $plugin = $value['plugin'];
+        $id = $value[$idKey];
+        if (strlen($plugin) < 5 || strlen($plugin) > 255
+            || preg_match('#^[^/\\\\\x00-\x1f\x7f]+\.[eE][sS][mMpPlL]$#D', $plugin) !== 1
+            || preg_match('/^(?:0x)?00(?!000000)[0-9A-F]{6}$/D', $id) !== 1) {
+            return null;
+        }
+
+        return ['plugin' => $plugin, $idKey => $id];
+    }
+
+    /** @param array<string, string> $left @param array<string, string> $right */
+    private static function sameEncounterActor(array $left, array $right): bool
+    {
+        $leftId = str_starts_with($left['refid'], '0x') ? substr($left['refid'], 2) : $left['refid'];
+        $rightId = str_starts_with($right['refid'], '0x') ? substr($right['refid'], 2) : $right['refid'];
+
+        return strcasecmp($left['plugin'], $right['plugin']) === 0 && $leftId === $rightId;
+    }
+
+    private static function validUuid(string $value): bool
+    {
+        return preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D', $value) === 1;
     }
 
     /** A placed NPC: an actor that is not the player and not a form created in the save. */

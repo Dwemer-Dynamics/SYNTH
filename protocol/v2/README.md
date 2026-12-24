@@ -565,8 +565,10 @@ the client repeats that check before it plays one.
 
 ## Object NPCs (2027-01-02)
 
-`npc.object.v1` is flat v2 only; a VR, v1 or undeclared use is rejected at ingress. Only an init whose status carries
-`object_npcs: true` grants it, and the server grants it on a schema with the object NPC binding. Nothing is sent until the
+`npc.object.v1` is a flat and VR v2 capability; v1 or undeclared use is rejected at ingress. Only an init whose status carries
+`object_npcs: true` grants it, and the server grants it on a schema with the object NPC binding. On VR, placed world objects
+and physically grabbed items participate in targeting, 3D spatial audio, Rechat, and `ONPC` co-save persistence without
+flat-only rename/glow/inventory hooks. Nothing is sent until the
 player runs `/npc make [--private] [--voice <voice_id>] <name> | <bio>`, apart from one listing per session.
 
 `npc_add` (`npc-add.schema.json`) is not bound to a turn (`context_sequence` 0), like the runtime actor messages: the
@@ -2313,3 +2315,9 @@ All fields below are strictly optional and backward compatible with existing fla
   and optional `physical_diaries` boolean on status frames.
 - **Object NPC registration limits (`npc-add.schema.json`)**: Adds optional `base_name` (up to 128 characters) on
   `register` requests and widens `display_name` / registered `name` to 120 characters and `bio` to 2000 characters.
+- **Narrator dynamic profiles (`narrator.schema.json`)**: Adds `"update_profile"` to `command.properties.action` (acts on
+  the selected narrator; no `definition_id` override) and optional `dynamic_profile` (`{personality?, style?, goals?}`) on
+  `narrator_state`, keeping generated fields separate from authored revisions.
+- **Background Life combat encounters & loot (`rpc-frame.schema.json`)**: Adds flat-only game RPC methods
+  `bgl.encounter.observe`, `bgl.encounter.apply`, and `bgl.encounter.loot` (VR returns `method_unavailable`) with bounded
+  actor/item identities, UUID request/operation/observation IDs, consent `allowed` booleans, and idempotent receipts.

@@ -20,6 +20,7 @@
         '': 'Server Home',
         '?section=roleplay&tab=backgroundlife': 'Background Life',
         '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'Background Life History',
+        '?section=roleplay&tab=diaries#narrator': 'Narrator Diary',
         'configuration?tab=player#player-character': 'Player',
         'configuration?tab=narration': 'Narrators',
         'configuration?tab=settings&settings_tab=global-connectors': 'Models',
@@ -31,6 +32,7 @@
     };
     // Profiles accept a numeric record; the NPC editor accepts one placed NPC, both checked by the plugin first.
     const RECORDS = [
+        [/^\?section=roleplay&tab=diaries#narrator(?:\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}){2}$/, '?section=roleplay&tab=diaries#narrator'],
         [/^configuration\?tab=profiles&profile=[1-9][0-9]{0,19}$/, 'configuration?tab=profiles'],
         [/^configuration\?tab=npc&actor=(0x[0-9A-F]{8}|local-[0-9a-f]{6})&playthrough=[A-Za-z0-9][A-Za-z0-9._:-]{0,127}&(runtime=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|plugin=(%[0-9A-F]{2}){0,512})$/,
             'configuration?tab=npc']

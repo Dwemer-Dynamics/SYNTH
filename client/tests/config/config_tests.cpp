@@ -129,6 +129,13 @@ void test_shipped_defaults_and_override_precedence() {
     CHECK(shipped.hotkeys.cancel_conversation == 0);
     CHECK(shipped.hotkeys.item_npc == 0);
     CHECK(shipped.activation.automatic_hearing_distance == 784);
+    CHECK(shipped.activation.children_mode == ChildActivationMode::manual);
+    CHECK(Config{}.activation.children_mode == ChildActivationMode::manual);
+    CHECK(parse(defaults, "[AutoActivate]\nChildrenMode=0\n").activation.children_mode == ChildActivationMode::automatic);
+    CHECK(parse(defaults, "[AutoActivate]\nChildrenMode=1\n").activation.children_mode == ChildActivationMode::manual);
+    CHECK(parse(defaults, "[AutoActivate]\nChildrenMode=2\n").activation.children_mode == ChildActivationMode::off);
+    rejects([] { (void)parse(defaults, "[AutoActivate]\nChildrenMode=3\n"); });
+    rejects([] { (void)parse(defaults, "[AutoActivate]\nChildrenMode=auto\n"); });
     CHECK(shipped.behavior.dynamic_profile_minutes == 30);
     CHECK(shipped.behavior.bored_event_seconds == 60);
     CHECK(shipped.audio.distance_scale == 2.0);
@@ -188,10 +195,25 @@ void test_settings_catalog_matches_configuration() {
             }
         }
     }
-    CHECK(interactive == 67);
+    CHECK(interactive == 68);
 
     const auto* head_voice = find_setting("Audio", "HeadVoiceVolume");
     CHECK(head_voice != nullptr && std::string_view{head_voice->label} == "Narrator & Player Volume");
+
+    const auto* children_mode = find_setting("AutoActivate", "ChildrenMode");
+    CHECK(children_mode != nullptr && children_mode->kind == SettingKind::choice &&
+          children_mode->minimum == 0.0 && children_mode->maximum == 2.0 && children_mode->step == 1.0 &&
+          children_mode->options.size() == 3 &&
+          std::string_view{children_mode->options[0]} == "Auto" &&
+          std::string_view{children_mode->options[1]} == "Manual" &&
+          std::string_view{children_mode->options[2]} == "Off");
+
+    const auto* interior_dropoff = find_setting("Audio", "PlaybackDropoffInteriorPercent");
+    const auto* exterior_dropoff = find_setting("Audio", "PlaybackDropoffExteriorPercent");
+    CHECK(interior_dropoff != nullptr && interior_dropoff->step == 1.0 &&
+          std::string_view{interior_dropoff->help}.find("Directional Audio") != std::string_view::npos);
+    CHECK(exterior_dropoff != nullptr && exterior_dropoff->step == 1.0 &&
+          std::string_view{exterior_dropoff->help}.find("Directional Audio") != std::string_view::npos);
 
     // Every framework hotkey identifier must resolve to a catalog keybind row,
     // otherwise the reconcile pass would drop a rebind on the floor.

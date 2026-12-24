@@ -342,6 +342,16 @@ public:
     }
     void halt_playback() noexcept { rechat_voice_.halt(); playback_.halt(); }
 
+#if !defined(SYNTH_WITH_F4SEVR)
+    // Dedicated centered diary output voice (#712, Flat-only): scales with VoiceVolume and gates open-mic.
+    [[nodiscard]] bool play_diary_wav(std::shared_ptr<const std::vector<std::byte>> wav_bytes) noexcept {
+        if (terminal_.load(std::memory_order_acquire)) return false;
+        return playback_.play_diary_wav(std::move(wav_bytes), audio_.voice_volume_percent / 100.0F);
+    }
+    void stop_diary_wav() noexcept { playback_.stop_diary_wav(); }
+    [[nodiscard]] bool diary_playing() const noexcept { return playback_.diary_playing(); }
+#endif
+
     [[nodiscard]] bool jobs_active() const noexcept { return speech_jobs_.load(std::memory_order_acquire) != 0; }
     [[nodiscard]] bool playback_idle() const noexcept { return playback_.idle() && rechat_voice_.idle(); }
     [[nodiscard]] bool captions_idle() { return captions_.idle(); }

@@ -15,6 +15,7 @@
 #include "features/settings/NativeNpcEditor.h"
 #include "fallout/flat/FlatNpcTravel.h"
 #include "client/menu_diary.hpp"
+#include "features/diary/DiaryAudioPlayer.h"
 #include "features/bgl/MenuLife.h"
 #include "features/narrator/MenuNarrator.h"
 #include "client/connection_notice.hpp"
@@ -98,6 +99,10 @@ struct KnownSettings {
 };
 KnownSettings knownSettings;
 client::MenuDiary diary;
+std::unique_ptr<synth::diary::DiaryAudioPlayer> diaryAudio;
+void stop_diary_audio() noexcept {
+    if (diaryAudio) diaryAudio->stop();
+}
 client::MenuCreator creator;
 client::MenuLife life;
 // The chat Narrator tab's library editor for the open menu.
@@ -129,6 +134,13 @@ Codec::NarratorView narrator_view(const client::PluginSession& owner) {
         while (!text.empty() && text.size() < it->text.size() && (static_cast<unsigned char>(it->text[text.size()]) & 0xC0) == 0x80)
             text.pop_back();
         result.history.emplace_back(it->narrator ? it->display_name : std::string{}, std::move(text));
+    }
+    if (current.state.dynamic_profile && !current.state.dynamic_profile->empty()) {
+        result.dynamic_profile = Codec::NarratorView::DynamicProfile{
+            current.state.dynamic_profile->personality,
+            current.state.dynamic_profile->style,
+            current.state.dynamic_profile->goals,
+        };
     }
     return result;
 }
@@ -879,6 +891,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     if (event.life) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        stop_diary_audio();
         diary.back();
         return life.start(*owner, *event.life, target.session, previous.serial);
     }
@@ -902,7 +915,60 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             return true;
         return publish(epoch, codec.life_write(*event.life_write, "not_sent"));
     }
+    if (event.diary_audio) {
+        const auto& audio = *event.diary_audio;
+        stop_diary_audio();
+        if (audio.stop) return true;
+        if (!diary.active() || scene->player().playthrough_id() != target.playthrough_id) {
+            return publish(epoch, codec.diary_audio_state(audio.request, audio.entry, "error", "Diary audio unavailable."));
+        }
+        const auto receipt = owner->diary_receipt(target.session);
+        if (!receipt || !*receipt) {
+            return publish(epoch, codec.diary_audio_state(audio.request, audio.entry, "error", "No active loaded game."));
+        }
+        const auto& role = diary.current_role();
+        synth::diary::DiaryAudioPlayer::PlayRequest req{
+            previous.generation.value(),
+            previous.serial,
+            audio.request,
+            (*receipt)->playthrough_id,
+            (*receipt)->session_id,
+            role,
+            role == "npc" ? diary.current_actor() : 0,
+            {},
+            audio.entry,
+        };
+        if (role == "narrator") {
+            const auto nav = owner->narrator_menu_view();
+            if (nav.state.selected) req.definition_id = nav.state.selected->definition_id;
+        }
+        diaryAudio = std::make_unique<synth::diary::DiaryAudioPlayer>(synth::diary::DiaryAudioPlayer::Callbacks{
+            [owner](const synth::diary::DiaryAudioPlayer::PlayRequest& play_req, std::uint32_t part, std::stop_token stop_tok) {
+                synth::diary::DiaryAudioPlayer::FetchResult res;
+                try {
+                    auto body = synth::diary::DiaryAudioPlayer::encode_request_body(play_req, part);
+                    auto fetched = owner->fetch_diary_audio(std::move(body), [stop_tok] { return stop_tok.stop_requested(); });
+                    res.ok = fetched.ok;
+                    res.http_status = fetched.http_status;
+                    res.error_code = std::move(fetched.error_code);
+                    res.content_type = std::move(fetched.content_type);
+                    res.has_more = fetched.has_more;
+                    res.wav_bytes = std::move(fetched.wav_bytes);
+                } catch (...) {}
+                return res;
+            },
+            [owner](std::shared_ptr<const std::vector<std::byte>> wav) { return owner->play_diary_wav(std::move(wav)); },
+            [owner]() { return owner->diary_playing(); },
+            [owner]() { owner->stop_diary_wav(); },
+        });
+        if (!diaryAudio->play(std::move(req))) {
+            diaryAudio.reset();
+            return publish(epoch, codec.diary_audio_state(audio.request, audio.entry, "error", "Voice unavailable for this diary author."));
+        }
+        return true;
+    }
     if (event.diary) {
+        stop_diary_audio();
         life.back();
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
         return diary.start(*owner, *event.diary, previous);
@@ -1040,6 +1106,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                                    event.host == Host::server_home ? Kind::server_home :
                                    event.host == Host::server_player ? Kind::server_player :
                                    event.host == Host::server_narrators ? Kind::server_narrators :
+                                   event.host == Host::server_narrator_diary ? Kind::server_narrator_diary :
                                    event.host == Host::server_plugins ? Kind::server_plugins :
                                    event.host == Host::continue_speaking ? Kind::continue_speaking :
                                    event.host == Host::vision_store ? Kind::vision_store :
@@ -1121,6 +1188,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (!reply.empty() && !publish(epoch, reply)) return false;
     }
     if (previous != codec.opening()) {
+        stop_diary_audio();
         diary = {};
         creator.back();
         life.back();
@@ -1524,6 +1592,8 @@ void close() noexcept {
     portrait_receipt.reset();
     suggestions.reset();
     panels.close(codec);
+    stop_diary_audio();
+    diaryAudio.reset();
     diary = {};
     creator.back();
     life.back();
@@ -2253,6 +2323,16 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!diary.poll(*owner, codec, reply)) return failure();
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
+            if (diaryAudio) {
+                if (const auto update = diaryAudio->poll_status();
+                    update && update->opening == codec.opening().serial &&
+                    update->generation == codec.opening().generation.value()) {
+                    const auto audio_reply = codec.diary_audio_state(update->request, update->entry_id,
+                                                                     update->state, update->message);
+                    if (!audio_reply.empty() && !publish(epoch, audio_reply)) return failure();
+                    if (!view || serial != epoch) return {};
+                }
+            }
         } catch (...) { return failure(); }
     }
     if (saved && focused && recipient && owner) {

@@ -2484,5 +2484,25 @@ PHP;
         $diaryPage = $load('diary-page.schema.json');
         $this->assertSame('boolean', $diaryPage['$defs']['book_request']['properties']['physical']['type'] ?? null);
         $this->assertSame('object', $diaryPage['$defs']['book_result']['properties']['physical_diary']['type'] ?? null);
+
+        // 8. narrator.schema.json: update_profile action & optional dynamic_profile on state
+        $narrator = $load('narrator.schema.json');
+        $this->assertContains('update_profile', $narrator['$defs']['command']['properties']['action']['enum'] ?? []);
+        $this->assertSame('#/$defs/dynamic_profile', $narrator['$defs']['state']['properties']['dynamic_profile']['$ref'] ?? null);
+        foreach (['personality' => 4000, 'style' => 2000, 'goals' => 1000] as $field => $max) {
+            $this->assertSame($max, $narrator['$defs']['dynamic_profile']['properties'][$field]['maxLength'] ?? null);
+        }
+
+        // 9. rpc-frame.schema.json: bgl.encounter.{observe,apply,loot} methods, params & results
+        $this->assertSame(9, $rpcFrame['oneOf'][2]['properties']['params']['maxProperties'] ?? null);
+        foreach (['bgl.encounter.observe', 'bgl.encounter.apply', 'bgl.encounter.loot'] as $method) {
+            $this->assertContains($method, $rpcFrame['$defs']['method']['enum'] ?? []);
+            $this->assertArrayHasKey($method, $rpcFrame['$defs']['params'] ?? []);
+        }
+        foreach (['bgl_encounter_observe', 'bgl_encounter_apply', 'bgl_encounter_loot'] as $resultKey) {
+            $this->assertArrayHasKey($resultKey, $rpcFrame['$defs']['result'] ?? []);
+        }
+        $this->assertSame(6, $rpcFrame['$defs']['params']['bgl.encounter.observe']['properties']['actors']['maxItems'] ?? null);
+        $this->assertSame(999, $rpcFrame['$defs']['params']['bgl.encounter.loot']['properties']['count']['maximum'] ?? null);
     }
 }

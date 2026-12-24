@@ -90,9 +90,18 @@
     padding: 10px 12px;
 }
 
+/* Keep playback controls reachable when the status wraps. */
+#synth-diaries-panel .entry-header [role="status"] {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 0.85em;
+}
+
 /* Entry Header */
 #synth-diaries-panel .entry-header {
     display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     margin-bottom: 6px;

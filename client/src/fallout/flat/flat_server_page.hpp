@@ -8,6 +8,7 @@
 // with a title strip, Close and a close confirmation, as CHIM 4's server browser. The remote page gets no native
 // listener. Flat only; VR and hosts without PrismaUI keep the system browser.
 namespace synth::adapters::flat_server_page {
+
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
 // Game thread. Queues a natively built dashboard URL for the given game. False when PrismaUI is unavailable or the
 // URL is not one the frame may show; the caller then uses the system browser.

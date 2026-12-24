@@ -310,6 +310,36 @@ int main() {
         CHECK(targeting::automatic_actor_class_supported("HandyRace", true));
         CHECK(!targeting::automatic_actor_class_supported("DeathclawRace", false));
         CHECK(!targeting::automatic_actor_class_supported("", false));
+        {
+            // #727 Children NPC activation category: Auto / Manual (default) / Off.
+            using synth::config::ChildActivationMode;
+            CHECK(targeting::race_contains_child_ci("HumanChildRace"));
+            CHECK(targeting::race_contains_child_ci("ghoulchildrace"));
+            CHECK(!targeting::race_contains_child_ci("HumanRace"));
+            CHECK(!targeting::race_contains_child_ci(""));
+            const auto make_actor = [](std::uint32_t id, const char* name, const char* race) {
+                return core::ActorSnapshot{id, name, {10, 0, 0}, "Fallout4.esm", "save-a",
+                                           true, false, false, false, false, 1, race};
+            };
+            const auto adult = make_actor(0x301, "Piper", "HumanRace");
+            const auto child_flag = make_actor(0x302, "Nat", "HumanRace").with_is_child(true);
+            const auto child_race = make_actor(0x303, "Billy", "GhoulChildRace");
+            CHECK(!adult.is_child() && !targeting::is_child_actor(adult));
+            CHECK(child_flag.is_child() && targeting::is_child_actor(child_flag));
+            CHECK(!child_race.is_child() && targeting::is_child_actor(child_race));
+            for (const auto mode : {ChildActivationMode::automatic, ChildActivationMode::manual, ChildActivationMode::off}) {
+                CHECK(targeting::child_activation_allowed(adult, mode, true));
+                CHECK(targeting::child_activation_allowed(adult, mode, false));
+            }
+            for (const auto& child : {child_flag, child_race}) {
+                CHECK(targeting::child_activation_allowed(child, ChildActivationMode::automatic, true));
+                CHECK(targeting::child_activation_allowed(child, ChildActivationMode::automatic, false));
+                CHECK(!targeting::child_activation_allowed(child, ChildActivationMode::manual, true));
+                CHECK(targeting::child_activation_allowed(child, ChildActivationMode::manual, false));
+                CHECK(!targeting::child_activation_allowed(child, ChildActivationMode::off, true));
+                CHECK(!targeting::child_activation_allowed(child, ChildActivationMode::off, false));
+            }
+        }
         CHECK(targeting::dialogue_actor_available(actor_with_state("alive", "normal")));
         CHECK(targeting::dialogue_actor_available(actor_with_state("unknown", "unknown")));
         CHECK(!targeting::dialogue_actor_available(actor_with_state("unconscious", "normal")));

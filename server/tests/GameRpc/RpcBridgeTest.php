@@ -181,7 +181,7 @@ final class RpcBridgeTest extends TestCase
         $this->assertSame(['ping', 'session.info', 'inventory.player', 'world.nearby_items', 'game.state', 'quests.active',
             'actor.inventory', 'actor.perception', 'actors.positions', 'bgl.letter.deliver', 'actors.positions.snapshot',
             'npc.travel', 'npc.say', 'gesture.check', 'character.spawn', 'npc.order', 'automation.state', 'bgl.travel', 'narrator.cue',
-            'bgl.letter.collect'], GameRpcMethods::METHODS);
+            'bgl.letter.collect', 'bgl.encounter.observe', 'bgl.encounter.apply', 'bgl.encounter.loot'], GameRpcMethods::METHODS);
         $perception = ['form_id' => '0x0001A2B3', 'origin_plugin' => 'Fallout4.esm', 'playthrough_id' => 'p1'];
         $this->assertSame($perception, GameRpcMethods::cleanParams('actor.perception', $perception));
         $this->assertNull(GameRpcMethods::cleanParams('actor.perception', $perception + ['radius' => 9]));
@@ -233,5 +233,58 @@ final class RpcBridgeTest extends TestCase
             'actors' => [['form_id' => '0x00002F06', 'origin_plugin' => 'Fallout4.esm']],
             'restock' => true,
         ]));
+    }
+
+    public function testBglEncounterRpcMethodsValidateStrictParameterBounds(): void
+    {
+        $uuid1 = '11111111-2222-4333-8444-555555555555';
+        $uuid2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+        $actorA = ['plugin' => 'Fallout4.esm', 'refid' => '00002F1F'];
+        $actorB = ['plugin' => 'Fallout4.esm', 'refid' => '0001A4D7'];
+        $item = ['plugin' => 'fallout4.esm', 'baseid' => '00023736'];
+
+        $observe = [
+            'playthrough_id' => 'pt-1',
+            'session_id' => 'sess-1',
+            'request_id' => $uuid1,
+            'actors' => [$actorA, $actorB],
+        ];
+        $this->assertSame($observe, GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_OBSERVE, $observe));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_OBSERVE, ['actors' => []] + $observe));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_OBSERVE, ['actors' => array_fill(0, 7, $actorA)] + $observe));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_OBSERVE, ['request_id' => 'not-a-uuid'] + $observe));
+
+        $apply = [
+            'playthrough_id' => 'pt-1',
+            'session_id' => 'sess-1',
+            'operation_id' => $uuid1,
+            'observation_id' => $uuid2,
+            'actor' => $actorA,
+            'other' => $actorB,
+            'outcome' => 'incapacitated',
+            'allowed' => true,
+        ];
+        $this->assertSame($apply, GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_APPLY, $apply));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_APPLY, ['other' => $actorA] + $apply));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_APPLY, ['outcome' => 'banished'] + $apply));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_APPLY, ['allowed' => 1] + $apply));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_APPLY, ['observation_id' => 'bad'] + $apply));
+
+        $loot = [
+            'playthrough_id' => 'pt-1',
+            'session_id' => 'sess-1',
+            'operation_id' => $uuid1,
+            'observation_id' => $uuid2,
+            'source' => $actorA,
+            'recipient' => $actorB,
+            'item' => $item,
+            'count' => 3,
+            'allowed' => false,
+        ];
+        $this->assertSame($loot, GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_LOOT, $loot));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_LOOT, ['recipient' => $actorA] + $loot));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_LOOT, ['count' => 0] + $loot));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_LOOT, ['count' => 1000] + $loot));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_LOOT, ['item' => ['plugin' => '../bad.esm', 'baseid' => '00023736']] + $loot));
     }
 }

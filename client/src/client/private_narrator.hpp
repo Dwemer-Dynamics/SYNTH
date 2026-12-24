@@ -68,7 +68,7 @@ public:
         Act act;
     };
 
-    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire, accept, decline, wait, read, chorus };
+    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire, accept, decline, wait, read, chorus, update_profile };
     struct TextCommand final {
         Command command{Command::help};
         std::string argument;
@@ -125,7 +125,7 @@ public:
             {"npc", Command::npcs}, {"scene", Command::scene}, {"transcript", Command::transcript},
             {"older", Command::older},
             {"cancel", Command::cancel}, {"retire", Command::retire}, {"accept", Command::accept}, {"decline", Command::decline},
-            {"wait", Command::wait}, {"chorus", Command::chorus}};
+            {"wait", Command::wait}, {"chorus", Command::chorus}, {"update", Command::update_profile}};
         // `/narrator talk` alone returns to the selected narrator; `/narrator talk <number or name>` addresses another one.
         for (const auto& [name, command] : words)
             if (word == name && (command == Command::talk ||
@@ -136,7 +136,7 @@ public:
 
     [[nodiscard]] static constexpr std::string_view help_text() noexcept {
         return "SYNTH private narrator: /narrator list, /narrator select <number or name>, /narrator retire <number or name>, "
-               "/narrator talk [number or name], /narrator chorus, /narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object, "
+               "/narrator talk [number or name], /narrator chorus, /narrator npcs, /narrator scene, /narrator update, /narrator transcript, /narrator older, /narrator cancel, "
                "/narrator accept, /narrator decline, /narrator wait <what happens while you wait>, /narrator read [next | stop]";
     }
 
@@ -202,56 +202,24 @@ public:
         case Command::decline: (void)answer_offer(std::move(snapshot), false); break;
         case Command::wait: (void)hold_wait(parsed->argument); break;
         case Command::read: (void)read_aloud(std::move(snapshot), parsed->argument); break;
+        case Command::update_profile: (void)update_profile(std::move(snapshot)); break;
         }
         return true;
     }
 
-    // Game thread. `/narrator object` reports the object in view, `bind` writes its one immutable binding to an unbound
-    // object definition, and `talk` addresses a bound object. The choice is made from the copied snapshot alone and
-    // never guesses between two nearby objects.
-    void object_command(Snapshot snapshot, std::string_view argument) {
-        if (!snapshot || !ready()) { notify_("SYNTH private narrator is unavailable on this server"); return; }
-        if (!client_.private_narrator_object_ready()) { notify_("SYNTH talking objects are unavailable on this server"); return; }
-        const auto space = argument.find(' ');
-        const auto word = argument.substr(0, space);
-        const auto start = space == std::string_view::npos ? std::string_view::npos : argument.find_first_not_of(' ', space);
-        const auto rest = start == std::string_view::npos ? std::string_view{} : argument.substr(start);
-        if (!word.empty() && word != "status" && word != "bind" && word != "talk") {
-            notify_("SYNTH talking objects: /narrator object, /narrator object bind <number or name>, /narrator object talk");
-            return;
+    // Legacy narrator talking objects (narrator.object.v1) are retired in favour of unified Item NPCs (npc.object.v1).
+    void object_command(Snapshot, std::string_view) {
+        notify_("SYNTH talking objects are now Item NPCs: use the Item NPC menu or /npc make <name> | <bio>");
+    }
+
+    // Manual on-demand update of the selected private narrator's dynamic profile (#710).
+    [[nodiscard]] bool update_profile(Snapshot snapshot) {
+        const auto current = view();
+        if (!current.available || !current.loaded || !current.state.selected) {
+            notify_("SYNTH private narrator: select a narrator before updating its dynamic profile");
+            return false;
         }
-        const auto scan = core::scan_talking_object(*snapshot);
-        if (scan.status == core::TalkingObjectScanStatus::none) { notify_("SYNTH sees no object to talk to; look at one first"); return; }
-        if (scan.status == core::TalkingObjectScanStatus::ambiguous) { notify_("SYNTH sees more than one object; aim at a single one"); return; }
-        const auto& object = *scan.object;
-        const auto wire = to_wire(object.identity);
-        const auto state = view().state;
-        const auto bound = std::ranges::find_if(state.objects, [&](const auto& entry) { return entry.object == wire; });
-        if (word == "bind") {
-            if (bound != state.objects.end()) { notify_("SYNTH " + object.display_name + " already has a narrator; bindings never change"); return; }
-            const auto definition = unbound_object_definition(state, rest);
-            if (!definition) {
-                notify_("SYNTH object narrator not found; create an object narrator on the server Narrator page, then /narrator object bind <number>");
-                (void)refresh(std::move(snapshot));
-                return;
-            }
-            (void)submit_command(std::move(snapshot), protocol_native::NarratorAction::bind_object, *definition, false, {}, wire);
-            return;
-        }
-        if (word == "talk") {
-            if (bound == state.objects.end()) { notify_("SYNTH " + object.display_name + " has no narrator yet; /narrator object bind <number>"); return; }
-            cancel_local();
-            {
-                std::scoped_lock lock{mutex_};
-                address_ = Address{bound->definition_id, object.identity, wire, object.display_name};
-                narrator_address_.reset();
-                chorus_ = false;
-            }
-            talking_.store(false, std::memory_order_release);
-            notify_("SYNTH is talking privately to " + object.display_name + "; /narrator npcs to stop");
-            return;
-        }
-        notify_("SYNTH sees " + object.display_name + (bound == state.objects.end() ? ": no narrator bound; /narrator object bind <number>" : ": bound; /narrator object talk"));
+        return submit_command(std::move(snapshot), protocol_native::NarratorAction::update_profile, {}, false);
     }
 
     [[nodiscard]] bool refresh(Snapshot snapshot, bool announce = false) {
@@ -748,6 +716,7 @@ private:
                     else if (action == protocol_native::NarratorAction::retire) notify_("SYNTH narrator retired from this save; the library and older saves keep it");
                     else if (action == protocol_native::NarratorAction::accept_offer) notify_("SYNTH narrator update applied to this save");
                     else if (action == protocol_native::NarratorAction::decline_offer) notify_("SYNTH narrator update declined");
+                    else if (action == protocol_native::NarratorAction::update_profile) notify_("SYNTH narrator dynamic profile updated");
                     else if (announce) announce_state(action == protocol_native::NarratorAction::select);
                 } catch (const std::exception& error) {
                     if (!stopped(cancellation)) notify_(std::string{"SYNTH private narrator: "} + error.what());
