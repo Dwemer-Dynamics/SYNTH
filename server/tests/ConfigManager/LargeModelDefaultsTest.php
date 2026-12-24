@@ -130,11 +130,34 @@ final class LargeModelDefaultsTest extends DatabaseTestCase
             self::assertSame('0', $off['value']);
             self::assertSame('global', $off['source']);
 
-            // Clearing restores default null (Use large tasks model).
+            // Clearing stores empty string (keeping managed row present) and restores default null (Use large tasks model).
             $cleared = WebSettings::patch($key, ['clear' => true], $off['revision']);
             self::assertNull($cleared['value']);
             self::assertSame('default', $cleared['source']);
+            self::assertNotSame($off['revision'], $cleared['revision']);
+            self::assertSame('', $config->get('general', $key), "{$key} cleared row must remain present with empty string");
         }
+
+        // Verify runtime bootstrap overrides legacy conf.sample.php defaults (e.g. 5 / 4) and inherits CORE_CONNECTOR_LARGE.
+        $config->set('general', 'CORE_CONNECTOR_LARGE', '99');
+        Bootstrap::set('RELLLM_CONNECTOR', 5);
+        Bootstrap::set('CORE_CONNECTOR_MEDIUMTERM', 4);
+        Bootstrap::set('BGL_LIFE_CONNECTOR', 6);
+        synthGeneralSettingsToRuntimeGlobals($config->all('general'));
+        self::assertSame('', Bootstrap::config('RELLLM_CONNECTOR'));
+        self::assertSame('', Bootstrap::config('CORE_CONNECTOR_MEDIUMTERM'));
+        self::assertSame('', Bootstrap::config('BGL_LIFE_CONNECTOR'));
+        self::assertSame(99, ModelSlot::role('RELLLM_CONNECTOR'));
+        self::assertSame(99, ModelSlot::role('CORE_CONNECTOR_MEDIUMTERM'));
+        self::assertSame(99, \Synth\Managers\Relationships\RelationshipSettings::connectorId());
+        self::assertSame(99, BglInnerLife::connectorId());
+
+        // Managed general settings must never report pending DB updates after clearing.
+        synthSeedMissingManagedGeneralSettings();
+        foreach (['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'] as $key) {
+            self::assertSame('', $config->get('general', $key), "bootstrap seeding must not overwrite cleared {$key}");
+        }
+        self::assertFalse(synthRuntimeNeedsDbUpdates(), 'clearing managed connectors must not mark DB updates needed');
     }
 
     public function testSavedConnectorTestsResolvesLargeFallbackAndRespectsExplicitOff(): void

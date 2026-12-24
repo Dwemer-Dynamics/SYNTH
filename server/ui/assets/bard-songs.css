@@ -7,7 +7,7 @@
 .songs-page .song-library :is(select, input) { width: 100%; max-width: none; }
 .songs-page .song-library :is(button, a):hover { color: var(--gold); border-color: var(--synth-accent-border); cursor: pointer; }
 /* Favourite stars use the shared favorite gold, not the page accent. */
-.songs-page .song-row b,
+.songs-page .song-row b { color: #ffd700 !important; }
 .songs-page .song-library button[data-favourites][aria-pressed="true"],
 .songs-page .song-library button[data-favourite][aria-pressed="true"] { color: #ffd700 !important; border-color: var(--synth-accent); background: var(--synth-accent-selected); }
 .songs-page .song-library button[data-delete] { margin-left: auto; border-color: #bd5858; background: var(--synth-danger-dark); color: #fff; }

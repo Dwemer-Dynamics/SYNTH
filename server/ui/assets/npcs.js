@@ -1664,6 +1664,7 @@ SynthUi.page('npcs', ctx => {
                 await api.json(url.edit('/npc/' + editor.id), {method: 'PATCH', body, purpose: api.EDIT, signal});
                 toast('Snapshot restored.');
                 const id = editor.id;
+                editor?.sentimentsHandle?.dispose?.();
                 editor = null;
                 dialog.close();
                 await loadList();
@@ -2184,7 +2185,7 @@ SynthUi.page('npcs', ctx => {
             aiState = null;
             ai.close();
             toast('Biography updated' + (answer.fields_updated ? ': ' + answer.fields_updated + ' fields saved.' : '.'));
-            if (editor && editor.id === id) { editor = null; dialog.close(); }
+            if (editor && editor.id === id) { editor?.sentimentsHandle?.dispose?.(); editor = null; dialog.close(); }
             await loadList();
             openEditor(id);
         } catch (error) {
@@ -2273,7 +2274,7 @@ SynthUi.page('npcs', ctx => {
         const state = hypnosisState;
         hypnosisState = null;
         if (!state?.changed) return;
-        if (editor && editor.id === state.id) { editor = null; dialog.close(); }
+        if (editor && editor.id === state.id) { editor?.sentimentsHandle?.dispose?.(); editor = null; dialog.close(); }
         await loadList();
         openEditor(state.id);
     });
@@ -2388,6 +2389,7 @@ SynthUi.page('npcs', ctx => {
             if (editor !== current) return;
             toast(answer.changed ? 'Profile reverted.' : 'The profile already matches that version.');
             const id = current.id;
+            editor?.sentimentsHandle?.dispose?.();
             editor = null;
             dialog.close();
             await loadList();
@@ -3046,6 +3048,7 @@ SynthUi.page('npcs', ctx => {
             status(editorLine, failure(error, 'The NPC could not be deleted.'), 'error');
             return;
         }
+        editor?.sentimentsHandle?.dispose?.();
         editor = null;
         dialog.close();
         toast(name + ' deleted.');
@@ -3193,5 +3196,5 @@ SynthUi.page('npcs', ctx => {
         else if (wanted !== null) openEditor(wanted, true, general);
     })().finally(() => { if (!signal.aborted) $('[data-bulk-open]').disabled = false; });
 
-    return () => { closeKnowledge(); release(); listRequest++; pending = null; editor = null; };
+    return () => { closeKnowledge(); release(); listRequest++; pending = null; editor?.sentimentsHandle?.dispose?.(); editor = null; };
 });
