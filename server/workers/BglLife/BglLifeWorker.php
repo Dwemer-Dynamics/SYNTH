@@ -325,6 +325,7 @@ final class BglLifeWorker extends RuntimeWorker
                 }
                 $participants[] = [
                     'npc_form_id' => $formId,
+                    'npc_name' => (string) ($participant['npc_name'] ?? ''),
                     'side' => (string) $participant['side'],
                     'outcome' => $outcome,
                     'allows_loot' => $allowsLoot,
@@ -376,7 +377,7 @@ final class BglLifeWorker extends RuntimeWorker
         }
         foreach ($fresh['participants'] as &$participant) {
             $formId = (string) $participant['npc_form_id'];
-            $prefs = $this->readConsent($playthroughId, $formId, '');
+            $prefs = $this->readConsent($playthroughId, $formId, (string) ($participant['npc_name'] ?? ''));
             $participant['allows_loot'] = $participant['allows_loot'] && $prefs[BglEncounterAdmission::LOOT];
         }
         unset($participant);

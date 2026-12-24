@@ -248,4 +248,13 @@ final class BglEncounterBrokerTest extends TestCase
         self::assertSame(BglEncounterBroker::ACCEPTED, $unk['state']);
         self::assertSame('unknown', $unk['receipt']['status']);
     }
+
+    public function testLocalRefOfMasksLightSlotForEslEspAndEsmPlugins(): void
+    {
+        self::assertSame('0002F25E', BglEncounterBroker::localRefOf('0x0002F25E', 'Fallout4.esm'));
+        self::assertSame('00012345', BglEncounterBroker::localRefOf('0x05012345', 'FullMod.esp'));
+        self::assertSame('00000345', BglEncounterBroker::localRefOf('0xFE012345', 'LightMod.esl'));
+        self::assertSame('00000345', BglEncounterBroker::localRefOf('0xFE012345', 'LightFlaggedMod.esp'));
+        self::assertSame('00000345', BglEncounterBroker::localRefOf('0xFE012345', 'LightFlaggedMaster.esm'));
+    }
 }

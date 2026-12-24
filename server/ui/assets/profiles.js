@@ -444,19 +444,22 @@ SynthUi.page('profiles', ctx => {
         };
 
         // Setting overrides: the declared general settings this profile replaces (Global → Profile → NPC).
-        const overridable = Object.values(definitions).filter(definition => !definition.global_only && !definition.readonly && !RESERVED.has(definition.key));
+        const overridable = Object.values(definitions).filter(definition => !definition.global_only && !definition.npc_only && !definition.readonly && !RESERVED.has(definition.key));
         const overrideList = h('div', {});
         const overrideRows = new Map(); // key => {read, node}
         const addOverride = (key, value) => {
             const definition = definitions[key];
             const id = 'pf-override-' + key.replace(/[^A-Za-z0-9_-]/g, '-');
-            const ignored = definition.global_only;
+            const ignored = Boolean(definition.global_only || definition.npc_only);
+            const ignoredMessage = definition.npc_only
+                ? 'NPC only: this stored override is not applied. Clear it.'
+                : 'Global only: this stored override is not applied. Clear it.';
             const control = overrideControl(definition, value, id);
             const clear = h('button', {type: 'button', class: 'btn-sm', text: 'Clear'});
             const node = h('div', {class: 'pf-override'},
                 h('div', {}, h('label', {for: id, text: labels[key] || key}), control.node),
                 clear,
-                h('p', {class: 'st-help', text: ignored ? 'Global only: this stored override is not applied. Clear it.'
+                h('p', {class: 'st-help', text: ignored ? ignoredMessage
                     : (definition.description || '').replace(/<[^>]*>/g, ' ')}));
             clear.addEventListener('click', () => { overrideRows.delete(key); node.remove(); drawPicker(); changed(); });
             overrideRows.set(key, {read: control.read, node});

@@ -140,7 +140,7 @@ final class BglEncounterBroker
             return '';
         }
         $hex = substr($canonical, 2);
-        if (str_starts_with($hex, 'FE') && str_ends_with(strtolower($plugin), '.esl')) {
+        if (str_starts_with($hex, 'FE')) {
             return '00000' . substr($hex, 5, 3);
         }
 

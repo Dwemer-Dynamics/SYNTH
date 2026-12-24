@@ -318,4 +318,24 @@ final class BglEncounterAdmissionTest extends TestCase
         self::assertSame(2, $loot['requests'][0]['count']);
         self::assertSame('00023736', $loot['requests'][0]['item_base_id']);
     }
+
+    public function testNativeProfileEditorCatalogExcludesNpcOnlyEncounterConsentKeys(): void
+    {
+        if (!function_exists('synthPrettySettingLabel')) {
+            require_once dirname(__DIR__, 2) . '/lib/web_settings_helpers.php';
+        }
+        $conn = $this->createStub(Connection::class);
+        $em = $this->createStub(EntityManagerInterface::class);
+        $em->method('getConnection')->willReturn($conn);
+        ConfigManager::inject(new ConfigManager(ConfigSettingDao::using($em)));
+        try {
+            $catalog = (new \ReflectionMethod(\Synth\Managers\ConfigManager\NativeProfileEditor::class, 'catalog'))->invoke(null);
+            foreach (BglEncounterAdmission::PREFERENCE_KEYS as $key) {
+                self::assertArrayNotHasKey($key, $catalog, "NativeProfileEditor::catalog() must exclude npc_only key {$key}.");
+            }
+            self::assertNotEmpty($catalog);
+        } finally {
+            ConfigManager::reset();
+        }
+    }
 }

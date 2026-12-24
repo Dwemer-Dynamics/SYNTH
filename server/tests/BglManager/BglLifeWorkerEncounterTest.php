@@ -250,7 +250,9 @@ final class BglLifeWorkerEncounterTest extends DatabaseTestCase
                 encounterCompletion: $completion,
                 gamesProvider: static fn (): array => [[self::SESSION, self::PT]],
                 pauseChecker: static fn (): bool => false,
-                consentReader: static function (string $pt, string $formId) use (&$consent): array {
+                consentReader: static function (string $pt, string $formId, string $npcName = '') use (&$consent): array {
+                    self::assertNotSame('', $npcName, "readConsent must pass non-empty npcName for {$formId} so unbound NPCs resolve.");
+
                     return $consent[$formId] ?? ['participate' => false, 'initiate' => false, 'lethal' => false, 'loot' => false];
                 },
                 autoActionsReader: static fn (): bool => true,
