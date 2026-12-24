@@ -30,7 +30,6 @@ final class WorldKnowledgeGameplaySettings
     public const KEY_KNOWS_ENABLED = 'WORLDKNOWLEDGE_GAMEPLAY_KNOWS_ENABLED';
     public const KEY_KNOWS_TALK_DAYS = 'WORLDKNOWLEDGE_GAMEPLAY_KNOWS_TALK_DAYS';
     public const KEY_KNOWS_PARTY_DAYS = 'WORLDKNOWLEDGE_GAMEPLAY_KNOWS_PARTY_DAYS';
-    public const KEY_KNOWS_RELATIONSHIP_AFFINITY = 'WORLDKNOWLEDGE_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY';
     public const KEY_KNOWS_BGL_COUNTS = 'WORLDKNOWLEDGE_GAMEPLAY_KNOWS_BGL_COUNTS';
     public const KEY_KNOWS_MAX_NAMES = 'WORLDKNOWLEDGE_GAMEPLAY_KNOWS_MAX_NAMES';
 
@@ -124,7 +123,6 @@ final class WorldKnowledgeGameplaySettings
         self::KEY_KNOWS_ENABLED,
         self::KEY_KNOWS_TALK_DAYS,
         self::KEY_KNOWS_PARTY_DAYS,
-        self::KEY_KNOWS_RELATIONSHIP_AFFINITY,
         self::KEY_KNOWS_BGL_COUNTS,
         self::KEY_KNOWS_MAX_NAMES,
         self::KEY_FACTS_DEATHS,
@@ -218,7 +216,6 @@ final class WorldKnowledgeGameplaySettings
         public readonly bool $knows,
         public readonly int $talkDays,
         public readonly int $partyDays,
-        public readonly int $relationshipAffinity,
         public readonly bool $bglCounts,
         public readonly int $maxNamesPerLevel,
         public readonly bool $deaths,
@@ -305,7 +302,6 @@ final class WorldKnowledgeGameplaySettings
             $bool(self::KEY_KNOWS_ENABLED, true),
             $int(self::KEY_KNOWS_TALK_DAYS, 3, 1, 30),
             $int(self::KEY_KNOWS_PARTY_DAYS, 3, 1, 30),
-            $int(self::KEY_KNOWS_RELATIONSHIP_AFFINITY, 50, 1, 100),
             $bool(self::KEY_KNOWS_BGL_COUNTS, true),
             $int(self::KEY_KNOWS_MAX_NAMES, 64, 8, 256),
             $bool(self::KEY_FACTS_DEATHS, true),

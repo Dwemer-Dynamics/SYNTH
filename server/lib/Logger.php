@@ -373,7 +373,7 @@ final class Logger
         register_shutdown_function([self::class, 'handleShutdown']);
     }
 
-    /** Daemons with their own log (the relationship worker) route handler output there instead of synth.log. */
+    /** Daemons with their own log route handler output there instead of synth.log. */
     public static function setHandlerLog(?string $logFile): void
     {
         self::$handlerLog = ($logFile === null || $logFile === '') ? null : $logFile;

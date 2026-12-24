@@ -100,12 +100,10 @@ $synthApiRoutes = [
     'control/request-log-purposes' => [['GET', 'HEAD'], 'control/reads.php'],
     'control/cost-breakdown' => [['GET', 'HEAD'], 'control/reads.php'],
     'control/response-queue' => [['GET', 'HEAD'], 'control/reads.php'],
-    'control/relationship-logs' => [['GET', 'HEAD'], 'control/reads.php'],
     'control/worldknowledge-play' => [['GET', 'HEAD'], 'control/reads.php'],
     'control/worldknowledge-audit' => [['GET', 'HEAD'], 'control/reads.php'],
-    // Request Logs' and Relationship Logs' clean-up of the request audit (R13d).
+    // Request Logs' clean-up of the request audit (R13d).
     'control/request-audit/clear' => [['POST'], 'control/request-audit.php'],
-    'control/request-audit/clear-relationship' => [['POST'], 'control/request-audit.php'],
     'control/playthrough-impact' => [['GET'], 'control/playthrough-impact.php'],
     'control/timeline' => [['POST'], 'control/timeline.php'],
     // The Playthrough Manager's delete of an inactive playthrough, after a verified safety backup .
@@ -302,8 +300,8 @@ if (preg_match('#^edit/playthrough/[^/]+/relationships/[^/]+/player-sentiments(?
     return;
 }
 
-// Authored relationships of a playthrough (docs/AUTHORED-RELATIONSHIPS.md): list, pair read and replace, player attitude and
-// build preview. They hold private notes, so they answer their own gates.
+// Authored relationships of a playthrough (docs/AUTHORED-RELATIONSHIPS.md): list, pair read and replace.
+// They hold private notes, so they answer their own gates.
 if (preg_match('#^edit/playthrough/[^/]+/relationships(?:/|$)#D', $route) === 1) {
     require __DIR__ . '/v1/editing/relationships.php';
     return;

@@ -83,8 +83,6 @@ if (!function_exists('synthRuntimeNeedsDbUpdates')) {
             'public.core_memory',
             'public.core_prompt',
             'public.core_quest',
-            'public.core_relationship_eval_queue',
-            'public.core_relationship_init_queue',
             'public.core_response_log',
             'public.core_director_note',
             'public.core_player_scene_note',
@@ -203,7 +201,6 @@ if (!function_exists('synthRuntimeNeedsDbUpdates')) {
             'synthnpcs_view' => 20260713002,
             'profile_defaults' => 20260713002,
             'playthrough_metadata_schema' => 20260730001,
-            'relationship_async_queues' => 20260713002,
             'fallout_bio_templates_seed' => 20260811002,
             'fallout4_catalogue_sql' => 20261009002,
             'fallout_worldknowledge_seed' => 20260811002,
@@ -216,7 +213,6 @@ if (!function_exists('synthRuntimeNeedsDbUpdates')) {
             'worldknowledge_npc_class_cleanup' => 20260814005,
             'worldknowledge_catalog_integrity' => 20260814006,
             'synth_protocol_schema' => 20261113002,
-            'synth_relationship_prompt' => 20260811003,
             'synth_fo4_prompt_examples' => 20260811004,
         ];
 

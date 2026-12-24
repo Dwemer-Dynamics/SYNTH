@@ -2608,47 +2608,8 @@ SynthUi.page('npcs', ctx => {
                 if (error?.name !== 'AbortError') results.replaceChildren(h('span', {class: 'synth-muted', text: failure(error, 'The search failed.')}));
             }
         });
-        // As CHIM's NPC editor (formerly the Relationships page): the NPC's attitude toward the player, and Build With AI,
-        // which asks the relationship connector for proposals (POST .../build-preview, nothing stored) that fill the pair form.
-        const attitude = h('p', {class: 'synth-muted', 'data-attitude': ''});
-        const proposals = h('div', {class: 'npcs-proposals'});
-        const build = h('button', {type: 'button', class: 'btn-sm', text: 'Build With AI', title: 'Proposes relationships from recent history. Nothing is saved until you review a proposal and save it.'});
-        build.addEventListener('click', async () => {
-            build.disabled = true;
-            proposals.replaceChildren(h('p', {class: 'synth-muted', text: 'Asking the relationship connector…'}));
-            try {
-                const body = await api.json(relationshipsBase() + '/build-preview', {method: 'POST', body: {}, purpose: api.EDIT, signal});
-                if (!editor || editor.id !== id) return;
-                proposals.replaceChildren(...(body.proposals?.length ? body.proposals.map(proposal => {
-                    const use = h('button', {type: 'button', class: 'btn-sm', text: 'Use In Form'});
-                    use.addEventListener('click', async () => {
-                        await openPair(Number(proposal.target_character_id), pairEditor);
-                        const fields = pairEditor.querySelector('form')?.elements;
-                        if (!fields) return;
-                        fields.baseline_type.value = proposal.relation_type;
-                        fields.baseline_affinity.value = proposal.affinity;
-                        toast('Proposal filled in. Review and save it to store it.');
-                    });
-                    return h('p', {}, (proposal.target_name || '#' + proposal.target_character_id) + ': ' + proposal.relation_type + ' '
-                        + (proposal.affinity > 0 ? '+' : '') + proposal.affinity + (proposal.reason ? ': ' + proposal.reason : '') + ' ', use);
-                }) : [h('p', {class: 'synth-muted', text: 'No proposals from ' + (body.event_count ?? 0) + ' lines.'})]));
-            } catch (error) {
-                if (error?.name !== 'AbortError') proposals.replaceChildren(h('p', {class: 'synth-callout', role: 'alert', text: failure(error, 'The proposals could not be built.')}));
-            } finally {
-                build.disabled = false;
-            }
-        });
         box.replaceChildren(head, h('p', {class: 'synth-muted', text: 'How ' + (editor.record.npc_name || 'this NPC') + ' sees others in playthrough '
-            + editor.settings.relationships.playthrough_id + '. Each direction is its own row; the evaluator never rewrites your text.'}), attitude, list, pick,
-            h('div', {class: 'npcs-build'}, build), proposals, pairEditor);
-        try {
-            const read = (await api.json(relationshipsBase() + '/player-attitude', {signal})).attitude ?? {};
-            if (!editor || editor.id !== id) return;
-            attitude.textContent = read.status === 'not_loaded' ? 'Attitude toward the player: playthrough not loaded.'
-                : 'Attitude toward the player: ' + read.type + ' ' + (read.affinity > 0 ? '+' : '') + read.affinity + (read.status === 'neutral' ? ' (neutral, never evaluated).' : '.');
-        } catch (error) {
-            if (error?.name !== 'AbortError') attitude.textContent = '';
-        }
+            + editor.settings.relationships.playthrough_id + '. Each direction is its own row.'}), list, pick, pairEditor);
     };
 
     // One directed pair: GET, then PUT all six fields with expected_revision.

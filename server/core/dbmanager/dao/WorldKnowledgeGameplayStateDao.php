@@ -28,7 +28,7 @@ final class WorldKnowledgeGameplayStateDao
     /**
      * Returns the playthrough's cursors, creating them at zero if absent, and locks the row until transaction end.
      *
-     * @return array{last_event_id: int, last_milestone_id: int, last_relationship_change_id: int, last_bgl_encounter_id: int, last_bgl_letter_id: int, last_party: list<int>}
+     * @return array{last_event_id: int, last_milestone_id: int, last_bgl_encounter_id: int, last_bgl_letter_id: int, last_party: list<int>}
      */
     public function lockState(string $playthroughId): array
     {
@@ -38,7 +38,7 @@ final class WorldKnowledgeGameplayStateDao
             ['playthrough' => $playthroughId]
         );
         $row = $connection->fetchAssociative(
-            'SELECT last_event_id, last_milestone_id, last_relationship_change_id, last_bgl_encounter_id, last_bgl_letter_id, last_party '
+            'SELECT last_event_id, last_milestone_id, last_bgl_encounter_id, last_bgl_letter_id, last_party '
             . 'FROM public.core_worldknowledge_gameplay_state WHERE playthrough_id = :playthrough FOR UPDATE',
             ['playthrough' => $playthroughId]
         );
@@ -50,7 +50,6 @@ final class WorldKnowledgeGameplayStateDao
         return [
             'last_event_id' => (int) ($row['last_event_id'] ?? 0),
             'last_milestone_id' => (int) ($row['last_milestone_id'] ?? 0),
-            'last_relationship_change_id' => (int) ($row['last_relationship_change_id'] ?? 0),
             'last_bgl_encounter_id' => (int) ($row['last_bgl_encounter_id'] ?? 0),
             'last_bgl_letter_id' => (int) ($row['last_bgl_letter_id'] ?? 0),
             'last_party' => array_values(array_filter(array_map('intval', $party), static fn (int $id): bool => $id > 0)),
@@ -60,19 +59,18 @@ final class WorldKnowledgeGameplayStateDao
     /**
      * Saves updated cursor values for the playthrough.
      *
-     * @param array{last_event_id: int, last_milestone_id: int, last_relationship_change_id: int, last_bgl_encounter_id: int, last_bgl_letter_id: int, last_party: list<int>} $state
+     * @param array{last_event_id: int, last_milestone_id: int, last_bgl_encounter_id: int, last_bgl_letter_id: int, last_party: list<int>} $state
      */
     public function saveState(string $playthroughId, array $state): void
     {
         $this->connection()->executeStatement(
             'UPDATE public.core_worldknowledge_gameplay_state SET last_event_id = :event, last_milestone_id = :milestone, '
-            . 'last_relationship_change_id = :relationship, last_bgl_encounter_id = :encounter, last_bgl_letter_id = :letter, '
+            . 'last_bgl_encounter_id = :encounter, last_bgl_letter_id = :letter, '
             . 'last_party = CAST(:party AS jsonb), updated_at = CURRENT_TIMESTAMP WHERE playthrough_id = :playthrough',
             [
                 'playthrough' => $playthroughId,
                 'event' => max(0, $state['last_event_id']),
                 'milestone' => max(0, $state['last_milestone_id']),
-                'relationship' => max(0, $state['last_relationship_change_id']),
                 'encounter' => max(0, $state['last_bgl_encounter_id']),
                 'letter' => max(0, $state['last_bgl_letter_id']),
                 'party' => json_encode(array_values($state['last_party']), JSON_THROW_ON_ERROR),

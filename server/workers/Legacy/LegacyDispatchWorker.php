@@ -33,7 +33,7 @@ abstract class LegacyDispatchWorker implements WorkerInterface
     }
 
     /**
-     * Returns the dispatch script path relative to the server root, such as "workers/Relationships/relationship_dispatch.php".
+     * Returns the dispatch script path relative to the server root, such as "workers/Memory/memory_dispatch.php".
      */
     abstract protected function script(): string;
 

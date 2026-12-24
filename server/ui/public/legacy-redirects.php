@@ -217,5 +217,4 @@ return [
     // the classic log pages, whose clean-up buttons are now on their Slim pages.
     'home.php' => [['to' => '/?section=home', 'drop' => ['tab', 'embed']]],
     'request_logs.php' => [['to' => '/?section=control&tab=requests', 'drop' => ['tab', 'embed', 'page', 'limit', 'cleanlog']]],
-    'relationship_logs.php' => [['to' => '/?section=control&tab=rellogs', 'drop' => ['tab', 'embed', 'page', 'limit', 'type']]],
 ];

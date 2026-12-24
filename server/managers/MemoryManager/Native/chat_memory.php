@@ -68,11 +68,6 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
 
         $sentence=$output;
 
-        // Only model speech call sites opt in; player playback and canned errors are not model evidence.
-        $relationshipLineToken=($writeOutput && $modelResponse)
-            ? synth_relationship_capture_line(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''),$sentence) : null;
-        $sentence=synth_relationship_strip_commands($sentence);
-
         // Preserve the original sentence for subtitles BEFORE any processing
         $inlineNarrationMode = getInlineNarrationMode();
         $inlineNarrationEnabled = $inlineNarrationMode !== 'disabled';
@@ -620,7 +615,6 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                     $pendingNpcTtsCacheKey !== "" ? md5($pendingNpcTtsCacheKey) : "",
                     mood: (string)$mood
                 );
-                synth_relationship_capture_route($relationshipLineToken,(string)\Synth\Bootstrap::config("SCRIPTLINE_LISTENER_ATOMIC"),$currentUtteranceId);
 
                 \Synth\Bootstrap::setAt('DEBUG_DATA', "OUTPUT_LOG", json_encode([
                     "speaker" => (string)$outBuffer["actor"],

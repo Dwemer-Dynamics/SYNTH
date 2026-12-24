@@ -62,7 +62,7 @@ file's header comment is the reference. It is the SYNTH form of chevo's `library
 
 Pages on this library so far: `system-health.js`, `connectors.js` (the LLM, TTS, STT and ITT workbench), `keys.js`
 (API Keys), and the read-only Control Panel views `request-logs.js`, `response-queue.js`, `cost-breakdown.js`,
-`cache.js`, `relationship-logs.js`, `worldknowledge-audit.js` and `server-logs.js`, then Home (`home.js`) and Player (`player.js`), and the
+`cache.js`, `worldknowledge-audit.js` and `server-logs.js`, then Home (`home.js`) and Player (`player.js`), and the
 library pages `biographies.js`, `descriptions.js` and `worldknowledge.js`, `locations.js` (Locations), the Action Catalog
 `action-catalog.js`, `npcs.js` (SYNTH NPCs), and `settings.js`, `profiles.js` and `prompts.js` (Global Settings, Profiles,
 Prompts Manager).

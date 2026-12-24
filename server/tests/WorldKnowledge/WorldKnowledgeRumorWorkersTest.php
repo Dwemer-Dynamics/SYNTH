@@ -105,7 +105,6 @@ final class WorldKnowledgeRumorWorkersTest extends DatabaseTestCase
         self::assertTrue($defaults->gameplayReachesPrompts());
         self::assertSame(3, $defaults->talkDays);
         self::assertSame(3, $defaults->partyDays);
-        self::assertSame(50, $defaults->relationshipAffinity);
         self::assertSame(64, $defaults->maxNamesPerLevel);
         self::assertSame(['region_days' => 1, 'faction_days' => 2, 'neighbour_days' => 3, 'common_days' => 5], $defaults->rumorDays);
         self::assertSame(3, $defaults->rumorsInPrompt);

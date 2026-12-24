@@ -88,7 +88,6 @@ $navigation['control'] = [
         ['key' => 'requests', 'icon' => '🔍', 'label' => 'Request Logs', 'href' => '/?section=control&tab=requests', 'route' => true],
         ['key' => 'worldknowledgeaudit', 'icon' => '📖', 'label' => 'World Knowledge Audit', 'href' => '/?section=control&tab=worldknowledgeaudit', 'route' => true],
         ['key' => 'worldknowledgedynamic', 'icon' => '🌍', 'label' => 'Playthrough World Knowledge', 'href' => '/?section=control&tab=worldknowledgedynamic', 'route' => true],
-        ['key' => 'rellogs', 'icon' => '🔗', 'label' => 'Relationship Logs', 'href' => '/?section=control&tab=rellogs', 'route' => true],
     ]],
     ['key' => 'monitoring', 'label' => 'Monitoring', 'aria' => 'Monitoring pages', 'items' => [
         ['key' => 'audit', 'icon' => '📊', 'label' => 'Cost Breakdown', 'href' => '/?section=control&tab=audit', 'route' => true],

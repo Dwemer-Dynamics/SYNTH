@@ -213,7 +213,6 @@ $sectionPages = [
         'responses' => ['template' => 'control-response-queue.twig', 'menu' => 'control', 'tab' => 'responses', 'no_store' => true],
         'audit' => ['template' => 'control-cost-breakdown.twig', 'menu' => 'control', 'tab' => 'audit', 'no_store' => true],
         'cache' => ['template' => 'control-cache.twig', 'menu' => 'control', 'tab' => 'cache', 'no_store' => true],
-        'rellogs' => ['template' => 'control-relationship-logs.twig', 'menu' => 'control', 'tab' => 'rellogs', 'no_store' => true],
         'worldknowledgeaudit' => ['template' => 'control-worldknowledge-audit.twig', 'menu' => 'control', 'tab' => 'worldknowledgeaudit', 'no_store' => true],
         // CHIM 4's Playthrough Oghma: what this save learned in play, over the dynamic World Knowledge rules.
         'worldknowledgedynamic' => ['template' => 'control-worldknowledge-dynamic.twig', 'menu' => 'control', 'tab' => 'worldknowledgedynamic', 'no_store' => true],

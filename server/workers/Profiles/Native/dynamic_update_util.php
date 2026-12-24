@@ -1313,6 +1313,70 @@ function getDynamicProfileHistoryData($npcName) {
 }
 
 
+/**
+ * Reads the NPC's learned feelings toward the player via SentimentManager::promptBlock() for dynamic profile context.
+ * Returns null if sentiment data is unavailable, disabled, or throws.
+ */
+function synthDynamicProfilePlayerSentiment(array $npcData, string $npcName, ?callable $reader = null): ?string
+{
+    $npcId = isset($npcData['id']) && is_numeric($npcData['id']) ? (int) $npcData['id'] : 0;
+    if ($npcId <= 0) {
+        return null;
+    }
+    try {
+        $db = $reader === null ? \Synth\Bootstrap::db() : null;
+        $playthroughId = '';
+        $requestEvent = \Synth\Bootstrap::requestEvent();
+        $eventJson = is_array($requestEvent) && is_array($requestEvent['json'] ?? null) ? $requestEvent['json'] : [];
+        if (is_string($eventJson['payload']['playthrough_id'] ?? null)) {
+            $playthroughId = trim($eventJson['payload']['playthrough_id']);
+        }
+        if ($playthroughId === '' && is_string($npcData['scope_playthrough_id'] ?? null)) {
+            $playthroughId = trim($npcData['scope_playthrough_id']);
+        }
+        if ($playthroughId === '' && $reader === null) {
+            $playthroughId = (string) (\Synth\Core\DbManager\Dao\NpcSentimentDao::current($db)->activePlaythroughId() ?? '');
+        }
+        if ($playthroughId === '') {
+            return null;
+        }
+        $rawGamets = $eventJson['payload']['world']['game_time_ticks']
+            ?? $eventJson['payload']['gamets']
+            ?? null;
+        if (is_numeric($rawGamets) && (int) $rawGamets > 0) {
+            $gamets = (int) $rawGamets;
+        } else {
+            $gameRequest = \Synth\Bootstrap::config('gameRequest');
+            if (is_array($gameRequest) && isset($gameRequest[2]) && is_numeric($gameRequest[2])) {
+                $gamets = (int) $gameRequest[2];
+            } elseif ($reader === null) {
+                $gamets = (int) (\Synth\Core\DbManager\Dao\NpcSentimentDao::current($db)->findLatestGamets($playthroughId) ?? 0);
+            } else {
+                $gamets = 0;
+            }
+        }
+        $playerName = trim((string) (\Synth\Bootstrap::config('PLAYER_NAME') ?? ''));
+        if ($playerName === '') {
+            $playerName = $reader === null
+                ? \Synth\Managers\SentimentManager\SentimentManager::playerNamesFor($playthroughId, null, $db)['display']
+                : 'Player';
+        }
+        $block = $reader !== null
+            ? $reader($playthroughId, $npcId, $gamets, $npcName, $playerName)
+            : \Synth\Managers\SentimentManager\SentimentManager::promptBlock(null, $playthroughId, $npcId, $gamets, $npcName, $playerName, $db);
+
+        return is_string($block) && trim($block) !== '' ? $block : null;
+    } catch (\Throwable $error) {
+        \Synth\Lib\Logger::log(
+            \Synth\Lib\Logger::WARN,
+            'dynamic_update_util',
+            "npc:{$npcId} player sentiment unavailable: {$error->getMessage()}"
+        );
+
+        return null;
+    }
+}
+
 function updateDynamicProfileField($npcName, $field, $historyData, bool $prepareOnly = false) {
     synth_profile_assert_write_target(\Synth\Bootstrap::db(),$npcName);
     // Map field names to their corresponding SYNTH prompts
@@ -1430,6 +1494,13 @@ function updateDynamicProfileField($npcName, $field, $historyData, bool $prepare
                     $profileValue = synthRenderNarratorRoleplayText($profileValue);
                 }
                 $profileContext[] = "**{$fieldLabel}**: " . $profileValue;
+            }
+        }
+
+        if (!$isNarrator && is_array($npcData)) {
+            $playerSentiment = synthDynamicProfilePlayerSentiment($npcData, $promptNpcName);
+            if ($playerSentiment !== null) {
+                $profileContext[] = "**Feelings Toward #PLAYER_NAME#**:\n" . $playerSentiment;
             }
         }
 

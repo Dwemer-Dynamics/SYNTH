@@ -94,7 +94,7 @@ final class WebSettings {
 
     /** Connector settings where clearing the global row restores Large Tasks Model inheritance (distinct from explicit 0 Off). */
     private static function clearableConnector(string $key): bool {
-        return in_array($key, ['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'], true);
+        return in_array($key, ['BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'], true);
     }
 
     /**

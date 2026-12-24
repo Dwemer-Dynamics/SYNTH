@@ -18,7 +18,7 @@ final class NativeHistorySql
      * are escaped on the legacy session $db; synth_protocol_history_cte resolved the reader and checked the options.
      */
     public static function history(object $db, mixed $sessionId, mixed $runtimeVariant, int $generation, int $sequence, string $actor,
-        ?int $relationshipReaderIdentityId, bool $playerPerspective, bool $narratorJournals, ?int $journalReaderIdentityId,
+        ?int $readerIdentityId, bool $playerPerspective, bool $narratorJournals, ?int $journalReaderIdentityId,
         string $journalKind, bool $readerRejected, bool $responseRoles, bool $materializeHistory, bool $readerFirstVisibility): string
     {
         $session = $db->escapeLiteral($sessionId);
@@ -41,8 +41,8 @@ final class NativeHistorySql
         if ($playerPerspective) {
             $readerSql=$requiredReader='c.player_identity_id';
         }
-        if ($relationshipReaderIdentityId!==null) {
-            $readerSql=$requiredReader=strval($relationshipReaderIdentityId);
+        if ($readerIdentityId!==null) {
+            $readerSql=$requiredReader=strval($readerIdentityId);
             $readerGuard=self::contextualReader($readerSql);
         }
         return "WITH RECURSIVE ".self::ancestry($readerSql, "{$readerJoin}
@@ -55,7 +55,7 @@ final class NativeHistorySql
         native_history_scopes AS (
             SELECT session_id,generation,playthrough_id,reader_identity_id,reader_player_id,MIN(history_event_id) AS cutoff
             FROM native_ancestry GROUP BY session_id,generation,playthrough_id,reader_identity_id,reader_player_id
-        ) ".self::historyRows(false,$responseRoles,$materializeHistory,readerFirstVisibility:$readerFirstVisibility);
+        ) ".self::historyRows($responseRoles,$materializeHistory,readerFirstVisibility:$readerFirstVisibility);
     }
 
     /**
@@ -262,16 +262,12 @@ final class NativeHistorySql
             static fn(array $match): string => $aliases[$match[1]],$join);
     }
 
-    /** The history rows CTE over native_history_scopes or the relationship graph scopes. */
-    public static function historyRows(bool $relationshipGraph=false, bool $responseRoles=false, bool $materializeHistory=false, bool $relationshipSourceHistory=false, bool $readerFirstVisibility=false, bool $limitRelationshipSources=false, bool $memorySources=false): string
+    /** The history rows CTE over native_history_scopes. */
+    public static function historyRows(bool $responseRoles=false, bool $materializeHistory=false, bool $readerFirstVisibility=false, bool $memorySources=false): string
     {
-        $scopes=$relationshipGraph ? 'relationship_graph_scopes' : 'native_history_scopes';
-        if ($relationshipSourceHistory && !$relationshipGraph) throw new \InvalidArgumentException('Relationship source projection requires graph scopes');
-        $history=$relationshipSourceHistory ? 'relationship_graph_source_history' : ($relationshipGraph ? 'relationship_graph_history' : 'native_history');
-        // Duplicate the graph-source consumer's exact predicates before correlated visibility checks.
-        // The unrestricted history projection remains available for frozen recent-event validation.
-        $sourceFilter=$relationshipSourceHistory ? " AND h.event_payload->>'type' IN ('inputtext','inputtext_s','chat','backgroundchat','narration')
-                AND h.event_payload->>'delivery_state' IN ('received','emitted','spoken','presented')" : '';
+        $scopes='native_history_scopes';
+        $history='native_history';
+        $sourceFilter='';
         $sourceColumns = $memorySources ? 's.batch_id,s.session_id,s.generation,' : '';
         $originPlayer = $memorySources ? ' AND origin.player_identity_id=s.reader_player_id' : '';
         if ($memorySources) $sourceFilter .= ' AND h.id=s.history_event_id';
@@ -303,14 +299,8 @@ final class NativeHistorySql
             THEN CASE WHEN (origin.context_payload#>>'{world,game_time_ticks}')::bigint<=9007199254740991
                 THEN (origin.context_payload#>>'{world,game_time_ticks}')::bigint END END";
         $historyDefinition=$materializeHistory ? 'MATERIALIZED ' : '';
-        $historyEvents=$relationshipSourceHistory ? $history.'_events' : 'public.core_history_event';
-        // Avoid one indexed history lookup for every reader/saved-scope combination.
-        $sourceIds=$limitRelationshipSources ? ' AND h.id IN (SELECT history_event_id FROM relationship_graph_dependency_sources)' : '';
-        $sourceEvents=$relationshipSourceHistory ? ", $historyEvents AS MATERIALIZED (
-            SELECT h.* FROM public.core_history_event h WHERE EXISTS (
-                SELECT 1 FROM $scopes s WHERE h.session_id=s.session_id AND h.generation=s.generation
-                    AND h.playthrough_id=s.playthrough_id AND h.id<=s.cutoff) {$sourceFilter}{$sourceIds}
-        ) " : '';
+        $historyEvents='public.core_history_event';
+        $sourceEvents='';
         // The quest consumer only needs to know whether this reader owns an unambiguous
         // recorded token. Start with that reader, then reject a token matching another
         // insertion-time identity. This is the same distinct-identity rule as grouping
@@ -334,7 +324,7 @@ final class NativeHistorySql
                         actors.name||' (hostile)',actors.name||' (in combat)',actors.name||' (restrained)')
                     GROUP BY lower(btrim(people.name))
                     HAVING COUNT(DISTINCT id)=1 AND MIN(id)=s.reader_identity_id";
-        $historyVisibility=($relationshipSourceHistory||$readerFirstVisibility) ? 'ownership.visible'
+        $historyVisibility=$readerFirstVisibility ? 'ownership.visible'
             : "CASE WHEN h.event_payload ? 'synth_wait_consequence' THEN ".self::waitConsequenceVisibility()." WHEN ".self::unscopedWaitHistory()." THEN false ELSE ownership.visible END";
         return $sourceEvents.", $history AS {$historyDefinition}(
             SELECT {$sourceColumns}original.type,original.data,original.sess,{$nativeClock} AS gamets,

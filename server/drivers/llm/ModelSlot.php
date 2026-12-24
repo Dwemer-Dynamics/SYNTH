@@ -21,13 +21,11 @@ final class ModelSlot {
         'CORE_CONNECTOR_SUMMARY',
         'CORE_CONNECTOR_MEDIUMTERM',
         'CORE_CONNECTOR_PROFILES',
-        'RELLLM_CONNECTOR',
         'BGL_LIFE_CONNECTOR',
     ];
 
     // Background tasks where explicit 0 means Off (no fallback), while null/'' inherits the Large tasks model.
     private const EXPLICIT_OFF = [
-        'RELLLM_CONNECTOR',
         'BGL_LIFE_CONNECTOR',
         'CORE_CONNECTOR_MEDIUMTERM',
     ];
@@ -50,7 +48,7 @@ final class ModelSlot {
     // Keep the first possible send sticky across stream reads, connector fallbacks and profile fields.
     public static function markTransportStarted(): void {
         foreach (['SYNTH_DIARY_JOB_LEASE', 'SYNTH_PROFILE_JOB_LEASE', 'SYNTH_MEMORY_JOB_LEASE',
-            'SYNTH_MIDDLETERM_JOB_LEASE', 'SYNTH_RELATIONSHIP_JOB_LEASE', 'SYNTH_INTERACTION_JOB_LEASE'] as $key) {
+            'SYNTH_MIDDLETERM_JOB_LEASE'] as $key) {
             if ((Bootstrap::config($key)['transport_started'] ?? null) === false) {
                 Bootstrap::setAt($key, 'transport_started', true);
             }
@@ -228,7 +226,7 @@ final class ModelSlot {
             'rechat', 'director', 'instruction' => self::CONVERSATION,
             'greeting', 'npc_greeting', 'auto_greeting', 'bored', 'combat_bark', 'combatbark',
             'background', 'narration', 'random_narration' => self::AMBIENT,
-            'diary', 'diary_player', 'relationship_eval', 'summary', 'middleterm' => self::WORKER,
+            'diary', 'diary_player', 'summary', 'middleterm' => self::WORKER,
             'inputtext', 'inputtext_s', 'narrator_inputtext', 'inputaudio', 'inputaudio_s' => self::PLAYER,
             default => Bootstrap::claimedRequest() ? self::PLAYER : self::QUEUED,
         };
@@ -318,14 +316,13 @@ final class ModelSlot {
         }
     }
 
-    // Only combat and player turns interrupt a claimed diary or relationship job.
+    // Only combat and player turns interrupt a claimed diary job.
     public function check(): void {
         if ($this->priority < self::QUEUED || hrtime(true) < $this->nextCheck) {
             return;
         }
         $this->nextCheck = hrtime(true) + 150000000;
-        $priority = Bootstrap::config('SYNTH_DIARY_JOB_LEASE') || Bootstrap::config('SYNTH_INTERACTION_JOB_LEASE')
-            || Bootstrap::config('SYNTH_RELATIONSHIP_JOB_LEASE')
+        $priority = Bootstrap::config('SYNTH_DIARY_JOB_LEASE')
             ? self::CONVERSATION : $this->priority;
         if (LlmConnector::modelWaiting($this->key, $priority, $this->db)) {
             throw new ModelBusy('model_busy');

@@ -39,7 +39,6 @@ final class LargeModelDefaultsTest extends DatabaseTestCase
         Database::boot($db);
         ConfigManager::reset();
         foreach ([
-            'RELLLM_CONNECTOR',
             'BGL_LIFE_CONNECTOR',
             'CORE_CONNECTOR_MEDIUMTERM',
             'CORE_CONNECTOR_LARGE',
@@ -53,7 +52,6 @@ final class LargeModelDefaultsTest extends DatabaseTestCase
     public function tearDown(): void
     {
         foreach ([
-            'RELLLM_CONNECTOR',
             'BGL_LIFE_CONNECTOR',
             'CORE_CONNECTOR_MEDIUMTERM',
             'CORE_CONNECTOR_LARGE',
@@ -74,7 +72,7 @@ final class LargeModelDefaultsTest extends DatabaseTestCase
             'SINGLE_MODEL_MODE' => 'false',
         ];
 
-        foreach (['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'] as $key) {
+        foreach (['BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'] as $key) {
             // Unset (missing or empty) inherits CORE_CONNECTOR_LARGE.
             self::assertSame(11, ModelSlot::role($key, $base), "{$key} unset must inherit Large");
             self::assertSame(11, ModelSlot::role($key, $base + [$key => '']), "{$key} empty must inherit Large");
@@ -115,7 +113,7 @@ final class LargeModelDefaultsTest extends DatabaseTestCase
         $config = ConfigManager::shared();
         $defs = $config->definitions();
 
-        foreach (['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'] as $key) {
+        foreach (['BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'] as $key) {
             self::assertArrayHasKey($key, $defs);
             self::assertNull($defs[$key]['default'], "{$key} schema default must be null");
 
@@ -140,21 +138,17 @@ final class LargeModelDefaultsTest extends DatabaseTestCase
 
         // Verify runtime bootstrap overrides legacy conf.sample.php defaults (e.g. 5 / 4) and inherits CORE_CONNECTOR_LARGE.
         $config->set('general', 'CORE_CONNECTOR_LARGE', '99');
-        Bootstrap::set('RELLLM_CONNECTOR', 5);
         Bootstrap::set('CORE_CONNECTOR_MEDIUMTERM', 4);
         Bootstrap::set('BGL_LIFE_CONNECTOR', 6);
         synthGeneralSettingsToRuntimeGlobals($config->all('general'));
-        self::assertSame('', Bootstrap::config('RELLLM_CONNECTOR'));
         self::assertSame('', Bootstrap::config('CORE_CONNECTOR_MEDIUMTERM'));
         self::assertSame('', Bootstrap::config('BGL_LIFE_CONNECTOR'));
-        self::assertSame(99, ModelSlot::role('RELLLM_CONNECTOR'));
         self::assertSame(99, ModelSlot::role('CORE_CONNECTOR_MEDIUMTERM'));
-        self::assertSame(99, \Synth\Managers\Relationships\RelationshipSettings::connectorId());
         self::assertSame(99, BglInnerLife::connectorId());
 
         // Managed general settings must never report pending DB updates after clearing.
         synthSeedMissingManagedGeneralSettings();
-        foreach (['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'] as $key) {
+        foreach (['BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'] as $key) {
             self::assertSame('', $config->get('general', $key), "bootstrap seeding must not overwrite cleared {$key}");
         }
         self::assertFalse(synthRuntimeNeedsDbUpdates(), 'clearing managed connectors must not mark DB updates needed');
@@ -173,7 +167,6 @@ final class LargeModelDefaultsTest extends DatabaseTestCase
         $config = ConfigManager::shared();
         $config->set('general', 'CORE_CONNECTOR_LARGE', (string) $largeId);
         $config->delete('general', 'BGL_LIFE_CONNECTOR');
-        $config->delete('general', 'RELLLM_CONNECTOR');
         $config->set('general', 'CORE_CONNECTOR_MEDIUMTERM', '0');
 
         $plan = (new SavedConnectorTests(ConnectorReadiness::current()))->plan();
@@ -184,8 +177,6 @@ final class LargeModelDefaultsTest extends DatabaseTestCase
 
         self::assertArrayHasKey('Background Life (Large)', $byLabel);
         self::assertSame($largeId, $byLabel['Background Life (Large)']['connector_id'] ?? null);
-        self::assertArrayHasKey('Relationships (Large)', $byLabel);
-        self::assertSame($largeId, $byLabel['Relationships (Large)']['connector_id'] ?? null);
         self::assertArrayHasKey('Recollections', $byLabel);
         self::assertSame('skipped', $byLabel['Recollections']['status'] ?? null);
     }

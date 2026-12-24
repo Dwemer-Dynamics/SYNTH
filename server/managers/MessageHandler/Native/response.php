@@ -1714,13 +1714,6 @@ function synth_emit_buffered_json_response(): bool
     if ($state !== 'complete') return false;
     if (empty(\Synth\Bootstrap::claimedRequest())) return true;
 
-    $event = \Synth\Bootstrap::requestEvent()['json'];
-    if (($event['protocol_version'] ?? 1) === 2 && !empty(\Synth\Bootstrap::config('SYNTH_RELATIONSHIP_RESPONSE_CAPTURE')['accepted'])) {
-        $db = \Synth\Bootstrap::db();
-        require_once dirname(__DIR__, 3).'/managers/Relationships/Native/relationship_response.php';
-        synth_relationship_store_response($db, $event, \Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY'));
-        synth_relationship_complete_inline_response($db);
-    }
     return true;
 }
 

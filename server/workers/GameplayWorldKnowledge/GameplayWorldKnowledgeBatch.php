@@ -11,7 +11,6 @@
  *
  * Covers:
  * - Native /talk and legacy turns (talk & party encounters -> basic knows -> advanced knows)
- * - Relationship progression (core_relationship_revision -> advanced knows)
  * - Lore heard in conversation -> unlocks matching catalog topic articles (basic) for listeners
  * - Books/readables read -> unlocks topic articles per book for present companions
  * - Followers joined / left party
@@ -70,14 +69,13 @@ final class GameplayWorldKnowledgeBatch
     /** @var array<string, list<string>> topic => list of base tags */
     private array $subjectTopicsByNpcId = [];
 
-    /** @var array{events: int, contacts: int, knows: int, facts: int, spreads: int, relationships: int, bgl_encounters: int, bgl_letters: int, milestones: int} */
+    /** @var array{events: int, contacts: int, knows: int, facts: int, spreads: int, bgl_encounters: int, bgl_letters: int, milestones: int} */
     public array $stats = [
         'events' => 0,
         'contacts' => 0,
         'knows' => 0,
         'facts' => 0,
         'spreads' => 0,
-        'relationships' => 0,
         'bgl_encounters' => 0,
         'bgl_letters' => 0,
         'milestones' => 0,
@@ -120,11 +118,6 @@ final class GameplayWorldKnowledgeBatch
             $state['last_event_id'] = max($state['last_event_id'], (int) ($conn->fetchOne('SELECT COALESCE(MAX(rowid), 0) FROM public.core_context_event') ?: 0));
             $state['last_milestone_id'] = max($state['last_milestone_id'], (int) ($conn->fetchOne(
                 'SELECT COALESCE(MAX(id), 0) FROM public.core_quest_milestone WHERE playthrough_id = :p',
-                ['p' => $this->playthroughId]
-            ) ?: 0));
-            $state['last_relationship_change_id'] = max($state['last_relationship_change_id'], (int) ($conn->fetchOne(
-                'SELECT COALESCE(MAX(r.history_event_id), 0) FROM public.core_relationship_revision r
-                 JOIN public.core_history_event h ON h.id = r.history_event_id WHERE h.playthrough_id = :p',
                 ['p' => $this->playthroughId]
             ) ?: 0));
             $state['last_bgl_encounter_id'] = max($state['last_bgl_encounter_id'], (int) ($conn->fetchOne(
@@ -178,7 +171,7 @@ final class GameplayWorldKnowledgeBatch
     }
 
     /**
-     * Counts pending items across events, relationships, BGL encounters, and BGL letters.
+     * Counts pending items across events, BGL encounters, and BGL letters.
      */
     public static function pendingCount(string $playthroughId, ?object $db = null, int $cap = 10000): int
     {
@@ -187,13 +180,12 @@ final class GameplayWorldKnowledgeBatch
         }
         $conn = \Synth\Managers\WorldKnowledgeManager\WorldKnowledgeUpdateRules::connection($db);
         $state = $conn->fetchAssociative(
-            'SELECT last_event_id, last_milestone_id, last_relationship_change_id, last_bgl_encounter_id, last_bgl_letter_id
+            'SELECT last_event_id, last_milestone_id, last_bgl_encounter_id, last_bgl_letter_id
              FROM public.core_worldknowledge_gameplay_state WHERE playthrough_id = :p',
             ['p' => $playthroughId]
         );
         $lastEvent = is_array($state) ? (int) $state['last_event_id'] : 0;
         $lastMilestone = is_array($state) ? (int) $state['last_milestone_id'] : 0;
-        $lastRel = is_array($state) ? (int) $state['last_relationship_change_id'] : 0;
         $lastEnc = is_array($state) ? (int) $state['last_bgl_encounter_id'] : 0;
         $lastLet = is_array($state) ? (int) $state['last_bgl_letter_id'] : 0;
 
@@ -201,17 +193,6 @@ final class GameplayWorldKnowledgeBatch
         $count += (int) $conn->fetchOne(
             'SELECT COUNT(*) FROM (SELECT 1 FROM public.core_context_event WHERE rowid > :id LIMIT :cap) t',
             ['id' => $lastEvent, 'cap' => $cap]
-        );
-        if ($count >= $cap) {
-            return $cap;
-        }
-        $count += (int) $conn->fetchOne(
-            'SELECT COUNT(*) FROM (
-                SELECT 1 FROM public.core_relationship_revision r
-                JOIN public.core_history_event h ON h.id = r.history_event_id
-                WHERE h.playthrough_id = :p AND r.history_event_id > :id LIMIT :cap
-             ) t',
-            ['p' => $playthroughId, 'id' => $lastRel, 'cap' => $cap]
         );
         $count += (int) $conn->fetchOne(
             'SELECT COUNT(*) FROM (SELECT 1 FROM public.core_bgl_encounter WHERE playthrough_id = :p AND id > :id LIMIT :cap) t',
@@ -269,29 +250,6 @@ final class GameplayWorldKnowledgeBatch
             $state['last_party'] = $this->processFollowers($conn, $event, $meta, $eventId, $gamets, $state['last_party']);
             $state['last_event_id'] = $eventId;
             $this->stats['events']++;
-        }
-
-        // 2. Relationship progression -> unlocks advanced knows for acquaintances/allies.
-        $relRows = $conn->fetchAllAssociative(
-            'SELECT r.history_event_id, r.actor_identity_id, r.subject_identity_id, r.affinity, r.relationship_type,
-                    COALESCE((h.event_payload ->> \'gamets\')::bigint, 0) AS gamets,
-                    h.eventlog_rowid
-             FROM public.core_relationship_revision r
-             JOIN public.core_history_event h ON h.id = r.history_event_id
-             WHERE h.playthrough_id = :p AND r.history_event_id > :lastId
-             ORDER BY r.history_event_id ASC
-             LIMIT ' . $limit,
-            ['p' => $this->playthroughId, 'lastId' => $state['last_relationship_change_id']]
-        );
-        foreach ($relRows as $rel) {
-            $relId = (int) $rel['history_event_id'];
-            $gamets = max(0, (int) ($rel['gamets'] ?? 0));
-            if ($gamets > $nowGamets) {
-                $nowGamets = $gamets;
-            }
-            $this->processRelationship($conn, $rel, $gamets);
-            $state['last_relationship_change_id'] = $relId;
-            $this->stats['relationships']++;
         }
 
         // 3. Background Life encounters & fights.
@@ -360,7 +318,6 @@ final class GameplayWorldKnowledgeBatch
         $stateDao->saveState($this->playthroughId, $state);
 
         $totalProcessed = $this->stats['events']
-            + $this->stats['relationships']
             + $this->stats['bgl_encounters']
             + $this->stats['bgl_letters']
             + $this->stats['spreads']
@@ -513,37 +470,6 @@ final class GameplayWorldKnowledgeBatch
         $this->grantNpcKnowsNpc($conn, $b, $a, $level, 'party', $eventId, $gamets);
     }
 
-    /**
-     * @param array<string, mixed> $rel
-     */
-    private function processRelationship(Connection $conn, array $rel, int $gamets): void
-    {
-        if (!$this->settings->knows) {
-            return;
-        }
-        $affinity = (int) ($rel['affinity'] ?? 0);
-        $relType = strtolower(trim((string) ($rel['relationship_type'] ?? 'neutral')));
-        $strongAffinity = abs($affinity) >= $this->settings->relationshipAffinity;
-        $nonNeutral = $relType !== '' && !in_array($relType, ['neutral', 'stranger', 'unknown'], true);
-        if (!$strongAffinity && !$nonNeutral) {
-            return;
-        }
-
-        $actorNpcId = $this->identityToNpcId[(int) ($rel['actor_identity_id'] ?? 0)] ?? null;
-        $subjectNpcId = $this->identityToNpcId[(int) ($rel['subject_identity_id'] ?? 0)] ?? null;
-        if ($actorNpcId === null || $subjectNpcId === null || $actorNpcId === $subjectNpcId) {
-            return;
-        }
-        $a = $this->npcsById[$actorNpcId] ?? null;
-        $b = $this->npcsById[$subjectNpcId] ?? null;
-        if ($a === null || $b === null) {
-            return;
-        }
-        $eventId = isset($rel['eventlog_rowid']) && $rel['eventlog_rowid'] !== null ? (int) $rel['eventlog_rowid'] : null;
-
-        $this->grantNpcKnowsNpc($conn, $a, $b, 'advanced', 'relationship', $eventId, $gamets, ['affinity' => $affinity, 'relationship_type' => $relType]);
-        $this->grantNpcKnowsNpc($conn, $b, $a, 'advanced', 'relationship', $eventId, $gamets, ['affinity' => $affinity, 'relationship_type' => $relType]);
-    }
 
     /**
      * @param list<array{id: int, name: string, tag: string, tags: string, topics: list<string>, learns: bool, tracked: bool}> $listeners

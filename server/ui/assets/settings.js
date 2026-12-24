@@ -102,7 +102,7 @@ const synthSettingsLayout = (() => {
             ['Background', '⚙️', [['', '', ['CORE_CONNECTOR_SMALL', ['CORE_CONNECTOR_PLAYER', {under: 'CORE_CONNECTOR_SMALL'}],
                 ['CORE_CONNECTOR_AUTO_CHAT', {under: 'CORE_CONNECTOR_SMALL'}],
                 'CORE_CONNECTOR_LARGE', ...['CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_DIARY',
-                    'QUEST_DRAFTS_CONNECTOR', 'RELLLM_CONNECTOR', 'CORE_CONNECTOR_SUMMARY'].map(key => [key, {under: 'CORE_CONNECTOR_LARGE'}]),
+                    'QUEST_DRAFTS_CONNECTOR', 'CORE_CONNECTOR_SUMMARY'].map(key => [key, {under: 'CORE_CONNECTOR_LARGE'}]),
                 'CORE_CONNECTOR_DECISION', 'DECISIONS_ENABLED', ['CORE_CONNECTOR_TWO_STEP', {more: true}],
                 ['JEV_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750, under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
                 ['JEV_ACTION_MIN_CONFIDENCE', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['TWO_STEP_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
@@ -185,7 +185,7 @@ const synthSettingsLayout = (() => {
                 ['Events NPCs Learn About', 'Which game events NPCs see in their history.', ['HIDE_AMBIENT_COMBAT', ['EVENT_TYPE_FILTER', {tiles: EVENT_TILES}]]],
                 ['Small Gameplay Events', '', ['SMALL_GAMEPLAY_EVENTS', ['WORLD_EVENTS_IGNORED', {tiles: SMALL_EVENT_TILES}], ['PICKUP_MIN_CAPS', {unit: 'caps'}], 'PLAYER_CONSUME_HISTORY',
                     ['PLAYER_CONSUME_REPEAT_SECONDS', {unit: 'seconds'}], ['HARVEST_REPEAT_SECONDS', {unit: 'seconds'}]]],
-                ['Save Loading', 'What happens to memories when you load an older save.', ['NEVER_CLEAR_RELATIONSHIP_DATA', ['SAVE_ROLLBACK_PROMPT_DAYS', {unit: 'days'}],
+                ['Save Loading', 'What happens to memories when you load an older save.', [['SAVE_ROLLBACK_PROMPT_DAYS', {unit: 'days'}],
                     ['SAVED_TIMELINES_KEPT', {unit: 'timelines', more: true}]]]]],
             ['Scene', '🏞️', [
                 ['Items', '', ['GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'SHORTER_NEARBY_ITEM_LIST', 'ITEM_AUTO_DESCRIPTIONS_ENABLED',
@@ -211,7 +211,7 @@ const synthSettingsLayout = (() => {
                 ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}], 'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE',
                 'WORLDKNOWLEDGE_RUMORS_IN_PROMPT', ['WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS', {unit: 'days'}]]]]],
             ['Characters Over Time', '⏳', [
-                ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', ['RELATIONSHIPS_UPDATE_CHANCE', {control: 'chance', unit: 'percent'}], 'AUTHORED_RELATIONSHIPS_ENABLED',
+                ['Relationships', '', ['AUTHORED_RELATIONSHIPS_ENABLED',
                     'SENTIMENTS_ENABLED', ['SENTIMENTS_REACTION_STRENGTH', {more: true}], ['SENTIMENTS_MIN_REACTION', {more: true}],
                     ['SENTIMENTS_FADE_DAYS', {unit: 'days', more: true}], ['SENTIMENTS_PROMPT_MIN_FEELING', {unit: 'points', more: true}],
                     ['SENTIMENTS_PROMPT_FEELINGS', {more: true}], ['SENTIMENTS_EVALUATIONS_PER_PASS', {more: true}],
@@ -326,7 +326,6 @@ const synthSettingsLayout = (() => {
                     ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_ENABLED', {help: "NPCs who talk, travel together or bond learn each other's names."}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_TALK_DAYS', {min: 1, max: 30, unit: 'days', more: true, help: 'Game days two NPCs must talk before they know each other well.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_PARTY_DAYS', {min: 1, max: 30, unit: 'days', more: true, help: 'Game days two NPCs must spend in your party before they know each other well.'}],
-                    ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY', {min: 1, max: 100, more: true, help: 'How strong a liking or dislike must be before two NPCs know each other well.'}],
                     ['WORLDKNOWLEDGE_GAMEPLAY_KNOWS_MAX_NAMES', {min: 8, max: 256, more: true, help: 'Most names play may add to one level of one lore article.'}]]],
                 ['Witnessed Facts', '', [
                     ['WORLDKNOWLEDGE_GAMEPLAY_FACTS_DEATHS', {help: 'A death becomes a fact known first to the killer and those who saw it.'}],
@@ -412,7 +411,7 @@ const synthSettingsLayout = (() => {
             PRIVATE_THOUGHTS_ENABLED: 'Private NPC Thoughts', BORED_EVENT: 'Bored Chatter Chance', RPG_COMMENTS: 'Game Events To Comment On',
             RECHAT_P: 'Follow-Up Chance', RECHAT_H: 'Follow-Up Rounds', GROUP_ORDER_COMMANDS: 'Group Orders',
             GROUP_ORDER_WILLINGNESS: 'Companions May Refuse Group Orders', ENFORCE_STRICT_RECHAT_RESPONSE: 'Answer The Last Speaker', RECHAT_ALLOW_ACTIONS: 'Actions In Follow-Ups',
-            VISION_BACKGROUND_PLACES: 'Background Place Pictures', VISION_BACKGROUND_NPCS: 'Background NPC Pictures', RELATIONSHIPS_UPDATE_CHANCE: 'Relationship Update Chance',
+            VISION_BACKGROUND_PLACES: 'Background Place Pictures', VISION_BACKGROUND_NPCS: 'Background NPC Pictures',
             PIPVISION_KEEP_PICTURES: 'Save PipVision Pictures', PIPVISION_GALLERY_MAX_MB: 'Gallery Size Limit',
             PORTRAIT_APPEARANCE_MODE: 'Describe NPC Looks From Portraits', PORTRAIT_APPEARANCE_PER_HOUR: 'Portrait Appearances Per Hour',
             ACTION_USE_PIPVISION: 'Allow PipVision', WORLDKNOWLEDGE_GAMEPLAY: 'NPCs Learn From Play',
@@ -461,7 +460,7 @@ const synthSettingsLayout = (() => {
             WORLDKNOWLEDGE_GAMEPLAY_BOOKS_ENABLED: 'Companions Learn From Books', WORLDKNOWLEDGE_GAMEPLAY_BOOKS_TOPICS_PER_BOOK: 'Topics Per Book',
             WORLDKNOWLEDGE_GAMEPLAY_FOLLOWERS_ENABLED: 'Record Party Changes', WORLDKNOWLEDGE_GAMEPLAY_KNOWS_ENABLED: 'Who Knows Whom',
             WORLDKNOWLEDGE_GAMEPLAY_KNOWS_TALK_DAYS: 'Days Talking', WORLDKNOWLEDGE_GAMEPLAY_KNOWS_PARTY_DAYS: 'Days Travelling Together',
-            WORLDKNOWLEDGE_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY: 'Bond Strength', WORLDKNOWLEDGE_GAMEPLAY_FACTS_DEATHS: 'Deaths',
+            WORLDKNOWLEDGE_GAMEPLAY_FACTS_DEATHS: 'Deaths',
             WORLDKNOWLEDGE_GAMEPLAY_FACTS_MURDER: 'Murder', WORLDKNOWLEDGE_GAMEPLAY_FACTS_ASSAULT: 'Assault', WORLDKNOWLEDGE_GAMEPLAY_FACTS_THEFT: 'Theft',
             WORLDKNOWLEDGE_GAMEPLAY_FACTS_PICKPOCKET: 'Pickpocketing', WORLDKNOWLEDGE_GAMEPLAY_BGL_ENABLED: 'Background Life Teaches NPCs',
             WORLDKNOWLEDGE_GAMEPLAY_KNOWS_BGL_COUNTS: 'Background Life Conversations', WORLDKNOWLEDGE_GAMEPLAY_BGL_FACTS: 'Fight Facts',
@@ -650,18 +649,16 @@ SynthUi.page('settings', ctx => {
             .map(key => [key, ['CORE_CONNECTOR_DECISION', 'CORE_CONNECTOR_SMALL']])),
         CORE_CONNECTOR_SUMMARY: ['CORE_CONNECTOR_LARGE'], CORE_CONNECTOR_MEDIUMTERM: ['CORE_CONNECTOR_LARGE'], CORE_CONNECTOR_PROFILES: ['CORE_CONNECTOR_LARGE'],
         BGL_LIFE_CONNECTOR: ['CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_PROFILES'],
-        RELLLM_CONNECTOR: ['CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_PROFILES'],
         QUEST_DRAFTS_CONNECTOR: ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_LARGE'],
         CORE_CONNECTOR_DIARY: ['CORE_CONNECTOR_LARGE'],
         CORE_CONNECTOR_DECISION: ['CORE_CONNECTOR_SMALL'], CORE_CONNECTOR_TWO_STEP: ['CORE_CONNECTOR_SMALL'], CORE_CONNECTOR_SCENECLASSIFIER: ['CORE_CONNECTOR_SMALL'],
         CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM: ['CORE_CONNECTOR_DECISION'],
     };
     // With Single Model Mode on, these use the Standard chat mode when nothing else is set.
-    const STANDARD = ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES', 'BGL_LIFE_CONNECTOR', 'RELLLM_CONNECTOR', 'CORE_CONNECTOR_DIRECTOR'];
+    const STANDARD = ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_DIRECTOR'];
     // Connector routes where empty/unset inherits Large Tasks Model while explicit 0 means Off.
-    const OFF_AND_INHERIT = new Set(['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM']);
+    const OFF_AND_INHERIT = new Set(['BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM']);
     const EMPTY_LABELS = {
-        RELLLM_CONNECTOR: 'Use large tasks model',
         BGL_LIFE_CONNECTOR: 'Use large tasks model',
         CORE_CONNECTOR_MEDIUMTERM: 'Use large tasks model',
     };
@@ -1891,7 +1888,7 @@ SynthUi.page('settings', ctx => {
                     panel.append(h('section', {class: 'synth-card st-card st-guide'}, guideHeading, h('ul', {class: 'st-guide-list'},
                         h('li', {}, h('b', {text: 'Chat model'}), ' handles NPC dialogue.'),
                         h('li', {}, h('b', {text: 'Small tasks model'}), ' handles rewrites and Auto Chat.'),
-                        h('li', {}, h('b', {text: 'Large tasks model'}), ' writes memories, biographies, Background Life, relationships, quests and your diary.'),
+                        h('li', {}, h('b', {text: 'Large tasks model'}), ' writes memories, biographies, Background Life, quests and your diary.'),
                         h('li', {}, h('b', {text: 'Decision model'}), ' picks actions, speakers and moods. The small model can fill in.'),
                         h('li', {}, h('b', {text: 'Backups'}), ' take over if the main model is unavailable.'))));
                 }

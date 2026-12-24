@@ -25,7 +25,6 @@ use Synth\Workers\MemorySources\MemorySourcesWorker;
 use Synth\Workers\Player2\Player2HealthWorker;
 use Synth\Workers\Profiles\DynamicProfileWorker;
 use Synth\Workers\Profiles\ProfileAutofillWorker;
-use Synth\Workers\Relationships\RelationshipWorker;
 use Synth\Workers\Sentiments\SentimentWorker;
 use Synth\Workers\GameplayWorldKnowledge\GameplayWorldKnowledgeWorker;
 use Synth\Workers\RumorJudge\RumorJudgeWorker;
@@ -43,7 +42,6 @@ final class WorkerRegistry
         MemorySourcesWorker::NAME => MemorySourcesWorker::class,
         MemoryEmbeddingWorker::NAME => MemoryEmbeddingWorker::class,
         MiddleTermWorker::NAME => MiddleTermWorker::class,
-        RelationshipWorker::NAME => RelationshipWorker::class,
         SentimentWorker::NAME => SentimentWorker::class,
         DynamicProfileWorker::NAME => DynamicProfileWorker::class,
         BiographyAutofillWorker::NAME => BiographyAutofillWorker::class,
@@ -79,7 +77,6 @@ final class WorkerRegistry
             MemorySourcesWorker::NAME,
             MemoryEmbeddingWorker::NAME,
             MiddleTermWorker::NAME,
-            RelationshipWorker::NAME,
             SentimentWorker::NAME,
             DynamicProfileWorker::NAME,
             BiographyAutofillWorker::NAME,
@@ -109,7 +106,6 @@ final class WorkerRegistry
     public const FIXED_SECONDS = [
         WaitDiaryWorker::NAME => 5,
         MemoryContextWorker::NAME => 5,
-        RelationshipWorker::NAME => 5,
         MiddleTermWorker::NAME => 5,
         DynamicProfileWorker::NAME => 5,
         Player2HealthWorker::NAME => 5,

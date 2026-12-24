@@ -586,19 +586,11 @@ final class HistoryRollbackDao
             ['core_diary_input', ['id'], 'core_diary_input_source', ['input_id']],
             // Each publication owns a unique input. Reject an out-of-scope input instead of leaving its checkpoint.
             ['core_diary_input', ['id'], 'core_diary_result', ['input_id']],
-            ['core_relationship_evaluation', ['id'], 'core_relationship_evaluation_source', ['evaluation_id']],
-            ['core_relationship_interaction_evaluation', ['id'], 'core_relationship_interaction_prior', ['interaction_id']],
         ];
         // Only owner markers point back to the fixed history set. Never follow the other sources
         // of a batch, input or publication. A note share, for example, owns a marker distinct from its read.
         foreach ([
             'core_middleterm_replacement' => 'history_event_id',
-            'core_relationship_response_source' => 'response_history_event_id',
-            'core_relationship_evaluation' => 'response_history_event_id',
-            'core_relationship_interaction_evaluation' => 'response_history_event_id',
-            'core_relationship_result_prior' => 'result_history_event_id',
-            'core_relationship_interaction_result_prior' => 'result_history_event_id',
-            'core_relationship_revision_source' => 'relationship_history_event_id',
         ] as $table => $marker) {
             $references[] = ['core_history_event', ['id'], $table, [$marker]];
         }
@@ -734,11 +726,11 @@ final class HistoryRollbackDao
                 throw new \RuntimeException('save rollback found an unexpected foreign key name');
             }
             $references[] = [(string) $row['child'], $childColumns, (string) $row['parent'], $parentColumns];
-            // A publication reached via another FK still needs its own offered event. These three
+            // A publication reached via another FK still needs its own offered event. These two
             // junctions use history_event_id for evidence only and are checked against their owners.
             if ($row['parent'] === 'core_history_event' && $childColumns === ['history_event_id']
                 && !in_array($row['child'], ['core_memory_batch_source',
-                    'core_diary_input_source', 'core_relationship_evaluation_source'], true)) {
+                    'core_diary_input_source'], true)) {
                 $references[] = ['core_history_event', ['id'], (string) $row['child'], $childColumns];
             }
         }

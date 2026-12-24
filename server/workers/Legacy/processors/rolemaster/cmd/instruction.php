@@ -5,8 +5,6 @@ require_once(__DIR__ . '/../../../../../managers/ActionsManager/Native/synth_com
 require_once(\Synth\Bootstrap::engineRoot() . ("/lib/" . \Synth\Bootstrap::config('DBDRIVER') . ".class.php"));
 if (!\Synth\Bootstrap::has('db')) { \Synth\Bootstrap::set('db', new sql()); }
 
-require_once(\Synth\Bootstrap::engineRoot() . "/managers/Relationships/Legacy/RelationshipManager.php");
-
 \Synth\Bootstrap::set('ENGINE_PATH', \Synth\Bootstrap::engineRoot()); // Todo, make this uniform
 
 \Synth\Bootstrap::set('active_profile', md5("The Narrator"));
@@ -86,17 +84,6 @@ if (!\Synth\Bootstrap::has('SYNTH_CORE_CURRENT_CONNECTOR_DATA') ) {
                 . ($boredSeedActor !== "" ? $boredSeedActor : "not provided") . "\n";
             $historyData .= "Nearby eligible actors: "
                 . implode(", ", array_values($boredActorMap)) . "\n\n";
-        }
-
-        require_once $enginePath . "managers/Relationships/Native/relationship_runtime.php";
-        if (synthRelationshipSettingEnabled()) {
-            // Get nearby NPCs from the same spatially scoped source used by normal turns.
-            $nearbyNpcsRaw = DataBeingsInCloseRange();
-            $nearbyNpcsList = array_filter(array_map('trim', explode('|', $nearbyNpcsRaw)));
-            $relContext = RelationshipManager::buildDirectorContext($nearbyNpcsList);
-            if (!empty($relContext)) {
-                $historyData .= "\n" . $relContext . "\n";
-            }
         }
 
         // Function stuff

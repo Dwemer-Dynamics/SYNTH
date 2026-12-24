@@ -119,19 +119,6 @@ function synthNpcManagerHistory(array $input): array
     $visibleTypesWhere = synthBuildVisibleEventLogWhereClause(\Synth\Bootstrap::db(), '', $hiddenEventTypes);
     $eventTypes = synthNpcManagerDao()->historyTypeCounts($allowedEventTypes, $visibleTypesWhere, $peopleWhere);
 
-    // Relationship changes are virtual rows read from this NPC's history snapshots.
-    // Fetched regardless of the selected type so the type filter can always offer them.
-    $relationshipRows = synthRelationshipTimelineIsVisible('', $hiddenEventTypes)
-        ? synthFetchRelationshipTimelineChanges(\Synth\Bootstrap::db(), [
-            'npc_id' => intval($npc['id'] ?? 0),
-            'limit' => $limit,
-            'scan_limit' => 400,
-        ])
-        : [];
-    $relationshipRowsVisible = synthRelationshipTimelineIsVisible($selectedEventType, $hiddenEventTypes)
-        ? $relationshipRows
-        : [];
-
     $events = array_map(static function ($row) {
         $gamets = intval($row['gamets'] ?? 0);
         return [
@@ -149,31 +136,7 @@ function synthNpcManagerHistory(array $input): array
         ];
     }, (array)$rows);
 
-    $relationshipEvents = array_map(static function ($row) {
-        return [
-            'rowid' => 0,
-            'virtual' => true,
-            'type' => (string)($row['type'] ?? 'relationship'),
-            'data' => (string)($row['data'] ?? ''),
-            'detail' => (string)($row['detail'] ?? ''),
-            'history_id' => intval($row['history_id'] ?? 0),
-            'source' => (string)($row['source'] ?? ''),
-            'source_label' => (string)($row['source_label'] ?? ''),
-            'change_count' => intval($row['change_count'] ?? 0),
-            'recipients' => array_values(array_filter(array_merge(
-                [(string)($row['npc_name'] ?? '')],
-                (array)($row['targets'] ?? [])
-            ), 'strlen')),
-            'gamets' => intval($row['gamets'] ?? 0),
-            'fallout_time' => (string)($row['fallout_time'] ?? ''),
-            'local_time' => (string)($row['local_time'] ?? ''),
-            'localts' => intval($row['localts'] ?? 0),
-            'ts' => 0,
-            'manual_injection' => false,
-        ];
-    }, $relationshipRowsVisible);
-
-    $mergedEvents = synthMergeRelationshipTimelineRows($events, $relationshipEvents, true, count($events) < $limit);
+    $mergedEvents = $events;
 
     $eventTypeOptions = array_map(static function ($row) {
         return [
@@ -181,15 +144,6 @@ function synthNpcManagerHistory(array $input): array
             'total' => intval($row['total'] ?? 0),
         ];
     }, (array)$eventTypes);
-    if ($relationshipRows !== [] && synthRelationshipTimelineIsVisible('', $hiddenEventTypes)) {
-        $eventTypeOptions[] = [
-            'type' => synthRelationshipTimelineEventType(),
-            'total' => count($relationshipRows),
-        ];
-        usort($eventTypeOptions, static function ($a, $b) {
-            return strcasecmp((string)($a['type'] ?? ''), (string)($b['type'] ?? ''));
-        });
-    }
 
     return [
         'npc' => ['id' => intval($npc['id'] ?? 0), 'name' => $npcName],

@@ -1,6 +1,6 @@
 # Workers
 
-Background jobs that need no player interaction (memory, relationships, profile completion, TTS
+Background jobs that need no player interaction (memory, sentiments, profile completion, TTS
 queues). One folder per worker: `workers/<Name>/`, namespace `Synth\Workers\<Name>\*`.
 
 ## Rules every worker follows
@@ -41,7 +41,6 @@ later), so the contracts survive that change unchanged.
 | `memory-sources` | `MemorySources/MemorySourcesWorker` | native: copies published diaries and Background Life diary entries into `core_memory` as `source_type='diary'`, no LLM call |
 | `memory-embedding` | `MemoryEmbedding/MemoryEmbeddingWorker` | native: MiniMe vectors for summaries and diaries published without one |
 | `middleterm` | `Memory/MiddleTermWorker` | native: `synth_middleterm_dispatch()`, then `workers/Legacy/task_dispatch.php middleterm-legacy` once |
-| `relationship` | `Relationships/RelationshipWorker` | `workers/Relationships/relationship_dispatch.php` (thin hook over `Relationships/RelationshipRunner`) |
 | `dynamicprofile` | `Profiles/DynamicProfileWorker` | manager task `dynamicprofile`, via `workers/Legacy/task_dispatch.php` |
 | `biography-autofill` | `BiographyAutofill/BiographyAutofillWorker` | native: a first biography for blank, unlocked NPCs that answered `BIOGRAPHY_AUTOFILL_MIN_LINES` lines (`CharacterManager/BiographyGenerator`, one LLM call per NPC); off unless `BIOGRAPHY_AUTOFILL_ENABLED` |
 | `bgl-track` | `BglTrack/BglTrackWorker` | native: Background Life automatic enrolment and `actors.positions` reads of roster NPCs, then the encounters they show (`managers/BglManager`, `BGL_ENCOUNTERS`), no LLM; off unless `BGL_ENABLED` |
@@ -75,7 +74,7 @@ supervisor and through `workers/Legacy/manager.php` at once is safe but redundan
 dispatch script cannot count without reserving work; `--check` therefore only says "a pass is worth trying". A
 native worker class replaces its adapter when the logic moves out of the script.
 
-`workers/Speech/tts_worker.php <job-id>` (one speech job), `workers/Memory/memory_worker.php` and `workers/Relationships/relationship_worker.php` (the latter is a hook into `Relationships/RelationshipRunner`)
+`workers/Speech/tts_worker.php <job-id>` (one speech job) and `workers/Memory/memory_worker.php`
 are the per-job runners that the dispatchers launch; they are the work itself. `Speech/npc_tts_worker.php`,
 `Speech/player_tts_worker.php` and `Profiles/profile_autofill_worker.php` are the per-job runners the request path
 launches (deferred NPC speech, player menu speech, profile autofill).
@@ -94,7 +93,7 @@ The supervisor runs one **lane** per process (`WorkerRegistry::LANES`), so slow 
 
 | Lane | Workers | Cadence (`WorkerRegistry::FIXED_SECONDS`) |
 | --- | --- | --- |
-| `general` | `wait-diary`, `memory-context`, `memory-sources`, `memory-embedding`, `middleterm`, `relationship`, `dynamicprofile`, `biography-autofill`, `bgl-track`, `bgl-life`, `bgl-letters`, `player2health`, `extension-events`, `rumor-scan`, `rumor-judge` | 5 seconds after each run, what the manager's tick was; `memory-sources`, `memory-embedding`, `biography-autofill`, `bgl-track`, `bgl-life`, `rumor-scan` and `rumor-judge` have no fixed cadence (idle back-off, woken by earlier workers' progress or a wake signal) |
+| `general` | `wait-diary`, `memory-context`, `memory-sources`, `memory-embedding`, `middleterm`, `sentiments`, `dynamicprofile`, `biography-autofill`, `bgl-track`, `bgl-life`, `bgl-letters`, `player2health`, `extension-events`, `rumor-scan`, `rumor-judge` | 5 seconds after each run, what the manager's tick was; `memory-sources`, `memory-embedding`, `biography-autofill`, `bgl-track`, `bgl-life`, `rumor-scan` and `rumor-judge` have no fixed cadence (idle back-off, woken by earlier workers' progress or a wake signal) |
 | `automations` | `automations` | 5 seconds after each run (one run lasts up to 60 seconds while there is work) |
 | `automationmodels` | `automation-models` | idle back-off, woken by a script's question |
 | `speech` | `tts` | 1 second after each run (10-second dispatch window, the dispatcher polls every 0.5 s inside it) |
@@ -123,13 +122,13 @@ restarted if it exits. `bin/synth-services.sh run` is that supervisor in the for
 `examples/services/` has an example start wrapper, cron entry and logrotate file. `SYNTH_LEGACY_MANAGER=1` (or `bin/synth-services.sh run --legacy-manager`) starts the previous runtime instead,
 the shell speech loop plus `workers/Legacy/manager.php`; it stays for one release and is also used when
 `vendor/autoload.php` is missing. Do not run both at once: the legacy manager's `native_memory` (memory-context,
-memory-sources, memory-embedding), `native_diary` (wait-diary) and `native_relationship` tasks are hooks over the
+memory-sources, memory-embedding) and `native_diary` (wait-diary) tasks are hooks over the
 same registry workers.
 
 ## Legacy
 
 The process scripts here (`Legacy/manager.php`, `Legacy/task_dispatch.php`, `Legacy/processors/`, and the
-`*_worker.php` and `*_dispatch.php` scripts in `Speech/`, `Memory/`, `Relationships/` and `Profiles/`) moved from
+`*_worker.php` and `*_dispatch.php` scripts in `Speech/`, `Memory/` and `Profiles/`) moved from
 `service/` and `processor/` in R09 and are frozen for new features. A new worker is a class here, started from
 `bin/`; the legacy supervisor gets at most a thin hook that launches it.
 See [docs/SERVER-FILE-LAYOUT.md](../docs/SERVER-FILE-LAYOUT.md).

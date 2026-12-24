@@ -29,7 +29,7 @@ final class Quickstart
         'SENTIMENTS_CONNECTOR_ID' => 'Sentiment Relationships Model',
         'CORE_CONNECTOR_SUMMARY' => 'Event Summaries Model', 'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections Model',
         'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Mood Model', 'CORE_CONNECTOR_PROFILES' => 'Biography Model',
-        'CORE_CONNECTOR_DIRECTOR' => 'Director Model', 'RELLLM_CONNECTOR' => 'Relationship Model',
+        'CORE_CONNECTOR_DIRECTOR' => 'Director Model',
         'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Lore Lookup Model'];
     /** Global feature switches paused by local-model Quickstart unless Single Model Mode is on. */
     public const LOCAL_PAUSE_SETTINGS = ['SENTIMENTS_ENABLED' => 'Sentiment Relationships'];

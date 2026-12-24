@@ -52,7 +52,7 @@ final class ReplySentences
     }
 
     // Return byte offsets before and after the separator so UTF-8 punctuation and closing marks stay intact.
-    // The ordinary pipeline protects inline directions and relationship commands until they close.
+    // The ordinary pipeline protects inline directions until they close.
     public static function boundaries(string $text, bool $final, bool $legacy = false): \Generator
     {
         $offset = 0;
@@ -63,7 +63,7 @@ final class ReplySentences
             $sentence = trim(substr($text, $start, $end - $start));
             if ($space !== '' && self::continuesSentence($sentence, $text, $offset, $final)) continue;
             if (!preg_match('/[\p{L}\p{N}]/u', $sentence)) continue;
-            if ($legacy && (\hasUnclosedSingleAsteriskBlock($sentence) || \synth_relationship_has_open_command($sentence))) {
+            if ($legacy && \hasUnclosedSingleAsteriskBlock($sentence)) {
                 continue;
             }
             yield [$end, $offset];
@@ -76,7 +76,7 @@ final class ReplySentences
     {
         foreach (self::boundaries($text, false, true) as [$end]) {
             if ($minimum === self::FIRST_LINE_MIN_CHARS) {
-                $spoken = trim(\synth_relationship_strip_commands(substr($text, 0, $end)));
+                $spoken = trim(substr($text, 0, $end));
                 if (mb_strlen($spoken) < $minimum || !preg_match('/[\p{L}\p{N}]/u', $spoken)) continue;
             } elseif ($minimum > 0 && $end - 1 <= $minimum) {
                 continue;

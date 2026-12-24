@@ -361,22 +361,13 @@ final class NpcMasterRowsDao
     }
 
     /** Rolls unlocked legacy NPC rows back to their newest history at or before this game time; what query returns. */
-    public function restoreLegacyRows(mixed $timestamp, bool $neverClearRelationshipData): mixed
+    public function restoreLegacyRows(mixed $timestamp): mixed
     {
-        $preserveRelationshipDataSql = $neverClearRelationshipData ? 'TRUE' : 'FALSE';
-        // Preserve user-controlled memory, diary, and locked relationship settings while rolling back save-scoped history.
+        // Preserve user-controlled memory and diary settings while rolling back save-scoped history.
         $query = "WITH deleted AS (
     DELETE FROM core_npc AS c
     WHERE c.npc_name<>'The Narrator' AND c.actor_identity_id IS NULL and COALESCE(c.lock_profile,0)=0
     and COALESCE(c.gamets_last_updated,0)>0
-    and (
-        NOT {$preserveRelationshipDataSql}
-        OR EXISTS (
-            SELECT 1 FROM core_npc_history eligible_history
-            WHERE eligible_history.npc_id = c.id
-              AND (eligible_history.gamets_last_updated <= $timestamp OR eligible_history.gamets_last_updated IS NULL)
-        )
-    )
     RETURNING c.id, c.extended_data AS current_extended_data
 ),
 persistent AS (
@@ -388,17 +379,9 @@ persistent AS (
             FROM jsonb_each(COALESCE(d.current_extended_data, '{}'::jsonb)) AS entry
             WHERE entry.key = ANY (ARRAY[
                 'individual_memory_enabled', 'middle_term_enabled', 'salutation_after_a_while',
-                'auto_diary_enabled', 'auto_diary_wait_enabled', 'relationships_locked'
+                'auto_diary_enabled', 'auto_diary_wait_enabled'
             ])
-        ), '{}'::jsonb) AS persistent_settings,
-        CASE WHEN {$preserveRelationshipDataSql} THEN COALESCE((
-            SELECT jsonb_object_agg(entry.key, entry.value)
-            FROM jsonb_each(COALESCE(d.current_extended_data, '{}'::jsonb)) AS entry
-            WHERE entry.key = ANY (ARRAY[
-                'relationships', 'relationships_analyzed', 'relationships_inferred',
-                'relationships_last_eval', 'relationships_model', 'relationships_updated'
-            ])
-        ), '{}'::jsonb) ELSE '{}'::jsonb END AS preserved_relationships
+        ), '{}'::jsonb) AS persistent_settings
     FROM deleted d
 ),
 restore AS (
@@ -427,19 +410,10 @@ restore AS (
         (
             (COALESCE(h.extended_data, '{}'::jsonb) - '_synth_history_source') - ARRAY[
                 'individual_memory_enabled', 'middle_term_enabled', 'salutation_after_a_while',
-                'auto_diary_enabled', 'auto_diary_wait_enabled', 'relationships_locked'
+                'auto_diary_enabled', 'auto_diary_wait_enabled'
             ]::text[]
-            - CASE WHEN {$preserveRelationshipDataSql} THEN ARRAY[
-                'relationships', 'relationships_analyzed', 'relationships_inferred',
-                'relationships_last_eval', 'relationships_model', 'relationships_updated'
-            ]::text[] ELSE ARRAY[]::text[] END
             || d.persistent_settings
-        ) || CASE
-            WHEN {$preserveRelationshipDataSql} THEN d.preserved_relationships
-            WHEN COALESCE((d.current_extended_data->>'relationships_locked')::boolean, false)
-                THEN jsonb_build_object('relationships', COALESCE(d.current_extended_data->'relationships', '{}'::jsonb))
-            ELSE '{}'::jsonb
-        END AS extended_data,
+        ) AS extended_data,
         h.md5,
         h.gamets_last_updated,
         h.core,

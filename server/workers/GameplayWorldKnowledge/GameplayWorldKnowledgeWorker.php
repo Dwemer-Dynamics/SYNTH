@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Cursor-driven Gameplay World Knowledge worker: processes new events, relationship changes,
+ * Cursor-driven Gameplay World Knowledge worker: processes new events,
  * Background Life encounters/letters, and due rumor spread steps into core_worldknowledge_update
  * and core_worldknowledge_gameplay_contact inside short database-only transactions.
  *

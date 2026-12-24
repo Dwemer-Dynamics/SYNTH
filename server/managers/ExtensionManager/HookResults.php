@@ -33,7 +33,6 @@ final class HookResults
             Hooks::DIALOGUE_RESPONSE_SCHEMA => self::schema(...),
             Hooks::DIALOGUE_REPLY_PARSED => static fn(array $r, array $i): bool => self::onlyText($r, $i, self::MAX_LINE_TEXT, true),
             Hooks::TTS_TEXT => static fn(array $r, array $i): bool => self::onlyText($r, $i, self::MAX_LINE_TEXT, false),
-            Hooks::RELATIONSHIP_EVALUATION_CONTEXT => self::contextLines(...),
             default => null,
         };
     }
@@ -76,23 +75,6 @@ final class HookResults
         if (!is_array($listeners) || !array_is_list($listeners) || count($listeners) > self::MAX_LISTENERS) return false;
         foreach ($listeners as $name) {
             if (!is_string($name) || trim($name) === '' || mb_strlen($name) > self::MAX_LISTENER_CHARS) return false;
-        }
-        return true;
-    }
-
-    /**
-     * relationship.evaluation.context may change `lines` only: at most 8 different single-line texts of 1 to 500 characters.
-     * The identity of the exchange (playthrough, characters, game time) is fixed.
-     */
-    public static function contextLines(array $result, array $input): bool
-    {
-        if (!self::sameExcept($result, $input, ['lines'])) return false;
-        $lines = $result['lines'] ?? null;
-        if (!is_array($lines) || !array_is_list($lines) || count($lines) > self::MAX_CONTEXT_LINES
-            || count(array_unique($lines, SORT_REGULAR)) !== count($lines)) return false;
-        foreach ($lines as $line) {
-            if (!is_string($line) || !mb_check_encoding($line, 'UTF-8') || trim($line) === '' || mb_strlen($line) > self::MAX_CONTEXT_LINE
-                || preg_match('/[\r\n\x00]/', $line) === 1) return false;
         }
         return true;
     }

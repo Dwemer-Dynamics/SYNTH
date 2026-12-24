@@ -8,8 +8,7 @@ namespace Synth\Managers\ExtensionManager;
 // observes. Names follow chevo where SYNTH has the same moment (README.md lists where each one fires).
 //
 // API 1.1 added the hooks marked below to the four of 1.0 (the 1.0 names and payloads are unchanged), so every
-// extension written for 1.0 still loads: a manifest asking for ^1.0 is accepted by a 1.1 host. API 1.2 added
-// relationship.evaluation.context, which runs in the relationship worker, never while the game waits. API 1.3 adds no hook: it
+// extension written for 1.0 still loads: a manifest asking for ^1.0 is accepted by a 1.1 host. API 1.3 adds no hook: it
 // adds the manifest's `content` and the automations permission.
 final class Hooks
 {
@@ -29,8 +28,6 @@ final class Hooks
     public const DIALOGUE_RESPONSE_SCHEMA = 'dialogue.response.schema';
     public const DIALOGUE_REPLY_PARSED = 'dialogue.reply.parsed';
     public const TTS_TEXT = 'tts.text';
-    // 1.2
-    public const RELATIONSHIP_EVALUATION_CONTEXT = 'relationship.evaluation.context';
 
     // ---- Events: observe only; their result and failures never reach the caller. ----
 
@@ -62,7 +59,7 @@ final class Hooks
     public const FILTERS = [
         self::DIALOGUE_CONTEXT_SECTIONS, self::DIALOGUE_PROMPT_MESSAGES, self::API_REQUEST, self::API_RESPONSE,
         self::GAME_EVENT_RECEIVED, self::DIALOGUE_REQUEST_RECEIVED, self::DIALOGUE_LISTENER_RESOLVED,
-        self::DIALOGUE_RESPONSE_SCHEMA, self::DIALOGUE_REPLY_PARSED, self::TTS_TEXT, self::RELATIONSHIP_EVALUATION_CONTEXT,
+        self::DIALOGUE_RESPONSE_SCHEMA, self::DIALOGUE_REPLY_PARSED, self::TTS_TEXT,
     ];
     public const EVENTS = [
         ...self::COMMITTED_CHANGES,
