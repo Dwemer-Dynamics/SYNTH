@@ -1,38 +1,74 @@
-SYNTH Fallout 4 VR package
+SYNTH 1.0.0 -- Fallout 4 VR Package
 
-Install this package with a mod manager into Fallout 4 VR Data. It contains the
-SYNTHVR.dll client, a safe loopback-only sample configuration, the GNU GPL v3.0 project
-LICENSE, dependency license notices,
-SYNTH.esp, the VR order, Wait, inventory and NPC action controller SYNTHWait.pex with source and build provenance,
-and a deterministic file manifest. Enable SYNTH.esp for companion orders.
-CompanionOrders in [Actions] defaults to false. Enable it for Wait Here and Release Wait.
-For a supported inventory request, hold the dashboard control to review the details,
-release it and hold again to approve. Tap to decline. No approval means no exchange.
-The narrator's spawn, fast travel, kill and director requests and an NPC's offer to sell
-you an item ask the same way; a sale's item and caps then move without a second approval.
-Wait shares four slots with other orders and expires after 90 seconds. Keep the VR
-script with this package. When built, it also includes the original
-SYNTHNative.pex native API bridge, its source, minimal flags and build provenance.
-No game scripts or other mods' compiled scripts are included. Shared PEX structure
-does not establish VR VM or headset compatibility; those checks remain separate.
+Install this package as a mod in Mod Organizer 2 or Vortex into Fallout 4 VR Data. Do not
+merge a VR package into a Fallout 4 Flat install or mix SYNTHVR.dll with SYNTH.dll.
 
-Required external installs are not included: Fallout 4 VR 1.2.72, F4SEVR 0.6.21, and VR
-Address Library v1.14.0. Runtime compatibility has not been proven until the corresponding
-Windows and in-headset acceptance matrix succeeds.
-With VR Address Library v1.13.1, companion orders, the wrist menus, inventory exchange
-and world events stay off, because that release lacks addresses they need.
+What this package contains:
+- Data/F4SE/Plugins/SYNTHVR.dll (Fallout 4 VR plugin)
+- Data/SYNTH.esp (original SYNTH companion-order and wait plugin; enable it for companion
+  orders)
+- Data/Scripts/SYNTHWait.pex (VR companion order, Wait, inventory and NPC action
+  controller, with source and build provenance) and, when built,
+  Data/Scripts/SYNTHNative.pex (native API bridge with source and build provenance)
+- Data/MCM/Config/SYNTH/config.json and settings.ini (optional MCM VR pages)
+- LICENSE (GNU GPL v3.0), THIRD_PARTY_NOTICES.md, LICENSES/* dependency notices,
+  dependency-manifest.json and manifest.json
 
-F4SE Menu Framework does not support Fallout 4 VR, so this lane ships no chatbox window or
-SYNTH Control menu. Every setting and hotkey can be set in SYNTH_custom.ini. With MCM VR
-installed, the SYNTH entry in the Mod Config menu also edits the controller, wrist, haptics,
-subtitle, gesture and FRIK settings (see In-game settings below).
+No Bethesda game assets, Creation Club content, F4SEVR binaries, or other mods' compiled
+scripts are included. Shared PEX structure does not establish VR VM or headset
+compatibility; those checks remain separate.
+
+Required external installs (not included):
+- Fallout 4 VR 1.2.72
+- F4SEVR 0.6.21
+- Fallout VR Address Library v1.14.0 (with v1.13.1, companion orders, the wrist menus,
+  inventory exchange and world events stay off because that release lacks required
+  addresses)
+- A running SYNTH 1.0.0 server (see server/install.txt in the SYNTH repository)
+
+Configuration and first-start SYNTH.ini
+
+Starting in SYNTH 1.0.0, SYNTHVR.dll generates Data/F4SE/Plugins/SYNTH.ini automatically
+on first start if it does not exist, using safe loopback-only defaults
+(BaseUrl=http://127.0.0.1:8087/synth/, AllowRemote=false). An existing SYNTH.ini is never
+overwritten on upgrade.
+
+Configuration precedence is: SYNTH.ini, then MCM VR (Data/MCM/Settings/SYNTH.ini), then
+Data/F4SE/Plugins/SYNTH_custom.ini. To connect to a SYNTH server on another machine, add
+to SYNTH_custom.ini:
+
+  [Server]
+  AllowRemote=true
+  BaseUrl=http://<server LAN IP>:8087/synth/
+
+Do not put API keys, tokens, or passwords in SYNTH.ini or SYNTH_custom.ini. Configure all
+provider keys in the SYNTH server UI and keep SYNTH_custom.ini outside source control and
+release archives.
+
+Companion orders and trade approval
+
+Enable SYNTH.esp for companion orders. CompanionOrders in [Actions] defaults to false;
+enable it for Wait Here and Release Wait. For a supported inventory request, hold the
+dashboard control to review the details, release it and hold again to approve. Tap to
+decline. No approval means no exchange. The narrator's spawn, fast travel, kill and
+director requests and an NPC's offer to sell you an item ask the same way; a sale's item
+and caps then move without a second approval. Wait shares four slots with other orders and
+expires after 90 seconds. Keep the VR script with this package.
+
+In-game UI note
+
+F4SE Menu Framework and PrismaUI for Fallout 4 do not support Fallout 4 VR, so this lane
+ships no chatbox window, PrismaUI views or SYNTH Control menu. Every setting and hotkey
+can be set in SYNTH_custom.ini. With MCM VR installed, the SYNTH entry in the Mod Config
+menu also edits the controller, wrist, haptics, subtitle, gesture and FRIK settings (see
+In-game settings below).
 
 Hotkeys
 
-All eight keys are DirectInput (DIK) scan codes in the [Hotkeys] section and ship as 0,
-which means unbound. The VR client polls the desktop keyboard for them. For motion
-controllers, see Controller buttons below. SYNTH does not check INI keys for duplicates
-or for conflicts with the game or other mods.
+All hotkey entries are DirectInput (DIK) scan codes in the [Hotkeys] section and default
+to 0 (unbound). The VR client polls the desktop keyboard for them. For motion controllers,
+see Controller buttons below. SYNTH does not check INI keys for duplicates or for
+conflicts with the game or other mods.
 
   TalkToNPC       Sends 1-4096 characters of clipboard text
   ToggleVoice     Push-To-Talk; also needs [Input] PushToTalkEnabled=true
@@ -56,8 +92,8 @@ No controller, HMD or in-headset behavior of these keys has been verified.
 
 Controller buttons
 
-The [VRInput] section binds SYNTH actions to motion-controller buttons. Every action ships
-unbound. Keyboard hotkeys keep working alongside them. Example:
+The [VRInput] section binds SYNTH actions to motion-controller buttons. Every action
+defaults to unbound. Keyboard hotkeys keep working alongside them. Example:
 
   [VRInput]
   PushToTalk=Grip+RightB
@@ -207,5 +243,7 @@ it never shows a direction marker.
 
 None of this has been verified in a headset.
 
-Do not put secrets in SYNTH.ini. Use a local SYNTH_custom.ini user override and keep it
-outside source control and release archives.
+Licence
+
+SYNTH is licensed under the GNU General Public License, version 3. See LICENSE and
+THIRD_PARTY_NOTICES.md in this package.

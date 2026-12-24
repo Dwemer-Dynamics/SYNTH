@@ -1,0 +1,267 @@
+SYNTH 1.0.0 Server Installation
+===============================
+
+This document describes a local or LAN Apache 2.4, PHP 8.4, PostgreSQL 17,
+background worker and WebSocket wake-up channel installation for SYNTH 1.0.0.
+
+The default server directory in these examples is /var/www/html/synth (if you
+deploy under /var/www/html/Synthserver or another path, substitute that path in
+the Apache site configuration and service commands). The paired protocol/ folder
+from the repository root sits beside server/ (or inside the deployment root as
+configured by the deploy scripts).
+
+The Flat and VR game plugins generate Data/F4SE/Plugins/SYNTH.ini on first start
+with safe loopback defaults pointing to:
+
+    http://127.0.0.1:8087/synth/
+
+For a server on another machine, add AllowRemote=true and BaseUrl to
+Data/F4SE/Plugins/SYNTH_custom.ini on the game PC (see section 7).
+
+
+1. Requirements
+---------------
+
+Recommended server platform: Debian 13 (trixie) or Ubuntu / WSL 2 with PHP 8.4
+and PostgreSQL 17.
+
+Install the following software:
+
+- PHP 8.4 (recommended; composer.json supports PHP 8.2+ at or above the patched
+  runtime security floor enforced by tools/check-php-runtime-security.sh:
+  8.2.35, 8.3.36, 8.4.27 or 8.5.12)
+- PHP extensions: php-pgsql, php-curl, php-mbstring, php-xml, php-gd (with
+  JPEG, PNG and WebP support for gallery conversions), php-ctype, php-intl
+- Apache 2.4 or newer (with mod_rewrite, plus mod_proxy, mod_proxy_http and
+  mod_proxy_wstunnel if proxying the wake-up WebSocket)
+- Composer
+- PostgreSQL 17 with the pgvector extension (postgresql-17-pgvector) and pg_trgm
+
+On Debian 13 (trixie), PHP and Apache packages can be installed with:
+
+    sudo apt-get update
+    sudo apt-get install --yes apache2 composer \
+        php8.4 php8.4-cli libapache2-mod-php8.4 \
+        php8.4-pgsql php8.4-curl php8.4-mbstring php8.4-xml php8.4-gd php8.4-intl
+
+For PostgreSQL 17 and pgvector from the PostgreSQL apt repository (PGDG):
+
+    sudo apt-get install --yes postgresql-common
+    sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+    sudo apt-get install --yes postgresql-17 postgresql-client-17 postgresql-17-pgvector
+    pg_lsclusters
+
+Verify that a PostgreSQL 17 cluster is online on loopback port 5432.
+
+
+2. Install PHP dependencies
+---------------------------
+
+From the SYNTH server directory, install the locked production Composer
+dependencies:
+
+    cd /var/www/html/synth
+    composer install --no-dev --no-interaction --prefer-dist
+
+Do not commit or copy vendor/ from development trees that include PHPUnit.
+
+
+2a. Create writable state directories
+-------------------------------------
+
+SYNTH stores database backups in /var/lib/synth/db-backups by default
+(configurable via SYNTH_DB_BACKUP_DIR). If the folder is missing or not
+writable, the Database page reports not_ready. Create it and ensure the runtime
+log and temporary directories are writable by the account that runs Apache/PHP
+and the background workers (www-data on Debian):
+
+    sudo install -d -o www-data -g www-data -m 750 \
+        /var/lib/synth /var/lib/synth/db-backups
+    sudo install -d -o www-data -g www-data -m 750 \
+        /var/www/html/synth/log /var/www/html/synth/data/tmp \
+        /var/www/html/synth/soundcache
+
+
+3. Configure PostgreSQL 17
+--------------------------
+
+Keep PostgreSQL bound to loopback (127.0.0.1:5432). Create the database role
+and UTF-8 database if they do not exist:
+
+    sudo -u postgres psql -c "CREATE ROLE dwemer LOGIN PASSWORD 'dwemer' CREATEDB;"
+    sudo -u postgres psql -c "CREATE DATABASE synth OWNER dwemer ENCODING 'UTF8' TEMPLATE template0;"
+    sudo -u postgres psql -d synth -c "CREATE EXTENSION IF NOT EXISTS vector;"
+    sudo -u postgres psql -d synth -c "CREATE EXTENSION IF NOT EXISTS pg_trgm;"
+
+SYNTH requires a UTF-8 database because NPC metadata and extended data are
+stored as jsonb.
+
+Create the local configuration file from the template (never commit real
+credentials):
+
+    cp /var/www/html/synth/config/config.inc.tmpl.php \
+       /var/www/html/synth/config/config.inc.php
+
+Edit config/config.inc.php if your database host, port, name, username or
+password differ from the local defaults. (Existing installs using conf/conf.php
+continue to work.)
+
+Bootstrap the schema, apply the 1.0.0 baseline migration and sync the shipped
+Fallout 4 catalog packs:
+
+    cd /var/www/html/synth
+    php tools/bootstrap-database.php
+
+On Windows with WSL 2, you can also run the provided PowerShell helpers from
+server/:
+
+    powershell -ExecutionPolicy Bypass -File .\tools\create-synth-db-wsl.ps1
+    powershell -ExecutionPolicy Bypass -File .\tools\deploy-synth-wsl.ps1 -Distro <your-wsl-distro>
+
+Never pass -Reset on a database whose data you want to keep.
+
+
+4. Port map and Apache configuration
+------------------------------------
+
+SYNTH uses the following ports by default:
+
+    8087       Apache web UI, API and /synth/ endpoints (127.0.0.1 by default;
+               0.0.0.0 when serving a separate game PC on the LAN)
+    8091       notify-server.php WebSocket wake-up & Game RPC channel
+               (SYNTH_NOTIFY_PORT; 127.0.0.1 by default)
+    18095      notify-server.php internal publish API, no auth
+               (SYNTH_NOTIFY_INTERNAL_PORT; 127.0.0.1 only -- never expose)
+    12348      Background supervisor heartbeat port
+               (SYNTH_BACKGROUND_PORT; 127.0.0.1 only -- never expose)
+    5432       PostgreSQL 17 (127.0.0.1 only -- never expose)
+
+Enable the required Apache modules:
+
+    sudo a2enmod rewrite
+    sudo a2enmod proxy
+    sudo a2enmod proxy_http
+    sudo a2enmod proxy_wstunnel
+    sudo systemctl restart apache2
+
+Install the sample Apache site configuration from
+examples/apache/synth-site.conf (or tools/apache/synth.conf for the strict
+loopback WSL deploy configuration):
+
+    sudo cp /var/www/html/synth/examples/apache/synth-site.conf \
+        /etc/apache2/sites-available/synth.conf
+    sudo a2ensite synth
+    sudo apache2ctl configtest && sudo systemctl reload apache2
+
+Remove the Listen 127.0.0.1:8087 line from synth.conf if ports.conf or another
+enabled site already declares a Listen directive for port 8087.
+
+The site configuration routes /synth to /var/www/html/synth, enables .htaccess
+rules (server/.htaccess denies access to internal scripts, config/, conf/, log/,
+bin/, tools/, workers/ and managers/ by default), denies direct download of
+voice uploads, catalog backups and TTS job queues, and includes optional
+WebSocket proxy and PHP 8.4 FPM examples.
+
+
+5. Start background workers and notification server
+---------------------------------------------------
+
+Run the background service supervisor from the server directory as the same
+account that runs Apache/PHP (www-data on Debian, or your WSL runtime user):
+
+    cd /var/www/html/synth
+    bash bin/synth-services.sh start
+    bash bin/synth-services.sh status
+
+This supervises:
+
+- Worker supervisor lanes: speech, automations, automationmodels, and general
+  (memory, sentiments, diaries, profiles, world knowledge, background life)
+- Wake-up and Game RPC WebSocket channel: bin/notify-server.php
+  (verified with php bin/notify-server.php --check; set SYNTH_NOTIFY_SERVER=0
+  to disable, in which case the plugin falls back to polling)
+
+Use stop or restart with bin/synth-services.sh as needed. Logs are written to
+log/service.log.
+
+Optional automation examples live in examples/services/:
+
+- examples/services/synth-services.cron    Start services at boot
+- examples/services/synth-db-backup.cron   Nightly scheduled DB backups
+- examples/services/synth-logrotate        Rotate log/*.log files
+- examples/services/synth-start-wrapper.sh Isolate a second Synthserver instance
+
+
+6. Verify the installation
+--------------------------
+
+Check server readiness from a browser or curl:
+
+    http://127.0.0.1:8087/synth/health.php
+
+health.php answers HTTP 200 only when the PostgreSQL connection, UTF-8 encoding,
+schema, migration ledger and shipped catalog packs are all ready. Otherwise it
+answers HTTP 503 with a JSON error naming the required fix. Granular read-only
+checks are available at health.php?check=live|db|api-keys|npcs|llm|all.
+
+Open Quickstart to enter your LLM, TTS and STT provider keys:
+
+    http://127.0.0.1:8087/synth/ui/quickstart
+
+Never put provider API keys in client INI files or tracked repository files.
+
+
+7. LAN, WSL and multi-machine access
+------------------------------------
+
+The Fallout 4 PC and the SYNTH server can run on different machines (a second
+PC, Linux host, VM, or WSL 2 reached over the LAN).
+
+1. In /etc/apache2/sites-available/synth.conf, change Listen 127.0.0.1:8087 to
+   Listen 0.0.0.0:8087 (or your specific LAN IP) and replace Require local with
+   a subnet rule (for example Require ip 192.168.1.0/24) or Require all granted
+   protected by your host firewall. Reload Apache.
+2. On the game PC, create or edit Data/F4SE/Plugins/SYNTH_custom.ini:
+
+       [Server]
+       AllowRemote=true
+       BaseUrl=http://<server LAN IP>:8087/synth/
+
+3. Open the dashboard from any browser that can reach the server:
+
+       http://<server LAN IP>:8087/synth/ui/
+
+   If you access the dashboard by a custom DNS hostname instead of an IP address
+   or localhost, list that hostname in allowed_hosts in config/config.inc.php
+   (or set the SYNTH_ALLOWED_HOSTS environment variable).
+
+4. Firewall rules:
+   - Allow TCP 8087 only from the game PC and trusted LAN browsers.
+   - If you expose direct WebSocket wake-ups instead of proxying through Apache,
+     bind SYNTH_NOTIFY_HOST to your LAN address and allow TCP 8091 only from the
+     game PC.
+   - Keep ports 18095, 12348 and 5432 strictly on 127.0.0.1.
+   - On WSL 2 in NAT mode, forward only the required external port (8087) with
+     Windows portproxy, or use WSL mirrored networking.
+
+5. Optional TLS and Basic authentication for the browser UI:
+
+       sudo apt-get install --yes apache2-utils
+       sudo a2enmod auth_basic authn_file ssl
+       sudo mkdir -p /etc/synth
+       sudo htpasswd -c /etc/synth/ui.htpasswd synthadmin
+
+   Configure a dedicated TLS virtual host (for example on port 8443) with
+   AuthType Basic protecting the browser UI, and keep the game plugin on its
+   separate listener (port 8087, firewalled to the game PC only), because the
+   game plugin does not send HTTP Basic Auth credentials.
+
+   An HTTP 401 requests the Apache login; an HTTP 403 invalid_origin means the
+   request failed same-origin checks (reopen the UI at its own URL and retry).
+
+
+8. Upgrades and release policy
+------------------------------
+
+See SERVER-RELEASES.md for 1.0.0 schema baseline details, clean archive staging,
+no-wipe upgrade instructions and rollback steps.
