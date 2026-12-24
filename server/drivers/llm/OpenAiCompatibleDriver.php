@@ -155,7 +155,9 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         if (self::hasStreamError($chunk)) throw new \RuntimeException('provider_stream_malformed');
         if ($terminal === 'error' || $terminal === 'done') throw new \RuntimeException('provider_stream_malformed');
         if (!is_array($choices)) throw new \RuntimeException('provider_stream_malformed');
-        if ($terminal === 'stop' && $choices === []) {
+        $isUsageTrailer = $terminal === 'stop'
+            && ($choices === [] || (count($choices) === 1 && isset($chunk->usage) && self::isEmptyStopChoice($choices[0])));
+        if ($isUsageTrailer) {
             $usage = $chunk->usage ?? null;
             if (!is_object($usage) || isset($usage->error) || isset($chunk->content) || isset($chunk->delta)
                 || isset($chunk->message) || isset($chunk->finish_reason)) {
@@ -192,6 +194,30 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
             $terminal = 'stop';
         }
         return $content;
+    }
+
+    /** True when a trailing usage chunk repeats an empty-content stop choice (OpenRouter SSE format). */
+    private static function isEmptyStopChoice(mixed $choice): bool
+    {
+        if (!is_object($choice) || (property_exists($choice, 'index') && $choice->index !== 0)
+            || isset($choice->error) || isset($choice->message)) {
+            return false;
+        }
+        $reason = $choice->finish_reason ?? null;
+        if ($reason !== null && $reason !== 'stop') {
+            return false;
+        }
+        $delta = $choice->delta ?? null;
+        if ($delta === null) {
+            return true;
+        }
+        if (!is_object($delta) || !empty($delta->refusal) || !empty($delta->tool_calls)
+            || !empty($delta->function_call) || isset($delta->error)) {
+            return false;
+        }
+        $content = $delta->content ?? '';
+
+        return is_string($content) && $content === '';
     }
 
     // A duplicate member can hide a usage report even when the last value is null.
