@@ -40,12 +40,15 @@ final class WebSettings {
             if ($raw !== (string) $value) {
                 $definition['invalid_saved'] = true;
             }
+        } elseif (self::clearableConnector($key) && ($raw === null || trim((string) $raw) === '')) {
+            $value = $definition['default'];
         } else {
             $value = $raw === null ? $definition['default'] : synthSettingsNormalizeScalar($raw, $definition);
         }
         unset($definition['options']);
+        $isDefault = $raw === null || (self::clearableConnector($key) && trim((string) $raw) === '');
         return $definition + ($lock ? ['missing' => $row === null] : []) + [
-            'value' => $value, 'source' => $raw === null ? 'default' : 'global',
+            'value' => $value, 'source' => $isDefault ? 'default' : 'global',
             'revision' => hash('sha256', serialize(['general-v1', $key, $row, $raw === null ? $value : null])),
         ];
     }
@@ -89,15 +92,31 @@ final class WebSettings {
         return self::patchMany([$key => $value], [$key => $expected])[$key];
     }
 
+    /** Connector settings where clearing the global row restores Large Tasks Model inheritance (distinct from explicit 0 Off). */
+    private static function clearableConnector(string $key): bool {
+        return in_array($key, ['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'], true);
+    }
+
     /**
      * Writes several settings in one transaction: every key is locked and compared with its expected revision before the
-     * first write. ['clear' => true] removes the Global row of a comment-chance key, or of any key when $clear is true.
+     * first write. ['clear' => true] removes the Global row of a comment-chance key, a clearable fallback connector key,
+     * or any key when $clear is true.
      */
     public static function patchMany(array $values, array $expected, bool $clear = false): array {
         return ConfigSetting::writeSettings(static function () use ($values, $expected, $clear): array {
             self::checkTargets(array_keys($values), $expected);
             $items = [];
             foreach ($values as $key => $value) {
+                // Keep managed clearable connector rows present with empty text so synthRuntimeNeedsDbUpdates() stays false,
+                // runtime bootstrap overrides conf.sample.php defaults, and bootstrap-database.php never re-seeds legacy IDs.
+                if (self::clearableConnector($key) && $value === ['clear' => true]) {
+                    if (!ConfigManager::shared()->set('general', $key, '')) {
+                        throw new RuntimeException('The setting could not be cleared.');
+                    }
+                    self::confirmStored([$key => '']);
+                    $items[$key] = self::item($key);
+                    continue;
+                }
                 // Reserve missing keys just like a normal write, then verify physical absence before commit.
                 if (($clear || isset(CommentChance::LABELS[$key])) && $value === ['clear' => true]) {
                     if (!ConfigManager::shared()->delete('general', $key) || ConfigSetting::image($key) !== null) {

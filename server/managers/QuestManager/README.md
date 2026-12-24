@@ -97,8 +97,8 @@ active quests.
   notices; the page still edits quests.
 - **Progress.** After an NPC answered a v2 player turn (`TurnPostRequest`), `AuthoredQuestProgression` offers the
   active quests whose current step names that NPC to the Jev decision connector (`CORE_CONNECTOR_DECISION`), with
-  `none` allowed, a 0.6 confidence floor and a 4-second limit. A model answer completes at most one step. Off unless
-  `QUEST_AUTHORED_PROGRESSION_ENABLED` is on (default off: one decision call per eligible answer).
+  `none` allowed, a 0.6 confidence floor and a 4-second limit. A model answer completes at most one step. On by default
+  while `QUEST_AUTHORED_PROGRESSION_ENABLED` is unset or true (explicit `false` turns it off).
   With `QUEST_AUTHORED_PLAYER_ONLY` on (default off) the model sees only the player's line, not the NPC's answer. The page can also
   mark the current step done, restart, stop or delete a quest.
 - **Stop AI Quests in game.** The flat Utilities card asks twice, then sends control `ai_quests`/`stop_all` (capability
@@ -126,7 +126,8 @@ active quests.
   session's newest context received by then; one from before the current load never shows. The game shows each new one once in the HUD ([Quests] AiQuestNotices); the first accepted
   context after a load or a new session shows nothing, so an older save never replays old notices. No model call, no
   game command, no Pip-Boy entry or marker. VR gets none.
-- **Drafts.** With `QUEST_DRAFTS_ENABLED` on (default off: each click is a model call), the page's Generate draft sends
+- **Drafts.** On by default while `QUEST_DRAFTS_ENABLED` is unset or true (explicit `false` turns it off; drafts only
+  run when clicked), the page's Generate draft sends
   the author's idea (at most 2000 characters) and 1-8 chosen NPCs to `POST edit/quests/{pt}/generate`.
   `QuestDraftGenerator` makes one JSON completion on `QUEST_DRAFTS_CONNECTOR`, or the Summaries connector
   (`CORE_CONNECTOR_SUMMARY`) when that is 0, through Diagnose's connector call (4000 tokens, answers over 32 KiB

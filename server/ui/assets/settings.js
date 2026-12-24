@@ -649,18 +649,27 @@ SynthUi.page('settings', ctx => {
         ...Object.fromEntries(['CORE_CONNECTOR_QUEST_PROGRESS', 'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS', 'SENTIMENTS_CONNECTOR_ID']
             .map(key => [key, ['CORE_CONNECTOR_DECISION', 'CORE_CONNECTOR_SMALL']])),
         CORE_CONNECTOR_SUMMARY: ['CORE_CONNECTOR_LARGE'], CORE_CONNECTOR_MEDIUMTERM: ['CORE_CONNECTOR_LARGE'], CORE_CONNECTOR_PROFILES: ['CORE_CONNECTOR_LARGE'],
-        BGL_LIFE_CONNECTOR: ['CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_LARGE'], QUEST_DRAFTS_CONNECTOR: ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_LARGE'],
+        BGL_LIFE_CONNECTOR: ['CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_PROFILES'],
+        RELLLM_CONNECTOR: ['CORE_CONNECTOR_LARGE', 'CORE_CONNECTOR_PROFILES'],
+        QUEST_DRAFTS_CONNECTOR: ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_LARGE'],
         CORE_CONNECTOR_DIARY: ['CORE_CONNECTOR_LARGE'],
         CORE_CONNECTOR_DECISION: ['CORE_CONNECTOR_SMALL'], CORE_CONNECTOR_TWO_STEP: ['CORE_CONNECTOR_SMALL'], CORE_CONNECTOR_SCENECLASSIFIER: ['CORE_CONNECTOR_SMALL'],
         CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM: ['CORE_CONNECTOR_DECISION'],
     };
     // With Single Model Mode on, these use the Standard chat mode when nothing else is set.
-    const STANDARD = ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR'];
+    const STANDARD = ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES', 'BGL_LIFE_CONNECTOR', 'RELLLM_CONNECTOR', 'CORE_CONNECTOR_DIRECTOR'];
+    // Connector routes where empty/unset inherits Large Tasks Model while explicit 0 means Off.
+    const OFF_AND_INHERIT = new Set(['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM']);
+    const EMPTY_LABELS = {
+        RELLLM_CONNECTOR: 'Use large tasks model',
+        BGL_LIFE_CONNECTOR: 'Use large tasks model',
+        CORE_CONNECTOR_MEDIUMTERM: 'Use large tasks model',
+    };
     const inherited = key => {
         const on = name => rows.find(row => row.key === name)?.read() === true;
         for (const step of key === 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' && !on('DECISIONS_ENABLED') ? [] : INHERITS[key] || []) {
             const row = rows.find(item => item.key === step);
-            if (row?.read() > 0) {
+            if (Number(row?.read()) > 0) {
                 return [row.node.querySelector('select').selectedOptions[0].textContent,
                     'via ' + labelFor(step, labels) + (key === 'CORE_CONNECTOR_DIARY' ? ', for your diary only' : '')];
             }
@@ -1063,19 +1072,29 @@ SynthUi.page('settings', ctx => {
             }};
         }
         if (type.startsWith('foreign:') || values) {
+            const offAndInherit = type.startsWith('foreign:core_llm_connector:') && OFF_AND_INHERIT.has(definition.key);
+            const emptyLabel = EMPTY_LABELS[definition.key] || '— None —';
             const choices = type.startsWith('foreign:core_profiles:')
                 ? [['0', '— None —'], ...profiles.map(item => [String(item.id), item.label || 'Profile #' + item.id])]
                 : type.startsWith('foreign:core_music_connector:')
                 ? [['0', 'Off'], ...musicConnectors.map(item => [String(item.id), item.label || item.service || 'Music #' + item.id])]
+                : offAndInherit
+                ? [['', emptyLabel], ['0', 'Off'], ...connectors.map(item => [String(item.id), item.label || item.model || 'LLM #' + item.id])]
                 : type.startsWith('foreign:')
                 ? [['0', '— None —'], ...connectors.map(item => [String(item.id), item.label || item.model || 'LLM #' + item.id])]
                 : values.map(value => [value, extra.names?.[value] ?? value.charAt(0).toUpperCase() + value.slice(1)]);
             const select = h('select', {id, disabled}, ...choices.map(([value, text]) => h('option', {value, text})));
             const numeric = type.startsWith('foreign:') || type === 'integer';
             return {control: select, field: type.startsWith('foreign:') ? null : select,
-                connector: type.startsWith('foreign:core_llm_connector:') || type.startsWith('foreign:core_music_connector:'), read: () => (numeric ? Number(select.value) : select.value), write: value => {
-                const text = value === null || value === undefined || value === '' ? (numeric ? '0' : '') : String(value);
-                if (![...select.options].some(option => option.value === text)) select.append(h('option', {value: text, text: text === '' ? 'Not set' : text + ' (not listed)'}));
+                connector: type.startsWith('foreign:core_llm_connector:') || type.startsWith('foreign:core_music_connector:'),
+                read: () => (offAndInherit && select.value === '' ? '' : (numeric ? Number(select.value) : select.value)),
+                write: value => {
+                const text = value === null || value === undefined || value === ''
+                    ? (offAndInherit ? '' : (numeric ? '0' : ''))
+                    : String(value);
+                if (![...select.options].some(option => option.value === text)) {
+                    select.append(h('option', {value: text, text: text === '' ? emptyLabel : text + ' (not listed)'}));
+                }
                 select.value = text;
             }};
         }
@@ -1451,12 +1470,15 @@ SynthUi.page('settings', ctx => {
         select.after(current, choose);
         const paint = () => {
             const option = select.selectedOptions[0];
-            const none = !option || option.value === '0';
-            const from = none ? inherited(key) : null;
-            const [text, via] = from || [none ? (option?.textContent === 'Off' ? 'Off' : 'Not set') : option.textContent, note];
+            const offAndInherit = OFF_AND_INHERIT.has(key);
+            const explicitOff = offAndInherit && option?.value === '0';
+            const unset = !option || (offAndInherit ? option.value === '' : option.value === '0');
+            const from = unset ? inherited(key) : null;
+            const fallbackText = explicitOff ? 'Off' : (unset ? (EMPTY_LABELS[key] || (option?.textContent === 'Off' ? 'Off' : 'Not set')) : option.textContent);
+            const [text, via] = from || [fallbackText, note];
             current.replaceChildren(h('span', {class: 'st-cx-name'}, text, via ? h('span', {class: 'st-cx-via', text: ' · ' + via}) : ''));
             current.title = text + (via ? ' · ' + via : '');
-            current.classList.toggle('is-muted', none);
+            current.classList.toggle('is-muted', unset || explicitOff);
             choose.disabled = select.disabled;
         };
         const close = () => { select.closest('.st-row').classList.remove('is-choosing'); paint(); };
@@ -1869,7 +1891,7 @@ SynthUi.page('settings', ctx => {
                     panel.append(h('section', {class: 'synth-card st-card st-guide'}, guideHeading, h('ul', {class: 'st-guide-list'},
                         h('li', {}, h('b', {text: 'Chat model'}), ' handles NPC dialogue.'),
                         h('li', {}, h('b', {text: 'Small tasks model'}), ' handles rewrites and Auto Chat.'),
-                        h('li', {}, h('b', {text: 'Large tasks model'}), ' writes memories, biographies, Background Life, quests and your diary.'),
+                        h('li', {}, h('b', {text: 'Large tasks model'}), ' writes memories, biographies, Background Life, relationships, quests and your diary.'),
                         h('li', {}, h('b', {text: 'Decision model'}), ' picks actions, speakers and moods. The small model can fill in.'),
                         h('li', {}, h('b', {text: 'Backups'}), ' take over if the main model is unavailable.'))));
                 }
@@ -1981,13 +2003,15 @@ SynthUi.page('settings', ctx => {
             const value = submitted.get(row);
             try {
                 const chance = chances.has(row.key);
-                const payload = chance && value === null ? {clear: true} : value;
+                const clearable = OFF_AND_INHERIT.has(row.key) && value === '';
+                const payload = (chance && value === null) || clearable ? {clear: true} : value;
                 const answer = await api.json(url.edit('/config/' + encodeURIComponent(row.key)) + (chance ? '?scope=general' : ''), {
                     method: 'PATCH', body: {value: payload, expected_revision: revisions.get(row.key)}, purpose: api.EDIT, signal,
                 });
+                const expectedValue = clearable ? null : (row.foreign ? String(value) : value);
                 if (answer.ok !== true || answer.revision_version !== 1 || answer.item?.key !== row.key
                     || (chance && (Object.keys(answer).length !== 3 || !validChance(answer.item) || answer.item.invalid_saved))
-                    || !same(answer.item.value, row.foreign ? String(value) : value)
+                    || !same(answer.item.value, expectedValue)
                     || answer.item.revision === revisions.get(row.key)
                     || !validRevision(answer.item.revision) || !Object.hasOwn(answer.item, 'value')) {
                     throw new Error();

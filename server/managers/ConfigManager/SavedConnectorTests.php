@@ -51,15 +51,30 @@ final class SavedConnectorTests
             $this->add('Chat mode · ' . $mode['name'], 'llm', $mode['connector_id']);
         }
         foreach (self::CHAT as $key => $label) {
-            $value = $settings[$key] ?? '';
-            if (in_array($key, ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_AUTO_CHAT', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
-                'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR'], true)
-                && in_array($value, ['', '0', 0], true)) {
-                $value = ModelSlot::role($key, $settings);
+            $value = $settings[$key] ?? null;
+            $explicitOff = ($value === '0' || $value === 0)
+                && in_array($key, ['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'], true);
+            if (!$explicitOff && in_array($key, ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_AUTO_CHAT', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
+                'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR', 'RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR'], true)
+                && in_array($value, [null, '', '0', 0], true)) {
+                if ($key === 'RELLLM_CONNECTOR') {
+                    $value = \Synth\Managers\Relationships\RelationshipSettings::connectorId($settings) ?? 0;
+                } elseif ($key === 'BGL_LIFE_CONNECTOR') {
+                    $value = \Synth\Managers\BglManager\BglInnerLife::connectorId($settings) ?? 0;
+                } else {
+                    $value = ModelSlot::role($key, $settings);
+                }
                 if ($value > 0) {
-                    $label .= in_array($key, ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_AUTO_CHAT'], true)
-                        ? ($value === (int) ($settings['CORE_CONNECTOR_PLAYER'] ?? 0) ? ' (Reword)' : ' (Small)')
-                        : ($value === (int) ($settings['CORE_CONNECTOR_LARGE'] ?? 0) ? ' (Large)' : ' (Standard)');
+                    if (in_array($key, ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_AUTO_CHAT'], true)) {
+                        $label .= $value === (int) ($settings['CORE_CONNECTOR_PLAYER'] ?? 0) ? ' (Reword)' : ' (Small)';
+                    } elseif ($value === (int) ($settings['CORE_CONNECTOR_LARGE'] ?? 0)) {
+                        $label .= ' (Large)';
+                    } elseif (in_array($key, ['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR'], true)
+                        && $value === (int) ($settings['CORE_CONNECTOR_PROFILES'] ?? 0)) {
+                        $label .= ' (Biography)';
+                    } else {
+                        $label .= ' (Standard)';
+                    }
                 }
             }
             $this->add($label, 'llm', $value);

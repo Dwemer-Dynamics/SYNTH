@@ -4,8 +4,8 @@
  * Writes a draft AI quest from the author's idea and the NPCs they chose, with one JSON completion (chevo's
  * QuestAuthoring\QuestDraftGenerator, in Fallout 4 terms).
  *
- * - Off unless QUEST_DRAFTS_ENABLED is on. The connector is QUEST_DRAFTS_CONNECTOR, or the Summaries connector
- *   (CORE_CONNECTOR_SUMMARY) when that is 0; it must be one of the JSON chat drivers Diagnose uses.
+ * - On by default when QUEST_DRAFTS_ENABLED is unset or true (explicit false turns it off). The connector is
+ *   QUEST_DRAFTS_CONNECTOR, or the Summaries connector (CORE_CONNECTOR_SUMMARY) when that is 0; it must be one of the JSON chat drivers Diagnose uses.
  * - It refuses before any model call when drafts are off, there is no usable connector, the idea is blank or longer than
  *   MAX_IDEA_CHARS, or the NPCs are not 1 to 8 distinct NPCs of the playthrough.
  * - The answer must be a QuestDefinition whose NPCs are only the chosen ones. A reward the model writes is dropped:
@@ -46,7 +46,7 @@ final class QuestDraftGenerator
     {
         try {
             $config = \Synth\Managers\ConfigManager\ConfigManager::shared();
-            $enabled = $config->effective(self::ENABLED_SETTING) === true;
+            $enabled = $config->effective(self::ENABLED_SETTING) !== false;
             $id = (int) ($config->effective(self::CONNECTOR_SETTING) ?? 0);
             $connector = $enabled ? ServerLogAssistant::connector($id > 0 ? $id : null) : null;
         } catch (Throwable) {

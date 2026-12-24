@@ -49,8 +49,11 @@
         return `${prefix}/api/v1/edit`;
     };
 
+    const mounted = new WeakSet();
+
     function mount(host, options) {
         if (!host || !options) return null;
+        mounted.add(host);
         const playthroughId = String(options.playthroughId || '').trim();
         const sourceId = Number(options.sourceId || 0);
         const npcName = String(options.npcName || `NPC #${sourceId}`);
@@ -71,7 +74,10 @@
         const statusLine = el('p', { class: 'synth-status', role: 'status', text: 'Loading sentiment relationships…' });
         const settingsLine = el('p', { class: 'synth-muted', hidden: true });
         const labelsRow = el('div', { class: 'synth-sentiments-labels', 'aria-label': 'Relationship labels' });
-        const vectorList = el('div', { class: 'synth-sentiments-vector', 'aria-label': 'Sentiment feelings' });
+        const vectorList = el('div', { class: 'synth-sentiments-vector', 'aria-label': 'Sentiment feelings', hidden: true });
+        const zeroList = el('div', { class: 'synth-sentiments-zero-list' });
+        const zeroSummary = el('summary', { text: 'Zero Feelings (0)' });
+        const zeroDetails = el('details', { class: 'synth-sentiments-zero', hidden: true }, zeroSummary, zeroList);
         const historyDetails = el('details', { class: 'synth-sentiments-history', hidden: true },
             el('summary', { text: 'Recent snapshots' }),
             el('ul', { class: 'synth-sentiments-history-list' })
@@ -91,6 +97,7 @@
             settingsLine,
             labelsRow,
             vectorList,
+            zeroDetails,
             actionsRow,
             recalcStatus,
             reportStatus,
@@ -153,22 +160,40 @@
             }
 
             vectorList.replaceChildren();
+            zeroList.replaceChildren();
+            const drawRow = (dimension, value) => {
+                const bar = el('span', {
+                    class: HOSTILE.has(dimension) ? 'synth-sentiment-bar is-hostile' : 'synth-sentiment-bar',
+                });
+                bar.style.width = `${value}%`;
+                return el('div', {
+                    class: 'synth-sentiment-row',
+                    role: 'img',
+                    'aria-label': `${dimension} ${value} of 100`,
+                },
+                    el('span', { class: 'synth-sentiment-name', text: dimension }),
+                    el('span', { class: 'synth-sentiment-track' }, bar),
+                    el('span', { class: 'synth-sentiment-value', text: String(value) })
+                );
+            };
             if (data.vector && typeof data.vector === 'object') {
                 const entries = Object.entries(data.vector)
                     .map(([k, v]) => [k, Math.max(0, Math.min(100, Number(v) || 0))])
                     .sort((a, b) => b[1] - a[1]);
-                for (const [dimension, value] of entries) {
-                    const bar = el('span', {
-                        class: HOSTILE.has(dimension) ? 'synth-sentiment-bar is-hostile' : 'synth-sentiment-bar',
-                    });
-                    bar.style.width = `${value}%`;
-                    const row = el('div', { class: 'synth-sentiment-row' },
-                        el('span', { class: 'synth-sentiment-name', text: dimension }),
-                        el('span', { class: 'synth-sentiment-value', text: String(value) }),
-                        el('span', { class: 'synth-sentiment-track' }, bar)
-                    );
-                    vectorList.append(row);
+                const nonZero = entries.filter(([, value]) => value > 0);
+                const zero = entries.filter(([, value]) => value === 0);
+                for (const [dimension, value] of nonZero) {
+                    vectorList.append(drawRow(dimension, value));
                 }
+                for (const [dimension, value] of zero) {
+                    zeroList.append(drawRow(dimension, value));
+                }
+                vectorList.hidden = nonZero.length === 0;
+                zeroSummary.textContent = `Zero Feelings (${zero.length})`;
+                zeroDetails.hidden = zero.length === 0;
+            } else {
+                vectorList.hidden = true;
+                zeroDetails.hidden = true;
             }
 
             const history = Array.isArray(data.history) ? data.history : [];
@@ -208,6 +233,8 @@
                 render(data);
             } catch (error) {
                 if (disposed) return;
+                vectorList.hidden = true;
+                zeroDetails.hidden = true;
                 stateBadge.textContent = 'Unavailable';
                 statusLine.textContent = `Could not load sentiment relationships (${safeMessage(error, 'request failed')}).`;
             }
@@ -342,7 +369,6 @@
         };
     }
 
-    const mounted = new WeakSet();
     const scan = (root = document) => {
         const nodes = root.querySelectorAll ? root.querySelectorAll('[data-npc-sentiments]') : [];
         for (const node of nodes) {

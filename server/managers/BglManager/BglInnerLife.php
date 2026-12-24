@@ -96,17 +96,31 @@ final class BglInnerLife
         return max(0, self::callsPerHour() - BglLife::runsLastHour(null) - BglEncounter::talksLastHour(null));
     }
 
-    /** The connector: BGL_LIFE_CONNECTOR, else the Dynamic Profile connector (CORE_CONNECTOR_PROFILES); null when neither. */
-    public static function connectorId(): ?int
+    /**
+     * The connector: BGL_LIFE_CONNECTOR when set; explicit 0 turns Background Life off;
+     * when unset (null/''), falls back to Large Tasks Model (CORE_CONNECTOR_LARGE), then Biography Model
+     * (CORE_CONNECTOR_PROFILES), then Standard in Single Model Mode.
+     */
+    public static function connectorId(?array $saved = null): ?int
     {
-        foreach (['BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_PROFILES'] as $key) {
-            $id = $key === 'CORE_CONNECTOR_PROFILES' ? \Synth\Drivers\Llm\ModelSlot::role($key) : (int) \Synth\Bootstrap::config($key);
-            if ($id > 0) {
-                return $id;
-            }
+        $own = $saved === null ? \Synth\Bootstrap::config('BGL_LIFE_CONNECTOR') : ($saved['BGL_LIFE_CONNECTOR'] ?? null);
+        if ($own === 0 || $own === '0') {
+            return null;
         }
+        if (!in_array($own, [null, ''], true) && (int) $own > 0) {
+            return (int) $own;
+        }
+        $large = (int) ($saved === null ? \Synth\Bootstrap::config('CORE_CONNECTOR_LARGE') : ($saved['CORE_CONNECTOR_LARGE'] ?? 0));
+        if ($large > 0) {
+            return $large;
+        }
+        $profiles = (int) ($saved === null ? \Synth\Bootstrap::config('CORE_CONNECTOR_PROFILES') : ($saved['CORE_CONNECTOR_PROFILES'] ?? 0));
+        if ($profiles > 0) {
+            return $profiles;
+        }
+        $fallback = \Synth\Drivers\Llm\ModelSlot::role('BGL_LIFE_CONNECTOR', $saved);
 
-        return null;
+        return $fallback > 0 ? $fallback : null;
     }
 
     /**

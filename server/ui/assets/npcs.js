@@ -1206,7 +1206,10 @@ SynthUi.page('npcs', ctx => {
         }
         const identity = h('div', {class: 'npcs-column'}, ...panels.general.children);
         panels.general.append(identity, h('div', {class: 'npcs-column'}, overrides.node, overrides.musicNode));
-        panels.relationships.append(h('div', {class: 'npcs-authored npcs-section is-wide', 'data-authored': ''}));
+        panels.relationships.append(
+            h('div', {class: 'npcs-sentiments npcs-section is-wide', 'data-sentiments-host': ''}),
+            h('div', {class: 'npcs-authored npcs-section is-wide', 'data-authored': ''})
+        );
         panels.schedule.append(h('div', {class: 'npcs-section is-wide', 'data-schedule': ''}));
         panels.tasks.append(h('div', {class: 'npcs-section is-wide', 'data-tasks': ''}));
         panels.life.append(overrides.homeNode);
@@ -1661,6 +1664,7 @@ SynthUi.page('npcs', ctx => {
                 await api.json(url.edit('/npc/' + editor.id), {method: 'PATCH', body, purpose: api.EDIT, signal});
                 toast('Snapshot restored.');
                 const id = editor.id;
+                editor?.sentimentsHandle?.dispose?.();
                 editor = null;
                 dialog.close();
                 await loadList();
@@ -2181,7 +2185,7 @@ SynthUi.page('npcs', ctx => {
             aiState = null;
             ai.close();
             toast('Biography updated' + (answer.fields_updated ? ': ' + answer.fields_updated + ' fields saved.' : '.'));
-            if (editor && editor.id === id) { editor = null; dialog.close(); }
+            if (editor && editor.id === id) { editor?.sentimentsHandle?.dispose?.(); editor = null; dialog.close(); }
             await loadList();
             openEditor(id);
         } catch (error) {
@@ -2270,7 +2274,7 @@ SynthUi.page('npcs', ctx => {
         const state = hypnosisState;
         hypnosisState = null;
         if (!state?.changed) return;
-        if (editor && editor.id === state.id) { editor = null; dialog.close(); }
+        if (editor && editor.id === state.id) { editor?.sentimentsHandle?.dispose?.(); editor = null; dialog.close(); }
         await loadList();
         openEditor(state.id);
     });
@@ -2385,6 +2389,7 @@ SynthUi.page('npcs', ctx => {
             if (editor !== current) return;
             toast(answer.changed ? 'Profile reverted.' : 'The profile already matches that version.');
             const id = current.id;
+            editor?.sentimentsHandle?.dispose?.();
             editor = null;
             dialog.close();
             await loadList();
@@ -2401,8 +2406,50 @@ SynthUi.page('npcs', ctx => {
 
     const relationshipsBase = () => url.edit('/playthrough/' + encodeURIComponent(editor.settings.relationships.playthrough_id) + '/relationships/' + editor.settings.relationships.character_id);
 
+    const mountSentiments = () => {
+        const host = editor?.panels?.relationships?.querySelector('[data-sentiments-host]');
+        if (!host) return;
+        editor.sentimentsHandle?.dispose?.();
+        editor.sentimentsHandle = null;
+        const name = String(editor.record?.npc_name || '').trim();
+        if (name.toLowerCase() === 'the narrator') {
+            host.hidden = true;
+            host.replaceChildren();
+            return;
+        }
+        host.hidden = false;
+        const rel = editor.settings?.relationships;
+        if (editor.id === null || !rel?.playthrough_id || !rel?.character_id) {
+            host.replaceChildren(
+                h('h3', {class: 'npcs-subhead', text: 'Feelings Toward The Player'}),
+                h('p', {class: 'synth-muted', text: editor.id === null || editor.settings
+                    ? 'Sentiment relationships need the NPC\'s game identity. They open here once the game has registered this NPC in a playthrough.'
+                    : 'Sentiment relationships could not be read.'})
+            );
+            return;
+        }
+        const apiBase = url.edit('').replace(/\/+$/, '');
+        const node = h('div', {
+            'data-npc-sentiments': '',
+            'data-playthrough-id': String(rel.playthrough_id),
+            'data-source-id': String(rel.character_id),
+            'data-npc-name': name || ('NPC #' + editor.id),
+            'data-api-base': apiBase,
+        });
+        host.replaceChildren(node);
+        if (window.SynthNpcSentiments?.mount) {
+            editor.sentimentsHandle = window.SynthNpcSentiments.mount(node, {
+                playthroughId: String(rel.playthrough_id),
+                sourceId: Number(rel.character_id),
+                npcName: name || ('NPC #' + editor.id),
+                apiBase,
+            });
+        }
+    };
+
     const loadRelationships = async () => {
         if (!editor || editor.relationshipsLoaded) return;
+        mountSentiments();
         const box = editor.panels.relationships.querySelector('[data-authored]');
         const head = h('h3', {class: 'npcs-subhead', text: 'Authored Relationships'});
         if (editor.id === null || !editor.settings || !editor.settings.relationships) {
@@ -2972,6 +3019,7 @@ SynthUi.page('npcs', ctx => {
     const closeEditor = () => {
         if (editor?.busy) return false;
         if (dirty() && !window.confirm('Discard the unsaved changes to this NPC?')) return false;
+        editor?.sentimentsHandle?.dispose?.();
         pending = null;
         editor = null;
         if (dialog.open) dialog.close();
@@ -3000,6 +3048,7 @@ SynthUi.page('npcs', ctx => {
             status(editorLine, failure(error, 'The NPC could not be deleted.'), 'error');
             return;
         }
+        editor?.sentimentsHandle?.dispose?.();
         editor = null;
         dialog.close();
         toast(name + ' deleted.');
@@ -3147,5 +3196,5 @@ SynthUi.page('npcs', ctx => {
         else if (wanted !== null) openEditor(wanted, true, general);
     })().finally(() => { if (!signal.aborted) $('[data-bulk-open]').disabled = false; });
 
-    return () => { closeKnowledge(); release(); listRequest++; pending = null; editor = null; };
+    return () => { closeKnowledge(); release(); listRequest++; pending = null; editor?.sentimentsHandle?.dispose?.(); editor = null; };
 });

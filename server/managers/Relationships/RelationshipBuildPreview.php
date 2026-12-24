@@ -6,9 +6,10 @@
  * POST /api/v1/edit/playthrough/{playthrough_id}/relationships/{source}/build-preview
  * Body: {"event_limit"?: 25..400, "direction"?: string of at most 400 characters}. event_limit defaults to 200.
  *
- * The model is only the relationship connector (relationship.evaluation.connector_id, stored as RELLLM_CONNECTOR), and it
- * must be one of the JSON drivers the relationship worker accepts. There is no fallback connector. The request is one JSON
- * completion of at most MAX_TOKENS tokens, with no tools.
+ * The model is the relationship connector (relationship.evaluation.connector_id, stored as RELLLM_CONNECTOR), falling back
+ * when unset to the Large Tasks Model (CORE_CONNECTOR_LARGE), then Biography Model (CORE_CONNECTOR_PROFILES), then Standard
+ * in Single Model Mode (explicit 0 turns it off). It must be one of the JSON drivers the relationship worker accepts. The
+ * request is one JSON completion of at most MAX_TOKENS tokens, with no tools.
  *
  * Caps: at most MAX_EVENTS lines of at most MAX_EVENT_CHARS characters each, at most MAX_CANDIDATES counterparts, at most
  * MAX_ANSWER_ITEMS answer items, and one preview at a time on this server (a second answers busy).

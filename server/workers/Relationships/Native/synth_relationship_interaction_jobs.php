@@ -45,7 +45,7 @@ function synth_relationship_capture_interaction_evaluation($db, int $responseId,
         $existing=\Synth\Core\DbManager\Dao\RelationshipInteractionEvaluationDao::current($db)->replayId($event['session_id'],$event['request_id'],$responseId,$pair['listener']);
         if ($existing!==null) return $existing;
         $input=['schema'=>'synth.relationship.interaction.input.v1','evaluation_policy'=>'synth.relationship.policy.v2',
-            'owner'=>$event,'connector_id'=>intval(\Synth\Bootstrap::config('RELLLM_CONNECTOR')),'system_prompt'=>$systemPrompt]+$snapshot;
+            'owner'=>$event,'connector_id'=>intval(\Synth\Managers\Relationships\RelationshipSettings::connectorId() ?? 0),'system_prompt'=>$systemPrompt]+$snapshot;
         $json=json_encode($input,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
         if (strlen($json)>262144) throw new LengthException('Interaction evaluation input too large');
         $id=\Synth\Core\DbManager\Dao\RelationshipInteractionEvaluationDao::current($db)->freeze($pair['speaker'],$pair['listener'],$responseId,$event['session_id'],$event['request_id'],
