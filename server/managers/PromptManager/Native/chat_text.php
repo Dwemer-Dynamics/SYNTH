@@ -690,7 +690,7 @@ function sanitizePlayerRespeechText($text, $speakerName = null) {
 }
 
 function cleanupDisplayText($text, $speakerName = null) {
-    $displayText = stripOutputSpeakerPrefix(synth_relationship_strip_commands((string)$text), $speakerName);
+    $displayText = stripOutputSpeakerPrefix((string)$text, $speakerName);
     $displayText = strtr($displayText, [
         "#SpeechStyle" => "",
         "#SpeechStyle:" => ""
@@ -747,7 +747,7 @@ function shouldStripAsterisksFromCleanContextBuffer() {
 function unmoodSentence($sentence) {
     $forceMood = &\Synth\Bootstrap::ref('forceMood');
 
-    $output = synth_relationship_strip_commands((string)$sentence);
+    $output = (string)$sentence;
     $isPlayerSpeech = synth_protocol_current_speech_role()==='player';
 
     if ($isPlayerSpeech) {

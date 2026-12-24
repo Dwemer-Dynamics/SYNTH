@@ -630,25 +630,9 @@ class NpcMaster
             unset($data[$inputKey]);
         }
 
-        $relationshipSeed = null;
-        foreach (['relationships', 'npc_relationships'] as $relationshipKey) {
-            if (!array_key_exists($relationshipKey, $data)) {
-                continue;
-            }
+        unset($data['relationships'], $data['npc_relationships']);
 
-            $relationshipSeed = $this->decodeRelationshipSeed($data[$relationshipKey]);
-            unset($data[$relationshipKey]);
-
-            if (is_array($relationshipSeed)) {
-                break;
-            }
-        }
-
-        if (is_array($relationshipSeed)) {
-            $extendedData = $this->decodeJsonObjectForPersistence($data['extended_data'] ?? null, 'extended_data');
-            $extendedData['relationships'] = $relationshipSeed;
-            $data['extended_data'] = $this->encodeJsonObjectForPersistence($extendedData, 'extended_data');
-        } elseif (array_key_exists('extended_data', $data) && $data['extended_data'] !== null && $data['extended_data'] !== '') {
+        if (array_key_exists('extended_data', $data) && $data['extended_data'] !== null && $data['extended_data'] !== '') {
             $data['extended_data'] = $this->encodeJsonObjectForPersistence($data['extended_data'], 'extended_data');
         }
 
@@ -755,34 +739,6 @@ class NpcMaster
         } catch (\JsonException $e) {
             throw new \InvalidArgumentException("{$fieldName} contains invalid UTF-8: " . $e->getMessage(), 0, $e);
         }
-    }
-
-    private function decodeRelationshipSeed($value)
-    {
-        if (is_array($value)) {
-            return $value;
-        }
-
-        if (!is_string($value)) {
-            return null;
-        }
-
-        $trimmed = trim($value);
-        if ($trimmed === '') {
-            return null;
-        }
-
-        if ($trimmed[0] !== '{') {
-            return null;
-        }
-
-        try {
-            $decoded = json_decode($trimmed, true, 512, JSON_THROW_ON_ERROR);
-        } catch (\JsonException $e) {
-            throw new \InvalidArgumentException('relationships is invalid JSON: ' . $e->getMessage(), 0, $e);
-        }
-
-        return is_array($decoded) ? $decoded : null;
     }
 
     public function createProfile($npcname, $FORCE_PARMS = [], $overwrite = false, $baseprofile = '')
@@ -1301,44 +1257,9 @@ class NpcMaster
         if (! is_numeric($timestamp)) {
             throw new \InvalidArgumentException("Invalid timestamp value.");
         }
-        require_once(dirname(__DIR__, 3).'/lib/settings.php');
-        $neverClearRelationshipData = synthGetGeneralSettingBool('NEVER_CLEAR_RELATIONSHIP_DATA', false);
         $startTime = time();
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'NPC RESTORE', "using gamets: $timestamp.. " . date('Y-m-d H:i:s'));
-        (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->restoreLegacyRows($timestamp, $neverClearRelationshipData);
-
-        if ($neverClearRelationshipData) {
-            \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'NPC RESTORE', 'Preserved current relationships because Never Clear Relationship Data is enabled');
-        } else {
-            $relationshipRestoreSucceeded = false;
-            try {
-                $relationshipRestoreResult = (new \Synth\Core\DbManager\Dao\RelationshipLegacyDao(\Synth\Bootstrap::db()))->restoreTimelineAt($timestamp);
-                if (!is_array($relationshipRestoreResult) || !array_key_exists('affected', $relationshipRestoreResult)) {
-                    throw new \RuntimeException('relationship restore query did not return a result');
-                }
-                $relationshipRestoreCount = (int)($relationshipRestoreResult['affected'] ?? 0);
-                $relationshipRestoreSucceeded = true;
-                \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'NPC RESTORE', "Restored relationship timeline data for {$relationshipRestoreCount} NPCs at gamets $timestamp");
-            } catch (\Throwable $e) {
-                \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'NPC RESTORE', "Failed to restore NPC relationships: " . $e->getMessage());
-            }
-
-            if ($relationshipRestoreSucceeded) {
-                try {
-                    $clearResult = (new \Synth\Core\DbManager\Dao\RelationshipLegacyDao(\Synth\Bootstrap::db()))->clearTimelineAfter($timestamp);
-                    if (!is_array($clearResult) || !array_key_exists('affected', $clearResult)) {
-                        throw new \RuntimeException('future relationship clear query did not return a result');
-                    }
-                    $clearCount = (int)($clearResult['affected'] ?? 0);
-                    \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'NPC RESTORE', "Cleared future relationship data for {$clearCount} NPCs with gamets > $timestamp");
-                } catch (\Throwable $e) {
-                    \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'NPC RESTORE', "Failed to clear future relationships: " . $e->getMessage());
-                }
-            } else {
-                \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'NPC RESTORE', 'Skipped future relationship clear because timeline restore failed');
-            }
-        }
-
+        (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->restoreLegacyRows($timestamp);
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'NPC RESTORE', "" . date('Y-m-d H:i:s') . ", NPCs restore made in " . (time() - $startTime) . " secs ");
         return true;
     }

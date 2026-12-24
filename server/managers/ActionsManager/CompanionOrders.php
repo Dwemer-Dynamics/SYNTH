@@ -746,12 +746,66 @@ final class CompanionOrders
                 $value = trim(preg_replace('/\s+/u', ' ', strval($npc[$column] ?? '')) ?? '');
                 if ($value !== '') $context[$name] = $value;
             }
-            $attitude = \Synth\Managers\Relationships\RelationshipPlayerAttitude::forPrompt($db, $playthrough, intval($row['identity_id']));
-            if ($attitude !== null) $context['attitude_to_player'] = $attitude;
+            $npcId = intval($row['npc_id'] ?? 0);
+            if ($npcId > 0 && $playthrough !== '') {
+                $npcName = $context['companion'] !== '' ? $context['companion'] : trim(strval($npc['npc_name'] ?? ''));
+                $attitude = self::readPlayerAttitude($db, $event, $playthrough, $npcId, $npcName);
+                if ($attitude !== null && $attitude !== '') $context['attitude_to_player'] = $attitude;
+            }
         } catch (\Throwable $error) {
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'CompanionOrders', 'Companion profile unavailable (' . $error::class . ').');
         }
         return $context;
+    }
+
+    /**
+     * Reads how this companion currently feels about the player via SentimentManager::promptBlock().
+     * A read error logs a warning and returns null so group order willingness never fails.
+     */
+    public static function readPlayerAttitude(
+        ?object $db,
+        array $event,
+        string $playthrough,
+        int $npcId,
+        string $npcName,
+        ?callable $reader = null
+    ): ?string {
+        try {
+            $rawGamets = $event['payload']['world']['game_time_ticks']
+                ?? $event['payload']['gamets']
+                ?? null;
+            if (is_numeric($rawGamets) && (int) $rawGamets > 0) {
+                $gamets = (int) $rawGamets;
+            } else {
+                $gameRequest = \Synth\Bootstrap::config('gameRequest');
+                if (is_array($gameRequest) && isset($gameRequest[2]) && is_numeric($gameRequest[2])) {
+                    $gamets = (int) $gameRequest[2];
+                } elseif ($reader === null) {
+                    $gamets = (int) (\Synth\Core\DbManager\Dao\NpcSentimentDao::current($db)->findLatestGamets($playthrough) ?? 0);
+                } else {
+                    $gamets = 0;
+                }
+            }
+            $playerName = trim((string) (\Synth\Bootstrap::config('PLAYER_NAME') ?? ''));
+            if ($playerName === '') {
+                $playerName = $reader === null
+                    ? \Synth\Managers\SentimentManager\SentimentManager::playerNamesFor($playthrough, null, $db)['display']
+                    : 'Player';
+            }
+            $block = $reader !== null
+                ? $reader($playthrough, $npcId, $gamets, $npcName, $playerName)
+                : \Synth\Managers\SentimentManager\SentimentManager::promptBlock(null, $playthrough, $npcId, $gamets, $npcName, $playerName, $db);
+
+            return is_string($block) && trim($block) !== '' ? $block : null;
+        } catch (\Throwable $error) {
+            \Synth\Lib\Logger::log(
+                \Synth\Lib\Logger::WARN,
+                'CompanionOrders',
+                "Sentiment feelings of NPC {$npcId} left out: {$error->getMessage()}"
+            );
+
+            return null;
+        }
     }
 
     // The Jev request body without its model: the shared state and one validated question per member, profile text

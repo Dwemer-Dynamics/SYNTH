@@ -45,7 +45,7 @@ function synth_profile_with_origin($db, array $queue, callable $work): void
         throw new RuntimeException('Native profile queue origin mismatch.');
     }
     $keys=['db','SYNTH_REQUEST_EVENT','SYNTH_PROTOCOL_REQUEST_CLAIMED','SYNTH_NATIVE_PROFILE_BINDINGS','SYNTH_NATIVE_PROFILE_INPUTS','SYNTH_NAME','PLAYER_NAME',
-        'SYNTH_MEMORY_JOB_LEASE','SYNTH_RELATIONSHIP_JOB_LEASE','SYNTH_INTERACTION_JOB_LEASE','SYNTH_PROFILE_JOB_LEASE',
+        'SYNTH_MEMORY_JOB_LEASE','SYNTH_PROFILE_JOB_LEASE',
         'gameRequest','SYNTH_CORE_CURRENT_CONNECTOR_DATA','CURRENT_CONNECTOR','CONNECTOR','NARRATOR_ROLEPLAY_NAME',
         'FORCE_MAX_TOKENS','DEBUG_DATA','COMMAND_PROMPT','BASE_FUNCTIONS','SYNTH_CLIENT_CAPABILITIES',
         'PATCH_PROMPT_ENFORCE_ACTIONS','COMMAND_PROMPT_ENFORCE_ACTIONS','DIRECT_NARRATOR_DIALOGUE'];
@@ -53,7 +53,7 @@ function synth_profile_with_origin($db, array $queue, callable $work): void
     try {
         \Synth\Bootstrap::set('db', $db);
         \Synth\Bootstrap::set('SYNTH_NATIVE_PROFILE_INPUTS', []);
-        \Synth\Bootstrap::forget('SYNTH_MEMORY_JOB_LEASE'); \Synth\Bootstrap::forget('SYNTH_RELATIONSHIP_JOB_LEASE'); \Synth\Bootstrap::forget('SYNTH_INTERACTION_JOB_LEASE'); \Synth\Bootstrap::forget('SYNTH_PROFILE_JOB_LEASE');
+        \Synth\Bootstrap::forget('SYNTH_MEMORY_JOB_LEASE'); \Synth\Bootstrap::forget('SYNTH_PROFILE_JOB_LEASE');
         \Synth\Bootstrap::set('SYNTH_REQUEST_EVENT', ['json'=>$owner]);\Synth\Bootstrap::set('SYNTH_PROTOCOL_REQUEST_CLAIMED', true);
         synth_protocol_assert_request_active();
         $available=synth_profile_refresh_bindings($db,$owner,true);

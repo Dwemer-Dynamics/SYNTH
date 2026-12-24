@@ -35,7 +35,6 @@ final class WorldKnowledgeGameplayStatus
             'cursors' => [
                 'last_event_id' => 0,
                 'last_milestone_id' => 0,
-                'last_relationship_change_id' => 0,
                 'last_bgl_encounter_id' => 0,
                 'last_bgl_letter_id' => 0,
                 'last_party' => [],
@@ -117,7 +116,7 @@ final class WorldKnowledgeGameplayStatus
         ) ?: 0);
 
         $cursorRow = $conn->fetchAssociative(
-            'SELECT last_event_id, last_milestone_id, last_relationship_change_id,
+            'SELECT last_event_id, last_milestone_id,
                     last_bgl_encounter_id, last_bgl_letter_id, last_party, updated_at
              FROM public.core_worldknowledge_gameplay_state
              WHERE playthrough_id = :p',
@@ -134,7 +133,6 @@ final class WorldKnowledgeGameplayStatus
         $cursors = [
             'last_event_id' => is_array($cursorRow) ? (int) ($cursorRow['last_event_id'] ?? 0) : 0,
             'last_milestone_id' => is_array($cursorRow) ? (int) ($cursorRow['last_milestone_id'] ?? 0) : 0,
-            'last_relationship_change_id' => is_array($cursorRow) ? (int) ($cursorRow['last_relationship_change_id'] ?? 0) : 0,
             'last_bgl_encounter_id' => is_array($cursorRow) ? (int) ($cursorRow['last_bgl_encounter_id'] ?? 0) : 0,
             'last_bgl_letter_id' => is_array($cursorRow) ? (int) ($cursorRow['last_bgl_letter_id'] ?? 0) : 0,
             'last_party' => $lastParty,

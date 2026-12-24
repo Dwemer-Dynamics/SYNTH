@@ -25,9 +25,6 @@ class AbstractWorldknowledgeGameplayState
     #[ORM\Column(name: 'last_milestone_id', type: 'bigint')]
     protected int|string $lastMilestoneId = 0;
 
-    #[ORM\Column(name: 'last_relationship_change_id', type: 'bigint')]
-    protected int|string $lastRelationshipChangeId = 0;
-
     #[ORM\Column(name: 'last_bgl_encounter_id', type: 'bigint')]
     protected int|string $lastBglEncounterId = 0;
 
@@ -48,7 +45,6 @@ class AbstractWorldknowledgeGameplayState
             'playthrough_id' => $this->playthroughId,
             'last_event_id' => $this->lastEventId,
             'last_milestone_id' => $this->lastMilestoneId,
-            'last_relationship_change_id' => $this->lastRelationshipChangeId,
             'last_bgl_encounter_id' => $this->lastBglEncounterId,
             'last_bgl_letter_id' => $this->lastBglLetterId,
             'last_party' => $this->lastParty,

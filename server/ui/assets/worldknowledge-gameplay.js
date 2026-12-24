@@ -67,7 +67,7 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
         ['Switches', {GAMEPLAY: 'Dynamic Knowledge', GAMEPLAY_SHADOW: 'Shadow mode (record only)', UPDATES_ENABLED: 'World State updates',
             UPDATES_SHADOW: 'World State shadow mode', INFINIUM: 'World Knowledge'}],
         ['Who Knows Whom', {GAMEPLAY_KNOWS_ENABLED: 'Who knows whom', GAMEPLAY_KNOWS_TALK_DAYS: 'Talk days to know well',
-            GAMEPLAY_KNOWS_PARTY_DAYS: 'Party days to know well', GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY: 'Relationship affinity (±)',
+            GAMEPLAY_KNOWS_PARTY_DAYS: 'Party days to know well',
             GAMEPLAY_KNOWS_BGL_COUNTS: 'Background Life talks count', GAMEPLAY_KNOWS_MAX_NAMES: 'Names per article level'}],
         ['Facts', {GAMEPLAY_FACTS_DEATHS: 'Deaths', GAMEPLAY_FACTS_MURDER: 'Murder', GAMEPLAY_FACTS_ASSAULT: 'Assault', GAMEPLAY_FACTS_THEFT: 'Theft',
             GAMEPLAY_FACTS_PICKPOCKET: 'Pickpocketing', GAMEPLAY_FACTS_PLACE_ARTICLES: 'Also on the place article', GAMEPLAY_FACTS_MAX_PER_DAY: 'Facts per article per day'}],

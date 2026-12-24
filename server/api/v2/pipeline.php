@@ -458,7 +458,7 @@ $turnCompactHistory = \Synth\Managers\ContextManager\TurnHistoryCompaction::appl
     $contextDataWorld, $memoryInjectionCtx);
 $contextDataFull = $turnCompactHistory->contextDataFull;
 $compactHistoryBlock = $turnCompactHistory->compactHistoryBlock;
-// The speaker's relationships into SYNTH_PERS and the #REL: instructions (managers/Relationships).
+// The speaker's authored relationships into SYNTH_PERS (managers/Relationships).
 \Synth\Managers\Relationships\TurnRelationshipContext::run($turnContext);
 
 // audit_log(__FILE__." [WORLDKNOWLEDGE]  ".__LINE__);
@@ -483,13 +483,6 @@ $turnState->timing?->mark('context_built');
 // The AVOID_LLM_CALL stop, the diary request, then the model call and its retry (managers/DialogueManager).
 \Synth\Managers\DialogueManager\TurnModelCall::run($turnContext, $talkedSoFar, $alreadysent);
 $turnState->timing?->mark('model_call_finished');
-
-// Relationship evaluation must see the complete turn. Run it only after the
-// stream and any retry have finished, but before the JSON response closes.
-synth_protocol_assert_request_active();
-\Synth\Managers\Relationships\TurnRelationshipEvaluation::run($turnContext, $currentNpcData);
-$turnState->timing?->mark('relationships_evaluated');
-
 
 // Outcome bookkeeping after the model call (managers/DialogueManager).
 \Synth\Managers\DialogueManager\TurnResponse::recordOutcome($turnContext, $talkedSoFar, $alreadysent, $receivedData, $ERROR_TRIGGERED,

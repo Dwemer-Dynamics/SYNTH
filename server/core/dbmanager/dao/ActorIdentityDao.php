@@ -321,31 +321,6 @@ class ActorIdentityDao
     }
 
     /**
-     * The actors of the saved scene (player, target, audience) other than the reader, each with their latest saved relationship
-     * state. $visibleCte is the reader's visibility CTE chain ending in `native_ancestry` and `native_relationships`; the statement
-     * binds no parameters.
-     *
-     * @return list<array<string, string|null>>
-     */
-    public function relationshipPromptRows(string $visibleCte): array
-    {
-        return self::textRows($this->connection()->fetchAllAssociative(
-            $visibleCte."
-            SELECT actor.id,actor.full_form_id,actor.origin_plugin,actor.playthrough_id,
-                state.history_event_id,state.affinity,state.relationship_type,state.details
-            FROM native_ancestry current
-            JOIN public.core_runtime_context c ON c.session_id=current.session_id AND c.generation=current.generation
-                AND c.snapshot_sequence=current.snapshot_sequence
-            JOIN public.core_actor_identity actor ON actor.game='fo4' AND actor.playthrough_id=c.playthrough_id
-                AND (actor.id=c.player_identity_id OR actor.id=c.target_identity_id
-                    OR c.audience_identity_ids @> jsonb_build_array(actor.id))
-            LEFT JOIN LATERAL (SELECT r.* FROM native_relationships r WHERE r.subject_identity_id=actor.id
-                ORDER BY r.history_event_id DESC LIMIT 1) state ON TRUE
-            WHERE current.depth=1 AND actor.id<>current.reader_identity_id ORDER BY actor.id"
-        ));
-    }
-
-    /**
      * Form id, origin plugin and playthrough of one identity (only of this game when $game is given); null when none.
      *
      * @return array{full_form_id: string, origin_plugin: string, playthrough_id: string}|null

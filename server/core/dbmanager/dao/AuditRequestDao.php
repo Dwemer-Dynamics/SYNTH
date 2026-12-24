@@ -106,19 +106,6 @@ final class AuditRequestDao
         $this->connection()->executeStatement('DELETE FROM public.core_audit_request');
     }
 
-    /** Deletes every relationship-connector row, or only those older than $interval ("1 day", "1 week", ...). */
-    public function deleteRelationship(?string $olderThanInterval = null): void
-    {
-        if ($olderThanInterval === null) {
-            $this->connection()->executeStatement("DELETE FROM public.core_audit_request WHERE connector LIKE '%Relationship%'");
-
-            return;
-        }
-        $this->connection()->executeStatement(
-            "DELETE FROM public.core_audit_request WHERE connector LIKE '%Relationship%' AND created_at < NOW() - CAST(? AS interval)",
-            [$olderThanInterval]
-        );
-    }
 
     /** Relationship-connector rows in total. */
     public function relationshipTotal(): int

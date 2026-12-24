@@ -194,13 +194,13 @@ function synth_diary_with_owner($db, array $owner, callable $work): mixed
 {
     if (($owner['protocol_version'] ?? null)!==2 || ($owner['type'] ?? '')!=='diary_request') throw new LogicException('Invalid diary worker owner.');
     $keys=['db','SYNTH_REQUEST_EVENT','SYNTH_PROTOCOL_REQUEST_CLAIMED','SYNTH_DIARY_JOB_LEASE',
-        'SYNTH_MEMORY_JOB_LEASE','SYNTH_PROFILE_JOB_LEASE','SYNTH_RELATIONSHIP_JOB_LEASE','SYNTH_INTERACTION_JOB_LEASE',
+        'SYNTH_MEMORY_JOB_LEASE','SYNTH_PROFILE_JOB_LEASE',
         'SYNTH_CORE_CURRENT_CONNECTOR_DATA','CURRENT_CONNECTOR','CONNECTOR','FORCE_MAX_TOKENS','DEBUG_DATA',
         'COMMAND_PROMPT','BASE_FUNCTIONS','SYNTH_CLIENT_CAPABILITIES','DIRECT_NARRATOR_DIALOGUE',
         'PATCH_PROMPT_ENFORCE_ACTIONS','COMMAND_PROMPT_ENFORCE_ACTIONS','gameRequest','SYNTH_NAME','PLAYER_NAME'];
     $previous=array_intersect_key(\Synth\Bootstrap::snapshot(),array_flip($keys));
     try {
-        foreach (['SYNTH_DIARY_JOB_LEASE','SYNTH_MEMORY_JOB_LEASE','SYNTH_PROFILE_JOB_LEASE','SYNTH_RELATIONSHIP_JOB_LEASE','SYNTH_INTERACTION_JOB_LEASE'] as $key) \Synth\Bootstrap::forget($key);
+        foreach (['SYNTH_DIARY_JOB_LEASE','SYNTH_MEMORY_JOB_LEASE','SYNTH_PROFILE_JOB_LEASE'] as $key) \Synth\Bootstrap::forget($key);
         \Synth\Bootstrap::set('db', $db);\Synth\Bootstrap::set('SYNTH_REQUEST_EVENT', ['json'=>$owner]);\Synth\Bootstrap::set('SYNTH_PROTOCOL_REQUEST_CLAIMED', true);
         synth_protocol_assert_request_active();
         return $work();

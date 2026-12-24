@@ -54,9 +54,6 @@ class AbstractRuntimeSession
     #[ORM\Column(name: 'playthrough_id', type: 'text')]
     protected string $playthroughId;
 
-    #[ORM\Column(name: 'relationship_dispatch_after', type: PreciseDateTimeType::NAME, nullable: true)]
-    protected ?DateTimeImmutable $relationshipDispatchAfter = null;
-
     #[ORM\Column(name: 'runtime_variant', type: 'text')]
     protected string $runtimeVariant;
 
@@ -90,7 +87,6 @@ class AbstractRuntimeSession
             'memory_dispatch_after' => $this->memoryDispatchAfter,
             'middleterm_dispatch_after' => $this->middletermDispatchAfter,
             'playthrough_id' => $this->playthroughId,
-            'relationship_dispatch_after' => $this->relationshipDispatchAfter,
             'runtime_variant' => $this->runtimeVariant,
             'runtime_version' => $this->runtimeVersion,
             'session_id' => $this->sessionId,

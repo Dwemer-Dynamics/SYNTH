@@ -156,7 +156,6 @@ function synth_try_llm_fallback($reason = "unknown") {
 }
 
 function call_llm() {
-    require_once dirname(__DIR__, 3).'/managers/Relationships/Native/relationship_response.php';
     // The turn's model call state (TurnState), the rest from the runtime projection.
     $turnState = \Synth\Managers\DialogueManager\TurnState::current();
     $contextData = &$turnState->contextData; $ERROR_TRIGGERED = &$turnState->errorTriggered; $talkedSoFar = &$turnState->talkedSoFar;
@@ -166,14 +165,7 @@ function call_llm() {
 
     \Synth\Bootstrap::forget('SYNTH_LLM_ATTEMPTED_CONNECTOR_IDS'); \Synth\Bootstrap::forget('SYNTH_LLM_FALLBACK_DEPTH'); \Synth\Bootstrap::forget('IN_FALLBACK_MODE');
     // Call the internal function (which now handles the full fallback chain itself)
-    try {
-        $accepted=call_llm_internal();
-        synth_relationship_finish_response((bool)$accepted && empty(\Synth\Managers\DialogueManager\TurnState::current()->errorTriggered) && empty(\Synth\Bootstrap::config('FORCED_STOP')));
-        return $accepted;
-    } catch (Throwable $error) {
-        synth_relationship_finish_response(false);
-        throw $error;
-    }
+    return call_llm_internal();
 }
 
 function synthRecoverPlainLlmSpeech(): bool
@@ -218,8 +210,6 @@ function synthRecoverPlainLlmSpeech(): bool
 
 function call_llm_internal() {
     if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
-    require_once dirname(__DIR__, 3).'/managers/Relationships/Native/relationship_response.php';
-    synth_relationship_begin_response();
     // The turn's model call state (TurnState), the rest from the runtime projection.
     $turnState = \Synth\Managers\DialogueManager\TurnState::current();
     $contextData = &$turnState->contextData; $ERROR_TRIGGERED = &$turnState->errorTriggered; $talkedSoFar = &$turnState->talkedSoFar;

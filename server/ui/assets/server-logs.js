@@ -32,12 +32,12 @@ SynthUi.page('server-logs', ctx => {
     const SEVERITY_SHORT = {error:'ERR', warn:'WRN', info:'INF', debug:'DBG'};
     // ServerLogReader::SOURCES and ::TIMELINE, used when the log list cannot be read.
     const BUILTIN_SOURCES = [['synth', 'SYNTH runtime', 'synth.log'], ['manager', 'Background manager', 'manager.log'], ['monitor', 'Background monitor', 'monitor.log'],
-        ['relationships', 'Relationship worker', 'relationship_worker.log'], ['plugin-output', 'Output to plugin', 'output_to_plugin.log'], ['llm-output', 'Model output', 'output_from_llm.log'],
+        ['plugin-output', 'Output to plugin', 'output_to_plugin.log'], ['llm-output', 'Model output', 'output_from_llm.log'],
         ['llm-context', 'Context sent to model', 'context_sent_to_llm.log'], ['stt', 'Speech to text', 'stt.log'], ['vision', 'PipVision', 'vision.log'], ['service', 'Service', 'service.log'],
         ['apache-error', 'Apache errors', 'apache_error.log'], ['stream', 'Raw stream', 'debugStream.log'], ['parsed-stream', 'Parsed stream', 'debugStreamParsed.log']]
         .map(([id, label, filename]) => ({id, label, filename}));
-    let MIX_SOURCES = ['synth', 'manager', 'monitor', 'relationships', 'plugin-output', 'llm-output', 'stt', 'vision', 'service', 'apache-error'];
-    const MIX_SHORT = {synth:'SYNTH', manager:'Mgr', monitor:'Mon', relationships:'Rel', 'plugin-output':'Plugin', 'llm-output':'Model', 'llm-context':'Context',
+    let MIX_SOURCES = ['synth', 'manager', 'monitor', 'plugin-output', 'llm-output', 'stt', 'vision', 'service', 'apache-error'];
+    const MIX_SHORT = {synth:'SYNTH', manager:'Mgr', monitor:'Mon', 'plugin-output':'Plugin', 'llm-output':'Model', 'llm-context':'Context',
         stt:'STT', vision:'PipV', service:'Svc', 'apache-error':'Apache', stream:'Stream', 'parsed-stream':'Parsed'};
     const SOURCE_NOTES = {
         synth: 'SYNTH runtime log lines (component, file:line and message). Credentials are redacted.',

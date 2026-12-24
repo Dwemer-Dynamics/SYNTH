@@ -29,7 +29,6 @@ final class ServerLogReader
         'synth' => ['synth.log', 'SYNTH runtime'],
         'manager' => ['manager.log', 'Background manager'],
         'monitor' => ['monitor.log', 'Background monitor'],
-        'relationships' => ['relationship_worker.log', 'Relationship worker'],
         'plugin-output' => ['output_to_plugin.log', 'Output to plugin'],
         'llm-output' => ['output_from_llm.log', 'Model output'],
         'llm-context' => ['context_sent_to_llm.log', 'Context sent to model'],
@@ -41,7 +40,7 @@ final class ServerLogReader
         'parsed-stream' => ['debugStreamParsed.log', 'Parsed stream'],
     ];
     /** The sources "All logs" merges: the large prompt and stream dumps are left out, but stay readable one at a time. */
-    public const TIMELINE = ['synth', 'manager', 'monitor', 'relationships', 'plugin-output', 'llm-output', 'stt', 'vision', 'service', 'apache-error'];
+    public const TIMELINE = ['synth', 'manager', 'monitor', 'plugin-output', 'llm-output', 'stt', 'vision', 'service', 'apache-error'];
     public const LEVELS = ['error', 'warn', 'info', 'debug'];
     public const MAX_LIMIT = 500;
     public const GENERATIONS = 4;

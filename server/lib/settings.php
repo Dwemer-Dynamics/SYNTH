@@ -209,11 +209,8 @@ if (!function_exists('synthGetManagedGeneralSettingIds')) {
             'TWO_STEP_ACTION_TIMEOUT_MS',
             'CORE_CONNECTOR_PROFILES',
             'CORE_CONNECTOR_DIRECTOR',
-            'RELLLM_CONNECTOR',
-            'NEVER_CLEAR_RELATIONSHIP_DATA',
+
             'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM',
-            'RELATIONSHIP_SYSTEM_ENABLED',
-            'RELATIONSHIPS_UPDATE_CHANCE',
             'AUTHORED_RELATIONSHIPS_ENABLED',
             'PRIVATE_THOUGHTS_ENABLED',
             'SCENE_CLASSIFIER_ENABLED',
@@ -334,11 +331,9 @@ if (!function_exists('synthPrettySettingLabel')) {
             'FACTION_WORLDKNOWLEDGE' => 'Always Add Faction Lore',
             'WORLDKNOWLEDGE_EXTRACTOR_FALLBACK' => 'Explicit Request Fallback',
             'WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS' => 'Fallback Timeout (ms)',
-            'RELLLM_CONNECTOR' => 'Relationship Model',
             'EMOTEMOODS' => 'Reply Emotions',
             'PROMPT_HEAD' => 'Roleplay Guidance',
             'PROMPT_HEAD_MARKDOWN_ENABLED' => 'Markdown Prompt Headings',
-            'RELATIONSHIP_SYSTEM_ENABLED' => 'Relationship Changes',
             'POWER_AWARENESS_ENABLED' => 'Power Awareness',
             'HIDE_AMBIENT_COMBAT' => 'Hide Background Fights',
             'GROUND_ITEMS_DESCRIPTIONS_ONLY' => 'Only Described Ground Items',
@@ -436,7 +431,6 @@ if (!function_exists('synthPrettySettingLabel')) {
             'MIDDLE_TERM_MEMORY_MIN_MEMORIES' => 'Memories Per Refresh',
             'SAVE_ROLLBACK_PROMPT_DAYS' => 'Ask On Loads Older Than',
             'SAVED_TIMELINES_KEPT' => 'Saved Timelines Per Playthrough',
-            'NEVER_CLEAR_RELATIONSHIP_DATA' => 'Keep Relationships On Reload',
             'LOCATION_VICINITY' => 'Name The Current Place',
             'LOCATION_BESIDE_METRES' => 'Near Distance',
             'LOCATION_NEAR_METRES' => 'Surroundings Distance',
@@ -509,7 +503,7 @@ if (!function_exists('synthGetOverrideableGeneralSettingCategory')) {
 
         if (
             strpos($flatId, 'CORE_CONNECTOR_') === 0
-            || in_array($flatId, ['RELLLM_CONNECTOR', 'GLOBAL_STT_CONNECTOR_ID'], true)
+            || $flatId === 'GLOBAL_STT_CONNECTOR_ID'
         ) {
             return 'Global Connectors';
         }
@@ -524,7 +518,6 @@ if (!function_exists('synthGetOverrideableGeneralSettingCategory')) {
                 'POWER_AWARENESS_ENABLED',
                 'CONDITION_CONTEXT_ENABLED',
                 'SCENE_CLASSIFIER_ENABLED',
-                'RELATIONSHIP_SYSTEM_ENABLED',
             ], true)
         ) {
             return 'Context';
@@ -546,7 +539,7 @@ if (!function_exists('synthGetSelectOptionsForOverrideSetting')) {
             'GLOBAL_STT_CONNECTOR_ID' => \Synth\Core\DbManager\Dao\SttConnectorDao::class,
             'GLOBAL_ITT_CONNECTOR_ID' => \Synth\Core\DbManager\Dao\IttConnectorDao::class,
         ];
-        if (strpos($flatId, 'CORE_CONNECTOR_') === 0 || $flatId === 'RELLLM_CONNECTOR') {
+        if (strpos($flatId, 'CORE_CONNECTOR_') === 0) {
             $connectorDaos[$flatId] = \Synth\Core\DbManager\Dao\LlmConnectorDao::class;
         }
 
@@ -603,7 +596,6 @@ if (!function_exists('synthGetGlobalOnlySettingIds')) {
             'ACTIONS_SHORT_CHOICES',
             'RECHAT_AI_PICKS',
             'FOLLOWER_PROFILE_ID',
-            'NEVER_CLEAR_RELATIONSHIP_DATA',
             'PROMPT_CONTEXT_OPTIONS',
             'PIPVISION_IMAGE_QUALITY',
             'PIPVISION_REQUEST_TIMEOUT_SECONDS',
@@ -1722,7 +1714,6 @@ if (!function_exists('synthSeedMissingManagedGeneralSettings')) {
         $missingValue = new \stdClass();
         $fallbacks = [
             'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 0,
-            'RELATIONSHIP_SYSTEM_ENABLED' => true,
             'PROMPT_CONTEXT_OPTIONS' => synthGetDefaultPromptContextOptions(),
         ];
 

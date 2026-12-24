@@ -11,7 +11,6 @@ require_once(dirname(__DIR__) . "/managers/ContextManager/Native/utils_game_time
 require_once(dirname(__DIR__) . "/managers/CharacterManager/Native/emote_moods.php");
 require_once(dirname(__DIR__) . "/managers/TtsStudio/Native/npc_tts_status.php");
 require_once(dirname(__DIR__) . "/managers/TtsStudio/Native/tts_pronunciation.php");
-require_once(dirname(__DIR__) . "/managers/Relationships/Native/relationship_response.php");
 require_once dirname(__DIR__) . '/managers/MemoryManager/Native/synth_diary_scope.php';
 require_once dirname(__DIR__) . '/managers/MessageHandler/Native/synth_protocol_state.php';
 require_once dirname(__DIR__) . '/managers/CharacterManager/Native/synth_character_forms.php';

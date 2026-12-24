@@ -149,8 +149,6 @@ if (!function_exists('synthRollbackPruneFutureData')) {
 
         synthRollbackDelete('core_response_log', "1=1", $stats);
         synthRollbackDelete('core_director_note', "type IS DISTINCT FROM 'player_scenenote'", $stats);
-        synthRollbackDelete('core_relationship_eval_queue', "1=1", $stats);
-        synthRollbackDelete('core_relationship_init_queue', "1=1", $stats);
 
         synthRollbackClearConfOpt('COMBAT_BARK_LAST_TIMESTAMP', $stats);
         synthRollbackClearConfOpt('last_narrator_welcome', $stats);

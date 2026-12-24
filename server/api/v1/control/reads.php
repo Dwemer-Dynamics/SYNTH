@@ -8,8 +8,6 @@
  * - GET control/cost-breakdown?period=day|week&date=YYYY-MM-DD
  *                                                  recorded LLM cost of one UTC day or ISO week, by purpose.
  * - GET control/response-queue?limit=N             core_response_log totals and its newest lines (10..500, default 100).
- * - GET control/relationship-logs?kind=&limit=&offset=
- *                                                  relationship revisions, newest first (kind dialogue|npc).
  * - GET control/worldknowledge-play?view=world|people|facts|rumors&limit=&offset=&q=&state=&severity=&origin=
  * - GET control/worldknowledge-audit?status=&matched=1&limit=&offset=
  *                                                  World Knowledge retrieval decisions, newest first.
@@ -26,7 +24,6 @@ require_once dirname(__DIR__, 3) . '/lib/management_request_guard.php';
 require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
 use Synth\Core\Entities\System\LlmRequestLog;
-use Synth\Core\Entities\System\RelationshipRevision;
 use Synth\Core\Entities\System\ResponseLog;
 use Synth\Core\Entities\System\WorldknowledgeAudit;
 use Synth\Managers\WorldKnowledgeManager\GameplayKnowledge;
@@ -49,7 +46,6 @@ if (!isset($route, $method)) {
         'control/request-log-purposes' => [],
         'control/cost-breakdown' => ['period', 'date'],
         'control/response-queue' => ['limit'],
-        'control/relationship-logs' => ['kind', 'limit', 'offset'],
         'control/worldknowledge-play' => ['view', 'limit', 'offset', 'q', 'state', 'severity', 'origin'],
         'control/worldknowledge-audit' => ['status', 'matched', 'limit', 'offset'],
         'control/cache' => [],
@@ -123,7 +119,6 @@ if (!isset($route, $method)) {
     $limit = $integer('limit', $route === 'control/response-queue' ? 100 : 50, $route === 'control/response-queue' ? 10 : 1,
         $route === 'control/response-queue' ? 500 : 200);
     $offset = $integer('offset', 0, 0, 1000000);
-    $kind = $_GET['kind'] ?? '';
     $status = $_GET['status'] ?? '';
     $matched = $_GET['matched'] ?? '0';
     $view = $_GET['view'] ?? 'world';
@@ -137,7 +132,7 @@ if (!isset($route, $method)) {
         synthApiRefuse(400, 'Unknown knowledge view or filter.', 'invalid');
         return;
     }
-    if ($limit === null || $offset === null || !in_array($kind, ['', 'dialogue', 'npc'], true)
+    if ($limit === null || $offset === null
         || preg_match('/\A[a-z_]{0,40}\z/', $status) !== 1 || !in_array($matched, ['0', '1'], true)) {
         synthApiRefuse(400, 'A query option is out of range.', 'invalid');
         return;
@@ -151,7 +146,6 @@ if (!isset($route, $method)) {
             'control/cost-breakdown' => ['period' => $period, 'start' => $start->format('Y-m-d'),
                 'end_exclusive' => $end->format('Y-m-d'), 'timezone' => 'UTC'] + LlmRequestLog::costBreakdown($start, $end),
             'control/response-queue' => ResponseLog::queueView($limit),
-            'control/relationship-logs' => RelationshipRevision::changeLog($kind, $limit, $offset),
             'control/worldknowledge-play' => GameplayKnowledge::inspect($view, $limit, $offset, $filters),
             'control/worldknowledge-audit' => WorldknowledgeAudit::page($limit, $offset, $matched === '1', $status),
         };

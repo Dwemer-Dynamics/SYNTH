@@ -318,7 +318,6 @@ their arguments as before; later R07 packages type them.
 | World Knowledge gate and articles (R14a) | `WorldKnowledgeManager\TurnWorldKnowledge` |
 | Relationship context in `SYNTH_PERS` and `#REL:` instructions, formerly `Relationships/Legacy/context_pre.php` (R07c) | `Relationships\TurnRelationshipContext` |
 | System prompt | `PromptManager\TurnPromptBuilder` (returns `TurnSystemPrompt`) |
-| Relationship evaluation queue or inline `#REL:` changes, formerly `Relationships/Legacy/postrequest.php` (R07c) | `Relationships\TurnRelationshipEvaluation` |
 | Outcome bookkeeping and the response emit after the model call | `DialogueManager\TurnResponse` |
 
 ### Still in the pipeline

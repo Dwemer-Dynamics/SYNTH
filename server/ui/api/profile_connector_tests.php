@@ -375,7 +375,6 @@ function profileConnectorTestsBuildGlobalPlan(): array
         ['field' => 'CORE_CONNECTOR_SCENECLASSIFIER', 'type' => 'llm', 'label' => 'Scene Mood Model', 'enabled_by' => 'SCENE_CLASSIFIER_ENABLED', 'enabled_label' => 'Scene Mood'],
         ['field' => 'CORE_CONNECTOR_PROFILES', 'type' => 'llm', 'label' => 'Biography Model'],
         ['field' => 'CORE_CONNECTOR_DIRECTOR', 'type' => 'llm', 'label' => 'Director Model'],
-        ['field' => 'RELLLM_CONNECTOR', 'type' => 'llm', 'label' => 'Relationship Model', 'enabled_by' => 'RELATIONSHIP_SYSTEM_ENABLED', 'enabled_label' => 'Relationship Management'],
         ['field' => 'BGL_LIFE_CONNECTOR', 'type' => 'llm', 'label' => 'Background Life Model', 'enabled_by' => 'BGL_LIFE_ENABLED', 'enabled_label' => 'Background Life Inner Life'],
         ['field' => 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM', 'type' => 'llm', 'label' => 'Lore Lookup Model', 'enabled_by' => 'WORLDKNOWLEDGE_CUSTOM', 'enabled_label' => 'Custom WorldKnowledge LLM'],
     ];
@@ -401,15 +400,13 @@ function profileConnectorTestsBuildGlobalPlan(): array
 
         $rawValue = profileConnectorTestsGlobalValue($definition['field'], null);
         $isExplicitOff = ($rawValue === 0 || $rawValue === '0')
-            && in_array($definition['field'], ['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'], true);
+            && in_array($definition['field'], ['BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'], true);
         if ($isExplicitOff) {
             $connectorId = 0;
         } else {
             $connectorId = intval($rawValue ?? 0);
             if ($connectorId <= 0) {
-                if ($definition['field'] === 'RELLLM_CONNECTOR') {
-                    $connectorId = \Synth\Managers\Relationships\RelationshipSettings::connectorId() ?? 0;
-                } elseif ($definition['field'] === 'BGL_LIFE_CONNECTOR') {
+                if ($definition['field'] === 'BGL_LIFE_CONNECTOR') {
                     $connectorId = \Synth\Managers\BglManager\BglInnerLife::connectorId() ?? 0;
                 } elseif (in_array($definition['field'], ['CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_SUMMARY',
                     'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_AUTO_CHAT', 'CORE_CONNECTOR_DIRECTOR'], true)) {

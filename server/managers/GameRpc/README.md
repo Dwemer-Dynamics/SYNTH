@@ -38,7 +38,7 @@ for a request this bridge sent on that same connection. A malformed response clo
 
 - `GameStateGuard`: asks every bound session's `game.state` (500 ms). Background workers that should not spend requests while the
   player is in a menu or the game is paused call `shouldWait()`; a timeout counts as paused. With no channel, no bound game or a
-  game that does not list `game.state` it does not hold workers back. `RelationshipWorker` is the first user.
+  game that does not list `game.state` it does not hold workers back.
 - `DialogueNearbyItems`: during a dialogue request with no stored nearby-items context, asks `world.nearby_items` (limit 12) with a
   timeout bound to the request's remaining budget (at most 800 ms). Any failure is null, and the prompt goes on without it.
 - `ActiveQuests` and `GET /api/v1/quests/active` (loopback only): a local read of `quests.active` that sends a `request_id` and

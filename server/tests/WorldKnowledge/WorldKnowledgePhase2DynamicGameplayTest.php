@@ -47,7 +47,7 @@ require_once dirname(__DIR__, 2) . '/api/v1/editing/worldknowledge-rumor.php';
  * 3. DynamicWorldKnowledgeRumorAdmin happening-grouped listing, reach timeline, pending/lore states,
  *    Add Rumor with type, Extend, and optimistic revision/load_key suppress/restore guards.
  * 4. Cursor-driven GameplayWorldKnowledgeWorker & GameplayWorldKnowledgeBatch across native/legacy
- *    turns, relationships->advanced, lore-heard, books->3 articles, followers, places, BGL fights/letters,
+ *    turns, lore-heard, books->3 articles, followers, places, BGL fights/letters,
  *    Fallout 4 deaths/resurrected/downed/location_cleared/crimes, shadow mode, per-NPC learns/tracked,
  *    and source_event_id FK cascade rewind.
  * 5. All 6 Phase 2B editing HTTP API handlers.
@@ -706,7 +706,7 @@ final class WorldKnowledgePhase2DynamicGameplayTest extends \DatabaseTestCase
             ]
         );
 
-        // Relationship revision between Piper & Nick with affinity = 75 -> unlocks advanced knows!
+        // Active session + context for BGL encounter & letter rows.
         $conn->executeStatement(
             "INSERT INTO public.core_runtime_session (session_id, playthrough_id, game, runtime_variant, client_version, runtime_version, active_generation, state)
              VALUES ('sess-rel', :p, 'fo4', 'flat', '1.0', '1.0', 1, 'active')",
@@ -716,21 +716,6 @@ final class WorldKnowledgePhase2DynamicGameplayTest extends \DatabaseTestCase
             "INSERT INTO public.core_runtime_context (session_id, generation, snapshot_sequence, playthrough_id, player_identity_id, context_payload)
              VALUES ('sess-rel', 1, 1, :p, :pid, '{}'::jsonb)",
             ['p' => $playthrough, 'pid' => $idPiper]
-        );
-        $conn->executeStatement(
-            "INSERT INTO public.core_request_execution (session_id, request_id, turn_id, generation, request_sha256, event_type, state)
-             VALUES ('sess-rel', 'req-rel-1', 'turn-1', 1, repeat('b', 64), 'talk', 'complete')"
-        );
-        $histId = (int) $conn->fetchOne(
-            "INSERT INTO public.core_history_event (session_id, generation, context_sequence, request_id, playthrough_id, eventlog_rowid, event_payload)
-             VALUES ('sess-rel', 1, 1, 'req-rel-1', :p, :eid, CAST(:pl AS jsonb)) RETURNING id",
-            ['p' => $playthrough, 'eid' => $eventIds[1], 'pl' => json_encode(['gamets' => $day4 + 500], JSON_THROW_ON_ERROR)]
-        );
-        $conn->executeStatement(
-            "INSERT INTO public.core_relationship_revision
-                (history_event_id, actor_identity_id, subject_identity_id, affinity, relationship_type, input_payload, input_hash)
-             VALUES (:hid, :a, :b, 75, 'ally', '{}'::jsonb, repeat('a', 64))",
-            ['hid' => $histId, 'a' => $idPiper, 'b' => $idNick]
         );
 
         // BGL fight encounter + BGL delivered letter.
@@ -772,7 +757,7 @@ final class WorldKnowledgePhase2DynamicGameplayTest extends \DatabaseTestCase
         $contactDao = WorldKnowledgeGameplayContactDao::current($db);
         self::assertSame(3, $contactDao->contactDays($playthrough, $npcPiper, $npcNick, 'talk'));
 
-        // Verify knows edges: Nick knows Piper at advanced (3 talk days + relationship affinity 75),
+        // Verify knows edges: Nick knows Piper at advanced (3 talk days),
         // Nick learned Diamond City from lore-heard and up to 3 topics from book.read!
         $advancedKnows = (int) $conn->fetchOne(
             "SELECT COUNT(*) FROM public.core_worldknowledge_update

@@ -162,12 +162,6 @@ function synth_protocol_assert_request_active(): void
             throw new SYNTHProtocolCancelled('memory_lease_lost');
         }
     }
-    $relationshipLease=\Synth\Bootstrap::config('SYNTH_RELATIONSHIP_JOB_LEASE') ?? null;
-    if (is_array($relationshipLease)) {
-        if (!$jobs->relationshipLeaseActive(intval($relationshipLease['id']), strval($relationshipLease['token']), $session, $request, $generation, $sequence)) {
-            throw new SYNTHProtocolCancelled('relationship_lease_lost');
-        }
-    }
     $profileLease=\Synth\Bootstrap::config('SYNTH_PROFILE_JOB_LEASE') ?? null;
     if (is_array($profileLease)) {
         if (!$jobs->profileLeaseActive(intval($profileLease['id']), strval($profileLease['token']), $session, $request, $generation, $turn, $sequence)) {
@@ -178,12 +172,6 @@ function synth_protocol_assert_request_active(): void
     if (is_array($diaryLease)) {
         if (!$jobs->diaryLeaseActive(intval($diaryLease['id']), strval($diaryLease['token']), $session, $request, $generation, $turn, $sequence)) {
             throw new SYNTHProtocolCancelled('diary_lease_lost');
-        }
-    }
-    $interactionLease=\Synth\Bootstrap::config('SYNTH_INTERACTION_JOB_LEASE') ?? null;
-    if (is_array($interactionLease)) {
-        if (!$jobs->interactionLeaseActive(intval($interactionLease['id']), strval($interactionLease['token']), $session, $request, $generation, $turn, $sequence)) {
-            throw new SYNTHProtocolCancelled('interaction_lease_lost');
         }
     }
 }
@@ -270,7 +258,7 @@ function synth_protocol_loaded_context($db, array $event): ?array
 }
 
 // A bounded ancestry relation over copied insertion evidence; never reads mutable/global eventlog rows.
-function synth_protocol_history_cte($db, array $event, string $actor = '', ?int $relationshipReaderIdentityId = null, bool $playerPerspective = false, bool $narratorJournals = false, ?int $journalReaderIdentityId = null, bool $responseRoles = false, string $journalKind = 'diary', bool $materializeHistory = false, bool $readerFirstVisibility = false): string
+function synth_protocol_history_cte($db, array $event, string $actor = '', ?int $readerIdentityId = null, bool $playerPerspective = false, bool $narratorJournals = false, ?int $journalReaderIdentityId = null, bool $responseRoles = false, string $journalKind = 'diary', bool $materializeHistory = false, bool $readerFirstVisibility = false): string
 {
     if (!in_array($journalKind,['diary','middleterm'],true)
         || ($journalKind==='middleterm' && ($journalReaderIdentityId===null || $narratorJournals))) {
@@ -289,7 +277,7 @@ function synth_protocol_history_cte($db, array $event, string $actor = '', ?int 
         $sceneContext=synth_protocol_current_context($db,$event);
         $sequence=$sceneContext['scene_context_sequence'] ?? $sequence;
     }
-    if (($action || $rechat || $comment) && $relationshipReaderIdentityId===null
+    if (($action || $rechat || $comment) && $readerIdentityId===null
         && !$playerPerspective && !$narratorJournals && $journalReaderIdentityId===null) {
         // The scene chooses the snapshot. Only the prepared or selected responder chooses its reader.
         if ($rechat) {
@@ -315,41 +303,34 @@ function synth_protocol_history_cte($db, array $event, string $actor = '', ?int 
             }
         }
         if (intval($reader ?? 0)>0) {
-            $relationshipReaderIdentityId=intval($reader);
+            $readerIdentityId=intval($reader);
             $actor='';
         } else {
             $actionReaderRejected=true;
         }
     }
     if ($journalReaderIdentityId!==null && ($journalReaderIdentityId<0 || $narratorJournals
-        || $actor!=='' || $relationshipReaderIdentityId!==null || $playerPerspective)) {
+        || $actor!=='' || $readerIdentityId!==null || $playerPerspective)) {
         throw new InvalidArgumentException('Invalid journal inspection reader');
     }
     if ($narratorJournals) {
-        if ($actor!=='' || $relationshipReaderIdentityId!==null || $playerPerspective
+        if ($actor!=='' || $readerIdentityId!==null || $playerPerspective
             || empty(\Synth\Bootstrap::claimedRequest()) || synth_protocol_owned_response_role()!=='narrator'
             || filter_var(\Synth\Bootstrap::config('NARRATOR_ONLY_DIARY_ACCESS') ?? false,FILTER_VALIDATE_BOOLEAN)) {
             throw new InvalidArgumentException('Narrator journal reader required');
         }
     }
-    if ($playerPerspective && ($relationshipReaderIdentityId!==null || $actor!=='')) throw new InvalidArgumentException('Invalid player history reader');
-    if ($relationshipReaderIdentityId!==null && ($relationshipReaderIdentityId<1 || $actor!=='')) throw new InvalidArgumentException('Invalid relationship history reader');
+    if ($playerPerspective && ($readerIdentityId!==null || $actor!=='')) throw new InvalidArgumentException('Invalid player history reader');
+    if ($readerIdentityId!==null && ($readerIdentityId<1 || $actor!=='')) throw new InvalidArgumentException('Invalid history reader');
     return \Synth\Core\DbManager\Dao\NativeHistorySql::history($db,$event['session_id'],$event['runtime_variant'],$generation,$sequence,$actor,
-        $relationshipReaderIdentityId,$playerPerspective,$narratorJournals,$journalReaderIdentityId,$journalKind,$actionReaderRejected,
+        $readerIdentityId,$playerPerspective,$narratorJournals,$journalReaderIdentityId,$journalKind,$actionReaderRejected,
         $responseRoles,$materializeHistory,$readerFirstVisibility);
 }
 
-// Reuse the same immutable receipt proof for saved history and delivery-dependent relationship admission.
+// Reuse the same immutable receipt proof for saved history.
 function synth_protocol_receipt_speech_join(string $history='h', string $scene='origin', string $record='original', string $alias='receipt_speech'): string
 {
     return \Synth\Core\DbManager\Dao\NativeHistorySql::receiptSpeechJoin($history,$scene,$record,$alias);
-}
-
-// Dependency validation reuses the identical insertion-time ownership rules without widening ordinary history.
-function synth_protocol_history_rows_cte(bool $relationshipGraph=false, bool $responseRoles=false, bool $materializeHistory=false, bool $relationshipSourceHistory=false, bool $readerFirstVisibility=false, bool $limitRelationshipSources=false): string
-{
-    return \Synth\Core\DbManager\Dao\NativeHistorySql::historyRows($relationshipGraph,$responseRoles,$materializeHistory,$relationshipSourceHistory,
-        $readerFirstVisibility,$limitRelationshipSources);
 }
 
 // Return whether admission will create the first snapshot. Publish only after the caller confirms COMMIT.

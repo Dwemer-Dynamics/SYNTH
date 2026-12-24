@@ -30,7 +30,6 @@ final class SavedConnectorTests
         'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene mood',
         'CORE_CONNECTOR_PROFILES' => 'Biography',
         'CORE_CONNECTOR_DIRECTOR' => 'Director',
-        'RELLLM_CONNECTOR' => 'Relationships',
         'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Lore lookup',
         'BGL_LIFE_CONNECTOR' => 'Background Life',
         'QUEST_DRAFTS_CONNECTOR' => 'Quest writing',
@@ -53,13 +52,11 @@ final class SavedConnectorTests
         foreach (self::CHAT as $key => $label) {
             $value = $settings[$key] ?? null;
             $explicitOff = ($value === '0' || $value === 0)
-                && in_array($key, ['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'], true);
+                && in_array($key, ['BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'], true);
             if (!$explicitOff && in_array($key, ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_AUTO_CHAT', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
-                'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR', 'RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR'], true)
+                'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR', 'BGL_LIFE_CONNECTOR'], true)
                 && in_array($value, [null, '', '0', 0], true)) {
-                if ($key === 'RELLLM_CONNECTOR') {
-                    $value = \Synth\Managers\Relationships\RelationshipSettings::connectorId($settings) ?? 0;
-                } elseif ($key === 'BGL_LIFE_CONNECTOR') {
+                if ($key === 'BGL_LIFE_CONNECTOR') {
                     $value = \Synth\Managers\BglManager\BglInnerLife::connectorId($settings) ?? 0;
                 } else {
                     $value = ModelSlot::role($key, $settings);
@@ -69,7 +66,7 @@ final class SavedConnectorTests
                         $label .= $value === (int) ($settings['CORE_CONNECTOR_PLAYER'] ?? 0) ? ' (Reword)' : ' (Small)';
                     } elseif ($value === (int) ($settings['CORE_CONNECTOR_LARGE'] ?? 0)) {
                         $label .= ' (Large)';
-                    } elseif (in_array($key, ['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR'], true)
+                    } elseif ($key === 'BGL_LIFE_CONNECTOR'
                         && $value === (int) ($settings['CORE_CONNECTOR_PROFILES'] ?? 0)) {
                         $label .= ' (Biography)';
                     } else {

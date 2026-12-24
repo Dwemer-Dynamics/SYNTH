@@ -64,12 +64,6 @@ class AbstractWorkerJob
     #[ORM\Column(type: 'json', options: ['jsonb' => true])]
     protected mixed $payload = null;
 
-    #[ORM\Column(name: 'relationship_evaluation_id', type: 'bigint', nullable: true)]
-    protected int|string|null $relationshipEvaluationId = null;
-
-    #[ORM\Column(name: 'relationship_interaction_id', type: 'bigint', nullable: true)]
-    protected int|string|null $relationshipInteractionId = null;
-
     #[ORM\Column(name: 'request_id', type: 'text')]
     protected string $requestId;
 
@@ -108,8 +102,6 @@ class AbstractWorkerJob
             'memory_batch_id' => $this->memoryBatchId,
             'middleterm_input_id' => $this->middletermInputId,
             'payload' => $this->payload,
-            'relationship_evaluation_id' => $this->relationshipEvaluationId,
-            'relationship_interaction_id' => $this->relationshipInteractionId,
             'request_id' => $this->requestId,
             'session_id' => $this->sessionId,
             'state' => $this->state,

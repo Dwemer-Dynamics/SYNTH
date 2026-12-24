@@ -247,7 +247,7 @@ function synthLocalLlmApplySetup(array $raw): array
             }
             foreach (['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
                 'CORE_CONNECTOR_SCENECLASSIFIER', 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR',
-                'RELLLM_CONNECTOR', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM'] as $field) {
+                'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM'] as $field) {
                 if (!synthSetGeneralSetting($field, $id)) {
                     throw new RuntimeException('Could not route background task connectors.');
                 }

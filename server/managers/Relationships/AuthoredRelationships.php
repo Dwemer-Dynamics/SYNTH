@@ -4,8 +4,7 @@
  * Authored, directed NPC-to-NPC relationship configuration (docs/AUTHORED-RELATIONSHIPS.md).
  *
  * The prompt block reads core_relationship_config through RelationshipConfigDao::readForPrompt(); characters are
- * core_actor_identity ids of one playthrough. resolve() defines the precedence between the authored baseline and the
- * evaluator's state; synth_relationship_authored.php applies it where relationships are published.
+ * core_actor_identity ids of one playthrough.
  */
 declare(strict_types=1);
 
@@ -21,6 +20,13 @@ final class AuthoredRelationships
     public const PAIR_TEXT = 500;
     public const TOTAL_TEXT = 2000;
     public const NAME_LENGTH = 100;
+    public const TYPES = [
+        'romantic', 'platonic', 'familial', 'professional', 'rival', 'enemy', 'neutral',
+        'nemesis', 'estranged', 'transactional', 'protective', 'indebted', 'fanatical',
+        'mentor', 'student', 'servant', 'client', 'patron', 'crush', 'ex',
+        'betrayed', 'suspicious', 'admirer', 'jealous', 'fearful', 'obsessed',
+        'awed', 'contempt', 'pitying', 'grateful', 'curious', 'dismissive',
+    ];
     public const TYPE_ALIASES = ['romance' => 'romantic', 'marriage' => 'romantic', 'married' => 'romantic',
         'lover' => 'romantic', 'lovers' => 'romantic', 'betrayal' => 'betrayed', 'enemies' => 'enemy'];
 

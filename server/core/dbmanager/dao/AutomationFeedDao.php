@@ -184,6 +184,9 @@ final class AutomationFeedDao
     /** What a committed memory, diary entry or relationship change says. @return array<string, mixed>|null */
     public function committed(string $playthrough, string $kind, int $id): ?array
     {
+        if ($kind === 'relationship') {
+            return null;
+        }
         $row = $this->connection()->fetchAssociative(match ($kind) {
             'summary' => 'SELECT b.actor_identity_id AS actor, s.summary AS text FROM public.core_memory_summary s
                 JOIN public.core_memory_batch b ON b.id = s.batch_id WHERE s.id = ? AND b.playthrough_id = ?',
@@ -192,12 +195,6 @@ final class AutomationFeedDao
             'diary' => "SELECT i.actor_identity_id AS actor, i.diary_role AS role, r.result_payload->>'topic' AS topic, r.result_payload->>'content' AS text
                 FROM public.core_diary_result r JOIN public.core_diary_input i ON i.id = r.input_id
                 JOIN public.core_actor_identity a ON a.id = i.actor_identity_id WHERE r.history_event_id = ? AND a.playthrough_id = ?",
-            'relationship' => 'SELECT r.actor_identity_id AS actor, r.subject_identity_id AS subject, r.affinity AS after, p.affinity AS before,
-                    r.relationship_type AS type, s.display_name AS target
-                FROM public.core_relationship_revision r JOIN public.core_actor_identity a ON a.id = r.actor_identity_id
-                LEFT JOIN public.core_actor_identity s ON s.id = r.subject_identity_id
-                LEFT JOIN public.core_relationship_revision p ON p.history_event_id = r.prior_history_event_id
-                WHERE r.history_event_id = ? AND a.playthrough_id = ?',
         }, [$id, $playthrough]);
 
         return $row === false ? null : $row;

@@ -1,6 +1,6 @@
 /*
   The read-only Control Panel views (P33a): Request Logs, Response Queue, Cost Breakdown, Audio Cache,
-  Relationship Logs and World Knowledge Audit. Every rule is scoped to .control-view, the class their roots carry.
+  and World Knowledge Audit. Every rule is scoped to .control-view, the class their roots carry.
   Shared cards, tables, pills and dialogs are ui/assets/app.css.
 */
 

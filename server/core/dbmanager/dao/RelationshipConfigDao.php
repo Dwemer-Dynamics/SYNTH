@@ -459,32 +459,6 @@ final class RelationshipConfigDao
     }
 
     /**
-     * The evaluator's newest published state of one directed pair visible through the loaded save frontier, or null.
-     * A reset revision reads as affinity and type null.
-     *
-     * @return array{affinity: ?int, type: ?string}|null
-     */
-    public function latestEvaluatedState(string $playthroughId, int $actorId, int $subjectId): ?array
-    {
-        $row = $this->connection()->fetchAssociative(
-            'WITH RECURSIVE ' . NativeHistorySql::attitudeAncestry() . '
-             SELECT r.affinity, r.relationship_type FROM public.core_relationship_revision r
-               JOIN public.core_history_event h ON h.id = r.history_event_id
-               JOIN native_ancestry n USING (session_id, generation, playthrough_id)
-              WHERE r.actor_identity_id = n.reader_identity_id AND r.subject_identity_id = n.reader_player_id
-                AND h.id <= n.history_event_id
-              ORDER BY r.history_event_id DESC LIMIT 1',
-            ['playthrough' => $playthroughId, 'actor' => $actorId, 'subject' => $subjectId]
-        );
-        if ($row === false) {
-            return null;
-        }
-
-        return ['affinity' => $row['affinity'] === null ? null : (int) $row['affinity'],
-            'type' => $row['relationship_type'] === null ? null : (string) $row['relationship_type']];
-    }
-
-    /**
      * The stored revision of each of one speaker's pairs among $targetIds; a pair with no row is absent (revision 0).
      *
      * @param list<int> $targetIds

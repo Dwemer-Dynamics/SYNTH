@@ -18,7 +18,7 @@ SynthUi.page('worldknowledge-playthrough', ctx => {
         sources: {rule: 'Quest rule', manual: 'Manual', model: 'Model draft', gameplay: 'Gameplay'},
         systems: {quest: 'World Knowledge', gameplay: 'Dynamic World Knowledge'},
         kinds: {knows: 'Who knows whom', fact: 'Fact', spread: 'Rumor spread'},
-        rules: {talk: 'Talked', party: 'Travelled together', relationship: 'Strong relationship', heard_of: 'Heard of in a line',
+        rules: {talk: 'Talked', party: 'Travelled together', heard_of: 'Heard of in a line',
             death: 'Death', crime: 'Witnessed crime', spread: 'Rumor reached'},
         steps: {witness: 'the witnesses', hold: 'the settlement', faction: 'their factions', neighbour: 'the neighbouring settlements', common: 'all of the Commonwealth'},
         milestoneKinds: {started: 'Quest started', stage: 'Quest stage', completed: 'Quest completed', stopped: 'Quest stopped', failed: 'Quest failed', death: 'Death'},

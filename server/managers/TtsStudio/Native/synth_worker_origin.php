@@ -16,7 +16,7 @@ function synth_worker_with_origin($db, array $job, callable $work, string $kind)
         || ($event['context_sequence'] ?? null)!==intval($job['context_sequence'])) {
         throw new RuntimeException('Native '.$kind.' origin mismatch');
     }
-    $keys=['db','SYNTH_REQUEST_EVENT','SYNTH_PROTOCOL_REQUEST_CLAIMED','SYNTH_MEMORY_JOB_LEASE','SYNTH_RELATIONSHIP_JOB_LEASE','SYNTH_INTERACTION_JOB_LEASE','SYNTH_MIDDLETERM_JOB_LEASE','SYNTH_RETAINED_GIFT_OWNER',
+    $keys=['db','SYNTH_REQUEST_EVENT','SYNTH_PROTOCOL_REQUEST_CLAIMED','SYNTH_MEMORY_JOB_LEASE','SYNTH_MIDDLETERM_JOB_LEASE',
         'PLAYER_NAME','SYNTH_NAME','gameRequest','COMMAND_PROMPT','FORCE_MAX_TOKENS','CURRENT_CONNECTOR',
         'SYNTH_CORE_CURRENT_CONNECTOR_DATA','CONNECTOR','DEBUG_DATA','PATCH_PROMPT_ENFORCE_ACTIONS',
         'COMMAND_PROMPT_ENFORCE_ACTIONS','BASE_FUNCTIONS','SYNTH_CLIENT_CAPABILITIES','DIRECT_NARRATOR_DIALOGUE'];
@@ -25,7 +25,7 @@ function synth_worker_with_origin($db, array $job, callable $work, string $kind)
         \Synth\Bootstrap::set('db', $db);
         \Synth\Bootstrap::set('SYNTH_REQUEST_EVENT', ['json'=>$event]);
         \Synth\Bootstrap::set('SYNTH_PROTOCOL_REQUEST_CLAIMED', true);
-        \Synth\Bootstrap::forget('SYNTH_MEMORY_JOB_LEASE'); \Synth\Bootstrap::forget('SYNTH_RELATIONSHIP_JOB_LEASE'); \Synth\Bootstrap::forget('SYNTH_INTERACTION_JOB_LEASE'); \Synth\Bootstrap::forget('SYNTH_MIDDLETERM_JOB_LEASE');
+        \Synth\Bootstrap::forget('SYNTH_MEMORY_JOB_LEASE'); \Synth\Bootstrap::forget('SYNTH_MIDDLETERM_JOB_LEASE');
         \Synth\Bootstrap::forget('SYNTH_RETAINED_GIFT_OWNER');
         if ($kind==='relationship' && ($job['retained_gift'] ?? null)==='t' && ($event['type'] ?? '')==='action_result') {
             \Synth\Bootstrap::set('SYNTH_RETAINED_GIFT_OWNER', $event);

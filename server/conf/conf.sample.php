@@ -181,8 +181,6 @@ $CORE_CONNECTOR_SPEECH_TARGET=0; // Voice targeting; 0 uses the decision route.
 $CORE_CONNECTOR_CONVERSATIONS=0; // Who answers; 0 uses the decision route.
 $JEV_ACTION_MIN_CONFIDENCE=0.8; // Uncertain/invalid answers retain the existing action path.
 $CORE_CONNECTOR_PROFILES=1;
-$RELLLM_CONNECTOR=5; // Relationship Management default (Mistral Small 3.2 24B)
-$NEVER_CLEAR_RELATIONSHIP_DATA=false; //Keep current NPC relationships when loading older saves. Off by default.
 
 ;
 //[AI/LLM Connectors]

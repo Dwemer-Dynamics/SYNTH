@@ -36,7 +36,6 @@ use Synth\Workers\WorkerRegistry;
 
 require_once dirname(__DIR__) . '/Fixtures/DatabaseTestCase.php';
 require_once dirname(__DIR__, 2) . '/api/v1/editing/sentiments.php';
-require_once dirname(__DIR__, 2) . '/managers/Relationships/Native/synth_relationship_policy.php';
 
 final class SentimentWorkerTest extends DatabaseTestCase
 {
@@ -414,48 +413,38 @@ final class SentimentWorkerTest extends DatabaseTestCase
         self::assertContains('Foe', array_column($snapshot['labels'], 'type'));
     }
 
-    public function testLegacyRelationshipWorkerYieldsNpcToPlayerOnly(): void
+    public function testSentimentEnablementCascadesGlobalAndNpcOverride(): void
     {
         $config = ConfigManager::forSession($this->db);
         self::assertTrue(SentimentManager::globalEnabled($config, $this->db), 'on by default');
         self::assertTrue(SentimentManager::enabledFor($config, $this->piper, $this->db), 'on by default');
-        self::assertTrue(\synth_relationship_left_to_sentiments($this->db, $this->piper, 'player', null), 'on by default');
-        self::assertTrue(\synth_relationship_should_yield_player_evaluation($this->db, $this->piper, true), 'on by default');
-        self::assertFalse(\synth_relationship_should_yield_player_evaluation($this->db, $this->piper, false));
-        self::assertFalse(\synth_relationship_left_to_sentiments($this->db, $this->piper, 'npc', $this->nick));
+        self::assertTrue(SentimentManager::enabledFor($config, $this->nick, $this->db), 'on by default');
 
-        // Explicitly turning Sentiment Relationships off globally disables yielding until overridden.
+        // Explicitly turning Sentiment Relationships off globally disables it until overridden per NPC.
         $config->set('general', 'SENTIMENTS_ENABLED', 'false');
         self::assertFalse(SentimentManager::globalEnabled($config, $this->db));
         self::assertFalse(SentimentManager::enabledFor($config, $this->piper, $this->db));
-        self::assertFalse(\synth_relationship_left_to_sentiments($this->db, $this->piper, 'player', null));
-        self::assertFalse(\synth_relationship_should_yield_player_evaluation($this->db, $this->piper, true));
+        self::assertFalse(SentimentManager::enabledFor($config, $this->nick, $this->db));
 
-        // NPC-level enable overrides global off for NPC -> player, but NEVER NPC -> NPC.
+        // NPC-level enable overrides global off for that NPC only.
         $this->setNpcOverride($this->piper, 'SENTIMENTS_ENABLED', true);
-        self::assertTrue(\synth_relationship_left_to_sentiments($this->db, $this->piper, 'player', null));
-        self::assertTrue(\synth_relationship_should_yield_player_evaluation($this->db, $this->piper, true));
-        self::assertFalse(\synth_relationship_should_yield_player_evaluation($this->db, $this->piper, false));
-        self::assertFalse(\synth_relationship_left_to_sentiments($this->db, $this->piper, 'npc', $this->nick));
-        self::assertFalse(\synth_relationship_left_to_sentiments($this->db, $this->nick, 'player', null));
-
-        // Projection guard leaves existing state untouched when yielded to Sentiments.
-        $prior = ['aff' => 10, 'type' => 'platonic'];
-        self::assertSame($prior, \synth_relationship_project_evaluation($prior, 15, null, 'helped', '', true));
-        self::assertSame(25, \synth_relationship_project_evaluation($prior, 15, null, 'helped', '', false)['aff']);
+        self::assertTrue(SentimentManager::enabledFor($config, $this->piper, $this->db));
+        self::assertFalse(SentimentManager::enabledFor($config, $this->nick, $this->db));
 
         // Global enable cascades to Nick unless Nick explicitly disables it.
         $config->set('general', 'SENTIMENTS_ENABLED', 'true');
-        self::assertTrue(\synth_relationship_left_to_sentiments($this->db, $this->nick, 'player', null));
+        self::assertTrue(SentimentManager::enabledFor($config, $this->nick, $this->db));
 
         $this->setNpcOverride($this->nick, 'SENTIMENTS_ENABLED', false);
-        self::assertFalse(\synth_relationship_left_to_sentiments($this->db, $this->nick, 'player', null));
+        self::assertFalse(SentimentManager::enabledFor($config, $this->nick, $this->db));
     }
 
     public function testWorkerRegistryIncludesSentiments(): void
     {
         self::assertContains(SentimentWorker::NAME, WorkerRegistry::names());
         self::assertContains(SentimentWorker::NAME, WorkerRegistry::lane('general') ?? []);
+        self::assertNotContains('relationship', WorkerRegistry::names());
+        self::assertNotContains('relationship', WorkerRegistry::lane('general') ?? []);
         self::assertInstanceOf(SentimentWorker::class, WorkerRegistry::create(SentimentWorker::NAME));
     }
 
