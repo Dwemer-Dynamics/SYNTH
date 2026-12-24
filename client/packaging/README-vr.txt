@@ -35,11 +35,11 @@ overwritten on upgrade.
 
 Configuration precedence is: SYNTH.ini, then MCM VR (Data/MCM/Settings/SYNTH.ini), then
 Data/F4SE/Plugins/SYNTH_custom.ini. To connect to a SYNTH server on another machine, add
-to SYNTH_custom.ini:
+to SYNTH_custom.ini (non-loopback BaseUrl requires HTTPS):
 
   [Server]
   AllowRemote=true
-  BaseUrl=http://<server LAN IP>:8087/synth/
+  BaseUrl=https://<server-host>/synth/
 
 Do not put API keys, tokens, or passwords in SYNTH.ini or SYNTH_custom.ini. Configure all
 provider keys in the SYNTH server UI and keep SYNTH_custom.ini outside source control and

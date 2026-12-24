@@ -55,17 +55,19 @@ Release date: `2026-12-24`
 
 ## Game PC and Server on Different Machines
 
-Add the server address to `Data/F4SE/Plugins/SYNTH_custom.ini` on the game PC:
+`SYNTH.dll` and `SYNTHVR.dll` allow plain `http://` only for loopback (`127.0.0.1` / `localhost`). Any non-loopback
+`BaseUrl` requires `https://` (`AllowRemote=true` with a TLS-terminated reverse proxy or Apache HTTPS virtual host):
 
 ```ini
 [Server]
 AllowRemote=true
-BaseUrl=http://<server LAN IP>:8087/synth/
+BaseUrl=https://<server-host>/synth/
 ```
 
-Open the server dashboard from a browser at `http://<server LAN IP>:8087/synth/ui/`. If you open the dashboard by a
-custom hostname instead of an IP address or localhost, add that hostname to `allowed_hosts` in
-`server/config/config.inc.php` (or `SYNTH_ALLOWED_HOSTS`). See [server/install.txt](server/install.txt), section 7.
+Open the server dashboard from a browser at `https://<server-host>/synth/ui/` (or `http://<server LAN IP>:8087/synth/ui/`
+for LAN HTTP dashboard access). If you open the dashboard by a custom hostname instead of an IP address or localhost,
+add that hostname to `$SYNTH_ALLOWED_HOSTS` in `server/conf/conf.php` (or the `SYNTH_ALLOWED_HOSTS` environment
+variable). See [server/install.txt](server/install.txt), section 7.
 
 ## Upgrading to 1.0.0 (No-Wipe Upgrade)
 
@@ -73,7 +75,7 @@ custom hostname instead of an IP address or localhost, add that hostname to `all
   user data.
 - Before upgrading, back up your PostgreSQL database (`php bin/db-backup.php --scheduled`, the Database UI page, or
   `pg_dump -Fc`).
-- Deploy the 1.0.0 server files while preserving `config/config.inc.php` (or `conf/conf.php`), `data/voices/`, `log/`,
+- Deploy the 1.0.0 server files while preserving `conf/conf.php`, `data/voices/`, `log/`,
   and `/var/lib/synth/`.
 - Run `composer install --no-dev --no-interaction --prefer-dist`, then run `php tools/bootstrap-database.php` from the
   server folder. Pre-1.0 databases already at the pre-1.0 migration head are re-stamped onto the 1.0.0 baseline

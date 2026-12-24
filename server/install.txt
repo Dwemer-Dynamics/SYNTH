@@ -96,15 +96,15 @@ and UTF-8 database if they do not exist:
 SYNTH requires a UTF-8 database because NPC metadata and extended data are
 stored as jsonb.
 
-Create the local configuration file from the template (never commit real
+Create the local configuration file from the sample (never commit real
 credentials):
 
-    cp /var/www/html/synth/config/config.inc.tmpl.php \
-       /var/www/html/synth/config/config.inc.php
+    cp /var/www/html/synth/conf/conf.sample.php \
+       /var/www/html/synth/conf/conf.php
 
-Edit config/config.inc.php if your database host, port, name, username or
-password differ from the local defaults. (Existing installs using conf/conf.php
-continue to work.)
+Edit conf/conf.php if your database host, port, name, username or password
+differ from the local defaults (or override them via SYNTH_DB_* environment
+variables).
 
 Bootstrap the schema, apply the 1.0.0 baseline migration and sync the shipped
 Fallout 4 catalog packs:
@@ -202,7 +202,7 @@ Check server readiness from a browser or curl:
 health.php answers HTTP 200 only when the PostgreSQL connection, UTF-8 encoding,
 schema, migration ledger and shipped catalog packs are all ready. Otherwise it
 answers HTTP 503 with a JSON error naming the required fix. Granular read-only
-checks are available at health.php?check=live|db|api-keys|npcs|llm|all.
+checks are available at health.php?check=live|db|api-keys|catalog|npcs|llm|all.
 
 Open Quickstart to enter your LLM, TTS and STT provider keys:
 
@@ -217,44 +217,45 @@ Never put provider API keys in client INI files or tracked repository files.
 The Fallout 4 PC and the SYNTH server can run on different machines (a second
 PC, Linux host, VM, or WSL 2 reached over the LAN).
 
-1. In /etc/apache2/sites-available/synth.conf, change Listen 127.0.0.1:8087 to
-   Listen 0.0.0.0:8087 (or your specific LAN IP) and replace Require local with
-   a subnet rule (for example Require ip 192.168.1.0/24) or Require all granted
-   protected by your host firewall. Reload Apache.
+1. Configure a TLS virtual host in Apache (mod_ssl + your LAN or public
+   certificate) forwarding /synth to /var/www/html/synth, because SYNTH.dll and
+   SYNTHVR.dll enforce HTTPS for any non-loopback Server.BaseUrl (plain http://
+   is accepted only on 127.0.0.1 / localhost). Restrict access to your LAN
+   subnet (for example Require ip 192.168.1.0/24) and reload Apache.
 2. On the game PC, create or edit Data/F4SE/Plugins/SYNTH_custom.ini:
 
        [Server]
        AllowRemote=true
-       BaseUrl=http://<server LAN IP>:8087/synth/
+       BaseUrl=https://<server-host>/synth/
 
 3. Open the dashboard from any browser that can reach the server:
 
-       http://<server LAN IP>:8087/synth/ui/
+       https://<server-host>/synth/ui/
 
    If you access the dashboard by a custom DNS hostname instead of an IP address
-   or localhost, list that hostname in allowed_hosts in config/config.inc.php
-   (or set the SYNTH_ALLOWED_HOSTS environment variable).
+   or localhost, add that hostname to $SYNTH_ALLOWED_HOSTS in conf/conf.php (or
+   set the SYNTH_ALLOWED_HOSTS environment variable).
 
 4. Firewall rules:
-   - Allow TCP 8087 only from the game PC and trusted LAN browsers.
-   - If you expose direct WebSocket wake-ups instead of proxying through Apache,
-     bind SYNTH_NOTIFY_HOST to your LAN address and allow TCP 8091 only from the
+   - Allow your HTTPS listener port (443 or 8443) only from the game PC and
+     trusted LAN browsers.
+   - If you expose direct WebSocket wake-ups on port 8091, bind
+     SYNTH_NOTIFY_HOST to your LAN address and allow TCP 8091 only from the
      game PC.
    - Keep ports 18095, 12348 and 5432 strictly on 127.0.0.1.
-   - On WSL 2 in NAT mode, forward only the required external port (8087) with
+   - On WSL 2 in NAT mode, forward only the required external port with
      Windows portproxy, or use WSL mirrored networking.
 
-5. Optional TLS and Basic authentication for the browser UI:
+5. Optional Basic authentication for the browser UI:
 
        sudo apt-get install --yes apache2-utils
        sudo a2enmod auth_basic authn_file ssl
        sudo mkdir -p /etc/synth
        sudo htpasswd -c /etc/synth/ui.htpasswd synthadmin
 
-   Configure a dedicated TLS virtual host (for example on port 8443) with
-   AuthType Basic protecting the browser UI, and keep the game plugin on its
-   separate listener (port 8087, firewalled to the game PC only), because the
-   game plugin does not send HTTP Basic Auth credentials.
+   Protect only the browser UI path (for example /synth/ui/) with AuthType
+   Basic, or keep the game plugin on a separate TLS listener firewalled to the
+   game PC, because the game plugin does not send HTTP Basic Auth credentials.
 
    An HTTP 401 requests the Apache login; an HTTP 403 invalid_origin means the
    request failed same-origin checks (reopen the UI at its own URL and retry).

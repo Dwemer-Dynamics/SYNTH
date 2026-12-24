@@ -30,11 +30,12 @@ first start if it does not exist, using safe loopback-only defaults
 overwritten on upgrade.
 
 Keep personal overrides in Data/F4SE/Plugins/SYNTH_custom.ini, which takes precedence over
-SYNTH.ini. To connect to a SYNTH server on another machine, add to SYNTH_custom.ini:
+SYNTH.ini. To connect to a SYNTH server on another machine, add to SYNTH_custom.ini
+(non-loopback BaseUrl requires HTTPS):
 
   [Server]
   AllowRemote=true
-  BaseUrl=http://<server LAN IP>:8087/synth/
+  BaseUrl=https://<server-host>/synth/
 
 Do not put API keys, tokens, or passwords in SYNTH.ini or SYNTH_custom.ini. Configure all
 provider keys in the SYNTH server UI and keep SYNTH_custom.ini outside source control and
