@@ -9,7 +9,7 @@ All scripts use the repo root two levels above them, or `--root <dir>` to point 
 python tools/schema/genent.py core_x,core_y
 ```
 
-Reads `core/dbmanager/migrations/Version20261117000000.structure.txt` and writes, per table (primary key required):
+Reads `core/dbmanager/migrations/Version00000000000001.structure.txt` and writes, per table (primary key required):
 
 - `core/entities/base/Abstract<Name>.php`: read-only ORM mapping.
 - `core/entities/system/<Name>.php`: final class using `CopiesMappedEntity`.
@@ -33,7 +33,7 @@ python tools/schema/rehash.py
 php tools/schema-check.php --offline
 ```
 
-After any edit to the baseline (`Version20261117000000.{php,fresh.sql,structure.txt}`), this rewrites `FRESH_INSTALL_SHA256` and the hashes and structure entry count in `schema-manifest.json`. `SchemaMigrationOwnerTest` also pins the baseline statement count (each statement ends with `-- end-statement`); update it when statements are added or removed.
+After any edit to the baseline (`Version00000000000001.{php,fresh.sql,structure.txt}`), this rewrites `FRESH_INSTALL_SHA256` and the hashes and structure entry count in `schema-manifest.json`. `SchemaMigrationOwnerTest` also pins the baseline statement count (each statement ends with `-- end-statement`); update it when statements are added or removed.
 
 ## Notes
 

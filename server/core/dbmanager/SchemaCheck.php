@@ -31,19 +31,16 @@ final class SchemaCheck
     // Extra uniqueness could silently suppress aliases because the writer uses ON CONFLICT DO NOTHING.
     public static function verifyFactionStorage(Connection $db, bool $includeExport = false): void {
         $db->executeStatement('LOCK TABLE public.core_protocol_event, public.core_faction_observation IN SHARE MODE');
-        $check = self::forTree();
-        // Migration 52 also calls this check before the export table exists.
-        $entries = $check->loadManifest()['migrations'];
-        $owned = [$entries['Version20261229130000']];
         if ($includeExport) {
             $db->executeStatement('LOCK TABLE public.core_faction_export IN SHARE MODE');
-            $owned[] = $entries['Version20261229140000'];
         }
-        $expected = $check->expectedStructure(['migrations' => $owned]);
-        $actual = array_filter($check->liveStructure($db), static fn (string $line): bool =>
+        $check = self::forTree();
+        $matches = static fn (string $line): bool =>
             str_starts_with(explode('|', $line, 2)[1], 'public|core_faction_observation|')
             || ($includeExport && str_starts_with(explode('|', $line, 2)[1], 'public|core_faction_export|'))
-            || str_starts_with($line, 'index|public|core_protocol_event|core_faction_latest_init|'));
+            || str_starts_with($line, 'index|public|core_protocol_event|core_faction_latest_init|');
+        $expected = array_values(array_filter($check->expectedStructure($check->loadManifest()), $matches));
+        $actual = array_values(array_filter($check->liveStructure($db), $matches));
         if (!$expected || count($actual) !== count($expected) || array_diff($expected, $actual)) {
             throw new \RuntimeException('Faction storage does not match its migrations.');
         }
@@ -99,7 +96,7 @@ final class SchemaCheck
         }
 
         // Match the frozen definitions and validation flags even when the migration is already recorded.
-        $lines = self::forTree()->structureLines(__DIR__ . '/migrations/Version20261229123000.structure.txt');
+        $lines = self::forTree()->structureLines(__DIR__ . '/migrations/Version00000000000001.structure.txt');
         $expected = array_filter($lines, static fn (string $line): bool =>
             str_starts_with($line, 'constraint|public|core_context_checkpoint|'));
         $actual = $db->fetchFirstColumn(<<<'SQL'
@@ -119,7 +116,7 @@ final class SchemaCheck
         'Checks the combined_descriptions view definition only. Except for the checkpoint and Background Life snapshot guards, does not compare other view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
         'For public.core_native_globals_edit, public.core_director_audio_attempt, public.core_faction_observation and public.core_faction_export, user triggers and rewrite rules are rejected even when disabled.',
         'The migration ledger is compared by version name only: a known migration that is not recorded, or a record this tree does not contain, is drift.',
-        'Entries are rendered by the server under search_path synth, synth_meta, public and compared as exact strings, so equivalent SQL that PostgreSQL deparses differently may report drift. The baseline structure was generated on PostgreSQL 15 and the check is validated on PostgreSQL 17; a different major is reported, never refused.',
+        'Entries are rendered by the server under search_path synth, synth_meta, public and compared as exact strings, so equivalent SQL that PostgreSQL deparses differently may report drift. The 1.0.0 baseline structure was generated and validated on PostgreSQL 17; a different major is reported, never refused.',
         'A drift report needs an authored migration and a reviewed manifest update. This tool repairs and generates nothing.',
     ];
 
@@ -243,10 +240,11 @@ final class SchemaCheck
     // Bootstrap and migration rollback must agree on the exact grant, including unexpected objects.
     public function verifyNativeGrant(string $name, array $entries, array $live): void
     {
-        $expected = $this->expectedStructure(['migrations' => $entries]);
         $prefix = 'public|core_native_'.strtolower($name).'_edit|';
-        $actual = array_filter($live, static fn (string $line): bool =>
-            str_starts_with(explode('|', $line, 2)[1], $prefix));
+        $matches = static fn (string $line): bool =>
+            str_starts_with(explode('|', $line, 2)[1], $prefix);
+        $expected = array_values(array_filter($this->expectedStructure(['migrations' => $entries]), $matches));
+        $actual = array_values(array_filter($live, $matches));
         if (!$expected || count($actual) !== count($expected) || array_diff($expected, $actual)) {
             throw new \RuntimeException("Native $name storage does not match its migration.");
         }
@@ -312,7 +310,7 @@ final class SchemaCheck
     }
 
     /**
-     * The same inventory the baseline migration verifies (Version20261117000000::structureDifferences), rendered the
+     * The same inventory the baseline migration verifies (Version00000000000001::structureDifferences), rendered the
      * same way, so a clean fresh install matches, plus the public relations named core_* that the redesign's entity
      * tables use (docs/SCHEMA-REDESIGN.md, section 8). It is repeated here because that method is private and the
      * baseline file is frozen.

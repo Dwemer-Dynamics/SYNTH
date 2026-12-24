@@ -1,1 +1,0 @@
-column|public|core_native_globals_edit|favorite_nonce|uuid|uuid|YES||

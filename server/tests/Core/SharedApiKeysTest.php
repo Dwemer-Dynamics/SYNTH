@@ -113,11 +113,7 @@ final class SharedApiKeysTest extends DatabaseTestCase
         $global = $dao->create('shared', 'OpenRouter', 'SYNTHKEY-view');
         $local = $dao->create('local', 'Lab', 'SYNTHKEY-view-local');
         $db = $GLOBALS['db'];
-        // The unit database is the pre-ledger legacy chain; the view is created by the shipped migration's own statements.
-        require_once dirname(__DIR__, 2) . '/core/dbmanager/migrations/Version20261117100000.php';
-        foreach (\Synth\Migrations\Version20261117100000::statements() as $statement) {
-            $db->execQuery($statement);
-        }
+        // The 1.0.0 release baseline already installs public.synth_key_references and the connector key columns.
         $db->execQuery("INSERT INTO public.core_llm_connector (label, url, model, api_key_id) VALUES ('Uses global', 'https://openrouter.ai/api/v1/chat/completions', 'm', "
             . $db->escapeLiteral($global->id()) . "::uuid)");
         $db->execQuery("INSERT INTO public.core_llm_connector (label, url, model, local_api_key_id) VALUES ('Uses local', 'https://lab.example.test/v1', 'm', " . (int) $local->id() . ")");

@@ -1,7 +1,0 @@
-# Structure of Version20270101110000 (renew key, source and renewal time on gameplay facts). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
-column|public|core_worldknowledge_fact|renew_key|text|text|YES||
-column|public|core_worldknowledge_fact|renewed_gamets|bigint|int8|YES||
-column|public|core_worldknowledge_fact|source|text|text|NO|'game'::text|
-constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_renew_key_check|c|t|CHECK (((renew_key IS NULL) OR ((length(renew_key) >= 1) AND (length(renew_key) <= 200))))
-constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_source_check|c|t|CHECK ((source = ANY (ARRAY['game'::text, 'manual'::text])))
-index|public|core_worldknowledge_fact|core_worldknowledge_fact_renew_idx|CREATE INDEX core_worldknowledge_fact_renew_idx ON public.core_worldknowledge_fact USING btree (playthrough_id, renew_key) WHERE (renew_key IS NOT NULL)

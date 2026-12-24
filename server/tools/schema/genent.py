@@ -10,7 +10,7 @@ def _root():
         i=sys.argv.index('--root'); r=sys.argv[i+1]; del sys.argv[i:i+2]; return r.replace(chr(92),'/').rstrip('/')+'/'
     return os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..')).replace(chr(92),'/')+'/'
 ROOT=_root()
-G=ROOT+'core/dbmanager/migrations/Version20261117000000.structure.txt'
+G=ROOT+'core/dbmanager/migrations/Version00000000000001.structure.txt'
 lines=open(G,encoding='utf8').read().split('\n')
 cols=collections.OrderedDict(); pk={}
 for l in lines:

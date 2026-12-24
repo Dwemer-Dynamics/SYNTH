@@ -21,7 +21,7 @@ trait ModelSelection {
             $db->executeStatement("SET LOCAL lock_timeout = '250ms'");
             $context = RuntimeContextDao::current();
             $session = $owner['session_id'];
-            if (!SchemaMigrations::pinRecordedVersion($db, \Synth\Migrations\Version20261229170000::class)
+            if (!SchemaMigrations::pinRecordedVersion($db, SchemaMigrations::BASELINE_VERSION)
                 || !$this->profileOwnershipReady()
                 || !$db->fetchOne('SELECT pg_try_advisory_xact_lock(hashtext(?))::int', [$session])
                 || !$db->fetchOne('SELECT pg_try_advisory_xact_lock_shared(1178682196, 1)::int')
