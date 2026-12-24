@@ -1,6 +1,7 @@
 #pragma once
 
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+#include "core/DefaultIni.h"
 #include "fallout/native_microphone.hpp"
 #include "ui/prisma_settings.hpp"
 #include "ui/settings_store.hpp"
@@ -19,12 +20,37 @@ public:
     }
 
     [[nodiscard]] config::Config defaults() const {
-        return config::load(ui::settings_override_path().parent_path() / "SYNTH.ini");
+        const auto defaults_path = ui::settings_override_path().parent_path() / "SYNTH.ini";
+        std::error_code error;
+        if (std::filesystem::is_regular_file(defaults_path, error) && !error) {
+            try {
+                return config::load(defaults_path);
+            } catch (const std::exception&) {
+            }
+        }
+        config::Config fallback;
+        config::detail::merge_text(fallback, config::DefaultIni::text(), "built-in defaults");
+        config::detail::validate(fallback);
+        return fallback;
     }
 
     [[nodiscard]] config::Config load() const {
-        const auto path = ui::settings_override_path();
-        return config::load(path.parent_path() / "SYNTH.ini", path);
+        const auto custom_path = ui::settings_override_path();
+        const auto defaults_path = custom_path.parent_path() / "SYNTH.ini";
+        std::error_code error;
+        if (std::filesystem::is_regular_file(defaults_path, error) && !error) {
+            try {
+                return config::load(defaults_path, custom_path);
+            } catch (const std::exception&) {
+            }
+        }
+        config::Config fallback;
+        config::detail::merge_text(fallback, config::DefaultIni::text(), "built-in defaults");
+        if (std::filesystem::exists(custom_path, error) && !error) {
+            config::detail::merge_text(fallback, config::detail::read_file(custom_path), custom_path.string());
+        }
+        config::detail::validate(fallback);
+        return fallback;
     }
 
     // The Status tab's Server Address, checked and written the same way as the title page's.

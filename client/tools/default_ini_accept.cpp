@@ -95,6 +95,8 @@ int main() {
            "default has PlaybackDropoffInteriorPercent=70");
     expect(full.find("\nPlaybackDropoffExteriorPercent=70\n") != std::string::npos,
            "default has PlaybackDropoffExteriorPercent=70");
+    expect(full.find("\nExpressionHoldSeconds=5\n") != std::string::npos,
+           "default has ExpressionHoldSeconds=5");
 
     // 4. An older SYNTH.ini missing one setting receives only that setting.
     added.clear();

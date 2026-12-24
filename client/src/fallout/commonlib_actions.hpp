@@ -244,7 +244,7 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
                 return {Status::unavailable, "both transfer actors must be loaded in the player's current cell"};
             if (participant->lifeState != 0 || participant->knockState != 0 || participant->inSyncAnim ||
                 participant->IsInCombat() || participant->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal ||
-                (participant->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+                participant->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
                 return {Status::rejected, "transfer actor is busy, incapacitated or in a scene"};
         }
         auto* object = RE::TESForm::GetFormByID<RE::TESBoundObject>(request.item->form_id);
@@ -332,7 +332,7 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
                     participant->GetParentCell() != player->GetParentCell() || participant->lifeState != 0 ||
                     participant->knockState != 0 || participant->inSyncAnim || participant->IsInCombat() ||
                     participant->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal ||
-                    (participant->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+                    participant->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
                     return runtime::RuntimeActionResult{Status::unavailable, "transfer participant changed before mutation"};
             }
             return std::nullopt;
@@ -477,7 +477,7 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
             return {Status::unavailable, "inventory action actor has left the current scene"};
         if (actor->lifeState != 0 || actor->knockState != 0 || actor->inSyncAnim ||
             actor->IsInCombat() || actor->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal ||
-            (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+            actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
             return {Status::rejected, "inventory action actor is busy, incapacitated or in a scene"};
         auto* object = RE::TESForm::GetFormByID<RE::TESBoundObject>(request.item->form_id);
         if (!object || !plugin_name_equal(origin_plugin(*object), request.item->origin_plugin))
@@ -781,7 +781,7 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
             if (menu_mode_active() || request.cancellation.is_cancelled())
                 return {runtime::RuntimeActionStatus::unavailable, "go_through paused by menu or cancelled"};
             if (actor->IsDead(false) || actor->IsDeleted() || actor->IsDisabled() || !actor->Get3D() || actor->IsInCombat() ||
-                (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+                actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
                 return {runtime::RuntimeActionStatus::rejected, "actor cannot go through a door in the current state"};
             const auto door = FlatLoadDoors::resolve_door(*actor, request.form, request.form_plugin, request.target_name);
             if (!door || !door->door || !door->far_door)
@@ -841,7 +841,7 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
         if (menu_mode_active())
             return {Status::unavailable, "travel_to paused by menu"};
         if (actor->IsDead(false) || actor->IsDeleted() || actor->IsDisabled() || actor->IsInCombat() ||
-            (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+            actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
             return {Status::rejected, "actor cannot travel while incapacitated, in combat or in a scene"};
         if (request.form == 0 || request.form_plugin.empty())
             return {Status::rejected, "travel_to requires a resolved destination location"};

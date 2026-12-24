@@ -101,14 +101,14 @@ class FlatGesture final {
         auto* npc = actor->GetNPC();
         if (!npc || npc->GetFormID() != owner.base_form_id ||
             !plugin_name_equal(origin_plugin(*npc), owner.base_origin_plugin)) return nullptr;
-        const auto flags = static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage) |
-            static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kSceneHeadtrackRotation) |
-            static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kIsInKillMove);
+        const bool in_scene_or_killmove = actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage) ||
+            actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kSceneHeadtrackRotation) ||
+            actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kIsInKillMove);
         if (actor->IsInCombat() || actor->GetCurrentScene() || actor->IsTalking() || actor->talkingToPlayer ||
             !FlatSpeechExclusion::dialogue_check_available() || FlatSpeechExclusion::native_dialogue_playing(*actor) ||
             actor->lifeState || actor->knockState ||
             actor->flyState || actor->staggered || actor->inSyncAnim || actor->meleeAttackState ||
-            actor->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal || (actor->niFlags.flags & flags) ||
+            actor->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal || in_scene_or_killmove ||
             actor->interactingState != RE::INTERACTING_STATE::kNotInteracting ||
             RE::PowerArmor::ActorInPowerArmor(*actor)) return nullptr;
         return actor;

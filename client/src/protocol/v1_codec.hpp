@@ -246,16 +246,6 @@ struct DialogueExpression {
     float strength{0.9F};
     bool clear_on_end{};
 };
-// True for a short plain item name safe to show in an item_missing HUD notice (max 40 bytes, no leading/trailing space).
-[[nodiscard]] inline bool plain_feedback_item_name(std::string_view name) noexcept {
-    constexpr std::size_t max_bytes = 40;
-    if (name.empty() || name.size() > max_bytes || name.front() == ' ' || name.back() == ' ') return false;
-    return std::ranges::all_of(name, [](char ch) {
-        const auto byte = static_cast<unsigned char>(ch);
-        return byte >= 0x80U || (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') ||
-               (byte >= '0' && byte <= '9') || ch == ' ' || ch == '\'' || ch == '-' || ch == '.';
-    });
-}
 struct Dialogue {
     Speaker speaker;
     std::string text;
@@ -963,8 +953,14 @@ inline NarratorState narrator_state(const json::Value& value) {
     if (value.find("intensity")) out.intensity = unit("intensity");
     if (value.find("name")) {
         out.name = text(value, "name");
-        if (out.name.empty() || out.name.size() > 64 || !std::isalpha(static_cast<unsigned char>(out.name.front())) ||
-            !std::ranges::all_of(out.name, [](unsigned char ch) { return std::isalnum(ch) != 0 || ch == '_'; }))
+        const auto is_ascii_alpha = [](char ch) noexcept {
+            return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+        };
+        const auto is_ascii_ident = [&](char ch) noexcept {
+            return is_ascii_alpha(ch) || (ch >= '0' && ch <= '9') || ch == '_';
+        };
+        if (out.name.empty() || out.name.size() > 64 || !is_ascii_alpha(out.name.front()) ||
+            !std::ranges::all_of(out.name, is_ascii_ident))
             throw std::invalid_argument{"invalid dialogue expression name"};
     }
     return out;

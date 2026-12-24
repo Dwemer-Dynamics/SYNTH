@@ -328,17 +328,14 @@ public:
         rechat_voice_.interrupt();
     }
     void clear_player_echo() noexcept { line_timing_.clearPlayerEcho(); }
-    // Stops active/queued playback when an Item NPC moves containers, drops, or unloads mid-reply.
+    // Stops active (including menu-paused) and queued playback when an Item NPC moves containers, drops, or unloads mid-reply.
     void stop_object_speaker(std::uint32_t speaker_form_id) noexcept {
         if (speaker_form_id == 0) return;
         char form[11]{};
         std::snprintf(form, sizeof(form), "0x%08X", speaker_form_id);
-        const auto active_primary = playback_.active_frame();
-        const auto active_rechat = rechat_voice_.active_frame();
-        if ((active_primary && active_primary->speaker_id == form) ||
-            (active_rechat && active_rechat->speaker_id == form)) {
-            interrupt_playback();
-        }
+        const bool stopped_primary = playback_.stop_speaker(form);
+        const bool stopped_rechat = rechat_voice_.stop_speaker(form);
+        if (stopped_primary || stopped_rechat) line_timing_.clearPlayerEcho();
     }
     void halt_playback() noexcept { rechat_voice_.halt(); playback_.halt(); }
 

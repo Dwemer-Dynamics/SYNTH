@@ -335,8 +335,6 @@ template <class ActorT>
 [[nodiscard]] inline bool actor_in_kill_move(const ActorT& actor) noexcept {
     if constexpr (requires { actor.boolFlags; ActorT::BOOL_FLAGS::kIsInKillMove; }) {
         return actor.boolFlags.any(ActorT::BOOL_FLAGS::kIsInKillMove);
-    } else if constexpr (requires { actor.niFlags.flags; ActorT::BOOL_FLAGS::kIsInKillMove; }) {
-        return (actor.niFlags.flags & static_cast<std::uint32_t>(ActorT::BOOL_FLAGS::kIsInKillMove)) != 0;
     } else {
         return false;
     }

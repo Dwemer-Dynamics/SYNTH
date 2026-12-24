@@ -216,7 +216,7 @@ public:
             if (!a->Get3D() || !a->currentProcess || !a->GetObjectReference() || a->GetParentCell() != cell || a->IsDeleted() ||
                 a->IsDead(false) || a->IsDisabled() || a->IsInCombat() || a->lifeState || a->knockState ||
                 a->inSyncAnim || a->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal ||
-                (a->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)))
+                a->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
                 return stop("VR inventory participant unavailable");
         }
         const auto sourceBase = actor.GetObjectReference()->GetFormID();

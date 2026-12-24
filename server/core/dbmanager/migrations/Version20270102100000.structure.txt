@@ -1,4 +1,0 @@
-# Structure of Version20270102100000 (the object NPC binding on core_npc). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
-column|public|core_npc|object_binding|jsonb|jsonb|YES||
-constraint|public|core_npc|core_npc_object_binding_check|c|t|CHECK (((object_binding IS NULL) OR ((jsonb_typeof(object_binding) = 'object'::text) AND (scope_playthrough_id IS NOT NULL))))
-index|public|core_npc|core_npc_object_binding_key|CREATE UNIQUE INDEX core_npc_object_binding_key ON public.core_npc USING btree (scope_playthrough_id, object_binding) WHERE (object_binding IS NOT NULL)

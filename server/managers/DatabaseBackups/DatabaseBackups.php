@@ -132,6 +132,8 @@ final class DatabaseBackups
         $whyNot = null;
         if ($manifest['database'] !== $this->settings['dbname']) {
             $whyNot = 'This backup was made from the database ' . $manifest['database'] . ', not ' . $this->settings['dbname'] . '.';
+        } elseif ($schema === 'legacy_incomplete') {
+            $whyNot = 'This backup is from an incomplete pre-1.0 schema (' . $manifest['schema_version'] . '). Upgrade it to the final pre-1.0 schema (Version20270309100000) before restoring on SYNTH 1.0.0.';
         } elseif ($schema === 'newer') {
             $whyNot = 'This backup comes from a newer SYNTH server. Update the server first.';
         }
@@ -268,15 +270,33 @@ final class DatabaseBackups
         }
     }
 
-    /** 'newer' when the backup is ahead of this server's migrations, 'older' when migrations must run after it, else 'same'. */
+    /**
+     * 'newer' when the backup is ahead of this server's migrations,
+     * 'older' when migrations (including the lossless pre-1.0 117->1 baseline upgrade) must run after it,
+     * 'legacy_incomplete' when the backup is from an incomplete pre-1.0 schema earlier than Version20270309100000,
+     * else 'same'.
+     */
     private function schemaRelation(string $backupVersion): string
     {
+        require_once $this->engine . 'core/dbmanager/SchemaMigrations.php';
+        $shortBackup = str_contains($backupVersion, '\\')
+            ? substr($backupVersion, (int) strrpos($backupVersion, '\\') + 1)
+            : $backupVersion;
+        $fqcnBackup = 'Synth\\Migrations\\' . $shortBackup;
+
+        if ($fqcnBackup === \Synth\Core\Doctrine\SchemaMigrations::LEGACY_PRE_1_0_FINAL_VERSION) {
+            return 'older';
+        }
+        if (in_array($fqcnBackup, \Synth\Core\Doctrine\SchemaMigrations::LEGACY_PRE_1_0_VERSIONS, true)) {
+            return 'legacy_incomplete';
+        }
+
         $newest = $this->newestMigration();
-        if ($newest !== '' && strcmp($backupVersion, $newest) > 0) {
+        if ($newest !== '' && strcmp($shortBackup, $newest) > 0) {
             return 'newer';
         }
 
-        return $newest !== '' && strcmp($backupVersion, $newest) < 0 ? 'older' : 'same';
+        return $newest !== '' && strcmp($shortBackup, $newest) < 0 ? 'older' : 'same';
     }
 
     /** The newest migration this server ships, such as Version20261210094500. */

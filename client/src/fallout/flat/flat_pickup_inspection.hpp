@@ -45,7 +45,7 @@ struct PickupInspection final {
         !plugin_name_equal(origin_plugin(*actor), request.actor.origin_plugin)) return {Inspection::rejected};
     if (actor->lifeState != 0 || actor->knockState != 0 || actor->inSyncAnim || actor->IsInCombat() ||
         actor->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal ||
-        (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+        actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
         return {Inspection::rejected};
     const auto* middle_high = actor->currentProcess->middleHigh;
     if (!middle_high) return {Inspection::unavailable};

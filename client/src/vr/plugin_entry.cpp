@@ -20,6 +20,7 @@
 #include "fallout/vr/VrPerceptionScan.h"
 #include "fallout/vr/VrLocationCatalog.h"
 #include "fallout/vr/VrDrunkStumble.h"
+#include "fallout/vr/VrObjectNpcHooks.h"
 #include "fallout/vr/VrContextSources.h"
 #include "fallout/vr/VrHaptics.h"
 #include "fallout/vr/VrSubtitles.h"
@@ -89,6 +90,8 @@ synth::adapters::VrDetailEvents detail_events;
 synth::adapters::VrLocationCatalog location_catalog;
 // [VRContext] ReadingText: books, magazines, terminals and terminal holotapes read from verified VR forms/menus.
 synth::adapters::VrBookReads book_reads;
+// Talking Objects / Item NPCs (npc.object.v1): rename, drop-tracking, object-change cancel and name restoration.
+synth::adapters::VrObjectNpcHooks object_npc_hooks;
 std::uint64_t pending_session_request{};
 // Set by F4SEVR's kPostSaveGame; the pump sends the one best-effort session.save_created signal.
 std::atomic_bool save_created_pending{};
@@ -279,6 +282,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     returns.reset();
     world_events.reset();
     detail_events.reset();
+    object_npc_hooks.reset();
     location_catalog.reset();
     book_reads.reset();
     synth::adapters::commonlib::reset_vr_capture_cache();
@@ -323,6 +327,7 @@ void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot
                                                     std::memory_order_release);
     (void)book_reads.install();
     (void)detail_events.install();
+    (void)object_npc_hooks.install();
     pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
         observer, observer && synth::adapters::vrJournalBound.load(), true, false, observer,
         runtime && runtime->location_catalog_available(), world_events.install(), false,
@@ -354,6 +359,11 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     session->set_actor_enricher([](const auto& snapshot, std::uint32_t form_id) {
         return runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
     });
+    session->set_object_npc_created_hook(
+        [](std::uint32_t ref_form_id, const std::string& name, std::string* previous_name_out) {
+            (void)synth::adapters::VrObjectNpcHooks::apply_creation_name_and_glow(
+                ref_form_id, name, previous_name_out);
+        });
     session->set_performer_role_probe([](std::uint32_t form_id) {
         return runtime ? runtime->probe_performer_role(form_id) : std::nullopt;
     });
@@ -571,6 +581,32 @@ void pump_vr_feedback() noexcept {
     }
 }
 
+// Game thread: resolve player-dropped items against registered Object NPCs and update their moved 0xFF reference.
+void process_object_npc_drops(const std::vector<synth::adapters::VrObjectNpcHooks::DroppedItem>& dropped,
+                              synth::core::SnapshotClock::time_point now) {
+    if (dropped.empty() || !session || !runtime || !session->object_npcs_ready() || !session->has_object_npcs()) return;
+    const auto* owner_session = session.get();
+    const auto generation = runtime->generation();
+    auto scene = runtime->capture_snapshot(now, synth::runtime::RuntimeCapturePurpose::actor_events);
+    if (session.get() != owner_session || runtime->generation() != generation || !scene || scene->generation() != generation)
+        return;
+    for (const auto& drop : dropped) {
+        const auto names = session->object_npc_names_for_base(drop.base_form_id, scene->loaded_plugins());
+        if (names.empty()) continue;
+        std::vector<synth::client::ObjectNpcs::DroppedItemCandidate> candidates;
+        for (const auto& expected_name : names) {
+            if (auto resolved = synth::adapters::VrObjectNpcHooks::resolve_dropped_item(
+                    drop.reference_form_id, drop.base_form_id, expected_name)) {
+                candidates.push_back(std::move(*resolved));
+            }
+        }
+        if (!candidates.empty() &&
+            session->on_object_npc_dropped(drop.base_form_id, scene->loaded_plugins(), candidates, scene.get())) {
+            spdlog::info("SYNTHVR object_npc_moved base={:08X} from_event={}", drop.base_form_id, drop.reference_form_id != 0);
+        }
+    }
+}
+
 void pump_runtime_impl() {
     queue_runtime_pump();
     if (runtime == nullptr || dispatcher == nullptr) {
@@ -581,6 +617,7 @@ void pump_runtime_impl() {
     if (lifecycle.state() != synth::adapters::LifecycleState::ready) {
         world_events.reset();
         detail_events.reset();
+        object_npc_hooks.reset();
         location_catalog.reset();
         synth::adapters::vrJournal.enable(false);
         synth::adapters::vrObservations.enable(false, false);
@@ -594,6 +631,7 @@ void pump_runtime_impl() {
         if (session) session->observe_player_events(std::nullopt);
         world_events.arm(false, false);
         detail_events.reset();
+        object_npc_hooks.reset();
         location_catalog.reset();
         synth::adapters::vrJournal.enable(false);
         synth::adapters::vrObservations.enable(false, false);
@@ -738,8 +776,14 @@ void pump_runtime_impl() {
         } else {
             location_catalog.reset();
         }
-        // identity.runtime_actors and npc.object.v1: name asked-for 0xFF actors and pump Object NPC sync here.
+        // identity.runtime_actors and npc.object.v1: name asked-for 0xFF actors, process container/drop events, and pump Object NPC sync.
         synth::adapters::commonlib::pump_runtime_actors();
+        {
+            const auto object_events = object_npc_hooks.take_events();
+            for (const auto& change : object_events.container_changes)
+                (void)session->on_object_npc_changed(change.reference_form_id, change.base_form_id);
+            if (!object_events.dropped_items.empty()) process_object_npc_drops(object_events.dropped_items, now);
+        }
         try {
             if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty()) {
                 session->pump_object_npcs(playthrough);
@@ -799,6 +843,7 @@ void pump_runtime_impl() {
             exchange_receipt.reset();
             world_events.reset();
             detail_events.reset();
+            object_npc_hooks.reset();
             location_catalog.reset();
             synth::adapters::vrJournal.enable(false);
             synth::adapters::vrObservations.enable(false, false);
@@ -1192,7 +1237,10 @@ void pump_runtime_impl() {
                 now, manual ? synth::runtime::RuntimeCapturePurpose::dialogue
                             : synth::runtime::RuntimeCapturePurpose::background);
             if (session.get() != owner || runtime->generation() != generation) return;
-            if (periodic && !manual && !menu_mode) session->note_item_descriptions(*runtime, snapshot);
+            if (periodic && !manual && !menu_mode) {
+                session->refresh_object_npc_names(*runtime, snapshot);
+                session->note_item_descriptions(*runtime, snapshot);
+            }
             if (periodic && !menu_mode && session->actor_resurrections_ready()) {
                 returns.observe(snapshot, session->actor_event_session_id(), [](auto bound) {
                     return session->observe_actor_events(std::move(bound));
@@ -1235,6 +1283,7 @@ void pump_runtime_impl() {
         returns.reset();
         world_events.reset();
         detail_events.reset();
+        object_npc_hooks.reset();
         location_catalog.reset();
         synth::adapters::vrJournal.enable(false);
         synth::adapters::vrObservations.enable(false, false);
@@ -1501,6 +1550,14 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     synth::adapters::VrPerceptionScan::check_mappings();
     synth::adapters::VrLocationCatalog::check_mappings();
     synth::adapters::VrDrunkStumble::check_mappings();
+    synth::adapters::VrObjectNpcHooks::check_mappings();
+    if (synth::adapters::VrObjectNpcHooks::mapped()) {
+        runtime->set_object_display_name_pump(
+            [](std::uint32_t ref_form_id, std::string_view wanted_name, std::string* previous_name) {
+                return synth::adapters::VrObjectNpcHooks::apply_or_restore_display_name(
+                    ref_form_id, wanted_name, previous_name);
+            });
+    }
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatOrderAction::wait_observation;
     runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::verified);
     runtime->set_npc_travel_pump(synth::adapters::commonlib::VrNpcAction::start_travel);

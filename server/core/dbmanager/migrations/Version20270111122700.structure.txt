@@ -1,3 +1,0 @@
-column|public|core_memory_batch|parked_batch_id|bigint|int8|YES||
-constraint|public|core_memory_batch|memory_batches_actor_identity_id_source_hash_key|u|t|UNIQUE NULLS NOT DISTINCT (actor_identity_id, source_hash, parked_batch_id)
-index|public|core_memory_batch|memory_batches_actor_identity_id_source_hash_key|CREATE UNIQUE INDEX memory_batches_actor_identity_id_source_hash_key ON public.core_memory_batch USING btree (actor_identity_id, source_hash, parked_batch_id) NULLS NOT DISTINCT

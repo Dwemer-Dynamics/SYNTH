@@ -1,6 +1,0 @@
-column|public|core_gesture_variant_choice|donor_identity|text|text|NO||
-column|public|core_gesture_variant_choice|enabled|boolean|bool|NO||
-column|public|core_gesture_variant_choice|updated_at|timestamp with time zone|timestamptz|NO|now()|
-constraint|public|core_gesture_variant_choice|core_gesture_variant_choice_pkey|p|t|PRIMARY KEY (donor_identity)
-index|public|core_gesture_variant_choice|core_gesture_variant_choice_pkey|CREATE UNIQUE INDEX core_gesture_variant_choice_pkey ON public.core_gesture_variant_choice USING btree (donor_identity)
-table|public|core_gesture_variant_choice|BASE TABLE

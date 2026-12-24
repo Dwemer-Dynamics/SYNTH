@@ -71,7 +71,8 @@
         [health.textContent, guide.textContent] = labels.get(data.status);
         health.dataset.state = data.status;
         check.disabled = data.status === 'checking';
-        build.textContent = data.build && data.build.length <= 64 ? 'Mod ' + data.build : '';
+        const rawBuild = typeof data.build === 'string' && data.build.length <= 64 ? data.build.trim() : '';
+        build.textContent = rawBuild.replace(/^Mod\s+/i, '').replace(/^(\d+\.\d+\.\d+)\.0$/, '$1');
         const answered = data.status === 'reachable' || data.status === 'mismatch';
         version.textContent = answered && data.serverVersion && data.serverVersion.length <= 64 ? data.serverVersion : '—';
         notice.textContent = data.notice || (data.status === 'reachable' ? 'Load a save to manage characters.' : '');

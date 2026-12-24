@@ -937,6 +937,10 @@ Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seat
                     seatAlias.ForceRefTo(seat)
                     sitAlias.ForceRefTo(subject)
                     success = sitAlias.GetReference() == subject && seatAlias.GetReference() == seat
+                    If !success
+                        sitAlias.Clear()
+                        seatAlias.Clear()
+                    EndIf
                 EndIf
                 If subject && CurrentOrder(ticket) && (success || previous)
                     subject.EvaluatePackage(False)

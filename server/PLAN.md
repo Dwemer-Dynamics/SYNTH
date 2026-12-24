@@ -19,7 +19,7 @@ The target tree, the SYNTH-specific parts that stay, and the legacy paths each p
 - **Match chevo's layout, keep SYNTH's product.** Same directories, layering and naming; Fallout 4
   behaviour, data, branding and wire contract stay SYNTH's own.
 - **Classes, not global functions.** Moved code becomes namespaced, autoloaded classes.
-- **Only `core/dbmanager` touches the database.**
+- **Only `core/dbmanager` touches the database.** Release `1.0.0` flattens the schema into one Doctrine baseline (`Version00000000000001`) with verified in-place ledger re-stamping from complete pre-1.0 (`Version20270309100000`) databases; post-1.0 schema changes append new migrations after `Version00000000000001`.
 - **The game must not notice.** The root game URLs stay as shims and the v2 wire bytes do not change.
   The R01 golden-byte tests guard every move.
 - **Delete what is replaced.** Once a merged R package replaces a legacy file, the file is deleted

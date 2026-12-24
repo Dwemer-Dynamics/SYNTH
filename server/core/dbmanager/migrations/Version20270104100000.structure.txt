@@ -1,3 +1,0 @@
-# Structure of Version20270104100000 (the public summary and appearance on core_npc). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
-column|public|core_npc|public_appearance|character varying|varchar|YES|NULL::character varying|480
-column|public|core_npc|public_summary|character varying|varchar|YES|NULL::character varying|240

@@ -40,6 +40,7 @@ using Clock = core::SnapshotClock;
 api::ViewAPI views{};
 api::InteropAPI interop{};
 api::CoreAPI provider{};
+api::ControllerAPI controller{};
 HMODULE module{};
 PrismaView view{};
 Codec codec;
@@ -323,13 +324,15 @@ bool foreground() noexcept {
 bool available() noexcept {
     static const bool discovered = [] {
         module = GetModuleHandleW(L"PrismaUI_F4.dll");
-        return module && api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
+        const bool ok = module && api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
             provider.HasAnyActiveFocus &&
             api::Discover<api::ApiFeature::View>(api::ViewApiVersion, views) &&
             api::Discover<api::ApiFeature::Interop>(api::InteropApiVersion, interop) &&
             views.CreateView && views.IsValid && views.GetViewHealth && views.Show && views.Hide &&
             views.Focus && views.HasFocus && views.Unfocus && views.Destroy &&
             interop.RegisterJSListener && interop.InteropCall;
+        if (ok) (void)api::Discover<api::ApiFeature::Controller>(api::ControllerApiVersion, controller);
+        return ok;
     }();
     return discovered && module == GetModuleHandleW(L"PrismaUI_F4.dll") &&
         api::GetRuntimeState() == api::RuntimeState::Ready;
@@ -397,6 +400,7 @@ bool publish_object_choices(std::uint64_t epoch, const core::RuntimeSnapshot& sc
 bool focus_view() {
     views.Show(view);
     if (!views.Focus(view, false, false) || !views.HasFocus(view)) return false;
+    if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(view, true);
     focused = true;
     next_probe = Clock::now();
     return true;
@@ -1618,6 +1622,7 @@ void close() noexcept {
     published_theme.clear();
     listening = focused = companion_orders_ready = false;
     if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) {
+        if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(old, false);
         if (views.HasFocus(old)) views.Unfocus(old);
         views.Hide(old);
         views.Destroy(old);

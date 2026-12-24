@@ -268,7 +268,8 @@ public:
                           configuration_.vr_context.quest_reactions,
                           configuration_.vr_context.hypnosis,
                           configuration_.vr_context.detail_events && core::vr_native_context::detail_events.load(),
-                          configuration_.vr_context.location_catalog && core::vr_native_context::location_catalog.load()),
+                          configuration_.vr_context.location_catalog && core::vr_native_context::location_catalog.load(),
+                          core::vr_native_context::object_npcs.load()),
                       .request_timeout_ms = SynthClient::effective_llm_reply_timeout_ms(
                           configuration_.behavior.ai_response_timeout_seconds * 1000U),
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,

@@ -860,7 +860,29 @@ small { color: var(--muted); }
 output { color: var(--fo); }
 input::placeholder, textarea::placeholder { color: rgba(var(--fo-rgb), .45); }
 input:focus, textarea:focus, select:focus { border-color: var(--fo); outline: none; box-shadow: inset 0 0 0 1px var(--fo); }
-option, optgroup { background: var(--surface-raised); color: var(--text); }
+option, optgroup { background: var(--synth-panel-raised); color: var(--text); }
+select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 28px;
+    background-color: var(--surface);
+    background-image:
+        linear-gradient(45deg, transparent 48%, currentColor 50%, currentColor 72%, transparent 74%),
+        linear-gradient(-45deg, transparent 48%, currentColor 50%, currentColor 72%, transparent 74%);
+    background-position: right 13px center, right 8px center;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    color: var(--text);
+    cursor: pointer;
+}
+select:hover:not(:disabled),
+select[aria-expanded="true"] {
+    border-color: var(--fo);
+    background-color: var(--surface-raised);
+}
+.workspace .chip select { background-image: none; padding-right: 0; }
+.workspace .chip select:hover:not(:disabled),
+.workspace .chip select[aria-expanded="true"] { background-color: var(--wash); }
 
 /* NPC wheel: line-art ring, filled highlight on the focused sector. */
 #npc-wheel { background: var(--synth-wheel-backdrop); color: var(--text); font-family: var(--fo-font); }
@@ -902,6 +924,7 @@ option, optgroup { background: var(--surface-raised); color: var(--text); }
     border: 1px solid var(--frame);
     text-transform: uppercase;
 }
+#npc-wheel-menu { padding: 4px 12px; }
 .npc-wheel-actions button:is(:hover, :focus), #npc-wheel-refresh:is(:hover, :focus), #npc-wheel-menu:is(:hover, :focus) {
     color: var(--fo-ink);
     background: var(--fo);
@@ -1018,10 +1041,21 @@ option, optgroup { background: var(--surface-raised); color: var(--text); }
 #interact-dialog::backdrop, #exchange-dialog::backdrop, #discard-chat::backdrop { background: var(--synth-dialog-backdrop); }
 dialog h2 { color: var(--fo); padding-bottom: 8px; border-bottom: 1px solid var(--frame); }
 
-/* Themed dropdown list (dropdown.js). */
-.synth-dropdown { border-radius: 0; border-color: var(--fo); font-family: var(--fo-font); }
+/* Themed dropdown list (dropdown.js). Follows --synth-* theme tokens and override.css packs. */
+.synth-dropdown {
+    border-radius: 0;
+    border: 1px solid var(--fo);
+    background: var(--synth-panel-soft);
+    color: var(--text);
+    font-family: var(--fo-font);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(var(--fo-rgb), .55) var(--surface);
+}
+.synth-dropdown::-webkit-scrollbar { width: var(--synth-scrollbar-thin); }
+.synth-dropdown::-webkit-scrollbar-track { background: var(--surface); }
 .synth-dropdown::-webkit-scrollbar-thumb { background: rgba(var(--fo-rgb), .5); border-radius: 0; }
-.synth-dropdown .synth-dropdown-option { border-radius: 0; }
+.synth-dropdown::-webkit-scrollbar-thumb:hover { background: var(--fo); }
+.synth-dropdown .synth-dropdown-option { border-radius: 0; color: var(--text); }
 .synth-dropdown .synth-dropdown-option[aria-selected="true"] { background: var(--wash); border-color: var(--frame); color: var(--fo); }
 .synth-dropdown .synth-dropdown-option:hover:not(:disabled),
 .synth-dropdown .synth-dropdown-option:focus {
@@ -1030,7 +1064,8 @@ dialog h2 { color: var(--fo); padding-bottom: 8px; border-bottom: 1px solid var(
     box-shadow: none;
     color: var(--fo-ink);
 }
-.synth-dropdown .synth-dropdown-group { font-family: var(--fo-font); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
+.synth-dropdown .synth-dropdown-option:disabled { color: var(--muted); opacity: .55; }
+.synth-dropdown .synth-dropdown-group { color: var(--fo); font-family: var(--fo-font); font-weight: 700; text-transform: uppercase; letter-spacing: .12em; }
 
 @media (prefers-reduced-motion: reduce) {
     #npc-wheel .npc-slot.is-selected { transform: translate(-50%, -50%); }

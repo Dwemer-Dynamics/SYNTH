@@ -31,12 +31,12 @@ profile (`metadata`) overrides and safe built-in defaults:
 
 ## Storage
 
-- `public.core_npc_sentiment_snapshot` (`Version20270305100000`): Append-only snapshots (newest 50 retained per pair).
+- `public.core_npc_sentiment_snapshot` (release baseline `Version00000000000001`): Append-only snapshots (newest 50 retained per pair).
   Foreign keys on `cursor_event_id` (`core_context_event.rowid`) and `cursor_diary_id` (`core_diary_result.history_event_id`)
   cascade on delete so save rewinds automatically drop invalidated snapshots.
-- `public.tmp_sentiment_decision_cache` (`Version20270305100000`): SHA-256 keyed cache of validated decision replies.
+- `public.tmp_sentiment_decision_cache` (release baseline `Version00000000000001`): SHA-256 keyed cache of validated decision replies.
   Cache hits make zero network calls and write zero `core_llm_request_log` entries.
-- `public.core_npc_sentiment_recalculation` (`Version20270305110000`): At most one background recalculation job per pair.
+- `public.core_npc_sentiment_recalculation` (release baseline `Version00000000000001`): At most one background recalculation job per pair.
   Cursor FKs use `ON DELETE SET NULL` so a save rewind restarts the recalculation cleanly from `state.start`.
 
 ## Architecture

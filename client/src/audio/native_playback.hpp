@@ -545,6 +545,27 @@ public:
         destroy_active(enrolled_voice_drained() ? VoiceEnd::completed : VoiceEnd::interrupted);
     }
 
+    // Stops both active (including menu-paused or scene-paused) and queued clips owned by `speaker_id`.
+    [[nodiscard]] bool stop_speaker(std::string_view speaker_id) noexcept {
+        if (speaker_id.empty()) return false;
+        std::scoped_lock lock{mutex_};
+        bool stopped{};
+        for (auto it = queued_.begin(); it != queued_.end();) {
+            if (it->speaker_id == speaker_id) {
+                if (it->caption) it->caption->mark_delivery(presentation::DialogueDelivery::discarded, true);
+                it = queued_.erase(it);
+                stopped = true;
+            } else {
+                ++it;
+            }
+        }
+        if (active_ && active_->clip.speaker_id == speaker_id) {
+            destroy_active(enrolled_voice_drained() ? VoiceEnd::completed : VoiceEnd::interrupted);
+            stopped = true;
+        }
+        return stopped;
+    }
+
     void set_paused(bool paused, core::SnapshotClock::time_point now = core::SnapshotClock::now()) noexcept {
         std::scoped_lock lock{mutex_};
         if (terminal_ || paused_ == paused) return;

@@ -95,7 +95,7 @@ The layout follows chevo (the CHIM 4 server) directory for directory, by the own
 | Reference content the server ships | `resources/` | none |
 | Service file example (cron, logrotate, sudoers) | `examples/services/` | none |
 | HTTP endpoint | `api/v<N>/<area>/`, calling a manager | `Synth\Api\*` |
-| Table, column, migration | `core/dbmanager/migrations/` (Doctrine) | `Synth\Migrations\*` |
+| Table, column, migration | `core/dbmanager/migrations/` (Doctrine; 1.0.0 baseline `Version00000000000001`, add new migrations after it) | `Synth\Migrations\*` |
 | Entity or query | `core/entities/system` (system class), mapping in `core/entities/base`, DAO in `core/dbmanager/dao` | `Synth\Core\Entities\*`, `Synth\Core\DbManager\*` |
 | Interface or value type shared across layers | `core/contracts/` | `Synth\Core\Contracts\*` |
 | LLM, TTS, STT or ITT provider | `drivers/<kind>/Drivers/` behind the kind's Interface and Wrapper | `Synth\Drivers\<Kind>\*` |
