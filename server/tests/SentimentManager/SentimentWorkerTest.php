@@ -119,8 +119,12 @@ final class SentimentWorkerTest extends DatabaseTestCase
             [$this->piper, null, 'Always glad to help out, Blue.'],
         ]);
 
-        self::assertSame(0, $this->worker()->pendingUnits(), 'Sentiments must be off by default');
+        $config = ConfigManager::forSession($this->db);
+        self::assertTrue(SentimentManager::globalEnabled($config, $this->db), 'Sentiments must be on by default globally');
+        self::assertTrue(SentimentManager::enabledFor($config, $this->piper, $this->db), 'Sentiments must be on by default for NPCs');
+        self::assertSame(2, $this->worker()->pendingUnits(), 'Sentiments must be on by default');
 
+        $this->setNpcOverride($this->nick, 'SENTIMENTS_ENABLED', false);
         $this->setNpcOverride($this->piper, 'SENTIMENTS_ENABLED', true);
         self::assertSame(1, $this->worker()->pendingUnits());
 
@@ -412,15 +416,28 @@ final class SentimentWorkerTest extends DatabaseTestCase
 
     public function testLegacyRelationshipWorkerYieldsNpcToPlayerOnly(): void
     {
+        $config = ConfigManager::forSession($this->db);
+        self::assertTrue(SentimentManager::globalEnabled($config, $this->db), 'on by default');
+        self::assertTrue(SentimentManager::enabledFor($config, $this->piper, $this->db), 'on by default');
+        self::assertTrue(\synth_relationship_left_to_sentiments($this->db, $this->piper, 'player', null), 'on by default');
+        self::assertTrue(\synth_relationship_should_yield_player_evaluation($this->db, $this->piper, true), 'on by default');
+        self::assertFalse(\synth_relationship_should_yield_player_evaluation($this->db, $this->piper, false));
+        self::assertFalse(\synth_relationship_left_to_sentiments($this->db, $this->piper, 'npc', $this->nick));
+
+        // Explicitly turning Sentiment Relationships off globally disables yielding until overridden.
+        $config->set('general', 'SENTIMENTS_ENABLED', 'false');
+        self::assertFalse(SentimentManager::globalEnabled($config, $this->db));
+        self::assertFalse(SentimentManager::enabledFor($config, $this->piper, $this->db));
         self::assertFalse(\synth_relationship_left_to_sentiments($this->db, $this->piper, 'player', null));
         self::assertFalse(\synth_relationship_should_yield_player_evaluation($this->db, $this->piper, true));
 
-        // NPC-level enable yields NPC -> player, but NEVER NPC -> NPC.
+        // NPC-level enable overrides global off for NPC -> player, but NEVER NPC -> NPC.
         $this->setNpcOverride($this->piper, 'SENTIMENTS_ENABLED', true);
         self::assertTrue(\synth_relationship_left_to_sentiments($this->db, $this->piper, 'player', null));
         self::assertTrue(\synth_relationship_should_yield_player_evaluation($this->db, $this->piper, true));
         self::assertFalse(\synth_relationship_should_yield_player_evaluation($this->db, $this->piper, false));
         self::assertFalse(\synth_relationship_left_to_sentiments($this->db, $this->piper, 'npc', $this->nick));
+        self::assertFalse(\synth_relationship_left_to_sentiments($this->db, $this->nick, 'player', null));
 
         // Projection guard leaves existing state untouched when yielded to Sentiments.
         $prior = ['aff' => 10, 'type' => 'platonic'];
@@ -428,7 +445,6 @@ final class SentimentWorkerTest extends DatabaseTestCase
         self::assertSame(25, \synth_relationship_project_evaluation($prior, 15, null, 'helped', '', false)['aff']);
 
         // Global enable cascades to Nick unless Nick explicitly disables it.
-        $config = ConfigManager::forSession($this->db);
         $config->set('general', 'SENTIMENTS_ENABLED', 'true');
         self::assertTrue(\synth_relationship_left_to_sentiments($this->db, $this->nick, 'player', null));
 

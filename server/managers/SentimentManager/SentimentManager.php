@@ -43,7 +43,7 @@ final class SentimentManager
     }
 
     /**
-     * Tells whether Sentiment Relationships are enabled for $npcId (NPC -> profile -> global -> false).
+     * Tells whether Sentiment Relationships are enabled for $npcId (NPC -> profile -> global -> true).
      */
     public static function enabledFor(?ConfigManager $config, int $npcId, ?object $db = null): bool
     {
@@ -55,7 +55,7 @@ final class SentimentManager
             $db
         );
 
-        return $raw === null ? false : self::toBool($raw);
+        return $raw === null ? true : self::toBool($raw);
     }
 
     /**
@@ -65,7 +65,7 @@ final class SentimentManager
     {
         $raw = self::readGlobalRaw($config, self::KEY_ENABLED, $db);
 
-        return $raw === null ? false : self::toBool($raw);
+        return $raw === null ? true : self::toBool($raw);
     }
 
     /**
