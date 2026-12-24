@@ -1,3 +1,0 @@
-# Structure of Version20270122100000 (Background Life NPC Defaults schedule). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
-column|public|core_bgl_run|schedule|text|text|NO|'standard'::text|
-constraint|public|core_bgl_run|core_bgl_run_schedule_check|c|t|CHECK ((schedule = ANY (ARRAY['standard'::text, 'daily'::text])))

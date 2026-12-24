@@ -1,2 +1,0 @@
-column|public|core_narrator_definition_revision|behaviour|jsonb|jsonb|NO|'{}'::jsonb|
-constraint|public|core_narrator_definition_revision|core_narrator_definition_revision_behaviour_check|c|t|CHECK (((jsonb_typeof(behaviour) = 'object'::text) AND (octet_length((behaviour)::text) <= 65536)))

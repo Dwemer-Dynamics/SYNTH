@@ -9,35 +9,27 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 use Doctrine\Migrations\Exception\AbortMigration;
+use Synth\Core\Doctrine\SchemaCheck;
 
-// The baseline: the frozen schema and stock seeds of the redesigned database. On an empty database up() adds the
-// statements of Version20261117000000.fresh.sql (generated data, see docs/SCHEMA-MIGRATIONS.md), so the complete
-// schema and seeds are created in the owner's all-or-nothing transaction. On a database that already holds exactly
-// this baseline (a reverted record, for example) it only recognizes it and changes no schema and no row. Either way
-// postUp() verifies inside that transaction, after the statements and before Doctrine records this version, so a
-// failed, partial or drifted install aborts and records nothing. The retired legacy upgrade chain no longer exists: a
-// database built any other way is recreated, never repaired. Later schema changes are new migrations here.
-//
-// The structure check compares against Version20261117000000.structure.txt, generated from a disposable PostgreSQL 17
-// inventory of the baseline: every baseline table and view by name, every column (type, nullability, default,
-// length), vector dimensions, and every primary key, foreign key, check and unique constraint and index by name and
-// definition. Objects not in the baseline are allowed. View and function bodies are not compared; the frozen seed check
-// only checks that the playthrough functions exist.
+// SYNTH 1.0.0 release baseline: the complete schema and stock seeds flattened from the 117 pre-1.0 migrations.
+// On an empty database up() executes Version00000000000001.fresh.sql inside the migration owner's all-or-nothing
+// transaction. On a non-empty database with no ledger record (for example after reverting the baseline record) up()
+// changes no schema and no row, and postUp() verifies the complete baseline contract before Doctrine records the
+// version, aborting cleanly on any partial or drifted database. Existing pre-1.0 databases already at the full
+// 117-migration schema (Version20270309100000) are upgraded in place by SchemaMigrations::migrate() via verified
+// transactional ledger re-stamping, preserving all user data. Later post-1.0 schema changes are added as new
+// migrations after this baseline.
 //
 // Migrations in this directory use addSql() only and never read the Schema argument: building it would make DBAL
 // introspect the whole database, and DBAL has no mapping for pgvector or tsvector columns.
-final class Version20261117000000 extends AbstractMigration
+final class Version00000000000001 extends AbstractMigration
 {
-    // The frozen contract, copied from the readiness gate and settings list at 42c7e0e and never read from them: the
-    // runtime gate states what the current code needs and will grow with later migrations, so the baseline must not
-    // call it. Minimum version per core_catalog_version entry (the legacy database_versioning rows).
+    // Minimum version per core_catalog_version entry frozen at the 1.0.0 release baseline.
     private const FROZEN_VERSIONS = [
         'fallout4_content_pack' => 20261008003, 'conf_opts' => 20260626001, 'core_action' => 20261106001,
         'core_player' => 20260707001, 'general_settings' => 20260722001, 'global_settings_presets' => 20260828001,
         'import_rules' => 20260730001, 'core_stt_connector' => 20260502002, 'core_itt_connector' => 20260731001,
-        'visual_context' => 20260731001, 'pipvision_general_settings' => 20260731001,
-        'itt_connector_defaults' => 20260731002, 'descriptions_defaults' => 20260811002, 'prompts' => 20260627001,
-        'core_profiles' => 20260717001,
+        'visual_context' => 20260731001, 'pipvision_general_settings' => 20260731001, 'core_profiles' => 20260717001,
         'core_tts_connector_metadata' => 20260626001, 'core_tts_connector_omnivoice' => 20260708001,
         'core_tts_connector_removed_drivers' => 20260712001, 'core_tts_pronunciation' => 20261008003,
         'tts_gender_fallback_defaults' => 20260715001, 'legacy_translation_tables_cleanup' => 20260628001,
@@ -56,18 +48,18 @@ final class Version20261117000000 extends AbstractMigration
     ];
 
     // The fresh-install statements: generated data, checked by SHA-256 over its LF bytes before any statement is used.
-    private const FRESH_INSTALL_FILE = 'Version20261117000000.fresh.sql';
-    private const FRESH_INSTALL_SHA256 = '0d2cf002288102935e1eab660a0622fe246b51c0f979bf35e300e829e644172a';
+    private const FRESH_INSTALL_FILE = 'Version00000000000001.fresh.sql';
+    private const FRESH_INSTALL_SHA256 = 'ae38a8145a33c1fd27021c9765039bfb8538c43d3a2b251e590f0ebdd50dad71';
     private const FRESH_INSTALL_STATEMENT_END = "\n-- end-statement\n";
 
-    // Mandatory seeds: the five SYNTH prompt rows and the general settings the runtime managed at the baseline.
+    // Mandatory seeds frozen at the 1.0.0 release baseline.
     private const FROZEN_PROMPT_KEYS = ['synth_system_prompt', 'synth_response_rules', 'synth_world_prompt',
         'synth_scene_prompt', 'synth_memory_prompt'];
     private const FROZEN_GENERAL_SETTINGS = [
         'AUTO_LOCK_PROFILE', 'AUTOFILL_CUSTOM_PROFILES', 'AUTOFILL_CUSTOM_PROFILES_TRIGGER',
         'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY', 'FEATURES@MEMORY_EMBEDDING@ENABLED', 'FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC',
-        'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL', 'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS', 'PROMPT_HEAD',
-        'EMOTEMOODS', 'LOCATION_BLACKLIST', 'ITEM_BLACKLIST',
+        'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL', 'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARYS',
+        'PROMPT_HEAD', 'EMOTEMOODS', 'LOCATION_BLACKLIST', 'ITEM_BLACKLIST',
         'SHORTER_NEARBY_ITEM_LIST', 'EVENT_TYPE_FILTER', 'GROUND_ITEMS_DESCRIPTIONS_ONLY',
         'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'HIDE_AMBIENT_COMBAT', 'PROMPT_TIMESTAMP',
         'COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_HEAD_MARKDOWN_ENABLED',
@@ -75,23 +67,65 @@ final class Version20261117000000 extends AbstractMigration
         'CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
         'CORE_CONNECTOR_SCENECLASSIFIER', 'JEV_ACTIONS_ENABLED', 'CORE_CONNECTOR_DECISION',
         'JEV_ACTION_TIMEOUT_MS', 'JEV_ACTION_MIN_CONFIDENCE', 'CORE_CONNECTOR_PROFILES',
-        'CORE_CONNECTOR_DIRECTOR', 'RELLLM_CONNECTOR', 'NEVER_CLEAR_RELATIONSHIP_DATA',
-        'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM', 'RELATIONSHIP_SYSTEM_ENABLED', 'SCENE_CLASSIFIER_ENABLED',
+        'CORE_CONNECTOR_DIRECTOR', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM', 'SCENE_CLASSIFIER_ENABLED',
         'POWER_AWARENESS_ENABLED', 'WORLDKNOWLEDGE_CUSTOM', 'WORLDKNOWLEDGE_INFINIUM',
         'WORLDKNOWLEDGE_AMOUNT', 'WORLDKNOWLEDGE_RESULT_LIMIT', 'LOCATION_WORLDKNOWLEDGE',
         'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE', 'WORLDKNOWLEDGE_EXTRACTOR_FALLBACK',
         'WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', 'GLOBAL_ITT_CONNECTOR_ID', 'VISUAL_CONTEXT_SCENE_TTL_MINUTES',
         'VISUAL_CONTEXT_PROMPT_MAX_CHARS', 'PIPVISION_IMAGE_QUALITY', 'PIPVISION_REQUEST_TIMEOUT_SECONDS',
+        'player.spectator',
     ];
+
+    // Exact trigger function bodies verified by SchemaMigrations::verifyHistoryStorage().
+    public const RECENT_HISTORY_WRITER_GUARD = <<<'SQL'
+        CREATE OR REPLACE FUNCTION public.synth_recent_history_writer() RETURNS trigger
+        LANGUAGE plpgsql AS $guard$
+        BEGIN
+            IF TG_OP <> 'INSERT' THEN
+                PERFORM pg_advisory_xact_lock_shared(hashtextextended('recent:save:' || OLD.playthrough_id, 0));
+                PERFORM pg_advisory_xact_lock_shared(hashtextextended('recent:session:' || OLD.session_id, 0));
+            END IF;
+            IF TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND
+                (NEW.playthrough_id, NEW.session_id) IS DISTINCT FROM (OLD.playthrough_id, OLD.session_id)) THEN
+                PERFORM pg_advisory_xact_lock_shared(hashtextextended('recent:save:' || NEW.playthrough_id, 0));
+                PERFORM pg_advisory_xact_lock_shared(hashtextextended('recent:session:' || NEW.session_id, 0));
+            END IF;
+            IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+            RETURN NEW;
+        END;
+        $guard$
+        SQL;
+
+    public const GAME_RESTORE_GUARD = <<<'SQL'
+        CREATE OR REPLACE FUNCTION public.synth_game_restore_guard() RETURNS trigger
+        LANGUAGE plpgsql AS $guard$
+        BEGIN
+            IF OLD.channel = 'game' AND OLD.restored_at IS NULL AND NEW.restored_at IS NOT NULL THEN
+                IF OLD.invalidated_at IS NOT NULL OR NEW.invalidated_at IS NOT NULL
+                   OR NEW.game_archive IS DISTINCT FROM OLD.game_archive OR NOT (
+                    SELECT count(DISTINCT h.id) = OLD.event_count AND count(DISTINCT e.rowid) = OLD.event_count
+                    FROM jsonb_array_elements(OLD.game_archive) item
+                    JOIN public.core_history_event h ON h.id = (item#>>'{history,id}')::bigint
+                    JOIN public.core_context_event e ON e.rowid = h.eventlog_rowid
+                    WHERE to_jsonb(h) = item->'history' AND to_jsonb(e) = h.event_payload
+                      AND h.xmin = pg_current_xact_id()::xid AND e.xmin = pg_current_xact_id()::xid
+                ) THEN
+                    RAISE EXCEPTION 'Game undo requires exact paired restoration in this transaction';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END
+        $guard$
+        SQL;
 
     public function getDescription(): string
     {
-        return 'Install or recognize the verified baseline schema';
+        return 'Install or recognize the verified SYNTH 1.0.0 release baseline schema';
     }
 
-    // An empty database gets the frozen baseline, one statement at a time (DBAL's pgsql driver reads only the first
-    // result of a multi-statement query, so a later failing statement would go unnoticed). Anything else is verified
-    // as it stands, and refused when it is not the complete baseline.
+    // An empty database gets the frozen 1.0.0 baseline, one statement at a time (DBAL's pgsql driver reads only the
+    // first result of a multi-statement query, so a later failing statement would go unnoticed). Anything else is
+    // verified as it stands, and refused when it is not the complete 1.0.0 baseline.
     public function up(Schema $schema): void
     {
         if (!self::isEmptyDatabase($this->connection)) return;
@@ -168,8 +202,9 @@ final class Version20261117000000 extends AbstractMigration
     }
 
     /**
-     * Every reason the database is not the frozen baseline; empty when it is. Only the frozen contract in this file
-     * is checked, so a later migration's new runtime requirement cannot block the database it is about to migrate.
+     * Every reason the database is not the frozen 1.0.0 release baseline; empty when it is. Only the frozen contract
+     * in this file is checked, so a later post-1.0 migration's new runtime requirement cannot block the database it
+     * is about to migrate.
      *
      * @return list<string>
      */
@@ -224,7 +259,10 @@ final class Version20261117000000 extends AbstractMigration
                    (SELECT count(DISTINCT p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                      WHERE n.nspname = 'synth_meta' AND p.proname IN ('clone_schema', 'drop_schema_safe', 'get_schema_size'))
                        AS playthrough_functions,
-                   CASE WHEN to_regclass('synth.currentmission') IS NULL THEN 0 ELSE 1 END AS currentmission
+                   CASE WHEN to_regclass('synth.currentmission') IS NULL THEN 0 ELSE 1 END AS currentmission,
+                   CASE WHEN to_regclass('public.core_relationship_config') IS NULL THEN 0 ELSE 1 END AS legacy_relationship_config,
+                   CASE WHEN to_regclass('public.tmp_sentiment_decision_cache') IS NOT NULL THEN 1 ELSE 0 END AS sentiment_cache,
+                   CASE WHEN to_regclass('public.synth_key_references') IS NOT NULL THEN 1 ELSE 0 END AS key_references_view
             SQL, [self::FROZEN_PROMPT_KEYS, self::FROZEN_GENERAL_SETTINGS],
             [ArrayParameterType::STRING, ArrayParameterType::STRING]) ?: [];
         $problems = [];
@@ -234,54 +272,29 @@ final class Version20261117000000 extends AbstractMigration
             'narrator_defaults' => [1, 'default narrator profiles'],
             'general_settings' => [count(self::FROZEN_GENERAL_SETTINGS), 'managed general settings'],
             'playthrough_functions' => [3, 'playthrough functions'],
+            'sentiment_cache' => [1, 'sentiment decision cache table'],
+            'key_references_view' => [1, 'shared API key references view'],
         ] as $key => [$expected, $label]) {
             $found = (int) ($state[$key] ?? -1);
             if ($found !== $expected) $problems[] = "{$label}: {$found} of {$expected} present";
         }
         if ((int) ($state['currentmission'] ?? 1) !== 0) $problems[] = 'the retired synth.currentmission table is present';
+        if ((int) ($state['legacy_relationship_config'] ?? 1) !== 0) $problems[] = 'the retired public.core_relationship_config table is present';
         return $problems;
     }
 
     /** @return list<string> baseline manifest entries absent from the database, sorted */
     private static function structureDifferences(Connection $connection): array
     {
-        $manifest = file(__DIR__.'/Version20261117000000.structure.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $manifest = file(__DIR__.'/Version00000000000001.structure.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
         if ($manifest === false) return ['the baseline structure manifest is unreadable'];
         // A CRLF checkout must not change the entries.
-        $manifest = array_map(static fn (string $line): string => rtrim($line, "
-"), $manifest);
+        $manifest = array_map(static fn (string $line): string => rtrim($line, "\r"), $manifest);
         $required = array_values(array_filter($manifest, static fn (string $line): bool => $line !== '' && $line[0] !== '#'));
-        // The entries are rendered exactly as the inventory queries rendered them, under the same search_path (names
-        // in defaults and foreign keys print relative to it), so the comparison is plain string equality. The owner's
-        // connection is its own session, so setting the path here affects nothing else.
+        require_once dirname(__DIR__).'/SchemaCheck.php';
         $connection->executeStatement('SET search_path TO synth, synth_meta, public');
-        $present = array_flip(array_map('strval', $connection->fetchFirstColumn(<<<'SQL'
-            SELECT concat_ws('|', 'table', table_schema, table_name, table_type)
-              FROM information_schema.tables WHERE (table_schema IN ('synth', 'synth_meta') OR (table_schema = 'public' AND table_name LIKE 'core\_%'))
-            UNION ALL
-            SELECT concat_ws('|', 'column', table_schema, table_name, column_name, data_type, udt_name, is_nullable,
-                             coalesce(column_default, ''), coalesce(character_maximum_length::text, ''))
-              FROM information_schema.columns WHERE (table_schema IN ('synth', 'synth_meta') OR (table_schema = 'public' AND table_name LIKE 'core\_%'))
-            UNION ALL
-            SELECT concat_ws('|', 'constraint', n.nspname, t.relname, c.conname, c.contype,
-                             CASE WHEN c.convalidated THEN 't' ELSE 'f' END, pg_get_constraintdef(c.oid))
-              FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-             WHERE (n.nspname IN ('synth', 'synth_meta') OR (n.nspname = 'public' AND t.relname LIKE 'core\_%'))
-            UNION ALL
-            SELECT concat_ws('|', 'index', schemaname, tablename, indexname, indexdef)
-              FROM pg_indexes WHERE (schemaname IN ('synth', 'synth_meta') OR (schemaname = 'public' AND tablename LIKE 'core\_%'))
-            UNION ALL
-            SELECT concat_ws('|', 'typmod', n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod))
-              FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-             WHERE (n.nspname IN ('synth', 'synth_meta') OR (n.nspname = 'public' AND c.relname LIKE 'core\_%')) AND a.attnum > 0 AND NOT a.attisdropped
-               AND a.atttypid = 'public.vector'::regtype
-            SQL)));
+        $connection->executeStatement('SET quote_all_identifiers = off');
+        $present = array_flip(SchemaCheck::forTree()->liveStructure($connection));
         return array_values(array_filter($required, static fn (string $line): bool => !isset($present[$line])));
-    }
-
-    private static function relationExists(Connection $connection, string $schema, string $name): bool
-    {
-        return (int) $connection->fetchOne("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-              WHERE n.nspname = ? AND c.relname = ? AND c.relkind IN ('r', 'p')", [$schema, $name]) === 1;
     }
 }

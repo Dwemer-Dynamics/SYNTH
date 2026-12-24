@@ -16,7 +16,7 @@ trait ProfileInspection
             if ($request['management']) {
                 require_once __DIR__ . '/../SchemaMigrations.php';
                 $request['management'] = \Synth\Core\Doctrine\SchemaMigrations::pinRecordedVersion(
-                    $db, \Synth\Migrations\Version20261229170000::class
+                    $db, \Synth\Core\Doctrine\SchemaMigrations::BASELINE_VERSION
                 ) && $this->profileOwnershipReady();
             }
             if ($request['management'] || $save) {

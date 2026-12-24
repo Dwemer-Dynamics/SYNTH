@@ -97,11 +97,11 @@ foreach ($seedMinimums as $seedName => $minimum) {
 
 $versionCount = intval($versionRows[0]["count"] ?? 0);
 
-// The owner records the frozen legacy baseline before any later migration; a bootstrap without it is incomplete.
+// The owner records the 1.0.0 release baseline before any later migration; a bootstrap without it is incomplete.
 $migrationRows = $db->fetchAll("SELECT version FROM synth_meta.doctrine_migration_versions ORDER BY version");
 $migrationVersions = array_map(static fn(array $row): string => strval($row['version'] ?? ''), is_array($migrationRows) ? $migrationRows : []);
-if (!in_array('Synth\\Migrations\\Version20261117000000', $migrationVersions, true)) {
-    fwrite(STDERR, "SYNTH database bootstrap failed: the legacy schema baseline is not recorded.\n");
+if (!in_array('Synth\\Migrations\\Version00000000000001', $migrationVersions, true)) {
+    fwrite(STDERR, "SYNTH database bootstrap failed: the 1.0.0 release schema baseline is not recorded.\n");
     exit(1);
 }
 

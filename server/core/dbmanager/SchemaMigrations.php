@@ -10,11 +10,7 @@ use Doctrine\Migrations\DependencyFactory;
 use Doctrine\Migrations\MigratorConfiguration;
 use Doctrine\Migrations\Version\ExecutionResult;
 use Doctrine\Migrations\Version\Version;
-use Synth\Migrations\Version20261117000000 as LegacyBaseline;
-use Synth\Migrations\Version20261208130000 as DiaryConsent;
-use Synth\Migrations\Version20261221110000 as EditorMemory;
-use Synth\Migrations\Version20261228110000 as HistoryWriters;
-use Synth\Migrations\Version20261228120000 as GameRemoval;
+use Synth\Migrations\Version00000000000001 as ReleaseBaseline;
 
 // The one owner of versioned schema changes. tools/bootstrap-database.php comes here. It uses its own
 // transaction-capable PostgreSQL connection, never the shared-session read adapter (which refuses transactions
@@ -24,11 +20,132 @@ use Synth\Migrations\Version20261228120000 as GameRemoval;
 final class SchemaMigrations
 {
     public const METADATA_TABLE = 'synth_meta.doctrine_migration_versions';
+    public const BASELINE_VERSION = ReleaseBaseline::class;
+    public const LEGACY_PRE_1_0_FINAL_VERSION = 'Synth\\Migrations\\Version20270309100000';
     private const LOCK_NAME = 'synth-schema-migrations';
-    // Snapshot compatibility metadata. The only supported source is the synth application schema; a new metadata
-    // layout needs a new format value, never a reinterpretation of this one.
     public const SNAPSHOT_FORMAT = 'synth-schema-snapshot.v1';
     public const SNAPSHOT_SCHEMA = 'synth';
+
+    /** @var list<string> Exact 117 pre-1.0 migrations eligible for in-place 1.0.0 baseline ledger re-stamping. */
+    public const LEGACY_PRE_1_0_VERSIONS = [
+        'Synth\\Migrations\\Version20261117000000',
+        'Synth\\Migrations\\Version20261117100000',
+        'Synth\\Migrations\\Version20261120100000',
+        'Synth\\Migrations\\Version20261120110000',
+        'Synth\\Migrations\\Version20261120120000',
+        'Synth\\Migrations\\Version20261208120000',
+        'Synth\\Migrations\\Version20261208130000',
+        'Synth\\Migrations\\Version20261208140000',
+        'Synth\\Migrations\\Version20261208150000',
+        'Synth\\Migrations\\Version20261208160000',
+        'Synth\\Migrations\\Version20261208170000',
+        'Synth\\Migrations\\Version20261208180000',
+        'Synth\\Migrations\\Version20261209100000',
+        'Synth\\Migrations\\Version20261209190000',
+        'Synth\\Migrations\\Version20261209200000',
+        'Synth\\Migrations\\Version20261209210000',
+        'Synth\\Migrations\\Version20261210093700',
+        'Synth\\Migrations\\Version20261210094500',
+        'Synth\\Migrations\\Version20261210130000',
+        'Synth\\Migrations\\Version20261210140000',
+        'Synth\\Migrations\\Version20261210150000',
+        'Synth\\Migrations\\Version20261211100000',
+        'Synth\\Migrations\\Version20261212100000',
+        'Synth\\Migrations\\Version20261213024000',
+        'Synth\\Migrations\\Version20261213120000',
+        'Synth\\Migrations\\Version20261213170000',
+        'Synth\\Migrations\\Version20261214100000',
+        'Synth\\Migrations\\Version20261215024000',
+        'Synth\\Migrations\\Version20261215100000',
+        'Synth\\Migrations\\Version20261216100000',
+        'Synth\\Migrations\\Version20261217100000',
+        'Synth\\Migrations\\Version20261218100000',
+        'Synth\\Migrations\\Version20261219100000',
+        'Synth\\Migrations\\Version20261219110000',
+        'Synth\\Migrations\\Version20261220120720',
+        'Synth\\Migrations\\Version20261221110000',
+        'Synth\\Migrations\\Version20261222110000',
+        'Synth\\Migrations\\Version20261222120000',
+        'Synth\\Migrations\\Version20261222130000',
+        'Synth\\Migrations\\Version20261224120000',
+        'Synth\\Migrations\\Version20261225100000',
+        'Synth\\Migrations\\Version20261226100000',
+        'Synth\\Migrations\\Version20261227120000',
+        'Synth\\Migrations\\Version20261228110000',
+        'Synth\\Migrations\\Version20261228120000',
+        'Synth\\Migrations\\Version20261228130000',
+        'Synth\\Migrations\\Version20261228140000',
+        'Synth\\Migrations\\Version20261228150000',
+        'Synth\\Migrations\\Version20261229104000',
+        'Synth\\Migrations\\Version20261229114700',
+        'Synth\\Migrations\\Version20261229123000',
+        'Synth\\Migrations\\Version20261229130000',
+        'Synth\\Migrations\\Version20261229140000',
+        'Synth\\Migrations\\Version20261229150000',
+        'Synth\\Migrations\\Version20261229160000',
+        'Synth\\Migrations\\Version20261229170000',
+        'Synth\\Migrations\\Version20261229180000',
+        'Synth\\Migrations\\Version20261229190000',
+        'Synth\\Migrations\\Version20261229200000',
+        'Synth\\Migrations\\Version20261229210000',
+        'Synth\\Migrations\\Version20261230100000',
+        'Synth\\Migrations\\Version20261230110000',
+        'Synth\\Migrations\\Version20261230120000',
+        'Synth\\Migrations\\Version20261231100000',
+        'Synth\\Migrations\\Version20270101100000',
+        'Synth\\Migrations\\Version20270101110000',
+        'Synth\\Migrations\\Version20270102100000',
+        'Synth\\Migrations\\Version20270103100000',
+        'Synth\\Migrations\\Version20270103110000',
+        'Synth\\Migrations\\Version20270104100000',
+        'Synth\\Migrations\\Version20270104110000',
+        'Synth\\Migrations\\Version20270105100000',
+        'Synth\\Migrations\\Version20270106100000',
+        'Synth\\Migrations\\Version20270107100000',
+        'Synth\\Migrations\\Version20270108140800',
+        'Synth\\Migrations\\Version20270108150000',
+        'Synth\\Migrations\\Version20270108150001',
+        'Synth\\Migrations\\Version20270109120000',
+        'Synth\\Migrations\\Version20270109130000',
+        'Synth\\Migrations\\Version20270109140000',
+        'Synth\\Migrations\\Version20270109150000',
+        'Synth\\Migrations\\Version20270110120000',
+        'Synth\\Migrations\\Version20270111120700',
+        'Synth\\Migrations\\Version20270111121700',
+        'Synth\\Migrations\\Version20270111122700',
+        'Synth\\Migrations\\Version20270112120700',
+        'Synth\\Migrations\\Version20270113110000',
+        'Synth\\Migrations\\Version20270113120900',
+        'Synth\\Migrations\\Version20270114100000',
+        'Synth\\Migrations\\Version20270115100000',
+        'Synth\\Migrations\\Version20270116100000',
+        'Synth\\Migrations\\Version20270121100000',
+        'Synth\\Migrations\\Version20270122100000',
+        'Synth\\Migrations\\Version20270125100000',
+        'Synth\\Migrations\\Version20270125100100',
+        'Synth\\Migrations\\Version20270125110000',
+        'Synth\\Migrations\\Version20270125120000',
+        'Synth\\Migrations\\Version20270125120100',
+        'Synth\\Migrations\\Version20270125120200',
+        'Synth\\Migrations\\Version20270126100000',
+        'Synth\\Migrations\\Version20270126100100',
+        'Synth\\Migrations\\Version20270127100000',
+        'Synth\\Migrations\\Version20270127100100',
+        'Synth\\Migrations\\Version20270127100200',
+        'Synth\\Migrations\\Version20270225100000',
+        'Synth\\Migrations\\Version20270225110000',
+        'Synth\\Migrations\\Version20270230100000',
+        'Synth\\Migrations\\Version20270301100000',
+        'Synth\\Migrations\\Version20270301100100',
+        'Synth\\Migrations\\Version20270302100000',
+        'Synth\\Migrations\\Version20270305100000',
+        'Synth\\Migrations\\Version20270305110000',
+        'Synth\\Migrations\\Version20270306100000',
+        'Synth\\Migrations\\Version20270306110000',
+        'Synth\\Migrations\\Version20270307100000',
+        'Synth\\Migrations\\Version20270308100000',
+        'Synth\\Migrations\\Version20270309100000',
+    ];
 
     private bool $locked = false;
 
@@ -37,9 +154,6 @@ final class SchemaMigrations
         private readonly array $additionalMigrations) {}
 
     /**
-     * $additionalMigrations is for tests only: already-declared migration classes registered beside this tree's, so a
-     * later migration can be proven against the owner without shipping one.
-     *
      * @param array{host:string,port:string,dbname:string,username:string,password:string} $settings
      * @param list<class-string> $additionalMigrations
      */
@@ -51,7 +165,7 @@ final class SchemaMigrations
             throw new \RuntimeException('SYNTH server production dependencies are missing; run composer install --no-dev in the server root');
         }
         require_once $autoload;
-        require_once __DIR__.'/migrations/Version20261117000000.php';
+        require_once __DIR__.'/migrations/Version00000000000001.php';
 
         try {
             $connection = DriverManager::getConnection([
@@ -65,17 +179,11 @@ final class SchemaMigrations
             ]);
             $connection->executeStatement('SET search_path TO synth, synth_meta, public');
         } catch (\Throwable) {
-            // Driver messages can carry connection details; the caller gets a fixed message.
             throw new \RuntimeException('SYNTH schema migrations could not open their database connection');
         }
         return new self($connection, max(0, $lockWaitSeconds), array_values($additionalMigrations));
     }
 
-    /**
-     * $settings with host, port and database taken from the runtime sql session's own connection. The session class can
-     * leave the port to libpq and the test adapter ignores every setting, so this is the database the runtime
-     * and gate act on.
-     */
     public static function settingsForLegacySession(object $legacy, #[\SensitiveParameter] array $settings): array
     {
         $link = $legacy->getCatalogueSqlConnection();
@@ -87,38 +195,37 @@ final class SchemaMigrations
         ]);
     }
 
-    /**
-     * Brings the database to the latest migration and returns the recorded versions. Records this tree does not
-     * contain are refused before anything changes. An empty database (LegacyBaseline::isEmptyDatabase) gets the
-     * baseline migration, which installs its frozen schema and seeds in the same transaction as every later migration
-     * and the version records. Any other database with no records is only accepted if it already is the complete
-     * baseline or the verified editor schema after ledger rollback. The baseline migration refuses partial or
-     * drifted legacy installs. The retained editor schema has its own stricter recognition path below. Otherwise
-     * the recorded baseline alone is checked against the frozen contract before pending migrations run.
-     *
-     * @return list<string>
-     */
+    /** @return list<string> */
     public function migrate(): array
     {
         return $this->underLock(function (): array {
             $factory = $this->factory();
+            $recorded = $this->recordedVersions();
+            $legacyState = self::classifyPre10LegacyLedger($recorded);
+            if ($legacyState === 'complete') {
+                return $this->upgradePre10LedgerToBaseline($factory);
+            }
+            if ($legacyState === 'incomplete') {
+                $latest = end($recorded);
+                throw new \RuntimeException(
+                    'This database is on an incomplete pre-1.0 schema (recorded ' . count($recorded) . ' of '
+                    . count(self::LEGACY_PRE_1_0_VERSIONS) . ' legacy migrations; latest ' . $latest
+                    . '). Upgrade it to the final pre-1.0 schema (' . self::LEGACY_PRE_1_0_FINAL_VERSION
+                    . ') before upgrading to SYNTH 1.0.0, or recreate an empty database. No data was changed.'
+                );
+            }
+
             $recorded = $this->refuseUnknownRecords($factory);
-            if ($recorded === [] && LegacyBaseline::isEmptyDatabase($this->connection)) {
+            if ($recorded === [] && ReleaseBaseline::isEmptyDatabase($this->connection)) {
                 return $this->migrateTo($factory, 'latest', true);
             }
-            // A rollback removes a suffix. A hole could otherwise replay a one-time upgrade
-            // against a later installation whose consent records have been lost.
             $known = $this->knownVersions($factory);
             sort($known, SORT_STRING);
             if ($recorded !== array_slice($known, 0, count($recorded))) {
                 throw new \RuntimeException('Cannot recover an inconsistent migration ledger.');
             }
-            if (!in_array(EditorMemory::class, $recorded, true)
-                && $this->connection->fetchOne("SELECT to_regclass('public.core_npc_editor_memory') IS NOT NULL")) {
-                return $this->migrateTo($factory, 'latest', recoverEditorSchema: true);
-            }
-            if ($recorded === [LegacyBaseline::class]) {
-                $problems = LegacyBaseline::problems($this->connection);
+            if ($recorded === [ReleaseBaseline::class]) {
+                $problems = ReleaseBaseline::problems($this->connection);
                 if ($problems !== []) {
                     throw new \RuntimeException('The database no longer matches its recorded baseline and is not repaired automatically: '
                         .implode('; ', $problems));
@@ -128,12 +235,7 @@ final class SchemaMigrations
         });
     }
 
-    /**
-     * Reverts recorded migrations down to $version ('first' removes every record). Only Doctrine migrations run;
-     * reverting the baseline removes its record and leaves the schema and rows untouched.
-     *
-     * @return list<string>
-     */
+    /** @return list<string> */
     public function revertTo(string $version): array
     {
         return $this->underLock(function () use ($version): array {
@@ -144,18 +246,6 @@ final class SchemaMigrations
     }
 
     /**
-     * Snapshot compatibility guard for a future capture of $source, which must be the synth schema. Under the owner's
-     * lock and in one owner transaction it reads the live ledger once (refused when missing, empty or holding a
-     * version this tree does not contain) and calls $capture with the metadata the snapshot must store beside it and
-     * this owner's connection. Nothing is written here: storing the metadata and copying the schema belong to the
-     * future capture, which has no dedicated column yet.
-     *
-     * Trusted callback contract (here and in restoreSnapshot): callbacks run on this owner's connection inside the
-     * owner's DBAL transaction, while its session advisory lock is held. The owner commits when the last callback
-     * returns and before it unlocks, and rolls back when one throws. Callbacks must not begin, commit or roll back
-     * transactions, close or reconfigure the connection, release the lock, change the migration ledger, or call
-     * another owner entry (nesting is refused).
-     *
      * @template T
      * @param callable(array{format:string,schema:string,migration_versions:list<string>}, Connection):T $capture
      * @return T
@@ -169,15 +259,6 @@ final class SchemaMigrations
     }
 
     /**
-     * Snapshot compatibility guard for a future restore. Under the owner's lock and in one owner transaction it reads
-     * the live ledger once (refused like captureSnapshot), then calls $readTarget, which must only read the target
-     * snapshot's rows, lock them (SELECT ... FOR UPDATE) and return them as an array whose 'metadata' is what capture
-     * stored. Unless that metadata equals capture's metadata for the live ledger, the restore is refused and $restore
-     * never runs; otherwise $restore receives that same checked target. The metadata is compared as an object: the
-     * order of its top-level keys is ignored (a JSONB round trip may reorder them), but the field set, the scalar
-     * types and values and the ordered version list must match exactly. Both follow captureSnapshot's callback
-     * contract.
-     *
      * @template T
      * @param callable(Connection):array{metadata:mixed} $readTarget
      * @param callable(array{metadata:mixed}, Connection):T $restore
@@ -195,17 +276,15 @@ final class SchemaMigrations
         });
     }
 
-    /**
-     * Read-only readiness of the migration ledger against this tree, for health checks. It takes no lock, creates
-     * nothing (no ensureInitialized()) and runs no migration. 'missing': no version table or no record; 'unknown': a
-     * record this tree does not contain (checked first); 'pending': a known migration is not recorded yet.
-     *
-     * @return array{state:'current'|'missing'|'pending'|'unknown',known:int,recorded:int,pending:int,unknown:int}
-     */
+    /** @return array{state:'current'|'missing'|'pending'|'unknown',known:int,recorded:int,pending:int,unknown:int} */
     public function status(): array
     {
         $known = $this->knownVersions($this->factory());
         $recorded = $this->recordedVersions();
+        if (self::classifyPre10LegacyLedger($recorded) === 'complete') {
+            return ['state' => 'pending', 'known' => count($known), 'recorded' => 0,
+                'pending' => count($known), 'unknown' => 0];
+        }
         $unknown = array_diff($recorded, $known);
         $pending = array_diff($known, $recorded);
         $state = 'current';
@@ -220,12 +299,12 @@ final class SchemaMigrations
     public function recordedVersions(): array
     {
         if (!$this->metadataTableExists()) return [];
-        return array_map('strval', $this->connection->fetchFirstColumn(
+        $versions = array_map('strval', $this->connection->fetchFirstColumn(
             'SELECT version FROM '.self::METADATA_TABLE.' ORDER BY version'));
+        sort($versions, SORT_STRING);
+        return $versions;
     }
 
-    // Call first in the runtime transaction. Check the ledger in a fresh statement after excluding
-    // migration runs, so a downgrade that just committed cannot leave us on its previous snapshot.
     public static function pinRecordedVersion(Connection $db, string $version): bool
     {
         if (!$db->fetchOne("SELECT (current_setting('transaction_isolation') = 'read committed'
@@ -246,6 +325,74 @@ final class SchemaMigrations
         $this->connection->close();
     }
 
+    /** @param list<string> $recorded */
+    private static function classifyPre10LegacyLedger(array $recorded): ?string
+    {
+        if ($recorded === []) {
+            return null;
+        }
+        $sorted = $recorded;
+        sort($sorted, SORT_STRING);
+        if ($sorted === self::LEGACY_PRE_1_0_VERSIONS) {
+            return 'complete';
+        }
+        if (array_diff($sorted, self::LEGACY_PRE_1_0_VERSIONS) === []) {
+            return 'incomplete';
+        }
+        return null;
+    }
+
+    /** @return list<string> */
+    private function upgradePre10LedgerToBaseline(DependencyFactory $factory): array
+    {
+        $this->connection->transactional(function () use ($factory): void {
+            require_once __DIR__.'/SchemaCheck.php';
+            $this->connection->executeStatement('SET LOCAL search_path TO synth, synth_meta, public');
+            $this->connection->executeStatement('SET LOCAL quote_all_identifiers = off');
+
+            $check = SchemaCheck::forTree();
+            $manifest = $check->loadManifest();
+            $expected = $check->expectedStructure($manifest);
+            $live = $check->liveStructure($this->connection);
+            $comparison = SchemaCheck::compare($expected, $live);
+            if ($comparison['total'] > 0 || $comparison['unmanifested_tables'] > 0) {
+                $sample = array_map(
+                    static fn (array $change): string => "{$change['kind']}:{$change['name']}({$change['status']})",
+                    array_slice($comparison['changes'], 0, 5)
+                );
+                throw new \RuntimeException(
+                    'Cannot upgrade pre-1.0 database to SYNTH 1.0.0 baseline: live schema does not match the 1.0.0 manifest ('
+                    . $comparison['total'] . ' differences, ' . $comparison['unmanifested_tables'] . ' unmanifested tables'
+                    . ($sample !== [] ? ': ' . implode('; ', $sample) : '') . '). No data was changed.'
+                );
+            }
+
+            $problems = ReleaseBaseline::problems($this->connection);
+            if ($problems !== []) {
+                throw new \RuntimeException(
+                    'Cannot upgrade pre-1.0 database to SYNTH 1.0.0 baseline: ' . implode('; ', $problems) . '. No data was changed.'
+                );
+            }
+
+            $this->verifyPostMigrateGuards();
+
+            // Verified 100% identical to the 1.0.0 baseline: replace the 117 legacy ledger rows atomically.
+            $this->connection->executeStatement('DELETE FROM '.self::METADATA_TABLE);
+            $factory->getMetadataStorage()->complete(
+                new ExecutionResult(new Version(ReleaseBaseline::class), executedAt: new \DateTimeImmutable())
+            );
+
+            $latest = $factory->getVersionAliasResolver()->resolveVersionAlias('latest');
+            $plan = $factory->getMigrationPlanCalculator()->getPlanUntilVersion($latest);
+            if (count($plan) > 0) {
+                $factory->getMigrator()->migrate($plan, (new MigratorConfiguration())->setAllOrNothing(true));
+                $this->verifyPostMigrateGuards();
+            }
+        });
+
+        return $this->recordedVersions();
+    }
+
     private function factory(): DependencyFactory
     {
         $configuration = require __DIR__.'/migrations.php';
@@ -256,8 +403,6 @@ final class SchemaMigrations
         );
     }
 
-    // A record this source tree does not know means the code is older than the database. Refuse before any
-    // migration can touch it. Returns the recorded versions it checked.
     /** @return list<string> */
     private function refuseUnknownRecords(DependencyFactory $factory): array
     {
@@ -278,172 +423,85 @@ final class SchemaMigrations
             $factory->getMigrationRepository()->getMigrations()->getItems());
     }
 
-    // A ledger rollback leaves the editor constraint in place even with occupied notes. The frozen baseline
-    // cannot recognize that definition. Prove the complete replacement contract before recognizing either endpoint.
-    private function recoverEditorSchema(DependencyFactory $factory): void
-    {
-        $db = $this->connection;
-        $db->executeStatement('LOCK TABLE public.core_history_event, public.core_npc_editor_memory IN SHARE MODE');
-        require_once __DIR__.'/SchemaCheck.php';
-        $check = SchemaCheck::forTree();
-        $manifest = $check->loadManifest();
-        // Never infer a later migration (including a data-only migration) from the editor schema.
-        $entries = array_filter($manifest['migrations'], static fn (string $name): bool =>
-            $name <= 'Version20261221110000', ARRAY_FILTER_USE_KEY);
-        ksort($entries, SORT_STRING);
-        if (array_key_last($entries) !== 'Version20261221110000' || count(array_column($entries, 'structure')) !== count($entries)) {
-            throw new \RuntimeException('Missing structure evidence for editor schema recovery.');
-        }
-        // A ledger rollback can retain the newer removal constraint. Verify the whole replacement
-        // before accepting it here. Doctrine must still replay the writer guards and archive migration.
-        $db->executeStatement('LOCK TABLE public.core_event_removal IN SHARE MODE');
-        if ($db->fetchOne("SELECT 1 FROM pg_attribute WHERE attrelid = 'public.core_event_removal'::regclass
-                AND attname IN ('game_archive', 'invalidated_at') AND NOT attisdropped")) {
-            $archive = $manifest['migrations']['Version20261228120000'] ?? [];
-            if (($archive['structure']['entries'] ?? null) !== 3) {
-                throw new \RuntimeException('Missing game archive recovery evidence.');
-            }
-            $entries['Version20261228120000'] = $archive;
-        }
-        $recorded = $this->recordedVersions();
-        $missing = array_diff($check->expectedStructure(['migrations' => $entries]), $check->liveStructure($db));
-        $problems = [];
-        if ($missing !== []) {
-            $problems[] = count($missing).' baseline structure entries are missing or changed: '.implode('; ', array_slice($missing, 0, 5));
-        } else {
-            if ($db->fetchOne('SHOW server_encoding') !== 'UTF8') $problems[] = 'database encoding is not UTF8';
-            if ((int) $db->fetchOne("SELECT count(*) FROM pg_extension WHERE extname IN ('vector', 'pg_trgm')") !== 2) {
-                $problems[] = 'required database extensions are missing';
-            }
-            // The inventory records the tsvector type but omits the stored expression.
-            $expression = $db->fetchOne(<<<'SQL'
-                SELECT pg_get_expr(d.adbin, d.adrelid)
-                FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-                WHERE a.attrelid = 'public.core_npc_editor_memory'::regclass AND a.attname = 'native_vec'
-                  AND a.attgenerated = 's'
-                SQL);
-            if ($expression !== "to_tsvector('english'::regconfig, body)") $problems[] = 'unexpected editor search expression';
-            // The immutable baseline exposes these checks only through problems(), which skips them on
-            // any structure difference. Reuse the frozen methods and their exact seed lists without copying them.
-            foreach (['versionShortfalls', 'seedProblems'] as $method) {
-                $problems = [...$problems, ...(new \ReflectionMethod(LegacyBaseline::class, $method))->invoke(null, $db)];
-            }
-        }
-        if ($problems !== []) {
-            $prefix = $recorded === [LegacyBaseline::class] ? 'The database no longer matches its recorded baseline' : 'Baseline verification failed';
-            throw new \RuntimeException($prefix.': '.implode('; ', $problems));
-        }
-        // Only the frozen baseline and the occupied editor schema cannot run again. Doctrine must
-        // execute missing predecessors, including data cleanup, views and triggers outside the inventory.
-        foreach (array_diff([LegacyBaseline::class, EditorMemory::class], $recorded) as $version) {
-            $factory->getMetadataStorage()->complete(new ExecutionResult(new Version($version), executedAt: new \DateTimeImmutable()));
-        }
-    }
-
-    // An existing consent table means the one-time upgrade grants have already been considered.
-    // Replay the frozen DDL only. An absent grant can be a revocation, even with diaries still enabled.
-    private function recoverDiaryConsent(DependencyFactory $factory): void
-    {
-        $db = $this->connection;
-        if (in_array(DiaryConsent::class, $this->recordedVersions(), true)) return;
-        if (!$db->fetchOne("SELECT to_regclass('public.core_wait_diary_consent') IS NOT NULL")) {
-            // A spend function or the following migration rules out a first-time consent upgrade.
-            if ($db->fetchOne("SELECT to_regprocedure('public.core_wait_diary_consent_spend()') IS NOT NULL
-                OR to_regclass('public.core_npc_private_thought') IS NOT NULL")) {
-                throw new \RuntimeException('Cannot recover missing diary consent records.');
-            }
-            return;
-        }
-
-        $db->executeStatement('LOCK TABLE public.core_wait_diary_consent IN SHARE MODE');
-        require_once __DIR__.'/SchemaCheck.php';
-        $check = SchemaCheck::forTree();
-        $entry = $check->loadManifest()['migrations']['Version20261208130000'] ?? null;
-        if (!isset($entry['structure']) || array_diff($check->expectedStructure(['migrations' => [$entry]]), $check->liveStructure($db))) {
-            throw new \RuntimeException('Cannot recover an inconsistent diary consent schema.');
-        }
-        $statements = DiaryConsent::statements();
-        if (!str_starts_with(array_pop($statements), 'INSERT INTO public.core_wait_diary_consent ')) {
-            throw new \RuntimeException('Unexpected diary consent upgrade.');
-        }
-        foreach ($statements as $statement) $db->executeStatement($statement);
-        $factory->getMetadataStorage()->complete(new ExecutionResult(new Version(DiaryConsent::class), executedAt: new \DateTimeImmutable()));
-    }
-
-    // One owner transaction around the version table and the plan: with $createMetadataSchema (an empty database) the
-    // synth_meta schema the version table lives in, then the table, every migration and its record commit together or
-    // not at all. Doctrine's all-or-nothing and per-migration transactions nest inside it as savepoints, and a failure
-    // anywhere rolls the database back to where it started, so a rerun finds the same state.
     /** @return list<string> */
-    private function migrateTo(DependencyFactory $factory, string $target, bool $createMetadataSchema = false,
-        bool $recoverEditorSchema = false): array
+    private function migrateTo(DependencyFactory $factory, string $target, bool $createMetadataSchema = false): array
     {
-        $this->connection->transactional(function () use ($factory, $target, $createMetadataSchema, $recoverEditorSchema): void {
+        $this->connection->transactional(function () use ($factory, $target, $createMetadataSchema): void {
             if ($createMetadataSchema) $this->connection->executeStatement('CREATE SCHEMA IF NOT EXISTS synth_meta');
             $factory->getMetadataStorage()->ensureInitialized();
-            if ($recoverEditorSchema) $this->recoverEditorSchema($factory);
-            if ($target === 'latest' && !$createMetadataSchema) $this->recoverDiaryConsent($factory);
             $version = in_array($target, ['latest', 'first'], true)
                 ? $factory->getVersionAliasResolver()->resolveVersionAlias($target)
                 : new Version($target);
             $plan = $factory->getMigrationPlanCalculator()->getPlanUntilVersion($version);
-            // All-or-nothing: the plan and its version records commit together or not at all.
-            $factory->getMigrator()->migrate($plan, (new MigratorConfiguration())->setAllOrNothing(true));
+            if (count($plan) > 0) {
+                $factory->getMigrator()->migrate($plan, (new MigratorConfiguration())->setAllOrNothing(true));
+            }
             if ($target === 'latest') {
-                $this->verifyHistoryStorage();
-                require_once __DIR__.'/SchemaCheck.php';
-                SchemaCheck::verifyFactionStorage($this->connection, includeExport: true);
-                // Reject incomplete ownership storage even when its version was already recorded.
-                $this->connection->executeStatement(
-                    'LOCK TABLE ONLY public.core_native_globals_edit, public.core_native_profiles_edit IN SHARE MODE'
-                );
-                $this->connection->executeStatement('LOCK TABLE public.core_dialogue_utterance IN SHARE UPDATE EXCLUSIVE MODE');
-                $this->connection->executeStatement(
-                    'LOCK TABLE public.core_actor_identity, public.core_bgl_enrollment, public.core_bgl_position_snapshot IN SHARE MODE'
-                );
-                $check = SchemaCheck::forTree();
-                $migrations = $check->loadManifest()['migrations'];
-                $live = $check->liveStructure($this->connection);
-                // Validate both grants and writer exclusion even when Doctrine skipped the recorded version.
-                $snapshot = $check->expectedStructure(['migrations' => [$migrations['Version20261229180000']]]);
-                if (!$snapshot || array_diff($snapshot, $live)) {
-                    throw new \RuntimeException('Background Life snapshot storage or ownership guards do not match the migration.');
-                }
-                foreach (['Globals' => 'Version20261229150000', 'Profiles' => 'Version20261229170000'] as $name => $version) {
-                    $entries = [$migrations[$version]];
-                    if ($name === 'Globals') $entries[] = $migrations['Version20261229190000'];
-                    $check->verifyNativeGrant($name, $entries, $live);
-                }
-                // A recorded migration skips up(). Refuse missing or altered evidence columns on every bootstrap.
-                $entry = $migrations['Version20261229160000'];
-                $expected = $check->expectedStructure(['migrations' => [$entry]]);
-                // Keep pruning independent of speech history, including on a lost-ledger replay.
-                $foreignKey = $this->connection->fetchOne(<<<'SQL'
-                    SELECT 1 FROM pg_catalog.pg_constraint c
-                    JOIN pg_catalog.pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
-                    WHERE c.conrelid = 'public.core_dialogue_utterance'::regclass AND c.contype = 'f'
-                      AND a.attname IN ('prompt_call_id', 'prompt_plan_sha256')
-                    LIMIT 1
-                    SQL);
-                if ($foreignKey || count($expected) !== 2 || array_diff($expected, $live)) {
-                    throw new \RuntimeException('Dialogue call evidence does not match its migration.');
-                }
-                $this->connection->executeStatement('LOCK TABLE public.core_context_checkpoint IN SHARE MODE');
-                if (!SchemaCheck::checkpointGuardValid($this->connection)) {
-                    throw new \RuntimeException('Server checkpoint storage guard does not match its migration.');
-                }
+                $this->verifyPostMigrateGuards();
             }
         });
         return $this->recordedVersions();
     }
 
-    // Retained ledger entries can skip trigger installation. Verify all guards before committing the ledger.
+    private function verifyPostMigrateGuards(): void
+    {
+        $this->verifyHistoryStorage();
+        require_once __DIR__.'/SchemaCheck.php';
+        SchemaCheck::verifyFactionStorage($this->connection, includeExport: true);
+        $this->connection->executeStatement(
+            'LOCK TABLE ONLY public.core_native_globals_edit, public.core_native_profiles_edit IN SHARE MODE'
+        );
+        $this->connection->executeStatement('LOCK TABLE public.core_dialogue_utterance IN SHARE UPDATE EXCLUSIVE MODE');
+        $this->connection->executeStatement(
+            'LOCK TABLE public.core_actor_identity, public.core_bgl_enrollment, public.core_bgl_position_snapshot IN SHARE MODE'
+        );
+        $check = SchemaCheck::forTree();
+        $manifest = $check->loadManifest();
+        $expectedAll = $check->expectedStructure($manifest);
+        $live = $check->liveStructure($this->connection);
+
+        $snapshot = array_values(array_filter($expectedAll, static fn (string $line): bool =>
+            str_contains($line, '|public|core_bgl_position_snapshot|')
+            || str_starts_with($line, 'column|public|core_bgl_enrollment|snapshot_actor_identity_id|')
+            || str_starts_with($line, 'guard|public|core_actor_identity|snapshot|')
+            || str_starts_with($line, 'guard|public|core_bgl_enrollment|snapshot|')
+            || str_starts_with($line, 'trigger|public|core_actor_identity|guard_bgl_identity_write|')
+            || str_starts_with($line, 'trigger|public|core_bgl_enrollment|bind_bgl_snapshot_owner|')
+            || preg_match('/^function\|public\|(?:bgl_form_key|bgl_snapshot_owner|bind_bgl_snapshot_owner|guard_bgl_identity_write)\|/', $line) === 1));
+        if (!$snapshot || array_diff($snapshot, $live)) {
+            throw new \RuntimeException('Background Life snapshot storage or ownership guards do not match the migration.');
+        }
+
+        foreach (['Globals', 'Profiles'] as $name) {
+            $check->verifyNativeGrant($name, $manifest['migrations'], $live);
+        }
+
+        $evidence = array_values(array_filter($expectedAll, static fn (string $line): bool =>
+            str_starts_with($line, 'column|public|core_dialogue_utterance|prompt_call_id|')
+            || str_starts_with($line, 'column|public|core_dialogue_utterance|prompt_plan_sha256|')));
+        $foreignKey = $this->connection->fetchOne(<<<'SQL'
+            SELECT 1 FROM pg_catalog.pg_constraint c
+            JOIN pg_catalog.pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+            WHERE c.conrelid = 'public.core_dialogue_utterance'::regclass AND c.contype = 'f'
+              AND a.attname IN ('prompt_call_id', 'prompt_plan_sha256')
+            LIMIT 1
+            SQL);
+        if ($foreignKey || count($evidence) !== 2 || array_diff($evidence, $live)) {
+            throw new \RuntimeException('Dialogue call evidence does not match its migration.');
+        }
+
+        $this->connection->executeStatement('LOCK TABLE public.core_context_checkpoint IN SHARE MODE');
+        if (!SchemaCheck::checkpointGuardValid($this->connection)) {
+            throw new \RuntimeException('Server checkpoint storage guard does not match its migration.');
+        }
+    }
+
     private function verifyHistoryStorage(): void
     {
         $this->connection->executeStatement('LOCK TABLE public.core_history_event, public.core_runtime_context,
             public.core_runtime_session, public.core_event_removal IN ROW EXCLUSIVE MODE');
-        $body = explode('$guard$', HistoryWriters::statements()[0])[1];
-        $restore = explode('$guard$', GameRemoval::RESTORE_GUARD)[1];
+        $body = explode('$guard$', ReleaseBaseline::RECENT_HISTORY_WRITER_GUARD)[1];
+        $restore = explode('$guard$', ReleaseBaseline::GAME_RESTORE_GUARD)[1];
         if ((int) $this->connection->fetchOne(<<<'SQL'
             SELECT count(*) FROM pg_class c
              WHERE c.oid IN ('public.core_history_event'::regclass, 'public.core_runtime_context'::regclass,
@@ -475,8 +533,6 @@ final class SchemaMigrations
         ) === 1;
     }
 
-    // The canonical metadata for the live ledger: present, nonempty and fully known to this tree, its versions in byte
-    // order (the database's ORDER BY follows its collation, which can differ between installs).
     /** @return array{format:string,schema:string,migration_versions:list<string>} */
     private function snapshotMetadata(): array
     {
@@ -488,8 +544,6 @@ final class SchemaMigrations
         return ['format' => self::SNAPSHOT_FORMAT, 'schema' => self::SNAPSHOT_SCHEMA, 'migration_versions' => $versions];
     }
 
-    // Snapshot metadata as an object: only its top-level keys are put in byte order. Values, including the ordered
-    // version list, are left untouched, so the strict comparison still checks every type, value and list position.
     private static function canonicalObject(mixed $value): mixed
     {
         if (is_array($value)) {
@@ -498,7 +552,6 @@ final class SchemaMigrations
         return $value;
     }
 
-    // The owner lock around one DBAL transaction: committed before the lock is released, rolled back on a throw.
     /** @template T @param \Closure():T $work @return T */
     private function underSnapshotTransaction(\Closure $work): mixed
     {
@@ -508,7 +561,6 @@ final class SchemaMigrations
     /** @template T @param callable():T $work @return T */
     private function underLock(callable $work): mixed
     {
-        // Nesting would re-enter the session lock and release it with the inner entry, before the outer one ends.
         if ($this->locked) {
             throw new \RuntimeException('SYNTH schema migration entries cannot be nested');
         }
@@ -520,8 +572,6 @@ final class SchemaMigrations
         }
     }
 
-    // Session-level, not transaction-level: the lock must span the whole run, including the migration transaction's
-    // commit. Polling keeps the wait bounded without a server-side lock_timeout.
     private function acquireLock(): void
     {
         $deadline = microtime(true) + $this->lockWaitSeconds;
@@ -545,7 +595,6 @@ final class SchemaMigrations
         try {
             $this->connection->fetchOne('SELECT pg_advisory_unlock(hashtextextended(?, 0))', [self::LOCK_NAME]);
         } catch (\Throwable) {
-            // Closing the session releases a session lock; close() always follows.
         }
     }
 }

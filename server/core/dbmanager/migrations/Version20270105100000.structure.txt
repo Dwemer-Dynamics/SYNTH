@@ -1,3 +1,0 @@
-# Structure of Version20270105100000 (the source of an NPC task). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
-column|public|core_npc_task|source|text|text|NO|'conversation'::text|
-constraint|public|core_npc_task|core_npc_task_source_check|c|t|CHECK ((source = ANY (ARRAY['conversation'::text, 'author'::text])))

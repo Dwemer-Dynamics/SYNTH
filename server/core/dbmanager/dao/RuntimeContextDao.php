@@ -77,7 +77,7 @@ class RuntimeContextDao
     private function favoriteStorageReady(): bool {
         require_once __DIR__ . '/../SchemaMigrations.php';
         $db = $this->connection();
-        if (!SchemaMigrations::pinRecordedVersion($db, \Synth\Migrations\Version20261229190000::class)) {
+        if (!SchemaMigrations::pinRecordedVersion($db, SchemaMigrations::BASELINE_VERSION)) {
             return false;
         }
         $versions = array_map(static fn (string $path): string => 'Synth\\Migrations\\' . basename($path, '.php'),
