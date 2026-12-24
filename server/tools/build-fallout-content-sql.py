@@ -11,7 +11,7 @@ VERSION = 20261009002
 FIELDS = ['core', 'npc_static_bio', 'worldknowledge_tags', 'personality',
           'occupation', 'appearance', 'skills', 'speechstyle', 'goals']
 BIO_FIELDS = ['npc_name', 'core', 'worldknowledge_tags', 'npc_static_bio', 'personality',
-              'appearance', 'relationships', 'occupation', 'skills', 'speechstyle',
+              'appearance', 'sentiments', 'occupation', 'skills', 'speechstyle',
               'goals', 'voiceid', 'gender', 'race', 'refid']
 LORE_FIELDS = ['topic', 'aliases', 'topic_desc', 'knowledge_class', 'topic_desc_basic',
                'knowledge_class_basic', 'tags', 'category']
@@ -84,7 +84,7 @@ def build(root):
         assert re.fullmatch(r'[a-z0-9_]{1,100}',name)
         assert set(npc['fields'])==set(FIELDS)
         assert all(npc['fields'][field]==bio_by_name[name][field] for field in FIELDS)
-        assert all(bio_by_name[name][field]=='' for field in ['relationships','voiceid','gender','race','refid'])
+        assert all(bio_by_name[name][field]=='' for field in ['sentiments','voiceid','gender','race','refid'])
         assert npc['plugin'] in PLUGINS and isinstance(npc['is_nonverbal_creature'],bool)
         receipt=sources[name]
         credit=receipt['source']
@@ -144,7 +144,7 @@ SET LOCAL standard_conforming_strings = on;
 '''+'\n'
     sql+='INSERT INTO public.core_npc_biography_template (npc_name,'+','.join(FIELDS)+') VALUES\n'+values(npc_rows)+'\nON CONFLICT (npc_name) DO NOTHING;\n\n'
     # Compare every stock column, including optional metadata left NULL by the seed.
-    untouched=' AND relationships IS NULL AND voiceid IS NULL AND gender IS NULL AND race IS NULL AND refid IS NULL'
+    untouched=' AND sentiments IS NULL AND voiceid IS NULL AND gender IS NULL AND race IS NULL AND refid IS NULL'
     for npc in pack['npcs']:
         if 'previous_factory_fields' not in npc:
             continue

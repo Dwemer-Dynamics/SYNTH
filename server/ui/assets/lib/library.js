@@ -319,8 +319,16 @@
             const current = await exact(record, !editing && !pending ? 'create' : 'read');
             const body = {...record};
             if (editing) config.keys.forEach(k => delete body[k]);
+            const sameValue = (left, right) => {
+                if (left === right) return true;
+                if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+                if (Array.isArray(left) !== Array.isArray(right)) return false;
+                if (Array.isArray(left)) return left.length === right.length && left.every((v, i) => sameValue(v, right[i]));
+                const lKeys = Object.keys(left), rKeys = Object.keys(right);
+                return lKeys.length === rKeys.length && lKeys.every(k => Object.hasOwn(right, k) && sameValue(left[k], right[k]));
+            };
             const matches = item => matchesKey(item, record) && Object.keys(body).every(k =>
-                Object.hasOwn(item, k) && item[k] === body[k]);
+                Object.hasOwn(item, k) && sameValue(item[k], body[k]));
             if (unconfirmed.delete(key)) {
                 if (matches(current)) return;
                 throw new Error('Save unconfirmed. Review your draft before retrying.');

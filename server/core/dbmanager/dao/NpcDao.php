@@ -9,6 +9,7 @@ namespace Synth\Core\DbManager\Dao;
 use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\DbManager\Editor\EntityEditor;
 use Synth\Core\Entities\Base\AbstractNpc;
+use Synth\Managers\SentimentManager\SentimentSeed;
 use Doctrine\DBAL\Exception as DbalException;
 use Doctrine\DBAL\Driver\Exception as DriverException;
 
@@ -641,22 +642,6 @@ class NpcDao
             WHERE id = ? AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object')", [$key, $override, $id]) > 0;
     }
 
-    /** Replace only relationships under the recorded edit's row lock. Keep sibling JSON numbers out of PHP. */
-    public function setRelationshipSeed(int $id, array $seed): bool
-    {
-        $db = $this->connection();
-        $row = $db->fetchAssociative("SELECT extended_data->'relationships' AS relationships FROM public.core_npc
-            WHERE id = ? AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object') FOR UPDATE", [$id]);
-        if ($row === false) {
-            return false;
-        }
-        $relationships = EntityEditor::restoreSecrets($db, $seed, $row['relationships']);
-
-        return $db->executeStatement("UPDATE public.core_npc SET extended_data =
-                jsonb_set(COALESCE(extended_data, '{}'::jsonb), '{relationships}', ?::jsonb)
-            WHERE id = ?", [json_encode($relationships, JSON_THROW_ON_ERROR), $id]) > 0;
-    }
-
     /** Change only the editor's override on the current row. An empty selection restores inheritance. */
     public function setDynamicProfileFields(int $id, array $fields): bool
     {
@@ -908,25 +893,33 @@ class NpcDao
      * For a legacy actor_profile inside the caller's transaction, return the inserted ID or zero on refresh.
      * Other seeds return zero. Only INSERT sets profile_id. Refresh preserves even an unlocked NULL.
      *
-     * @param array<string, string> $fields core, npc_static_bio, worldknowledge_tags, personality, relationships, occupation, appearance,
-     *                                       skills, speechstyle, goals, gender, race, voice, baseid (all trimmed)
+     * @param array<string, mixed> $fields core, npc_static_bio, worldknowledge_tags, personality, sentiments, occupation, appearance,
+     *                                      skills, speechstyle, goals, gender, race, voice, baseid
      */
     public function seedProfile(?int $actorId, string $npcName, array $fields, string $refid, ?int $profileId, string $metadataJson, string $extendedJson,
         string $profileToken, bool $mappedCreature, string $actorProfileVoice, bool $legacyRegistration = false): int
     {
         $conflict = $actorId === null ? '(npc_name) WHERE actor_identity_id IS NULL' : '(actor_identity_id) WHERE actor_identity_id IS NOT NULL';
         $nullable = static fn(string $value): ?string => trim($value) === '' ? null : trim($value);
+        $rawSentiments = $fields['sentiments'] ?? null;
+        $sentimentsJson = null;
+        if ($rawSentiments !== null && (!is_string($rawSentiments) || trim($rawSentiments) !== '')) {
+            $sentimentsJson = SentimentSeed::encode($rawSentiments);
+        }
         $parameters = [$actorId, $npcName];
-        foreach (['core', 'npc_static_bio', 'worldknowledge_tags', 'personality', 'relationships', 'occupation', 'appearance', 'skills', 'speechstyle',
-            'goals', 'gender', 'race', 'voice'] as $key) {
+        foreach (['core', 'npc_static_bio', 'worldknowledge_tags', 'personality'] as $key) {
+            $parameters[] = $nullable((string) ($fields[$key] ?? ''));
+        }
+        $parameters[] = $sentimentsJson;
+        foreach (['occupation', 'appearance', 'skills', 'speechstyle', 'goals', 'gender', 'race', 'voice'] as $key) {
             $parameters[] = $nullable((string) ($fields[$key] ?? ''));
         }
         array_push($parameters, $refid !== '' ? $refid : null, $nullable((string) ($fields['baseid'] ?? '')), $profileId, $metadataJson, $extendedJson,
             $profileToken);
         $insert = "INSERT INTO public.core_npc (actor_identity_id, npc_name, npc_favorite, lock_profile, core, npc_static_bio, worldknowledge_tags,
-                personality, relationships, occupation, appearance, skills, speechstyle, goals, gender, race, voiceid, refid, base, profile_id,
+                personality, sentiments, occupation, appearance, skills, speechstyle, goals, gender, race, voiceid, refid, base, profile_id,
                 metadata, extended_data, gamets_last_updated, md5)
-             VALUES (?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), 0, ?)
+             VALUES (?, ?, 0, 0, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), 0, ?)
         ON CONFLICT {$conflict}";
         if ($legacyRegistration && $actorId === null) {
             // Only RETURNING from the insert can authorize rules.
@@ -976,7 +969,7 @@ class NpcDao
                     THEN EXCLUDED.personality
                 ELSE COALESCE(NULLIF(public.core_npc.personality, ''), EXCLUDED.personality)
             END,
-            relationships = CASE WHEN public.core_npc.lock_profile = 1 THEN public.core_npc.relationships ELSE COALESCE(NULLIF(public.core_npc.relationships, ''), EXCLUDED.relationships) END,
+            sentiments = CASE WHEN public.core_npc.lock_profile = 1 THEN public.core_npc.sentiments ELSE COALESCE(public.core_npc.sentiments, EXCLUDED.sentiments) END,
             occupation = CASE WHEN public.core_npc.lock_profile = 1 THEN public.core_npc.occupation ELSE COALESCE(NULLIF(public.core_npc.occupation, ''), EXCLUDED.occupation) END,
             appearance = CASE WHEN public.core_npc.lock_profile = 1 THEN public.core_npc.appearance ELSE COALESCE(NULLIF(public.core_npc.appearance, ''), EXCLUDED.appearance) END,
             skills = CASE WHEN public.core_npc.lock_profile = 1 THEN public.core_npc.skills ELSE COALESCE(NULLIF(public.core_npc.skills, ''), EXCLUDED.skills) END,

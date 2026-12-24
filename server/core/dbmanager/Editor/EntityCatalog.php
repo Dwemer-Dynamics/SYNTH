@@ -121,8 +121,8 @@ final class EntityCatalog
                 . 'Deleting an NPC also deletes its actors.',
             'writable' => true,
             'generated' => ['id'],
-            // Identity, scope and change detection are kept by the game registration path.
-            'server_set' => ['md5', 'actor_identity_id', 'scope_playthrough_id', 'gamets_last_updated'],
+            // Identity, scope, change detection and biography sentiment seeds are kept by the server.
+            'server_set' => ['md5', 'actor_identity_id', 'scope_playthrough_id', 'gamets_last_updated', 'sentiments'],
             'references' => ['profile_id' => 'profile'],
         ],
         'npc-actor' => [

@@ -90,8 +90,8 @@ class AbstractNpcHistory
     #[ORM\Column(type: 'string', nullable: true, length: 16)]
     protected ?string $refid = null;
 
-    #[ORM\Column(type: 'text', nullable: true)]
-    protected ?string $relationships = null;
+    #[ORM\Column(type: 'json', nullable: true, options: ['jsonb' => true])]
+    protected mixed $sentiments = null;
 
     #[ORM\Column(type: 'text', nullable: true)]
     protected ?string $skills = null;
@@ -140,7 +140,7 @@ class AbstractNpcHistory
             'prompt_head' => $this->promptHead,
             'race' => $this->race,
             'refid' => $this->refid,
-            'relationships' => $this->relationships,
+            'sentiments' => $this->sentiments,
             'skills' => $this->skills,
             'speechstyle' => $this->speechstyle,
             'tags' => $this->tags,

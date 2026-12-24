@@ -28,36 +28,21 @@ function synthLogCsvImportAuditEvent($eventType, $message, $timestamp, $game_tim
     ]);
 }
 
-if (!function_exists('synthNormalizeBiographyRelationshipSeed')) {
-    function synthNormalizeBiographyRelationshipSeed($value, &$errorMessage = '')
+if (!function_exists('synthNormalizeBiographySentimentsSeed')) {
+    function synthNormalizeBiographySentimentsSeed($value, &$errorMessage = '')
     {
         $errorMessage = '';
 
-        if ($value === null) {
+        if ($value === null || (is_string($value) && trim($value) === '')) {
             return null;
         }
 
-        if (is_array($value)) {
-            return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        }
-
-        $trimmed = trim((string)$value);
-        if ($trimmed === '') {
-            return null;
-        }
-
-        if ($trimmed[0] !== '{') {
-            $errorMessage = 'expected a JSON object with per-target relationship seeds';
+        try {
+            return \Synth\Managers\SentimentManager\SentimentSeed::encode($value);
+        } catch (\InvalidArgumentException $error) {
+            $errorMessage = $error->getMessage();
             return false;
         }
-
-        $decoded = json_decode($trimmed, true);
-        if (!is_array($decoded)) {
-            $errorMessage = 'invalid JSON object';
-            return false;
-        }
-
-        return json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 }
 
@@ -151,11 +136,11 @@ function synthHandleBiographyImport($csvData, $timestamp, $game_timestamp): bool
                 $getValue('npc_misc') ??
                 '';
 
-            $relationships = $getValue('relationships') ?? $getValue('npc_relationships');
-            $relationshipError = '';
-            $relationships = synthNormalizeBiographyRelationshipSeed($relationships, $relationshipError);
-            if ($relationships === false) {
-                Logger::error("SYNTH Biography Import: NPC '{$npc_name}' has invalid relationships field: {$relationshipError}");
+            $sentiments = $getValue('sentiments');
+            $sentimentsError = '';
+            $sentiments = synthNormalizeBiographySentimentsSeed($sentiments, $sentimentsError);
+            if ($sentiments === false) {
+                Logger::error("SYNTH Biography Import: NPC '{$npc_name}' has invalid sentiments field: {$sentimentsError}");
                 $errorCount++;
                 continue;
             }
@@ -168,7 +153,7 @@ function synthHandleBiographyImport($csvData, $timestamp, $game_timestamp): bool
                     'npc_static_bio' => $getValue('npc_static_bio') ?? $getValue('npc_background'),
                     'appearance' => $getValue('appearance') ?? $getValue('npc_appearance'),
                     'personality' => $getValue('personality') ?? $getValue('npc_personality'),
-                    'relationships' => $relationships,
+                    'sentiments' => $sentiments,
                     'occupation' => $getValue('occupation') ?? $getValue('npc_occupation'),
                     'skills' => $getValue('skills') ?? $getValue('npc_skills'),
                     'speechstyle' => $getValue('speechstyle') ?? $getValue('npc_speechstyle'),

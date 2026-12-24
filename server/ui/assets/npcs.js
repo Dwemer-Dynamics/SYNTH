@@ -496,9 +496,6 @@ SynthUi.page('npcs', ctx => {
             {group: 'Speech And Expression', name: 'speechstyle', label: 'Speech Style', kind: 'textarea', rows: 2},
             {name: 'emote_moods', label: 'Emote Moods', kind: 'textarea', rows: 2},
         ],
-        relationships: [
-            {group: 'Legacy Notes', name: 'relationships', label: 'Relationships (legacy text)', kind: 'textarea', rows: 4, help: 'The old name-keyed notes. Authored relationships below are per playthrough and take precedence in the prompt.'},
-        ],
     };
     const RECORD_FIELDS = Object.values(FIELDS).flat();
 
@@ -874,7 +871,6 @@ SynthUi.page('npcs', ctx => {
         const dynamic = overrides.dynamic.value === '' ? null : Number(overrides.dynamic.value);
         if (dynamic !== (record.dynamic_profile ?? null)) out.dynamic_profile = dynamic;
 
-        if (editor.relationshipSeed) out.relationship_seed = editor.relationshipSeed;
         for (const [name, key, field] of OWN_SWITCHES) {
             if (overrides[name].value === switchValue(record, key)) continue;
             const enabled = overrides[name].value === '' ? null : overrides[name].value === 'on';
@@ -1133,8 +1129,66 @@ SynthUi.page('npcs', ctx => {
 
     // Apply server normalization only to fields that still match the submitted draft.
     const controlValue = control => control.type === 'checkbox' ? control.checked : control.value;
+    const renderSentimentSeeds = () => {
+        const host = editor?.panels?.relationships?.querySelector('[data-sentiment-seeds]');
+        if (!host) return;
+        host.replaceChildren();
+        const doc = editor.record?.sentiments;
+        const targets = doc && typeof doc === 'object' && !Array.isArray(doc)
+            && doc.targets && typeof doc.targets === 'object' && !Array.isArray(doc.targets)
+            ? Object.entries(doc.targets)
+            : [];
+        if (!targets.length) return;
+        const text = value => typeof value === 'string' ? value.trim() : '';
+        const list = h('ul', {class: 'npcs-seed-list'});
+        for (const [name, target] of targets) {
+            if (!target || typeof target !== 'object' || Array.isArray(target)) continue;
+            const head = h('div', {class: 'npcs-seed-head'},
+                h('strong', {text: name}),
+                h('span', {class: 'npcs-seed-badge', text: target.kind === 'group' ? 'Group' : 'NPC'})
+            );
+            if (text(target.relation)) {
+                head.append(h('span', {class: 'npcs-seed-relation', text: text(target.relation)}));
+            }
+            const labels = (Array.isArray(target.evidence) ? target.evidence : [])
+                .map(rec => text(rec?.type))
+                .filter(Boolean);
+            for (const label of labels) {
+                head.append(h('span', {class: 'npcs-seed-label', text: label}));
+            }
+            const feelings = Object.entries(target.vector ?? {})
+                .filter(([, score]) => Number.isInteger(score) && score > 0)
+                .sort((left, right) => right[1] - left[1]);
+            const item = h('li', {class: 'npcs-seed-item'}, head);
+            if (feelings.length) {
+                item.append(h('div', {
+                    class: 'npcs-seed-feelings synth-muted',
+                    text: feelings.map(([feeling, score]) => feeling + ' ' + score).join(' · '),
+                }));
+            }
+            if (text(target.note)) {
+                item.append(h('p', {class: 'npcs-seed-note', text: text(target.note)}));
+            }
+            for (const [key, heading] of [['best', 'Best'], ['worst', 'Worst']]) {
+                if (text(target[key])) {
+                    item.append(h('p', {class: 'npcs-seed-extra synth-muted'},
+                        h('strong', {text: heading + ': '}),
+                        document.createTextNode(text(target[key]))));
+                }
+            }
+            list.append(item);
+        }
+        if (!list.childElementCount) return;
+        const view = h('details', {class: 'npcs-sentiment-seeds npcs-section'},
+            h('summary', {text: 'Sentiment Seeds (' + list.childElementCount + ')'}),
+            h('p', {class: 'synth-muted', text: 'Starting feelings from the biography. Read only; not used in dialogue yet.'}),
+            list);
+        host.append(view);
+    };
+
     const fillForm = submitted => {
         showChances();
+        renderSentimentSeeds();
         const changed = control => submitted && controlValue(control) !== submitted.get(control);
         const {record, controls, overrides} = editor;
         for (const field of RECORD_FIELDS) {
@@ -1260,6 +1314,7 @@ SynthUi.page('npcs', ctx => {
         panels.general.append(identity, h('div', {class: 'npcs-column'}, overrides.node, overrides.musicNode));
         panels.relationships.append(
             h('div', {class: 'npcs-sentiments npcs-section is-wide', 'data-sentiments-host': ''}),
+            h('div', {class: 'npcs-sentiment-seeds-host is-wide', 'data-sentiment-seeds': ''}),
             h('div', {class: 'npcs-authored npcs-section is-wide', 'data-authored': ''})
         );
         panels.schedule.append(h('div', {class: 'npcs-section is-wide', 'data-schedule': ''}));
@@ -1636,14 +1691,13 @@ SynthUi.page('npcs', ctx => {
         return body;
     };
 
-    // An export file as edit API columns. A relationships seed (a JSON object) goes to extended_data.relationships.
+    // An export file as edit API columns. Sentiment seeds stay server-set.
     const importBody = file => {
         const body = {};
         COPIED.filter(column => column in file).forEach(column => { body[column] = file[column]; });
         if (file.metadata && typeof file.metadata === 'object') body.metadata = file.metadata;
         const extended = file.extended_data && typeof file.extended_data === 'object' ? withoutMarker(file.extended_data) : null;
-        const seed = typeof file.relationships === 'string' ? asObject(file.relationships) : (file.relationships && typeof file.relationships === 'object' ? file.relationships : null);
-        if (extended || (seed && Object.keys(seed).length)) body.extended_data = {...(extended ?? {}), ...(seed && Object.keys(seed).length ? {relationships: seed} : {})};
+        if (extended) body.extended_data = {...extended};
         return omitProtectedSettings(body);
     };
     const readFile = async input => {
@@ -1704,7 +1758,7 @@ SynthUi.page('npcs', ctx => {
             if (editor.record.lock_profile) { status(editorLine, 'Unlock the NPC before restoring a snapshot.', 'error'); return; }
             if (!window.confirm('Copy this snapshot back over the NPC? Comment chances and Auto Diary overrides stay.')) return;
             const body = {};
-            ['npc_name', 'profile_id', 'gender', 'race', 'voiceid', 'refid', 'core', 'base', 'npc_static_bio', 'personality', 'relationships',
+            ['npc_name', 'profile_id', 'gender', 'race', 'voiceid', 'refid', 'core', 'base', 'npc_static_bio', 'personality',
                 'occupation', 'appearance', 'skills', 'speechstyle', 'goals', 'worldknowledge_tags', 'emote_moods', 'prompt_head', 'tags']
                 .filter(column => column in item).forEach(column => { body[column] = item[column] ?? ''; });
             body.dynamic_profile = item.dynamic_profile ? 1 : 0;
@@ -2021,8 +2075,6 @@ SynthUi.page('npcs', ctx => {
                     if (value && editor.controls[name]) editor.controls[name].value = value;
                 });
             editor.knowledge.sync(editor.record);
-            const seed = asObject(template.relationships);
-            if (Object.keys(seed).length) editor.relationshipSeed = seed;
             refreshSave();
             status(editorLine, 'Template values filled in. Review them and press Save.');
         } catch (error) {
@@ -3170,7 +3222,6 @@ SynthUi.page('npcs', ctx => {
             editor.record = saved;
             if (created) enableRecordActions();
             loadList();
-            if (editor.relationshipSeed === body.relationship_seed) editor.relationshipSeed = null;
             // The save may have added a profile change: History reads it again when it is opened next.
             editor.historyLoaded = false;
             fillForm(submitted);

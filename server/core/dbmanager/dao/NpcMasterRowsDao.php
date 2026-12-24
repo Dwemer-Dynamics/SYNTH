@@ -275,7 +275,7 @@ final class NpcMasterRowsDao
     {
         $escCode = $this->db->escape($codename);
         return $this->db->fetchOne(
-            "SELECT core, worldknowledge_tags, npc_static_bio, personality, appearance, relationships, occupation, skills, speechstyle, goals FROM combined_bio_templates WHERE lower(npc_name) = lower('{$escCode}')"
+            "SELECT core, worldknowledge_tags, npc_static_bio, personality, appearance, sentiments, occupation, skills, speechstyle, goals FROM combined_bio_templates WHERE lower(npc_name) = lower('{$escCode}')"
         );
     }
 
@@ -343,14 +343,14 @@ final class NpcMasterRowsDao
         $insertQuery = "
             INSERT INTO core_npc_history (
                 npc_id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
-                worldknowledge_tags, emote_moods, personality, relationships,
+                worldknowledge_tags, emote_moods, personality, sentiments,
                 occupation, skills, speechstyle, goals, voiceid, metadata,
                 gender, race, refid, profile_id, dynamic_profile, extended_data,
                 md5, gamets_last_updated, core, base, tags, appearance, created
             )
             SELECT
                 id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
-                worldknowledge_tags, emote_moods, personality, relationships,
+                worldknowledge_tags, emote_moods, personality, sentiments,
                 occupation, skills, speechstyle, goals, voiceid, metadata,
                 gender, race, refid, profile_id, dynamic_profile,
                 jsonb_set(COALESCE(extended_data, '{}'::jsonb), '{_synth_history_source}', '\"infosave\"'::jsonb, true),
@@ -412,7 +412,7 @@ restore AS (
         h.worldknowledge_tags,
         h.emote_moods,
         h.personality,
-        h.relationships,
+        h.sentiments,
         h.occupation,
         h.skills,
         h.speechstyle,
@@ -460,14 +460,14 @@ restore AS (
 )
 INSERT INTO core_npc (
     id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
-    worldknowledge_tags, emote_moods, personality, relationships,
+    worldknowledge_tags, emote_moods, personality, sentiments,
     occupation, skills, speechstyle, goals, voiceid, metadata,
     gender, race, refid, profile_id, dynamic_profile, extended_data,
     md5, gamets_last_updated, core, base, tags, appearance
 )
 SELECT
     id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
-    worldknowledge_tags, emote_moods, personality, relationships,
+    worldknowledge_tags, emote_moods, personality, sentiments,
     occupation, skills, speechstyle, goals, voiceid, metadata,
     gender, race, refid, profile_id, dynamic_profile, extended_data,
     md5, gamets_last_updated, core, base, tags, appearance

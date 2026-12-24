@@ -218,7 +218,7 @@ final class SchemaCheck
     }
 
     /**
-     * Later migrations supersede earlier definitions of the same object.
+     * Later migrations supersede earlier definitions of the same object; a leading `-` removes a dropped identity.
      *
      * @param array<string, mixed> $manifest from loadManifest()
      * @return list<string>
@@ -229,6 +229,10 @@ final class SchemaCheck
         foreach ($manifest['migrations'] as $name => $entry) {
             if (isset($entry['structure'])) {
                 foreach ($this->structureLines($this->migrationsDirectory . '/' . $entry['structure']['file']) as $line) {
+                    if ($line[0] === '-') {
+                        unset($lines[self::identity(substr($line, 1))]);
+                        continue;
+                    }
                     $lines[self::identity($line)] = $line;
                 }
             }

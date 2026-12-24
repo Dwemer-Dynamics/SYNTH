@@ -652,6 +652,13 @@ class NpcMaster
             $data['extended_data'] = $this->encodeJsonObjectForPersistence($data['extended_data'], 'extended_data');
         }
 
+        if (array_key_exists('sentiments', $data)) {
+            $rawSentiments = $data['sentiments'];
+            $data['sentiments'] = ($rawSentiments === null || (is_string($rawSentiments) && trim($rawSentiments) === ''))
+                ? null
+                : \Synth\Managers\SentimentManager\SentimentSeed::encode($rawSentiments);
+        }
+
         if (array_key_exists('metadata', $data) && $data['metadata'] !== null && $data['metadata'] !== '') {
             $data['metadata'] = $this->encodeJsonObjectForPersistence($data['metadata'], 'metadata');
         }
@@ -874,7 +881,7 @@ class NpcMaster
             'npc_static_bio' => '',
             'personality' => '',
             'appearance' => '',
-            'relationships' => '',
+            'sentiments' => null,
             'occupation' => '',
             'skills' => '',
             'speechstyle' => '',

@@ -1,0 +1,11 @@
+# Migration Version20270307100000: replace NPC biography relationships text columns with sentiments jsonb columns.
+-column|public|core_npc|relationships|text|text|YES||
+-column|public|core_npc_biography_template|relationships|text|text|YES||
+-column|public|core_npc_biography_template_custom|relationships|text|text|YES||
+-column|public|core_npc_history|relationships|text|text|YES||
+-column|synth|combined_bio_templates|relationships|text|text|YES||
+column|public|core_npc|sentiments|jsonb|jsonb|YES||
+column|public|core_npc_biography_template|sentiments|jsonb|jsonb|YES||
+column|public|core_npc_biography_template_custom|sentiments|jsonb|jsonb|YES||
+column|public|core_npc_history|sentiments|jsonb|jsonb|YES||
+column|synth|combined_bio_templates|sentiments|jsonb|jsonb|YES||

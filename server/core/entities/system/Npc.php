@@ -213,11 +213,6 @@ final class Npc extends AbstractNpc
         return NpcDao::current()->setOwnSwitch($id, $key, $enabled);
     }
 
-    public static function setRelationshipSeed(int $id, array $seed): bool
-    {
-        return NpcDao::current()->setRelationshipSeed($id, $seed);
-    }
-
     /** @param list<string> $fields */
     public static function setDynamicProfileFields(int $id, array $fields): bool
     {

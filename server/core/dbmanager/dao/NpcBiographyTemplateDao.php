@@ -37,7 +37,7 @@ class NpcBiographyTemplateDao
     public function combinedFieldsByName(string $npcName): array
     {
         return $this->connection()->fetchAllAssociative(
-            'SELECT npc_static_bio, personality, appearance, relationships, occupation, skills, speechstyle, goals, worldknowledge_tags, voiceid, gender, race, refid
+            'SELECT npc_static_bio, personality, appearance, sentiments, occupation, skills, speechstyle, goals, worldknowledge_tags, voiceid, gender, race, refid
              FROM combined_bio_templates WHERE npc_name = ?',
             [$npcName]
         );
@@ -61,7 +61,7 @@ class NpcBiographyTemplateDao
         return $row === false ? null : $row;
     }
 
-    private const TEMPLATE_FIELDS = 'npc_name, core, npc_static_bio, worldknowledge_tags, personality, relationships, occupation, appearance, skills, speechstyle, goals, voiceid, gender, race, refid';
+    private const TEMPLATE_FIELDS = 'npc_name, core, npc_static_bio, worldknowledge_tags, personality, sentiments, occupation, appearance, skills, speechstyle, goals, voiceid, gender, race, refid';
 
     /**
      * The combined template an actor mapping points to (matching the plugin and local form id of its reference or its base,
@@ -159,7 +159,7 @@ class NpcBiographyTemplateDao
 
     /**
      * Inserts or replaces one factory template. Operator edits live in core_npc_biography_template_custom, so a shipped
-     * row owns its stock columns; columns absent from $fields (voice, relationships, identity) are kept, and an unchanged
+     * row owns its stock columns; columns absent from $fields (voice, sentiments, identity) are kept, and an unchanged
      * row is not rewritten. The keys of $fields are column names from a checked-in content pack and must be plain
      * identifiers. False when the statement fails.
      *
