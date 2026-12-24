@@ -476,7 +476,7 @@ function synth_upsert_npc_profile(object $db, string $npcName, string $refid, ar
     $npcStaticBio = $templateValue('npc_static_bio');
     $worldknowledgeTags = $templateValue('worldknowledge_tags');
     $personality = $templateValue('personality');
-    $relationships = $templateValue('relationships');
+    $sentiments = $templateValue('sentiments');
     $occupation = $templateValue('occupation');
     $appearance = $templateValue('appearance');
     // Authored expertise joins the background once; the skills column never carries authored or runtime stats.
@@ -547,7 +547,7 @@ function synth_upsert_npc_profile(object $db, string $npcName, string $refid, ar
     $profileToken=$actorId===null ? md5($npcName) : md5('synth:npc:actor:'.$actorId);
     try {
         return \Synth\Core\DbManager\Dao\NpcDao::current($db)->seedProfile($actorId, $npcName, ['core'=>$core,'npc_static_bio'=>$npcStaticBio,
-            'worldknowledge_tags'=>$worldknowledgeTags,'personality'=>$personality,'relationships'=>$relationships,'occupation'=>$occupation,
+            'worldknowledge_tags'=>$worldknowledgeTags,'personality'=>$personality,'sentiments'=>$sentiments,'occupation'=>$occupation,
             'appearance'=>$appearance,'skills'=>$skills,'speechstyle'=>$speechstyle,'goals'=>$goals,'gender'=>$gender,'race'=>$race,
             'voice'=>$voice,'baseid'=>$baseid], $refid, $initialProfileId, $metadata, $extendedJson,
             $profileToken, $isMappedCreature, $actorProfileVoice, $legacyRegistration);

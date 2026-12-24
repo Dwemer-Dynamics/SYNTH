@@ -45,6 +45,7 @@ use Synth\Core\DbManager\Database;
 use Synth\Core\Entities\System\MusicConnector;
 use Synth\Managers\Music\MusicProvider;
 use Synth\Managers\Notification\NotifyPublisher;
+use Synth\Managers\SentimentManager\SentimentSeed;
 
 final class EntityEditor
 {
@@ -482,8 +483,12 @@ final class EntityEditor
                 if (($create || array_key_exists('core', $values)) && trim($values['core'] ?? '') === '') {
                     throw EditError::invalid('Supply a summary biography.', 'invalid_value');
                 }
-                if (isset($values['relationships']) && !is_object(json_decode($values['relationships']))) {
-                    throw EditError::invalid('Relationships must be a JSON object or null.', 'invalid_value');
+                if (isset($values['sentiments'])) {
+                    try {
+                        $values['sentiments'] = SentimentSeed::toObject($values['sentiments']);
+                    } catch (\InvalidArgumentException $error) {
+                        throw EditError::invalid($error->getMessage(), 'invalid_value');
+                    }
                 }
             }
         }
@@ -505,10 +510,12 @@ final class EntityEditor
                 // Imported JSON can exceed the decoder depth accepted by the restore endpoint.
                 if ($name === 'npc-biography-template-custom') {
                     $this->biographyInsertName($before['npc_name']);
-                    $raw = trim($before['relationships'] ?? '');
-                    $seed = json_decode($raw);
-                    if ($raw !== '' && !is_object($seed) && $seed !== []) {
-                        throw EditError::invalid('Edit Relationships before deleting so Undo can restore this biography.', 'invalid_value');
+                    if ($before['sentiments'] !== null) {
+                        try {
+                            SentimentSeed::validate($before['sentiments']);
+                        } catch (\InvalidArgumentException) {
+                            throw EditError::invalid('Edit Sentiments before deleting so Undo can restore this biography.', 'invalid_value');
+                        }
                     }
                 }
                 // Recently Deleted keeps the whole row, on the same transaction as the delete.
@@ -525,14 +532,27 @@ final class EntityEditor
             }
             $initial = $before ?? array_fill_keys(array_column($this->columns($name), 'column'), null);
             $expected = array_replace($initial, $values);
-            if (!$create && $expected === $before) {
-                return $before;
+            $sameLibraryValue = static fn (string $field, mixed $left, mixed $right): bool =>
+                $name === 'npc-biography-template-custom' && $field === 'sentiments'
+                    ? SentimentSeed::same($left, $right)
+                    : $left === $right;
+            if (!$create) {
+                $unchanged = true;
+                foreach ($expected as $field => $value) {
+                    if (!array_key_exists($field, $before) || !$sameLibraryValue($field, $before[$field], $value)) {
+                        $unchanged = false;
+                        break;
+                    }
+                }
+                if ($unchanged) {
+                    return $before;
+                }
             }
             $expected['origin'] = 'manual';
             unset($expected['revision']);
             $stored = $create ? $this->insertRecord($name, $values) : $this->updateRecord($name, $key, $values);
             foreach ($expected as $field => $value) {
-                if (!array_key_exists($field, $stored) || $stored[$field] !== $value) {
+                if (!array_key_exists($field, $stored) || !$sameLibraryValue($field, $stored[$field], $value)) {
                     throw EditError::conflict('The saved record did not match the draft.', 'verification_failed');
                 }
             }

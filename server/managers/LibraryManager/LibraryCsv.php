@@ -15,6 +15,7 @@ use Synth\Core\Entities\System\ItemDescriptionCustom;
 use Synth\Core\Entities\System\LibraryRemoved;
 use Synth\Core\DbManager\Dao\NpcBiographyTemplateCustomDao;
 use Synth\Core\DbManager\Dao\WorldknowledgeArticleDao;
+use Synth\Managers\SentimentManager\SentimentSeed;
 
 require_once dirname(__DIR__) . '/WorldKnowledgeManager/Native/worldknowledge_topic.php';
 
@@ -22,7 +23,7 @@ final class LibraryCsv
 {
     /** kind => the columns of its export and example file, in import order. */
     public const COLUMNS = [
-        'npcbio' => ['npc_name', 'core', 'worldknowledge_tags', 'npc_static_bio', 'personality', 'appearance', 'relationships',
+        'npcbio' => ['npc_name', 'core', 'worldknowledge_tags', 'npc_static_bio', 'personality', 'appearance', 'sentiments',
             'occupation', 'skills', 'speechstyle', 'goals', 'voiceid', 'gender', 'race', 'refid'],
         'items' => ['plugin', 'baseid', 'name', 'description'],
         'worldknowledge' => ['topic', 'aliases', 'topic_desc', 'knowledge_class', 'topic_desc_basic', 'knowledge_class_basic', 'tags', 'category'],
@@ -199,16 +200,6 @@ final class LibraryCsv
             'items' => ItemDescriptionCustom::exportAuthored($db),
             'worldknowledge' => WorldknowledgeArticleDao::current($db)->exportCustom(),
         };
-        if ($this->kind === 'npcbio') {
-            foreach ($rows as &$row) {
-                // The previous importer stored an empty Relationships object as an empty array.
-                if (($row['relationships'] ?? null) === '[]') {
-                    $row['relationships'] = '{}';
-                }
-            }
-            unset($row);
-        }
-
         return $rows;
     }
 
@@ -341,7 +332,8 @@ final class LibraryCsv
                     || in_array($names[0], $columns, true) || count(array_intersect($names, $columns)) >= 2
                     || ($names[0] === 'name' && in_array('core', $names, true))) {
                     $required = $this->kind === 'items' ? $columns : ['npc_name', 'core'];
-                    if (array_diff($required, $names) || array_diff($names, $columns) || count(array_unique($names)) !== count($names)) {
+                    $allowed = $this->kind === 'npcbio' ? [...$columns, 'relationships'] : $columns;
+                    if (array_diff($required, $names) || array_diff($names, $allowed) || count(array_unique($names)) !== count($names)) {
                         throw new \InvalidArgumentException('Missing, unknown or repeated CSV column. Check the example header.');
                     }
                     $header = $names;
@@ -374,8 +366,10 @@ final class LibraryCsv
         $transfer = self::TRANSFERS[$this->kind] ?? throw new \InvalidArgumentException('Only .csv files are taken.');
         $data = self::contents($path, self::JSON_MAX_BYTES, 'Choose a JSON file no larger than 4 MiB.');
         $text = str_starts_with($data, "\xEF\xBB\xBF") ? substr($data, 3) : $data;
-        $file = json_decode($text, true, 8);
+        $rawFile = json_decode($text, false, 16);
+        $file = json_decode($text, true, 16);
         $list = is_array($file) ? $file[$transfer['list']] ?? null : null;
+        $rawList = is_object($rawFile) && is_array($rawFile->{$transfer['list']} ?? null) ? $rawFile->{$transfer['list']} : null;
         if (!is_array($list) || !array_is_list($list) || count($file) !== 2 || ($file['format'] ?? null) !== $transfer['format']) {
             throw new \InvalidArgumentException("Choose a {$transfer['format']} JSON export.");
         }
@@ -391,12 +385,21 @@ final class LibraryCsv
                 if (!is_array($entry) || array_diff(array_keys($entry), $columns) || array_diff($required, array_keys($entry))) {
                     throw new \InvalidArgumentException("Entry $number has a missing or unknown field.");
                 }
-                foreach ($entry as $value) {
+                $keys = array_keys($entry);
+                $values = [];
+                foreach ($entry as $field => $value) {
+                    if ($this->kind === 'npcbio' && $field === 'sentiments' && $value !== null && !is_string($value)) {
+                        $rawEntry = is_array($rawList) ? ($rawList[$index] ?? null) : null;
+                        $rawSentiments = is_object($rawEntry) && property_exists($rawEntry, 'sentiments') ? $rawEntry->sentiments : $value;
+                        $values[] = SentimentSeed::encode($rawSentiments);
+                        continue;
+                    }
                     if ($value !== null && (!is_string($value) || str_contains($value, "\0"))) {
                         throw new \InvalidArgumentException("Entry $number has a field that is not text.");
                     }
+                    $values[] = (string) ($value ?? '');
                 }
-                $rows[$number] = $this->authoredRow(array_keys($entry), array_map(strval(...), array_values($entry)), "Entry $number");
+                $rows[$number] = $this->authoredRow($keys, $values, "Entry $number");
             } catch (\InvalidArgumentException $error) {
                 $invalid[$number] = ['record' => $number, 'key' => null, 'status' => 'invalid',
                     'origin' => null, 'new_origin' => null, 'error' => $error->getMessage()];
@@ -439,16 +442,19 @@ final class LibraryCsv
             if (!self::validName($row['npc_name']) || trim($row['core']) === '') {
                 throw new \InvalidArgumentException("$entry needs a name of 1 to 128 characters without controls and a core description.");
             }
+            // Classic relationships CSV columns are accepted and ignored.
+            unset($row['relationships']);
             foreach ($columns as $column) {
                 if (($row[$column] ?? '') === '') {
                     $row[$column] = $column === 'worldknowledge_tags' ? '' : null;
                 }
             }
-            // Validate without re-encoding nested objects, numeric keys or large numbers.
-            $json = $row['relationships'];
-            if ($json !== null && (!str_starts_with(ltrim($json), '{')
-                || !(function_exists('json_validate') ? json_validate($json) : json_decode($json) instanceof \stdClass))) {
-                throw new \InvalidArgumentException("$entry needs a JSON object in relationships.");
+            if ($row['sentiments'] !== null) {
+                try {
+                    $row['sentiments'] = SentimentSeed::toObject($row['sentiments']);
+                } catch (\InvalidArgumentException $error) {
+                    throw new \InvalidArgumentException("$entry has invalid sentiments: " . $error->getMessage(), 0, $error);
+                }
             }
         }
         return $row;

@@ -44,7 +44,7 @@ final class NpcProfileRevisionDao
             }
 
             // Copy the locked row in PostgreSQL so JSON objects and numeric values survive unchanged.
-            $snapshot = "$columns, npc_name, npc_favorite, lock_profile, relationships, voiceid, metadata, gender, race,
+            $snapshot = "$columns, npc_name, npc_favorite, lock_profile, sentiments, voiceid, metadata, gender, race,
                 refid, profile_id, dynamic_profile, extended_data, md5, gamets_last_updated, scope_playthrough_id";
             if ($db->executeStatement(
                 "INSERT INTO public.core_npc_history (npc_id, $snapshot) SELECT id, $snapshot FROM public.core_npc WHERE id = ?",

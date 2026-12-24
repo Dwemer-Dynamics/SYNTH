@@ -23,7 +23,7 @@ final class LibraryRemovedDao
             'plugin' => "''",
             'entry_key' => 't.npc_name',
             'keys' => 'npc_name',
-            'columns' => 'core, worldknowledge_tags, npc_static_bio, personality, appearance, relationships, occupation, skills,'
+            'columns' => 'core, worldknowledge_tags, npc_static_bio, personality, appearance, sentiments, occupation, skills,'
                 . ' speechstyle, goals, voiceid, gender, race, refid',
             'owned' => 'true',
         ],

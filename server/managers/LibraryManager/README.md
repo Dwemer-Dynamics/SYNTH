@@ -33,7 +33,7 @@ An item key is the exact trimmed plugin and normalized base ID. Biography names 
 case folding. Replacements retain stored name spelling. Missing or empty optional biography values become
 SQL null except for empty tags. Item CSV has no null marker, so empty item fields import as empty strings.
 
-Biography exports write legacy empty Relationships arrays as empty objects. Other arrays remain invalid.
+Biography templates store starting feelings in `sentiments` as a `synth-sentiment-seed-1` JSON document (`SentimentSeed::validate()`); a classic `relationships` CSV column is accepted and ignored.
 Headerless biographies require a consistent column count. Include a header when the first name matches
 a column such as Race or when the first record could be mistaken for a header.
 

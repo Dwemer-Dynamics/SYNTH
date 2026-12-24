@@ -68,7 +68,7 @@ final class LibraryImport
     {
         $keys = $this->items ? 'plugin, baseid' : 'npc_name';
         $values = $this->items ? 'name, description, origin'
-            : 'core, worldknowledge_tags, npc_static_bio, personality, appearance, relationships, occupation, skills, speechstyle, goals, voiceid, gender, race, refid, origin';
+            : 'core, worldknowledge_tags, npc_static_bio, personality, appearance, sentiments, occupation, skills, speechstyle, goals, voiceid, gender, race, refid, origin';
         $result = $this->query(
             "INSERT INTO {$this->table} ($keys, $values)
              SELECT $keys, $values FROM jsonb_populate_recordset(NULL::{$this->table}, $1::jsonb)

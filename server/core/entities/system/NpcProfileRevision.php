@@ -17,7 +17,7 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
 
     /**
      * The core_npc columns a change records: the authored profile text. Name, favorite, lock, voice, profile assignment,
-     * dynamic profile switch, metadata, extended data and the legacy relationships text are left out.
+     * dynamic profile switch, metadata, extended data and the sentiment seeds are left out.
      */
     public const FIELDS = [
         'prompt_head', 'core', 'base', 'npc_static_bio', 'personality', 'occupation', 'appearance', 'skills',

@@ -8,7 +8,7 @@ require_once dirname(__DIR__).'/Fixtures/DatabaseTestCase.php';
 // schema, and concurrent, transactional or killed runs stay consistent.
 final class SchemaMigrationOwnerTest extends DatabaseTestCase
 {
-    /** @var list<string> Strictly pinned list of all 114 shipped schema migrations in sorted order. */
+    /** @var list<string> Strictly pinned list of all 115 shipped schema migrations in sorted order. */
     private const SHIPPED_VERSIONS = [
         'Synth\\Migrations\\Version20261117000000',
         'Synth\\Migrations\\Version20261117100000',
@@ -124,6 +124,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         'Synth\\Migrations\\Version20270305110000',
         'Synth\\Migrations\\Version20270306100000',
         'Synth\\Migrations\\Version20270306110000',
+        'Synth\\Migrations\\Version20270307100000',
     ];
     private const BASELINE = self::SHIPPED_VERSIONS[0];
     private const LATER = 'Synth\\Migrations\\Version29990101000001';
@@ -344,8 +345,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     {
         $result = $this->bootstrap();
         self::assertSame(0, $result['exit'], $result['output']);
-        self::assertCount(114, self::SHIPPED_VERSIONS);
-        self::assertSame('Synth\\Migrations\\Version20270306110000', self::latestShippedVersion());
+        self::assertCount(115, self::SHIPPED_VERSIONS);
+        self::assertSame('Synth\\Migrations\\Version20270307100000', self::latestShippedVersion());
         self::assertStringContainsString('schema migrations recorded: '.count(self::SHIPPED_VERSIONS).' (latest '.self::latestShippedVersion().')', $result['output']);
         self::assertSame(self::SHIPPED_VERSIONS, array_keys($this->recorded()));
     }
@@ -767,8 +768,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
                 UNION ALL SELECT xmin::text FROM pg_namespace WHERE nspname IN ('synth', 'plugins')
                 UNION ALL SELECT c.xmin::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                  WHERE n.nspname IN ('synth', 'synth_meta')
-                   -- Migrations 47 and 89 replace/create these views after the baseline's savepoint.
-                   AND NOT (n.nspname = 'synth' AND c.relname IN ('combined_descriptions', 'worldknowledge_effective'))
+                   -- Migrations 47, 89 and 115 replace/create these views after the baseline's savepoint.
+                   AND NOT (n.nspname = 'synth' AND c.relname IN ('combined_descriptions', 'worldknowledge_effective', 'combined_bio_templates'))
                    AND c.relname NOT IN ('doctrine_migration_versions', 'doctrine_migration_versions_pkey', 'core_api_badge', 'core_llm_connector', 'core_tts_connector', 'core_stt_connector', 'core_itt_connector')
                 UNION ALL SELECT xmin::text FROM synth_meta.doctrine_migration_versions WHERE version = {$baseline}
             ) writers GROUP BY writer

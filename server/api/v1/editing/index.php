@@ -62,8 +62,7 @@ declare(strict_types=1);
  *
  * A PATCH of an NPC records the change of its authored profile text in core_npc_profile_revision in the same transaction
  * (NpcProfileRevision). Send dynamic_profile_fields (a list, empty to inherit) instead of a full metadata column
- * to edit that override without replacing a newer portrait. Send private_thoughts_enabled (boolean, null to inherit)
- * or a template relationship_seed (object) without extended_data to preserve newer memory settings.
+ * to edit that override without replacing a newer portrait. Send private_thoughts_enabled (boolean, null to inherit) without extended_data to preserve newer memory settings.
  * recollections_enabled and auto_greeting_enabled (boolean, null to inherit) work the same way.
  *
  * The NPC list also takes npc_own[]=recollections|auto_greeting (the NPC's own setting is on) and npc_created=1 (made with
@@ -649,22 +648,16 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
             // An NPC edit records what it changed in the NPC's profile history, in the same transaction.
             $item = \Synth\Managers\ExtensionManager\CommittedEvents::editNpc((int) $key[0], static function () use ($editor, $key, $values): array {
                 $thoughts = array_key_exists('private_thoughts_enabled', $values);
-                $seed = array_key_exists('relationship_seed', $values);
-                if ($thoughts || $seed) {
+                if ($thoughts) {
                     if (count($key) !== 1 || array_key_exists('extended_data', $values)
-                        || ($thoughts && $values['private_thoughts_enabled'] !== null && !is_bool($values['private_thoughts_enabled']))
-                        || ($seed && (!is_array($values['relationship_seed']) || array_is_list($values['relationship_seed'])))) {
-                        throw EditError::invalid('Send a boolean or null for private thoughts or a relationship object without extended data.', 'invalid_value');
+                        || ($values['private_thoughts_enabled'] !== null && !is_bool($values['private_thoughts_enabled']))) {
+                        throw EditError::invalid('Send a boolean or null for private thoughts without extended data.', 'invalid_value');
                     }
-                    if ($thoughts && !Npc::setPrivateThoughts((int) $key[0], $values['private_thoughts_enabled'])) {
+                    if (!Npc::setPrivateThoughts((int) $key[0], $values['private_thoughts_enabled'])) {
                         $editor->read('npc', $key); // Missing rows retain the usual 404.
                         throw EditError::conflict('NPC extended data is not an object.', 'invalid_extended_data');
                     }
-                    if ($seed && !Npc::setRelationshipSeed((int) $key[0], $values['relationship_seed'])) {
-                        $editor->read('npc', $key);
-                        throw EditError::conflict('NPC extended data is not an object.', 'invalid_extended_data');
-                    }
-                    unset($values['private_thoughts_enabled'], $values['relationship_seed']);
+                    unset($values['private_thoughts_enabled']);
                     if ($values === []) {
                         return $editor->read('npc', $key);
                     }
@@ -782,6 +775,10 @@ function synthEditReadBody(bool $importProfile = false, bool $preserveObjects = 
             && !is_array(json_decode($raw, false, 32, JSON_THROW_ON_ERROR)->dynamic_profile_fields ?? null)) {
             synthApiRefuse(422, 'Dynamic profile fields must be a JSON array.', 'invalid_value');
             return null;
+        }
+        if (is_array($body) && array_key_exists('sentiments', $body) && $body['sentiments'] !== null) {
+            // Preserve JSON object vs list structure so SentimentSeed::validate() rejects [] for targets/vector.
+            $body['sentiments'] = json_decode($raw, false, 32, JSON_THROW_ON_ERROR)->sentiments ?? null;
         }
     } catch (\JsonException) {
         $body = null;

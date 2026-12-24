@@ -44,8 +44,8 @@ class AbstractNpcBiographyTemplateCustom
     #[ORM\Column(type: 'text', nullable: true)]
     protected ?string $refid = null;
 
-    #[ORM\Column(type: 'text', nullable: true)]
-    protected ?string $relationships = null;
+    #[ORM\Column(type: 'json', nullable: true, options: ['jsonb' => true])]
+    protected mixed $sentiments = null;
 
     #[ORM\Column(type: 'text', nullable: true)]
     protected ?string $skills = null;
@@ -73,7 +73,7 @@ class AbstractNpcBiographyTemplateCustom
             'personality' => $this->personality,
             'race' => $this->race,
             'refid' => $this->refid,
-            'relationships' => $this->relationships,
+            'sentiments' => $this->sentiments,
             'skills' => $this->skills,
             'speechstyle' => $this->speechstyle,
             'voiceid' => $this->voiceid,

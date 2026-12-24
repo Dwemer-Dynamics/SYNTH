@@ -43,16 +43,10 @@ final class RelationshipLegacyDao
         );
     }
 
-    /** NPCs that have relationship text, by id. */
+    /** Legacy biography relationships text was replaced by core_npc.sentiments jsonb seeds (not read by the legacy analyzer). */
     public function npcsWithRelationshipText(int $limit): array
     {
-        $query = "SELECT id, npc_name, relationships, extended_data
-                  FROM core_npc
-                  WHERE relationships IS NOT NULL AND relationships != ''
-                  ORDER BY id
-                  LIMIT " . $limit;
-
-        return $this->db->fetchAll($query);
+        return [];
     }
 
     /** Records one relationship model call in core_audit_request. */
