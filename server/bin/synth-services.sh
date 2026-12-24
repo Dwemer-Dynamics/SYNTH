@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs, starts, stops and checks the SYNTH background services: the worker supervisor lanes (speech, automations, general)
+# Runs, starts, stops and checks the SYNTH background services: the worker supervisor lanes (speech, automations, general incl. sentiments)
 # and the notify-server (bin/notify-server.php), behind the heartbeat port the web side probes.
 #
 # Usage: synth-services.sh run|start|stop|restart|status

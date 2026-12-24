@@ -9,7 +9,7 @@
  * This is the default background runtime: bin/synth-services.sh starts one supervisor per lane
  * (WorkerRegistry::LANES). Without --workers it runs the workers of its lane, each on the
  * fixed cadence in WorkerRegistry::FIXED_SECONDS; workers named with --workers that have no
- * fixed cadence use the idle back-off options. It stops on SIGTERM or Ctrl+C after the run in
+ * fixed cadence (including sentiments) use the idle back-off options. It stops on SIGTERM or Ctrl+C after the run in
  * progress, and exits with code 2 when another supervisor of the same lane is already running.
  * workers/Legacy/manager.php is only started by bin/synth-services.sh when SYNTH_LEGACY_MANAGER=1.
  */

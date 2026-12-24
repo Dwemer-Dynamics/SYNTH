@@ -25,10 +25,31 @@ function synth_relationship_validate_details(array $details): void
     }
 }
 
-// Project one bounded dedicated proposal using the baseline's raw-delta notes and neutral-only type evolution.
-function synth_relationship_project_evaluation(?array $state, int $delta, ?string $type, string $reason, string $relation): ?array
+// When Sentiment Relationships are enabled for an NPC (NPC -> profile -> global), NPC -> player evaluations
+// yield to SentimentWorker so the legacy relationship worker does not overwrite that pair; NPC -> NPC stays.
+function synth_relationship_left_to_sentiments(?object $db, int $actorOrNpcId, string $targetKind='player', ?int $targetId=null): bool
 {
-    if ($delta===0 && $type===null) return $state;
+    if ($targetKind!=='player' || $targetId!==null || $actorOrNpcId<1) return false;
+    try {
+        $npcId=\Synth\Core\DbManager\Dao\NpcSentimentDao::current($db)->resolveNpcIdByActorOrId($actorOrNpcId);
+        if ($npcId===null) return false;
+        $config=$db!==null ? \Synth\Managers\ConfigManager\ConfigManager::forSession($db) : null;
+        return \Synth\Managers\SentimentManager\SentimentManager::enabledFor($config, $npcId, $db);
+    } catch (Throwable) {
+        return false;
+    }
+}
+
+// Convenience check for player-only relationship worker passes.
+function synth_relationship_should_yield_player_evaluation(?object $db, int $actorOrNpcId, bool $playerOnly=true): bool
+{
+    return $playerOnly && synth_relationship_left_to_sentiments($db, $actorOrNpcId, 'player', null);
+}
+
+// Project one bounded dedicated proposal using the baseline's raw-delta notes and neutral-only type evolution.
+function synth_relationship_project_evaluation(?array $state, int $delta, ?string $type, string $reason, string $relation, bool $leftToSentiments=false): ?array
+{
+    if ($leftToSentiments || ($delta===0 && $type===null)) return $state;
     // A reset prior carries a revision but no observed value; zero is only the arithmetic origin for a new change.
     $state=($state['aff'] ?? null)===null ? ['aff'=>0,'type'=>'neutral'] : $state;unset($state['revision']);
     $state['aff']=max(-100,min(100,$state['aff']+$delta));

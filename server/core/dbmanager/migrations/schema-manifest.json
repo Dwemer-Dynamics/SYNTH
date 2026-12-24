@@ -1192,6 +1192,28 @@
                 "file": "Version20270302100000.structure.txt",
                 "entries": 109
             }
+        },
+        "Version20270305100000": {
+            "class": "Synth\\Migrations\\Version20270305100000",
+            "files": {
+                "Version20270305100000.php": "d829e312c674555d15e2721fce1c849589d0cfc84b97e2840e19778963fcb12d",
+                "Version20270305100000.structure.txt": "049989a0cc6bcaffbdf506c55daf92d819b3d0a1836908299cedecc23fb282fa"
+            },
+            "structure": {
+                "file": "Version20270305100000.structure.txt",
+                "entries": 29
+            }
+        },
+        "Version20270305110000": {
+            "class": "Synth\\Migrations\\Version20270305110000",
+            "files": {
+                "Version20270305110000.php": "c54add5872b89b9fda56058e0f0a0e9f31105d7b95c8b1698e5fff1cbd2b28b6",
+                "Version20270305110000.structure.txt": "5e78df10015028bf09f137193f326f7b4bb314a0431ba551e468508b75b67864"
+            },
+            "structure": {
+                "file": "Version20270305110000.structure.txt",
+                "entries": 28
+            }
         }
     }
 }

@@ -14,6 +14,8 @@
 //   extension or other-playthrough row refuses the delete.
 // - Rows tied to a session id without a foreign key (queues, receipts, legacy logs) stay: a session binding can change,
 //   so ownership is never inferred from it, the same rule as the impact counts.
+// - Playthrough-scoped sentiment tables (core_npc_sentiment_snapshot, core_npc_sentiment_recalculation) are swept
+//   with their playthrough while core_npc stays in KEPT_TABLES and global tmp_sentiment_decision_cache stays intact.
 // - Server checkpoints and readable note grants are immutable by trigger. Their guards are disabled for the delete
 //   statement only, inside the transaction, and enabled again before it commits.
 // The transaction takes this playthrough's exclusive recent-history lock ('recent:save:<id>'; every runtime session,

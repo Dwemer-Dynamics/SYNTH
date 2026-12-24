@@ -129,6 +129,9 @@ use Synth\Core\DbManager\Dao\NpcProfileRevisionDao;
 use Synth\Core\DbManager\Dao\NpcProfileRuleDao;
 use Synth\Core\DbManager\Dao\NpcRuntimeActorDao;
 use Synth\Core\DbManager\Dao\NpcScheduleDao;
+use Synth\Core\DbManager\Dao\NpcSentimentDao;
+use Synth\Core\DbManager\Dao\NpcSentimentRecalculationDao;
+use Synth\Core\DbManager\Dao\SentimentDecisionCacheDao;
 use Synth\Core\DbManager\Dao\NpcTaskDao;
 use Synth\Core\DbManager\Dao\PlaythroughDeleteDao;
 use Synth\Core\DbManager\Dao\PlaythroughProfileDao;
@@ -314,6 +317,9 @@ final class Database
         WorldKnowledgeDeathTallyDao::class,
         NpcPlaceDao::class,
         NpcScheduleDao::class,
+        NpcSentimentDao::class,
+        NpcSentimentRecalculationDao::class,
+        SentimentDecisionCacheDao::class,
         AutomationDao::class, AutomationRunDao::class, AutomationLibraryDao::class, AutomationFeedDao::class,
         NpcTaskDao::class,
         BglEnrollmentDao::class,

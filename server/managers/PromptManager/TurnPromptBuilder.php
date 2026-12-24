@@ -193,6 +193,8 @@ final class TurnPromptBuilder
         $nearbySections .= \Synth\Managers\CharacterManager\DrunkState::forCurrentRequest();
         // What the responding NPC thought, wrote and sent on its own lately (Background Life, BglManager, NPCs only).
         $nearbySections .= \Synth\Managers\BglManager\BglLifePrompt::forCurrentRequest();
+        // What the responding NPC feels toward the player (SentimentManager, NPCs only when SENTIMENTS_ENABLED is on).
+        $nearbySections .= \Synth\Managers\SentimentManager\SentimentManager::promptBlockForCurrentTurn(\Synth\Bootstrap::db());
         if ($turnActorStates !== [] && $observed('nearby_actor_states')) {
             $promptActorStates = synth_protocol_prompt_actor_states(
                 $turnActorStates,
