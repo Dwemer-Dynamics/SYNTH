@@ -1,7 +1,7 @@
 # SentimentManager: Sentiment Relationships (NPC → Player)
 
-A 17-dimension directional sentiment relationship system for SYNTH running alongside the existing relationship
-engine (`workers/Relationships`). Phase 1 tracks **NPC → Player** feelings.
+SYNTH's 17-dimension directional sentiment relationship system, on by default. Phase 1 tracks
+**NPC → Player** feelings; relationships between NPCs (Phase 2) are not built yet.
 
 Each directed pair maintains a 0..100 vector across 17 independent feelings:
 `Love`, `Affection`, `Desire`, `Trust`, `Respect`, `Gratitude`, `Loyalty`, `Protectiveness`, `Admiration`,
@@ -17,7 +17,7 @@ profile (`metadata`) overrides and safe built-in defaults:
 
 | Key | Scope | Default | Meaning |
 | --- | --- | --- | --- |
-| `SENTIMENTS_ENABLED` | Global, profile, NPC | `false` | Enables sentiment learning, prompt injection, and legacy NPC→player yield. |
+| `SENTIMENTS_ENABLED` | Global, profile, NPC | `true` | Enables sentiment learning and prompt injection for the NPC's feelings toward the player. |
 | `SENTIMENTS_CONNECTOR_ID` | Global | empty | Dedicated decision connector ID; empty falls back to `CORE_CONNECTOR_DECISION`; `0` disables. |
 | `SENTIMENTS_REACTION_STRENGTH` | Global, profile, NPC | `4.0` | Initial interaction multiplier; later interactions scale by `reaction_strength / sqrt(n + 1)`. |
 | `SENTIMENTS_MIN_REACTION` | Global, profile, NPC | `0.9` | Floor for the shrinking interaction multiplier. |

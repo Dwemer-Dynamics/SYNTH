@@ -11,7 +11,7 @@
  *                                       connectors on the shared OpenRouter key and answers {openrouter: {slot: filled|kept|off}}.
  * - POST setup/minime-probe             {csrf_token}: whether both MiniMe v2 endpoints work at its default local address.
  * - POST setup/local-llm/{test|save}    {csrf_token, server_type, url, model, api_key, clear_api_key, timeout, scope,
- *                                       disable_streaming}: Test sends one prompt to the local server and saves nothing;
+ *                                       disable_streaming, single_model}: Test sends one prompt to the local server and saves nothing;
  *                                       Apply saves the local connector. Each runs only when pressed, at most once per
  *                                       3 s (test) or 1 s (save) per session.
  * - POST setup/prompt-size/plan         {csrf_token, size}: what applying recommended, reduced or simple would change
@@ -67,7 +67,7 @@ if (!isset($route, $method)) {
         $raw = \Synth\Lib\RequestBody::read();
         $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 3) : null;
         $allowed = match (true) {
-            $localAction !== null => ['csrf_token', 'server_type', 'url', 'model', 'api_key', 'clear_api_key', 'timeout', 'scope', 'disable_streaming'],
+            $localAction !== null => ['csrf_token', 'server_type', 'url', 'model', 'api_key', 'clear_api_key', 'timeout', 'scope', 'disable_streaming', 'single_model'],
             $route === 'setup/quickstart' => ['csrf_token', 'openrouter_api_key', 'nanogpt_api_key', 'deepgram_api_key', 'player2_force_all_llm', 'tts', 'stt', 'use_openrouter', 'single_model'],
             $sizeAction === 'plan' => ['csrf_token', 'size'],
             $sizeAction === 'apply' => ['csrf_token', 'size', 'revision', 'keep'],

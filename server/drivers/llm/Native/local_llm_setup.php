@@ -239,7 +239,7 @@ function synthLocalLlmApplySetup(array $raw): array
             throw new RuntimeException('Could not route default profile connectors.');
         }
         if ($setup['scope'] === 'all') {
-            // Only the background preset may fill Small. Keep explicit assignments and all switches.
+            // Only the background preset may fill Small. Keep explicit assignments.
             if (synthGetGeneralSettingInt('CORE_CONNECTOR_SMALL', 0) === 0
                 && \Synth\Drivers\Llm\PlayerRewriteDriver::supportsDecisionChat($payload + ($existing ?: []))
                 && !synthSetGeneralSetting('CORE_CONNECTOR_SMALL', $id)) {
@@ -253,10 +253,26 @@ function synthLocalLlmApplySetup(array $raw): array
                 }
             }
         }
+        $singleModel = array_key_exists('single_model', $raw)
+            ? synthLocalLlmBoolish($raw['single_model'])
+            : synthGetGeneralSettingBool('SINGLE_MODEL_MODE', false);
+        $paused = [];
+        if (!$singleModel) {
+            // Pause background Sentiment Relationships on local setups unless Single Model Mode handles contention.
+            foreach (\Synth\Managers\Setup\Quickstart::LOCAL_PAUSE_SETTINGS as $key => $label) {
+                if (!synthSetGeneralSetting($key, 'false', synthGetSchemaDescription($key))) {
+                    throw new RuntimeException('Could not pause ' . $label . ' for local model setup.');
+                }
+                $paused[$key] = $label;
+            }
+        }
         if (!$session->queryCommit()) {
             throw new RuntimeException('Could not commit local model setup.');
         }
-        return ['ok' => true, 'message' => 'Local model setup saved. Custom profile assignments and speech settings are unchanged.',
+        $message = $paused !== []
+            ? 'Local model setup saved. Paused ' . implode(', ', array_values($paused)) . '. Custom profile assignments and speech settings are unchanged.'
+            : 'Local model setup saved. Custom profile assignments and speech settings are unchanged.';
+        return ['ok' => true, 'message' => $message, 'paused' => $paused,
             'connector_id' => $id, 'url' => $setup['url'], 'has_api_key' => $badgeId !== null && ($savedKey !== '' || $setup['api_key'] !== '')];
     } catch (Throwable $e) {
         $session->queryRollback();

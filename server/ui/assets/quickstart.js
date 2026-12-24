@@ -162,6 +162,14 @@ SynthUi.page('quickstart', ctx => {
     local.url.addEventListener('input', keyHint);
     local.key.addEventListener('input', keyHint);
     local.clear.addEventListener('change', () => { local.key.disabled = local.clear.checked; if (local.clear.checked) local.key.value = ''; keyHint(); });
+    const updateLocalPause = () => {
+        const note = $('[data-local-pause]');
+        if (!note) return;
+        note.textContent = $('[data-single-model]')?.checked
+            ? 'Single Model Mode keeps Sentiment Relationships as saved; it runs when idle if enabled.'
+            : 'Local setup pauses Sentiment Relationships.';
+    };
+    $('[data-single-model]').addEventListener('change', updateLocalPause);
     local.scope.addEventListener('change', () => { $('[data-local-scope-warning]').hidden = local.scope.value !== 'all'; });
     const localSubmit = async action => {
         const endpoint = local.url.value.trim();
@@ -174,7 +182,7 @@ SynthUi.page('quickstart', ctx => {
         try {
             const result = await post('local-llm/' + action, {server_type: local.server.value, url: endpoint, model: local.model.value.trim(),
                 api_key: local.key.disabled ? '' : local.key.value, clear_api_key: local.clear.checked, timeout, disable_streaming: local.stream.checked,
-                scope: local.scope.value});
+                scope: local.scope.value, single_model: $('[data-single-model]').checked});
             if (action === 'save') {
                 savedUrl = String(result.url || endpoint);
                 hasKey = result.has_api_key === true;
@@ -375,6 +383,7 @@ SynthUi.page('quickstart', ctx => {
         $('[data-stt]').addEventListener('change', deepgram);
         deepgram();
         $('[data-single-model]').defaultChecked = $('[data-single-model]').checked = state.single_model === true;
+        updateLocalPause();
         form.elements.openrouter_api_key.addEventListener('input', routerSlots);
         updateProvider();
         local.apply.disabled = false;
