@@ -11,15 +11,15 @@
 {% set page = {key: 'player', class: 'player-page', title: 'Player'} %}
 {% block styles %}
 <link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css">
-<link rel="stylesheet" href="{{ ui_base_path }}/assets/player.css?v=chim-layout">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/player.css?v=1.0.0">
 {% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_head %}
-<div class="page-header chim-page-head synth-page-head player-page-head">
-    <h1 class="api-title chim-page-head-title synth-page-head-title">Player</h1>
-    <p class="page-subtitle chim-page-head-note synth-page-head-note">Your character in each save: stats, diary and voice</p>
+<div class="page-header synth-page-head player-page-head">
+    <h1 class="api-title synth-page-head-title">Player</h1>
+    <p class="page-subtitle synth-page-head-note">Your character in each save: stats, diary and voice</p>
     <p class="player-name" data-player-name hidden></p>
-    <div class="chim-page-head-actions synth-page-head-actions" data-player-transfer hidden>
+    <div class="synth-page-head-actions" data-player-transfer hidden>
         <button type="button" class="button" data-export-player>Export</button>
         <button type="button" class="button" data-import-player>Import</button>
     </div>

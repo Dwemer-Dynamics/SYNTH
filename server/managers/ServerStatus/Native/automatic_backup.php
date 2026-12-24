@@ -11,12 +11,14 @@ class AutomaticBackup {
     private $backupDir;
     private $maxBackups = 5;
     
-    public function __construct() {
-        $this->backupDir = dirname(__DIR__, 3).'/lib' . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "ui" . DIRECTORY_SEPARATOR . "data" . DIRECTORY_SEPARATOR . "databasebackups" . DIRECTORY_SEPARATOR;
+    public function __construct(?string $backupDir = null) {
+        $this->backupDir = $backupDir !== null
+            ? rtrim($backupDir, "/\\") . DIRECTORY_SEPARATOR
+            : dirname(__DIR__, 3).'/lib' . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "ui" . DIRECTORY_SEPARATOR . "data" . DIRECTORY_SEPARATOR . "databasebackups" . DIRECTORY_SEPARATOR;
         
         // Ensure backup directory exists
         if (!file_exists($this->backupDir)) {
-            mkdir($this->backupDir, 0755, true);
+            mkdir($this->backupDir, 0750, true);
             Logger::info("Created automatic backup directory: " . $this->backupDir);
         }
 
@@ -79,45 +81,72 @@ class AutomaticBackup {
             
             Logger::info("Creating backup file: " . $filename);
             
+            require_once(dirname(__DIR__, 3).'/lib' . DIRECTORY_SEPARATOR . 'autoload.php');
             require_once(dirname(__DIR__, 3).'/lib' . DIRECTORY_SEPARATOR . 'db_connection_settings.php');
             $dbSettings = synthDbConnectionSettings('synth');
-            $host = $dbSettings['host'];
-            $port = $dbSettings['port'];
-            $dbname = $dbSettings['dbname'];
-            $username = $dbSettings['username'];
-            $password = $dbSettings['password'];
-            
-            // Create .pgpass file for authentication
-            $pgpassLine = "{$host}:{$port}:{$dbname}:{$username}:{$password}";
-            $pgpassResult = shell_exec('printf %s ' . escapeshellarg($pgpassLine) . ' > /tmp/.pgpass; echo $?');
-            $chmodResult = shell_exec('chmod 600 /tmp/.pgpass; echo $?');
-            
-            Logger::info("Authentication setup complete");
-            
-            // Execute pg_dump with direct file output; exclude environment-local settings
-            $command = "HOME=/tmp pg_dump -d " . escapeshellarg($dbname) . " -U " . escapeshellarg($username) . " -h " . escapeshellarg($host) . " -p " . escapeshellarg($port) . " > " . escapeshellarg($filepath) . " 2>&1";
-            $result = shell_exec($command);
-            
-            // pg_dump writes directly to file, so we don't need to handle output in memory
-            
-            // Check if backup was created successfully
-            if (file_exists($filepath) && filesize($filepath) > 0) {
-                $fileSize = filesize($filepath);
-                Logger::info("Automatic database backup created successfully: " . $filename . " (Size: " . self::formatFileSize($fileSize) . ")");
-                
-                // Clean up old backups
-                $this->cleanupOldBackups();
-                
-                return true;
-            } else {
-                Logger::warn("Automatic database backup failed: file not created or empty. Command result: " . substr($result, 0, 500));
+            $tempFile = $filepath . '.tmp.' . bin2hex(random_bytes(6));
+
+            // Pre-create with 0600 so the dump file is never world-readable, even mid-write.
+            $handle = @fopen($tempFile, 'x');
+            if ($handle === false) {
+                Logger::warn("Automatic database backup failed: unable to create temporary backup file.");
                 return false;
             }
-            
-        } catch (Exception $e) {
+            fclose($handle);
+            @chmod($tempFile, 0600);
+
+            try {
+                // Shell-free proc_open via PgTools: password travels only in PGPASSWORD child env, never on cmdline or in temp credential files.
+                $command = self::buildPgDumpCommand($dbSettings, $tempFile);
+                \Synth\Managers\DatabaseBackups\PgTools::execute(
+                    $command,
+                    'pg_dump',
+                    ['PGPASSWORD' => (string) ($dbSettings['password'] ?? '')]
+                );
+                @chmod($tempFile, 0600);
+
+                if (!file_exists($tempFile) || filesize($tempFile) <= 0) {
+                    @unlink($tempFile);
+                    Logger::warn("Automatic database backup failed: dump file not created or empty.");
+                    return false;
+                }
+                if (!@rename($tempFile, $filepath)) {
+                    @unlink($tempFile);
+                    Logger::warn("Automatic database backup failed: could not move temporary backup into place.");
+                    return false;
+                }
+                @chmod($filepath, 0600);
+            } catch (Throwable $dumpError) {
+                @unlink($tempFile);
+                throw $dumpError;
+            }
+
+            $fileSize = filesize($filepath);
+            Logger::info("Automatic database backup created successfully: " . $filename . " (Size: " . self::formatFileSize($fileSize) . ")");
+
+            // Clean up old backups
+            $this->cleanupOldBackups();
+
+            return true;
+        } catch (Throwable $e) {
             Logger::warn("Automatic database backup error: " . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * Builds the shell-free pg_dump argument vector without credentials.
+     *
+     * @param array{host: string, port: string, dbname: string, username: string, password?: string} $dbSettings
+     * @return list<string>
+     */
+    public static function buildPgDumpCommand(array $dbSettings, string $filepath): array
+    {
+        return array_merge(
+            [\Synth\Managers\DatabaseBackups\PgTools::program('pg_dump')],
+            \Synth\Managers\DatabaseBackups\PgTools::connection($dbSettings),
+            ['--exclude-table-data=public.core_api_badge', '--file=' . $filepath]
+        );
     }
     
     /**
@@ -202,8 +231,8 @@ class AutomaticBackup {
     public function deleteBackup($filename) {
         $filepath = $this->backupDir . $filename;
         
-        // Security check - ensure filename starts with auto_backup_
-        if (strpos($filename, 'auto_backup_') !== 0) {
+        // Security check - ensure filename is a plain basename starting with auto_backup_
+        if (basename((string)$filename) !== $filename || strpos($filename, 'auto_backup_') !== 0 || substr($filename, -4) !== '.sql') {
             Logger::warn("Attempted to delete non-automatic backup file: " . $filename);
             return false;
         }

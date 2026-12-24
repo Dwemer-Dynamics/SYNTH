@@ -59,7 +59,7 @@
 .synth-top-brand:focus-visible img { transform: scale(1.05); filter: brightness(1.1) drop-shadow(0 0 8px rgba(var(--synth-accent-rgb), 0.6)); }
 .synth-top-brand:active img { transform: scale(0.98); filter: brightness(1.2) drop-shadow(0 0 12px rgba(var(--synth-accent-rgb), 0.8)); }
 @media (prefers-reduced-motion: reduce) { .synth-top-brand img { transition: none; } .synth-top-brand:hover img, .synth-top-brand:active img { transform: none; } }
-/* The Assistant title left of the logo, set apart by a divider, and its panel under it (CHIM 4's .chim-top-assistant
+/* The Assistant title left of the logo, set apart by a divider, and its panel under it (.synth-top-assistant
    and .da-panel, components/distro-assistant.twig). */
 .synth-top-assistant { flex: 0 0 auto; align-items: center; height: 64px; }
 .synth-top-assistant::after {

@@ -341,7 +341,7 @@ final class AiQuestDao
         $rows = $this->connection()->fetchAllAssociative(
             'SELECT p.quest_id, p.step_index, min(p.completed_at) AS completed_at
                FROM public.core_ai_quest_progress p
-              WHERE (p.quest_id, p.revision) IN (' . implode(', ', $pairs) . ') AND (? = 0 OR p.gamets <= ?)
+              WHERE (p.quest_id, p.revision) IN (' . implode(', ', $pairs) . ') AND (CAST(? AS bigint) = 0 OR p.gamets <= ?)
               GROUP BY p.quest_id, p.step_index',
             $params
         );
