@@ -15,12 +15,13 @@ final class ConsumeActionTest extends TestCase
     {
         $forms = ConsumeAction::offeredForms([
             'inventory' => [
-                ['form_id' => '0x00023736', 'origin_plugin' => 'Fallout4.esm', 'form_type' => 47, 'display_name' => 'Stimpak', 'count' => 2],
-                ['form_id' => '0x0004835D', 'origin_plugin' => 'Fallout4.esm', 'form_type' => 47, 'display_name' => 'Ice Cold Nuka-Cola', 'count' => 1],
+                ['form_id' => '0x00023736', 'origin_plugin' => 'Fallout4.esm', 'form_type' => 48, 'display_name' => 'Stimpak', 'count' => 2],
+                ['form_id' => '0x0004835D', 'origin_plugin' => 'Fallout4.esm', 'form_type' => 48, 'display_name' => 'Ice Cold Nuka-Cola', 'count' => 1],
                 ['form_id' => '0x00004822', 'origin_plugin' => 'Fallout4.esm', 'form_type' => 41, 'display_name' => '10mm Pistol', 'count' => 1],
+                ['form_id' => '0x00009999', 'origin_plugin' => 'Fallout4.esm', 'form_type' => 47, 'display_name' => 'Not An ALCH Form', 'count' => 1],
             ],
         ]);
-        self::assertCount(2, $forms, 'non-consumable weapons must not appear in offered consumable forms');
+        self::assertCount(2, $forms, 'only FO4 ALCH form_type 48 (0x30) consumables must appear in offered consumable forms');
 
         self::assertSame('Purified Water', ConsumeAction::missingItem(' Purified Water ', array_slice($forms, 0, 1)));
         self::assertNull(ConsumeAction::missingItem('Nuka-Cola', $forms), 'carried lookalike must not report missing');

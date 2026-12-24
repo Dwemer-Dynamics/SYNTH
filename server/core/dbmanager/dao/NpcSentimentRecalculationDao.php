@@ -121,13 +121,13 @@ final class NpcSentimentRecalculationDao
     public function finish(int $id, ?array $snapshot): void
     {
         $this->runAtomic(function () use ($id, $snapshot): void {
-            if ($snapshot !== null) {
-                NpcSentimentDao::using($this->entityManager)->replaceInTransaction($snapshot);
-            }
-            $this->connection()->executeStatement(
+            $deleted = $this->connection()->executeStatement(
                 'DELETE FROM public.core_npc_sentiment_recalculation WHERE id = ?',
                 [$id]
             );
+            if ($deleted > 0 && $snapshot !== null) {
+                NpcSentimentDao::using($this->entityManager)->replaceInTransaction($snapshot);
+            }
         });
     }
 

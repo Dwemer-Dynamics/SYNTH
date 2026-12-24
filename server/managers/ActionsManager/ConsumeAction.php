@@ -7,7 +7,7 @@
  * missingItem() keeps only a short plain item name (never a FormID, never unsafe text, and never when any
  * offered consumable shares a 3+ letter word with it). The server refuses the impossible Consume action,
  * records a refused ActionReceipt ('item_missing') for the next prompt's <action_outcomes>, and optionally
- * attaches action_feedback/action_feedback_item for clients that advertise 'action.consume_feedback.v1'.
+ * attaches action_feedback/action_feedback_item on protocol v2 closing dialogue lines.
  */
 declare(strict_types=1);
 
@@ -39,8 +39,8 @@ final class ConsumeAction
     /** Ends the unfulfilled intent of a missing item, after "consume: <item>". */
     private const MISSING_INTENT_SUFFIX = ' (not carried)';
 
-    /** Fallout 4 ALCH (ingestible: food, drink, chems, aid) form type. */
-    private const FO4_FORM_TYPE_ALCH = 47;
+    /** Fallout 4 ALCH (ingestible: food, drink, chems, aid) form type (0x30 = 48). */
+    private const FO4_FORM_TYPE_ALCH = 48;
 
     /**
      * Extracts offered consumable forms from a captured actor state or inventory payload.

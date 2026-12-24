@@ -105,6 +105,6 @@ final class WorldKnowledgeBigintGametsTest extends DatabaseTestCase
         self::assertIsArray($map);
         self::assertArrayHasKey('items', $map);
         self::assertArrayHasKey('groups', $map);
-        self::assertSame(self::BIG_GAMETS, $map['playthrough']['now_gamets'] ?? self::BIG_GAMETS);
+        self::assertSame(self::BIG_GAMETS, $map['gamets']);
     }
 }

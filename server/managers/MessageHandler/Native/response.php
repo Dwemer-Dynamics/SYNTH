@@ -1216,6 +1216,18 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
     $gestureStreamed = synth_json_streaming_enabled();
     $batchHasCommand = in_array('rolecommand', array_map(static fn ($line) => strtolower(trim(strval($line['action'] ?? ''))), $lines), true);
     $lines = array_values($lines);
+    $preResolvedActions = [];
+    $lastNpcSayIndex = -1;
+    foreach ($lines as $idx => $candidateLine) {
+        $candidateAction = strtolower(trim(strval($candidateLine['action'] ?? '')));
+        if ($candidateAction === 'say' && ($candidateLine['speech_role'] ?? '') === 'npc'
+            && trim(strval($candidateLine['subtitle'] ?? $candidateLine['text'] ?? '')) !== '') {
+            $lastNpcSayIndex = $idx;
+        } elseif ($candidateAction === 'rolecommand') {
+            // Pre-evaluate rolecommands so Consume refusal sets SYNTH_CONSUME_MISSING_ITEM before the closing NPC dialogue line emits.
+            $preResolvedActions[$idx] = synth_protocol_action_from_legacy_line($candidateLine);
+        }
+    }
     for ($index = 0; $index < count($lines); $index++) {
         $line = $lines[$index];
         if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
@@ -1300,9 +1312,9 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                 $gesture = \Synth\Managers\DialogueManager\GestureCatalog::forLine($turnEvent,
                     $line, $gestureStreamed, $batchHasCommand, $speaker);
                 if ($gesture !== null) $payload['gesture'] = $gesture;
-                // speech.expression.v1: server-resolved facial expression from mood + emotion_intensity (#233).
-                if (is_array($turnEvent) && ($line['speech_role'] ?? '') === 'npc'
-                    && in_array(\Synth\Managers\CharacterManager\SpeechExpression::CAPABILITY, $turnEvent['capabilities'] ?? [], true)) {
+                // Server-resolved facial expression from mood + emotion_intensity on protocol v2 dialogue lines (#233).
+                $isProtocolV2 = is_array($turnEvent) && intval($turnEvent['protocol_version'] ?? 1) === 2;
+                if ($isProtocolV2 && ($line['speech_role'] ?? '') === 'npc') {
                     $resolvedExpression = \Synth\Managers\CharacterManager\SpeechExpression::resolve(
                         $line['metadata']['mood'] ?? '',
                         $line['metadata']['emotion_intensity'] ?? ''
@@ -1311,11 +1323,10 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                         $payload['expression'] = $resolvedExpression;
                     }
                 }
-                // action.consume_feedback.v1: closing-line notice when Consume named an item the NPC does not carry (#245).
+                // Closing-line notice on protocol v2 when Consume named an item the NPC does not carry (#245).
                 $consumeMissing = \Synth\Bootstrap::config('SYNTH_CONSUME_MISSING_ITEM');
-                if (is_string($consumeMissing) && $consumeMissing !== '' && ($line['speech_role'] ?? '') === 'npc'
-                    && $index === count($lines) - 1 && is_array($turnEvent)
-                    && in_array(\Synth\Managers\ActionsManager\ConsumeAction::FEEDBACK_CAPABILITY, $turnEvent['capabilities'] ?? [], true)) {
+                if ($isProtocolV2 && is_string($consumeMissing) && $consumeMissing !== ''
+                    && ($line['speech_role'] ?? '') === 'npc' && $index === $lastNpcSayIndex) {
                     $payload['action_feedback'] = \Synth\Managers\ActionsManager\ConsumeAction::FEEDBACK;
                     $payload[\Synth\Managers\ActionsManager\ConsumeAction::FEEDBACK_ITEM_FIELD] = $consumeMissing;
                     \Synth\Bootstrap::forget('SYNTH_CONSUME_MISSING_ITEM');
@@ -1335,14 +1346,25 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
             continue;
         }
         if ($action === 'rolecommand') {
-            $typedAction = synth_protocol_action_from_legacy_line($line);
+            $typedAction = array_key_exists($index, $preResolvedActions)
+                ? $preResolvedActions[$index]
+                : synth_protocol_action_from_legacy_line($line);
             if ($typedAction !== null) {
                 synth_protocol_write_response_line('action', ['action' => $typedAction], synth_protocol_next_line_suffix('action'));
             } else {
-                synth_protocol_write_response_line('status', [
-                    'code' => 'action_capability_unavailable',
-                    'detail' => substr('Action was not emitted because its exact actor, target, or negotiated capability was unavailable: ' . strval($line['command_name'] ?? $line['text'] ?? ''), 0, 1024),
-                ], synth_protocol_next_line_suffix('status'));
+                $streamedMissing = \Synth\Bootstrap::config('SYNTH_CONSUME_MISSING_ITEM');
+                if (is_string($streamedMissing) && $streamedMissing !== '') {
+                    \Synth\Bootstrap::forget('SYNTH_CONSUME_MISSING_ITEM');
+                    synth_protocol_write_response_line('status', [
+                        'code' => 'action_item_missing',
+                        'detail' => substr('Consume was not emitted because the NPC does not carry: ' . $streamedMissing, 0, 1024),
+                    ], synth_protocol_next_line_suffix('status'));
+                } else {
+                    synth_protocol_write_response_line('status', [
+                        'code' => 'action_capability_unavailable',
+                        'detail' => substr('Action was not emitted because its exact actor, target, or negotiated capability was unavailable: ' . strval($line['command_name'] ?? $line['text'] ?? ''), 0, 1024),
+                    ], synth_protocol_next_line_suffix('status'));
+                }
             }
         }
     }
@@ -1687,6 +1709,7 @@ function synth_start_json_response_buffer(): void
     // The social arrival path restarts capture after admission. Do not nest two capture callbacks.
     synth_discard_json_response_buffer();
     \Synth\Bootstrap::forget('SYNTH_NATIVE_PLAYER_TRANSCRIPT_OWNER');
+    \Synth\Bootstrap::forget('SYNTH_CONSUME_MISSING_ITEM');
     \Synth\Bootstrap::set('SYNTH_CANONICAL_SPEECH_EMITTED', false);
     \Synth\Bootstrap::set('SYNTH_CANONICAL_SPEECH_BUFFERED', false);
     if (!synth_json_response_enabled()) {
