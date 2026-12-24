@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "product_version": "1.0.0",
   "lane": "flat",
   "artifact": "SYNTH.dll",
   "entry_source": "src/flat/plugin_entry.cpp",
@@ -18,6 +19,7 @@
     "F4SE Menu Framework (DCCStudios/F4SEMenuFramework) hosts SYNTH's native in-game settings pages and hotkey registry; SYNTH registers through its consumer API, ships no MCM config, and remains fully configurable through SYNTH_custom.ini without it"
   ],
   "package_does_not_include": [
+    "Data/F4SE/Plugins/SYNTH.ini (generated automatically on first game start from the default embedded in SYNTH.dll)",
     "Fallout 4 binaries",
     "F4SE binaries",
     "game data",

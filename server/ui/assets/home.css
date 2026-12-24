@@ -85,6 +85,8 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 .home-page .hd-overall[data-state=error] { padding: 6px 10px; font-size: .9rem; border-color: color-mix(in srgb, var(--synth-danger) 60%, transparent); background: color-mix(in srgb, var(--synth-danger) 16%, transparent); color: color-mix(in srgb, var(--synth-danger) 55%, var(--synth-text)); }
 .home-page .hd-overall[data-state=error] .hd-dot { background: var(--synth-danger); box-shadow: 0 0 0 4px color-mix(in srgb, var(--synth-danger) 24%, transparent); }
 .home-page .hd-test { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 14px; }
+/* Server and plugin versions in the hero sidebar. */
+.home-page .hd-version { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 14px; margin: 0; color: var(--synth-text-muted); font: 13px/1.4 Arial, sans-serif; }
 
 .home-page .hd-alerts { display: grid; gap: 8px; margin-bottom: 0; padding: 0; list-style: none; }
 .home-page .hd-alerts[hidden] { display: none; }
@@ -441,6 +443,7 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
     .home-page .hd-hero-side { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 6px; }
     .home-page .hd-overall[data-state=error] { gap: 6px; padding-inline: 6px; }
     .home-page .hd-test { column-gap: 6px; }
+    .home-page .hd-version { flex: 1 1 100%; justify-content: flex-start; }
     .home-page .hd-btn { min-height: 44px !important; }
     .home-page a.hd-link { display: inline-flex; align-items: center; min-height: 44px; }
     .home-page .hd-tile > a { flex-wrap: wrap; }

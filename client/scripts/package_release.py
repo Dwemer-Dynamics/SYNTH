@@ -35,7 +35,8 @@ def stage_release(lane: str, dll: Path, stage: Path, papyrus_build: Path | None 
         raise AuditError(f"built artifact is missing or empty: {dll}")
 
     _copy(dll, stage / "Data/F4SE/Plugins" / lane_config["artifact"])
-    _copy(REPOSITORY_ROOT / "Data/F4SE/Plugins/SYNTH.ini", stage / "Data/F4SE/Plugins/SYNTH.ini")
+    # SYNTH.ini is embedded in the DLL and written on first start; shipping it in the ZIP would
+    # overwrite user settings on mod-manager updates.
     _copy(REPOSITORY_ROOT / f"packaging/README-{lane}.txt", stage / "README.txt")
     _copy(REPOSITORY_ROOT / f"packaging/manifests/{lane}.json", stage / "dependency-manifest.json")
     if lane == "flat":

@@ -3,10 +3,11 @@
 #
 #   F4SE/Plugins/<plugin>.dll       the plugin from this build (SYNTH.dll or SYNTHVR.dll)
 #   F4SE/Plugins/<plugin>.pdb       its symbols, when the build produced them
-#   F4SE/Plugins/SYNTH.ini          the default settings from Data/F4SE/Plugins/SYNTH.ini; the
-#                                   player's own SYNTH_custom.ini is never written
 #   Scripts/*.pex                   Papyrus scripts compiled by the papyrus target, when it ran
 #   Scripts/Source/User/*.psc       the sources of those compiled scripts, from papyrus/Source
+#
+# SYNTH.ini and SYNTH_custom.ini are never copied: the plugin writes F4SE/Plugins/SYNTH.ini on
+# first start from its embedded copy so deploys and updates never overwrite player settings.
 #
 # This is a development deploy, not a release: release archives come from
 # scripts/package_release.py, which also adds SYNTH.esp, the licences and the manifests.
@@ -37,10 +38,6 @@ endif()
 if(NOT EXISTS "${SYNTH_PLUGIN_FILE}")
 	message(FATAL_ERROR "Deploy: ${SYNTH_PLUGIN_FILE} was not built. Nothing was changed in ${deployDir}.")
 endif()
-set(defaultIni "${sourceDir}/Data/F4SE/Plugins/SYNTH.ini")
-if(NOT EXISTS "${defaultIni}")
-	message(FATAL_ERROR "Deploy: ${defaultIni} is missing. Nothing was changed in ${deployDir}.")
-endif()
 
 set(pluginDir "${deployDir}/F4SE/Plugins")
 file(MAKE_DIRECTORY "${pluginDir}")
@@ -53,9 +50,8 @@ else()
 	message(STATUS "Deploy: no symbol file for ${pluginName}, skipped.")
 endif()
 
-# SYNTH.ini holds the defaults and is refreshed; the player's settings live in SYNTH_custom.ini,
-# which a deploy never writes.
-file(COPY_FILE "${defaultIni}" "${pluginDir}/SYNTH.ini" ONLY_IF_DIFFERENT)
+# SYNTH.ini is generated on first start by the plugin (and player overrides live in SYNTH_custom.ini),
+# so neither INI file is copied during development deploy.
 
 # Papyrus: compiled scripts when the papyrus target produced them, with their sources.
 set(papyrusCompiled "")

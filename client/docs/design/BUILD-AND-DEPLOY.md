@@ -51,8 +51,35 @@ python tools/audit_release_tree.py --lane vr --path out/packages/SYNTH-FO4VR.zip
 ```
 
 Packages are `SYNTH-FO4.zip` (flat) and `SYNTH-FO4VR.zip` (VR), each with the DLL,
-`Data/F4SE/Plugins/SYNTH.ini`, licenses and manifests. Package from the DLL you just built, never from
-a stale build directory.
+`Data/SYNTH.esp`, licenses and manifests. Neither archive ships `Data/F4SE/Plugins/SYNTH.ini`:
+the DLL embeds the repository's `Data/F4SE/Plugins/SYNTH.ini` at build time and writes it on the
+first start so mod-manager reinstalls never overwrite player settings. Package from the DLL you
+just built, never from a stale build directory.
+
+## Settings file
+
+`Data/F4SE/Plugins/SYNTH.ini` in the repository is the single copy of the default settings. Both
+CMake (`cmake/DefaultIni.cmake`) and xmake (`xmake.lua`) embed it into `synth_core`
+(`src/core/DefaultIni.h` / `src/core/DefaultIni.cpp`), and release archives omit it.
+
+When the game starts, before configuration is read:
+
+- Missing `Data/F4SE/Plugins/SYNTH.ini`: SYNTH writes the complete commented default file (CRLF).
+- Existing `Data/F4SE/Plugins/SYNTH.ini`: SYNTH appends only newly introduced settings (with their
+  comments) at the end of their sections and never modifies any existing value.
+- Unreadable path: nothing is written; SYNTH falls back to the embedded defaults in memory.
+- Precedence is unchanged: `SYNTH.ini` defaults, then `Data/MCM/Settings/SYNTH.ini` (VR only),
+  then `Data/F4SE/Plugins/SYNTH_custom.ini` overrides.
+
+Where the generated file lives:
+
+- MO2: a newly created `SYNTH.ini` lands in MO2's **Overwrite** folder, outside the SYNTH mod
+  folder. Move it into its own settings mod (keeping `F4SE/Plugins/SYNTH.ini`) if you prefer to
+  keep Overwrite empty.
+- Vortex or manual installs: `Data/F4SE/Plugins/SYNTH.ini` in the game folder.
+
+`tools/default_ini_accept.cpp` (target `synth-default-ini-accept`) verifies creation, non-overwrite,
+missing-key updates, and override precedence offline.
 
 ## Build layout
 
@@ -75,9 +102,10 @@ cmake -S . -B <build> ... -DSYNTH_BUILD_VR=ON -DSYNTH_DEPLOY_DIR=<MO2>/mods/SYNT
 cmake --build <build> --config RelWithDebInfo --target deploy
 ```
 
-`deploy` copies `SYNTHVR.dll`, its PDB, `SYNTH.ini` and any Papyrus scripts the `papyrus` target compiled
+`deploy` copies `SYNTHVR.dll`, its PDB and any Papyrus scripts the `papyrus` target compiled
 into the mod folder (`cmake/Deploy.cmake`). It is off until `SYNTH_DEPLOY_DIR` is set, never deletes
-anything and never writes `SYNTH_custom.ini`. `SYNTH_DEPLOY_ON_BUILD=ON` runs it on every build. For the
+anything and never writes `SYNTH.ini` or `SYNTH_custom.ini` (the plugin generates `SYNTH.ini` on
+first start). `SYNTH_DEPLOY_ON_BUILD=ON` runs it on every build. For the
 flat lane, run `cmake/Deploy.cmake` directly with `cmake -P`; its header lists the variables. A deploy
 is not a release package: use step 4 for that.
 
@@ -86,7 +114,9 @@ is not a release package: use step 4 for that.
 1. Install the package as a mod (for example a Mod Organizer 2 mod, or extract into `Data/`).
 2. Required: F4SE `0.7.9` and Address Library for 1.11.240 (flat), or F4SEVR `0.6.21` and VR Address
    Library `v1.14.0` (VR). The plugin refuses other builds.
-3. Put your settings in `SYNTH_custom.ini` next to `SYNTH.ini`; never put API keys in either file.
+3. On first start, SYNTH writes `Data/F4SE/Plugins/SYNTH.ini` automatically (in MO2 it appears in
+   **Overwrite**). Put your overrides in `SYNTH_custom.ini` next to `SYNTH.ini`; never put API keys
+   in either file.
 4. Start the SYNTH server (default `http://127.0.0.1:8087/synth/`, see `server/README.md`). Match
    `[Server] BaseUrl` if you use the standalone launcher on port `8085`.
 

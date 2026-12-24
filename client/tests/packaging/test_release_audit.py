@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "plugin"))
 
-from audit_release_tree import LANES, MENU_FILES, AuditError, audit_path  # noqa: E402
+from audit_release_tree import LANES, MENU_FILES, AuditError, Entry, audit_entries, audit_path  # noqa: E402
 from package_release import stage_release, write_zip  # noqa: E402
 
 
@@ -163,7 +163,8 @@ class ReleaseAuditTests(unittest.TestCase):
                     names = package.namelist()
                 expected = ["Data/MCM/Config/SYNTH/config.json", "Data/MCM/Config/SYNTH/settings.ini"] if lane == "vr" else []
                 self.assertEqual(sorted(name for name in names if name.startswith("Data/MCM")), expected)
-                self.assertIn("Data/F4SE/Plugins/SYNTH.ini", names)
+                self.assertNotIn("Data/F4SE/Plugins/SYNTH.ini", names)
+                self.assertNotIn("Data/F4SE/Plugins/SYNTH_custom.ini", names)
                 self.assertIn("LICENSES/DIALECTIC-MIT.txt", names)
                 self.assertIn("THIRD_PARTY_NOTICES.md", names)
                 for notice in LANES[lane]["licenses"]:
@@ -209,6 +210,17 @@ class ReleaseAuditTests(unittest.TestCase):
             package.writestr("../escape.txt", b"bad")
         with self.assertRaisesRegex(AuditError, "unsafe path"):
             audit_path(archive, "flat")
+
+    def test_shipped_synth_ini_is_rejected_for_both_lanes(self) -> None:
+        for lane in ("flat", "vr"):
+            for forbidden in ("Data/F4SE/Plugins/SYNTH.ini", "Data/F4SE/Plugins/SYNTH_custom.ini"):
+                with self.subTest(lane=lane, forbidden=forbidden):
+                    entries = [
+                        Entry(f"Data/F4SE/Plugins/{LANES[lane]['artifact']}", b"dll"),
+                        Entry(forbidden, b"[Server]\nBaseUrl=http://127.0.0.1:8087/synth/\n"),
+                    ]
+                    with self.assertRaisesRegex(AuditError, "must not be shipped"):
+                        audit_entries(entries, lane)
 
     def test_safe_sample_has_no_secret_and_is_loopback_only(self) -> None:
         sample = (ROOT / "Data/F4SE/Plugins/SYNTH.ini").read_text(encoding="utf-8").casefold()
