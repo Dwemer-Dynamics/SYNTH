@@ -97,6 +97,7 @@ if (!class_exists(SentimentsEndpoint::class, false)) {
                     'evaluations' => $current['evaluations'] ?? 0,
                     'updated_gamets' => $current['updated_gamets'] ?? null,
                     'history' => $history,
+                    'fade' => $current === null ? null : self::sentimentFadeAnswer($current['fade'] ?? null),
                     'capabilities' => [
                         'recalculation_marker' => self::RECALC_HEADER,
                         'report_marker' => self::REPORT_HEADER,
@@ -234,7 +235,8 @@ if (!class_exists(SentimentsEndpoint::class, false)) {
                 null,
                 $now,
                 $config,
-                $db
+                $db,
+                $dao->findLatestGamets($playthroughId)
             );
             $player = $entry['player'];
             $modeNote = $askModel
@@ -248,6 +250,39 @@ if (!class_exists(SentimentsEndpoint::class, false)) {
                 'uncached' => (int) $entry['remaining'],
                 'complete' => (bool) $entry['remaining_complete'],
                 'requests' => $evaluator->requests,
+            ];
+        }
+
+        /**
+         * Formats the fade block of the player-sentiments response without private evidence text.
+         *
+         * @param array<string, mixed>|null $fade
+         * @return array<string, mixed>|null
+         */
+        private static function sentimentFadeAnswer(?array $fade): ?array
+        {
+            if ($fade === null) {
+                return null;
+            }
+            $point = static fn (array $at): array => [
+                'gamets' => $at['gamets'],
+                'vector' => $at['vector'],
+                'labels' => array_map(
+                    static fn (array $label): array => array_intersect_key(
+                        $label,
+                        array_flip(['type', 'category', 'source', 'strength', 'descriptor', 'displayName'])
+                    ),
+                    $at['labels']
+                ),
+            ];
+
+            return [
+                'last' => $point($fade['last']),
+                'now' => $point($fade['now']),
+                'elapsed_gamets' => $fade['elapsed_gamets'],
+                'elapsed' => $fade['elapsed'],
+                'faded_percent' => $fade['faded_percent'],
+                'fade_days' => $fade['fade_days'],
             ];
         }
 

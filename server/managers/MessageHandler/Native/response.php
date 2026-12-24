@@ -385,6 +385,51 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         if ($consumeItem === '') $consumeItem = $targetName;
         if ($consumeItem === '' || strlen($consumeItem) > 255) return null;
         $targetName = '';
+        // If the acting NPC has a complete inventory observation and carries nothing matching the named item,
+        // refuse the impossible Consume action and record an item_missing receipt for the next prompt (#245).
+        $captured = $captured ?? synth_protocol_current_context($db, $event);
+        if (is_array($captured)) {
+            $actorKey = \Synth\Managers\ActionsManager\TradeOffer::actorKey($actor);
+            foreach ($captured['payload']['actor_states'] ?? [] as $actorState) {
+                if (!is_array($actorState)
+                    || \Synth\Managers\ActionsManager\TradeOffer::actorKey($actorState['actor'] ?? []) !== $actorKey) {
+                    continue;
+                }
+                if (($actorState['inventory_observation'] ?? '') === 'complete') {
+                    $missing = \Synth\Managers\ActionsManager\ConsumeAction::missingItem(
+                        $consumeItem,
+                        \Synth\Managers\ActionsManager\ConsumeAction::offeredForms($actorState)
+                    );
+                    if ($missing !== null) {
+                        \Synth\Bootstrap::set('SYNTH_CONSUME_MISSING_ITEM', $missing);
+                        $scope = is_string($event['session_id'] ?? null) && is_string($event['request_id'] ?? null)
+                            && $event['session_id'] !== '' && $event['request_id'] !== ''
+                            ? ['request_id' => $event['request_id'], 'session_id' => $event['session_id'], 'generation' => max(0, intval($event['generation'] ?? 0))]
+                            : null;
+                        if ($scope !== null) {
+                            $now = max(0, intval(\Synth\Bootstrap::gameRequest()[2] ?? 0));
+                            \Synth\Managers\ActionsManager\ActionReceipt::record(
+                                $db,
+                                \Synth\Managers\ActionsManager\ActionReceipt::refusal(
+                                    $scope,
+                                    trim(strval($actor['display_name'] ?? $line['speaker'] ?? '')),
+                                    is_string($actor['form_id'] ?? null) ? $actor['form_id'] : null,
+                                    \Synth\Managers\ActionsManager\ConsumeAction::CODE,
+                                    \Synth\Managers\ActionsManager\ConsumeAction::RECEIPT_REASON_NOT_CARRIED,
+                                    $now
+                                )
+                            );
+                        }
+                        if (class_exists('Logger')) {
+                            Logger::info('[CONSUME] Action refused: named item is not carried by the NPC.');
+                        }
+
+                        return null;
+                    }
+                }
+                break;
+            }
+        }
     }
     // These NPC actions take no target and no argument; the model's blank target placeholder is ignored. Pickup names
     // only its exact world item.
@@ -1171,6 +1216,30 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
     $gestureStreamed = synth_json_streaming_enabled();
     $batchHasCommand = in_array('rolecommand', array_map(static fn ($line) => strtolower(trim(strval($line['action'] ?? ''))), $lines), true);
     $lines = array_values($lines);
+    $lastNpcSayIndex = -1;
+    foreach ($lines as $idx => $candidateLine) {
+        $candidateAction = strtolower(trim(strval($candidateLine['action'] ?? '')));
+        if ($candidateAction === 'say' && ($candidateLine['speech_role'] ?? '') === 'npc'
+            && trim(strval($candidateLine['subtitle'] ?? $candidateLine['text'] ?? '')) !== '') {
+            $lastNpcSayIndex = $idx;
+        }
+    }
+    if ($lastNpcSayIndex >= 0) {
+        // Tag directly on the line array so mid-loop array_splice() cannot shift the closing NPC line.
+        $lines[$lastNpcSayIndex]['_synth_last_npc_say'] = true;
+    }
+    // Pre-check ONLY Consume rolecommands for uncarried items so SYNTH_CONSUME_MISSING_ITEM is ready
+    // before the closing NPC dialogue line emits without touching reply-line-bound actions (Follow/Barter/etc.).
+    foreach ($lines as $idx => $candidateLine) {
+        if (strtolower(trim(strval($candidateLine['action'] ?? ''))) !== 'rolecommand') {
+            continue;
+        }
+        $missing = synth_precheck_consume_missing_item($candidateLine);
+        if ($missing !== null) {
+            $lines[$idx]['_synth_consume_missing_item'] = $missing;
+            \Synth\Bootstrap::set('SYNTH_CONSUME_MISSING_ITEM', $missing);
+        }
+    }
     for ($index = 0; $index < count($lines); $index++) {
         $line = $lines[$index];
         if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
@@ -1252,11 +1321,30 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                     }
                 }
                 // speech.gesture.v1: one per direct reply without an action, on its first NPC line whose mood is known.
-                $gesture = \Synth\Managers\DialogueManager\GestureCatalog::forLine(\Synth\Bootstrap::requestEvent()['json'] ?? [],
+                $gesture = \Synth\Managers\DialogueManager\GestureCatalog::forLine($turnEvent,
                     $line, $gestureStreamed, $batchHasCommand, $speaker);
                 if ($gesture !== null) $payload['gesture'] = $gesture;
+                // Server-resolved facial expression from mood + emotion_intensity on protocol v2 dialogue lines (#233).
+                $isProtocolV2 = is_array($turnEvent) && intval($turnEvent['protocol_version'] ?? 1) === 2;
+                if ($isProtocolV2 && ($line['speech_role'] ?? '') === 'npc') {
+                    $resolvedExpression = \Synth\Managers\CharacterManager\SpeechExpression::resolve(
+                        $line['metadata']['mood'] ?? '',
+                        $line['metadata']['emotion_intensity'] ?? ''
+                    );
+                    if ($resolvedExpression !== null) {
+                        $payload['expression'] = $resolvedExpression;
+                    }
+                }
+                // Closing-line notice on protocol v2 when Consume named an item the NPC does not carry (#245).
+                $consumeMissing = \Synth\Bootstrap::config('SYNTH_CONSUME_MISSING_ITEM');
+                if ($isProtocolV2 && is_string($consumeMissing) && $consumeMissing !== ''
+                    && ($line['speech_role'] ?? '') === 'npc' && !empty($line['_synth_last_npc_say'])) {
+                    $payload['action_feedback'] = \Synth\Managers\ActionsManager\ConsumeAction::FEEDBACK;
+                    $payload[\Synth\Managers\ActionsManager\ConsumeAction::FEEDBACK_ITEM_FIELD] = $consumeMissing;
+                    \Synth\Bootstrap::forget('SYNTH_CONSUME_MISSING_ITEM');
+                }
                 $until = \Synth\Managers\CharacterManager\DrunkState::stumbleUntil(
-                    \Synth\Bootstrap::requestEvent()['json'] ?? [], $line, $speaker
+                    $turnEvent, $line, $speaker
                 );
                 if ($until !== null) $payload['drunk_until_ticks'] = $until;
                 synth_protocol_write_response_line('dialogue', $payload, synth_protocol_next_line_suffix('dialogue'), $line);
@@ -1270,17 +1358,144 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
             continue;
         }
         if ($action === 'rolecommand') {
+            $precheckedMissing = is_string($line['_synth_consume_missing_item'] ?? null)
+                ? $line['_synth_consume_missing_item']
+                : '';
+            if ($precheckedMissing !== '') {
+                \Synth\Bootstrap::forget('SYNTH_CONSUME_MISSING_ITEM');
+                synth_protocol_write_response_line('status', [
+                    'code' => 'action_item_missing',
+                    'detail' => substr('Consume was not emitted because the NPC does not carry: ' . $precheckedMissing, 0, 1024),
+                ], synth_protocol_next_line_suffix('status'));
+                continue;
+            }
             $typedAction = synth_protocol_action_from_legacy_line($line);
             if ($typedAction !== null) {
                 synth_protocol_write_response_line('action', ['action' => $typedAction], synth_protocol_next_line_suffix('action'));
             } else {
-                synth_protocol_write_response_line('status', [
-                    'code' => 'action_capability_unavailable',
-                    'detail' => substr('Action was not emitted because its exact actor, target, or negotiated capability was unavailable: ' . strval($line['command_name'] ?? $line['text'] ?? ''), 0, 1024),
-                ], synth_protocol_next_line_suffix('status'));
+                $streamedMissing = \Synth\Bootstrap::config('SYNTH_CONSUME_MISSING_ITEM');
+                if (is_string($streamedMissing) && $streamedMissing !== '') {
+                    \Synth\Bootstrap::forget('SYNTH_CONSUME_MISSING_ITEM');
+                    synth_protocol_write_response_line('status', [
+                        'code' => 'action_item_missing',
+                        'detail' => substr('Consume was not emitted because the NPC does not carry: ' . $streamedMissing, 0, 1024),
+                    ], synth_protocol_next_line_suffix('status'));
+                } else {
+                    synth_protocol_write_response_line('status', [
+                        'code' => 'action_capability_unavailable',
+                        'detail' => substr('Action was not emitted because its exact actor, target, or negotiated capability was unavailable: ' . strval($line['command_name'] ?? $line['text'] ?? ''), 0, 1024),
+                    ], synth_protocol_next_line_suffix('status'));
+                }
             }
         }
     }
+}
+
+/**
+ * Checks whether a protocol v2 Consume rolecommand names an item absent from the NPC's complete inventory.
+ * Records the item_missing ActionReceipt once and returns the plain item name on refusal, or null otherwise.
+ * Never touches non-Consume actions or carried consumables.
+ */
+function synth_precheck_consume_missing_item(array $line): ?string
+{
+    $db = \Synth\Bootstrap::db() ?? null;
+    if (!$db || !function_exists('synth_protocol_record_action_intent')) {
+        return null;
+    }
+    $serverCode = trim(strval($line['command_name'] ?? $line['metadata']['command_name'] ?? $line['text'] ?? ''));
+    if ($serverCode === '') {
+        return null;
+    }
+    if (function_exists('getFunctionCodeName')) {
+        $resolved = getFunctionCodeName($serverCode);
+        if (is_string($resolved) && $resolved !== '') {
+            $serverCode = $resolved;
+        }
+    }
+    if ($serverCode !== \Synth\Managers\ActionsManager\ConsumeAction::CODE) {
+        return null;
+    }
+    if (!synth_jev_action_code_allowed($serverCode)) {
+        return null;
+    }
+    $clientCaps = is_array(\Synth\Bootstrap::config('SYNTH_CLIENT_CAPABILITIES') ?? null)
+        ? \Synth\Bootstrap::config('SYNTH_CLIENT_CAPABILITIES')
+        : [];
+    if (!in_array('action.consume', $clientCaps, true)) {
+        return null;
+    }
+    $event = \Synth\Bootstrap::requestEvent()['json'] ?? null;
+    if (!is_array($event) || intval($event['protocol_version'] ?? 1) !== 2) {
+        return null;
+    }
+    if (($event['type'] ?? '') === 'trigger'
+        && ($event['payload']['kind'] ?? '') === 'rechat'
+        && !synth_rechat_action_code_allowed($serverCode)) {
+        return null;
+    }
+    if (!synth_protocol_supports_consumption($event)) {
+        return null;
+    }
+    $targetName = trim(strval($line['target'] ?? $line['metadata']['target'] ?? ''));
+    $consumeItem = trim(strval($line['item'] ?? $line['metadata']['item'] ?? ''));
+    if ($consumeItem !== '' && $targetName !== '' && $consumeItem !== $targetName) {
+        return null;
+    }
+    if ($consumeItem === '') {
+        $consumeItem = $targetName;
+    }
+    if ($consumeItem === '' || strlen($consumeItem) > 255) {
+        return null;
+    }
+    $actor = synth_protocol_response_speaker(strval($line['speaker'] ?? ''));
+    if (!is_array($actor) || isset($actor['kind'])) {
+        return null;
+    }
+    $captured = synth_protocol_current_context($db, $event);
+    if (!is_array($captured)) {
+        return null;
+    }
+    $actorKey = \Synth\Managers\ActionsManager\TradeOffer::actorKey($actor);
+    foreach ($captured['payload']['actor_states'] ?? [] as $actorState) {
+        if (!is_array($actorState)
+            || \Synth\Managers\ActionsManager\TradeOffer::actorKey($actorState['actor'] ?? []) !== $actorKey) {
+            continue;
+        }
+        if (($actorState['inventory_observation'] ?? '') === 'complete') {
+            $missing = \Synth\Managers\ActionsManager\ConsumeAction::missingItem(
+                $consumeItem,
+                \Synth\Managers\ActionsManager\ConsumeAction::offeredForms($actorState)
+            );
+            if ($missing !== null) {
+                $scope = is_string($event['session_id'] ?? null) && is_string($event['request_id'] ?? null)
+                    && $event['session_id'] !== '' && $event['request_id'] !== ''
+                    ? ['request_id' => $event['request_id'], 'session_id' => $event['session_id'], 'generation' => max(0, intval($event['generation'] ?? 0))]
+                    : null;
+                if ($scope !== null) {
+                    $now = max(0, intval(\Synth\Bootstrap::gameRequest()[2] ?? 0));
+                    \Synth\Managers\ActionsManager\ActionReceipt::record(
+                        $db,
+                        \Synth\Managers\ActionsManager\ActionReceipt::refusal(
+                            $scope,
+                            trim(strval($actor['display_name'] ?? $line['speaker'] ?? '')),
+                            is_string($actor['form_id'] ?? null) ? $actor['form_id'] : null,
+                            \Synth\Managers\ActionsManager\ConsumeAction::CODE,
+                            \Synth\Managers\ActionsManager\ConsumeAction::RECEIPT_REASON_NOT_CARRIED,
+                            $now
+                        )
+                    );
+                }
+                if (class_exists('Logger')) {
+                    Logger::info('[CONSUME] Action refused: named item is not carried by the NPC.');
+                }
+
+                return $missing;
+            }
+        }
+        break;
+    }
+
+    return null;
 }
 
 function synth_buffer_response_close(): void
@@ -1473,9 +1688,14 @@ function synth_buffer_speech_response_line(
     string $mood = ""
 ): void {
     if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
+    $lastLlm = \Synth\Bootstrap::config('LAST_LLM_RESPONSE');
+    $emotionIntensity = is_array($lastLlm) && is_string($lastLlm['emotion_intensity'] ?? null)
+        ? trim($lastLlm['emotion_intensity'])
+        : '';
     $metadata = [
-        // The line's own mood; speech.gesture.v1 derives the reply's gesture from it.
+        // The line's own mood and intensity; gesture and SpeechExpression derive from them.
         "mood" => trim($mood),
+        "emotion_intensity" => $emotionIntensity,
         "expression" => trim($expression),
         "listener" => trim($listener),
         "animation" => trim($animation),
@@ -1617,6 +1837,7 @@ function synth_start_json_response_buffer(): void
     // The social arrival path restarts capture after admission. Do not nest two capture callbacks.
     synth_discard_json_response_buffer();
     \Synth\Bootstrap::forget('SYNTH_NATIVE_PLAYER_TRANSCRIPT_OWNER');
+    \Synth\Bootstrap::forget('SYNTH_CONSUME_MISSING_ITEM');
     \Synth\Bootstrap::set('SYNTH_CANONICAL_SPEECH_EMITTED', false);
     \Synth\Bootstrap::set('SYNTH_CANONICAL_SPEECH_BUFFERED', false);
     if (!synth_json_response_enabled()) {

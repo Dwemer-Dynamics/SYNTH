@@ -283,7 +283,7 @@ final class QuestStageUpdates
                  FROM public.core_worldknowledge_update u
                  LEFT JOIN public.core_quest_milestone m ON m.id = u.milestone_id
                  WHERE u.playthrough_id = :playthrough
-                   AND (:now = 0 OR u.gamets <= :now)
+                   AND (CAST(:now AS bigint) = 0 OR u.gamets <= :now)
                    AND (
                        (u.gameplay_kind IS NULL AND u.source = 'rule')
                        OR (u.status = 'active' AND (
@@ -356,7 +356,7 @@ final class QuestStageUpdates
                 $msRows = $conn->fetchAllAssociative(
                     "SELECT quest_plugin, quest_form_id, quest_name, kind, stage, failed, source, gamets
                      FROM public.core_quest_milestone
-                     WHERE playthrough_id = :playthrough AND (:now = 0 OR gamets <= :now)
+                     WHERE playthrough_id = :playthrough AND (CAST(:now AS bigint) = 0 OR gamets <= :now)
                      ORDER BY gamets ASC, id ASC LIMIT " . self::MAX_STAGES,
                     ['playthrough' => $scope['playthrough'], 'now' => $scope['gamets']]
                 );

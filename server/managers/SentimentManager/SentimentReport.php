@@ -28,9 +28,10 @@ final class SentimentReport
      *
      * @param array<string, mixed> $state
      * @param (Closure(array<string, mixed>, array<string, mixed>): void)|null $onStep
+     * @param ?int $atGamets Game time "now" for the fade section (typically the newest event of the save); null uses the last item read.
      * @return array{npc: string, id: int, player: string, vector: array<string, int>, labels: list<array<string, mixed>>,
      *     evaluations: int, timeline: list<array<string, mixed>>, state: array<string, mixed>, stopped: ?string,
-     *     remaining: int, remaining_complete: bool, settings: array<string, mixed>}
+     *     remaining: int, remaining_complete: bool, settings: array<string, mixed>, fade: array<string, mixed>|null}
      */
     public static function replay(
         string $playthroughId,
@@ -44,6 +45,7 @@ final class SentimentReport
         ?int $now = null,
         ?ConfigManager $config = null,
         ?object $db = null,
+        ?int $atGamets = null,
     ): array {
         $dao = NpcSentimentDao::current($db);
         $npc = $dao->findNpc($npcId);
@@ -127,6 +129,8 @@ final class SentimentReport
             'remaining' => $remaining['evaluations'],
             'remaining_complete' => $remaining['complete'],
             'settings' => $parameters->summary(),
+            // Shown only for a replay that reached the end: stopped early, "now" would mix in feelings not learned yet.
+            'fade' => $stopped === null ? self::fade($state, max($at, $atGamets ?? $at), $parameters) : null,
         ];
     }
 
@@ -144,7 +148,9 @@ final class SentimentReport
             . 'body{font:14px/1.45 system-ui,sans-serif;margin:24px;color:#222;background:#fafafa}h1{font-size:22px}h2{font-size:18px;margin-top:32px}'
             . '.chip{display:inline-block;border:1px solid #c80;border-radius:10px;padding:1px 8px;margin:2px;color:#840}'
             . 'table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid #ddd;padding:4px 6px;vertical-align:top;text-align:left}'
-            . '.bar{display:inline-block;height:8px;background:#3a3;vertical-align:middle}.bar.h{background:#c33}.n{white-space:nowrap}.up{color:#286b28}.down{color:#a22}'
+            . '.bar{display:inline-block;height:8px;background:#3a3;vertical-align:middle}.bar.h{background:#c33}.n{white-space:nowrap}'
+            . '.track{position:relative;display:block;height:10px}.track .bar{position:absolute;left:0;top:1px}.bar.was{background:transparent;border:1px dashed #3a3;height:6px}'
+            . '.bar.h.was{border-color:#c33}.up{color:#286b28}.down{color:#a22}'
             . '.warn{background:#fff3cd;border:1px solid #e0c36a;padding:8px 10px}'
             . '</style></head><body><h1>' . $e('Sentiment Report: Feelings Toward ' . $player) . '</h1>';
         foreach ($notes as $note) {
@@ -166,15 +172,48 @@ final class SentimentReport
                     ? "The report stops here: the next answer is not in the cache yet ({$rest}). The worker has not reached them, or they were evaluated with another model. The feelings below are those up to this point."
                     : "The report stops at its limit; {$rest}. The feelings below are those up to this point.") . '</p>';
             }
-            $html .= '<p>' . ($entry['labels'] === [] ? 'No relationship label yet.' : implode('', array_map(
+            $chips = static fn (array $labels): string => $labels === [] ? 'No relationship label.' : implode('', array_map(
                 static fn (array $label): string => '<span class="chip">' . $e(($label['displayName'] ?? $label['type']) . ($showStrength && isset($label['strength']) ? ' ' . $label['strength'] : '')) . '</span>',
-                $entry['labels']
-            ))) . ' Evaluations: ' . (int) $entry['evaluations']
-                . (($entry['written'] ?? null) !== null ? '. Write: ' . $e((string) $entry['written']) : '') . '</p><table>';
-            foreach ($entry['vector'] as $key => $value) {
-                $value = max(0, min(100, (int) $value));
-                $html .= '<tr><td class="n">' . $e((string) $key) . '</td><td class="n">' . $value . '</td><td style="width:70%"><span class="bar'
-                    . (in_array($key, self::HOSTILE, true) ? ' h' : '') . '" style="width:' . $value . '%"></span></td></tr>';
+                $labels
+            ));
+            $fade = $entry['fade'] ?? null;
+            $labels = $fade === null ? $entry['labels'] : $fade['now']['labels'];
+            $html .= '<p>' . ($labels === [] ? 'No relationship label yet.' : $chips($labels))
+                . ' Evaluations: ' . (int) $entry['evaluations']
+                . (($entry['written'] ?? null) !== null ? '. Write: ' . $e((string) $entry['written']) : '') . '</p>';
+            $bar = static fn (string $key, int $value, string $extra = ''): string => '<span class="bar'
+                . (in_array($key, self::HOSTILE, true) ? ' h' : '') . $extra
+                . '" style="width:' . max(0, min(100, $value)) . '%"></span>';
+            if ($fade === null) {
+                $html .= '<table>';
+                foreach ($entry['vector'] as $key => $value) {
+                    $value = max(0, min(100, (int) $value));
+                    $html .= '<tr><td class="n">' . $e((string) $key) . '</td><td class="n">' . $value . '</td><td style="width:70%">' . $bar((string) $key, $value) . '</td></tr>';
+                }
+            } else {
+                $html .= '<h3>Fading Since The Last Interaction</h3><p>' . $e(sprintf(
+                    'Last interaction with %s present: %s. Now: %s, %s later. %s',
+                    $player,
+                    $fade['last']['time'],
+                    $fade['now']['time'],
+                    $fade['elapsed'],
+                    $fade['fade_days'] <= 0
+                        ? 'Fade Time is off, so the feelings do not fade.'
+                        : sprintf('With a Fade Time of %s game days the feelings have faded %d%% of the way to zero.', $fade['fade_days'], $fade['faded_percent'])
+                )) . '</p>';
+                $lastNames = array_column($fade['last']['labels'], 'displayName');
+                $html .= array_column($fade['now']['labels'], 'displayName') === $lastNames
+                    ? '<p>Labels unchanged by the fade.</p>'
+                    : '<p>Labels at the last interaction: ' . $chips($fade['last']['labels']) . '<br>Labels now: ' . $chips($fade['now']['labels']) . '</p>';
+                $html .= '<table><tr><th>Feeling</th><th>At Last Interaction</th><th>Now</th><th>Faded</th><th style="width:55%">Now (Outline: Last Interaction)</th></tr>';
+                foreach ($fade['now']['vector'] as $key => $value) {
+                    $then = max(0, min(100, (int) $fade['last']['vector'][$key]));
+                    $value = max(0, min(100, (int) $value));
+                    $html .= '<tr><td class="n">' . $e((string) $key) . '</td><td class="n">' . $then . '</td><td class="n">' . $value . '</td><td class="n'
+                        . ($value < $then ? ' down">' . ($value - $then) : '">—') . '</td><td><span class="track">'
+                        . ($value < $then ? $bar((string) $key, $then, ' was') : '')
+                        . $bar((string) $key, $value, ' now') . '</span></td></tr>';
+                }
             }
             $html .= '</table><h3>Timeline</h3>';
             if ($entry['timeline'] === []) {
@@ -197,6 +236,58 @@ final class SentimentReport
         }
 
         return $html . '</body></html>';
+    }
+
+    /**
+     * How the feelings faded since the last evaluation: the vector and labels at that evaluation (the player was
+     * present) and at $gamets, the game time between them and how much of the Fade Time it used.
+     * Null when the state was never evaluated.
+     *
+     * @param array<string, mixed> $state
+     * @return array{last: array{gamets: int, time: string, vector: array<string, int>, labels: list<array<string, mixed>>},
+     *     now: array{gamets: int, time: string, vector: array<string, int>, labels: list<array<string, mixed>>},
+     *     elapsed_gamets: int, elapsed: string, faded_percent: int, fade_days: float}|null
+     */
+    public static function fade(array $state, int $gamets, SentimentParameters $parameters): ?array
+    {
+        $anchor = $state['anchor'] ?? null;
+        if (!is_array($anchor)) {
+            return null;
+        }
+        $last = (int) $anchor['gamets'];
+        $gamets = max($gamets, $last);
+        $elapsed = $gamets - $last;
+        $point = static fn (int $at): array => [
+            'gamets' => $at,
+            'time' => self::gameTime($at),
+            'vector' => SentimentEngine::vectorAt($state, $at, $parameters),
+            'labels' => SentimentEngine::labelsAt($state, $at, 0, $parameters),
+        ];
+
+        return [
+            'last' => $point($last),
+            'now' => $point($gamets),
+            'elapsed_gamets' => $elapsed,
+            'elapsed' => self::duration($elapsed),
+            'faded_percent' => $parameters->fadeGamets <= 0 ? 0 : (int) min(100, round($elapsed * 100 / $parameters->fadeGamets)),
+            'fade_days' => round($parameters->fadeDays(), 2),
+        ];
+    }
+
+    /** Formats a game-time span in days and hours. */
+    public static function duration(int $gamets): string
+    {
+        $hours = (int) round(max(0, $gamets) * 24 / SentimentRules::GAMETS_PER_DAY);
+        [$days, $hours] = [intdiv($hours, 24), $hours % 24];
+        $parts = [];
+        if ($days > 0) {
+            $parts[] = $days . ($days === 1 ? ' day' : ' days');
+        }
+        if ($hours > 0 || $parts === []) {
+            $parts[] = $hours . ($hours === 1 ? ' hour' : ' hours');
+        }
+
+        return implode(' ', $parts);
     }
 
     /** Formats gamets into in-game day and 24-hour clock. */

@@ -103,6 +103,7 @@ SynthUi.page('prompts', ctx => {
         bgl_diary_style: ['background_life', 'Diary Entry Style', 'wording'],
         bgl_letter_style: ['background_life', 'Letter Style', 'wording'],
         bgl_letter_reply_style: ['background_life', 'Letter Reply Style', 'wording'],
+        npc_drunk: ['dialogue', 'Drunk NPCs', 'wording'],
     };
     // Features of the request controls (key without __fixed / __tokens) that have no wording entry of their own.
     const CONTROL_FEATURES = {bgl_conversation: 'background_life', bgl_life: 'background_life', character_draft: 'biography',

@@ -260,4 +260,38 @@ final class SentimentRulesTest extends TestCase
         self::assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $html);
         self::assertStringContainsString('&lt;b&gt;Hello&lt;/b&gt; &amp; welcome', $html);
     }
+
+    public function testFadeSinceLastInteraction(): void
+    {
+        $state = ['anchor' => ['vector' => ['Trust' => 60, 'Fear' => 20] + SentimentClassifier::zeroVector(), 'gamets' => 10 * self::DAY], 'evidence' => []];
+        $fade = SentimentReport::fade($state, 40 * self::DAY + intdiv(self::DAY, 2), new SentimentParameters());
+        self::assertNotNull($fade);
+        self::assertSame(
+            [60, 40, '30 days 12 hours', 34, 90.0],
+            [$fade['last']['vector']['Trust'], $fade['now']['vector']['Trust'], $fade['elapsed'], $fade['faded_percent'], $fade['fade_days']]
+        );
+        self::assertSame(0, SentimentReport::fade($state, 5 * self::DAY, new SentimentParameters())['elapsed_gamets'], 'never before the last interaction');
+        self::assertSame(100, SentimentReport::fade($state, 500 * self::DAY, new SentimentParameters())['faded_percent']);
+        self::assertNull(SentimentReport::fade(['anchor' => null], self::DAY, new SentimentParameters()));
+        self::assertSame(
+            ['0 hours', '1 day', '2 days 1 hour'],
+            [SentimentReport::duration(0), SentimentReport::duration(self::DAY), SentimentReport::duration(2 * self::DAY + intdiv(self::DAY, 24))]
+        );
+
+        $kept = SentimentReport::fade($state, 400 * self::DAY, new SentimentParameters(fadeGamets: 0));
+        self::assertNotNull($kept);
+        self::assertSame([60, 0], [$kept['now']['vector']['Trust'], $kept['faded_percent']]);
+        $entry = [
+            'npc' => 'Piper Wright',
+            'id' => 7,
+            'vector' => $kept['now']['vector'],
+            'labels' => [],
+            'evaluations' => 3,
+            'timeline' => [],
+            'stopped' => null,
+            'settings' => [],
+            'fade' => $kept,
+        ];
+        self::assertStringContainsString('Fade Time is off', SentimentReport::html([$entry], 'Nate', []));
+    }
 }

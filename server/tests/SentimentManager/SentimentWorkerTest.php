@@ -492,6 +492,160 @@ final class SentimentWorkerTest extends DatabaseTestCase
         self::assertTrue(class_exists(\Synth\Core\SharedApiKeyStore::class) || $resolved === null);
     }
 
+    /** #722: a recalculation job for a switched-off NPC waits and spends nothing until re-enabled. */
+    public function testDisabledNpcRecalculationJobWaitsUntilReEnabled(): void
+    {
+        $this->setNpcOverride($this->piper, 'SENTIMENTS_ENABLED', true);
+        $this->setNpcOverride($this->nick, 'SENTIMENTS_ENABLED', false);
+        $this->recordChain('c1', 1000, [[$this->piper, null, 'Ready for a scoop?']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertCount(1, $this->sentBodies);
+
+        $config = ConfigManager::forSession($this->db);
+        $conn = Database::getEntityManager()->getConnection();
+        $conn->executeStatement('DELETE FROM public.tmp_sentiment_decision_cache');
+        SentimentsEndpoint::handleRecalculation(self::PLAYTHROUGH, $this->piper, 'POST', ['confirm' => true], $config, $this->db);
+
+        // Switch Piper off: the queued job stays in the table, pendingUnits is 0, and run() spends nothing.
+        $this->setNpcOverride($this->piper, 'SENTIMENTS_ENABLED', false);
+        self::assertSame(0, $this->worker()->pendingUnits());
+        $idle = $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(0, $idle->unitsDone);
+        self::assertCount(1, $this->sentBodies);
+        self::assertSame(1, (int) $conn->fetchOne('SELECT COUNT(*) FROM public.core_npc_sentiment_recalculation'));
+
+        // Switch Piper back on: the queued job resumes and completes.
+        $this->setNpcOverride($this->piper, 'SENTIMENTS_ENABLED', true);
+        self::assertSame(1, $this->worker()->pendingUnits());
+        $resumed = $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(1, $resumed->unitsDone);
+        self::assertCount(2, $this->sentBodies);
+        self::assertSame(0, (int) $conn->fetchOne('SELECT COUNT(*) FROM public.core_npc_sentiment_recalculation'));
+    }
+
+    /** #722: if a recalculation job is cancelled mid-pass, finishing it must not overwrite existing snapshots. */
+    public function testCancelledRecalculationFinishDoesNotOverwriteSnapshots(): void
+    {
+        $this->setNpcOverride($this->piper, 'SENTIMENTS_ENABLED', true);
+        $this->setNpcOverride($this->nick, 'SENTIMENTS_ENABLED', false);
+        $this->recordChain('c1', 1000, [[$this->piper, null, 'Stay sharp out there.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+        self::assertSame(8, NpcSentiment::latestTowardPlayer(self::PLAYTHROUGH, $this->piper, $this->db)['vector']['Trust']);
+
+        // Change reaction strength so a completed recalculation would produce Trust=16 instead of 8.
+        $this->setNpcOverride($this->piper, 'SENTIMENTS_REACTION_STRENGTH', 8.0);
+        $config = ConfigManager::forSession($this->db);
+        $conn = Database::getEntityManager()->getConnection();
+        $conn->executeStatement('DELETE FROM public.tmp_sentiment_decision_cache');
+        SentimentsEndpoint::handleRecalculation(self::PLAYTHROUGH, $this->piper, 'POST', ['confirm' => true], $config, $this->db);
+
+        // Simulate cancellation arriving while the decision model request is in flight.
+        $db = $this->db;
+        $baseTransport = $this->transport();
+        $connectorId = $this->connectorId;
+        $cancellingWorker = new SentimentWorker(
+            runtime: static fn (): object => $db,
+            options: ['playthrough' => self::PLAYTHROUGH],
+            evaluatorFactory: static fn (int $id): array => [
+                'connector' => ['id' => $connectorId, 'model' => 'typesafe/jev-latest', 'key' => 'test-key'],
+                'transport' => static function (array $body) use ($baseTransport, $conn): array {
+                    $conn->executeStatement('DELETE FROM public.core_npc_sentiment_recalculation');
+                    return $baseTransport($body);
+                },
+            ],
+            config: $config,
+        );
+
+        $report = $cancellingWorker->run(new WorkerLimits(5, 60));
+        self::assertSame([0, 1], [$report->unitsDone, $report->unitsSkipped]);
+        self::assertSame(8, NpcSentiment::latestTowardPlayer(self::PLAYTHROUGH, $this->piper, $this->db)['vector']['Trust'], 'cancelled pass must leave snapshots untouched');
+    }
+
+    /** #722: hourly budget is re-read before each NPC so concurrent requests cannot overspend it. */
+    public function testHourlyBudgetRereadPerNpcStopsWhenExternalCallSpendsBudget(): void
+    {
+        $this->setNpcOverride($this->piper, 'SENTIMENTS_ENABLED', true);
+        $this->setNpcOverride($this->nick, 'SENTIMENTS_ENABLED', true);
+        $this->recordChain('c1', 1000, [[$this->piper, null, 'One for Piper.']]);
+        $this->recordChain('c2', 1100, [[$this->nick, null, 'One for Nick.']]);
+
+        $config = ConfigManager::forSession($this->db);
+        $config->set('general', 'SENTIMENTS_REQUESTS_PER_HOUR', '2');
+
+        // When Piper's request runs, another process consumes the second budget slot in core_llm_request_log.
+        $db = $this->db;
+        $baseTransport = $this->transport();
+        $connectorId = $this->connectorId;
+        $injected = false;
+        $worker = new SentimentWorker(
+            runtime: static fn (): object => $db,
+            options: ['playthrough' => self::PLAYTHROUGH],
+            evaluatorFactory: static fn (int $id): array => [
+                'connector' => ['id' => $connectorId, 'model' => 'typesafe/jev-latest', 'key' => 'test-key'],
+                'transport' => static function (array $body) use ($baseTransport, $db, $connectorId, &$injected): array {
+                    if (!$injected) {
+                        $injected = true;
+                        \Synth\Core\DbManager\Dao\LlmRequestLogDao::current($db)->start([
+                            'call_kind' => \Synth\Core\Entities\Base\AbstractLlmRequestLog::KIND_FAST,
+                            'purpose' => SentimentEvaluator::LOG_PURPOSE,
+                            'connector_id' => $connectorId,
+                            'driver' => JevDecisionsDriver::LOG_DRIVER,
+                            'model' => 'typesafe/jev-latest',
+                            'url' => JevDecisionsDriver::ENDPOINT,
+                            'request' => ['external' => true],
+                        ]);
+                    }
+                    return $baseTransport($body);
+                },
+            ],
+            config: $config,
+        );
+
+        $report = $worker->run(new WorkerLimits(5, 60));
+        self::assertSame(0, $report->unitsFailed, 'No unit should fail during budget re-read test');
+        self::assertSame(1, $report->unitsDone);
+        self::assertCount(1, $this->sentBodies, 'Second NPC must not run once remainingBudget() hits 0');
+        self::assertSame(0, SentimentWorker::remainingBudget($config, $this->db));
+        self::assertNotNull(NpcSentiment::latestTowardPlayer(self::PLAYTHROUGH, $this->piper, $this->db));
+        self::assertNull(NpcSentiment::latestTowardPlayer(self::PLAYTHROUGH, $this->nick, $this->db));
+    }
+
+    /** #244: API answer and detailed HTML report show fading since the last interaction to the save's newest event. */
+    public function testFadeSinceLastInteractionInEndpointAndReport(): void
+    {
+        $this->setNpcOverride($this->piper, 'SENTIMENTS_ENABLED', true);
+        $this->setNpcOverride($this->nick, 'SENTIMENTS_ENABLED', false);
+        $this->recordChain('c1', 1000, [[$this->piper, null, 'Good to meet you, Blue.']]);
+        $this->worker()->run(new WorkerLimits(5, 60));
+
+        $later = 1000 + 45 * SentimentRules::GAMETS_PER_DAY;
+        $this->recordChain('c2', $later, [[$this->nick, $this->nick, 'Quiet night at the agency.']]);
+
+        $config = ConfigManager::forSession($this->db);
+        $answer = SentimentsEndpoint::readPlayerSentiments(self::PLAYTHROUGH, $this->piper, $config, $this->db);
+        self::assertSame(200, $answer['status']);
+        $fade = $answer['body']['fade'];
+        self::assertIsArray($fade);
+        self::assertSame(
+            [1000, $later, 45 * SentimentRules::GAMETS_PER_DAY, '45 days', 50, 90.0],
+            [$fade['last']['gamets'], $fade['now']['gamets'], $fade['elapsed_gamets'], $fade['elapsed'], $fade['faded_percent'], $fade['fade_days']]
+        );
+        self::assertGreaterThan(0, $fade['last']['vector']['Trust']);
+        self::assertSame(SentimentRules::decay($fade['last']['vector'], 45 * SentimentRules::GAMETS_PER_DAY), $fade['now']['vector']);
+        self::assertSame($answer['body']['vector'], $fade['now']['vector'], 'card bars must match faded feelings');
+
+        $report = SentimentsEndpoint::handleReport(self::PLAYTHROUGH, $this->piper, 'GET', [], $config, $this->db, $this->transport());
+        self::assertSame(200, $report['status']);
+        self::assertSame(0, $report['uncached']);
+        self::assertStringContainsString('Fading Since The Last Interaction', $report['html']);
+        self::assertStringContainsString('45 days later', $report['html']);
+        self::assertStringContainsString('faded 50% of the way to zero', $report['html']);
+        self::assertStringContainsString(
+            '<td class="n">Trust</td><td class="n">' . $fade['last']['vector']['Trust'] . '</td><td class="n">' . $fade['now']['vector']['Trust'] . '</td>',
+            $report['html']
+        );
+    }
+
     private function setNpcOverride(int $npcId, string $key, mixed $value): void
     {
         $conn = Database::getEntityManager()->getConnection();

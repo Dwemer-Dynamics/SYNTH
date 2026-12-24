@@ -639,7 +639,7 @@ final class NpcKnowledgeMap
                 $milestoneRows = $conn->fetchAllAssociative(
                     'SELECT quest_plugin, quest_form_id, quest_name, kind, stage, failed, source, gamets
                      FROM public.core_quest_milestone
-                     WHERE playthrough_id = :pt AND (:now <= 0 OR gamets <= :now)
+                     WHERE playthrough_id = :pt AND (CAST(:now AS bigint) <= 0 OR gamets <= :now)
                      ORDER BY gamets ASC, id ASC',
                     ['pt' => $playthroughId, 'now' => $nowGamets]
                 );
@@ -752,7 +752,7 @@ final class NpcKnowledgeMap
                             WHERE s.parent_update_id = u.update_id
                               AND s.gameplay_kind = 'spread'
                               AND s.status = 'active'
-                              AND (:now <= 0 OR s.gamets <= :now)
+                              AND (CAST(:now AS bigint) <= 0 OR s.gamets <= :now)
                         ), '') AS spread_audience,
                         (
                             SELECT MAX(r.expires_gamets)
@@ -767,7 +767,7 @@ final class NpcKnowledgeMap
                    AND u.status = 'active'
                    AND u.gameplay_kind IN ('knows', 'fact')
                    AND COALESCE((u.provenance ->> 'shadow')::boolean, false) = false
-                   AND (:now <= 0 OR u.gamets <= :now)" . $topicClause . '
+                   AND (CAST(:now AS bigint) <= 0 OR u.gamets <= :now)" . $topicClause . '
                  ORDER BY u.gamets DESC, u.update_id DESC',
                 $params
             );

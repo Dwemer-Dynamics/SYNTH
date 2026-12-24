@@ -50,7 +50,7 @@ profile (`metadata`) overrides and safe built-in defaults:
 - `SentimentParameters`: NPC → profile → global → default parameter resolver.
 - `SentimentManager`: Prompt block builder (`TurnPromptBuilder`), backfill cursor, and settings helpers.
 - `SentimentRecalculation`: Estimate, queue, status, and cancel helpers for background replays.
-- `SentimentReport`: Step-by-step replay and script-free escaped HTML report renderer.
-- `workers/Sentiments/SentimentWorker`: Round-robin turn-taking background worker (`sentiments`).
-- `api/v1/editing/sentiments.php` & `ui/assets/npc-sentiments.js`: Editor API and DOM-safe UI panel.
+- `SentimentReport`: Step-by-step replay, fading-since-last-interaction (`fade()`, `duration()`), and script-free escaped HTML report renderer.
+- `workers/Sentiments/SentimentWorker`: Round-robin turn-taking background worker (`sentiments`). Recalculation jobs for switched-off NPCs wait without spending requests, hourly budget is re-read before each NPC, and cancelled/re-queued jobs finishing atomically leave snapshots untouched.
+- `api/v1/editing/sentiments.php` & `ui/assets/npc-sentiments.js`: Editor API (including `fade` payload without evidence text) and DOM-safe UI panel with pale pre-fade bars, Zero Feelings dropdown, and fade summary line.
 - `tools/sentiments-recalculate.php`: Shell CLI for backfill, recalculation, dry-run, and HTML reports.

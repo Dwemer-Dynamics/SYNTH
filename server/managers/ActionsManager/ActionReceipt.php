@@ -37,6 +37,7 @@ final class ActionReceipt
         'refused' => [
             'binding_mismatch', 'superseded', 'command_refused', 'confirm_unavailable', 'cooldown',
             'entrance_unavailable', 'no_free_slot', 'out_of_reach', 'actors_unavailable', 'helper_unavailable',
+            'item_missing',
         ],
         'expired' => ['expired'],
         'failed' => [],

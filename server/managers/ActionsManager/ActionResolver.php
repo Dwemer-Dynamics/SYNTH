@@ -340,6 +340,28 @@ final class ActionResolver
         return ['mode' => ActionDeclaration::CONFIRM_PLAYER, 'summary' => $summary === '' ? $declaration->code : $summary];
     }
 
+    /**
+     * Collapses individual gear-equip options for a named multi-piece Fallout 4 outfit into one combined option
+     * so decision probability mass is not split across pieces (#231).
+     *
+     * @param list<array{id: string, description: string, answer: array<string, mixed>}> $options
+     * @param array<string, mixed> $reply
+     * @param list<array{base_rid: string, base_plugin?: string, wear_slots?: int, name?: string}> $equipForms
+     * @param array<string, mixed>|null $identifiedInventory
+     * @param array<string, string> $itemNames
+     * @return list<array{id: string, description: string, answer: array<string, mixed>}>
+     */
+    public static function collapseNamedOutfitOptions(
+        array $options,
+        array $reply,
+        array $equipForms,
+        ?array $identifiedInventory,
+        array $itemNames,
+        string $actionName = EquipGearOutfit::ACTION,
+    ): array {
+        return EquipGearOutfit::collapseOptions($options, $reply, $equipForms, $identifiedInventory, $itemNames, $actionName);
+    }
+
     /** @return array{request_id: string, session_id: string, generation: int}|null */
     private static function requestScope(): ?array
     {
