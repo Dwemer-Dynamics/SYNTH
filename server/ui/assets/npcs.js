@@ -13,8 +13,8 @@
  * - Private thoughts (P11): extended_data.PRIVATE_THOUGHTS_ENABLED (true, false or absent for Inherit);
  * - Recollections and Auto Greeting: extended_data.middle_term_enabled and .salutation_after_a_while, likewise;
  * - Dynamic profile: the dynamic_profile column (1, 0 or null) and metadata.DYNAMIC_PROFILE_FIELDS (absent: the profile's);
- * GET /edit/npc/{id}/settings explains what Inherit means for each. Authored relationships (P12) use the playthrough routes
- * of docs/AUTHORED-RELATIONSHIPS.md with the NPC's actor identity as the source. Background Life waits for P28.
+ * GET /edit/npc/{id}/settings explains what Inherit means for each. The Relationships tab shows Feelings Toward The Player
+ * (Sentiment Relationships) and the read-only Sentiment Seeds viewer. Background Life waits for P28.
  * R13c: Export writes the classic export file from the record; Import (new or into the open NPC) and Restore of a History
  * snapshot save through the edit API like Save; the bulk actions and Picture post to /api/v1/npcs/… with the session token.
  * R13d: From template fills the form from the biography template with the NPC's saved name (GET /npcs/{id}/template; Save
@@ -1314,8 +1314,7 @@ SynthUi.page('npcs', ctx => {
         panels.general.append(identity, h('div', {class: 'npcs-column'}, overrides.node, overrides.musicNode));
         panels.relationships.append(
             h('div', {class: 'npcs-sentiments npcs-section is-wide', 'data-sentiments-host': ''}),
-            h('div', {class: 'npcs-sentiment-seeds-host is-wide', 'data-sentiment-seeds': ''}),
-            h('div', {class: 'npcs-authored npcs-section is-wide', 'data-authored': ''})
+            h('div', {class: 'npcs-sentiment-seeds-host is-wide', 'data-sentiment-seeds': ''})
         );
         panels.schedule.append(h('div', {class: 'npcs-section is-wide', 'data-schedule': ''}));
         panels.tasks.append(h('div', {class: 'npcs-section is-wide', 'data-tasks': ''}));
@@ -2506,9 +2505,7 @@ SynthUi.page('npcs', ctx => {
         }
     };
 
-    // ---- Authored relationships (P12) ----
-
-    const relationshipsBase = () => url.edit('/playthrough/' + encodeURIComponent(editor.settings.relationships.playthrough_id) + '/relationships/' + editor.settings.relationships.character_id);
+    // ---- Relationships (Feelings Toward The Player + read-only Sentiment Seeds) ----
 
     const mountSentiments = () => {
         const host = editor?.panels?.relationships?.querySelector('[data-sentiments-host]');
@@ -2551,130 +2548,10 @@ SynthUi.page('npcs', ctx => {
         }
     };
 
-    const loadRelationships = async () => {
+    const loadRelationships = () => {
         if (!editor || editor.relationshipsLoaded) return;
-        mountSentiments();
-        const box = editor.panels.relationships.querySelector('[data-authored]');
-        const head = h('h3', {class: 'npcs-subhead', text: 'Authored Relationships'});
-        if (editor.id === null || !editor.settings || !editor.settings.relationships) {
-            box.replaceChildren(head, h('p', {class: 'synth-muted', text: editor.id === null || editor.settings
-                ? 'Authored relationships need the NPC\'s game identity. They open here once the game has registered this NPC in a playthrough.'
-                : 'Authored relationships could not be read.'}));
-            return;
-        }
         editor.relationshipsLoaded = true;
-        const id = editor.id;
-        box.replaceChildren(head, h('p', {class: 'synth-muted', text: 'Loading…'}));
-        let data;
-        try {
-            data = await api.json(relationshipsBase() + '?limit=200', {signal});
-        } catch (error) {
-            if (error?.name === 'AbortError' || !editor || editor.id !== id) return;
-            editor.relationshipsLoaded = false;
-            box.replaceChildren(head, h('p', {class: 'synth-callout', role: 'alert', text: 'Relationships could not be read: ' + failure(error, 'unknown error.')}));
-            return;
-        }
-        if (!editor || editor.id !== id) return;
-        const items = Array.isArray(data.items) ? data.items : [];
-        const pairEditor = h('div', {class: 'npcs-pair', 'data-pair': '', hidden: true});
-        const list = items.length ? h('table', {class: 'npcs-pairs'},
-            h('thead', {}, h('tr', {}, ['Toward', 'Stance', 'Type', 'Affinity', ''].map(text => h('th', {scope: 'col', text})))),
-            h('tbody', {}, items.map(item => {
-                const edit = h('button', {type: 'button', class: 'btn-sm', text: 'Edit', 'aria-label': 'Edit the relationship toward ' + item.target_name});
-                edit.addEventListener('click', () => openPair(item.target_character_id, pairEditor));
-                return h('tr', {}, h('td', {text: item.target_name}), h('td', {text: item.relation_detail || '—'}), h('td', {text: item.baseline_type}),
-                    h('td', {text: String(item.baseline_affinity) + (item.automatic_updates_locked ? ' · locked' : '')}), h('td', {}, edit));
-            })))
-            : h('p', {class: 'synth-muted', text: 'No authored relationships for this NPC in this playthrough yet.'});
-
-        // A new pair: pick another NPC of the same playthrough by name.
-        const pick = h('form', {class: 'npcs-pick', role: 'search'},
-            h('label', {}, h('span', {text: 'Add Toward'}), h('input', {type: 'search', name: 'q', maxlength: 128, placeholder: 'Another NPC\'s name', autocomplete: 'off'})),
-            h('button', {type: 'submit', class: 'btn-sm', text: 'Find'}), h('div', {class: 'npcs-pick-results', 'data-results': ''}));
-        pick.addEventListener('submit', async event => {
-            event.preventDefault();
-            const results = pick.querySelector('[data-results]');
-            const q = pick.elements.q.value.trim();
-            if (!q) return;
-            try {
-                const found = await api.json(url.edit('/npc') + '?' + new URLSearchParams({q: q.slice(0, 128), limit: '20', order: 'npc_name'}).toString(), {signal});
-                const targets = (found.items || []).filter(npc => npc.actor_identity_id !== null && Number(npc.actor_identity_id) !== editor.settings.relationships.character_id);
-                results.replaceChildren(...(targets.length ? targets.map(npc => {
-                    const choose = h('button', {type: 'button', class: 'btn-sm', text: npc.npc_name});
-                    choose.addEventListener('click', () => { results.replaceChildren(); openPair(Number(npc.actor_identity_id), pairEditor); });
-                    return choose;
-                }) : [h('span', {class: 'synth-muted', text: 'No registered NPC matches.'})]));
-            } catch (error) {
-                if (error?.name !== 'AbortError') results.replaceChildren(h('span', {class: 'synth-muted', text: failure(error, 'The search failed.')}));
-            }
-        });
-        box.replaceChildren(head, h('p', {class: 'synth-muted', text: 'How ' + (editor.record.npc_name || 'this NPC') + ' sees others in playthrough '
-            + editor.settings.relationships.playthrough_id + '. Each direction is its own row.'}), list, pick, pairEditor);
-    };
-
-    // One directed pair: GET, then PUT all six fields with expected_revision.
-    const openPair = async (target, box) => {
-        const id = editor.id;
-        const base = relationshipsBase() + '/' + target;
-        box.hidden = false;
-        box.replaceChildren(h('p', {class: 'synth-muted', text: 'Loading the pair…'}));
-        let data;
-        try {
-            data = await api.json(base, {signal});
-        } catch (error) {
-            if (error?.name !== 'AbortError') box.replaceChildren(h('p', {class: 'synth-callout', role: 'alert', text: failure(error, 'The pair could not be read.')}));
-            return;
-        }
-        if (!editor || editor.id !== id) return;
-        const item = data.item;
-        const types = h('datalist', {id: 'npc-relationship-types'}, TYPES.map(type => h('option', {value: type})));
-        const pairForm = h('form', {class: 'npcs-pair-form', novalidate: true},
-            h('h4', {text: (data.source_name || 'This NPC') + ' → ' + (data.target_name || 'NPC ' + target)}),
-            h('label', {class: 'npcs-field is-wide'}, h('span', {text: 'Stance'}), h('input', {type: 'text', name: 'relation_detail', maxlength: 512}),
-                h('small', {class: 'synth-muted', text: 'How this NPC sees the other, in a sentence. Shown in the prompt.'})),
-            h('label', {class: 'npcs-field is-wide'}, h('span', {text: 'Notes'}), h('textarea', {name: 'custom_info', rows: 3, maxlength: 4096}),
-                h('small', {class: 'synth-muted', text: 'What this NPC knows about the other. Shown in the prompt.'})),
-            h('label', {class: 'npcs-field is-wide'}, h('span', {text: 'Private Notes'}), h('textarea', {name: 'private_notes', rows: 2, maxlength: 4096}),
-                h('small', {class: 'synth-muted', text: 'For you only; never sent to the AI.'})),
-            h('label', {class: 'npcs-field'}, h('span', {text: 'Type'}), h('input', {type: 'text', name: 'baseline_type', list: 'npc-relationship-types', maxlength: 50, required: true}), types),
-            h('label', {class: 'npcs-field'}, h('span', {text: 'Baseline affinity (-100 to 100)'}), h('input', {type: 'number', name: 'baseline_affinity', min: -100, max: 100, step: 1, required: true})),
-            h('label', {class: 'npcs-field npcs-check'}, h('input', {type: 'checkbox', name: 'automatic_updates_locked'}), h('span', {text: 'Lock: the evaluator may not change this pair'})),
-            h('p', {class: 'synth-muted npcs-pair-status', role: 'status'}),
-            h('div', {class: 'npcs-pair-actions'}, h('button', {type: 'submit', class: 'btn-save', text: 'Save Relationship'}), h('button', {type: 'button', 'data-cancel': '', text: 'Close'})));
-        const el = pairForm.elements;
-        el.relation_detail.value = item.relation_detail;
-        el.custom_info.value = item.custom_info;
-        el.private_notes.value = item.private_notes;
-        // Default new relationships to non-romantic 'neutral'.
-        el.baseline_type.value = item.baseline_type || 'neutral';
-        el.baseline_affinity.value = String(item.baseline_affinity);
-        el.automatic_updates_locked.checked = item.automatic_updates_locked === true;
-        let revision = item.revision;
-        pairForm.querySelector('[data-cancel]').addEventListener('click', () => { box.hidden = true; box.replaceChildren(); });
-        pairForm.addEventListener('submit', async event => {
-            event.preventDefault();
-            const note = pairForm.querySelector('.npcs-pair-status');
-            const affinity = Number(el.baseline_affinity.value);
-            if (!Number.isInteger(affinity) || affinity < -100 || affinity > 100 || !/^[a-z][a-z0-9_-]{0,49}$/.test(el.baseline_type.value.trim())) {
-                status(note, 'Type is lower-case letters, digits, _ or -; affinity a whole number from -100 to 100.', 'error');
-                return;
-            }
-            const body = {relation_detail: el.relation_detail.value, custom_info: el.custom_info.value, private_notes: el.private_notes.value,
-                automatic_updates_locked: el.automatic_updates_locked.checked, baseline_affinity: affinity, baseline_type: el.baseline_type.value.trim(), expected_revision: revision};
-            status(note, 'Saving…');
-            const answer = await api.send(base, {method: 'PUT', body, purpose: api.EDIT, signal}).catch(error => ({error}));
-            if (answer.error) { if (answer.error.name !== 'AbortError') status(note, answer.error.message, 'error'); return; }
-            if (answer.ok && answer.data?.ok) {
-                revision = answer.data.item?.revision ?? revision;
-                status(note, answer.data.changed ? 'Saved.' : 'Nothing changed.');
-                if (answer.data.changed) { toast('Relationship saved.'); editor.relationshipsLoaded = false; loadRelationships(); }
-                return;
-            }
-            if (answer.data?.code === 'stale_revision' && answer.data.item) revision = answer.data.item.revision;
-            status(note, answer.data?.error || 'The relationship could not be saved.', 'error');
-        });
-        box.replaceChildren(pairForm);
-        el.relation_detail.focus();
+        mountSentiments();
     };
 
     // ---- Schedule (CHIM 4 ScheduleEditor parity) ----

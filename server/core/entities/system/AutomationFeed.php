@@ -97,7 +97,7 @@ final class AutomationFeed
         AutomationFeedDao::current()->pruneHappenings();
     }
 
-    /** What a committed memory, diary entry or relationship change says. @return array<string, mixed>|null */
+    /** What a committed memory or diary entry says. @return array<string, mixed>|null */
     public static function committed(string $playthrough, string $kind, int $id): ?array
     {
         return AutomationFeedDao::current()->committed($playthrough, $kind, $id);

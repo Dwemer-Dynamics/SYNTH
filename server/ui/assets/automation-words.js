@@ -140,7 +140,6 @@
             case 'dialogue': return `When you say something with ${b(`“${f.text ?? ''}”`)} in it`;
             case 'memory': return `When ${f.npc ? bv(f.npc) : 'any NPC'} makes a new memory`;
             case 'diary': return `When ${isPlayer(f.npc) ? 'your diary gets an entry' : `${f.npc ? bv(f.npc) : 'anyone'} writes in a diary`}${f.source ? ` (${escape(DIARY[f.source] ?? f.source)})` : ''}`;
-            case 'relationship': return `When ${f.npc ? `${bv(f.npc)}'s` : "an NPC's"} feelings toward someone ${f.direction === 'up' ? 'improve' : f.direction === 'down' ? 'worsen' : 'change'}`;
             case 'script_finished': return `When ${f.script ? `the script ${bv(f.script)}` : 'another script'} ${ENDS[f.status] ?? 'ends'}`;
             case 'event': {
                 const type = String(f.type ?? '');

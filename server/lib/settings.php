@@ -211,7 +211,6 @@ if (!function_exists('synthGetManagedGeneralSettingIds')) {
             'CORE_CONNECTOR_DIRECTOR',
 
             'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM',
-            'AUTHORED_RELATIONSHIPS_ENABLED',
             'PRIVATE_THOUGHTS_ENABLED',
             'SCENE_CLASSIFIER_ENABLED',
             'POWER_AWARENESS_ENABLED',
@@ -448,7 +447,6 @@ if (!function_exists('synthPrettySettingLabel')) {
             'AUTO_DIARY_NEARBY_ENABLED' => 'Nearby Waits & Sleeps',
             'WORLDKNOWLEDGE_RUMORS_IN_PROMPT' => 'Rumors An NPC Mentions',
             'WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS' => 'Rumor Age Limit',
-            'AUTHORED_RELATIONSHIPS_ENABLED' => 'Authored Relationships',
             'BGL_ENABLED' => 'Background Life',
         ];
         if (isset($customLabels[$flatName])) {

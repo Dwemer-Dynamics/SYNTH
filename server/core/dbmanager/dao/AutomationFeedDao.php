@@ -181,12 +181,9 @@ final class AutomationFeedDao
         $this->connection()->executeStatement('DELETE FROM public.core_automation_fact WHERE expires_at < now()');
     }
 
-    /** What a committed memory, diary entry or relationship change says. @return array<string, mixed>|null */
+    /** What a committed memory or diary entry says. @return array<string, mixed>|null */
     public function committed(string $playthrough, string $kind, int $id): ?array
     {
-        if ($kind === 'relationship') {
-            return null;
-        }
         $row = $this->connection()->fetchAssociative(match ($kind) {
             'summary' => 'SELECT b.actor_identity_id AS actor, s.summary AS text FROM public.core_memory_summary s
                 JOIN public.core_memory_batch b ON b.id = s.batch_id WHERE s.id = ? AND b.playthrough_id = ?',

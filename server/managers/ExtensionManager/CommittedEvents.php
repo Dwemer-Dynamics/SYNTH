@@ -41,7 +41,6 @@ final class CommittedEvents {
         $hook = match ($kind) {
             'summary', 'narrative' => Hooks::MEMORY_RECORDED,
             'diary' => Hooks::DIARY_PUBLISHED,
-            'relationship' => Hooks::RELATIONSHIP_SETTLED,
         };
         $payload = ['playthrough_id' => $playthrough, 'id' => $id];
         if ($hook === Hooks::MEMORY_RECORDED) {

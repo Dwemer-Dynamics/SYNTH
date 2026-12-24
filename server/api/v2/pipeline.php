@@ -458,8 +458,6 @@ $turnCompactHistory = \Synth\Managers\ContextManager\TurnHistoryCompaction::appl
     $contextDataWorld, $memoryInjectionCtx);
 $contextDataFull = $turnCompactHistory->contextDataFull;
 $compactHistoryBlock = $turnCompactHistory->compactHistoryBlock;
-// The speaker's authored relationships into SYNTH_PERS (managers/Relationships).
-\Synth\Managers\Relationships\TurnRelationshipContext::run($turnContext);
 
 // audit_log(__FILE__." [WORLDKNOWLEDGE]  ".__LINE__);
 

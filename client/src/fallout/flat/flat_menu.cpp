@@ -1893,7 +1893,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
         const auto editor = commonView.lock();
         if (!utilities_return || settings_timeout != Clock::time_point{} ||
             (editor && editor->bridge.busy()) || (profileInspection && !profileInspection->expected.empty()) ||
-            (npcEditorWork && (npcEditorWork->editor == "save" || npcEditorWork->editor == "relationSave")) ||
+            (npcEditorWork && npcEditorWork->editor == "save") ||
             !mcm::leave_for_utilities(page, settings_revision, event.command)) return true;
         auto back = std::move(*utilities_return);
         close();

@@ -414,7 +414,7 @@ final class ScriptTriggers
             || preg_match('/\A'.preg_quote(Scripts::runName($script, self::NAME_ROOM), '/').' t[0-9a-f]{8}\z/iu', $run) === 1;
     }
 
-    /** A stored memory, diary entry or relationship change; the happening holds only its id. @param array<string, mixed> $trigger @param array<string, mixed> $payload @return array<string, mixed>|null */
+    /** A stored memory or diary entry; the happening holds only its id. @param array<string, mixed> $trigger @param array<string, mixed> $payload @return array<string, mixed>|null */
     private static function committed(array $trigger, string $playthrough, array $payload): ?array
     {
         $row = AutomationFeed::committed($playthrough, $payload['kind'], $payload['id']);
@@ -435,25 +435,16 @@ final class ScriptTriggers
         if ($trigger['event'] === 'memory') {
             return ['what' => ($npc['name'] ?? 'an NPC').' stored a memory: '.mb_substr($text, 0, 80), 'values' => ['npc' => $npc, 'type' => $payload['kind'], 'text' => $text]];
         }
-        if ($trigger['event'] === 'diary') {
-            if (isset($filter['source']) && $row['role'] !== $filter['source']) {
-                return null;
-            }
-            $who = $row['role'] === 'npc' ? ($npc['name'] ?? 'an NPC') : "the {$row['role']}";
-
-            return ['what' => "{$who} wrote a diary entry: ".mb_substr($text, 0, 80),
-                'values' => ['npc' => $npc, 'source' => $row['role'], 'topic' => mb_substr((string) $row['topic'], 0, 200), 'text' => $text]];
-        }
-        $change = (int) $row['after'] - (int) $row['before'];
-        $direction = $change === 0 ? null : ($change > 0 ? 'up' : 'down');
-        if (isset($filter['direction']) && $direction !== $filter['direction']) {
+        if ($trigger['event'] !== 'diary') {
             return null;
         }
-        $target = $person($row['subject']) ?? ['id' => 'player', 'name' => (string) ($row['target'] ?? 'the player')];
+        if (isset($filter['source']) && $row['role'] !== $filter['source']) {
+            return null;
+        }
+        $who = $row['role'] === 'npc' ? ($npc['name'] ?? 'an NPC') : "the {$row['role']}";
 
-        return ['what' => ($npc['name'] ?? 'an NPC')."'s view of {$target['name']} changed (".sprintf('%+d', $change).')',
-            'values' => ['npc' => $npc, 'target' => $target, 'direction' => $direction, 'before' => (int) $row['before'], 'after' => (int) $row['after'],
-                'change' => $change, 'type' => $row['type']]];
+        return ['what' => "{$who} wrote a diary entry: ".mb_substr($text, 0, 80),
+            'values' => ['npc' => $npc, 'source' => $row['role'], 'topic' => mb_substr((string) $row['topic'], 0, 200), 'text' => $text]];
     }
 
     /**

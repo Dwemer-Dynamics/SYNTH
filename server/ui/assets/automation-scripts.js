@@ -392,8 +392,6 @@ SynthUi.page('automation-scripts', ctx => {
         {event: 'memory', label: 'An NPC makes a new memory', fields: [{key: 'npc', label: 'NPC', hint: 'Empty for any NPC', pick: 'npc'}]},
         {event: 'diary', label: 'Someone writes in a diary', fields: [{key: 'npc', label: 'NPC', hint: 'Empty for anyone', pick: 'npc'},
             {key: 'source', label: 'Which diary', choices: {'': 'Any diary', npc: "An NPC's own", narrator: "The narrator's", player: 'Mine'}}]},
-        {event: 'relationship', label: "An NPC's feelings change", fields: [{key: 'npc', label: 'NPC', hint: 'Empty for any NPC', pick: 'npc'},
-            {key: 'direction', label: 'Which way', choices: {'': 'Either way', up: 'They like someone more', down: 'They like someone less'}}]},
         {event: 'script_finished', label: 'Another script ends', fields: [{key: 'script', label: 'Script', hint: 'Empty for any script', pick: 'scripts'},
             {key: 'status', label: 'How it ends', choices: {'': 'Any way', completed: 'It finishes', failed: 'It fails', cancelled: 'It is stopped', rewound: 'It is undone by a load'}}]},
         {event: 'event', label: 'A game or plugin event happens', fields: [{key: 'type', label: 'Event', hint: 'Pick one, or type plugin.<id>.<name>', required: true, pick: 'events'},

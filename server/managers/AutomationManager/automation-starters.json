@@ -108,22 +108,6 @@
       "trigger": {"event": "sees", "filter": {"npc": {"field": "who"}}, "once": false, "cooldown_minutes": 1440}
     },
     {
-      "id": "growing-trust",
-      "title": "Growing trust",
-      "description": "When an NPC comes to like you more, they say so and remember it.",
-      "fields": [{"name": "who", "type": "actor", "label": "NPC"}],
-      "script": {
-        "name": "Growing trust",
-        "description": "An NPC tells the player they trust them more, and remembers it.",
-        "params": [{"name": "who", "type": "actor", "description": "Who warms to the player"}],
-        "program": [
-          {"type": "say", "actor": {"param": "who"}, "mode": "improvise", "text": "You have come to trust the player more. Tell them so, briefly and in character."},
-          {"type": "remember", "npc": {"param": "who"}, "text": "I have come to trust the player more than before."}
-        ]
-      },
-      "trigger": {"event": "relationship", "filter": {"npc": {"field": "who"}, "direction": "up"}, "once": false, "cooldown_minutes": 240}
-    },
-    {
       "id": "call-for-help",
       "title": "Come when I call",
       "description": "When you say the words you choose, an NPC walks over to you and answers.",

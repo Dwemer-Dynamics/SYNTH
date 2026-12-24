@@ -26,10 +26,6 @@ function synth_worker_with_origin($db, array $job, callable $work, string $kind)
         \Synth\Bootstrap::set('SYNTH_REQUEST_EVENT', ['json'=>$event]);
         \Synth\Bootstrap::set('SYNTH_PROTOCOL_REQUEST_CLAIMED', true);
         \Synth\Bootstrap::forget('SYNTH_MEMORY_JOB_LEASE'); \Synth\Bootstrap::forget('SYNTH_MIDDLETERM_JOB_LEASE');
-        \Synth\Bootstrap::forget('SYNTH_RETAINED_GIFT_OWNER');
-        if ($kind==='relationship' && ($job['retained_gift'] ?? null)==='t' && ($event['type'] ?? '')==='action_result') {
-            \Synth\Bootstrap::set('SYNTH_RETAINED_GIFT_OWNER', $event);
-        }
         synth_protocol_assert_request_active();
         $context=synth_protocol_current_context($db,$event);
         if ($context===null || !is_array($context['target'])) return null;

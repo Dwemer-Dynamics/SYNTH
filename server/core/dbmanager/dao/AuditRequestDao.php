@@ -107,41 +107,6 @@ final class AuditRequestDao
     }
 
 
-    /** Relationship-connector rows in total. */
-    public function relationshipTotal(): int
-    {
-        return intval($this->connection()->fetchOne("SELECT COUNT(*) FROM public.core_audit_request WHERE connector LIKE '%Relationship%'"));
-    }
-
-    /** Relationship-connector rows created in the last hour. */
-    public function relationshipRecent(): int
-    {
-        return intval($this->connection()->fetchOne(
-            "SELECT COUNT(*) FROM public.core_audit_request WHERE connector LIKE '%Relationship%' AND created_at > NOW() - INTERVAL '1 hour'"
-        ));
-    }
-
-    /**
-     * One page of relationship-connector rows, newest first, optionally only requests whose JSON "type" starts with $type.
-     *
-     * @return list<array<string,mixed>>
-     */
-    public function relationshipPage(?string $type, int $limit, int $offset): array
-    {
-        $sql = 'SELECT rowid, created_at, request, result, connector, usage FROM public.core_audit_request'
-            ." WHERE connector LIKE '%Relationship%'";
-        $params = [];
-        if ($type !== null && $type !== '') {
-            $sql .= ' AND request LIKE ?';
-            $params[] = '%"type":"'.$type.'%';
-        }
-        $sql .= ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
-        $params[] = $limit;
-        $params[] = $offset;
-
-        return $this->connection()->fetchAllAssociative($sql, $params);
-    }
-
     /**
      * Cost per request type (the part of the connector after "/") for today, one date (Y-m-d) or one ISO week (YYYY-Www),
      * most expensive first.

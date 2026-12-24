@@ -59,10 +59,6 @@ bool record(const json::Value& argValue) {
     return value && *value >= 1 && static_cast<std::uint64_t>(*value) <= maxRecord;
 }
 
-// One listed character: an id and a name.
-bool character(const json::Value& argValue) {
-    return argValue.as_object().size() == 2 && record(required(argValue, "id")) && shownText(required(argValue, "name"), 512);
-}
 }  // namespace
 
 json::Value::Object NativeNpcEditor::owner() const {
@@ -72,9 +68,6 @@ json::Value::Object NativeNpcEditor::owner() const {
 
 std::string_view NativeNpcEditor::wireType() const {
     if (editor == "save") return "settings.npc.save.v1";
-    if (editor == "relations") return "settings.npc.relations.v1";
-    if (editor == "relation") return "settings.npc.relation.v1";
-    if (editor == "relationSave") return "settings.npc.relation.save.v1";
     if (editor == "schedules") return "settings.npc.schedules.v1";
     if (editor == "history") return "settings.npc.history.v1";
     if (editor == "historyAdd") return "settings.npc.history.add.v1";
@@ -109,18 +102,14 @@ bool NativeNpcEditor::accept(std::string_view argCommand, const NativeNpcEditor*
             const auto& name = required(command, "target").as_string();
             if (members.size() != 6 || name.empty() || name.size() > 64) return false;
             target = name;
-            // A refresh of the same listed NPC keeps the shown pair; decode drops it if the NPC changed.
             if (argPrevious && argPrevious->target == name) {
                 shown = argPrevious->shown;
-                pairOther = argPrevious->pairOther;
-                pairReversed = argPrevious->pairReversed;
-                pairRevision = argPrevious->pairRevision;
             }
             editor = op;
             request = next;
             return true;
         }
-        // Every other operation follows the last answered one and keeps its NPC, placement and shown pair.
+        // Every other operation follows the last answered one and keeps its NPC and placement.
         if (!argPrevious || argPrevious->editor.empty() || argPrevious->revision.empty() || !argPrevious->shown ||
             opening != argPrevious->opening || generation != argPrevious->generation || next != request ||
             next != argPrevious->request + 1 || required(command, "base").as_uint64() != argPrevious->request) return false;
@@ -134,36 +123,6 @@ bool NativeNpcEditor::accept(std::string_view argCommand, const NativeNpcEditor*
                     !columnText(name, value)) return false;
             columns = changes;
             used = 7;
-        } else if (op == "relations") {
-            const auto& query = required(command, "query").as_string();
-            const auto offset = required(command, "offset").as_uint64();
-            if (query.size() > 64 || !controlFree(query) || offset > 100000 || offset % 8) return false;
-            tabFields = {{"query", query}, {"offset", offset}};
-            used = 8;
-        } else if (op == "relation" || op == "relationSave") {
-            const auto other = required(command, "other").as_uint64();
-            const auto reversed = required(command, "reversed").as_bool();
-            if (!other || other > maxRecord) return false;
-            tabFields = {{"other", other}, {"reversed", reversed}};
-            used = 8;
-            if (op == "relationSave") {
-                // Only the pair the last answer showed, at its revision. The server validates the values themselves.
-                const auto affinity = integer(required(command, "affinity"));
-                const auto& type = required(command, "relationType").as_string();
-                const auto& detail = required(command, "relationDetail").as_string();
-                const auto& info = required(command, "customInfo").as_string();
-                if (argPrevious->pairRevision < 0 || other != argPrevious->pairOther || reversed != argPrevious->pairReversed ||
-                    !affinity || *affinity < -100 || *affinity > 100 || type.size() > 64 || !controlFree(type) ||
-                    detail.size() > 2048 || info.size() > 16384 || detail.find('\0') != std::string::npos ||
-                    info.find('\0') != std::string::npos) return false;
-                tabFields.emplace_back("expected", static_cast<std::uint64_t>(argPrevious->pairRevision));
-                tabFields.emplace_back("relation_type", type);
-                tabFields.emplace_back("affinity", *affinity);
-                tabFields.emplace_back("relation_detail", detail);
-                tabFields.emplace_back("custom_info", info);
-                tabFields.emplace_back("locked", required(command, "locked").as_bool());
-                used = 13;
-            }
         } else if (op == "history") {
             const auto offset = required(command, "offset").as_uint64();
             if (offset > 100000 || offset % 25) return false;
@@ -190,9 +149,6 @@ bool NativeNpcEditor::accept(std::string_view argCommand, const NativeNpcEditor*
         revision = argPrevious->revision;
         expected = argPrevious->revision;
         target = argPrevious->target;
-        pairOther = argPrevious->pairOther;
-        pairReversed = argPrevious->pairReversed;
-        pairRevision = argPrevious->pairRevision;
         editor = op;
         request = next;
         return true;
@@ -208,21 +164,12 @@ std::string NativeNpcEditor::unavailable() const {
     return json::write(message);
 }
 
-// Check a Relationships or Schedules answer and keep the pair a relationship save binds to.
+// Check a Schedules or History tab answer.
 void NativeNpcEditor::decodeTab(const json::Value& argValues, std::string_view argOutcome) {
     const auto check = [](bool argValid) {
         if (!argValid) throw std::invalid_argument{"invalid npc tab reply"};
     };
     const auto& values = argValues.as_object();
-    if (editor == "relations") {
-        const auto& self = required(argValues, "self");
-        const auto& npcs = required(argValues, "npcs").as_array();
-        check(argOutcome == "read" && values.size() == 4 && (self.is_null() || record(self)) && npcs.size() <= 8 &&
-            required(argValues, "total").as_uint64() <= 100000 + 8 &&
-            required(argValues, "offset") == required(json::Value{tabFields}, "offset"));
-        for (const auto& npc : npcs) check(character(npc));
-        return;
-    }
     if (editor == "schedules") {
         const auto& entries = required(argValues, "entries").as_array();
         check(argOutcome == "read" && values.size() == 3 && required(argValues, "available").is_bool() &&
@@ -254,31 +201,7 @@ void NativeNpcEditor::decodeTab(const json::Value& argValues, std::string_view a
         }
         return;
     }
-    const auto& pair = required(argValues, "pair");
-    check(values.size() == 1 && (editor == "relation" ? argOutcome == "read" || argOutcome == "refused" :
-        argOutcome == "saved" || argOutcome == "conflict" || argOutcome == "refused"));
-    if (pair.is_null()) {
-        check(argOutcome == "refused");
-        pairRevision = -1;
-        return;
-    }
-    const auto other = required(json::Value{tabFields}, "other").as_uint64();
-    const bool reversed = required(json::Value{tabFields}, "reversed").as_bool();
-    const auto& source = required(pair, "source");
-    const auto& target = required(pair, "target");
-    const auto affinity = integer(required(pair, "affinity"));
-    const auto stored = required(pair, "revision").as_uint64();
-    check(pair.as_object().size() == 9 && character(source) && character(target) &&
-        required(reversed ? source : target, "id").as_uint64() == other && required(pair, "stored").is_bool() &&
-        stored <= maxRecord && shownText(required(pair, "type"), 256) && affinity && *affinity >= -100 && *affinity <= 100 &&
-        shownText(required(pair, "relation_detail"), 2048) && shownText(required(pair, "custom_info"), 16384) &&
-        required(pair, "locked").is_bool());
-    // A saved pair always moves past the revision the save named.
-    if (argOutcome == "saved")
-        check(static_cast<std::int64_t>(stored) != integer(required(json::Value{tabFields}, "expected")).value_or(-1));
-    pairOther = other;
-    pairReversed = reversed;
-    pairRevision = static_cast<std::int64_t>(stored);
+    check(false);
 }
 
 std::string NativeNpcEditor::decode(std::string_view argBody, const json::Value::Object& argExpected) {
@@ -318,8 +241,6 @@ std::string NativeNpcEditor::decode(std::string_view argBody, const json::Value:
         // A read binds later saves to this NPC. A save answer must show the same NPC, at a new revision when saved.
         if (editor == "save") check(id == shown);
         if (outcome == "saved") check(required(npc, "revision").as_string() != expected);
-        // Another NPC's pair revision never carries over.
-        if (editor == "read" && id != shown) pairRevision = -1;
         revision = required(npc, "revision").as_string();
         shown = id;
     }
