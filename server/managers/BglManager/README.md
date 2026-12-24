@@ -692,3 +692,27 @@ The graph is a structural one: no passability, locks or walking cost. Far Harbor
   so the flat client can signal vendor container restocks before reading stock.
 - **64-bit `gamets` safety**: `BglLifeDao` binds `gamets` and `slot` parameters with explicit `bigint` casts so long
   playthroughs past `2^31` ticks store runs, diary entries, and letter receipts without 32-bit integer truncation.
+
+
+## Combat Encounters & Loot Resolution
+
+Background Life combat encounters use dedicated ledger tables (`public.core_bgl_combat_encounter`,
+`public.core_bgl_combat_participant`, `public.core_bgl_combat_receipt`, `public.core_bgl_combat_loot`, and
+`public.core_bgl_combat_transition`) kept strictly separate from `public.core_bgl_encounter` (social meetings and
+NPC-to-NPC conversations).
+
+- **Per-NPC Consent Rules (default `false`, never inherited)**: configured individually in the NPCs Editor
+  (`BGL_ENCOUNTER_PARTICIPATE`, `BGL_ENCOUNTER_INITIATE`, `BGL_ENCOUNTER_LETHAL` belonging strictly to the victim,
+  and `BGL_ENCOUNTER_LOOT` belonging strictly to the winner).
+- **Admission & Resolution**: `BglEncounterAdmission` enforces both participants' consent, initiator drive actions,
+  victim lethal consent, winner loot consent, and Fallout 4's 6-game-hour freshness window (`2,500,000` gamets where
+  `GAMETS_PER_DAY = 10,000,000`). `BglEncounterResolution` normalizes 2-actor JSON resolutions and automatically
+  downgrades unauthorized `dead` outcomes to `incapacitated`.
+- **Broker & Worker**: `BglEncounterBroker` dispatches `bgl.encounter.observe`, `bgl.encounter.apply`, and
+  `bgl.encounter.loot` over `NotifyGameRpcClient`, re-checking live per-NPC consent (`allowed: bool`) before every
+  write dispatch and never re-offering loot after an `unknown` or `partial` transfer receipt. `BglLifeWorker` resumes
+  in-flight encounters on the active session before new inner-life work, checks scheduled nearby opted-in pairs with
+  a peace-preferring confrontation prompt, and re-observes the exact 2-actor pair before reserving so
+  `outcome_operation_id` binds deterministically to the final `observation_id` UUID across restarts.
+- **Journal**: `BglJournal`, `BglPage`, and `roleplay-bgl.js` surface the `encounter` kind only for confirmed
+  `applied` receipts surviving the active save lineage.

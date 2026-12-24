@@ -55,6 +55,29 @@ SynthUi.page('npcs', ctx => {
     const MUSIC_PERFORMER = 'MUSIC_PERFORMER';
     const MUSIC_SINGING_VOICE = 'MUSIC_SINGING_VOICE';
     const BGL_NPC_HOME = 'BGL_NPC_HOME';
+    const BGL_ENCOUNTER_RULES = [
+        {
+            key: 'BGL_ENCOUNTER_PARTICIPATE',
+            label: 'Combat Participation',
+            note: 'Allow this NPC to take part in nearby Background Life combat encounters. Both NPCs must opt in.',
+        },
+        {
+            key: 'BGL_ENCOUNTER_INITIATE',
+            label: 'Initiate Combat',
+            note: 'Allow this participant to initiate a Background Life combat encounter when drive actions are active.',
+        },
+        {
+            key: 'BGL_ENCOUNTER_LETHAL',
+            label: 'Lethal Outcomes',
+            note: 'Allow this participant to die in a fight. Belongs strictly to this NPC; otherwise lethal outcomes become incapacitated.',
+        },
+        {
+            key: 'BGL_ENCOUNTER_LOOT',
+            label: 'Loot Encounters',
+            note: 'Allow this winner to take eligible plain, unequipped items from a defeated participant.',
+        },
+    ];
+    const bglEncounterRuleOn = (meta, key) => meta[key] === true;
     const BIO_REWRITE_FIELDS = [
         ['core', 'Summary Bio'],
         ['npc_static_bio', 'Backstory'],
@@ -765,7 +788,22 @@ SynthUi.page('npcs', ctx => {
             homePlaceError.hidden = true;
             homePlace.setAttribute('aria-invalid', 'false');
         });
-        return {node, musicNode, homeNode, thoughts, recollections, greeting, dynamic, fieldBoxes, musicPerformer, musicVoice, validateMusicVoice, homePlace, resolveHomePlace, notes, refresh};
+        const encounterBoxes = {};
+        const encounterNode = h('fieldset', {class: 'npcs-group is-wide', 'data-bgl-encounter-rules': ''},
+            h('legend', {text: 'Background Life · Encounter Rules'}),
+            h('p', {class: 'synth-muted', text: 'Both NPCs must allow combat. Starting a fight also requires drive actions. Lethal outcomes apply strictly to this NPC as victim, and loot lets this NPC take items after winning. All four rules are per-NPC only and default off.'}));
+        for (const rule of BGL_ENCOUNTER_RULES) {
+            const id = 'npc-bgl-' + rule.key.toLowerCase();
+            const noteId = id + '-note';
+            const box = h('input', {type: 'checkbox', role: 'switch', id, name: 'bgl_' + rule.key.toLowerCase(), 'data-bgl-encounter-rule': rule.key, 'aria-describedby': noteId});
+            const note = h('small', {class: 'synth-muted', id: noteId, text: rule.note});
+            encounterNode.append(h('div', {class: 'npcs-field npcs-row', 'data-bgl-encounter-row': rule.key},
+                h('span', {class: 'npcs-row-name'}, h('label', {for: id, text: rule.label})),
+                box,
+                note));
+            encounterBoxes[rule.key] = box;
+        }
+        return {node, musicNode, homeNode, encounterNode, encounterBoxes, thoughts, recollections, greeting, dynamic, fieldBoxes, musicPerformer, musicVoice, validateMusicVoice, homePlace, resolveHomePlace, notes, refresh};
     };
 
     // Update now (P13b): POST /edit/npc/{id}/profile-refresh wakes the game, which refreshes this NPC's dynamic profile
@@ -867,13 +905,17 @@ SynthUi.page('npcs', ctx => {
         const savedHome = typeof savedMeta[BGL_NPC_HOME] === 'string' ? savedMeta[BGL_NPC_HOME].trim() : '';
         const nextHome = overrides.homePlace.value.trim();
         const homeChanged = nextHome !== savedHome;
-        const musicChanged = performerChanged || voiceChanged || homeChanged;
+        const encounterChanged = BGL_ENCOUNTER_RULES.some(rule => overrides.encounterBoxes[rule.key].checked !== bglEncounterRuleOn(savedMeta, rule.key));
+        const musicChanged = performerChanged || voiceChanged || homeChanged || encounterChanged;
         if (editor.id === null) {
             const initialMeta = {};
             if (ticked.length) initialMeta.DYNAMIC_PROFILE_FIELDS = ticked;
             if (nextPerformer) initialMeta[MUSIC_PERFORMER] = nextPerformer;
             if (nextVoice) initialMeta[MUSIC_SINGING_VOICE] = nextVoice;
             if (nextHome) initialMeta[BGL_NPC_HOME] = nextHome;
+            for (const rule of BGL_ENCOUNTER_RULES) {
+                if (overrides.encounterBoxes[rule.key].checked) initialMeta[rule.key] = true;
+            }
             if (Object.keys(initialMeta).length) out.metadata = initialMeta;
         } else if (itemChanged || musicChanged) {
             const nextMeta = {...savedMeta};
@@ -903,6 +945,12 @@ SynthUi.page('npcs', ctx => {
             if (homeChanged) {
                 if (nextHome) nextMeta[BGL_NPC_HOME] = nextHome;
                 else delete nextMeta[BGL_NPC_HOME];
+            }
+            if (encounterChanged) {
+                for (const rule of BGL_ENCOUNTER_RULES) {
+                    if (overrides.encounterBoxes[rule.key].checked) nextMeta[rule.key] = true;
+                    else delete nextMeta[rule.key];
+                }
             }
             out.metadata = nextMeta;
         } else if (dynamicFieldsChanged) {
@@ -1114,6 +1162,10 @@ SynthUi.page('npcs', ctx => {
         if (!changed(overrides.homePlace)) {
             overrides.homePlace.value = typeof metaForMusic[BGL_NPC_HOME] === 'string' ? metaForMusic[BGL_NPC_HOME] : '';
         }
+        for (const rule of BGL_ENCOUNTER_RULES) {
+            const box = overrides.encounterBoxes[rule.key];
+            if (!changed(box)) box.checked = bglEncounterRuleOn(metaForMusic, rule.key);
+        }
         if (editor.itemSettings) {
             const meta = objectOf(record.metadata);
             for (const setting of ITEM_SETTINGS) {
@@ -1212,7 +1264,7 @@ SynthUi.page('npcs', ctx => {
         );
         panels.schedule.append(h('div', {class: 'npcs-section is-wide', 'data-schedule': ''}));
         panels.tasks.append(h('div', {class: 'npcs-section is-wide', 'data-tasks': ''}));
-        panels.life.append(overrides.homeNode);
+        panels.life.append(overrides.homeNode, overrides.encounterNode);
         panels.history.append(h('div', {class: 'npcs-section is-wide', 'data-revisions': ''}));
         panels.history.append(h('section', {class: 'npcs-section is-wide'},
             h('h3', {class: 'npcs-subhead', text: 'Snapshots'}),

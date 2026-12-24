@@ -206,7 +206,7 @@ final class NativeProfileEditor {
         foreach (ConfigManager::shared()->definitions() as $key => $definition) {
             $type = $definition['type'];
             $options = $definition['options'];
-            if ($definition['global_only'] || $definition['readonly'] || in_array($key, self::RESERVED, true)
+            if ($definition['global_only'] || !empty($definition['npc_only']) || $definition['readonly'] || in_array($key, self::RESERVED, true)
                 || !preg_match(self::KEY, (string) $key) || !in_array($type, ['boolean', 'integer', 'number', 'select'], true)
                 || ($type === 'select' && (!is_array($options) || $options === [] || count($options) > 64))) {
                 continue;

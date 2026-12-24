@@ -19,7 +19,7 @@ SynthUi.page('bgl', ctx => {
     const CELL = 4096;
     const LIMIT = 100;
     const KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move', conversation: 'Conversation',
-        meeting: 'Meeting', work: 'Work', rest: 'Rest', plan: 'Plan'};
+        encounter: 'Encounter', meeting: 'Meeting', work: 'Work', rest: 'Rest', plan: 'Plan'};
     const STATES = {travel: 'Travelling', stay: 'Kept by Background Life', own: 'Own routine'};
     const STAY_WORDS = {work: 'working at', sell: 'selling at', buy: 'buying at', socialize: 'with others at', rest: 'resting at'};
     const local = value => SynthUi.formatLocalTime(value);

@@ -250,7 +250,7 @@ const synthSettingsLayout = (() => {
                     ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, unit: 'NPCs', more: true, help: 'Most NPCs that think in one run. The others wait for the next.'}],
                     ['BGL_HISTORY_TRAVEL', {more: true}], ['BGL_HISTORY_DIARY', {more: true}], ['BGL_HISTORY_TRADE', {more: true}]]],
                 // CHIM 4's bgl.schedule, bgl.control, bgl.relation, bgl.economy, bgl.job, bgl.job_item and bgl.home. CHIM's Real economy is left out: moving caps and goods between unloaded NPCs is not verified in Fallout 4.
-                ['Background Life NPC Defaults', 'Defaults for every Background Life NPC; an NPC can set its own.', ['BGL_NPC_SCHEDULE',
+                ['Background Life NPC Defaults', 'Defaults for every Background Life NPC; an NPC can set its own. Per-NPC Combat Encounter rules (all off by default) are set individually in the NPCs Editor.', ['BGL_NPC_SCHEDULE',
                     'BGL_NPC_CONTROL', 'BGL_NPC_RELATION', ['BGL_ECONOMY', {choices: ['Off', 'Simulate'], help: 'Off: no trading. Simulate: NPCs set to Drive work and trade caps off screen. Nothing changes in your game. Needs Allow Drive Control.'}],
                     ['BGL_NPC_JOB', {help: 'The job an NPC works at. It sets what a work shift earns. Needs Allow Drive Control and Economy.'}],
                     ['BGL_NPC_JOB_ITEM', {help: 'What a farmer or scavenger brings back. Caps: the shift earns caps instead.'}],
@@ -440,7 +440,7 @@ const synthSettingsLayout = (() => {
             INTERACT_MAX_RANGE: 'Interact Reach', INTERACT_MAX_STEPS: 'Most Effects Per Action', INTERACT_NPC_REACTION: 'NPC Reactions',
             BGL_AUTO_ENROLL: 'Add NPCs You Know To Background Life', BGL_AUTO_ENROLL_MIN_LINES: 'Lines Before An NPC Is Added',
             BGL_AUTO_DRIVE: 'Let SYNTH Move Added NPCs (Experimental)', BGL_AUTO_DRIVE_MIN_LINES: 'Lines Before SYNTH May Move An NPC',
-            BGL_LIFE_PERIOD_HOURS: 'Time Between Runs', BGL_LIFE_CALLS_PER_HOUR: 'AI Requests Per Hour', BGL_ENCOUNTERS: 'NPCs Meet Each Other',
+            BGL_LIFE_PERIOD_HOURS: 'Time Between Runs', BGL_LIFE_CALLS_PER_HOUR: 'AI Requests Per Hour', BGL_ENCOUNTERS: 'NPCs Meet Each Other', BGL_ENCOUNTER_PARTICIPATE: 'Combat Participation', BGL_ENCOUNTER_INITIATE: 'Initiate Combat', BGL_ENCOUNTER_LETHAL: 'Lethal Outcomes', BGL_ENCOUNTER_LOOT: 'Loot Encounters',
             BGL_CONVERSATIONS: 'NPCs Talk To Each Other', BGL_CONVERSATIONS_PER_DAY: 'NPC Talks Per Day', BGL_DRIVE: 'Allow Drive Control',
             BGL_ROSTER_MAX: 'Most Background Life NPCs', BGL_TRACK_MINUTES: 'Time Between Position Reads', BGL_LIFE_NPCS_PER_RUN: 'NPCs Per Run',
             BGL_NPC_JOB_ITEM: 'Job Item', BGL_NPC_HOME: 'Home Place', BGL_MAX_AWAKE_HOURS: 'Longest Time Awake', BGL_SALE_PRICE: 'Sale Price',
@@ -1754,7 +1754,7 @@ SynthUi.page('settings', ctx => {
             if (key.startsWith('narrator:')) return narrationRow(key, extra, category, sectionTitle, tab);
             if (key === NPC_VOICE) return npcVoiceRow(category, sectionTitle, tab);
             const definition = byKey[key];
-            if (!definition) return null;
+            if (!definition || definition.npc_only) return null;
             const {id, aliases} = destinations.get(key);
             const label = labelFor(key, labels);
             const chance = chances.has(key);

@@ -172,6 +172,7 @@ final class BglHistoryDao
         $read = BglLifeDao::visible('r');
         $met = BglLifeDao::visible('c');
         $activity = BglLifeDao::visible('a');
+        $combat = BglLifeDao::visible('ce');
         return $this->connection()->fetchAllAssociative(
             BglLifeDao::lineage() . ",
             selected AS (
@@ -207,9 +208,41 @@ final class BglHistoryDao
                            'goods', a.goods, 'goods_count', a.goods_count, 'caps', a.caps, 'reason', a.reason)
                 FROM public.core_bgl_activity a JOIN selected USING (npc_form_id)
                 WHERE a.playthrough_id = :playthrough AND $activity
+                UNION ALL
+                SELECT ce.encounter_id AS id,
+                       GREATEST(ce.gamets, MAX(r.gamets)) AS gamets,
+                       GREATEST(ce.created_at, MAX(r.created_at)) AS created_at,
+                       CASE WHEN EXISTS (SELECT 1 FROM selected s WHERE s.npc_form_id = ce.initiator_form_id)
+                            THEN ce.initiator_form_id ELSE ce.target_form_id END AS npc_form_id,
+                       'encounter' AS kind,
+                       jsonb_build_object(
+                           'initiator_form_id', ce.initiator_form_id,
+                           'target_form_id', ce.target_form_id,
+                           'initiator_name', COALESCE(MAX(pi.npc_name), ce.initiator_form_id),
+                           'target_name', COALESCE(MAX(pt.npc_name), ce.target_form_id),
+                           'initiator_outcome', MAX(r.detail) FILTER (WHERE r.kind = 'outcome' AND r.subject_key = ce.initiator_form_id),
+                           'target_outcome', MAX(r.detail) FILTER (WHERE r.kind = 'outcome' AND r.subject_key = ce.target_form_id),
+                           'result', ce.result,
+                           'winning_side', ce.winning_side,
+                           'items_taken', COALESCE(SUM(CASE WHEN r.kind = 'loot' AND r.detail ~ '^[0-9]+$' THEN r.detail::int ELSE 0 END), 0),
+                           'narrative', ce.narrative
+                       ) AS detail
+                FROM public.core_bgl_combat_encounter ce
+                JOIN public.core_bgl_combat_receipt r
+                  ON r.encounter_id = ce.encounter_id AND r.status = 'applied'
+                LEFT JOIN public.core_bgl_combat_participant pi
+                  ON pi.encounter_id = ce.encounter_id AND pi.npc_form_id = ce.initiator_form_id
+                LEFT JOIN public.core_bgl_combat_participant pt
+                  ON pt.encounter_id = ce.encounter_id AND pt.npc_form_id = ce.target_form_id
+                WHERE ce.playthrough_id = :playthrough AND $combat
+                  AND (
+                      EXISTS (SELECT 1 FROM selected s WHERE s.npc_form_id = ce.initiator_form_id)
+                      OR EXISTS (SELECT 1 FROM selected s WHERE s.npc_form_id = ce.target_form_id)
+                  )
+                GROUP BY ce.encounter_id
             ) history
             ORDER BY gamets DESC, created_at DESC,
-                CASE kind WHEN 'sent' THEN 6 WHEN 'letter' THEN 6 WHEN 'diary' THEN 5 WHEN 'meeting' THEN 4
+                CASE kind WHEN 'encounter' THEN 7 WHEN 'sent' THEN 6 WHEN 'letter' THEN 6 WHEN 'diary' THEN 5 WHEN 'meeting' THEN 4
                     WHEN 'activity' THEN CASE WHEN detail->>'action' IN ('travel', 'socialize') THEN 3 ELSE 2 END
                     ELSE 1 END DESC,
                 id DESC, kind LIMIT 100",
