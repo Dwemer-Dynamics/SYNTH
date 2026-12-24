@@ -33,7 +33,12 @@ public:
     }
 
     // Game pump: the runtime generation new locks belong to, or 0 while no session runs.
-    void open(std::uint64_t generation) noexcept { generation_.store(generation, std::memory_order_release); }
+    // Clears stale/teardown entries whenever the generation changes or closes to 0.
+    void open(std::uint64_t generation) noexcept {
+        if (generation_.exchange(generation, std::memory_order_acq_rel) != generation) {
+            try { clear(); } catch (...) {}
+        }
+    }
 
     // Clears all lock entries (e.g. on save load / revert or in tests).
     void clear() {

@@ -92,6 +92,32 @@ namespace synth {
         return found->second;
     }
 
+    std::optional<PhysicalDiaries::Entry> PhysicalDiaries::open_book(std::uint32_t owner_form_id,
+                                                                     std::string_view display_name) const {
+        std::scoped_lock lock{mutex_};
+        if (!enabled_ || invalid_save_) return std::nullopt;
+        if (owner_form_id != 0U) {
+            for (const auto author_id : authors_) {
+                if (author_id == 0U) continue;
+                const auto found = pages_.find(author_id);
+                if (found != pages_.end() &&
+                    (author_id == owner_form_id || found->second.actor_form_id == owner_form_id)) {
+                    return found->second;
+                }
+            }
+        }
+        if (!display_name.empty()) {
+            for (const auto author_id : authors_) {
+                if (author_id == 0U) continue;
+                const auto found = pages_.find(author_id);
+                if (found != pages_.end() && found->second.title == display_name) {
+                    return found->second;
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
     std::string PhysicalDiaries::format_pages(std::string_view title, std::string_view body) {
         auto escape = [](std::string_view text) {
             std::string out;
@@ -109,9 +135,12 @@ namespace synth {
 
     std::pair<std::uint32_t, std::vector<std::uint8_t>> PhysicalDiaries::serialize() const {
         std::scoped_lock lock{mutex_};
+        if (invalid_save_) return {0U, {}};
+        const bool any_assigned = std::ranges::any_of(authors_, [](std::uint32_t id) { return id != 0U; });
+        if (!any_assigned) return {RECORD_VERSION, {}};
         std::vector<std::uint8_t> bytes(CAPACITY * sizeof(std::uint32_t));
         std::memcpy(bytes.data(), authors_.data(), bytes.size());
-        return {invalid_save_ ? 0U : RECORD_VERSION, std::move(bytes)};
+        return {RECORD_VERSION, std::move(bytes)};
     }
 
     bool PhysicalDiaries::deserialize(std::uint32_t version, std::span<const std::uint8_t> bytes) {

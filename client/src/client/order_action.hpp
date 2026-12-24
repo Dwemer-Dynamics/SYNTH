@@ -28,6 +28,40 @@ namespace synth::client {
 // Set Pace's closed argument: default (the Follow package as authored), walk, jog or run.
 inline constexpr std::array<std::string_view, 4> kOrderPaces{"default", "walk", "jog", "run"};
 
+// 20-slot companion order local FormID layout matching client/plugin/build_gameplay.py:
+// slots 0..3 live in SYNTH_OrderOwnership (0xC00), slots 4..19 in SYNTH_OrderOwnershipExtra (0xE00).
+inline constexpr std::size_t kBaseOrderSlots = 4;
+inline constexpr std::size_t kExtraOrderSlots = 16;
+inline constexpr std::size_t kTotalOrderSlots = kBaseOrderSlots + kExtraOrderSlots;
+
+[[nodiscard]] constexpr std::uint32_t order_quest_local_id(std::size_t slot) noexcept {
+    return slot < kBaseOrderSlots ? 0x00000C00U : (slot < kTotalOrderSlots ? 0x00000E00U : 0U);
+}
+
+[[nodiscard]] constexpr std::uint32_t order_follow_local_id(std::size_t slot, std::uint8_t pace) noexcept {
+    if (slot >= kTotalOrderSlots || pace > 3U) return 0U;
+    if (slot < kBaseOrderSlots) {
+        const auto s = static_cast<std::uint32_t>(slot);
+        return pace == 0U ? 0x00000C10U + s : 0x00000C30U + (pace - 1U) * static_cast<std::uint32_t>(kBaseOrderSlots) + s;
+    }
+    const auto s = static_cast<std::uint32_t>(slot - kBaseOrderSlots);
+    return pace == 0U ? 0x00000E10U + s : 0x00000E30U + (pace - 1U) * static_cast<std::uint32_t>(kExtraOrderSlots) + s;
+}
+
+[[nodiscard]] constexpr std::uint32_t order_sit_local_id(std::size_t slot) noexcept {
+    if (slot >= kTotalOrderSlots) return 0U;
+    return slot < kBaseOrderSlots
+        ? 0x00000C20U + static_cast<std::uint32_t>(slot)
+        : 0x00000E20U + static_cast<std::uint32_t>(slot - kBaseOrderSlots);
+}
+
+[[nodiscard]] constexpr std::uint32_t order_follow_actor_local_id(std::size_t slot) noexcept {
+    if (slot >= kTotalOrderSlots) return 0U;
+    return slot < kBaseOrderSlots
+        ? 0x00000C40U + static_cast<std::uint32_t>(slot)
+        : 0x00000E60U + static_cast<std::uint32_t>(slot - kBaseOrderSlots);
+}
+
 // Advertised only by a runtime whose adapter applies and observes the orders (orders_ready()).
 inline void append_order_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant, bool orders_ready) {
     if ((variant == core::RuntimeVariant::flat || variant == core::RuntimeVariant::vr) && orders_ready) {
@@ -199,23 +233,29 @@ private:
     } else if (action.name == "go_through") {
         const auto& args = action.arguments.as_object();
         const auto* door = action.arguments.find("door");
-        if (!door || !door->is_string() || door->as_string().empty() || door->as_string().size() > 160)
+        if (!door || !door->is_string() || door->as_string().empty() || door->as_string().size() > 128)
             throw std::invalid_argument{"go_through requires a non-empty door name"};
         target_name = door->as_string();
         std::size_t expected = 1;
         if (const auto* ref = action.arguments.find("door_ref")) {
             ++expected;
-            if (!ref->is_string() || ref->as_string().size() != 10 || !ref->as_string().starts_with("0x"))
-                throw std::invalid_argument{"go_through door_ref must be a canonical 0x FormID"};
-            const auto parsed_ref = std::from_chars(ref->as_string().data() + 2, ref->as_string().data() + 10, extra_form, 16);
-            if (parsed_ref.ec != std::errc{} || parsed_ref.ptr != ref->as_string().data() + 10 || extra_form == 0)
-                throw std::invalid_argument{"go_through door_ref is invalid"};
+            if (!ref->is_object() || ref->as_object().size() != 2U)
+                throw std::invalid_argument{"go_through door_ref must be a {form_id, origin_plugin} object"};
+            const auto* fid = ref->find("form_id");
+            const auto* plug = ref->find("origin_plugin");
+            if (!fid || !fid->is_string() || fid->as_string().size() != 10 || !fid->as_string().starts_with("0x") ||
+                !plug || !plug->is_string() || plug->as_string().empty() || plug->as_string().size() > 255)
+                throw std::invalid_argument{"go_through door_ref requires canonical form_id and origin_plugin"};
+            const auto parsed_ref = std::from_chars(fid->as_string().data() + 2, fid->as_string().data() + 10, extra_form, 16);
+            if (parsed_ref.ec != std::errc{} || parsed_ref.ptr != fid->as_string().data() + 10 || extra_form == 0)
+                throw std::invalid_argument{"go_through door_ref form_id is invalid"};
+            extra_plugin = plug->as_string();
         }
         if (args.size() != expected) throw std::invalid_argument{"go_through received unexpected arguments"};
     } else if (action.name == "travel_to") {
         const auto& args = action.arguments.as_object();
         const auto* dest = action.arguments.find("destination");
-        if (!dest || !dest->is_string() || dest->as_string().empty() || dest->as_string().size() > 160)
+        if (!dest || !dest->is_string() || dest->as_string().empty() || dest->as_string().size() > 128)
             throw std::invalid_argument{"travel_to requires a non-empty destination name"};
         target_name = dest->as_string();
         std::size_t expected = 1;

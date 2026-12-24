@@ -11,6 +11,7 @@
 #include "audio/native_playback.hpp"
 #include "client/synth_client.hpp"
 #if !defined(SYNTH_WITH_F4SEVR)
+#include "features/books/PhysicalDiaries.h"
 #include "features/settings/StarBridge.h"
 #else
 #include "features/settings/McmSettings.h"
@@ -267,7 +268,8 @@ public:
                           configuration_.vr_context.hypnosis,
                           configuration_.vr_context.detail_events && core::vr_native_context::detail_events.load(),
                           configuration_.vr_context.location_catalog && core::vr_native_context::location_catalog.load()),
-                      .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
+                      .request_timeout_ms = SynthClient::effective_llm_reply_timeout_ms(
+                          configuration_.behavior.ai_response_timeout_seconds * 1000U),
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
                       .notify_wake_changed = [this](std::uint16_t port) { on_notify_wake(port); },
@@ -392,6 +394,9 @@ public:
                            const core::CancellationToken& cancellation) {
                         return vision_.describe_action(*std::static_pointer_cast<VisualCapture::ActionCapture>(capture),
                                                        action.action_id, cancellation);
+                    },
+                    [this](Snapshot scene, core::WorldEvent event) {
+                        (void)observations_.observe_world_events(std::move(scene), {std::move(event)});
                     }}},
           rechat_{{configuration_, client_, network_, requests_, speech_, context_, social_, actions_, dialogue_,
                    conversation_holds_, *trace_, terminal_, runtime_paused_,
@@ -897,6 +902,32 @@ public:
                     if (status == 200) book = DiaryBook::decode(body, read, receipt->playthrough_id, receipt->session_id);
                 } catch (const std::exception&) {}
                 if (diary_receipt(token) != receipt) return publish(std::nullopt);
+#if !defined(SYNTH_WITH_F4SEVR)
+                if (book && client_.physical_diaries_ready() && read.role == "npc" &&
+                    read.kind == DiaryBookRead::Kind::book && read.actor != 0 &&
+                    read.actor <= 0xFFFFFFFFULL && !book->entries.empty()) {
+                    const auto author_id = static_cast<std::uint32_t>(read.actor);
+                    std::string body;
+                    for (const auto& entry : book->entries) {
+                        if (!body.empty()) body += "\n\n";
+                        if (!entry.date.empty()) {
+                            body += entry.date;
+                            if (!entry.time.empty()) body += " " + entry.time;
+                            body += "\n";
+                        }
+                        if (!entry.topic.empty()) body += entry.topic + "\n";
+                        body += entry.content;
+                        if (body.size() >= PhysicalDiaries::MAX_BODY_BYTES) {
+                            body.resize(PhysicalDiaries::MAX_BODY_BYTES);
+                            break;
+                        }
+                    }
+                    if (!body.empty() && PhysicalDiaries::get().assign_slot(author_id).has_value()) {
+                        (void)PhysicalDiaries::get().upsert_pages(
+                            author_id, PhysicalDiaries::Entry{"Diary", std::move(body), {}, author_id});
+                    }
+                }
+#endif
                 publish(std::move(book));
             }) == tasks::SubmitResult::accepted;
     }
@@ -2059,7 +2090,8 @@ public:
         const bool quiet = allowed && line && !voice.empty() && connection_ready() && !halting() &&
             !runtime_paused_.load() && !composing_.load() && !dialogue_.recording() && !requests_.responses() &&
             !speech_.jobs_active() && speech_.captions_idle() &&
-            !MouthBusy::get().is_busy(line->speaker.form_id, generation);
+            !MouthBusy::get().is_busy(line->speaker.form_id, generation) &&
+            !ActorLocks::get().is_speech_locked(line->speaker.form_id, generation);
         const auto decision = dubs_.observe(generation, line, absent, voice, quiet);
         if (decision.change != AuthoredDubs::Change::keep) speech_.stop_dub();
         if (decision.change == AuthoredDubs::Change::start) speech_.start_dub(current_turn_token(), *decision.samples);
@@ -2069,6 +2101,7 @@ public:
     void stop_dialogue() {
         if (terminal_.load(std::memory_order_acquire)) return;
         speech_.stop_dub();
+        speech_.clear_player_echo();
         silent_lines_.clear();
         observations_.clear_enemy_awareness();
         cancel_voice_capture();
@@ -2613,6 +2646,11 @@ public:
         if (!requests_.submit_voice(std::move(snapshot), std::move(voice->wave), target, controls, deadline, voice->turn,
                                     std::move(voice->name_candidates)))
             return false;
+        {
+            std::scoped_lock lock{hide_subtitle_mutex_};
+            hide_subtitle_turn_ = PlayerDialogue::should_hide_player_subtitle(controls)
+                ? voice->turn : core::CancellationToken{};
+        }
         if (voice->object_npc && admitted) {
             if (const auto presence = object_npcs_.find_speaker(*admitted, target)) {
                 object_npcs_.watch_reply(presence->speaker_form_id, presence->base_form_id,
@@ -2824,6 +2862,10 @@ public:
         if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent, chat_composing,
                                   turn->object_npc))
             return false;
+        if (turn->hide_subtitle) {
+            std::scoped_lock lock{hide_subtitle_mutex_};
+            hide_subtitle_turn_ = current_turn_token();
+        }
         // The turn just admitted on this game thread is the current one.
         if (turn->target && !turn->object_npc) attend_player(target, player, turn->controls, current_turn_token());
         if (turn->target && turn->controls.audience == protocol_native::AudienceIntent::normal)
@@ -2982,6 +3024,11 @@ private:
         const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
         const auto owner = begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line);
+        {
+            std::scoped_lock lock{hide_subtitle_mutex_};
+            hide_subtitle_turn_ = PlayerDialogue::should_hide_player_subtitle(controls)
+                ? owner : core::CancellationToken{};
+        }
         if (private_object) dialogue_.mark_private_object_capture(owner, true);
         if (FillerAdmission::available(filler_variant_) && retained_controls && intent == protocol_native::TextIntent::conversation &&
             controls.mode == "STANDARD" && controls.audience == protocol_native::AudienceIntent::normal &&
@@ -3673,8 +3720,14 @@ private:
                 }
             }
             // VR shows this caption from its subtitle frame, so a cancelled or replaced turn never displays.
+            bool hide_player_subtitle{};
+            {
+                std::scoped_lock lock{hide_subtitle_mutex_};
+                hide_player_subtitle = hide_subtitle_turn_.generation().valid() &&
+                    !hide_subtitle_turn_.is_cancelled() && hide_subtitle_turn_.same_owner(owner);
+            }
             const auto caption = speech_.make_caption(line, *dialogue, cancellation, snapshot, combat_bark, conversation_holds_,
-                                                      companion_start_by);
+                                                      companion_start_by, {}, hide_player_subtitle);
             const bool social_reply=social_.track(line,caption);
             if (const auto* reader = std::get_if<protocol_native::Identity>(&dialogue->speaker);
                 reader && snapshot->variant() == core::RuntimeVariant::flat) reading_.note_line(line, *reader, caption);
@@ -4033,6 +4086,8 @@ private:
     // Who replied since the last background snapshot; filled on the network lane, drained on the game thread.
     std::mutex npc_replies_mutex_;
     std::vector<std::string> npc_replies_;
+    std::mutex hide_subtitle_mutex_;
+    core::CancellationToken hide_subtitle_turn_;
     AutoPortraits portraits_;
     // Game thread: whether a game menu (the Pip-Boy included) was open last frame; Use PipVision never captures then.
     std::atomic_bool menu_open_{};

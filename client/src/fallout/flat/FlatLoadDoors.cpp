@@ -7,6 +7,7 @@
 
 #include <RE/D/DoorTeleportData.h>
 #include <RE/E/ExtraTeleport.h>
+#include <RE/L/LOCK_LEVEL.h>
 #include <RE/R/REFR_LOCK.h>
 
 #include <algorithm>
@@ -25,25 +26,26 @@ namespace synth::adapters::commonlib {
         }
 
         [[nodiscard]] std::string clean_label(std::string_view raw) {
+            constexpr std::size_t kMaxLabelBytes = 128U;
             std::string out;
-            out.reserve(std::min<std::size_t>(raw.size(), 160U));
+            out.reserve(std::min<std::size_t>(raw.size(), kMaxLabelBytes));
             bool space = true;
             for (const unsigned char ch : raw) {
                 if (ch < 0x20U || ch == 0x7FU) {
-                    if (!space && out.size() < 160U) {
+                    if (!space && out.size() < kMaxLabelBytes) {
                         out.push_back(' ');
                         space = true;
                     }
                     continue;
                 }
                 if (ch == ' ') {
-                    if (!space && out.size() < 160U) {
+                    if (!space && out.size() < kMaxLabelBytes) {
                         out.push_back(' ');
                         space = true;
                     }
                     continue;
                 }
-                if (out.size() >= 160U) break;
+                if (out.size() >= kMaxLabelBytes) break;
                 out.push_back(static_cast<char>(ch));
                 space = false;
             }
@@ -53,7 +55,16 @@ namespace synth::adapters::commonlib {
 
         [[nodiscard]] bool door_locked(RE::TESObjectREFR& door) {
             auto* lock = door.GetLock();
-            return lock != nullptr && (lock->flags & static_cast<std::uint8_t>(RE::REFR_LOCK::Flags::kLocked)) != 0U;
+            return lock != nullptr && lock->GetLockLevel(&door) != RE::LOCK_LEVEL::kUnlocked;
+        }
+
+        [[nodiscard]] bool plugin_equals(std::string_view left, std::string_view right) noexcept {
+            const auto fold = [](unsigned char c) noexcept {
+                return c >= 'A' && c <= 'Z' ? static_cast<unsigned char>(c + ('a' - 'A')) : c;
+            };
+            return std::ranges::equal(left, right, [&](unsigned char a, unsigned char b) {
+                return fold(a) == fold(b);
+            });
         }
 
         [[nodiscard]] bool actor_owns_door(RE::Actor& actor, RE::TESObjectREFR& door) {
@@ -120,15 +131,22 @@ namespace synth::adapters::commonlib {
         }
         std::vector<RE::TESObjectCELL*> interiors{start};
         for (std::size_t index = 0; index < interiors.size(); ++index) {
-            std::vector<RE::NiPointer<RE::TESObjectREFR>> far_doors;
-            interiors[index]->ForEachReference([&far_doors](RE::TESObjectREFR* reference) {
-                if (reference && !reference->IsDeleted() && !reference->IsDisabled()) {
-                    if (auto linked = linked_door(*reference)) {
-                        far_doors.push_back(std::move(linked));
-                    }
+            // Collect scalar FormIDs only under the cell spinlock; inspect extraRWLock / teleport outside it.
+            std::vector<std::uint32_t> ref_ids;
+            interiors[index]->ForEachReference([&ref_ids](RE::TESObjectREFR* reference) {
+                if (reference && !reference->IsDeleted() && !reference->IsDisabled() && reference->extraList) {
+                    if (const auto id = reference->GetFormID(); id != 0U) ref_ids.push_back(id);
                 }
                 return RE::BSContainer::ForEachResult::kContinue;
             });
+            std::vector<RE::NiPointer<RE::TESObjectREFR>> far_doors;
+            for (const auto id : ref_ids) {
+                auto* reference = RE::TESForm::GetFormByID<RE::TESObjectREFR>(id);
+                if (!reference || reference->IsDeleted() || reference->IsDisabled()) continue;
+                if (auto linked = linked_door(*reference)) {
+                    far_doors.push_back(std::move(linked));
+                }
+            }
             for (const auto& far_door : far_doors) {
                 auto* cell = cell_of(*far_door);
                 if (!cell) continue;
@@ -161,18 +179,15 @@ namespace synth::adapters::commonlib {
         if (limit == 0U || !start_cell || !tes) return result;
         const auto origin = actor.GetPosition();
         const bool from_inside = start_cell->IsInterior();
-        std::vector<RE::TESObjectREFR*> doors;
-        const auto collect = [&doors](RE::TESObjectREFR* reference) {
+        // Collect scalar FormIDs only under the cell spinlock; resolve & inspect extraRWLock outside it.
+        std::vector<std::uint32_t> door_ids;
+        const auto collect = [&door_ids](RE::TESObjectREFR* reference) {
             if (!reference || reference->IsDeleted() || reference->IsDisabled() || !reference->extraList) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
-            bool has_teleport = false;
-            {
-                const TryReadLock lock{reference->extraList->extraRWLock};
-                if (lock.owns_lock()) has_teleport = reference->extraList->extraData.HasType(RE::ExtraTeleport::TYPE);
-            }
-            if (has_teleport && std::ranges::find(doors, reference) == doors.end()) {
-                doors.push_back(reference);
+            const auto id = reference->GetFormID();
+            if (id != 0U && std::ranges::find(door_ids, id) == door_ids.end()) {
+                door_ids.push_back(id);
             }
             return RE::BSContainer::ForEachResult::kContinue;
         };
@@ -186,7 +201,9 @@ namespace synth::adapters::commonlib {
             std::uint32_t form_id{};
         };
         std::vector<Candidate> candidates;
-        for (auto* door : doors) {
+        for (const auto id : door_ids) {
+            auto* door = RE::TESForm::GetFormByID<RE::TESObjectREFR>(id);
+            if (!door || door->IsDeleted() || door->IsDisabled()) continue;
             const auto far_door = linked_door(*door);
             const auto* dest_cell = far_door ? cell_of(*far_door) : nullptr;
             const float gap = distance_3d(origin, door->GetPosition());
@@ -197,7 +214,7 @@ namespace synth::adapters::commonlib {
             if (label.empty()) label = kind;
             else if (!kind.empty() && kind != label) label += " (" + kind + ")";
             if (label.empty()) continue;
-            if (label.size() > 160U) label.resize(160U);
+            if (label.size() > 128U) label.resize(128U);
             protocol_native::WayOut way;
             way.name = std::move(label);
             if (auto plug = origin_plugin(*door); !plug.empty()) {
@@ -224,10 +241,19 @@ namespace synth::adapters::commonlib {
     }
 
     std::optional<FlatLoadDoors::ResolvedDoor> FlatLoadDoors::resolve_door(RE::Actor& actor, std::uint32_t door_ref,
+                                                                           std::string_view door_plugin,
                                                                            std::string_view door_name) {
         if (door_ref != 0U) {
             auto* door = RE::TESForm::GetFormByID<RE::TESObjectREFR>(door_ref);
             if (!door || door->IsDeleted() || door->IsDisabled()) return std::nullopt;
+            if (!door_plugin.empty() && !plugin_equals(origin_plugin(*door), door_plugin)) return std::nullopt;
+            const auto* actor_cell = actor.GetParentCell();
+            const auto* door_cell = cell_of(*door);
+            const bool same_space = actor_cell && door_cell &&
+                (actor_cell == door_cell || (!actor_cell->IsInterior() && !door_cell->IsInterior() &&
+                                             actor_cell->worldSpace && actor_cell->worldSpace == door_cell->worldSpace));
+            const float gap = distance_3d(actor.GetPosition(), door->GetPosition());
+            if (!same_space || !std::isfinite(gap) || gap > ENTRANCE_RANGE) return std::nullopt;
             if (door_locked(*door) && !actor_owns_door(actor, *door)) return std::nullopt;
             auto far_door = linked_door(*door);
             if (!far_door) return std::nullopt;
@@ -241,7 +267,7 @@ namespace synth::adapters::commonlib {
             std::uint32_t parsed{};
             const auto res = std::from_chars(way.door_ref->first.data() + 2, way.door_ref->first.data() + 10, parsed, 16);
             if (res.ec == std::errc{} && parsed != 0U) {
-                return resolve_door(actor, parsed, door_name);
+                return resolve_door(actor, parsed, way.door_ref->second, door_name);
             }
         }
         return std::nullopt;

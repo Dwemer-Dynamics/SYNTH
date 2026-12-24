@@ -1,9 +1,11 @@
 #pragma once
 
 #include "core/readable_note_gate.hpp"
+#include "fallout/commonlib_capture.hpp"
 #include "features/books/PhysicalDiaries.h"
 #include <F4SE/F4SE.h>
 #include <RE/Fallout.h>
+#include <RE/E/ExtraTextDisplayData.h>
 #include <array>
 #include <cstring>
 
@@ -165,15 +167,45 @@ private:
         bool was_open{true};
         bool is_physical_diary{};
         std::string copied;
+        std::string origin_plugin;
+        RE::BSString diary_body;
+        RE::BSString* active_body = body;
         if (eligible) {
             if (book && book->GetFormType() == RE::ENUM_FORM_ID::kBOOK) {
                 book_id = book->GetFormID();
-                const auto* file = book->GetFile(0);
-                if (file && PhysicalDiaries::owns_local_form(book->GetLocalFormID(), file->GetFilename())) {
-                    is_physical_diary = true;
+                if (const auto* file = book->GetFile(0)) {
+                    origin_plugin.assign(file->GetFilename());
+                    if (PhysicalDiaries::owns_local_form(book->GetLocalFormID(), origin_plugin)) {
+                        is_physical_diary = true;
+                    }
                 }
             }
-            if (!is_physical_diary) {
+            if (is_physical_diary) {
+                std::string title_hint;
+                if (extra) {
+                    const commonlib::TryReadLock lock{extra->extraRWLock};
+                    if (lock.owns_lock()) {
+                        if (const auto* text = static_cast<const RE::ExtraTextDisplayData*>(
+                                extra->extraData.GetByType(RE::ExtraTextDisplayData::TYPE));
+                            text && text->displayName.data()) {
+                            title_hint.assign(text->displayName.c_str());
+                        }
+                    }
+                }
+                std::uint32_t owner_id{};
+                if (ref) {
+                    if (const auto* owner = ref->GetOwner()) owner_id = owner->GetFormID();
+                }
+                if (const auto entry = PhysicalDiaries::get().open_book(owner_id, title_hint)) {
+                    try {
+                        const auto formatted = PhysicalDiaries::format_pages(entry->title, entry->body);
+                        if (!formatted.empty() && diary_body.Set(formatted.c_str(), formatted.size())) {
+                            active_body = &diary_body;
+                        }
+                    } catch (...) {
+                    }
+                }
+            } else {
                 auto* ui = RE::UI::GetSingleton();
                 was_open = !ui || ui->GetMenuOpen(*book_menu_name_); // No instance means not on stack.
                 try {
@@ -183,9 +215,10 @@ private:
                 }
             }
         }
-        original_(body, extra, ref, book, pos, rot, scale, flag);
+        original_(active_body, extra, ref, book, pos, rot, scale, flag);
         if (eligible && !is_physical_diary && generation == generation_.load(std::memory_order_acquire))
-            (void)gate_.stage(attempt, generation, was_open, book_id, copied, core::ReadableNoteGate::Clock::now());
+            (void)gate_.stage(attempt, generation, was_open, book_id, copied, core::ReadableNoteGate::Clock::now(),
+                              origin_plugin);
     }
 
     static Scaleform::Ptr<RE::IMenu> book_menu() noexcept {

@@ -560,6 +560,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatAttackAction::retire();
     synth::adapters::commonlib::FlatNpcAction::retire();
     synth::adapters::commonlib::FlatOrderAction::retire();
+    synth::adapters::commonlib::clear_pending_travel_to();
     synth::adapters::commonlib::FlatGiftMenu::retire();
     synth::adapters::commonlib::FlatConversationApproach::retire();
     synth::adapters::commonlib::FlatSocialVisit::retire();
@@ -1219,6 +1220,9 @@ void pump_runtime_impl(bool& dub_checked) {
             }
         }
         trace_pump_phase("face animation");
+        if (auto* ui = RE::UI::GetSingleton(); ui && ui->GetMenuOpen(RE::BSFixedString{"DialogueMenu"})) {
+            (void)session->clear_return_greetings_for_dialogue();
+        }
         const auto playback_frame = session->playback_frame();
         const auto caption = session->subtitle_frame(
             runtime->generation().value(), playback_frame, runtime_paused || menu_mode, now);
@@ -2483,6 +2487,11 @@ void pump_runtime_impl(bool& dub_checked) {
             const auto narrator = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark && !companion_comment &&
                                   !reading && !player_reaction && !quest_reaction && !world_reaction && !overheard_reaction && !bored &&
                                   session->maybe_trigger_narrator(snapshot, now);
+            if (periodic && !manual) {
+                (void)session->poll_return_greetings(snapshot, now,
+                    regular_dialogue_blocked || player_history || combat_bark || companion_comment || reading ||
+                    player_reaction || quest_reaction || world_reaction || overheard_reaction || bored || narrator);
+            }
             if (trace_background) {
                 REX::INFO("SYNTH runtime: first background boredom gate complete");
             }
@@ -2579,6 +2588,8 @@ void apply_lifecycle(LifecycleAction action) {
         invalidate_sessions(true);
         synth::ModEvents::get().open(0);
         synth::client::MouthBusy::get().open(0);
+        synth::client::ActorLocks::get().open(0);
+        synth::adapters::commonlib::clear_pending_travel_to();
         synth::adapters::FlatReadingEvents::reset();
         reading_recents.clear();
         synth::adapters::FlatWorldEvents::reset();

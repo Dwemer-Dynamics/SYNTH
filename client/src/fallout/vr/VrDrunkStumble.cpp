@@ -1,4 +1,5 @@
 #include "fallout/vr/VrDrunkStumble.h"
+#include "client/actor_locks.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
 #include "core/vr_native_context.hpp"
@@ -90,6 +91,7 @@ void attempt_idle(RE::Actor& actor, RE::PlayerCharacter& player) {
         player.IsDead(false) || player.IsInCombat() ||
         !(actor.GetPosition().GetDistance(player.GetPosition()) <= 3000.0F) ||
         actor.IsInCombat() ||
+        client::ActorLocks::get().is_animation_busy(actor.GetFormID(), generation_) ||
         (commonlib::conversation_hold_observer && commonlib::conversation_hold_observer(actor.GetFormID())) ||
         actor.GetCurrentScene() || actor.IsTalking() || actor.talkingToPlayer ||
         actor.DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal || actor.lifeState != 0 ||

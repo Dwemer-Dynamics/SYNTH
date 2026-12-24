@@ -127,6 +127,7 @@ public:
             std::scoped_lock lock{mutex_};
             raw_count_ = 0;
         }
+        last_dropped_ = dropped_.load(std::memory_order_relaxed);
         bleedout_pending_.store(false, std::memory_order_release);
         for (auto& crime : crime_pending_) crime.store(false, std::memory_order_release);
         exchange_ = {};
@@ -200,6 +201,11 @@ public:
         // so items handed over by scripts or by SYNTH's own actions are not reported as the player's exchange.
         const bool exchange_window = container_menu || menu_open_;
         const bool barter_window = barter_menu || barter_menu_open_;
+        const auto current_dropped = dropped_.load(std::memory_order_relaxed);
+        if (current_dropped != last_dropped_) {
+            last_dropped_ = current_dropped;
+            if (barter_window) barter_.truncated = true;
+        }
         std::map<std::uint32_t, std::uint64_t> pickups;
         std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> teammate_pickups;
         for (std::size_t i = 0; i < count; ++i) {
@@ -268,7 +274,7 @@ private:
     };
     static constexpr std::size_t max_barter_moves = 512;
     static constexpr std::uint32_t caps_form_id = 0x0000000FU;
-    static constexpr std::size_t raw_capacity = 64;
+    static constexpr std::size_t raw_capacity = 512;
     static constexpr auto repeat_window = 60s;
     static constexpr auto pickup_window = 30s;
     static constexpr double witness_distance = 2048.0;
@@ -653,6 +659,7 @@ private:
     static inline std::array<Raw, raw_capacity> raw_{};
     static inline std::size_t raw_count_{};
     static inline std::atomic_uint64_t dropped_{};
+    static inline std::uint64_t last_dropped_{};
     static inline Exchange exchange_{};
     static inline BarterExchange barter_{};
     static inline std::map<std::string, core::SnapshotClock::time_point> recent_;

@@ -118,7 +118,8 @@ public:
     bool observe(Read read) {
         if (terminal_.load(std::memory_order_acquire) || read.generation != session_.generation().value()) return false;
 #if !defined(SYNTH_WITH_F4SEVR)
-        if (PhysicalDiaries::owns_local_form(read.book_form_id, "SYNTH.esp")) return false;
+        if (!read.origin_plugin.empty() && PhysicalDiaries::owns_local_form(read.book_form_id, read.origin_plugin))
+            return false;
 #endif
         std::scoped_lock lock{mutex_};
         const auto serial = ++latest_serial_;

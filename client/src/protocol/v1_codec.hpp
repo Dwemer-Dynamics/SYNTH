@@ -1076,7 +1076,8 @@ inline Line decode_line(std::string_view wire) {
         if (decoded.name == "go_through") {
             closed_object(arguments, {"door", "door_ref"});
             const auto door = text(arguments, "door");
-            if (door.empty() || door.size() > 128 || decoded.target || decoded.capability != "action.go_through")
+            if (line.runtime_variant != "flat" || door.empty() || door.size() > 128 || decoded.target ||
+                decoded.capability != "action.go_through")
                 throw std::invalid_argument{"invalid go_through action"};
             if (const auto* ref = arguments.find("door_ref")) {
                 closed_object(*ref, {"form_id", "origin_plugin"});
@@ -1091,7 +1092,8 @@ inline Line decode_line(std::string_view wire) {
         if (decoded.name == "travel_to") {
             closed_object(arguments, {"destination", "location_form_id", "location_origin_plugin", "anywhere"});
             const auto dest = text(arguments, "destination");
-            if (dest.empty() || dest.size() > 128 || decoded.target || decoded.capability != "action.travel_to")
+            if (line.runtime_variant != "flat" || dest.empty() || dest.size() > 128 || decoded.target ||
+                decoded.capability != "action.travel_to")
                 throw std::invalid_argument{"invalid travel_to action"};
             if (const auto* any = arguments.find("anywhere")) (void)any->as_bool();
         } else if (arguments.find("destination") || arguments.find("anywhere")) {
@@ -3458,7 +3460,7 @@ inline std::string encode_context(const EventContext& context, std::string playt
         {"playthrough_id", loaded_context->playthrough_id}, {"session_id", loaded_context->session_id},
         {"generation", loaded_context->generation}, {"context_sequence", loaded_context->context_sequence}})});
     if (!ways_out.empty()) {
-        if (context.protocol_version != 2 || ways_out.size() > 12)
+        if (context.protocol_version != 2 || context.runtime_variant != "flat" || ways_out.size() > 12)
             throw std::invalid_argument{"invalid ways_out list"};
         json::Value::Array exits;
         for (const auto& exit : ways_out) {

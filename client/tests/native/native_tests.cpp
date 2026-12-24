@@ -1960,9 +1960,14 @@ void test_a107_5_parity_pack() {
         admission.speaker_form_id = 0x0001A4D7U;
         CHECK(!admission.rejection_reason(snap.get(), now).has_value());
 
-        // Generation change clears all locks.
+        // Generation change clears all locks; teardown open(0) also clears all locks.
         locks.open(gen11.value());
         CHECK(v4->is_animation_busy(0x0001A4D7U) == 0 && v4->is_locked(0x00002F1FU) == 0);
+        CHECK(v4->set_locked(0x00002F1FU, 1) == SYNTH_EXTERNAL_ACCEPTED);
+        CHECK(v4->set_animation_busy(0x0001A4D7U, 1) == SYNTH_EXTERNAL_ACCEPTED);
+        locks.open(0);
+        CHECK(!locks.is_speech_locked(0x00002F1FU, gen11.value()) && !locks.is_animation_busy(0x0001A4D7U, gen11.value()));
+        locks.open(gen11.value());
 
         // Capacity bound: 256 per kind, 257th rejected with SYNTH_EXTERNAL_BUSY.
         for (std::uint32_t i = 0; i < 256; ++i) {
@@ -2049,7 +2054,7 @@ void test_a107_5_parity_pack() {
         const auto dropped = queue.clear_for_dialogue_menu();
         CHECK(dropped.size() == client::ReturnGreetingQueue::max_queued && queue.empty());
 
-        // LineTiming silent player subtitle reading-time hold & 2000ms short echo.
+        // LineTiming silent player subtitle reading-time hold & 2000ms short echo (atomic cross-thread safe).
         LineTiming timing;
         const auto rt = LineTiming::readingTime("Hello Commonwealth, how is everyone doing today?");
         CHECK(rt >= std::chrono::milliseconds{1500});
@@ -2058,10 +2063,14 @@ void test_a107_5_parity_pack() {
         CHECK(timing.playerEchoActive(t0 + 500ms));
         CHECK(!timing.ready(t0 + 500ms));
         CHECK(timing.ready(t0 + rt + 10ms));
+        // Smaller deadline does not shorten an active hold.
+        timing.holdPlayerEcho(t0 + 100ms);
+        CHECK(timing.playerEchoActive(t0 + 500ms));
         timing.clearPlayerEcho();
         CHECK(!timing.playerEchoActive(t0));
+        CHECK(timing.ready(t0));
 
-        // DialogueCaptions: hide_subtitle (Cheat Mode) completes without displaying;
+        // DialogueCaptions: hide_subtitle (Cheat Mode) completes without displaying (text & spoken frame);
         // silent_player_echo uses 2000ms when !echo_holds_reply.
         presentation::DialogueCaptions captions;
         const auto gen = core::RuntimeGeneration::initial();
@@ -2075,6 +2084,7 @@ void test_a107_5_parity_pack() {
         captions.enqueue(hidden);
         CHECK(hidden->delivered());
         CHECK(captions.idle());
+        CHECK(!captions.frame(gen.value(), hidden, false, presentation::DialogueCaptions::Clock::now()));
 
         auto silent_echo = std::make_shared<presentation::DialogueCaption>();
         silent_echo->generation = gen.value();
@@ -2090,10 +2100,12 @@ void test_a107_5_parity_pack() {
         CHECK(!captions.frame(gen.value(), {}, false, f0 + 2100ms));
         CHECK(silent_echo->delivered());
 
-        // #724: 120s LLM reply timeout default + helper while keeping 30s turn helper compatible.
+        // #724: 120s LLM reply timeout default + SessionOptions default + helper while keeping 30s turn helper compatible.
         config::Config cfg;
+        client::SessionOptions default_opts;
         CHECK(cfg.server.request_timeout_ms == 120'000U);
         CHECK(cfg.behavior.ai_response_timeout_seconds == 120U);
+        CHECK(default_opts.request_timeout_ms == 120'000U);
         CHECK(client::SynthClient::llm_reply_timeout_ms == 120'000U);
         CHECK(client::SynthClient::effective_llm_reply_timeout_ms(30'000U) == 120'000U);
         CHECK(client::SynthClient::effective_llm_reply_timeout_ms(180'000U) == 180'000U);
@@ -2141,23 +2153,77 @@ void test_a107_5_parity_pack() {
         CHECK(binding.claim(action_line, end_act, turn.token()));
         CHECK(!binding.claim(action_line, end_act, turn.token())); // Once per member.
 
+        // 20-slot order local FormID mapping matches build_gameplay.py (0..3 -> 0xC00, 4..19 -> 0xE00).
+        CHECK(client::kTotalOrderSlots == 20U);
+        for (std::size_t s = 0; s < 4; ++s) {
+            CHECK(client::order_quest_local_id(s) == 0xC00U);
+            CHECK(client::order_follow_local_id(s, 0) == 0xC10U + s);
+            CHECK(client::order_sit_local_id(s) == 0xC20U + s);
+            CHECK(client::order_follow_local_id(s, 1) == 0xC30U + s);
+            CHECK(client::order_follow_local_id(s, 2) == 0xC34U + s);
+            CHECK(client::order_follow_local_id(s, 3) == 0xC38U + s);
+            CHECK(client::order_follow_actor_local_id(s) == 0xC40U + s);
+        }
+        for (std::size_t s = 4; s < 20; ++s) {
+            const auto local = s - 4;
+            CHECK(client::order_quest_local_id(s) == 0xE00U);
+            CHECK(client::order_follow_local_id(s, 0) == 0xE10U + local);
+            CHECK(client::order_sit_local_id(s) == 0xE20U + local);
+            CHECK(client::order_follow_local_id(s, 1) == 0xE30U + local);
+            CHECK(client::order_follow_local_id(s, 2) == 0xE40U + local);
+            CHECK(client::order_follow_local_id(s, 3) == 0xE50U + local);
+            CHECK(client::order_follow_actor_local_id(s) == 0xE60U + local);
+        }
+        CHECK(client::order_quest_local_id(20) == 0U);
+        CHECK(client::order_follow_local_id(20, 0) == 0U);
+
+        // Extended order capabilities: Flat advertises end_order + go_through + travel_to; VR advertises end_order only.
+        std::vector<std::string> flat_caps;
+        client::append_extended_order_capabilities(flat_caps, core::RuntimeVariant::flat, true, true, true, 256);
+        CHECK(std::ranges::contains(flat_caps, "action.end_order"));
+        CHECK(std::ranges::contains(flat_caps, "action.go_through"));
+        CHECK(std::ranges::contains(flat_caps, "action.travel_to"));
+        std::vector<std::string> vr_caps;
+        client::append_extended_order_capabilities(vr_caps, core::RuntimeVariant::vr, true, true, true, 256);
+        CHECK(std::ranges::contains(vr_caps, "action.end_order"));
+        CHECK(!std::ranges::contains(vr_caps, "action.go_through"));
+        CHECK(!std::ranges::contains(vr_caps, "action.travel_to"));
+
         protocol_native::Action door_act;
         door_act.action_id = "act:door";
         door_act.idempotency_key = "idem:door";
         door_act.name = "go_through";
         door_act.capability = "action.go_through";
         door_act.actor = piper_id;
-        door_act.arguments = json::parse(R"({"door":"Outside, Commonwealth","door_ref":"0x000165AB"})");
+        door_act.arguments = json::parse(
+            R"({"door":"Outside, Commonwealth","door_ref":{"form_id":"0x000165AB","origin_plugin":"Fallout4.esm"}})");
         door_act.deadline_ms = 5000;
         door_act.reply_line_id = "line:1";
         const auto door_req = client::prepare_order_action(flat_snap, door_act, turn.token(), now + 5s);
         CHECK(door_req.name == runtime::RuntimeActionName::go_through && door_req.form == 0x000165ABU &&
-              door_req.target_name == "Outside, Commonwealth");
-        // VR refuses Flat-only go_through & travel_to.
+              door_req.form_plugin == "Fallout4.esm" && door_req.target_name == "Outside, Commonwealth");
+        // String door_ref must be rejected (object {form_id, origin_plugin} required to match v1_codec).
+        auto bad_door_act = door_act;
+        bad_door_act.arguments = json::parse(R"({"door":"Outside, Commonwealth","door_ref":"0x000165AB"})");
+        bool string_ref_rejected = false;
+        try { (void)client::prepare_order_action(flat_snap, bad_door_act, turn.token(), now + 5s); }
+        catch (const std::invalid_argument&) { string_ref_rejected = true; }
+        CHECK(string_ref_rejected);
+        // VR refuses Flat-only go_through & travel_to (both in prepare_order_action and v1_codec).
         bool vr_refused = false;
         try { (void)client::prepare_order_action(vr_snap, door_act, turn.token(), now + 5s); }
         catch (const std::invalid_argument&) { vr_refused = true; }
         CHECK(vr_refused);
+        bool vr_codec_refused = false;
+        try {
+            (void)protocol_native::decode_line(
+                R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"action","line_id":"l:1","request_id":"r:1","turn_id":"t:1","generation":1,"game":"fo4","runtime_variant":"vr","context_sequence":1,"payload":{"action":{"schema":"synth.action.v1","action_id":"a:1","idempotency_key":"k:1","name":"go_through","capability":"action.go_through","actor":{"form_id":"0x00002F1F","origin_plugin":"Fallout4.esm","playthrough_id":"save:ord","display_name":"Piper"},"arguments":{"door":"Outside"},"deadline_ms":5000,"reply_line_id":"l:0"}}})");
+        } catch (const std::invalid_argument&) { vr_codec_refused = true; }
+        CHECK(vr_codec_refused);
+        // Flat accepts go_through with object door_ref in v1_codec.
+        const auto decoded_door = protocol_native::decode_line(
+            R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"action","line_id":"l:1","request_id":"r:1","turn_id":"t:1","generation":1,"game":"fo4","runtime_variant":"flat","context_sequence":1,"payload":{"action":{"schema":"synth.action.v1","action_id":"a:1","idempotency_key":"k:1","name":"go_through","capability":"action.go_through","actor":{"form_id":"0x00002F1F","origin_plugin":"Fallout4.esm","playthrough_id":"save:ord","display_name":"Piper"},"arguments":{"door":"Outside","door_ref":{"form_id":"0x000165AB","origin_plugin":"Fallout4.esm"}},"deadline_ms":5000,"reply_line_id":"l:0"}}})");
+        CHECK(std::holds_alternative<protocol_native::Action>(decoded_door.payload));
 
         protocol_native::Action travel_act;
         travel_act.action_id = "act:trav";
@@ -2236,6 +2302,9 @@ void test_a107_5_parity_pack() {
         auto& diaries = PhysicalDiaries::get();
         diaries.reset();
         diaries.set_enabled(true);
+        // Empty PhysicalDiaries omits 'DIAR' co-save bytes cleanly (never writes 1024 zero bytes).
+        const auto [empty_ver, empty_bytes] = diaries.serialize();
+        CHECK(empty_ver == PhysicalDiaries::RECORD_VERSION && empty_bytes.empty());
         CHECK(PhysicalDiaries::owns_local_form(0x000F00U, "SYNTH.esp"));
         CHECK(PhysicalDiaries::owns_local_form(0x01000F00U, "synth.esp"));
         CHECK(!PhysicalDiaries::owns_local_form(0x000F00U, "Fallout4.esm"));
@@ -2245,15 +2314,21 @@ void test_a107_5_parity_pack() {
         CHECK(slot.has_value() && *slot == 0U && diaries.assign_slot(42U) == slot);
         const auto opened = diaries.open_slot(*slot);
         CHECK(opened.has_value() && opened->title == "Piper's Diary");
+        const auto by_owner = diaries.open_book(0x2F1FU, {});
+        CHECK(by_owner.has_value() && by_owner->body == "Day 1 in Diamond City.");
+        const auto by_title = diaries.open_book(0U, "Piper's Diary");
+        CHECK(by_title.has_value() && by_title->body == "Day 1 in Diamond City.");
         const auto [ver, bytes] = diaries.serialize();
         CHECK(ver == PhysicalDiaries::RECORD_VERSION && bytes.size() == PhysicalDiaries::CAPACITY * sizeof(std::uint32_t));
         diaries.reset();
         CHECK(diaries.deserialize(ver, bytes));
         CHECK(!diaries.invalid_save() && diaries.author_for_slot(0U) == 42U);
-        // Reject duplicate author IDs in co-save.
+        // Reject duplicate author IDs in co-save AND omit 'DIAR' bytes while invalid_save() is true.
         auto bad = bytes;
         bad[4] = bad[0]; bad[5] = bad[1]; bad[6] = bad[2]; bad[7] = bad[3];
         CHECK(!diaries.deserialize(ver, bad) && diaries.invalid_save());
+        const auto [inv_ver, inv_bytes] = diaries.serialize();
+        CHECK(inv_ver == 0U && inv_bytes.empty());
         diaries.reset();
 
         auto& restock = BglMerchantRestock::get();
@@ -2321,6 +2396,20 @@ void test_a107_5_parity_pack() {
         bad_stack.lists.front().extra_types.push_back(0x99U);
         CHECK(!actions::can_give_caps_with_pickup_tags(bad_stack, 10));
         CHECK(actions::describe_caps_stack(stack).find("plain=4798") != std::string::npos);
+
+        // Multi-stack pickup-tagged donor Caps passes transfer_postcondition cleanly.
+        core::InventoryItemSnapshot caps_plain{0x0000000FU, "Fallout4.esm", "Bottlecap", 100, 1, 0.0, 0x23, false};
+        core::InventoryItemSnapshot caps_pickup{0x0000000FU, "Fallout4.esm", "Bottlecap", 14, 1, 0.0, 0x23, false};
+        core::InventoryItemSnapshot caps_plain_after{0x0000000FU, "Fallout4.esm", "Bottlecap", 80, 1, 0.0, 0x23, false};
+        core::InventoryItemSnapshot caps_rcpt_before{0x0000000FU, "Fallout4.esm", "Bottlecap", 5, 1, 0.0, 0x23, false};
+        core::InventoryItemSnapshot caps_rcpt_after{0x0000000FU, "Fallout4.esm", "Bottlecap", 25, 1, 0.0, 0x23, false};
+        CHECK(actions::transfer_postcondition(
+            std::vector{caps_plain, caps_pickup}, std::vector{caps_plain_after, caps_pickup},
+            std::vector{caps_rcpt_before}, std::vector{caps_rcpt_after}, caps_plain, 20));
+        // Wrong conserved total still fails for multi-stack Caps.
+        CHECK(!actions::transfer_postcondition(
+            std::vector{caps_plain, caps_pickup}, std::vector{caps_plain_after},
+            std::vector{caps_rcpt_before}, std::vector{caps_rcpt_after}, caps_plain, 20));
 
         // Split-stack ALCH consume.
         core::InventoryItemSnapshot bottle_plain{0x0004835DU, "Fallout4.esm", "Nuka-Cola", 2, 20, 1.0, 0x30, false};

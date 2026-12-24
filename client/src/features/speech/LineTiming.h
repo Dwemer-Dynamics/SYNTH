@@ -6,6 +6,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -44,14 +45,20 @@ namespace synth {
         void heard(std::size_t argVoice, std::uint64_t argToken, Clock::time_point argNow) noexcept;
 
         // Holds NPC reply start until argUntil so a silent player subtitle stays up for its reading time
-        // when speak_player_lines is enabled.
+        // when speak_player_lines is enabled. Thread-safe: deliver() may call from a network worker while
+        // pump() reads on the game thread.
         void holdPlayerEcho(Clock::time_point argUntil) noexcept;
-        void clearPlayerEcho() noexcept { playerEchoUntil = {}; }
-        [[nodiscard]] bool playerEchoActive(Clock::time_point argNow) const noexcept { return argNow < playerEchoUntil; }
+        void clearPlayerEcho() noexcept { playerEchoUntilNs.store(0, std::memory_order_release); }
+        [[nodiscard]] bool playerEchoActive(Clock::time_point argNow) const noexcept {
+            const auto until = playerEchoUntilNs.load(std::memory_order_acquire);
+            if (until <= 0) return false;
+            const auto nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(argNow.time_since_epoch()).count();
+            return nowNs < until;
+        }
 
         // True once both the inter-line gap and any active silent-player echo reading hold have passed.
         [[nodiscard]] bool ready(Clock::time_point argNow) const noexcept {
-            return argNow >= nextStart && argNow >= playerEchoUntil;
+            return argNow >= nextStart && !playerEchoActive(argNow);
         }
 
         // How long before the line argToken ends its reply may start, zero when it must wait for the end.
@@ -67,7 +74,7 @@ namespace synth {
 
         Settings                     settings;
         Clock::time_point            nextStart{};
-        Clock::time_point            playerEchoUntil{};
+        std::atomic<std::int64_t>    playerEchoUntilNs{0};
         std::array<std::uint64_t, 2> heardTokens{};
         std::uint64_t                overlapToken = 0;
         std::uint32_t                overlapDrawn = 0;

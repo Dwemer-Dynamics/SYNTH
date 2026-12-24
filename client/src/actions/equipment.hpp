@@ -344,24 +344,34 @@ inline constexpr std::uint32_t kCapsExtraCount = 0x24U;
     const core::InventoryItemSnapshot& selected, std::uint32_t amount) {
     if (!selected.valid() || selected.equipped || selected.count > 2147483647U ||
         amount == 0 || amount > 1000000 || amount > selected.count || donor_before.empty()) return false;
+    const bool caps_multi_stack = selected.form_id == 0x0000000F && selected.origin_plugin == "Fallout4.esm" &&
+                                  selected.form_type == 0x23;
     using Key = std::pair<std::string_view, bool>;
     const auto verify_side = [&](std::span<const core::InventoryItemSnapshot> before,
                                  std::span<const core::InventoryItemSnapshot> after, bool donor) {
         if (before.size() > 64 || after.size() > 64) return false;
         std::map<Key, std::uint64_t> remaining;
         bool found{};
+        std::uint64_t donor_caps_total{};
         for (const auto& item : before) {
             if (!item.valid() || item.form_id != selected.form_id || item.origin_plugin != selected.origin_plugin ||
                 item.form_type != selected.form_type || item.count > 2147483647U) return false;
             if (donor && item.display_name == selected.display_name) {
-                if (found || item.equipped || item.count != selected.count) return false;
-                found = true;
+                if (caps_multi_stack) {
+                    if (item.equipped) return false;
+                    donor_caps_total += item.count;
+                    if (donor_caps_total > 2147483647U) return false;
+                    found = true;
+                } else {
+                    if (found || item.equipped || item.count != selected.count) return false;
+                    found = true;
+                }
             }
             remaining[{item.display_name, item.equipped}] += item.count;
         }
         const Key key{selected.display_name, false};
         if (donor) {
-            if (!found) return false;
+            if (!found || (caps_multi_stack && donor_caps_total < amount)) return false;
             remaining[key] -= amount;
         } else remaining[key] += amount;
         for (const auto& item : after) {

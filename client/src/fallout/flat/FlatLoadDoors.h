@@ -49,9 +49,10 @@ namespace synth::adapters::commonlib {
         [[nodiscard]] static std::vector<protocol_native::WayOut> nearby_ways_out(RE::Actor& actor,
                                                                                   std::size_t max_doors = MAX_WAYS_OUT);
 
-        // Resolves one requested load door (by door_ref FormID if non-zero, else by exact ways_out name)
-        // for go_through execution, verifying lock ownership and linked far door.
+        // Resolves one requested load door (by door_ref FormID + optional origin plugin if non-zero,
+        // else by exact ways_out name) for go_through execution, verifying lock ownership and linked far door.
         [[nodiscard]] static std::optional<ResolvedDoor> resolve_door(RE::Actor& actor, std::uint32_t door_ref,
+                                                                      std::string_view door_plugin,
                                                                       std::string_view door_name);
 
         // Game thread: refreshes the thread-safe ways_out cache for actor_form_id.

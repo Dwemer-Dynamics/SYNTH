@@ -657,7 +657,8 @@ private:
     // within 45 s so a slow publication still lands inside that window. The small deeds rank last and never replace a
     // fresh pending reaction to an older kind, in the same batch or an earlier one.
     static constexpr std::array world_reaction_kinds{core::WorldEventKind::downed, core::WorldEventKind::fast_travel,
-        core::WorldEventKind::container_exchange, core::WorldEventKind::item_picked_up, core::WorldEventKind::furniture_used,
+        core::WorldEventKind::items_transferred, core::WorldEventKind::container_exchange,
+        core::WorldEventKind::item_picked_up, core::WorldEventKind::furniture_used,
         core::WorldEventKind::location_cleared, core::WorldEventKind::terminal_hacked, core::WorldEventKind::lock_picked,
         core::WorldEventKind::items_crafted, core::WorldEventKind::settlement_built, core::WorldEventKind::items_harvested,
         core::WorldEventKind::player_addicted,

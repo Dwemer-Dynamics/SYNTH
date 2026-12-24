@@ -322,7 +322,12 @@ public:
         clip.hold = mouth_busy_hold(speaker.form_id, generation);
         return playback_.enqueue(std::move(clip));
     }
-    void interrupt_playback() noexcept { playback_.interrupt(); rechat_voice_.interrupt(); }
+    void interrupt_playback() noexcept {
+        line_timing_.clearPlayerEcho();
+        playback_.interrupt();
+        rechat_voice_.interrupt();
+    }
+    void clear_player_echo() noexcept { line_timing_.clearPlayerEcho(); }
     // Stops active/queued playback when an Item NPC moves containers, drops, or unloads mid-reply.
     void stop_object_speaker(std::uint32_t speaker_form_id) noexcept {
         if (speaker_form_id == 0) return;
@@ -387,7 +392,8 @@ public:
         const protocol_native::Line& line, const protocol_native::Dialogue& dialogue,
         const core::CancellationToken& cancellation, const Snapshot& snapshot, bool combat_bark,
         ConversationHolds& holds, std::optional<core::SnapshotClock::time_point> companion_start_by = std::nullopt,
-        std::function<void(presentation::DialogueDelivery, bool)> private_terminal = {}) {
+        std::function<void(presentation::DialogueDelivery, bool)> private_terminal = {},
+        bool hide_player_subtitle = false) {
         auto built = build_caption_admission(dialogue, cancellation, snapshot, combat_bark,
                                              static_cast<bool>(private_terminal), companion_start_by,
                                              object_speaker_resolver());
@@ -449,7 +455,8 @@ public:
             .music_song_intro = dialogue.music_song_intro,
             .music_song = dialogue.music_song,
             .silent_player_echo = silent_player_echo,
-            .echo_holds_reply = echo_holds_reply});
+            .echo_holds_reply = echo_holds_reply,
+            .hide_subtitle = is_player_speaker && hide_player_subtitle});
         if (is_player_speaker &&
             (echo_holds_reply ||
              (dialogue.speech && dialogue.speech->message_id && dialogue.speech->utterance_id.starts_with("autochat."))))
@@ -467,6 +474,7 @@ public:
     [[nodiscard]] bool stop_on_game_thread(runtime::IFalloutRuntime& runtime, bool discard) noexcept {
         try {
             runtime.assert_game_thread();
+            line_timing_.clearPlayerEcho();
             runtime.restore_music_safely();
             const bool retired = rechat_voice_.stop_on_game_thread([&runtime](const auto& owner, bool forget) {
                 return runtime.set_rechat_owner(owner, forget);
@@ -485,6 +493,10 @@ public:
         rechat_voice_.set_game_mix(gain, menu_open, audio_.muffle);
         MouthBusy::get().open(generation);
         ActorLocks::get().open(generation);
+        if (generation != last_generation_) {
+            last_generation_ = generation;
+            line_timing_.clearPlayerEcho();
+        }
         const auto timing = client_.speech_timing();
         line_timing_.configure(timing ? LineTiming::Settings{timing->gap_ms, timing->variation_percent,
             timing->overlap_chance, timing->overlap_ms, timing->voices} : LineTiming::Settings{});
@@ -539,7 +551,10 @@ public:
             if (speaker && interrupted) notify_(speaker->speaker + " interrupts " + interrupted->speaker);
         }
         line_timing_.heard(1, rechat_voice_.started_token(), LineTiming::Clock::now());
-        if (playback_.take_hold_skipped() || rechat_voice_.take_hold_skipped()) notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
+        if (playback_.take_lock_skipped() || rechat_voice_.take_lock_skipped())
+            notify_("SYNTH skipped a line: another mod locked the speaker");
+        if (playback_.take_hold_skipped() || rechat_voice_.take_hold_skipped())
+            notify_("SYNTH skipped a line: another mod is using the speaker's mouth");
         // If menu pause is disabled, keep the running mix. Never capture actors in a menu.
         const bool original = playback_.audible_foreground(generation);
         const bool reply = rechat_voice_.audible_foreground(generation);
@@ -851,7 +866,7 @@ private:
     // via SetLocked (skip immediately before the line starts; a line already playing finishes).
     [[nodiscard]] std::function<audio::PlaybackHold()> mouth_busy_hold(std::uint32_t form_id, std::uint64_t generation) const {
         return [form_id, generation, wait = std::chrono::seconds{audio_.mouth_busy_wait_seconds}] {
-            if (ActorLocks::get().is_speech_locked(form_id, generation)) return audio::PlaybackHold::skip;
+            if (ActorLocks::get().is_speech_locked(form_id, generation)) return audio::PlaybackHold::skip_locked;
             const auto since = MouthBusy::get().marked_since(form_id, generation);
             if (!since) return audio::PlaybackHold::none;
             return MouthBusy::Clock::now() - *since < wait ? audio::PlaybackHold::wait : audio::PlaybackHold::skip;
@@ -1068,6 +1083,7 @@ private:
     presentation::DialogueCaptions captions_;
     presentation::DialogueCaptions::Caption failed_playback_caption_;
     PoseClock primary_pose_, rechat_pose_;
+    std::uint64_t last_generation_{}; // Game thread only.
     bool mixing_{}; // Game thread only.
     // A single delivery worker preserves streamed sentence order while network/control work continues independently.
     tasks::TaskLanes speech_{{tasks::LaneConfig{"speech", 16, 4, 3}}, 1};

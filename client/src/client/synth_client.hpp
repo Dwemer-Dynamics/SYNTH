@@ -49,7 +49,7 @@ struct SessionOptions final {
     std::string runtime_version;
     std::string locale{"en-US"};
     std::vector<std::string> capabilities;
-    std::uint32_t request_timeout_ms{30'000};
+    std::uint32_t request_timeout_ms{120'000};
     std::size_t maximum_response_bytes{4U * 1024U * 1024U};
     std::uint64_t protocol_version{1};
     // Called with the acknowledged wake-up port after an init, and with 0 when the session no longer has one.

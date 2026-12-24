@@ -148,8 +148,19 @@ namespace synth {
         // BglMerchantRestock before reading the chest and call ResetInventory(false) only when due.
         void merchantStacks(RE::Actor& actor, BglPositions::Sample& sample, bool request_restock,
                             std::optional<bool>& top_restock) {
+            using namespace std::string_view_literals;
             auto* faction = actor.vendorFaction;
-            if (!faction || sample.dead || commonlib::menu_mode_active()) return;
+            if (!faction || sample.dead) return;
+            auto* ui = RE::UI::GetSingleton();
+            const bool inv_menu = ui != nullptr && (ui->GetMenuOpen("BarterMenu"sv) ||
+                ui->GetMenuOpen("ContainerMenu"sv) || ui->GetMenuOpen("GiftMenu"sv));
+            if (inv_menu || commonlib::menu_mode_active()) {
+                if (request_restock) {
+                    sample.restock = false;
+                    if (!top_restock.has_value()) top_restock = false;
+                }
+                return;
+            }
             const auto memberships = commonlib::faction_memberships(actor, actor.GetNPC());
             if (memberships.observation != "effective" || !std::ranges::any_of(memberships.factions, [&](const auto& member) {
                     return member.form_id == faction->GetFormID() && member.origin_plugin == commonlib::origin_plugin(*faction);
@@ -159,7 +170,6 @@ namespace synth {
                 !chest->GetObjectReference()->Is(RE::ENUM_FORM_ID::kCONT) || commonlib::origin_plugin(*chest).empty() ||
                 RE::TESForm::GetFormByID<RE::TESObjectREFR>(chest->GetFormID()) != chest) return;
             if (request_restock) {
-                using namespace std::string_view_literals;
                 const auto* cont_base = chest->GetObjectReference()->As<RE::TESObjectCONT>();
                 const bool respawn = cont_base != nullptr &&
                     (cont_base->data.contFlags & static_cast<std::int8_t>(RE::TESObjectCONT::Flags::kRespawn)) != 0;
@@ -176,9 +186,6 @@ namespace synth {
                         refill_days = static_cast<float>(setting->GetInt());
                     }
                 }
-                auto* ui = RE::UI::GetSingleton();
-                const bool inv_menu = ui != nullptr && (ui->GetMenuOpen("BarterMenu"sv) ||
-                    ui->GetMenuOpen("ContainerMenu"sv) || ui->GetMenuOpen("GiftMenu"sv));
                 const auto outcome = BglMerchantRestock::get().evaluate(
                     chest->GetFormID(), today, respawn, cell_attached, inv_menu, refill_days);
                 const bool did_restock = outcome == BglMerchantRestock::Outcome::restocked;

@@ -73,7 +73,7 @@ inline void save_context_callback(const F4SE::SerializationInterface* serializat
             } catch (...) {}
             try {
                 const auto [diar_ver, diar_bytes] = PhysicalDiaries::get().serialize();
-                if (!diar_bytes.empty()) {
+                if (diar_ver == PhysicalDiaries::RECORD_VERSION && !diar_bytes.empty()) {
                     (void)serialization->WriteRecord(PhysicalDiaries::RECORD_TYPE, diar_ver,
                                                      diar_bytes.data(), static_cast<std::uint32_t>(diar_bytes.size()));
                 }
@@ -121,8 +121,7 @@ inline void load_context_callback(const F4SE::SerializationInterface* serializat
                         std::vector<std::uint8_t> buf(length);
                         if (length > 0 && source.ReadRecordData(buf.data(), length) == length) {
                             (void)BglMerchantRestock::get().deserialize(version, buf, [&](std::uint32_t old_id) {
-                                std::uint32_t resolved{};
-                                return source.ResolveFormID(old_id, resolved) ? resolved : 0U;
+                                return source.ResolveFormID(old_id).value_or(0U);
                             });
                         }
                     }

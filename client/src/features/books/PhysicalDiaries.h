@@ -60,11 +60,14 @@ namespace synth {
         // Returns the live session's diary text for a given slot, or std::nullopt when unissued/missing.
         [[nodiscard]] std::optional<Entry> open_slot(std::size_t slot) const;
 
+        // Resolves a physical diary book open on the game thread by owner FormID or custom title.
+        [[nodiscard]] std::optional<Entry> open_book(std::uint32_t owner_form_id, std::string_view display_name) const;
+
         // Formats diary text into bounded BookMenu-safe plain text (escaping markup tags).
         [[nodiscard]] static std::string format_pages(std::string_view title, std::string_view body);
 
-        // Co-save serialization ('DIAR'): writes the 256 uint32 author slots in little-endian bytes.
-        // Returns {version, bytes}; version is 0 when the loaded save was already marked invalid.
+        // Co-save serialization ('DIAR'): writes the 256 uint32 author slots in little-endian bytes
+        // only when at least one slot is assigned and the save is valid; returns empty bytes otherwise.
         [[nodiscard]] std::pair<std::uint32_t, std::vector<std::uint8_t>> serialize() const;
 
         // Co-save deserialization ('DIAR'): restores exact slot order, rejecting wrong version,

@@ -118,10 +118,12 @@ namespace synth {
         if (argRequest.action != Action::VISIT && held(*actor, argRequest.dialogueTravel)) return blocked;
         if (argRequest.action == Action::RETURN && marker == 0) return NpcTravel::Start{Outcome::NO_RETURN, {}};
         if (argRequest.action == Action::TELEPORT && book.full(npc)) return NpcTravel::Start{Outcome::FULL, {}};
+        bool useWalk = false;
         if (argRequest.action == Action::PLACE) {
             const auto* place = placeMarker(*actor, argRequest);
             if (!place) return blocked;
             marker = place->GetFormID();
+            useWalk = argRequest.dialogueTravel && (actor->Get3D() != nullptr || place->Get3D() != nullptr);
         }
         if (argRequest.dialogueTravel) {
             adapters::commonlib::FlatOrderAction::end_for_travel(npc);
@@ -132,7 +134,7 @@ namespace synth {
         const auto vm = game ? game->GetVM() : nullptr;
         const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
         const std::int32_t mode = argRequest.action == Action::VISIT ? 0 : argRequest.action == Action::TELEPORT ? 1
-            : argRequest.action == Action::RETURN ? 2 : 3;
+            : argRequest.action == Action::RETURN ? 2 : useWalk ? 4 : 3;
         if (!vm || !vm->DispatchStaticCall("SYNTHWait", "TravelByFormIds", callback, *ticket, mode,
                                            std::bit_cast<std::int32_t>(npc), std::bit_cast<std::int32_t>(marker))) {
             book.finished(*ticket, NpcTravel::SCRIPT_BLOCKED, 0);

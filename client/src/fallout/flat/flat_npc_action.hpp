@@ -151,6 +151,8 @@ class FlatNpcAction final {
         case runtime::RuntimeActionName::go_to_place:
             if (arrived(actor,request)) return "the NPC is at the place";
             return "the NPC set off for the place; arrival is not observed";
+        case runtime::RuntimeActionName::go_through:
+            return "the NPC headed through the load door";
         case runtime::RuntimeActionName::sleep:
             if (sleeping(actor)) return "the NPC is lying down in a bed";
             return std::nullopt;
@@ -493,6 +495,14 @@ public:
             }
             // The same owned walk as Return Home: success is setting off.
             function="ReturnHomeByFormIds";object=marker->GetFormID();
+            break;
+        }
+        case Name::go_through: {
+            auto* far_door=RE::TESForm::GetFormByID<RE::TESObjectREFR>(request.form);
+            if (!far_door || far_door->IsDeleted() || far_door->IsDisabled())
+                return {Status::rejected,"entrance_unavailable: linked load door is unavailable"};
+            // Walk to/through the load door via its linked far-door ObjectReference.
+            function="ReturnHomeByFormIds";object=far_door->GetFormID();
             break;
         }
         case Name::sleep: {

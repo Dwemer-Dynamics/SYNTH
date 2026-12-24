@@ -234,7 +234,7 @@ public:
         last_frame_ = now;
         if (paused || valid(spoken)) {
             if (active_) expires_ += delta;
-            return paused ? Caption{} : spoken;
+            return (paused || (spoken && spoken->hide_subtitle)) ? Caption{} : spoken;
         }
         if (active_ && !active_->scene_ready(now)) { expires_ += delta; return {}; }
         if (active_ && now >= expires_) {

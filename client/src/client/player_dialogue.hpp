@@ -314,10 +314,10 @@ public:
     }
 
     // Builds the collective-order candidate roster: excludes sleeping companions unless they are the explicitly
-    // addressed listener. Returns at most 5 actors (group order cap) in snapshot order.
+    // addressed listener. Returns at most max_members actors (default 5 for group orders) in snapshot order.
     [[nodiscard]] static std::vector<protocol_native::Identity> collective_order_roster(
         const core::RuntimeSnapshot& snapshot, const std::optional<protocol_native::Identity>& listener,
-        const std::vector<protocol_native::Identity>& selected_group) {
+        const std::vector<protocol_native::Identity>& selected_group, std::size_t max_members = 5) {
         std::vector<protocol_native::Identity> result;
         const auto listener_key = listener ? actor_key(*listener) : std::string{};
         const bool explicit_group = !selected_group.empty();
@@ -333,7 +333,7 @@ public:
             }
             if (is_actor_sleeping(actor) && key != listener_key) continue;
             result.push_back(id);
-            if (result.size() == 5) break;
+            if (result.size() == max_members) break;
         }
         return result;
     }
@@ -352,18 +352,16 @@ public:
         if (client_.manual_group_ready()) controls.group_revision = client_.group_revision();
         if (members_.empty()) return !retained || !retained->joining;
         if (!client_.manual_group_ready()) return false;
-        const auto listener_key = listener ? actor_key(*listener) : std::string{};
+        std::vector<protocol_native::Identity> selected_group;
         bool valid = !retained;
         for (const auto& member : members_) {
             const auto current = conversation_target(scene, controls, &member, nullptr);
             if (!current) continue;
-            const auto current_id = identity(*current);
-            const auto key = actor_key(current_id);
-            const auto actor_it = std::ranges::find_if(scene.actors(), [&](const auto& a) { return member.matches(a); });
-            if (actor_it != scene.actors().end() && is_actor_sleeping(*actor_it) && key != listener_key) continue;
             if (retained && retained->joining == member.joining) valid = true;
-            controls.rechat_roster.push_back(current_id);
+            selected_group.push_back(identity(*current));
         }
+        if (selected_group.empty()) return false;
+        controls.rechat_roster = collective_order_roster(scene, listener, selected_group, 6);
         controls.group_roster_selected = !controls.rechat_roster.empty();
         return valid && !controls.rechat_roster.empty();
     }

@@ -626,6 +626,8 @@ public:
             if (vr_hypnosis && player_confirm_available && result.size() < capabilities_max)
                 result.push_back("npc.hypnosis.v1");
         }
+        append_extended_order_capabilities(result, variant, orders_available, orders_available, orders_available,
+                                           capabilities_max);
         return result;
     }
 

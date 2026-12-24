@@ -25,7 +25,11 @@ namespace synth {
     }
 
     void LineTiming::holdPlayerEcho(Clock::time_point argUntil) noexcept {
-        if (argUntil > playerEchoUntil) playerEchoUntil = argUntil;
+        const auto target = std::chrono::duration_cast<std::chrono::nanoseconds>(argUntil.time_since_epoch()).count();
+        if (target <= 0) return;
+        auto current = playerEchoUntilNs.load(std::memory_order_acquire);
+        while (target > current && !playerEchoUntilNs.compare_exchange_weak(
+            current, target, std::memory_order_acq_rel, std::memory_order_acquire)) {}
     }
 
     std::uint32_t LineTiming::overlap(std::uint64_t argToken) noexcept {
