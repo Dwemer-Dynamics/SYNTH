@@ -50,7 +50,7 @@ git -c core.autocrlf=false archive "$commit:server" -- . \
   ':(exclude).phpunit.result.cache' \
   ':(exclude).github' \
   ':(exclude)conf/conf.php' \
-  ':(exclude)config/config.inc.php' \
+  ':(exclude)conf/conf.php' \
   ':(exclude)cache/*.lock' | tar -x -C "$stage"
 mkdir -p "$stage/protocol"
 git -c core.autocrlf=false archive "$commit:protocol" -- . | tar -x -C "$stage/protocol"
@@ -75,7 +75,7 @@ Keep `LICENSE`, `CREDITS.md`, `MIT-LICENSE`, `THIRD_PARTY_NOTICES.md`, `data/fon
    bash bin/synth-services.sh stop
    ```
 3. Unpack or sync the new server release files while preserving:
-   - `config/config.inc.php` (and/or legacy `conf/conf.php`)
+   - `conf/conf.php`
    - `data/voices/` (excluding tracked source updates) and uploaded media
    - `log/` and `/var/lib/synth/` (including `/var/lib/synth/db-backups/`)
 4. Install locked production PHP dependencies:
