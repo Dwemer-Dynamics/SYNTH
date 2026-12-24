@@ -143,6 +143,13 @@ int main() try {
         CHECK(lips.sample(std::numeric_limits<double>::quiet_NaN(), 11.0, 1.0F) == MouthWeights{});
         CHECK(lips.sample(0.8,11.0,1.0F)[0] > 0 && lips.sample(0.8,11.0,1.0F)[0] < 1); // blend into rest
         CHECK(SpeechAnimation{""}.sample(0,1,1) == MouthWeights{});
+        // Punctuation (! ? ; : . ,) closes the mouth to rest just like spaces do.
+        for (const char* punct : {"!", "?", ";", ":", ".", ",", " "}) {
+            const SpeechAnimation closed{punct};
+            CHECK(closed.size() == 1 && closed.sample(0.5, 1.0, 1.0F) == MouthWeights{});
+        }
+        const SpeechAnimation exclaim{"A!"};
+        CHECK(exclaim.size() == 2 && exclaim.sample(1.5, 2.0, 1.0F) == MouthWeights{});
         CHECK(SpeechAnimation{std::string(8193,'A')}.size() == 0);
         CHECK(speech_animation_interval(500) == std::chrono::microseconds{500});
     }

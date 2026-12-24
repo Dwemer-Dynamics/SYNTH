@@ -246,6 +246,9 @@ inline constexpr Setting sound_page[] = {
      "Audio", "AnimationResolution", SettingKind::integer, 50, 1500, 50},
     {"Lip-Sync Intensity", "Lower this if mouths open too much.",
      "Audio", "AnimationIntensity", SettingKind::decimal, 0.0, 3.0, 0.1},
+    {"Expression Hold Seconds",
+     "Flat only. Seconds a line's facial expression stays after the line ends before releasing. 0 releases at once.",
+     "Audio", "ExpressionHoldSeconds", SettingKind::integer, 0, 60, 1},
     {"Hold Head Tracking",
      "Flat only. Keep the speaking NPC and the NPC it addresses looking at each other for the whole "
      "exchange, not just the first line.",
@@ -487,6 +490,7 @@ inline constexpr std::array<Page, 6> pages{{
         if (key == "PostClipMs") return configuration.audio.post_clip_ms;
         if (key == "AnimationResolution") return configuration.audio.lip_animation_resolution;
         if (key == "AnimationIntensity") return configuration.audio.lip_animation_intensity;
+        if (key == "ExpressionHoldSeconds") return configuration.audio.expression_hold_seconds;
         if (key == "HeadTracking") return boolean(configuration.audio.head_tracking);
         if (key == "HeadTrackingReleaseSeconds") return configuration.audio.head_tracking_release_seconds;
         if (key == "VanillaVoiceRestoreSeconds") return configuration.audio.vanilla_voice_restore_seconds;

@@ -1255,7 +1255,8 @@ void pump_runtime_impl(bool& dub_checked) {
         face_animation.pump(playback_frame,
                             configuration.audio.lip_animation_resolution,
                             configuration.audio.lip_animation_intensity,
-                            now, *runtime, playback_frame || caption_accepted ? accent : nullptr);
+                            now, *runtime, playback_frame || caption_accepted ? accent : nullptr,
+                            configuration.audio.expression_hold_seconds, caption);
         pump_speech_exchange(facing_request, configuration, menu_mode || runtime_paused, now);
         session->drain_notifications(present_notification);
         if (session->halt_complete()) {

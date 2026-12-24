@@ -200,6 +200,8 @@ struct AudioConfig {
     std::uint32_t mouth_busy_wait_seconds{20};
     std::uint32_t lip_animation_resolution{500};
     double lip_animation_intensity{1.0};
+    // Flat: seconds a server-resolved facial expression stays after an NPC line ends before releasing (0 = immediate).
+    std::uint32_t expression_hold_seconds{5};
 };
 
 struct ToolsConfig {
@@ -755,6 +757,8 @@ inline void apply(Config& config,
         config.audio.lip_animation_resolution = parse_range(value, 50, 1500, qualified);
     else if (section == "Audio" && key == "AnimationIntensity")
         config.audio.lip_animation_intensity = parse_decimal(value, 0.0, 3.0, qualified);
+    else if (section == "Audio" && key == "ExpressionHoldSeconds")
+        config.audio.expression_hold_seconds = parse_range(value, 0, 60, qualified);
     else if (section == "OpenMic" && key == "Enabled")
         config.input.open_microphone = parse_bool(value, qualified);
     else if (section == "OpenMic" && key == "Muted")

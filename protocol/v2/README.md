@@ -1,5 +1,20 @@
 # SYNTH protocol v2
 
+## Dialogue facial expressions and action feedback (additive)
+
+Two optional, backwards-compatible fields may appear on `synth.response.line.v2` `dialogue` lines for both flat and
+VR runtimes. Older servers that omit them remain completely compatible.
+
+- **`payload.expression`**: Optional server-resolved facial expression object with required `emotion` (`happy`,
+  `sad`, `angry`, `fearful`, `surprised`, `puzzled`, `disgusted`, `neutral`), `strength` (`0..1`), and
+  `clear_on_end` (`boolean`), plus optional `name` (game expression label) and `intensity` (`0..1`). When
+  `clear_on_end` is true, the flat client holds the resolved expression for `[Audio] ExpressionHoldSeconds`
+  (default 5 seconds; 0 releases immediately) after the line finishes, then fully closes the mouth.
+- **`payload.action_feedback` & `payload.action_feedback_item`**: Optional fixed HUD notice code (`unclear`,
+  `unavailable`, or `item_missing`) shown when the closing dialogue line finishes (`spoken` or `text_complete`).
+  `action_feedback_item` is allowed only when `action_feedback` is `"item_missing"` and is bounded to at most 40
+  bytes of plain item-name characters (re-validated client-side so untrusted model text is never displayed).
+
 ## Musician performance
 
 `music.performance.v1` is an additive v2 capability for both flat and VR clients. Protocol v1 and older v2 clients

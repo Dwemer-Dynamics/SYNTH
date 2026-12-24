@@ -140,6 +140,12 @@ void test_shipped_defaults_and_override_precedence() {
     CHECK(shipped.behavior.bored_event_seconds == 60);
     CHECK(shipped.audio.distance_scale == 2.0);
     CHECK(shipped.audio.pre_clip_ms == 100);
+    CHECK(shipped.audio.expression_hold_seconds == 5);
+    CHECK(Config{}.audio.expression_hold_seconds == 5);
+    CHECK(parse(defaults, "[Audio]\nExpressionHoldSeconds=0\n").audio.expression_hold_seconds == 0);
+    CHECK(parse(defaults, "[Audio]\nExpressionHoldSeconds=60\n").audio.expression_hold_seconds == 60);
+    rejects([] { (void)parse(defaults, "[Audio]\nExpressionHoldSeconds=61\n"); });
+    rejects([] { (void)parse(defaults, "[Audio]\nExpressionHoldSeconds=-1\n"); });
     CHECK(shipped.tools.initialize_requested == false);
     CHECK(!shipped.behavior.companion_combat_comments && !Config{}.behavior.companion_combat_comments);
 
@@ -195,7 +201,11 @@ void test_settings_catalog_matches_configuration() {
             }
         }
     }
-    CHECK(interactive == 68);
+    CHECK(interactive == 69);
+
+    const auto* expr_hold = find_setting("Audio", "ExpressionHoldSeconds");
+    CHECK(expr_hold != nullptr && expr_hold->kind == SettingKind::integer &&
+          expr_hold->minimum == 0.0 && expr_hold->maximum == 60.0 && expr_hold->step == 1.0);
 
     const auto* head_voice = find_setting("Audio", "HeadVoiceVolume");
     CHECK(head_voice != nullptr && std::string_view{head_voice->label} == "Narrator & Player Volume");
