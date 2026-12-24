@@ -54,7 +54,9 @@ final class JsonReplyStream
             $choices = $event['choices'] ?? null;
             if (!is_array($wire->choices ?? null)
                 || !is_array($choices) || count($choices) > 1) return false;
-            if ($choices === []) {
+            $isTrailerCandidate = $choices === []
+                || ($streaming && $this->finished && !$this->usageSeen && count($choices) === 1 && isset($event['usage']));
+            if ($isTrailerCandidate) {
                 if (!$streaming || !$this->finished || $this->usageSeen) return false;
                 // Reparse only the trailer so the native reader can distinguish JSON objects from arrays.
                 $terminal = 'stop';
