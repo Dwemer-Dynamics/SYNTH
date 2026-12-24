@@ -36,6 +36,31 @@ final class BglLetters
     /** Longest routed walk a player's letter takes, in game hours. */
     private const MAX_ROUTED_HOURS = 72;
 
+    /**
+     * Whether the player is close enough to the NPC that sending or answering a letter makes no sense.
+     *
+     * @param array<string, mixed> $load
+     * @param array<string, mixed> $npc
+     * @param array<string, mixed>|null $playerPlace
+     */
+    public static function isPlayerClose(string $playthroughId, array $load, array $npc, ?array $playerPlace = null): bool
+    {
+        return BglDrive::isPlayerClose($playthroughId, $load, $npc, $playerPlace);
+    }
+
+    /**
+     * Whether an inner-life run may offer a letter (or answer player letters): skipped when the player is right next
+     * to the NPC unless explicitly requested from the roster/editor (`$manual = true`).
+     *
+     * @param array<string, mixed> $load
+     * @param array<string, mixed> $npc
+     * @param array<string, mixed>|null $playerPlace
+     */
+    public static function mayOfferLetter(string $playthroughId, array $load, array $npc, bool $manual = false, ?array $playerPlace = null): bool
+    {
+        return $manual || !self::isPlayerClose($playthroughId, $load, $npc, $playerPlace);
+    }
+
     /** Whether the courier carries NPC letters: Companion Letters (BGL_LIFE_LETTERS) with Background Life on. */
     public static function courierEnabled(): bool
     {
@@ -70,7 +95,7 @@ final class BglLetters
     }
 
     /** What a letter from the player shows on the page. */
-    public static function sentStatus(string $postage, bool $read, bool $arrived): string
+    public static function sentStatus(?string $postage, bool $read, bool $arrived): string
     {
         return match (true) {
             $read => 'read',

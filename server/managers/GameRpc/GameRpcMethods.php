@@ -129,7 +129,7 @@ final class GameRpcMethods
             return $params;
         }
         if ($method === self::ACTORS_POSITIONS && (array_key_exists('merchant_generation', $params)
-            || array_key_exists('session_id', $params))) {
+            || array_key_exists('session_id', $params) || array_key_exists('restock', $params))) {
             $generation = $params['merchant_generation'] ?? null;
             $session = $params['session_id'] ?? null;
             // Only an explicitly scoped single vendor may request a live or recent quantity display.
@@ -138,7 +138,13 @@ final class GameRpcMethods
             if ($barter && !in_array($mode, ['quantity', 'recent', 'history', 'selection'], true)) {
                 return null;
             }
-            unset($params['merchant_generation'], $params['session_id'], $params['barter']);
+            // Optional merchant container restock check before reading vendor stock (flat client).
+            $hasRestock = array_key_exists('restock', $params);
+            $restock = $params['restock'] ?? null;
+            if ($hasRestock && !is_bool($restock)) {
+                return null;
+            }
+            unset($params['merchant_generation'], $params['session_id'], $params['barter'], $params['restock']);
             $clean = self::cleanParams(self::ACTORS_POSITIONS, $params);
             if (!is_int($generation) || $generation < 1 || $generation > 9007199254740991
                 || !is_string($session) || $session === '' || strlen($session) > 128 || !isset($clean['request_id'])
@@ -154,7 +160,9 @@ final class GameRpcMethods
                 $seen[$id] = true;
             }
 
-            return $clean + ['merchant_generation' => $generation, 'session_id' => $session] + ($barter ? ['barter' => $mode] : []);
+            return $clean + ['merchant_generation' => $generation, 'session_id' => $session]
+                + ($barter ? ['barter' => $mode] : [])
+                + ($hasRestock ? ['restock' => $restock] : []);
         }
         if ($method === self::ACTORS_POSITIONS) {
             $actors = $params['actors'] ?? null;

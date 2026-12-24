@@ -4,16 +4,34 @@
   "title": "SYNTH v2 object NPCs (npc.object.v1): make one exact item a public or private NPC of the playthrough, or list the playthrough's object NPCs",
   "type": "object",
   "additionalProperties": false,
-  "required": ["kind", "action", "playthrough_id"],
+  "required": [
+    "kind",
+    "action",
+    "playthrough_id"
+  ],
   "properties": {
-    "kind": {"const": "object"},
-    "action": {"enum": ["register", "list"]},
-    "playthrough_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
-    "actor": {"$ref": "../../v1/schemas/identity.schema.json"},
-    "binding": {"$ref": "narrator.schema.json#/$defs/object_identity"},
+    "kind": {
+      "const": "object"
+    },
+    "action": {
+      "enum": [
+        "register",
+        "list"
+      ]
+    },
+    "playthrough_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "actor": {
+      "$ref": "../../v1/schemas/identity.schema.json"
+    },
+    "binding": {
+      "$ref": "narrator.schema.json#/$defs/object_identity"
+    },
     "bio": {
       "type": "string",
-      "maxLength": 1000,
+      "maxLength": 2000,
       "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
     },
     "private": {
@@ -24,52 +42,151 @@
       "minLength": 1,
       "maxLength": 128,
       "pattern": "^[A-Za-z0-9_.-]+$"
+    },
+    "base_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
     }
   },
-  "if": {"properties": {"action": {"const": "register"}}},
+  "if": {
+    "properties": {
+      "action": {
+        "const": "register"
+      }
+    }
+  },
   "then": {
-    "required": ["actor", "binding"],
+    "required": [
+      "actor",
+      "binding"
+    ],
     "properties": {
       "actor": {
-        "required": ["display_name"],
+        "required": [
+          "display_name"
+        ],
         "properties": {
-          "display_name": {"minLength": 1, "maxLength": 64, "pattern": "^[^\\u0000-\\u001F\\u007F]*[^\\s\\u0000-\\u001F\\u007F][^\\u0000-\\u001F\\u007F]*$"}
+          "display_name": {
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[^\\u0000-\\u001F\\u007F]*[^\\s\\u0000-\\u001F\\u007F][^\\u0000-\\u001F\\u007F]*$"
+          }
         }
       },
-      "binding": {"properties": {"ref_plugin": {"type": "string"}}}
+      "binding": {
+        "properties": {
+          "ref_plugin": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
-  "else": {"not": {"anyOf": [{"required": ["actor"]}, {"required": ["binding"]}, {"required": ["bio"]}, {"required": ["private"]}, {"required": ["voice_id"]}]}},
+  "else": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "actor"
+          ]
+        },
+        {
+          "required": [
+            "binding"
+          ]
+        },
+        {
+          "required": [
+            "bio"
+          ]
+        },
+        {
+          "required": [
+            "private"
+          ]
+        },
+        {
+          "required": [
+            "voice_id"
+          ]
+        },
+        {
+          "required": [
+            "base_name"
+          ]
+        }
+      ]
+    }
+  },
   "$defs": {
     "registered": {
       "title": "The JSON detail of status object_npc_registered: the new NPC",
       "type": "object",
       "additionalProperties": false,
-      "required": ["character_id", "name", "binding"],
+      "required": [
+        "character_id",
+        "name",
+        "binding"
+      ],
       "properties": {
-        "character_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
-        "name": {"type": "string", "minLength": 1, "maxLength": 64},
-        "binding": {"$ref": "narrator.schema.json#/$defs/object_identity"},
-        "private": {"type": "boolean"},
-        "talk_while_carried": {"type": "boolean"}
+        "character_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "binding": {
+          "$ref": "narrator.schema.json#/$defs/object_identity"
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "talk_while_carried": {
+          "type": "boolean"
+        }
       }
     },
     "listed": {
       "title": "The JSON detail of one status object_npc_listed line: one object NPC of the playthrough (at most 32 lines)",
       "type": "object",
       "additionalProperties": false,
-      "required": ["binding", "name"],
+      "required": [
+        "binding",
+        "name"
+      ],
       "properties": {
-        "binding": {"$ref": "narrator.schema.json#/$defs/object_identity"},
-        "name": {"type": "string", "minLength": 1, "maxLength": 255},
-        "private": {"type": "boolean"},
-        "talk_while_carried": {"type": "boolean"}
+        "binding": {
+          "$ref": "narrator.schema.json#/$defs/object_identity"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "talk_while_carried": {
+          "type": "boolean"
+        }
       }
     },
     "refusal": {
       "title": "The terminal status code of a refused npc_add; nothing was stored",
-      "enum": ["object_npc_unavailable", "object_npc_invalid", "object_npc_exists", "object_npc_talking_object",
-        "object_npc_runtime_reference", "object_npc_limit"]
+      "enum": [
+        "object_npc_unavailable",
+        "object_npc_invalid",
+        "object_npc_exists",
+        "object_npc_talking_object",
+        "object_npc_runtime_reference",
+        "object_npc_limit"
+      ]
     }
   }
 }

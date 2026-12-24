@@ -35,8 +35,8 @@ final class ObjectNpcWire
     public const REGISTERED = 'object_npc_registered';
     public const LISTED = 'object_npc_listed';
     public const MAX_PER_PLAYTHROUGH = 32;
-    public const MAX_NAME = 64;
-    public const MAX_BIO = 1000;
+    public const MAX_NAME = 120;
+    public const MAX_BIO = 2000;
     public const MAX_VOICE_ID = 128;
     public const MAX_BASE_NAME = 128;
     // Generic Fallout 4 vanilla voice types, accepted for explicit selection and used when no local voice sample exists.

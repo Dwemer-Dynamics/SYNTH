@@ -202,4 +202,36 @@ final class RpcBridgeTest extends TestCase
         $this->assertNull(GameRpcMethods::cleanParams('shell', []));
         $this->assertSame([100, 10000], [GameRpcMethods::clampTimeout(1), GameRpcMethods::clampTimeout(99999)]);
     }
+
+    public function testMerchantActorsPositionsAcceptsOptionalRestockBoolean(): void
+    {
+        $base = [
+            'playthrough_id' => 'pt-1',
+            'request_id' => 'req-merchant-1',
+            'session_id' => 'sess-1',
+            'merchant_generation' => 2,
+            'actors' => [['form_id' => '0x00002F06', 'origin_plugin' => 'Fallout4.esm']],
+        ];
+        $withTrue = GameRpcMethods::cleanParams(GameRpcMethods::ACTORS_POSITIONS, $base + ['restock' => true]);
+        $this->assertSame(true, $withTrue['restock'] ?? null);
+
+        $withFalse = GameRpcMethods::cleanParams(GameRpcMethods::ACTORS_POSITIONS, $base + ['restock' => false]);
+        $this->assertSame(false, $withFalse['restock'] ?? null);
+
+        $without = GameRpcMethods::cleanParams(GameRpcMethods::ACTORS_POSITIONS, $base);
+        $this->assertIsArray($without);
+        $this->assertArrayNotHasKey('restock', $without);
+
+        // Non-boolean restock is rejected.
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::ACTORS_POSITIONS, $base + ['restock' => 'yes']));
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::ACTORS_POSITIONS, $base + ['restock' => 1]));
+
+        // Restock without merchant_generation/session_id scope is rejected.
+        $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::ACTORS_POSITIONS, [
+            'playthrough_id' => 'pt-1',
+            'request_id' => 'req-plain',
+            'actors' => [['form_id' => '0x00002F06', 'origin_plugin' => 'Fallout4.esm']],
+            'restock' => true,
+        ]));
+    }
 }

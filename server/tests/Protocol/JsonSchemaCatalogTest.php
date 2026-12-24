@@ -2424,4 +2424,65 @@ PHP;
         $this->expectException(\DomainException::class);
         $sessions->saveCreated($ungranted);
     }
+
+    public function testAdditiveV2SchemasCoverOrdersContextTradeRestockDiariesAndObjectNpc(): void
+    {
+        $schemas = dirname(__DIR__, 3) . '/protocol/v2/schemas';
+        $load = static fn (string $file): array => json_decode(
+            (string) file_get_contents($schemas . '/' . $file),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+
+        // 1. order-action.schema.json + response-line.schema.json: go_through, end_order, travel_to, speak_player_lines
+        $orderAction = $load('order-action.schema.json');
+        foreach (['go_through', 'end_order', 'travel_to'] as $name) {
+            $this->assertContains($name, $orderAction['properties']['name']['enum']);
+            $this->assertContains('action.' . $name, $orderAction['properties']['capability']['enum']);
+        }
+        $this->assertArrayHasKey('door', $orderAction['properties']['arguments']['properties']);
+        $this->assertArrayHasKey('door_ref', $orderAction['properties']['arguments']['properties']);
+        $this->assertArrayHasKey('destination', $orderAction['properties']['arguments']['properties']);
+        $this->assertArrayHasKey('anywhere', $orderAction['properties']['arguments']['properties']);
+
+        $responseLine = $load('response-line.schema.json');
+        $this->assertSame(['type' => 'boolean'], [
+            'type' => $responseLine['properties']['payload']['properties']['speak_player_lines']['type'] ?? null,
+        ]);
+
+        // 2. status.schema.json: speak_player_lines & physical_diaries
+        $status = $load('status.schema.json');
+        $this->assertSame('boolean', $status['properties']['speak_player_lines']['type'] ?? null);
+        $this->assertSame('boolean', $status['properties']['physical_diaries']['type'] ?? null);
+
+        // 3. context.schema.json: ways_out & group_roster_selected
+        $context = $load('context.schema.json');
+        $this->assertSame('array', $context['properties']['ways_out']['type'] ?? null);
+        $this->assertSame('boolean', $context['properties']['group_roster_selected']['type'] ?? null);
+
+        // 4. world-events.schema.json: trade boolean & items_transferred
+        $worldEvents = $load('world-events.schema.json');
+        $this->assertContains('items_transferred', $worldEvents['$defs']['event']['properties']['kind']['enum']);
+        $this->assertSame('boolean', $worldEvents['$defs']['event']['properties']['trade']['type'] ?? null);
+
+        // 5. rpc-frame.schema.json: optional restock boolean on merchant read params, result, and position_sample
+        $rpcFrame = $load('rpc-frame.schema.json');
+        $this->assertSame('boolean', $rpcFrame['$defs']['params']['actors.positions']['properties']['restock']['type'] ?? null);
+        $this->assertSame(['merchant_generation'], $rpcFrame['$defs']['params']['actors.positions']['dependentRequired']['restock'] ?? null);
+        $this->assertSame('boolean', $rpcFrame['$defs']['result']['actor_positions']['properties']['restock']['type'] ?? null);
+        $this->assertSame('boolean', $rpcFrame['$defs']['position_sample']['properties']['restock']['type'] ?? null);
+
+        // 6. npc-add.schema.json: optional base_name (128), display_name (120), bio (2000)
+        $npcAdd = $load('npc-add.schema.json');
+        $this->assertSame(128, $npcAdd['properties']['base_name']['maxLength'] ?? null);
+        $this->assertSame(120, $npcAdd['then']['properties']['actor']['properties']['display_name']['maxLength'] ?? null);
+        $this->assertSame(120, $npcAdd['$defs']['registered']['properties']['name']['maxLength'] ?? null);
+        $this->assertSame(2000, $npcAdd['properties']['bio']['maxLength'] ?? null);
+
+        // 7. diary-page.schema.json: physical request flag & physical_diary metadata
+        $diaryPage = $load('diary-page.schema.json');
+        $this->assertSame('boolean', $diaryPage['$defs']['book_request']['properties']['physical']['type'] ?? null);
+        $this->assertSame('object', $diaryPage['$defs']['book_result']['properties']['physical_diary']['type'] ?? null);
+    }
 }

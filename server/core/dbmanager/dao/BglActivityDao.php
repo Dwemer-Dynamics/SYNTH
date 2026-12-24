@@ -251,12 +251,13 @@ final class BglActivityDao
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
      * @param array<string, mixed> $activity a settled activity (BglDrive::settle)
      */
-    public function storeActivity(int $runId, string $playthroughId, string $npcFormId, string $npcName, array $load, array $activity): void
+    public function storeActivity(int $runId, string $playthroughId, string $npcFormId, string $npcName, array $load, array $activity): int
     {
-        $this->connection()->executeStatement(
+        return (int) $this->connection()->fetchOne(
             'INSERT INTO public.core_bgl_activity (run_id, playthrough_id, npc_form_id, npc_name, action, status, refusal, place_name,
                 other_form_id, other_name, goods, goods_count, caps, reason, gamets, session_id, generation, context_sequence)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             RETURNING id',
             [$runId, $playthroughId, $npcFormId, $npcName, $activity['action'], $activity['status'], $activity['refusal'],
                 $activity['place_name'], $activity['other_form_id'], $activity['other_name'], $activity['goods'],
                 $activity['goods_count'], $activity['caps'], $activity['reason'], $load['gamets'], $load['session_id'],

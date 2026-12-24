@@ -16,6 +16,7 @@ namespace Synth\Managers\BglManager;
 
 use Closure;
 use RuntimeException;
+use Synth\Core\DbManager\Dao\BglLifeDao;
 use Synth\Core\Entities\System\BglActivity;
 use Synth\Core\Entities\System\BglEncounter;
 use Synth\Core\Entities\System\BglEnrollment;
@@ -109,8 +110,8 @@ final class BglInnerLife
     }
 
     /**
-     * The NPC Defaults schedule (CHIM 4's bgl.schedule, BGL_NPC_SCHEDULE): `standard` runs every periodHours() with drive
-     * actions, `daily` once a game day with thoughts, diary and letters only. SYNTH has no per-NPC schedule, so it applies to all.
+     * The NPC Defaults schedule (BGL_NPC_SCHEDULE): `standard` runs every periodHours() with full drive and trade actions,
+     * `daily` once a game day with thoughts, diary, letters and drive travel/rest actions (keeping trading standard-only).
      */
     public static function schedule(): string
     {
@@ -224,16 +225,18 @@ final class BglInnerLife
                 $letterGap = false;
             }
         }
-        // The player's letters that reached the NPC and that it has not read: this run reads them and may answer.
-        $mail = array_values(array_filter(BglLife::playerLetters(null, $playthroughId, $formId, $load, self::MAIL_READ),
-            static fn (array $sent): bool => !$sent['read'] && $sent['postage'] === 'sent' && $sent['arrives_gamets'] <= $now));
-        $reply = $mail !== [] && self::lettersEnabled();
-        $letter = $reply || ($diaryDue && $letterGap && self::companion($npc) && self::lettersEnabled());
         $place = self::place($playthroughId, $formId, $npc, $now);
         // A driven NPC (BglDrive) is where its own trip of the last period took it, and may also answer one action; it rides this
-        // call.
+        // call. Daily runs offer movement/rest actions while keeping trading standard-only.
         $place = BglDrive::tripPlace($playthroughId, $formId, $load, $place);
-        $offer = $schedule === 'daily' ? null : BglDrive::offer($playthroughId, $load, $npc, $place);
+        // Do not offer letters or mark player letters answered while the player is right next to the NPC (manual Run now still allows it).
+        $mayLetter = BglLetters::mayOfferLetter($playthroughId, $load, $npc, $requestId !== null);
+        // The player's letters that reached the NPC and that it has not read: this run reads them and may answer once the player is away.
+        $mail = !$mayLetter ? [] : array_values(array_filter(BglLife::playerLetters(null, $playthroughId, $formId, $load, self::MAIL_READ),
+            static fn (array $sent): bool => !$sent['read'] && $sent['postage'] === 'sent' && $sent['arrives_gamets'] <= $now));
+        $reply = $mayLetter && $mail !== [] && self::lettersEnabled();
+        $letter = $mayLetter && ($reply || ($diaryDue && $letterGap && self::companion($npc) && self::lettersEnabled()));
+        $offer = BglDrive::offer($playthroughId, $load, $npc, $place, $schedule);
         $messages = self::messages($playthroughId, $load, $npc, $place, $recent, $diaryDue, $letter, array_reverse($mail), $reply,
             $offer);
         try {
@@ -253,21 +256,54 @@ final class BglInnerLife
         }
 
         $activity = null;
+        $storedRunId = null;
+        $storedActivityId = null;
         $stored = $publish(static function () use ($playthroughId, $formId, $name, $load, $slot, $place, $entries, $mail, $action,
-            $offer, $requestId, $schedule, &$activity): bool {
+            $offer, $requestId, $schedule, &$activity, &$storedRunId, &$storedActivityId): bool {
             $runId = BglLife::storeRun(null, $playthroughId, $formId, $name, $load, $slot, $place['name'], $entries,
                 array_column($mail, 'id'), $requestId, $schedule);
             if ($runId === null) {
                 return false;
             }
+            $storedRunId = $runId;
             if ($action !== null) {
                 $activity = BglDrive::settle($playthroughId, $formId, $action, $offer, $load, $place);
-                BglActivity::storeActivity(null, $runId, $playthroughId, $formId, $name, $load, $activity);
+                $storedActivityId = BglActivity::storeActivity(null, $runId, $playthroughId, $formId, $name, $load, $activity);
+                // Convert a `too_tired` refusal into a sleep/rest activity so the NPC stops retrying refused journeys.
+                $sleep = BglDrive::sleepFallback($activity, $place['name']);
+                if ($sleep !== null) {
+                    BglActivity::storeActivity(null, $runId, $playthroughId, $formId, $name, $load, $sleep);
+                }
             }
 
             return true;
         });
+        if ($stored) {
+            foreach ($entries as $entry) {
+                if ($entry['kind'] === 'diary') {
+                    try {
+                        self::recordDiaryEvent($playthroughId, $load, $name, $place['name'], $entry['body'], $storedRunId);
+                    } catch (\Throwable $error) {
+                        \Logger::info('[bgl-life] diary history event skipped (' . $error::class . ').');
+                    }
+                }
+            }
+        }
         if ($stored && $activity !== null) {
+            if ($activity['status'] === 'done' && $activity['action'] === 'travel') {
+                try {
+                    BglDrive::recordTravel($playthroughId, $load, $name, $activity, $storedRunId, 'departed');
+                } catch (\Throwable $error) {
+                    \Logger::info('[bgl-life] travel history event skipped (' . $error::class . ').');
+                }
+            }
+            if ($activity['status'] === 'done' && in_array($activity['action'], ['buy', 'sell'], true) && $activity['other_form_id'] !== null) {
+                try {
+                    BglEconomy::recordTrade($playthroughId, $load, $name, $activity, $storedActivityId, $storedRunId);
+                } catch (\Throwable $error) {
+                    \Logger::info('[bgl-life] trade history event skipped (' . $error::class . ').');
+                }
+            }
             try {
                 BglDrive::meet($playthroughId, $load, $formId, $name, $activity);
             } catch (\Throwable $error) {
@@ -479,6 +515,36 @@ final class BglInnerLife
         }
 
         return array_reverse($lines);
+    }
+
+    /**
+     * Records a run's diary entry as a private `bgl.diary` context event visible only to its author.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     */
+    public static function recordDiaryEvent(string $playthroughId, array $load, string $npcName, string $placeName, string $body,
+        ?int $runId = null): bool
+    {
+        $excerpt = self::clip(preg_replace('/\s+/u', ' ', $body) ?? $body, 600);
+        if ($excerpt === '') {
+            return false;
+        }
+        $metadata = ['entry_kind' => 'diary', 'npc_name' => $npcName];
+        if ($runId !== null) {
+            $metadata['run_id'] = $runId;
+        }
+        $dedupe = $runId !== null ? ['run_id' => $runId, 'entry_kind' => 'diary'] : [];
+
+        return BglLifeDao::current(null)->recordBglContextEvent(
+            $playthroughId,
+            $load,
+            'bgl.diary',
+            "{$npcName} wrote in their diary: {$excerpt}",
+            [$npcName],
+            $placeName,
+            $metadata,
+            $dedupe
+        );
     }
 
     /**

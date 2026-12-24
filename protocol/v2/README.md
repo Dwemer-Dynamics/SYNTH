@@ -2290,3 +2290,26 @@ The answer is `synth.item.describe.result.v1` with one `outcome` and never waits
 `disabled` or `no_connector` (send nothing more this session), `known` (it already has a description), `queued`,
 `pending`, `described`, `tried` (failed recently) or `full`. The client reports each base form at most once per
 session, one at a time. The server stores generated text only for items without a stock or authored description.
+
+## Additive v2 extensions (orders, context, barter trade, restock, diaries, object NPCs)
+
+All fields below are strictly optional and backward compatible with existing flat and VR v2 clients:
+
+- **Order actions (`order-action.schema.json`, `response-line.schema.json`)**: Adds `go_through` (`action.go_through`,
+  requiring `arguments.door` and optional `arguments.door_ref`), `end_order` (`action.end_order`, allowed as a group order
+  with empty arguments for wordless order endings), and `travel_to` (`action.travel_to`, requiring `arguments.destination`
+  with optional `location_form_id`, `location_origin_plugin`, and `anywhere` boolean).
+- **Context exits & group selection (`context.schema.json`)**: Adds optional `ways_out` (up to 12 nearby load-door exits
+  for `go_through`) and optional `group_roster_selected` boolean (distinguishing an explicitly selected group roster from a
+  followers-only roster).
+- **Barter and confirmed trade events (`world-events.schema.json`)**: Adds optional `items_transferred` event kind (sharing
+  the `container_exchange` shape) and optional `trade` boolean on `container_exchange` and `items_transferred` events.
+- **Silent player subtitle hold (`response-line.schema.json`, `status.schema.json`)**: Adds optional `speak_player_lines`
+  boolean on response-line payloads and status frames.
+- **Merchant restock RPC (`rpc-frame.schema.json`)**: Adds optional `restock` boolean on merchant-scoped `actors.positions`
+  requests (requiring `merchant_generation`), replies, and per-actor `position_sample` entries.
+- **Physical NPC diaries (`diary-page.schema.json`, `status.schema.json`)**: Adds optional `physical` boolean on
+  `diary.book` requests, optional `physical_diary` metadata (`enabled`, `item_title`, `entry_limit`) on `diary.book.result`,
+  and optional `physical_diaries` boolean on status frames.
+- **Object NPC registration limits (`npc-add.schema.json`)**: Adds optional `base_name` (up to 128 characters) on
+  `register` requests and widens `display_name` / registered `name` to 120 characters and `bio` to 2000 characters.
