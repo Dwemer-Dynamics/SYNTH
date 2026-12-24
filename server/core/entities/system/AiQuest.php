@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\AiQuestDao;
-use Synth\Core\DbManager\Dao\RelationshipConfigDao;
 
 /** Authored quests: revisions, activation, the steps reached, and the playthrough NPCs they can name. */
 final class AiQuest
@@ -132,18 +131,18 @@ final class AiQuest
     /** The playthroughs that have actors, newest first. @return list<array{playthrough_id: string, characters: int}> */
     public static function playthroughs(): array
     {
-        return RelationshipConfigDao::current()->playthroughs();
+        return AiQuestDao::current()->playthroughs();
     }
 
     /** The playthrough of the newest active runtime session, or null. */
     public static function loadedPlaythroughId(): ?string
     {
-        return RelationshipConfigDao::current()->loadedPlaythroughId();
+        return AiQuestDao::current()->loadedPlaythroughId();
     }
 
     /** The playthrough's non-player actors a quest can name, by name. @return list<array{id: int, name: string}> */
     public static function nonPlayerCharacters(string $playthroughId): array
     {
-        return RelationshipConfigDao::current()->nonPlayerCharacters($playthroughId);
+        return AiQuestDao::current()->nonPlayerCharacters($playthroughId);
     }
 }

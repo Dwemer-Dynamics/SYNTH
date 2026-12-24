@@ -152,7 +152,6 @@ use Synth\Core\DbManager\Dao\ReadableDao;
 use Synth\Core\DbManager\Dao\RechatChainDao;
 use Synth\Core\DbManager\Dao\RechatContinuationDao;
 use Synth\Core\DbManager\Dao\RechatSelectionDao;
-use Synth\Core\DbManager\Dao\RelationshipConfigDao;
 use Synth\Core\DbManager\Dao\ReplyRatingDao;
 use Synth\Core\DbManager\Dao\RequestExecutionDao;
 use Synth\Core\DbManager\Dao\ResponseLogDao;
@@ -207,7 +206,7 @@ final class Database
         TtsConnectorDao::class,
         SttConnectorDao::class,
         IttConnectorDao::class,
-        ProfileDao::class, LocationDao::class, LocationStateDao::class, LocationCatalogStateDao::class, WorldspaceDao::class, RelationshipConfigDao::class,
+        ProfileDao::class, LocationDao::class, LocationStateDao::class, LocationCatalogStateDao::class, WorldspaceDao::class,
         NpcDao::class,
         NpcHistoryDao::class,
         NpcBiographyTemplateDao::class,

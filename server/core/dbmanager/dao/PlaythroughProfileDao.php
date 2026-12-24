@@ -56,7 +56,6 @@ final class PlaythroughProfileDao
                 (SELECT count(*) FROM public.core_npc_schedule WHERE playthrough_id = eligible.playthrough_id) AS npc_schedule,
                 (SELECT count(*) FROM public.core_npc_place WHERE playthrough_id = eligible.playthrough_id) AS npc_place,
                 (SELECT count(*) FROM public.core_npc_task WHERE playthrough_id = eligible.playthrough_id) AS npc_task,
-                (SELECT count(*) FROM public.core_relationship_config WHERE playthrough_id = eligible.playthrough_id) AS relationship_config,
                 (SELECT count(*) FROM public.core_ai_quest WHERE playthrough_id = eligible.playthrough_id) AS ai_quest,
                 (SELECT count(*) FROM public.core_ai_quest_activation WHERE playthrough_id = eligible.playthrough_id) AS ai_quest_activation,
                 (SELECT count(*) FROM public.core_quest_milestone WHERE playthrough_id = eligible.playthrough_id) AS quest_milestone,

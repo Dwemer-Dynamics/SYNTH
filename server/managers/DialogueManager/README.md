@@ -316,7 +316,6 @@ their arguments as before; later R07 packages type them.
 | Prompt texts, prompt table, command prompts and action definitions (R14a) | `PromptManager\TurnPrompts` |
 | Player reaction, random narration, bored and Narrator welcome cues (R14a) | `PromptManager\TurnCueInjections` |
 | World Knowledge gate and articles (R14a) | `WorldKnowledgeManager\TurnWorldKnowledge` |
-| Relationship context in `SYNTH_PERS` and `#REL:` instructions, formerly `Relationships/Legacy/context_pre.php` (R07c) | `Relationships\TurnRelationshipContext` |
 | System prompt | `PromptManager\TurnPromptBuilder` (returns `TurnSystemPrompt`) |
 | Outcome bookkeeping and the response emit after the model call | `DialogueManager\TurnResponse` |
 

@@ -181,8 +181,7 @@ PROFILE_PANEL_TYPES = {"settings.profiles.v1", "settings.profiles.save.v1"}
 PROFILE_EDITOR_TYPES = {"settings.profile.v1", "settings.profile.save.v1", "settings.profile.create.v1",
                         "settings.profile.delete.v1"}
 NPC_EDITOR_TYPES = {"settings.npc.v1", "settings.npc.save.v1"}
-NPC_TAB_TYPES = {"settings.npc.relations.v1", "settings.npc.relation.v1", "settings.npc.relation.save.v1", "settings.npc.schedules.v1",
-                 "settings.npc.history.v1", "settings.npc.history.add.v1"}
+NPC_TAB_TYPES = {"settings.npc.schedules.v1", "settings.npc.history.v1", "settings.npc.history.add.v1"}
 NARRATOR_PANEL_TYPES = {"narrator.library.v1", "narrator.library.save.v1"}
 CHAT_PANEL_TYPES = {"history.read", "history.result", "history.delete", "history.deleted", "scene.note.read", "scene.note.save",
                     "scene.note.clear", "scene.note"}

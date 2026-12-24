@@ -11,7 +11,7 @@ use Synth\Managers\LocationManager\LocationTags;
 
 final class TriggerFilter
 {
-    public const EVENTS = ['enter', 'time', 'combat_start', 'combat_end', 'sees', 'dialogue', 'event', 'memory', 'diary', 'relationship', 'script_finished'];
+    public const EVENTS = ['enter', 'time', 'combat_start', 'combat_end', 'sees', 'dialogue', 'event', 'memory', 'diary', 'script_finished'];
     public const DIARIES = ['npc', 'narrator', 'player'];
     public const FINISHED = ['completed', 'failed', 'cancelled', 'rewound'];
     public const MAX_WHERE = 5;
@@ -52,7 +52,6 @@ final class TriggerFilter
             'event' => ['type', 'where', 'actor'],
             'memory' => ['npc'],
             'diary' => ['npc', 'source'],
-            'relationship' => ['npc', 'direction'],
             'script_finished' => ['script', 'status'],
             'combat_start', 'combat_end' => [],
             default => throw new InvalidArgumentException('event must be one of '.implode(', ', self::EVENTS).'.'),
@@ -72,7 +71,6 @@ final class TriggerFilter
             'event' => self::event($filter, $names),
             'memory' => isset($filter['npc']) ? self::npc($filter['npc'], $names) : [],
             'diary' => (isset($filter['npc']) ? self::npc($filter['npc'], $names) : []) + self::choice($filter, 'source', self::DIARIES),
-            'relationship' => (isset($filter['npc']) ? self::npc($filter['npc'], $names) : []) + self::choice($filter, 'direction', ['up', 'down']),
             'script_finished' => self::finished($filter, $names, $script) + self::choice($filter, 'status', self::FINISHED),
             default => [],
         };
@@ -97,7 +95,6 @@ final class TriggerFilter
                 'narrator' => "when the narrator's diary gets an entry",
                 default => "when {$npc} writes a diary entry",
             },
-            'relationship' => "when {$npc}'s relationship ".match ($filter['direction'] ?? null) { 'up' => 'improves', 'down' => 'worsens', default => 'changes' },
             default => 'when '.(isset($filter['script']) ? "the script {$filter['script']}" : 'any script').' '.match ($filter['status'] ?? null) {
                 null => 'ends', 'completed' => 'completes', default => "ends {$filter['status']}",
             },
@@ -113,7 +110,6 @@ final class TriggerFilter
             'event' => null,
             'memory' => ['npc', 'type', 'text'],
             'diary' => ['npc', 'source', 'topic', 'text'],
-            'relationship' => ['npc', 'target', 'direction', 'before', 'after', 'change', 'type'],
             'script_finished' => ['script', 'status', 'reason'],
             default => [],
         };

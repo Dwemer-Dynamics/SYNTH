@@ -300,13 +300,6 @@ if (preg_match('#^edit/playthrough/[^/]+/relationships/[^/]+/player-sentiments(?
     return;
 }
 
-// Authored relationships of a playthrough (docs/AUTHORED-RELATIONSHIPS.md): list, pair read and replace.
-// They hold private notes, so they answer their own gates.
-if (preg_match('#^edit/playthrough/[^/]+/relationships(?:/|$)#D', $route) === 1) {
-    require __DIR__ . '/v1/editing/relationships.php';
-    return;
-}
-
 // The World Knowledge library page's article writes (save, recoverable remove, recover); they answer their own gates.
 if ($route === 'edit/worldknowledge-library' || str_starts_with($route, 'edit/worldknowledge-library/')) {
     require __DIR__ . '/v1/editing/worldknowledge-library.php';

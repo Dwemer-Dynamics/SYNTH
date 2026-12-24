@@ -87,7 +87,6 @@ command, a shell, SQL, a file or a network address.
 | `event` | `type`, `where`, `actor` |
 | `memory` | `npc` |
 | `diary` | `npc`, `source` |
-| `relationship` | `npc`, `direction` |
 | `script_finished` | `script`, `status` |
 
 A new trigger, and every trigger after a load, first only remembers how things are. It fires on the next change.

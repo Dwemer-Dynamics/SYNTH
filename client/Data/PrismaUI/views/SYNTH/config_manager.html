@@ -5,13 +5,13 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH Settings</title>
-    <link rel="stylesheet" href="config_manager.css?web=2">
+    <link rel="stylesheet" href="config_manager.css?web=3">
     <link rel="stylesheet" href="theme/layout.css">
     <link rel="stylesheet" href="theme/default.css">
     <link rel="stylesheet" href="theme/override.css">
     <script src="theme.js"></script>
     <script defer src="dropdown.js"></script>
-    <script defer src="config_manager.js?v=settings-common-2"></script>
+    <script defer src="config_manager.js?v=settings-common-3"></script>
 </head>
 <body>
     <main id="settings-shell" class="settings-shell" aria-label="SYNTH settings">
@@ -137,7 +137,6 @@
         </header>
         <nav class="npc-editor-tabs" role="tablist" aria-label="NPC Editor Sections">
             <button class="npc-editor-tab" type="button" role="tab" data-tab="roleplay" aria-controls="npc-tab-roleplay" aria-selected="true">Roleplay</button>
-            <button class="npc-editor-tab" type="button" role="tab" data-tab="relationships" aria-controls="npc-tab-relationships" aria-selected="false">Relationships</button>
             <button class="npc-editor-tab" type="button" role="tab" data-tab="info" aria-controls="npc-tab-info" aria-selected="false">Details</button>
             <button class="npc-editor-tab" type="button" role="tab" data-tab="actions" aria-controls="npc-tab-actions" aria-selected="false">Actions</button>
             <button class="npc-editor-tab" type="button" role="tab" data-tab="schedules" aria-controls="npc-tab-schedules" aria-selected="false">Schedules</button>
@@ -158,27 +157,6 @@
                 <p class="npc-editor-note">Gender, race and IDs are read from the game.</p>
                 <div id="npc-info-shown" class="npc-editor-grid"></div>
                 <div id="npc-info-fields"></div>
-            </section>
-            <section id="npc-tab-relationships" class="npc-editor-panel" role="tabpanel" hidden>
-                <p id="relation-intro" class="npc-editor-note">Pick an NPC to compare.</p>
-                <div class="relation-picker">
-                    <label class="npc-field">
-                        <span>Other NPC</span>
-                        <input id="relation-search" type="search" maxlength="64" placeholder="Search NPCs">
-                    </label>
-                    <button id="relation-search-button" class="button secondary" type="button">Search</button>
-                </div>
-                <div id="relation-candidates" class="relation-candidates" role="group" aria-label="NPCs To Choose From"></div>
-                <div class="relation-paging">
-                    <button id="relation-back" class="button secondary compact" type="button">Previous</button>
-                    <span id="relation-page"></span>
-                    <button id="relation-next" class="button secondary compact" type="button">Next</button>
-                </div>
-                <div id="relation-direction" class="relation-direction" hidden>
-                    <strong id="relation-direction-label"></strong>
-                    <button id="relation-switch" class="button secondary compact" type="button">Switch Direction</button>
-                </div>
-                <div id="relation-view"></div>
             </section>
             <section id="npc-tab-actions" class="npc-editor-panel" role="tabpanel" hidden>
                 <article class="npc-action-card"><p>Travel to this NPC.</p><button class="button secondary" type="button" data-move="visit">Go To NPC</button></article>
@@ -217,7 +195,7 @@
                     </select>
                 </label>
                 <div id="history-list"></div>
-                <div class="relation-paging" id="history-paging">
+                <div class="history-paging" id="history-paging">
                     <button id="history-newer" class="button secondary compact" type="button">Newer</button>
                     <span id="history-page"></span>
                     <button id="history-older" class="button secondary compact" type="button">Older</button>

@@ -41,7 +41,7 @@ source comments.
 | Location catalog (stored; sync verdict at init; place and nearby prompt lines) | [LOCATION-CATALOG.md](LOCATION-CATALOG.md) | `managers/LocationManager/`, `api/v2/dispatch.php`, `protocol/v2/schemas/location-catalog.schema.json` | `JsonSchemaCatalogTest` |
 | World knowledge and quests | [WORLDKNOWLEDGE-PARITY-V1.md](WORLDKNOWLEDGE-PARITY-V1.md), [LORE-ACCURACY.md](LORE-ACCURACY.md), [QUEST-AWARE-KNOWLEDGE.md](QUEST-AWARE-KNOWLEDGE.md), [QUEST-REACTIONS.md](QUEST-REACTIONS.md) | `managers/WorldKnowledgeManager/`, `managers/QuestManager/Native/quest_knowledge.php`, `managers/QuestManager/Native/quest_access.php`, `managers/QuestManager/Native/quest_reaction.php` | None (removed in R04) |
 | Memory and middle-term narrative | [NATIVE-MEMORY-RECOVERY.md](NATIVE-MEMORY-RECOVERY.md), [NATIVE-MIDDLETERM-MIGRATION.md](NATIVE-MIDDLETERM-MIGRATION.md) | `managers/MemoryManager/`, `workers/Memory/`, `workers/Legacy/processors/native_memory/`, `workers/Legacy/processors/middleterm/` | None (removed in R04) |
-| Relationships | [NATIVE-RELATIONSHIP-MIGRATION.md](NATIVE-RELATIONSHIP-MIGRATION.md), [AUTHORED-RELATIONSHIPS.md](AUTHORED-RELATIONSHIPS.md) (design, flagged prompt read) | `managers/Relationships/`, `workers/Relationships/`, `managers/Relationships/AuthoredRelationships.php`, `workers/Relationships/relationship_worker.php` | None (removed in R04) |
+| Relationships (Sentiments) | [SentimentManager/README.md](../managers/SentimentManager/README.md) | `managers/SentimentManager/`, `workers/Sentiments/SentimentWorker.php` | Replaced legacy learned and authored relationships |
 | Auto Chat (generated player line) | [AUTO-CHAT.md](AUTO-CHAT.md) | `managers/Conversation/Rechat/synth_autochat.php`, `managers/Conversation/Rechat/synth_player_rewrite.php`, `drivers/llm/PlayerRewriteDriver.php`, `api/v2/pipeline.php`, `managers/TtsStudio/Native/player_tts.php` | None (removed in R04) |
 | Readable paper notes (private until shared; read aloud by the recipient) | [READABLE-NOTES.md](READABLE-NOTES.md), [READING-EVENTS.md](READING-EVENTS.md) | `managers/ReadingManager/`, `core/dbmanager/dao/ReadableNoteDao.php`, `protocol/v2/schemas/note.schema.json` | `JsonSchemaCatalogTest` |
 | Audiences (Whisper, Close, Everyone) | [WHISPER-CLOSE-AUDIENCE.md](WHISPER-CLOSE-AUDIENCE.md), [EVERYONE-AUDIENCE.md](EVERYONE-AUDIENCE.md) | `managers/ContextManager/Native/synth_control.php`, `managers/ContextManager/Native/synth_audience_control.php`, `ui/api/audience_control.php`, `managers/Conversation/Rechat/synth_rechat_routes.php` | `JsonSchemaCatalogTest` |
@@ -69,8 +69,7 @@ Cross-cutting status: [FEATURE-PARITY-MATRIX.md](FEATURE-PARITY-MATRIX.md).
 - **Feature notes.** Most notes are per-feature records with scope, evidence and open checks.
   The table above supplies source entry points where a note names none.
 - **Retired paths.** [NATIVE-DIARY-INSPECTION.md](NATIVE-DIARY-INSPECTION.md),
-  [NATIVE-MIDDLETERM-MIGRATION.md](NATIVE-MIDDLETERM-MIGRATION.md),
-  [NATIVE-RELATIONSHIP-MIGRATION.md](NATIVE-RELATIONSHIP-MIGRATION.md) and one paragraph of
+  [NATIVE-MIDDLETERM-MIGRATION.md](NATIVE-MIDDLETERM-MIGRATION.md) and one paragraph of
   [PROTOCOL.md](PROTOCOL.md) describe `ui/api/native*.php` endpoints that are no longer in the
   tree. The [handoff](HANDOFF.md#roleplay-page-cleanup) records their retirement.
   [JEV-ACTIONS.md](JEV-ACTIONS.md) cites `lib/stt_target_jev.php` as a HerikaServer reference,

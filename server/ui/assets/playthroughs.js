@@ -43,7 +43,6 @@ SynthUi.page('playthroughs', ctx => {
         "npc_schedule": "Schedules",
         "npc_place": "NPC places",
         "npc_task": "NPC tasks",
-        "relationship_config": "Relationship settings",
         "ai_quest": "AI quests",
         "ai_quest_activation": "Quest activations",
         "quest_milestone": "Quest milestones",

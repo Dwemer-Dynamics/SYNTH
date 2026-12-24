@@ -21,6 +21,8 @@ final class AiQuestDao
     public const MAX_ACTIVE_PER_PLAYTHROUGH = 16;
     // Receipts that show an NPC handed something over (managers/ActionsManager).
     private const GIVE_ACTIONS = ['GiveCapsTo', 'GiveItemTo'];
+    private const PLAYER_FORM_ID = '0x00000014';
+    private const PLAYER_PLUGIN = 'fallout4.esm';
 
     /**
      * The quests of a playthrough, newest first, each with its latest revision's definition and its active revision.
@@ -475,6 +477,51 @@ final class AiQuestDao
               LIMIT 1",
             [$formId, ...self::GIVE_ACTIONS, $since]
         ) !== false;
+    }
+
+    /**
+     * Playthroughs that have characters, newest identity first, at most $limit, for the editor's picker.
+     *
+     * @return list<array{playthrough_id: string, characters: int}>
+     */
+    public function playthroughs(int $limit = 100): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT playthrough_id, count(*) AS characters FROM public.core_actor_identity
+              GROUP BY playthrough_id ORDER BY max(id) DESC LIMIT :limit',
+            ['limit' => max(1, min(500, $limit))], ['limit' => \Doctrine\DBAL\ParameterType::INTEGER]
+        );
+
+        return array_map(static fn (array $row): array => ['playthrough_id' => (string) $row['playthrough_id'], 'characters' => (int) $row['characters']], $rows);
+    }
+
+    /**
+     * The non-player characters of one playthrough, by name, at most $limit, for editor pickers.
+     *
+     * @return list<array{id: int, name: string}>
+     */
+    public function nonPlayerCharacters(string $playthroughId, int $limit = 2000): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT id, COALESCE(display_name, '') AS name FROM public.core_actor_identity
+              WHERE playthrough_id = :playthrough_id AND id <= 2147483647
+                AND NOT COALESCE(upper(full_form_id) = upper(:player_form) AND lower(origin_plugin) = :player_plugin, false)
+              ORDER BY lower(COALESCE(display_name, '')), id LIMIT :limit",
+            ['playthrough_id' => $playthroughId, 'player_form' => self::PLAYER_FORM_ID, 'player_plugin' => self::PLAYER_PLUGIN,
+                'limit' => max(1, min(5000, $limit))], ['limit' => \Doctrine\DBAL\ParameterType::INTEGER]
+        );
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'name' => (string) $row['name']], $rows);
+    }
+
+    /** The playthrough of the most recently active game session, or null when no session is active. */
+    public function loadedPlaythroughId(): ?string
+    {
+        $id = $this->connection()->fetchOne(
+            "SELECT playthrough_id FROM public.core_runtime_session WHERE state = 'active' ORDER BY updated_at DESC, created_at DESC LIMIT 1"
+        );
+
+        return $id === false ? null : (string) $id;
     }
 
     /** Serializes the writes of one playthrough until the transaction ends. */

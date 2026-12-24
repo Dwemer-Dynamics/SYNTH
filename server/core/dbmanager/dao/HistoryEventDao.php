@@ -93,43 +93,6 @@ class HistoryEventDao
 
     // Reads over the saved-history CTE. $historyCte is the fixed WITH list built by synth_protocol_history_cte(); every value is bound.
 
-    /**
-     * Evidence for a relationship build preview: the newest $limit heard lines of one playthrough whose context snapshot had
-     * $sourceIdentityId as the addressed NPC, newest first, each with the other characters of that snapshot's audience (never the
-     * source or the player). $atOrBelowId bounds the window for a repeat read. Reads only; holds no lock.
-     *
-     * @return list<array{id: int, text: string, counterparts: list<int>}>
-     */
-    public function relationshipPreviewEvidence(string $playthroughId, int $sourceIdentityId, int $limit, ?int $atOrBelowId = null): array
-    {
-        $rows = $this->connection()->fetchAllAssociative(
-            "SELECT h.id, COALESCE(h.event_payload->>'data', '') AS text, c.audience_identity_ids, c.player_identity_id
-               FROM public.core_history_event h
-               JOIN public.core_runtime_context c ON c.session_id = h.session_id AND c.generation = h.generation
-                AND c.snapshot_sequence = h.context_sequence AND c.playthrough_id = h.playthrough_id
-              WHERE h.playthrough_id = :playthrough AND c.target_identity_id = :source
-                AND (CAST(:upper AS bigint) IS NULL OR h.id <= CAST(:upper AS bigint))
-                AND h.event_payload->>'type' IN ('inputtext', 'inputtext_s', 'chat', 'backgroundchat')
-                AND COALESCE(h.event_payload->>'delivery_state', '') IN ('received', 'emitted', 'spoken', 'presented')
-              ORDER BY h.id DESC LIMIT :limit",
-            ['playthrough' => $playthroughId, 'source' => $sourceIdentityId, 'upper' => $atOrBelowId, 'limit' => max(1, min(400, $limit))],
-            ['limit' => \Doctrine\DBAL\ParameterType::INTEGER]
-        );
-        $events = [];
-        foreach ($rows as $row) {
-            $audience = json_decode((string) $row['audience_identity_ids'], true);
-            $counterparts = [];
-            foreach (is_array($audience) ? $audience : [] as $id) {
-                if (is_numeric($id) && (int) $id > 0 && (int) $id !== $sourceIdentityId && (int) $id !== (int) $row['player_identity_id']) {
-                    $counterparts[(int) $id] = true;
-                }
-            }
-            $events[] = ['id' => (int) $row['id'], 'text' => (string) $row['text'], 'counterparts' => array_keys($counterparts)];
-        }
-
-        return $events;
-    }
-
     /** The reader identity of the first history scope the CTE resolves, or 0 when it resolves none. */
     public function scopeReaderIdentityId(string $historyCte): int
     {

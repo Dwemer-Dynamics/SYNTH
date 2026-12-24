@@ -66,15 +66,14 @@ counted as an extension failure, and the value continues unchanged. Events only 
 | `npc.saved` | event, deferrable | dashboard NPC patch or diary settings edit changed the stored row | `playthrough_id` (null for shared), `npc_id` |
 | `diary.published` | event, deferrable | new native diary result | `playthrough_id`, `id` (history event) |
 | `memory.recorded` | event, deferrable | each stored conversation summary or narrative | `playthrough_id`, `kind` (`summary` or `narrative`), `id` (summary row or narrative history event) |
-| `relationship.settled` | event, deferrable | each new directed relationship revision, including paired evaluations | `playthrough_id`, `id` (history event) |
 | `npc.plan.finished` | event, deferrable | one errand run ends, including a recurring cycle | `playthrough_id`, `plan_id` (opaque run ID), `status` (finished, interrupted or cancelled) |
 
 Each start, arm or rearm stores a fresh plan ID. A recurring completion reports the previous ID.
 Observers never advance an errand. Deduplicate retries by playthrough and plan ID.
 
 A completed receipt can report refusal, cancellation, failure or expiry. Check `outcome` for `applied`.
-Private narrator actions, unissued proposals and preflight refusals are excluded. The six change
-events carry no dialogue, arguments, names, diary text, relationship details or edited values.
+Private narrator actions, unissued proposals and preflight refusals are excluded. The five change
+events carry no dialogue, arguments, names, diary text or edited values.
 Treat IDs as scoped references. Recheck visibility in the intended save before using an ID.
 A shared NPC edit belongs to no particular save. Restoring or copying rows emits no change events.
 

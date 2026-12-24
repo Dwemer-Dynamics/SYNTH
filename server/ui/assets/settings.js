@@ -211,8 +211,7 @@ const synthSettingsLayout = (() => {
                 ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}], 'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE',
                 'WORLDKNOWLEDGE_RUMORS_IN_PROMPT', ['WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS', {unit: 'days'}]]]]],
             ['Characters Over Time', '⏳', [
-                ['Relationships', '', ['AUTHORED_RELATIONSHIPS_ENABLED',
-                    'SENTIMENTS_ENABLED', ['SENTIMENTS_REACTION_STRENGTH', {more: true}], ['SENTIMENTS_MIN_REACTION', {more: true}],
+                ['Relationships', '', ['SENTIMENTS_ENABLED', ['SENTIMENTS_REACTION_STRENGTH', {more: true}], ['SENTIMENTS_MIN_REACTION', {more: true}],
                     ['SENTIMENTS_FADE_DAYS', {unit: 'days', more: true}], ['SENTIMENTS_PROMPT_MIN_FEELING', {unit: 'points', more: true}],
                     ['SENTIMENTS_PROMPT_FEELINGS', {more: true}], ['SENTIMENTS_EVALUATIONS_PER_PASS', {more: true}],
                     ['SENTIMENTS_REQUESTS_PER_HOUR', {more: true}],

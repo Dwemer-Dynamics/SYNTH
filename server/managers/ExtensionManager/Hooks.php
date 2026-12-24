@@ -48,12 +48,11 @@ final class Hooks
     public const NPC_SAVED = 'npc.saved';
     public const MEMORY_RECORDED = 'memory.recorded';
     public const DIARY_PUBLISHED = 'diary.published';
-    public const RELATIONSHIP_SETTLED = 'relationship.settled';
     public const NPC_PLAN_FINISHED = 'npc.plan.finished';
 
     public const COMMITTED_CHANGES = [
         self::CORE_ACTION_COMPLETED, self::NPC_SAVED, self::MEMORY_RECORDED,
-        self::DIARY_PUBLISHED, self::RELATIONSHIP_SETTLED, self::NPC_PLAN_FINISHED,
+        self::DIARY_PUBLISHED, self::NPC_PLAN_FINISHED,
     ];
 
     public const FILTERS = [

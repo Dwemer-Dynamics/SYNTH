@@ -1030,7 +1030,7 @@ public:
     [[nodiscard]] bool readNpcEditor(std::shared_ptr<NativeNpcEditor> argWork, SynthClient::ContextReceipt argReceipt) {
         const auto token = cancellation_.token();
         if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
-        const bool save = argWork->editor == "save" || argWork->editor == "relationSave";
+        const bool save = argWork->editor == "save";
         if (profileWrites_.load() != 0 || (save && globalsWrites_.load() != 0)) return false;
         tasks::TaskLanes::Task task =
             [this, argWork, argReceipt, token](const core::CancellationToken&) {

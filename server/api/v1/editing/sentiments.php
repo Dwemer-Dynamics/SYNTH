@@ -11,7 +11,7 @@ declare(strict_types=1);
  * - GET    /api/v1/edit/playthrough/{pt}/relationships/{source}/player-sentiments-report
  * - POST   /api/v1/edit/playthrough/{pt}/relationships/{source}/player-sentiments-report
  *
- * Security gates match api/v1/editing/relationships.php:
+ * Security gates:
  * - Cache-Control: no-store, X-Content-Type-Options: nosniff on every response.
  * - Management guard on all browser requests; mutating requests (POST, DELETE) require LocalAccess::allows()
  *   and same-origin header X-Synth-Request, plus application/json {"confirm": true} on POST.

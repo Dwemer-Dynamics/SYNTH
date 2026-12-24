@@ -59,7 +59,7 @@ return [
         ['tab' => 'responses', 'to' => '/?section=control&tab=responses'],
         ['tab' => 'audit', 'to' => '/?section=control&tab=audit'],
         ['tab' => 'cache', 'to' => '/?section=control&tab=cache'],
-        ['tab' => 'rellogs', 'to' => '/?section=control&tab=rellogs'],
+        ['tab' => 'rellogs', 'to' => '/?section=control&tab=srvlogs'],
         ['tab' => 'worldknowledgeaudit', 'to' => '/?section=control&tab=worldknowledgeaudit'],
         ['tab' => 'srvlogs', 'to' => '/?section=control&tab=srvlogs'],
         ['tab' => 'relationships', 'to' => '/configuration?tab=npc'],
@@ -123,7 +123,7 @@ return [
     'native-diaries.php' => [['to' => '/?section=roleplay&tab=diaries', 'drop' => $hubDrop]],
     'native-memories.php' => [['to' => '/?section=roleplay&tab=memory', 'drop' => $hubDrop]],
     'native-narratives.php' => [['to' => '/?section=roleplay&tab=diaries', 'drop' => $hubDrop]],
-    'native-relationships.php' => [['to' => '/?section=control&tab=rellogs', 'drop' => $hubDrop]],
+    'native-relationships.php' => [['to' => '/?section=control&tab=srvlogs', 'drop' => $hubDrop]],
     'native_visual_context.php' => [['to' => '/?section=roleplay&tab=pipvision', 'drop' => $hubDrop]],
     'immersion.php' => [
         ['tab' => 'adventure', 'to' => '/?section=roleplay&tab=events&view=adventure', 'drop' => $hubDrop],
