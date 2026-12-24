@@ -23,6 +23,7 @@
 #include "features/speech/FillerAdmission.h"
 #include "client/speech_receipts.hpp"
 #include "client/ambient_exchange.hpp"
+#include "core/DefaultIni.h"
 #include "core/menu_bridge.hpp"
 #include "client/automatic_activation.hpp"
 #include "client/activation_triggers.hpp"
@@ -236,7 +237,7 @@ public:
                           (save_binding.stamp && save_binding.loaded_context
                                ? ":save:" + core::uuid_text(*save_binding.stamp) : std::string{}),
                       .runtime_variant = variant == core::RuntimeVariant::vr ? "vr" : "flat",
-                      .client_version = "0.1.0",
+                      .client_version = "1.0.0",
                       .runtime_version = std::move(runtime_version),
                       .locale = "en-US",
                       .capabilities = ContextPublication::capabilities(variant, rest_events_available, quest_events_available, actor_events_available,
@@ -3550,13 +3551,40 @@ public:
 
     [[nodiscard]] static config::Config load_configuration() {
         const auto root = std::filesystem::current_path();
+        const auto defaults = root / "Data/F4SE/Plugins/SYNTH.ini";
+        const auto custom = root / "Data/F4SE/Plugins/SYNTH_custom.ini";
+        // Release packages ship no SYNTH.ini: create it from the embedded default on first start and
+        // append newly introduced settings to an existing file without changing any existing value.
+        (void)config::DefaultIni::ensure(defaults);
+        std::error_code error;
+        const bool readable = std::filesystem::is_regular_file(defaults, error) && !error;
 #if defined(SYNTH_WITH_F4SEVR)
         // Fallout 4 VR has no F4SE Menu Framework. MCM VR's saved page values sit between the two files.
-        return config::mcm::load(root / "Data/F4SE/Plugins/SYNTH.ini", root / config::mcm::settings_path,
-                                 root / "Data/F4SE/Plugins/SYNTH_custom.ini");
+        const auto mcm = root / config::mcm::settings_path;
+        if (readable) {
+            return config::mcm::load(defaults, mcm, custom);
+        }
+        config::Config fallback;
+        config::detail::merge_text(fallback, config::DefaultIni::text(), "built-in defaults");
+        if (std::filesystem::exists(mcm)) {
+            config::detail::merge_text(fallback, config::mcm::translate(config::detail::read_file(mcm), mcm.string()), mcm.string());
+        }
+        if (std::filesystem::exists(custom)) {
+            config::detail::merge_text(fallback, config::detail::read_file(custom), custom.string());
+        }
+        config::detail::validate(fallback);
+        return fallback;
 #else
-        return config::load(root / "Data/F4SE/Plugins/SYNTH.ini",
-                            root / "Data/F4SE/Plugins/SYNTH_custom.ini");
+        if (readable) {
+            return config::load(defaults, custom);
+        }
+        config::Config fallback;
+        config::detail::merge_text(fallback, config::DefaultIni::text(), "built-in defaults");
+        if (std::filesystem::exists(custom)) {
+            config::detail::merge_text(fallback, config::detail::read_file(custom), custom.string());
+        }
+        config::detail::validate(fallback);
+        return fallback;
 #endif
     }
 

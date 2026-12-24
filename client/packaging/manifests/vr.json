@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "product_version": "1.0.0",
   "lane": "vr",
   "artifact": "SYNTHVR.dll",
   "entry_source": "src/vr/plugin_entry.cpp",
@@ -29,6 +30,7 @@
     "MCM VR (optional): SYNTH ships Data/MCM/Config/SYNTH config.json and settings.ini pages; MCM's saved Data/MCM/Settings/SYNTH.ini is read below SYNTH_custom.ini"
   ],
   "package_does_not_include": [
+    "Data/F4SE/Plugins/SYNTH.ini (generated automatically on first game start from the default embedded in SYNTHVR.dll)",
     "Fallout 4 VR binaries",
     "F4SEVR binaries",
     "VR Address Library runtime files",

@@ -160,6 +160,8 @@ def audit_entries(entries: list[Entry], lane: str) -> None:
             raise AuditError(f"game or script-extender binary in release: {name}")
         if path.suffix.casefold() == ".dll" and path.name.casefold() != lane_config["artifact"].casefold():
             raise AuditError(f"unexpected or cross-lane DLL in {lane} release: {name}")
+        if folded in {"data/f4se/plugins/synth.ini", "data/f4se/plugins/synth_custom.ini"}:
+            raise AuditError(f"plugin INI must not be shipped in release packages (generated on first start): {name}")
         # Flat SYNTH registers native F4SE Menu Framework pages. Shipping an MCM
         # config would additionally list it under "MCM Mod Configs (Legacy)".
         if len(path.parts) > 1 and path.parts[0].casefold() == "data" and path.parts[1].casefold() == "mcm" and lane != "vr":
@@ -201,7 +203,6 @@ def audit_entries(entries: list[Entry], lane: str) -> None:
 
     required = {
         f"Data/F4SE/Plugins/{lane_config['artifact']}",
-        "Data/F4SE/Plugins/SYNTH.ini",
         "README.txt",
         "Data/SYNTH.esp",
         "dependency-manifest.json",
