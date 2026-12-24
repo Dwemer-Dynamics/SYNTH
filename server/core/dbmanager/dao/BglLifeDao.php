@@ -803,7 +803,7 @@ final class BglLifeDao
      * @param array<string, mixed> $dedupe
      */
     public function recordBglContextEvent(string $playthroughId, array $load, string $type, string $data, array $people,
-        string $location, array $metadata = [], array $dedupe = []): bool
+        string $location, array $metadata = [], array $dedupe = [], array $altDedupe = []): bool
     {
         $cleanPeople = array_values(array_unique(array_filter(array_map(
             static fn (string $name): string => trim(str_replace('|', '', $name)),
@@ -829,8 +829,17 @@ final class BglLifeDao
             'sequence' => (string) $load['sequence'],
             'meta' => $metaJson,
         ];
-        if ($dedupe !== []) {
-            $dedupeJson = json_encode($dedupe, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        if ($dedupe !== [] || $altDedupe !== []) {
+            $clauses = [];
+            $extraParams = [];
+            if ($dedupe !== []) {
+                $clauses[] = 'e.context_metadata @> CAST(:dedupe AS jsonb)';
+                $extraParams['dedupe'] = json_encode($dedupe, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            }
+            if ($altDedupe !== []) {
+                $clauses[] = 'e.context_metadata @> CAST(:alt_dedupe AS jsonb)';
+                $extraParams['alt_dedupe'] = json_encode($altDedupe, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            }
             $affected = $this->connection()->executeStatement(
                 "INSERT INTO public.core_context_event (type, data, sess, gamets, localts, ts, people, location, party, delivery_state,
                     synth_session_id, synth_generation, synth_context_sequence, context_metadata)
@@ -841,9 +850,9 @@ final class BglLifeDao
                       SELECT 1 FROM public.core_context_event e
                        WHERE e.sess = CAST(:playthrough AS varchar(1024))
                          AND e.type = CAST(:type AS varchar(128))
-                         AND e.context_metadata @> CAST(:dedupe AS jsonb)
+                         AND (" . implode(' OR ', $clauses) . ")
                   )",
-                $params + ['dedupe' => $dedupeJson]
+                $params + $extraParams
             );
 
             return $affected > 0;
@@ -896,7 +905,13 @@ final class BglLifeDao
                     SELECT 1 FROM public.core_context_event e
                      WHERE e.sess = a.playthrough_id
                        AND e.type = 'bgl.trade'
-                       AND e.context_metadata->>'activity_id' = a.id::text
+                       AND (
+                           e.context_metadata->>'activity_id' = a.id::text
+                           OR (
+                               e.context_metadata->>'run_id' = a.run_id::text
+                               AND e.context_metadata->>'other_form_id' = a.other_form_id
+                           )
+                       )
                 )
               ORDER BY a.gamets, a.id",
             ['playthrough' => $playthroughId]

@@ -94,8 +94,8 @@ final class BglActivity
      * @param array<string, mixed> $activity
      */
     public static function storeActivity(?object $db, int $runId, string $playthroughId, string $npcFormId, string $npcName, array $load,
-        array $activity): void
+        array $activity): int
     {
-        BglActivityDao::current($db)->storeActivity($runId, $playthroughId, $npcFormId, $npcName, $load, $activity);
+        return BglActivityDao::current($db)->storeActivity($runId, $playthroughId, $npcFormId, $npcName, $load, $activity);
     }
 }

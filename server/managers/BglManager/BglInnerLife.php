@@ -257,8 +257,9 @@ final class BglInnerLife
 
         $activity = null;
         $storedRunId = null;
+        $storedActivityId = null;
         $stored = $publish(static function () use ($playthroughId, $formId, $name, $load, $slot, $place, $entries, $mail, $action,
-            $offer, $requestId, $schedule, &$activity, &$storedRunId): bool {
+            $offer, $requestId, $schedule, &$activity, &$storedRunId, &$storedActivityId): bool {
             $runId = BglLife::storeRun(null, $playthroughId, $formId, $name, $load, $slot, $place['name'], $entries,
                 array_column($mail, 'id'), $requestId, $schedule);
             if ($runId === null) {
@@ -267,7 +268,7 @@ final class BglInnerLife
             $storedRunId = $runId;
             if ($action !== null) {
                 $activity = BglDrive::settle($playthroughId, $formId, $action, $offer, $load, $place);
-                BglActivity::storeActivity(null, $runId, $playthroughId, $formId, $name, $load, $activity);
+                $storedActivityId = BglActivity::storeActivity(null, $runId, $playthroughId, $formId, $name, $load, $activity);
                 // Convert a `too_tired` refusal into a sleep/rest activity so the NPC stops retrying refused journeys.
                 $sleep = BglDrive::sleepFallback($activity, $place['name']);
                 if ($sleep !== null) {
@@ -298,7 +299,7 @@ final class BglInnerLife
             }
             if ($activity['status'] === 'done' && in_array($activity['action'], ['buy', 'sell'], true) && $activity['other_form_id'] !== null) {
                 try {
-                    BglEconomy::recordTrade($playthroughId, $load, $name, $activity, null, $storedRunId);
+                    BglEconomy::recordTrade($playthroughId, $load, $name, $activity, $storedActivityId, $storedRunId);
                 } catch (\Throwable $error) {
                     \Logger::info('[bgl-life] trade history event skipped (' . $error::class . ').');
                 }

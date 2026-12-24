@@ -180,8 +180,8 @@ final class BglEconomy
         if ($runId !== null) {
             $metadata['run_id'] = $runId;
         }
-        $dedupe = $activityId !== null ? ['activity_id' => $activityId]
-            : ($runId !== null ? ['run_id' => $runId, 'other_form_id' => (string) $activity['other_form_id']] : []);
+        $dedupe = $activityId !== null ? ['activity_id' => $activityId] : [];
+        $altDedupe = $runId !== null ? ['run_id' => $runId, 'other_form_id' => (string) $activity['other_form_id']] : [];
 
         return BglLifeDao::current(null)->recordBglContextEvent(
             $playthroughId,
@@ -191,7 +191,8 @@ final class BglEconomy
             [$npcName, $merchantName],
             (string) ($activity['place_name'] ?? ''),
             $metadata,
-            $dedupe
+            $dedupe,
+            $altDedupe
         );
     }
 

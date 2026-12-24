@@ -45,10 +45,15 @@ $dryRun = isset($options['dry-run']);
 $all = isset($options['all']);
 $playthroughOpt = $options['playthrough'] ?? null;
 
-require_once __DIR__ . '/../vendor/autoload.php';
-require_once __DIR__ . '/../lib/bootstrap.php';
-
-Database::boot(\Synth\Bootstrap::db() ?? new \sql());
+$root = dirname(__DIR__);
+require_once $root . '/lib/runtime_bootstrap.php';
+synthRuntimeBootstrap($root, [
+    'run_db_updates' => false,
+    'load_general_settings' => false,
+    'load_stt_connector' => false,
+    'load_tts_connector' => false,
+    'load_narrator' => false,
+]);
 $dao = BglLifeDao::current(null);
 
 if ($all) {
