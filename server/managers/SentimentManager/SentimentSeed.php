@@ -4,8 +4,8 @@
  * Validates and encodes NPC biography sentiment seed documents (`synth-sentiment-seed-1`).
  *
  * A sentiment seed (`core_npc.sentiments`, `core_npc_biography_template*.sentiments`) holds an NPC's authored
- * starting feelings toward named people and groups:
- *   {"format": "synth-sentiment-seed-1", "targets": {"<Name>": {"kind": "npc"|"group", "vector": {...}, "evidence": [...], ...}}}
+ * starting feelings toward other named NPCs, never groups:
+ *   {"format": "synth-sentiment-seed-1", "targets": {"<Name>": {"kind": "npc", "vector": {...}, "evidence": [...], ...}}}
  *
  * The player is never a seed target, and evidence records may only claim Context or History sources (never Behaviour).
  * The sentiment engine does not read seeds yet.
@@ -21,7 +21,7 @@ use stdClass;
 final class SentimentSeed
 {
     public const FORMAT = 'synth-sentiment-seed-1';
-    public const KINDS = ['npc', 'group'];
+    public const KINDS = ['npc'];
     /** Evidence sources a seed may claim: what the author knows of the pair, never observed behaviour. */
     public const SOURCES = ['Context', 'History'];
     private const TEXT_FIELDS = ['relation', 'note', 'best', 'worst'];

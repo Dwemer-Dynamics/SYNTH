@@ -105,7 +105,6 @@ SynthUi.page('npcs', ctx => {
     const MUSIC_VOICE_RE = /^[A-Za-z0-9_-]{0,128}$/;
     const DYNAMIC_FIELDS = ['personality', 'occupation', 'skills', 'speechstyle', 'goals'];
     const SOURCES = {npc: 'this NPC', profile: 'its profile', global: 'Global Settings', default: 'the SYNTH default'};
-    const TYPES = ['neutral', 'friend', 'close_friend', 'ally', 'lover', 'family', 'rival', 'enemy', 'acquaintance', 'employer', 'employee'];
 
     const filters = $('[data-filters]');
     const lettersBox = $('[data-letters]');
@@ -1144,8 +1143,7 @@ SynthUi.page('npcs', ctx => {
         for (const [name, target] of targets) {
             if (!target || typeof target !== 'object' || Array.isArray(target)) continue;
             const head = h('div', {class: 'npcs-seed-head'},
-                h('strong', {text: name}),
-                h('span', {class: 'npcs-seed-badge', text: target.kind === 'group' ? 'Group' : 'NPC'})
+                h('strong', {text: name})
             );
             if (text(target.relation)) {
                 head.append(h('span', {class: 'npcs-seed-relation', text: text(target.relation)}));

@@ -6,7 +6,7 @@ require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol
 // Provider workers bind a verified immutable ingress owner and restore every swapped request/connector global.
 function synth_worker_with_origin($db, array $job, callable $work, string $kind): ?int
 {
-    if (!in_array($kind,['memory','relationship','middleterm'],true)) throw new InvalidArgumentException('Invalid native worker kind');
+    if (!in_array($kind,['memory','middleterm'],true)) throw new InvalidArgumentException('Invalid native worker kind');
     $event=synth_protocol_decode_json($job['canonical_event']);
     if (!is_array($event) || ($event['protocol_version'] ?? null)!==2
         || !hash_equals($job['event_sha256'],hash('sha256',synth_protocol_canonical_json($event)))
