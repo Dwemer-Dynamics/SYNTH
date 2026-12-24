@@ -1169,8 +1169,13 @@ namespace game_rpc_detail {
                 const auto [status, outcome] = runner(method, params, deadline);
                 if (status != GameReadStatus::ok) return read_failure(status);
                 if (!outcome) return RpcResult::failure("method_unavailable");
-                return outcome->ok ? RpcResult::success(std::move(outcome->result))
-                                   : RpcResult::failure(outcome->error.empty() ? std::string{"failed"} : outcome->error);
+                if (!outcome->ok) {
+                    return RpcResult::failure(outcome->error.empty() ? std::string{"failed"} : outcome->error);
+                }
+                if (json::write(outcome->result).size() > result_budget) {
+                    return RpcResult::failure("failed");
+                }
+                return RpcResult::success(std::move(outcome->result));
             });
         };
         bind_encounter("bgl.encounter.observe");

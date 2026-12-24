@@ -431,27 +431,42 @@ private:
         sample.time = now;
 
         const auto anchor = world.resolve_participant(actors.front());
-        json::Value::Array rows;
-        rows.reserve(actors.size());
+        struct BuiltRow {
+            bool observed{false};
+            std::uint32_t form_id{0};
+            json::Value::Object base;
+            int caps{0};
+            bool truncated{false};
+            std::vector<ScannedItem> candidates;
+            json::Value::Array items;
+            json::Value::Array worn;
+        };
+        std::vector<BuiltRow> built;
+        built.reserve(actors.size());
 
         for (const auto& key : actors) {
             const auto actor = world.resolve_participant(key);
             const auto health = actor ? world.read_health(actor->form_id) : std::nullopt;
-            const bool near = anchor && actor && world.are_nearby(anchor->form_id, actor->form_id);
+            const bool is_nearby = anchor && actor && world.are_nearby(anchor->form_id, actor->form_id);
             const bool healthy_or_dead = actor && (actor->is_dead ||
                 (health && std::isfinite(health->current) && std::isfinite(health->maximum) &&
                  health->current > 0.0F && health->maximum > 0.0F));
-            if (!anchor || !actor || !near || !healthy_or_dead) {
-                rows.emplace_back(json::Value::Object{
+            if (!anchor || !actor || !is_nearby || !healthy_or_dead) {
+                BuiltRow unavailable;
+                unavailable.base = json::Value::Object{
                     {"plugin", key.plugin},
                     {"refid", key.refid},
                     {"status", "unavailable"},
                     {"reason", "not_loaded"},
-                });
+                };
+                built.push_back(std::move(unavailable));
                 continue;
             }
 
-            json::Value::Object row{
+            BuiltRow entry_row;
+            entry_row.observed = true;
+            entry_row.form_id = actor->form_id;
+            entry_row.base = json::Value::Object{
                 {"plugin", key.plugin},
                 {"refid", key.refid},
                 {"status", "observed"},
@@ -469,56 +484,95 @@ private:
                 const auto dist = world.distance_between(actor->form_id, anchor->form_id);
                 const double anchor_dist = (dist && std::isfinite(*dist) && *dist >= 0.0F)
                     ? static_cast<double>(*dist) : 0.0;
-                row.emplace_back("anchor_distance", anchor_dist);
-                row.emplace_back("health", json::Value::Object{
+                entry_row.base.emplace_back("anchor_distance", anchor_dist);
+                entry_row.base.emplace_back("health", json::Value::Object{
                     {"current", static_cast<double>(health->current)},
                     {"maximum", static_cast<double>(health->maximum)},
                 });
             }
 
-            const auto scan = world.scan_inventory(actor->form_id);
-            json::Value::Array items;
-            json::Value::Array worn;
-            bool truncated = scan.truncated;
-            for (const auto& entry : scan.items) {
+            auto scan = world.scan_inventory(actor->form_id);
+            entry_row.caps = (std::max)(0, scan.caps);
+            entry_row.truncated = scan.truncated;
+            entry_row.candidates = std::move(scan.items);
+            built.push_back(std::move(entry_row));
+        }
+
+        auto assemble_rows = [](const std::vector<BuiltRow>& source) -> json::Value::Array {
+            json::Value::Array out;
+            out.reserve(source.size());
+            for (const auto& r : source) {
+                json::Value::Object obj = r.base;
+                if (r.observed) {
+                    obj.emplace_back("inventory", json::Value::Object{
+                        {"items", r.items},
+                        {"caps", static_cast<std::uint64_t>(r.caps)},
+                        {"truncated", r.truncated},
+                    });
+                    obj.emplace_back("equipment", r.worn);
+                }
+                out.emplace_back(std::move(obj));
+            }
+            return out;
+        };
+
+        // Enforce the 16,288-byte RPC result budget across all observed actors so the frame
+        // never exceeds the hard 16,384-byte rpc.game WebSocket limit.
+        constexpr std::size_t MAX_OBSERVE_RESULT_BYTES = 16'288;
+        const json::Value empty_envelope{json::Value::Object{
+            {"playthrough_id", playthrough->as_string()},
+            {"session_id", session_id->as_string()},
+            {"request_id", request_id->as_string()},
+            {"gamets", now},
+            {"actors", assemble_rows(built)},
+        }};
+        std::size_t used_bytes = json::write(empty_envelope).size();
+
+        for (auto& r : built) {
+            if (!r.observed) continue;
+            for (const auto& entry : r.candidates) {
                 if (entry.count <= 0) continue;
                 const auto name = clean_item_name(entry.name);
-                if (items.size() >= MAX_ITEMS_PER_ACTOR || !is_valid_plugin(entry.plugin) ||
+                if (r.items.size() >= MAX_ITEMS_PER_ACTOR || !is_valid_plugin(entry.plugin) ||
                     name.empty() || (entry.form_id >> 24) == 0xFFU || entry.local_id == 0) {
-                    truncated = true;
+                    r.truncated = true;
                     continue;
                 }
                 if (!entry.equipped && !entry.plain_eligible) {
-                    truncated = true;
+                    r.truncated = true;
                     continue;
                 }
                 const auto base_id = format_local_ref(entry.local_id);
-                if (entry.equipped) {
-                    worn.emplace_back(json::Value::Object{
-                        {"plugin", entry.plugin},
-                        {"base_id", base_id},
-                        {"count", static_cast<std::uint64_t>(entry.count)},
-                    });
-                } else if (sample.belongings.contains(actor->form_id)) {
-                    sample.belongings.at(actor->form_id).insert(entry.form_id);
-                }
-                items.emplace_back(json::Value::Object{
+                json::Value item_val{json::Value::Object{
                     {"plugin", entry.plugin},
                     {"base_id", base_id},
                     {"count", static_cast<std::uint64_t>(entry.count)},
                     {"name", name},
                     {"equipped", entry.equipped},
                     {"is_quest_item", entry.quest_item},
-                });
+                }};
+                std::size_t delta = json::write(item_val).size() + (r.items.empty() ? 0 : 1);
+                std::optional<json::Value> worn_val;
+                if (entry.equipped) {
+                    worn_val.emplace(json::Value::Object{
+                        {"plugin", entry.plugin},
+                        {"base_id", base_id},
+                        {"count", static_cast<std::uint64_t>(entry.count)},
+                    });
+                    delta += json::write(*worn_val).size() + (r.worn.empty() ? 0 : 1);
+                }
+                if (used_bytes + delta > MAX_OBSERVE_RESULT_BYTES) {
+                    r.truncated = true;
+                    continue;
+                }
+                used_bytes += delta;
+                if (worn_val) {
+                    r.worn.push_back(std::move(*worn_val));
+                } else if (sample.belongings.contains(r.form_id)) {
+                    sample.belongings.at(r.form_id).insert(entry.form_id);
+                }
+                r.items.push_back(std::move(item_val));
             }
-
-            row.emplace_back("inventory", json::Value::Object{
-                {"items", std::move(items)},
-                {"caps", static_cast<std::uint64_t>((std::max)(0, scan.caps))},
-                {"truncated", truncated},
-            });
-            row.emplace_back("equipment", std::move(worn));
-            rows.emplace_back(std::move(row));
         }
 
         if (actors.size() == 2 && sample.belongings.size() == 2) {
@@ -533,7 +587,7 @@ private:
             {"session_id", session_id->as_string()},
             {"request_id", request_id->as_string()},
             {"gamets", now},
-            {"actors", std::move(rows)},
+            {"actors", assemble_rows(built)},
         }});
     }
 

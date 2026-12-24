@@ -660,6 +660,39 @@ void test_rpc_frames_vr_rejection_and_bgl_page() {
     const auto page = synth::BglPage::decode(synth::json::write(body), expected);
     CHECK(page.rows.size() == 1);
     CHECK(page.rows[0].find("kind")->as_string() == "encounter");
+
+    // 6 actors x 16 max-length items must stay within the hard 16,384-byte RPC frame budget and flag truncation.
+    FakeWorld big_world;
+    big_world.gamets = 6'000'000;
+    const std::string long_plugin = "VeryLongModPluginNameForTestingFrameBudgetLimits.esp";
+    const std::string long_item_name(120, 'X');
+    Value::Array six_actors;
+    for (std::uint32_t i = 0; i < 6; ++i) {
+        const std::uint32_t fid = 0x00010000U + i;
+        FakeActor fa;
+        fa.form_id = fid;
+        fa.local_id = fid;
+        fa.level = 20;
+        fa.current_hp = 100.0F;
+        fa.max_hp = 100.0F;
+        for (std::uint32_t j = 0; j < 16; ++j) {
+            const std::uint32_t item_id = 0x00050000U + i * 100U + j;
+            fa.inventory[item_id] = ScannedItem{item_id, item_id, long_plugin, long_item_name + std::to_string(j), 1, (j % 2) == 0, false, true};
+        }
+        big_world.actors[fid] = std::move(fa);
+        six_actors.push_back(actor_json(format_local_ref(fid)));
+    }
+    EncounterEngine big_engine;
+    const auto big_obs = big_engine.handle(METHOD_OBSERVE, observe_params("sess-big", make_uuid(900), std::move(six_actors)), big_world);
+    CHECK(big_obs.ok);
+    const auto rpc_res = synth::transport::RpcResult::success(big_obs.result);
+    const auto frame = synth::transport::rpc_response_frame(4'294'967'295U, rpc_res);
+    CHECK(frame.size() <= synth::transport::maximum_rpc_frame_bytes);
+    bool saw_truncated = false;
+    for (const auto& row : big_obs.result.find("actors")->as_array()) {
+        if (row.find("inventory")->find("truncated")->as_bool()) saw_truncated = true;
+    }
+    CHECK(saw_truncated);
 }
 
 }  // namespace
