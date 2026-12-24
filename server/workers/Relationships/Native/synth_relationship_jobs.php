@@ -245,7 +245,7 @@ function synth_relationship_fail_evaluation($db, int $jobId, string $token): boo
 }
 
 // Model keys resolve only to frozen subjects. Invalid types cannot invent policy; malformed proposals fail closed.
-function synth_relationship_parse_evaluation(string $text, array $input): array
+function synth_relationship_parse_evaluation(string $text, array $input, int $speakerActorId=0, ?object $db=null): array
 {
     $modern=($input['evaluation_policy'] ?? null)==='synth.relationship.policy.v2';
     if (isset($input['evaluation_policy']) && !$modern) throw new InvalidArgumentException('Invalid relationship model policy');
@@ -285,9 +285,9 @@ function synth_relationship_parse_evaluation(string $text, array $input): array
         if (isset($values['reason'])) $changes[$id]['reason']=trim($values['reason']);
         if ($modern) {
             $prior=array_key_exists('state',$changes[$id]) ? $changes[$id]['state'] : $subject['relationship'];
-            $speakerActorId=intval($input['owner']['actor_identity_id'] ?? $input['context']['target']['actor_identity_id'] ?? 0);
-            $leftToSentiments=$subject['label']==='Player' && $speakerActorId>0
-                && synth_relationship_left_to_sentiments(null,$speakerActorId,'player',null);
+            $resolvedSpeakerId=$speakerActorId>0 ? $speakerActorId : intval($input['owner']['actor_identity_id'] ?? $input['context']['target']['actor_identity_id'] ?? 0);
+            $leftToSentiments=$subject['label']==='Player' && $resolvedSpeakerId>0
+                && synth_relationship_left_to_sentiments($db,$resolvedSpeakerId,'player',null);
             $state=synth_relationship_project_evaluation($prior,$values['delta'],$type,trim($values['reason'] ?? ''),trim($values['relation'] ?? ''),$leftToSentiments);
             if ($state!==null) unset($state['revision']);
             $changes[$id]['state']=$state;
@@ -309,7 +309,7 @@ function synth_relationship_complete_evaluation($db, int $jobId, string $token, 
         $evaluation=synth_relationship_evaluation_input($connection,$db,$event,intval($job['relationship_evaluation_id']));
         if (!$evaluation) throw new SYNTHProtocolCancelled('relationship_input_unavailable');
         $input=json_decode($evaluation['input_payload'],true,flags:JSON_THROW_ON_ERROR);
-        $parsed=synth_relationship_parse_evaluation($modelText,$input);
+        $parsed=synth_relationship_parse_evaluation($modelText,$input,intval($evaluation['actor_identity_id']),$db);
         $json=json_encode($parsed,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
         if ($job['state']==='ready') {
             $existing=\Synth\Core\DbManager\Dao\RelationshipResultDao::current($db)->replayFor($jobId,$json);

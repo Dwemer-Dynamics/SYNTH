@@ -449,11 +449,11 @@ final class SentimentWorkerTest extends DatabaseTestCase
             $this->piper,
             'Piper',
             'Nate',
-            [$this->piper => 'Piper', $this->nick => 'Nick']
+            'Nate'
         );
         $row = [
             'id' => 999,
-            'type' => 'menu_dialogue',
+            'event_type' => 'menu_dialogue',
             'gamets' => 1500,
             'gametm' => 0,
             'recorded_at' => '2026-01-01 00:00:00+00',
@@ -462,7 +462,7 @@ final class SentimentWorkerTest extends DatabaseTestCase
         $items = $sources->items([$row], [], time());
         self::assertCount(1, $items);
         self::assertSame('skip', $items[0]['kind']);
-        self::assertSame(999, $items[0]['cursor']['event']);
+        self::assertSame(['type' => 'event', 'id' => 999, 'gamets' => 1500, 'gametm' => 0], $items[0]['cursor']);
     }
 
     public function testFindWrittenDiariesAfterQueriesDiaryRoleOnBoundActor(): void
