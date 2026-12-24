@@ -110,7 +110,7 @@ class VrNpcAction final {
     static bool travel_held(RE::Actor& actor) {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || actor.IsInCombat() || actor.GetHostileToActor(player) || teammate(actor) ||
-            (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0 ||
+            actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage) ||
             FlatOrderAction::wait_observation(actor.GetFormID()).value_or(false))
             return true;
         if (const auto& extra = actor.extraList) {
@@ -295,7 +295,7 @@ public:
         if (menu_mode_active()) return {Status::unavailable, "a menu is open"};
         if (actor.IsDead(false) || actor.IsDeleted() || actor.IsDisabled() || !actor.Get3D() || !actor.currentProcess ||
             actor.lifeState != 0 || actor.knockState != 0 || actor.inSyncAnim ||
-            (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+            actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
             return {Status::unavailable, "the NPC is unavailable, restrained or in a scene"};
         const bool fighting = actor.IsInCombat() || actor.GetHostileToActor(player);
         if (request.name == Name::surrender ? !actor.IsInCombat() : fighting)

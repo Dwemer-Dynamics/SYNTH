@@ -76,7 +76,7 @@ class FlatSocialVisit final {
             if (!value->Get3D() || !value->currentProcess || value->IsDeleted() || value->IsDisabled() || value->IsDead(false) ||
                 value->IsInCombat() || value->lifeState!=0 || value->knockState!=0 || value->inSyncAnim || value->talkingToPlayer ||
                 value->DoGetSitSleepState()!=RE::SIT_SLEEP_STATE::kNormal ||
-                (value->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))!=0) return live;
+                value->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage)) return live;
         }
         if (actor->GetHostileToActor(listener) || listener->GetHostileToActor(actor) || listener->GetHostileToActor(player)) return live;
         const auto* a=actor->GetParentCell();const auto* b=listener->GetParentCell();

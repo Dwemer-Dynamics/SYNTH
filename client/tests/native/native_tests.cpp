@@ -7,6 +7,7 @@
 #define NOMINMAX
 #endif
 #include "client/context_publication.hpp"
+#include "net/winhttp_notify_transport.hpp"
 #endif
 #include "client/object_npcs.hpp"
 #include "client/order_action.hpp"
@@ -2474,14 +2475,61 @@ void test_a107_5_parity_pack() {
 void test_a108_4_vr_talking_objects_and_diary_audio() {
     using namespace synth;
 
-    // 1. A107-OBJ-5: VR advertises npc.object.v1; neither flat nor VR advertises retired narrator.object.v1.
+    // 1. P0-4 / A107-OBJ-5: Flat always advertises npc.object.v1; VR advertises it only when VR object hooks are active.
+    // Neither flat nor VR advertises retired narrator.object.v1.
 #if defined(_WIN32)
     const auto flat_caps = client::ContextPublication::capabilities(core::RuntimeVariant::flat, false, false, false);
-    const auto vr_caps = client::ContextPublication::capabilities(core::RuntimeVariant::vr, false, false, false);
+    const auto vr_caps_unwired = client::ContextPublication::capabilities(core::RuntimeVariant::vr, false, false, false);
+    const auto vr_caps_wired = client::ContextPublication::capabilities(
+        core::RuntimeVariant::vr, false, false, false, false, false, false, false, false, false,
+        true, true, true, true, false, false, false, false, false, false, false, false, false, false,
+        128, false, false, false, false, false, false, false, false, false, false, false, false, false,
+        false, false, false, false, false, true);
     CHECK(std::ranges::find(flat_caps, "npc.object.v1") != flat_caps.end());
-    CHECK(std::ranges::find(vr_caps, "npc.object.v1") != vr_caps.end());
+    CHECK(std::ranges::find(vr_caps_unwired, "npc.object.v1") == vr_caps_unwired.end());
+    CHECK(std::ranges::find(vr_caps_wired, "npc.object.v1") != vr_caps_wired.end());
     CHECK(std::ranges::find(flat_caps, "narrator.object.v1") == flat_caps.end());
-    CHECK(std::ranges::find(vr_caps, "narrator.object.v1") == vr_caps.end());
+    CHECK(std::ranges::find(vr_caps_unwired, "narrator.object.v1") == vr_caps_unwired.end());
+    CHECK(std::ranges::find(vr_caps_wired, "narrator.object.v1") == vr_caps_wired.end());
+
+    // P0-1: Inbound WebSocket RPC frame limit must match maximum_rpc_frame_bytes (16384 B).
+    static_assert(client::WinHttpNotifyConnection::maximum_message_bytes == transport::maximum_rpc_frame_bytes);
+    static_assert(client::WinHttpNotifyConnection::maximum_message_bytes == 16'384);
+    {
+        std::string assembled;
+        const std::string chunk(1024, 'a');
+        for (int i = 0; i < 16; ++i) {
+            CHECK(client::WinHttpNotifyConnection::accept_fragment(assembled, chunk));
+        }
+        CHECK(assembled.size() == 16'384);
+        CHECK(!client::WinHttpNotifyConnection::accept_fragment(assembled, "x"));
+        CHECK(assembled.size() == 16'384);
+
+        // Verify a >1024 B inbound rpc.game frame (e.g. bgl.letter.deliver) is accepted and parsed up to 16384 B.
+        const std::string body(2400, 'L');
+        const std::string rpc_frame = R"({"schema":"synth.rpc.v1","type":"request","id":42,"method":"bgl.letter.deliver","params":{"body":")" +
+            body + R"("},"deadline_ms":2000})";
+        CHECK(rpc_frame.size() > 1024 && rpc_frame.size() <= client::WinHttpNotifyConnection::maximum_message_bytes);
+        std::string reassembled;
+        for (std::size_t off = 0; off < rpc_frame.size(); off += 512) {
+            CHECK(client::WinHttpNotifyConnection::accept_fragment(
+                reassembled, std::string_view{rpc_frame}.substr(off, std::min<std::size_t>(512, rpc_frame.size() - off))));
+        }
+        CHECK(reassembled == rpc_frame);
+        const auto parsed_rpc = transport::parse_rpc_frame(reassembled);
+        CHECK(parsed_rpc.has_value());
+        CHECK(std::holds_alternative<transport::RpcRequest>(*parsed_rpc));
+        CHECK(std::get<transport::RpcRequest>(*parsed_rpc).method == "bgl.letter.deliver");
+
+        // Oversized (>16384 B) frames still fail safely.
+        const std::string oversized_body(16'400, 'Z');
+        const std::string oversized_frame = R"({"schema":"synth.rpc.v1","type":"request","id":43,"method":"bgl.letter.deliver","params":{"body":")" +
+            oversized_body + R"("},"deadline_ms":2000})";
+        CHECK(oversized_frame.size() > client::WinHttpNotifyConnection::maximum_message_bytes);
+        std::string rejected;
+        CHECK(!client::WinHttpNotifyConnection::accept_fragment(rejected, oversized_frame));
+        CHECK(!transport::parse_rpc_frame(oversized_frame).has_value());
+    }
 #endif
 
     // 2. VR SynthClient negotiates object_npcs_ready() cleanly on v2 init ack.

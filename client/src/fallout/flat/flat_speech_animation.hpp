@@ -154,10 +154,7 @@ private:
 
     // Game thread only, under the verified native try-lock, before publishing merge permission.
     static void apply_mouth(FlatSpeechFaceView* face, float delta) {
-        if (!applied_) {
-            for (std::size_t i = 0; i < channels_.size(); ++i) baseline_[i] = face->speech_expression[channels_[i]];
-            applied_ = true;
-        }
+        applied_ = true;
         const auto& m = owner_->mouth;
         const float open=m[0], wide=m[1], closed=m[2], teeth=m[3], round=m[4], funnel=m[5], tongue=m[6];
         const std::array<float,13> targets{
@@ -194,7 +191,6 @@ private:
         }
         applied_ = false;
         last_ = {};
-        baseline_ = {};
     }
 
     // Ordinary completion restores only still-owned channels on the same live handle/FaceGen object.
@@ -230,7 +226,7 @@ private:
     static inline std::optional<runtime::RuntimeSpeechFrame> owner_;
     static inline RE::ObjectRefHandle handle_;
     static inline FlatSpeechFaceView* face_{}; // Comparison key only; never dereferenced after re-resolution.
-    static inline std::array<float,13> baseline_{}, last_{};
+    static inline std::array<float,13> last_{};
     static inline std::chrono::steady_clock::time_point last_write_{};
     static inline std::shared_ptr<MergePermit> permit_;
     static inline std::atomic<std::shared_ptr<MergePermit>> published_permit_;

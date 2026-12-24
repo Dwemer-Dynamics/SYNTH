@@ -49,7 +49,7 @@ namespace synth {
         bool held(RE::Actor& argActor, bool argDialogueTravel) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || argActor.IsInCombat() || argActor.GetHostileToActor(player) ||
-                (argActor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0) {
+                argActor.boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage)) {
                 return true;
             }
             if (argDialogueTravel) return false;

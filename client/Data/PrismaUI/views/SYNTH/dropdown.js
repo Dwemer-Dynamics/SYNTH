@@ -156,6 +156,7 @@
         // Mount on document.body (or inside an active modal <dialog> so top-layer inertness never blocks clicks).
         var host = select.closest('dialog[open]') || document.body;
         host.appendChild(list);
+        select.setAttribute('aria-haspopup', 'listbox');
         select.setAttribute('aria-expanded', 'true');
         place(select);
 
@@ -279,6 +280,11 @@
         }
         var rect = owner.getBoundingClientRect();
         if (!openRect || Math.abs(rect.top - openRect.top) > 1 || Math.abs(rect.left - openRect.left) > 1) {
+            close(false);
+        }
+    }, true);
+    document.addEventListener('toggle', function (event) {
+        if (list && owner && event.target && event.target.contains && event.target.contains(owner) && !event.target.open) {
             close(false);
         }
     }, true);

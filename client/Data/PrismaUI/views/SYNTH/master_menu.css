@@ -33,30 +33,46 @@
     color: var(--accent);
 }
 #hud-layout {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--frame);
+}
+#hud-layout-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px 5px 10px;
+    list-style: none;
+    cursor: pointer;
+    color: var(--accent);
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    font: 700 1em var(--fo-font);
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+#hud-layout-title::-webkit-details-marker { display: none; }
+#hud-layout-title::before { content: '\25B8'; font-size: .85em; }
+#hud-layout[open] > #hud-layout-title { background: var(--wash); border-color: var(--fo); }
+#hud-layout[open] > #hud-layout-title::before { content: '\25BE'; }
+#hud-layout-title:is(:hover, :focus) { background: var(--fo); border-color: var(--fo); color: var(--fo-ink); outline: none; }
+#hud-layout .hud-layout-body {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 10px 18px;
-    margin-top: 16px;
-    padding-top: 12px;
-    border-top: 1px solid var(--line);
+    margin-top: 10px;
 }
-#hud-layout-title {
-    color: var(--accent);
-    font: 700 1.1em var(--fo-font);
-    letter-spacing: .12em;
-    text-transform: uppercase;
-}
-#hud-layout label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#hud-layout select { padding: 6px 8px; }
+#hud-layout label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text); }
+#hud-layout select { padding: 6px 28px 6px 8px; }
 #hud-layout select:focus { outline: 2px solid var(--accent); }
 #hud-layout-error { margin-top: 8px; color: var(--warn); }
-/* Player, Narrators, the Settings gear and Close share the header's right column, as in CHIM 4. */
+/* Player, Settings and Close share the header's right column. */
 #master-modal .menu-header-actions { grid-column: 3; grid-row: 1; justify-self: end; display: flex; align-items: center; gap: 8px; }
 #master-modal .menu-gear {
-    width: 28px;
+    width: auto;
     height: 28px;
-    padding: 4px;
+    padding: 0 10px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -67,8 +83,6 @@
     letter-spacing: .08em;
     text-transform: uppercase;
 }
-#master-modal #player-button, #master-modal #narrators-button { width: auto; padding: 0 10px; }
-#master-modal .menu-gear svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 #master-modal [data-close] {
     width: 28px;
     height: 28px;

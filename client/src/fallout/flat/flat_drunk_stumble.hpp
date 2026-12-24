@@ -70,9 +70,9 @@ class FlatDrunkStumble final {
     // The reviewed Fallout4.esm standing idle only. Leave combat, movement, scenes and other idles alone.
     static void attempt(RE::Actor& actor, RE::PlayerCharacter& player) {
         const auto* process = actor.currentProcess ? actor.currentProcess->middleHigh : nullptr;
-        const auto flags = static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage) |
-            static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kSceneHeadtrackRotation) |
-            static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kIsInKillMove);
+        const bool in_scene_or_killmove = actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage) ||
+            actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kSceneHeadtrackRotation) ||
+            actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kIsInKillMove);
         if (!process || process->currentIdle || process->furnitureIdle || process->currentFurniture ||
             client::ActorLocks::get().animation_busy_or_contended(actor.GetFormID(), generation_) ||
             process->occupiedFurniture || process->reservationSlot >= 0 || !actor.GetParentCell() ||
@@ -82,7 +82,7 @@ class FlatDrunkStumble final {
             actor.GetCurrentScene() || actor.IsTalking() || actor.talkingToPlayer ||
             actor.DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal || actor.lifeState != 0 ||
             actor.knockState || actor.flyState || actor.meleeAttackState || actor.staggered || actor.inSyncAnim ||
-            actor.interactingState != RE::INTERACTING_STATE::kNotInteracting || (actor.niFlags.flags & flags) ||
+            actor.interactingState != RE::INTERACTING_STATE::kNotInteracting || in_scene_or_killmove ||
             actor.weaponState != RE::WEAPON_STATE::kSheathed || actor.IsSwimming() || actor.DoGetSprinting() ||
             !(std::abs(actor.DoGetCurrentSpeed()) <= 0.1F) || RE::PowerArmor::ActorInPowerArmor(actor)) return;
         auto* idle = RE::TESForm::GetFormByID<RE::TESIdleForm>(0x00083BE2);

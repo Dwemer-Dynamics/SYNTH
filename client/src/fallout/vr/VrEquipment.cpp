@@ -90,7 +90,7 @@ struct VrEquipmentStack final {
             !actor.IsDeleted() && !actor.IsDisabled() && !actor.IsDead(false) && !actor.IsInCombat() &&
             !actor.lifeState && !actor.knockState && !actor.inSyncAnim &&
             actor.DoGetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal &&
-            !(actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage));
+            !actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage);
     };
     if (!current()) return {Status::unavailable, "VR equipment actor or turn is unavailable"};
     const auto& item = *request.item;

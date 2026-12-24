@@ -935,5 +935,156 @@ int main() try {
         CHECK(delivery.stop_on_game_thread(rt, false));
         network.shutdown(tasks::ShutdownMode::cancel_pending);
     }
+    // P0-3: Dropping/stashing a carried Talking Object while menu-paused must stop BOTH its paused active clip
+    // and any queued clips for that speaker without stopping unrelated speakers, and must not resume after unpausing.
+    {
+        fake_xaudio::reset();
+        core::CancellationSource cancellation{generation};
+        audio::NativeAudioPlayback playback;
+        const auto owner_pump = [](const std::optional<runtime::RuntimeSpeechOwner>&, bool) { return true; };
+
+        auto obj_active = clip(cancellation.token(), "obj-1");
+        obj_active.speaker_id = "0x0001F25D";
+        obj_active.speech_owner->speaker.form_id = 0x0001F25D;
+        obj_active.speech_owner->object_speaker = true;
+        obj_active.speech_owner->object_carried = true;
+        obj_active.caption = std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
+            .generation = generation.value(), .speaker = "Skully", .text = "First line",
+            .cancellation = cancellation.token(), .request_id = "request", .line_id = "obj-1"});
+
+        auto obj_queued = clip(cancellation.token(), "obj-2");
+        obj_queued.speaker_id = "0x0001F25D";
+        obj_queued.speech_owner->speaker.form_id = 0x0001F25D;
+        obj_queued.speech_owner->object_speaker = true;
+        obj_queued.caption = std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
+            .generation = generation.value(), .speaker = "Skully", .text = "Second line",
+            .cancellation = cancellation.token(), .request_id = "request", .line_id = "obj-2"});
+
+        auto other_queued = clip(cancellation.token(), "npc-1");
+        other_queued.speaker_id = "0x00002F25";
+        other_queued.speech_owner->speaker.form_id = 0x00002F25;
+
+        CHECK(playback.enqueue(obj_active));
+        CHECK(playback.enqueue(obj_queued));
+        CHECK(playback.enqueue(other_queued));
+        CHECK(pump_until(playback, generation.value(), owner_pump, true));
+        CHECK(playback.active_frame().has_value());
+        CHECK(playback.active_frame()->speaker_id == "0x0001F25D");
+
+        // Open Pip-Boy / ContainerMenu: playback pauses, so active_frame() returns nullopt.
+        playback.set_paused(true);
+        CHECK(!playback.active_frame().has_value());
+        CHECK(!playback.idle());
+
+        // Drop/stash the carried Item NPC while paused: stop_speaker must stop active + queued for 0x0001F25D.
+        CHECK(playback.stop_speaker("0x0001F25D"));
+        CHECK(obj_queued.caption->delivery->load() == presentation::DialogueDelivery::discarded);
+        CHECK(!playback.stop_speaker("0x0001F25D")); // Nothing left for that speaker.
+
+        // Close menu and resume: the dropped object must NOT resume, while the unrelated NPC queued clip plays next.
+        playback.set_paused(false);
+        CHECK(pump_until(playback, generation.value(), owner_pump, true));
+        CHECK(playback.active_frame().has_value());
+        CHECK(playback.active_frame()->speaker_id == "0x00002F25");
+
+        CHECK(playback.stop_on_game_thread(owner_pump, true));
+    }
+    // P0-3 via SpeechDelivery::stop_object_speaker while menu-paused.
+    {
+        fake_xaudio::reset();
+        core::CancellationSource session_src{generation};
+        std::atomic_bool terminal{};
+        auto trace = std::make_shared<diagnostics::ConversationTrace>();
+        tasks::TaskLanes network{{{"network", 4, 1, 1}}, 1};
+        config::Config cfg;
+        cfg.audio.spatial_playback = false;
+        cfg.audio.voice_volume_percent = 100;
+        cfg.audio.pre_clip_ms = 0;
+        cfg.audio.post_clip_ms = 0;
+        runtime::FakeFalloutRuntime rt{core::RuntimeVariant::flat};
+        rt.set_speech_owner_admitted(true);
+        client::ConversationHolds holds;
+
+        auto raw_wav = wave();
+        auto wav_bytes = std::make_shared<std::vector<std::byte>>(*raw_wav);
+        (*wav_bytes)[44] = std::byte{0x40};
+        const auto sha = media_fetch::sha256_hex(*wav_bytes);
+        struct ObjMediaWire final : client::IHttpTransport {
+            std::string body;
+            client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+                if (request.method == client::HttpMethod::get && request.target.starts_with("/media.php/"))
+                    return {client::TransportFailure::none, {200, "audio/wav", body}};
+                const auto ev = json::parse(request.body);
+                const auto mk = [&](std::string type, json::Value payload) {
+                    return json::write(json::Value{protocol_native::object({
+                        {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                        {"type", type}, {"line_id", type},
+                        {"request_id", protocol_native::text(ev, "request_id")},
+                        {"turn_id", protocol_native::text(ev, "turn_id")},
+                        {"generation", protocol_native::integer(ev, "generation")},
+                        {"game", "fo4"}, {"runtime_variant", "flat"},
+                        {"payload", std::move(payload)}, {"context_sequence", std::uint64_t{0}}
+                    })}) + "\n";
+                };
+                return {client::TransportFailure::none, {200, "application/x-ndjson",
+                    mk("response_start", json::Value{protocol_native::object({{"server_version", "test"}})}) +
+                    mk("status", json::Value{protocol_native::object({{"code", "init_accepted"}, {"object_npcs", true}})}) +
+                    mk("response_end", json::Value{protocol_native::object({{"status", "complete"}})})}};
+            }
+            void cancel_all() noexcept override {}
+        } wire;
+        wire.body.assign(reinterpret_cast<const char*>(wav_bytes->data()), wav_bytes->size());
+        client::SynthClient media_client{wire, {
+            .runtime_session_id = "session:obj-pause", .runtime_variant = "flat",
+            .client_version = "1.0.0", .runtime_version = "1.11.240",
+            .capabilities = {"dialogue.text", "dialogue.audio", "npc.object.v1"},
+            .protocol_version = 2}};
+        CHECK(media_client.initialize(generation.value(), "en-US").status == client::RequestStatus::complete);
+        client::SpeechDelivery delivery{cfg, {media_client, network, session_src.token(), terminal, trace, [](std::string) {}}};
+        delivery.set_object_speaker_resolver(
+            [](const core::RuntimeSnapshot&, const protocol_native::Identity& id)
+                -> std::optional<client::SpeechDelivery::ObjectSpeakerLocation> {
+                if (id.form_id == "0x0001F25D") {
+                    return client::SpeechDelivery::ObjectSpeakerLocation{0x0001F25D, 0, {0.0, 0.0, 0.0}, true, true};
+                }
+                return std::nullopt;
+            });
+        rt.set_actors({});
+        const auto snap = rt.capture_snapshot(core::SnapshotClock::now());
+        protocol_native::Line obj_line{"obj-line-1", "req-obj-1", "turn-obj-1", "flat", generation.value(), protocol_native::Start{}, 2, 1};
+        protocol_native::Dialogue obj_dlg{
+            protocol_native::Identity{"0x0001F25D", "Fallout4.esm", "fake-playthrough", "Skully"},
+            "Hey, don't drop me!", std::nullopt,
+            protocol_native::Speech{"utt-obj-1", "0123456789abcdef0123456789abcdef", "ready", 5000,
+                protocol_native::Media{"media/" + sha, "audio/wav", sha, static_cast<std::uint64_t>(wav_bytes->size())}}};
+        obj_line.payload = obj_dlg;
+        auto obj_cap = delivery.make_caption(obj_line, obj_dlg, session_src.token(), snap, false, holds);
+        obj_cap->admission->accept(core::SnapshotClock::now());
+        delivery.deliver(obj_line, obj_dlg, snap, session_src.token(), obj_cap);
+        for (unsigned i = 0; i < 200000 && !delivery.playback_frame(); ++i) {
+            delivery.pump(generation.value(), rt, false);
+            std::this_thread::yield();
+        }
+        CHECK(delivery.playback_frame().has_value());
+        CHECK(delivery.playback_frame()->speaker_id == "0x0001F25D");
+
+        // Pause playback (Pip-Boy / ContainerMenu open), then drop the Talking Object.
+        delivery.set_paused(true);
+        delivery.pump(generation.value(), rt, true);
+        CHECK(!delivery.playback_frame().has_value());
+        CHECK(!delivery.playback_idle());
+
+        delivery.stop_object_speaker(0x0001F25D);
+        CHECK(delivery.playback_idle());
+
+        // Resuming from menu must remain silent/idle.
+        delivery.set_paused(false);
+        delivery.pump(generation.value(), rt, false);
+        CHECK(delivery.playback_idle());
+        CHECK(!delivery.playback_frame().has_value());
+
+        CHECK(delivery.stop_on_game_thread(rt, false));
+        network.shutdown(tasks::ShutdownMode::cancel_pending);
+    }
     std::cout<<"native playback tests passed: deferred spatial start/resume, sample preservation, text timeout/failure fallback, destination-major channel mixing, heard receipt ACKs and lifecycle fences\n";
 } catch(const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
