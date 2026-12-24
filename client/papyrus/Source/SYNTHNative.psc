@@ -23,3 +23,15 @@ Int Function SendContextEvent(String asSource, String asName, String asText) Glo
 Bool Function SetMouthBusy(Int aiActorFormID, Bool abBusy) Global Native
 ; True while the NPC is marked in the current load.
 Bool Function IsMouthBusy(Int aiActorFormID) Global Native
+
+; While abBusy is true, SYNTH sends this NPC no talking gestures, action idles or drunk stumbles.
+; Stays until cleared or the next load. Returns true when accepted; false for 0, the player, no session yet or 256 marked.
+Bool Function SetAnimationBusy(Int aiActorFormID, Bool abBusy) Global Native
+; True while the NPC is marked animation-busy in the current load.
+Bool Function IsAnimationBusy(Int aiActorFormID) Global Native
+
+; While abLocked is true, SYNTH skips new AI lines for this NPC (a line already playing finishes).
+; Stays until cleared or the next load. Returns true when accepted; false for 0, the player, no session yet or 256 locked.
+Bool Function SetLocked(Int aiActorFormID, Bool abLocked) Global Native
+; True while the NPC is locked from talking in the current load.
+Bool Function IsLocked(Int aiActorFormID) Global Native

@@ -299,7 +299,16 @@ public:
                                 newly_observed = key != last_automatic_actor_;
                                 last_automatic_actor_ = key;
                             }
+                            {
+                                std::scoped_lock lock{activation_mutex_};
+                                (void)return_greetings_.enqueue(actor, key, snapshot->generation().value(),
+                                                                core::SnapshotClock::now());
+                            }
                             if (newly_observed) {
+                                {
+                                    std::scoped_lock lock{activation_mutex_};
+                                    return_greetings_.forget(key);
+                                }
                                 const auto greeting = client_.trigger(
                                     "auto_greeting", actor,
                                     [this, snapshot, cancellation](const protocol_native::Line& line) {
@@ -341,11 +350,69 @@ public:
         return lock.owns_lock() && std::ranges::find(active_quest_actors_, key) != active_quest_actors_.end();
     }
 
+    // Server-activated Return Greetings queue (Flat + VR): enqueue activated NPCs and poll only queued entries.
+    [[nodiscard]] bool enqueue_return_greeting(protocol_native::Identity actor, std::uint64_t generation,
+                                               core::SnapshotClock::time_point now = core::SnapshotClock::now()) {
+        const auto key = actor_key(actor);
+        if (is_deactivated(key)) return false;
+        std::scoped_lock lock{activation_mutex_};
+        return return_greetings_.enqueue(std::move(actor), key, generation, now);
+    }
+
+    // Dialogue menu opened: drop all pending return greetings so the player isn't interrupted mid-menu.
+    std::vector<ReturnGreetingQueue::ExpiredGreeting> clear_return_greetings_for_dialogue() {
+        std::scoped_lock lock{activation_mutex_};
+        return return_greetings_.clear_for_dialogue_menu();
+    }
+
+    // Polls only the queued return greetings against `snapshot`, accepting bidirectional LOS (NPC sees player
+    // OR player sees NPC). Returns the expired entries (with their exact last hold reasons) and dispatches
+    // auto_greeting for the first ready NPC if nothing else has priority.
+    template <class PlayerSeesFn = std::function<bool(const core::ActorSnapshot&)>>
+    std::vector<ReturnGreetingQueue::ExpiredGreeting> poll_return_greetings(
+        Snapshot snapshot, core::SnapshotClock::time_point now, bool game_busy,
+        PlayerSeesFn&& player_sees_actor = [](const core::ActorSnapshot&) { return false; }) {
+        std::vector<ReturnGreetingQueue::ExpiredGreeting> expired;
+        if (!snapshot || snapshot->generation() != session_.generation()) return expired;
+        const auto generation = snapshot->generation().value();
+        std::optional<ReturnGreetingQueue::QueuedGreeting> ready;
+        {
+            std::scoped_lock lock{activation_mutex_};
+            return_greetings_.note_generation(generation, now);
+            expired = return_greetings_.expire(generation, now);
+            const bool busy = game_busy || paused_.load(std::memory_order_acquire) ||
+                composing_.load(std::memory_order_acquire) || dialogue_.voice_active() || !ambient_ready_();
+            ready = return_greetings_.take_ready(
+                *snapshot, now, configuration_.activation.automatic_hearing_distance, busy,
+                [](const core::ActorSnapshot& candidate) { return actor_key(identity(candidate)); },
+                [&](const core::ActorSnapshot& candidate) {
+                    const auto key = actor_key(identity(candidate));
+                    return !is_deactivated(key) && !dialogue_.on_cooldown(key, now) &&
+                        !candidate.talking_to_player() &&
+                        (candidate.posture() == "normal" || candidate.posture() == "sitting");
+                },
+                std::forward<PlayerSeesFn>(player_sees_actor));
+        }
+        if (ready && snapshot->game_time_ticks() > 0) {
+            if (!queue_context_trigger("auto_greeting", ready->actor, std::move(snapshot), "auto greeting")) {
+                std::scoped_lock lock{activation_mutex_};
+                (void)return_greetings_.requeue(std::move(*ready), now);
+            }
+        }
+        return expired;
+    }
+
+    [[nodiscard]] std::size_t pending_return_greetings() {
+        std::scoped_lock lock{activation_mutex_};
+        return return_greetings_.size();
+    }
+
     // end_conversation: the actor may be greeted again by a later automatic pass.
     void forget(const std::string& key) {
         std::scoped_lock lock{activation_mutex_};
         if (last_automatic_actor_ == key) last_automatic_actor_.clear();
         automatic_activation_cadence_.forget(key);
+        return_greetings_.forget(key);
     }
 
     // Shared current-owner, crosshair, then nearest selection; never auto-activate an actor to manufacture a reaction.
@@ -597,6 +664,7 @@ private:
     std::mutex activation_mutex_;
     std::string last_automatic_actor_;
     AutomaticActivationCadence automatic_activation_cadence_;
+    ReturnGreetingQueue return_greetings_;
     std::vector<std::string> active_quest_actors_; // Successful activation ACKs only; bounded.
     std::vector<std::string> deactivated_actors_;  // Confirmed manual_off ACKs & server sync; bounded.
     std::string synced_playthrough_;

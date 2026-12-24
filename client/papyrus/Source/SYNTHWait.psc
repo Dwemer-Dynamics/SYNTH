@@ -686,6 +686,14 @@ Function TravelByFormIds(String ticket, Int mode, Int actorId, Int markerId) Glo
             Else
                 FinishedTravel(ticket, 1, 0)
             EndIf
+        ElseIf mode == 4
+            If spot
+                FinishedTravel(ticket, 0, 0)
+                subject.PathToReference(spot, 0.5)
+                subject.EvaluatePackage(False)
+            Else
+                FinishedTravel(ticket, 1, 0)
+            EndIf
         ElseIf mode == 1
             If !spot
                 spot = subject.PlaceAtMe(Game.GetFormFromFile(0x0000003B, "Fallout4.esm"), 1, True, False, False)
@@ -817,21 +825,30 @@ Function ObservedOrder(String ticket, Int activePackageId, Bool aliasOwned, Int 
 
 Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seatId) Global
     Bool success = False
-    Quest owner = Game.GetFormFromFile(0x00000C00, "SYNTH.esp") as Quest
+    Quest owner = None
+    Int stride = 4
+    Int localSlot = slot
+    If slot >= 0 && slot < 4
+        owner = Game.GetFormFromFile(0x00000C00, "SYNTH.esp") as Quest
+    ElseIf slot >= 4 && slot < 20
+        owner = Game.GetFormFromFile(0x00000E00, "SYNTH.esp") as Quest
+        stride = 16
+        localSlot = slot - 4
+    EndIf
     Actor subject = Game.GetForm(actorId) as Actor
     ObjectReference seat = Game.GetForm(seatId) as ObjectReference
-    If CurrentOrder(ticket) && owner && slot >= 0 && slot < 4 && mode >= 0 && mode <= 4 && (mode != 3 || (seatId >= 0 && seatId <= 3))
+    If CurrentOrder(ticket) && owner && mode >= 0 && mode <= 4 && (mode != 3 || (seatId >= 0 && seatId <= 3))
         If !owner.IsRunning()
             owner.Start()
         EndIf
-        ReferenceAlias followAlias = owner.GetAlias(slot) as ReferenceAlias
-        ReferenceAlias sitAlias = owner.GetAlias(4 + slot) as ReferenceAlias
-        ReferenceAlias seatAlias = owner.GetAlias(8 + slot) as ReferenceAlias
-        ReferenceAlias walkAlias = owner.GetAlias(12 + slot) as ReferenceAlias
-        ReferenceAlias jogAlias = owner.GetAlias(16 + slot) as ReferenceAlias
-        ReferenceAlias runAlias = owner.GetAlias(20 + slot) as ReferenceAlias
-        ReferenceAlias actorAlias = owner.GetAlias(24 + slot) as ReferenceAlias
-        ReferenceAlias targetAlias = owner.GetAlias(28 + slot) as ReferenceAlias
+        ReferenceAlias followAlias = owner.GetAlias(localSlot) as ReferenceAlias
+        ReferenceAlias sitAlias = owner.GetAlias(stride + localSlot) as ReferenceAlias
+        ReferenceAlias seatAlias = owner.GetAlias(2 * stride + localSlot) as ReferenceAlias
+        ReferenceAlias walkAlias = owner.GetAlias(3 * stride + localSlot) as ReferenceAlias
+        ReferenceAlias jogAlias = owner.GetAlias(4 * stride + localSlot) as ReferenceAlias
+        ReferenceAlias runAlias = owner.GetAlias(5 * stride + localSlot) as ReferenceAlias
+        ReferenceAlias actorAlias = owner.GetAlias(6 * stride + localSlot) as ReferenceAlias
+        ReferenceAlias targetAlias = owner.GetAlias(7 * stride + localSlot) as ReferenceAlias
         If owner.IsRunning() && followAlias && sitAlias && seatAlias && walkAlias && jogAlias && runAlias && actorAlias && targetAlias && CurrentOrder(ticket)
             ; Check every package holder before touching any alias, including a partially filled slot.
             ObjectReference previous = None
@@ -839,7 +856,7 @@ Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seat
             Int kind = 0
             While ours && kind < 7
                 If kind != 2
-                    ReferenceAlias holder = owner.GetAlias(kind * 4 + slot) as ReferenceAlias
+                    ReferenceAlias holder = owner.GetAlias(kind * stride + localSlot) as ReferenceAlias
                     ObjectReference occupant = holder.GetReference()
                     If occupant
                         ours = occupant.GetFormID() == actorId
@@ -942,35 +959,43 @@ Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seat
     FinishedOrder(ticket, success)
 EndFunction
 
+Bool Function ResetOrderQuest(String ticket, Quest owner, Int stride) Global
+    If !owner || !CurrentOrder(ticket)
+        Return False
+    EndIf
+    If !owner.IsRunning()
+        owner.Start()
+    EndIf
+    Int total = 8 * stride
+    Int alias = 0
+    Bool ok = owner.IsRunning()
+    While ok && alias < total && CurrentOrder(ticket)
+        ReferenceAlias held = owner.GetAlias(alias) as ReferenceAlias
+        Actor previous = None
+        If held
+            If (alias < 2 * stride || alias >= 3 * stride) && alias < 7 * stride
+                previous = held.GetActorReference()
+            EndIf
+            If CurrentOrder(ticket)
+                held.Clear()
+            EndIf
+        EndIf
+        If previous && CurrentOrder(ticket)
+            previous.EvaluatePackage(False)
+        EndIf
+        ok = held && held.GetReference() == None
+        alias += 1
+    EndWhile
+    Return ok && alias == total && CurrentOrder(ticket)
+EndFunction
+
 ; After a load or a new session: clear every order alias, so no saved order outlives its owner.
 Function ResetOrdersByFormId(String ticket) Global
-    Bool success = False
     Quest owner = Game.GetFormFromFile(0x00000C00, "SYNTH.esp") as Quest
-    If CurrentOrder(ticket) && owner
-        If !owner.IsRunning()
-            owner.Start()
-        EndIf
-        Int alias = 0
-        success = owner.IsRunning()
-        While success && alias < 32 && CurrentOrder(ticket)
-            ReferenceAlias held = owner.GetAlias(alias) as ReferenceAlias
-            Actor previous = None
-            If held
-                ; Seat and follow-target aliases carry no package. Leave their actors alone.
-                If (alias < 8 || alias >= 12) && alias < 28
-                    previous = held.GetActorReference()
-                EndIf
-                If CurrentOrder(ticket)
-                    held.Clear()
-                EndIf
-            EndIf
-            If previous && CurrentOrder(ticket)
-                previous.EvaluatePackage(False)
-            EndIf
-            success = held && held.GetReference() == None
-            alias += 1
-        EndWhile
-        success = success && alias == 32 && CurrentOrder(ticket)
+    Bool success = ResetOrderQuest(ticket, owner, 4)
+    Quest extra = Game.GetFormFromFile(0x00000E00, "SYNTH.esp") as Quest
+    If success && extra
+        success = ResetOrderQuest(ticket, extra, 16)
     EndIf
     FinishedOrder(ticket, success)
 EndFunction

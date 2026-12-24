@@ -7,11 +7,14 @@
  * Version 1 returns SynthExternalAPIV1. Version 2 returns SynthExternalAPIV2, whose
  * first fields are the version 1 table; it adds mod context events and plugin actions.
  * Version 3 returns SynthExternalAPIV3, whose first fields are the version 2 table; it adds mouth busy marks.
+ * Version 4 returns SynthExternalAPIV4, whose first fields are the version 3 table; it adds animation-busy and
+ * speech-lock controls for third-party mod scenes.
  * Spec: docs/design/NATIVE-EVENT-API.md. */
 #define SYNTH_EXTERNAL_API_VERSION_1 1u
 #define SYNTH_EXTERNAL_API_VERSION_2 2u
 #define SYNTH_EXTERNAL_API_VERSION_3 3u
-#define SYNTH_EXTERNAL_API_VERSION SYNTH_EXTERNAL_API_VERSION_3
+#define SYNTH_EXTERNAL_API_VERSION_4 4u
+#define SYNTH_EXTERNAL_API_VERSION SYNTH_EXTERNAL_API_VERSION_4
 #define SYNTH_EXTERNAL_SPEAK_EXACT 1u
 #define SYNTH_EXTERNAL_COMMENT 2u
 #define SYNTH_EXTERNAL_REACT 3u
@@ -112,6 +115,30 @@ typedef struct SynthExternalAPIV3 {
     uint32_t (*is_mouth_busy)(uint32_t actor_form_id);
 } SynthExternalAPIV3;
 
-/* For version 2 or 3, cast the result to const SynthExternalAPIV2* or const SynthExternalAPIV3* after checking size. */
+typedef struct SynthExternalAPIV4 {
+    uint32_t size;
+    uint32_t version;
+    uint64_t (*get_epoch)(void);
+    uint32_t (*submit)(const SynthExternalRequestV1* request);
+    uint32_t (*send_context_event)(const SynthContextEventV2* event);
+    uint32_t (*register_action)(const SynthPluginActionV2* action);
+    uint32_t (*complete_action)(const char* request_id, uint32_t outcome, const char* detail);
+    uint32_t (*set_mouth_busy)(uint32_t actor_form_id, uint32_t busy);
+    uint32_t (*is_mouth_busy)(uint32_t actor_form_id);
+    /* Any thread. While busy is nonzero, SYNTH sends actor_form_id no talking gestures, action idles or drunk
+     * stumbles. Stays until cleared or the next load. Invalid for 0 or the player, unavailable before a session
+     * starts, busy when 256 NPCs are marked. */
+    uint32_t (*set_animation_busy)(uint32_t actor_form_id, uint32_t busy);
+    /* Any thread. 1 while the NPC is marked animation-busy in the current load, else 0. */
+    uint32_t (*is_animation_busy)(uint32_t actor_form_id);
+    /* Any thread. While locked is nonzero, SYNTH skips new AI lines for actor_form_id (a line already playing
+     * finishes). Stays until cleared or the next load. Invalid for 0 or the player, unavailable before a session
+     * starts, busy when 256 NPCs are locked. */
+    uint32_t (*set_locked)(uint32_t actor_form_id, uint32_t locked);
+    /* Any thread. 1 while the NPC is locked from talking in the current load, else 0. */
+    uint32_t (*is_locked)(uint32_t actor_form_id);
+} SynthExternalAPIV4;
+
+/* For version 2, 3 or 4, cast the result to the matching SynthExternalAPIV* struct after checking size. */
 typedef const SynthExternalAPIV1* (*SynthGetExternalAPIFn)(uint32_t version);
 #endif

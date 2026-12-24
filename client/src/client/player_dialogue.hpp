@@ -69,7 +69,13 @@ public:
         std::optional<context::TargetContext> target; // Empty only for untargeted modes.
         bool object_npc{}; // The target is an object NPC (an item, not an actor).
         bool object_npc_private{}; // The target is a private object NPC (heard by the player only).
+        bool hide_subtitle{}; // Cheat Mode directions are never shown as in-world player subtitles.
     };
+
+    // Cheat Mode lines carry out-of-story compliance instructions that should never appear as player subtitles.
+    [[nodiscard]] static bool should_hide_player_subtitle(const protocol_native::ControlSelection& controls) noexcept {
+        return controls.mode == "CHEATMODE";
+    }
 
     // A finished recording bound to the turn and target retained at speech admission.
     struct VoiceTurn final {
@@ -302,9 +308,43 @@ public:
         })) client_.retire_group_turn();
     }
 
+    // True when the captured actor is sleeping (excluded from collective orders unless directly addressed).
+    [[nodiscard]] static bool is_actor_sleeping(const core::ActorSnapshot& actor) noexcept {
+        return actor.posture() == "sleeping";
+    }
+
+    // Builds the collective-order candidate roster: excludes sleeping companions unless they are the explicitly
+    // addressed listener. Returns at most max_members actors (default 5 for group orders) in snapshot order.
+    [[nodiscard]] static std::vector<protocol_native::Identity> collective_order_roster(
+        const core::RuntimeSnapshot& snapshot, const std::optional<protocol_native::Identity>& listener,
+        const std::vector<protocol_native::Identity>& selected_group, std::size_t max_members = 5) {
+        std::vector<protocol_native::Identity> result;
+        const auto listener_key = listener ? actor_key(*listener) : std::string{};
+        const bool explicit_group = !selected_group.empty();
+        for (const auto& actor : snapshot.actors()) {
+            if (!actor.alive() || actor.disabled() || actor.in_combat() || actor.hostile_to_player()) continue;
+            const auto id = identity(actor);
+            const auto key = actor_key(id);
+            if (explicit_group) {
+                if (std::ranges::none_of(selected_group, [&](const auto& member) { return actor_key(member) == key; }))
+                    continue;
+            } else if (!actor.teammate()) {
+                continue;
+            }
+            if (is_actor_sleeping(actor) && key != listener_key) continue;
+            result.push_back(id);
+            if (result.size() == max_members) break;
+        }
+        return result;
+    }
+
     // The roster grants no hearing. The server intersects it with both captured audiences.
+    // An aimed direct line sends no group roster, leaves the player's chosen group untouched, and still allows
+    // heard NPCs to open Rechat (open audience). Sleeping members stay out of collective rosters unless addressed.
     [[nodiscard]] bool route_input(const core::RuntimeSnapshot& scene, protocol_native::ControlSelection& controls,
-                                   bool fallback, const integration::PromptTarget* retained) {
+                                   bool fallback, const integration::PromptTarget* retained,
+                                   const std::optional<protocol_native::Identity>& listener = std::nullopt) {
+        controls.group_roster_selected = false;
         if (controls.audience != protocol_native::AudienceIntent::normal) return true;
         controls.direct = !fallback || controls.mode == "WHISPER";
         if (controls.direct || scene.variant() != core::RuntimeVariant::flat) return true;
@@ -312,13 +352,17 @@ public:
         if (client_.manual_group_ready()) controls.group_revision = client_.group_revision();
         if (members_.empty()) return !retained || !retained->joining;
         if (!client_.manual_group_ready()) return false;
+        std::vector<protocol_native::Identity> selected_group;
         bool valid = !retained;
         for (const auto& member : members_) {
             const auto current = conversation_target(scene, controls, &member, nullptr);
             if (!current) continue;
             if (retained && retained->joining == member.joining) valid = true;
-            controls.rechat_roster.push_back(identity(*current));
+            selected_group.push_back(identity(*current));
         }
+        if (selected_group.empty()) return false;
+        controls.rechat_roster = collective_order_roster(scene, listener, selected_group, 6);
+        controls.group_roster_selected = !controls.rechat_roster.empty();
         return valid && !controls.rechat_roster.empty();
     }
 
@@ -716,7 +760,8 @@ public:
             return std::nullopt;
         }
         VoiceTurn result{std::move(*wave), controls, untargeted ? std::nullopt : selected, turn, {}};
-        if (result.target && !route_input(*snapshot, result.controls, retained->nearest_fallback, &*retained)) {
+        if (result.target && !route_input(*snapshot, result.controls, retained->nearest_fallback, &*retained,
+                                          identity(*result.target))) {
             clear_aborted_whisper();
             notify_("SYNTH: group changed during recording. Please try again.");
             return {};
@@ -963,11 +1008,13 @@ public:
                 fallback = false;
             }
         }
-        if (!untargeted && !route_input(snapshot, controls, fallback, automatic ? nullptr : retained)) {
+        if (!untargeted && !route_input(snapshot, controls, fallback, automatic ? nullptr : retained,
+                                        selected ? std::optional{identity(*selected)} : std::nullopt)) {
             notify_("SYNTH: group changed. Choose a listener again.");
             return {};
         }
-        return TextTurn{TextCommand::text, std::move(text), controls, intent, untargeted ? std::nullopt : selected};
+        return TextTurn{TextCommand::text, std::move(text), controls, intent,
+            untargeted ? std::nullopt : selected, false, false, should_hide_player_subtitle(controls)};
     }
 
     // Auto Chat departure watch, game thread only: the exact actor and turn token of one successful typed/voice

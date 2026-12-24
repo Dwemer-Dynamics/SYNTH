@@ -36,6 +36,8 @@
 #include "fallout/commonlib_save_context.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
 #include "client/plugin_session.hpp"
+#include "client/actor_locks.hpp"
+#include "client/mouth_busy.hpp"
 #include "client/connection_notice.hpp"
 #include "client/plugin_session_host.hpp"
 #include "fallout/press_gesture.hpp"
@@ -818,6 +820,9 @@ void pump_runtime_impl() {
             return;
         }
         const auto capture_batch = runtime->capture_batch();
+        if (auto* ui = RE::UI::GetSingleton(); ui && ui->GetMenuOpen(RE::BSFixedString{"DialogueMenu"})) {
+            (void)session->clear_return_greetings_for_dialogue();
+        }
         if (!pump_vr_observations(now, menu_mode)) return;
         // Player level and combat scalars (context.vr_player_events.v1), the same runtime-neutral sample as flat.
         if (!menu_mode && session->player_event_sample_due(now)) {
@@ -1211,6 +1216,10 @@ void pump_runtime_impl() {
                                session->maybe_trigger_bored(snapshot, now);
             const auto narrator = periodic && !regular_dialogue_blocked && !manual && !combat_bark && !reacted && !bored &&
                                   session->maybe_trigger_narrator(snapshot, now);
+            if (periodic && !manual) {
+                (void)session->poll_return_greetings(snapshot, now,
+                    regular_dialogue_blocked || combat_bark || reacted || bored || narrator);
+            }
             if (manual || (automatic && !combat_bark && !reacted && !bored && !narrator)) {
                 (void)session->activate_target(snapshot, manual, nullptr,
                     synth::client::ActivationTriggers::ManualAction::toggle);
@@ -1279,6 +1288,8 @@ void apply_lifecycle(LifecycleAction action) {
         break;
     case LifecycleAction::invalidate:
         invalidate_sessions(true);
+        synth::client::MouthBusy::get().open(0);
+        synth::client::ActorLocks::get().open(0);
         if (runtime) face_animation.reset(*runtime);
         pip_vision_gesture.reset();
         profile_timer_paused_at = {};
@@ -1287,6 +1298,8 @@ void apply_lifecycle(LifecycleAction action) {
         break;
     case LifecycleAction::invalidate_and_ready:
         invalidate_sessions(true);
+        synth::client::MouthBusy::get().open(0);
+        synth::client::ActorLocks::get().open(0);
         if (runtime) face_animation.reset(*runtime);
         pip_vision_gesture.reset();
         profile_timer_paused_at = {};
@@ -1300,6 +1313,8 @@ void apply_lifecycle(LifecycleAction action) {
             dispatcher->stop_accepting(true);
         }
         invalidate_sessions(true);
+        synth::client::MouthBusy::get().open(0);
+        synth::client::ActorLocks::get().open(0);
         if (runtime) face_animation.reset(*runtime);
         pip_vision_gesture.reset();
         profile_timer_paused_at = {};

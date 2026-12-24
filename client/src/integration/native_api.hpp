@@ -2,6 +2,7 @@
 #include "integration/external_requests.hpp"
 #include "features/plugins/ModEvents.h"
 #include "features/plugins/PluginActions.h"
+#include "client/actor_locks.hpp"
 #include "client/mouth_busy.hpp"
 
 namespace synth::integration {
@@ -9,8 +10,14 @@ inline ExternalRequests external_requests;
 }
 
 // Stable C export; callable by native mods only while this module remains loaded. Version 1 keeps its original table;
-// version 2 extends it with mod context events and plugin actions; version 3 adds mouth busy marks.
-extern "C" __declspec(dllexport) const SynthExternalAPIV1* SYNTH_GetExternalAPI(std::uint32_t version) noexcept {
+// version 2 extends it with mod context events and plugin actions; version 3 adds mouth busy marks; version 4 adds
+// animation-busy and speech-lock controls for third-party mod scenes.
+#if defined(_WIN32)
+#define SYNTH_EXTERNAL_API_EXPORT __declspec(dllexport)
+#else
+#define SYNTH_EXTERNAL_API_EXPORT
+#endif
+extern "C" SYNTH_EXTERNAL_API_EXPORT const SynthExternalAPIV1* SYNTH_GetExternalAPI(std::uint32_t version) noexcept {
     static constexpr auto get_epoch = []() -> std::uint64_t { return synth::integration::external_requests.get_epoch(); };
     static constexpr auto submit = [](const SynthExternalRequestV1* request) -> std::uint32_t {
         return synth::integration::external_requests.submit(request);
@@ -52,7 +59,28 @@ extern "C" __declspec(dllexport) const SynthExternalAPIV1* SYNTH_GetExternalAPI(
             try { return synth::client::MouthBusy::get().is_busy(actor_form_id) ? 1u : 0u; }
             catch (...) { return 0u; }
         }};
+    static const SynthExternalAPIV4 api_v4{
+        sizeof(SynthExternalAPIV4),SYNTH_EXTERNAL_API_VERSION_4,get_epoch,submit,
+        api_v2.send_context_event,api_v2.register_action,api_v2.complete_action,
+        api_v3.set_mouth_busy,api_v3.is_mouth_busy,
+        [](std::uint32_t actor_form_id, std::uint32_t busy) noexcept -> std::uint32_t {
+            try { return synth::client::ActorLocks::get().set_animation_busy(actor_form_id, busy != 0); }
+            catch (...) { return SYNTH_EXTERNAL_BUSY; }
+        },
+        [](std::uint32_t actor_form_id) noexcept -> std::uint32_t {
+            try { return synth::client::ActorLocks::get().is_animation_busy(actor_form_id) ? 1u : 0u; }
+            catch (...) { return 0u; }
+        },
+        [](std::uint32_t actor_form_id, std::uint32_t locked) noexcept -> std::uint32_t {
+            try { return synth::client::ActorLocks::get().set_speech_locked(actor_form_id, locked != 0); }
+            catch (...) { return SYNTH_EXTERNAL_BUSY; }
+        },
+        [](std::uint32_t actor_form_id) noexcept -> std::uint32_t {
+            try { return synth::client::ActorLocks::get().is_speech_locked(actor_form_id) ? 1u : 0u; }
+            catch (...) { return 0u; }
+        }};
     if (version==SYNTH_EXTERNAL_API_VERSION_1) return &api;
     if (version==SYNTH_EXTERNAL_API_VERSION_2) return reinterpret_cast<const SynthExternalAPIV1*>(&api_v2);
-    return version==SYNTH_EXTERNAL_API_VERSION_3 ? reinterpret_cast<const SynthExternalAPIV1*>(&api_v3) : nullptr;
+    if (version==SYNTH_EXTERNAL_API_VERSION_3) return reinterpret_cast<const SynthExternalAPIV1*>(&api_v3);
+    return version==SYNTH_EXTERNAL_API_VERSION_4 ? reinterpret_cast<const SynthExternalAPIV1*>(&api_v4) : nullptr;
 }

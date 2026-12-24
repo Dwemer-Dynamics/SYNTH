@@ -80,8 +80,8 @@ class ReleaseAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, 'deterministic wait package'):
             audit_path(stage, 'flat')
         plugin.write_bytes(original)
-        self.assertEqual(original.count(b'ALST'), 512 + 16 + 16 + 32 + 3)
-        self.assertEqual(original.count(b'ALPC'), 256 + 16 + 24 + 2)
+        self.assertEqual(original.count(b'ALST'), 512 + 16 + 16 + 32 + 128 + 3)
+        self.assertEqual(original.count(b'ALPC'), 256 + 16 + 24 + 96 + 2)
         for slot in range(256):
             self.assertIn(b'ALST' + struct.pack('<HI', 4, 256 + slot), original)
             self.assertIn(f'RestraintOwned{slot}\0'.encode(), original)

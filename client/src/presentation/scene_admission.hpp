@@ -1,5 +1,6 @@
 #pragma once
 
+#include "client/actor_locks.hpp"
 #include "integration/prompt_target.hpp"
 #include "targeting/targeting.hpp"
 #include "core/conversation_trace.hpp"
@@ -25,6 +26,8 @@ struct SceneAdmission final {
     using Clock = core::SnapshotClock;
     std::shared_ptr<const core::RuntimeSnapshot> original;
     std::vector<integration::PromptTarget> actors;
+    // Retained NPC speaker form ID when the line's speaker is an NPC (checked against speech locks before start).
+    std::uint32_t speaker_form_id{};
     // A combat bark must still belong to active combat when its speech reaches presentation.
     std::uint32_t combat_speaker_form_id{};
     // A companion remark must start by its admission budget, only while that speaker still follows out of combat.
@@ -61,6 +64,9 @@ struct SceneAdmission final {
             if (found == snapshot->actors().end()) return Stage::presentation_actor_missing;
             if (!retained.matches(*found)) return Stage::presentation_actor_identity_changed;
             if (!targeting::dialogue_actor_available(*found))
+                return Stage::presentation_actor_unavailable;
+            if (found->form_id() == speaker_form_id && !started.load(std::memory_order_acquire) &&
+                client::ActorLocks::get().is_speech_locked(found->form_id(), snapshot->generation().value()))
                 return Stage::presentation_actor_unavailable;
             if (found->form_id() == combat_speaker_form_id && !found->in_combat())
                 return Stage::presentation_actor_unavailable;

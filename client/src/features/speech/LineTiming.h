@@ -6,10 +6,12 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <random>
+#include <string_view>
 
 namespace synth {
 
@@ -29,6 +31,12 @@ namespace synth {
             bool operator==(const Settings&) const = default;
         };
 
+        // Short display timer (2 s) for a silent player echo when speak_player_lines is off.
+        static constexpr std::chrono::milliseconds SILENT_ECHO_SHORT{2000};
+
+        // Estimated reading duration for a silent subtitle line (clamped to 2 s .. 30 s).
+        [[nodiscard]] static std::chrono::milliseconds readingTime(std::string_view argText) noexcept;
+
         // Applies the current settings. A change ends a gap already running.
         void configure(const Settings& argSettings) noexcept;
 
@@ -36,8 +44,22 @@ namespace synth {
         // A new token is a line that just started, so the next gap begins.
         void heard(std::size_t argVoice, std::uint64_t argToken, Clock::time_point argNow) noexcept;
 
-        // True once the gap after the last line start has passed.
-        [[nodiscard]] bool ready(Clock::time_point argNow) const noexcept { return argNow >= nextStart; }
+        // Holds NPC reply start until argUntil so a silent player subtitle stays up for its reading time
+        // when speak_player_lines is enabled. Thread-safe: deliver() may call from a network worker while
+        // pump() reads on the game thread.
+        void holdPlayerEcho(Clock::time_point argUntil) noexcept;
+        void clearPlayerEcho() noexcept { playerEchoUntilNs.store(0, std::memory_order_release); }
+        [[nodiscard]] bool playerEchoActive(Clock::time_point argNow) const noexcept {
+            const auto until = playerEchoUntilNs.load(std::memory_order_acquire);
+            if (until <= 0) return false;
+            const auto nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(argNow.time_since_epoch()).count();
+            return nowNs < until;
+        }
+
+        // True once both the inter-line gap and any active silent-player echo reading hold have passed.
+        [[nodiscard]] bool ready(Clock::time_point argNow) const noexcept {
+            return argNow >= nextStart && !playerEchoActive(argNow);
+        }
 
         // How long before the line argToken ends its reply may start, zero when it must wait for the end.
         // The chance and the length are drawn once per line, not once per frame.
@@ -52,6 +74,7 @@ namespace synth {
 
         Settings                     settings;
         Clock::time_point            nextStart{};
+        std::atomic<std::int64_t>    playerEchoUntilNs{0};
         std::array<std::uint64_t, 2> heardTokens{};
         std::uint64_t                overlapToken = 0;
         std::uint32_t                overlapDrawn = 0;

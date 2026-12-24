@@ -75,6 +75,9 @@ struct DialogueCaption final {
     bool prepare_rechat{};  // Enrolled, negotiated parent. Never eligible for a directed cut.
     bool music_song_intro{}; // music.performance.v1: spoken intro preceding a sung performance.
     bool music_song{};       // music.performance.v1: full-duration sung performance (never silent text fallback).
+    bool silent_player_echo{}; // Text-only player echo (no TTS audio).
+    bool echo_holds_reply{};   // speak_player_lines=true: hold echo for full reading time and gate NPC replies.
+    bool hide_subtitle{};      // Cheat Mode / compliance direction: never display as an in-world subtitle.
 
     // Both playback and captions check this without blocking the game thread or the media worker.
     [[nodiscard]] bool waiting_for_player() const noexcept {
@@ -185,6 +188,10 @@ public:
     void enqueue(Caption caption) {
         if (!caption || caption->text.empty() || caption->text.size() > 8192 ||
             caption->cancellation.is_cancelled()) return;
+        if (caption->hide_subtitle) {
+            caption->mark_delivery(DialogueDelivery::text_complete);
+            return;
+        }
         std::scoped_lock lock{mutex_};
         if (pending_.size() == 16) {
             pending_.front()->mark_delivery(DialogueDelivery::discarded);
@@ -227,7 +234,7 @@ public:
         last_frame_ = now;
         if (paused || valid(spoken)) {
             if (active_) expires_ += delta;
-            return paused ? Caption{} : spoken;
+            return (paused || (spoken && spoken->hide_subtitle)) ? Caption{} : spoken;
         }
         if (active_ && !active_->scene_ready(now)) { expires_ += delta; return {}; }
         if (active_ && now >= expires_) {
@@ -256,7 +263,11 @@ public:
 
 private:
     // Keep optional silent mouth movement on the same timer as the active caption.
+    // A silent player echo with speak_player_lines off keeps a short 2-second timer and does not hold replies.
     [[nodiscard]] std::chrono::milliseconds reading_duration() const noexcept {
+        if (active_->silent_player_echo && !active_->echo_holds_reply) {
+            return std::chrono::milliseconds{2000};
+        }
         return std::chrono::milliseconds{std::clamp<std::size_t>(1500 + active_->text.size() * 55, 3000, 30000)};
     }
 

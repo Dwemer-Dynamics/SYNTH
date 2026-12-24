@@ -44,8 +44,8 @@
 
 namespace synth::audio {
 
-// Playback admission for a queued clip whose speaker another mod holds (see client/mouth_busy.hpp).
-enum class PlaybackHold : unsigned char { none, wait, skip };
+// Playback admission for a queued clip whose speaker another mod holds (see client/mouth_busy.hpp / actor_locks.hpp).
+enum class PlaybackHold : unsigned char { none, wait, skip, skip_locked };
 
 struct NativeClip final {
     std::uint64_t generation{};
@@ -77,7 +77,7 @@ struct NativeClip final {
     [[nodiscard]] bool parent_lost() const noexcept {
         if (!timed_parent) return false;
         const auto state = timed_parent->delivery->load(std::memory_order_acquire);
-        return (parent_receipt && parent_receipt() == PlaybackHold::skip) ||
+        return (parent_receipt && (parent_receipt() == PlaybackHold::skip || parent_receipt() == PlaybackHold::skip_locked)) ||
             timed_parent->cancellation.is_cancelled() || timed_parent->scene_rejected() ||
             (state != presentation::DialogueDelivery::playing && state != presentation::DialogueDelivery::spoken);
     }
@@ -355,11 +355,12 @@ public:
                         const auto& front = queued_.front();
                         auto hold = front.parent_receipt ? front.parent_receipt() : PlaybackHold::none;
                         if (hold == PlaybackHold::none && front.hold) hold = front.hold();
-                        if (hold == PlaybackHold::skip) {
+                        if (hold == PlaybackHold::skip || hold == PlaybackHold::skip_locked) {
                             if (queued_.front().caption)
                                 queued_.front().caption->mark_delivery(presentation::DialogueDelivery::discarded);
                             queued_.pop_front();
-                            hold_skipped_ = true;
+                            if (hold == PlaybackHold::skip_locked) lock_skipped_ = true;
+                            else hold_skipped_ = true;
                         } else if (hold == PlaybackHold::none) pending = queued_.front();
                     }
                 }
@@ -511,10 +512,16 @@ public:
         }
     }
 
-    // True once after pump skipped a held clip, for the host's notification.
+    // True once after pump skipped a mouth-busy held clip, for the host's notification.
     [[nodiscard]] bool take_hold_skipped() noexcept {
         std::scoped_lock lock{mutex_};
         return std::exchange(hold_skipped_, false);
+    }
+
+    // True once after pump skipped a speech-locked clip (External API V4 SetLocked), for the host's notification.
+    [[nodiscard]] bool take_lock_skipped() noexcept {
+        std::scoped_lock lock{mutex_};
+        return std::exchange(lock_skipped_, false);
     }
 
     [[nodiscard]] bool paused() const noexcept {
@@ -1076,6 +1083,7 @@ private:
     bool engine_failure_reported_{};
     bool paused_{};
     bool hold_skipped_{};
+    bool lock_skipped_{};
     bool menu_open_{}, muffle_{};
     float game_gain_{1.0F};
     float duck_{1.0F};

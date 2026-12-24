@@ -151,6 +151,8 @@ class FlatNpcAction final {
         case runtime::RuntimeActionName::go_to_place:
             if (arrived(actor,request)) return "the NPC is at the place";
             return "the NPC set off for the place; arrival is not observed";
+        case runtime::RuntimeActionName::go_through:
+            return "the NPC headed through the load door";
         case runtime::RuntimeActionName::sleep:
             if (sleeping(actor)) return "the NPC is lying down in a bed";
             return std::nullopt;
@@ -377,6 +379,11 @@ public:
         if (!std::isfinite(hour) || hour<0.0F || hour>=24.0F || !std::isfinite(days) || days<0.0F || days>=4.0e6F) return std::nullopt;
         return std::pair{static_cast<std::uint32_t>(days),static_cast<std::uint16_t>(std::min(1439,static_cast<int>(hour*60.0F)))};
     }
+    static bool has_pending(std::string_view action_id) {
+        if (action_id.empty()) return false;
+        std::scoped_lock lock{mutex_};
+        return job_ && !job_->consumed && job_->action == action_id;
+    }
     static runtime::RuntimeActionResult apply(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
         using Status=runtime::RuntimeActionStatus;
         using Name=runtime::RuntimeActionName;
@@ -493,6 +500,14 @@ public:
             }
             // The same owned walk as Return Home: success is setting off.
             function="ReturnHomeByFormIds";object=marker->GetFormID();
+            break;
+        }
+        case Name::go_through: {
+            auto* far_door=RE::TESForm::GetFormByID<RE::TESObjectREFR>(request.form);
+            if (!far_door || far_door->IsDeleted() || far_door->IsDisabled())
+                return {Status::rejected,"entrance_unavailable: linked load door is unavailable"};
+            // Walk to/through the load door via its linked far-door ObjectReference.
+            function="ReturnHomeByFormIds";object=far_door->GetFormID();
             break;
         }
         case Name::sleep: {

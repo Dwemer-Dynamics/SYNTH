@@ -2647,7 +2647,7 @@
         readProfiles();
     };
 
-    // Edit a single selection against its displayed owner. A slot never evicts another profile.
+    // Edit a single selection against its displayed owner.
     function showModels(values, saved) {
         const groups = values.groups;
         const group = groups.find(item => item.id === modelGroup) || groups[0];
@@ -2655,8 +2655,7 @@
         const picker = element('select', '');
         picker.setAttribute('aria-label', 'Model settings for');
         for (const item of groups) {
-            const option = element('option', '', item.id ? item.label + ' · #' + item.id +
-                (item.fields.slot ? ' · Slot ' + item.fields.slot : '') : 'Global Settings');
+            const option = element('option', '', item.id ? item.label + ' · #' + item.id : 'Global Settings');
             option.value = String(item.id);
             picker.append(option);
         }
@@ -2673,7 +2672,7 @@
         const discard = element('button', 'button secondary', 'Discard');
         discard.id = 'profile-discard';
         const controls = new Map();
-        const labels = { slot: 'Profile Quick Slot', speech: 'Speech To Text', player: 'Player Voice',
+        const labels = { speech: 'Speech To Text', player: 'Player Voice',
             voice: 'NPC Voice', vision: group.id ? 'NPC Vision' : 'Default PipVision', life: 'Background Life Model',
             primary: 'Primary Chat', secondary: 'Chat 2', tertiary: 'Chat 3', fourth: 'Chat 4', fallback: 'Dialogue Fallback 1',
             second: 'Dialogue Fallback 2', third: 'Dialogue Fallback 3' };
@@ -2695,6 +2694,7 @@
                 'Save one change at a time. These settings apply across saves and can route future requests to a different provider.';
         };
         for (const [key, current] of Object.entries(group.fields)) {
+            if (key === 'slot') continue;
             const mode = values.modes.find(item => 'mode' + item[0] === key);
             if (mode) labels[key] = 'NPC Chat · ' + mode[1];
             const row = element('label', 'field');
@@ -2708,18 +2708,10 @@
                 options.set(id, name);
                 control.append(option);
             };
-            if (key === 'slot') {
-                add(0, 'No slot');
-                for (let number = 1; number <= 4; ++number) {
-                    const owner = groups.find(item => item.id !== group.id && item.fields.slot === number);
-                    add(number, owner ? number + ' · ' + owner.label + ' (#' + owner.id + ')' : String(number), !!owner);
-                }
-            } else {
-                const kind = ['voice', 'player'].includes(key) ? 'tts' : key === 'vision' ? 'itt' : key === 'speech' ? 'stt' : 'llm';
-                if (key !== 'primary') add(0, group.id && (mode || key === 'vision') ? 'Use global' :
-                    mode ? (mode[2] ? 'Use primary' : 'Use Standard') : key === 'life' ? 'Use Dynamic Profile' : 'Not selected');
-                for (const [id, label] of values[kind]) add(id, (label || 'Connector') + ' · #' + id);
-            }
+            const kind = ['voice', 'player'].includes(key) ? 'tts' : key === 'vision' ? 'itt' : key === 'speech' ? 'stt' : 'llm';
+            if (key !== 'primary') add(0, group.id && (mode || key === 'vision') ? 'Use global' :
+                mode ? (mode[2] ? 'Use primary' : 'Use Standard') : key === 'life' ? 'Use Dynamic Profile' : 'Not selected');
+            for (const [id, label] of values[kind]) add(id, (label || 'Connector') + ' · #' + id);
             if (!options.has(current)) add(current, current ? 'Unavailable · #' + current : 'Not selected', true);
             control.value = String(current);
             control.onchange = () => {
@@ -2784,18 +2776,6 @@
         const summary = byId('profile-summary');
         summary.textContent = (assigned ? 'Target assignment: ' : 'Display default · No valid assignment: ') +
             profileName(current);
-        // Profile placements come from the whole snapshot, independently of the stored model slot.
-        for (let position = 1; position <= 4; position++) {
-            const matches = profiles.filter(item => item.slot === position);
-            const placement = element('span', 'profile-placement');
-            let value = 'Unreported';
-            if (matches.length > 1) value = 'Duplicate · ' + matches.length + ' profiles';
-            if (matches.length === 1) value = '#' + matches[0].id + ' ' + matches[0].label.trim();
-            const owner = element('span', '', value.trim());
-            owner.title = owner.textContent;
-            placement.append(element('strong', '', 'Profile Slot ' + position + ' '), owner);
-            summary.append(document.createElement('br'), placement);
-        }
         addEditor(summary, 'profile:' + profileRequest + ':' + row.id);
         // Reuse the loaded buttons while browsing so focus and scroll stay on the list.
         if (!reuseCards) {
@@ -2806,7 +2786,7 @@
                 const title = element('span', 'profile-card-title');
                 const name = element('strong', '', item.label.trim() ? item.label : '#' + item.id);
                 name.title = name.textContent;
-                title.append(name, element('span', 'profile-badge', item.slot ? 'Slot ' + item.slot : 'Unslotted'));
+                title.append(name);
                 const identity = item.label.trim() ? 'Profile ' + item.id : 'Unnamed profile';
                 card.append(title, element('small', '', identity +
                     (item.current ? (assigned ? ' · Assigned' : ' · Display default') : '')));
@@ -2833,11 +2813,11 @@
         detail.replaceChildren(element('h2', '', profileName(row)));
         const line = text => detail.append(element('p', '', text));
         detail.append(element('h3', '', 'Profile Core'));
-        line((row.slot ? 'Profile Slot ' + row.slot : 'Unslotted') + ' · NPC default ' + (row.default ? 'Yes' : 'No'));
+        line('NPC default ' + (row.default ? 'Yes' : 'No'));
         detail.append(element('h3', '', 'Recollections'));
         line('Profile default ' + (row.memory ? 'on' : 'off') + ' unless overridden for an NPC.');
         line('Summarizes recent conversations for each NPC. The first update needs at least 5 eligible conversation summaries. Later updates need at least 10 new ones.');
-        if (profileEditable && row.current && assigned && row.slot > 0) {
+        if (profileEditable && row.current && assigned) {
             const toggle = element('button', 'button secondary', 'Recollections');
             const save = element('button', 'button', 'Save Profile');
             const discard = element('button', 'button secondary', 'Discard');
@@ -2922,7 +2902,7 @@
         modelDraft = null;
         if (modelButton) {
             modelButton.disabled = false;
-            modelButton.textContent = modelView ? 'Back To Profiles' : 'Models & Quick Slots';
+            modelButton.textContent = modelView ? 'Back To Profiles' : 'Models';
         }
         inspection = null;
         editorSnapshot = null;
@@ -2978,7 +2958,7 @@
             return;
         }
         if (wasSaving && (data.editable !== true || !data.values.assigned || current.id !== old.id ||
-            current.slot !== old.slot || current.memory !== !old.memory)) return unconfirmedProfile();
+            current.memory !== !old.memory)) return unconfirmedProfile();
         // Only carry a unique ID across a clean refresh. Rebuild the page from fresh rows.
         const previous = wasSaving ? null : inspectedProfileId;
         const matches = previous == null ? [] : rows.filter(row => row.id === previous);
@@ -3046,7 +3026,7 @@
     const editorActions = byId('profile-actions'), actionBox = byId('profile-action-box');
     const newButton = byId('profile-new'), deleteButton = byId('profile-delete');
     // editorSnapshot is the last confirmed read; editorBase its request number. Draft fields are
-    // label, slot, prompt and s:KEY ({present, value}) for an override.
+    // label, prompt and s:KEY ({present, value}) for an override.
     let editorSnapshot = null, editorBase = 0, editorPending = '', editorSelection = 0;
     let editorMode = '', editorConflict = false, editorFilter = '', editorNewName = '', inspectionEditable = false;
     const editorDraft = new Map();
@@ -3132,7 +3112,7 @@
         const values = data.values, profile = values?.profile;
         return data.ok === true && data.editor === op && Array.isArray(values?.profiles) && values.profiles.length > 0 &&
             values.profiles.every(row => row && Number.isInteger(row.id) && typeof row.label === 'string' &&
-                Number.isInteger(row.slot)) &&
+                (row.slot === undefined || Number.isInteger(row.slot))) &&
             profile && values.profiles.some(row => row.id === profile.id) && Array.isArray(profile.settings) &&
             (profile.label === null || typeof profile.label === 'string') &&
             (profile.prompt === null || typeof profile.prompt === 'string') &&
@@ -3391,14 +3371,6 @@
         const summary = byId('profile-summary');
         summary.textContent = assigned ? (inspection.assigned ? 'Target assignment: ' : 'Display default · No valid assignment: ') +
             profileTitle(profiles.find(item => item.id === assigned.id) || assigned) : '';
-        for (let position = 1; position <= 4; position++) {
-            const owner = profiles.find(item => item.slot === position);
-            const placement = element('span', 'profile-placement');
-            const text = element('span', '', owner ? profileTitle(owner) : 'Empty');
-            text.title = text.textContent;
-            placement.append(element('strong', '', 'Profile Slot ' + position + ' '), text);
-            summary.append(document.createElement('br'), placement);
-        }
         addEditor(summary, 'profile:' + editorBase + ':' + profile.id);
         list.replaceChildren();
         profiles.forEach(item => {
@@ -3407,7 +3379,7 @@
             const title = element('span', 'profile-card-title');
             const name = element('strong', '', profileTitle(item));
             name.title = name.textContent;
-            title.append(name, element('span', 'profile-badge', item.slot ? 'Slot ' + item.slot : 'Unslotted'));
+            title.append(name);
             const notes = ['Profile ' + item.id];
             if (assigned?.id === item.id) notes.push(inspection.assigned ? 'Assigned' : 'Display default');
             if (item.npc) notes.push('NPC Default');
@@ -3440,12 +3412,10 @@
             const items = element('ul');
             for (const [field, value] of editorDraft) {
                 const setting = field.startsWith('s:') && profile.settings.find(item => item.key === field.slice(2));
-                const label = setting ? setting.label : { label: 'Name', slot: 'Slot', prompt: 'Prompt' }[field];
+                const label = setting ? setting.label : { label: 'Name', prompt: 'Prompt' }[field];
                 const now = storedField(field);
-                const text = field === 'prompt' ? 'edited' : setting ? (value.present ? overrideText(value.value) : 'Use global') :
-                    field === 'slot' ? (value ? 'Slot ' + value : 'No Slot') : value;
-                const saved = field === 'prompt' ? 'changed' : setting ? (now.present ? overrideText(now.value) : 'Use global') :
-                    field === 'slot' ? (now ? 'Slot ' + now : 'No Slot') : now;
+                const text = field === 'prompt' ? 'edited' : setting ? (value.present ? overrideText(value.value) : 'Use global') : value;
+                const saved = field === 'prompt' ? 'changed' : setting ? (now.present ? overrideText(now.value) : 'Use global') : now;
                 items.append(element('li', '', label + ' · Yours: ' + text + ' · Saved now: ' + saved));
             }
             const buttons = element('div', 'profile-action-buttons');
@@ -3485,24 +3455,7 @@
             input.addEventListener('input', () => editField('label', input.value, nameField));
             nameField.append(input);
         }
-        const slotField = element('label', 'field' + (editorDraft.has('slot') ? ' edited' : ''));
-        const slot = element('select');
-        slot.id = 'profile-slot';
-        slot.dataset.profileControl = 'core';
-        const none = element('option', '', 'No Slot');
-        none.value = '0';
-        slot.append(none);
-        for (let number = 1; number <= 4; number++) {
-            const owner = profiles.find(item => item.slot === number && item.id !== profile.id);
-            const option = element('option', '', owner ? number + ' (' + profileTitle(owner) + ')' : String(number));
-            option.value = String(number);
-            option.disabled = !!owner;
-            slot.append(option);
-        }
-        slot.value = String(editorDraft.get('slot') ?? profile.slot);
-        slot.onchange = () => editField('slot', Number(slot.value), slotField);
-        slotField.append(element('span', '', 'Slot'), slot);
-        grid.append(nameField, slotField);
+        grid.append(nameField);
         const promptField = element('label', 'field profile-prompt' + (editorDraft.has('prompt') ? ' edited' : ''));
         promptField.append(element('span', '', 'Prompt'));
         if (profile.prompt === null) {
@@ -3523,8 +3476,8 @@
 
         const connectors = element('section', 'profile-card-section');
         connectors.append(element('h3', '', 'Connectors'),
-            element('p', 'profile-note', 'Chat models, NPC Voice and PipVision for this profile are set in Models & Quick Slots.'));
-        const models = element('button', 'button secondary', 'Open Models & Quick Slots');
+            element('p', 'profile-note', 'Chat models, NPC Voice and PipVision for this profile are set in Models.'));
+        const models = element('button', 'button secondary', 'Open Models');
         models.type = 'button';
         models.dataset.profileControl = 'core';
         models.onclick = () => {
@@ -3598,7 +3551,7 @@
         const profile = editorSnapshot.profile;
         const fields = { profile: profile.id };
         const set = {}, clear = [];
-        for (const field of ['label', 'slot', 'prompt']) {
+        for (const field of ['label', 'prompt']) {
             if (!editorDraft.has(field)) continue;
             const value = editorDraft.get(field);
             if (field === 'label' && !value.trim()) {
@@ -3644,7 +3597,7 @@
         rest.replaceChildren();
         [...editorDraft.keys()].forEach((field, index) => {
             const setting = field.startsWith('s:') && profile.settings.find(item => item.key === field.slice(2));
-            const item = element('li', '', setting ? setting.label : { label: 'Name', slot: 'Slot', prompt: 'Prompt' }[field]);
+            const item = element('li', '', setting ? setting.label : { label: 'Name', prompt: 'Prompt' }[field]);
             item.append(element('span', '', ' · ' + name));
             (index < 3 ? first : rest).append(item);
         });

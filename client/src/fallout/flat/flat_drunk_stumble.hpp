@@ -1,6 +1,7 @@
 // Flat game-thread owner of optional standing drunk idles. No engine object survives a frame.
 #pragma once
 
+#include "client/actor_locks.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "presentation/dialogue_presentation.hpp"
 
@@ -73,6 +74,7 @@ class FlatDrunkStumble final {
             static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kSceneHeadtrackRotation) |
             static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kIsInKillMove);
         if (!process || process->currentIdle || process->furnitureIdle || process->currentFurniture ||
+            client::ActorLocks::get().animation_busy_or_contended(actor.GetFormID(), generation_) ||
             process->occupiedFurniture || process->reservationSlot >= 0 || !actor.GetParentCell() ||
             actor.GetParentCell() != player.GetParentCell() || player.IsDead(false) || player.IsInCombat() ||
             !(actor.GetPosition().GetDistance(player.GetPosition()) <= 3000.0F) ||

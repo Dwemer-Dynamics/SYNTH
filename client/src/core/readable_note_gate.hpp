@@ -25,6 +25,7 @@ public:
         std::uint64_t epoch{}, generation{};
         std::uint32_t book_form_id{};
         std::string body;
+        std::string origin_plugin{};
     };
     // Counter snapshot taken by the hook before the original open runs.
     struct Attempt final {
@@ -51,15 +52,15 @@ public:
     // Game thread, after the original open returned exactly once. Rejected when a newer attempt or
     // invalidation happened meanwhile, the menu was already on stack, or the body is unsafe.
     bool stage(const Attempt& attempt, std::uint64_t generation, bool menu_was_open, std::uint32_t book,
-               std::string_view body, Clock::time_point now) noexcept {
+               std::string_view body, Clock::time_point now, std::string_view origin_plugin = {}) noexcept {
         if (attempt.epoch != epoch_.load(std::memory_order_acquire)) return false; // Never overwrite newer work.
         pending_.reset();
         if (menu_was_open || book == 0 || (book >> 24) == 0xFF || body.empty() || body.size() > max_body_bytes ||
             !valid_utf8(body))
             return false;
         try {
-            pending_ = Pending{{attempt.epoch, generation, book, std::string{body}}, attempt.opens, attempt.closes,
-                               now + admission_window};
+            pending_ = Pending{{attempt.epoch, generation, book, std::string{body}, std::string{origin_plugin}},
+                               attempt.opens, attempt.closes, now + admission_window};
         } catch (...) {
             pending_.reset();
             return false;

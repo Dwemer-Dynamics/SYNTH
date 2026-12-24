@@ -4,11 +4,14 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <tuple>
+#include <vector>
 
 namespace synth::actions {
 
@@ -96,6 +99,104 @@ enum class PickupReferenceState : unsigned char { unavailable, present, retired 
     return selected;
 }
 
+// Engine-free representation of one extra-data list on a Caps stack for pickup-tag tolerance and diagnostics.
+struct CapsExtraList final {
+    std::uint32_t owner_id{};
+    std::int32_t count{};
+    bool leveled{};
+    std::vector<std::uint32_t> extra_types;
+};
+
+struct CapsStackObservation final {
+    bool readable{};
+    std::int64_t total{};
+    std::uint32_t entry_owner_id{};
+    bool quest_object{};
+    bool worn{};
+    bool enchanted{};
+    std::vector<CapsExtraList> lists;
+
+    [[nodiscard]] std::int64_t plain_count() const noexcept {
+        std::int64_t decorated{};
+        for (const auto& list : lists) decorated += list.count;
+        return total - decorated;
+    }
+};
+
+// Caps picked up from the world keep one unowned extra-data list holding only the reference handle
+// (Fallout 4 EXTRA_DATA_TYPE::kReferenceHandle) and optionally kCount. Accept such stacks for caps
+// payments whenever the plain (unlisted) caps cover amount and no owner/quest/worn/enchanted flag is set.
+inline constexpr std::uint32_t kCapsExtraReferenceHandle = 0x1CU;
+inline constexpr std::uint32_t kCapsExtraCount = 0x24U;
+
+[[nodiscard]] inline bool can_give_caps_with_pickup_tags(const CapsStackObservation& stack, std::int64_t amount,
+                                                         std::uint32_t ref_handle_type = kCapsExtraReferenceHandle,
+                                                         std::uint32_t count_type = kCapsExtraCount) noexcept {
+    if (!stack.readable || amount <= 0 || stack.total < amount || stack.entry_owner_id != 0U ||
+        stack.quest_object || stack.worn || stack.enchanted || stack.plain_count() < amount) {
+        return false;
+    }
+    for (const auto& list : stack.lists) {
+        if (list.owner_id != 0U || list.count <= 0 || list.leveled) return false;
+        for (const auto type : list.extra_types) {
+            if (type != ref_handle_type && type != count_type) return false;
+        }
+    }
+    return true;
+}
+
+// Short per-stack diagnostic summary logged when a caps payment or trade is refused.
+[[nodiscard]] inline std::string describe_caps_stack(const CapsStackObservation& stack) {
+    std::string out = "readable=" + std::string{stack.readable ? "true" : "false"} +
+        " total=" + std::to_string(stack.total) +
+        " plain=" + std::to_string(stack.plain_count()) +
+        " owner=" + std::to_string(stack.entry_owner_id) +
+        " quest=" + std::string{stack.quest_object ? "1" : "0"} +
+        " lists=" + std::to_string(stack.lists.size());
+    return out;
+}
+
+// Split-stack consumable selection: copies of one ALCH base form split over several extra-data stacks
+// (e.g. an owned bottle beside plain ones) count as ONE consumable match instead of failing as ambiguous.
+[[nodiscard]] inline std::optional<core::InventoryItemSnapshot> select_consumable_item(
+    std::span<const core::InventoryItemSnapshot> inventory, std::string_view observation,
+    std::string_view selector) {
+    if (selector.empty() || selector.size() > 255 ||
+        (observation != "complete" && observation != "partial")) return std::nullopt;
+    std::uint32_t form_id{};
+    auto name = selector;
+    auto id_text = selector.substr(0, selector.find(':'));
+    const bool explicit_id = id_text.starts_with("0x") || id_text.starts_with("0X");
+    if (explicit_id) id_text.remove_prefix(2);
+    if (id_text.size() == 8) {
+        const auto parsed = std::from_chars(id_text.data(), id_text.data() + id_text.size(), form_id, 16);
+        if (parsed.ec != std::errc{} || parsed.ptr != id_text.data() + id_text.size()) form_id = 0;
+        else {
+            if (form_id == 0) return std::nullopt;
+            name = selector.find(':') == std::string_view::npos ? std::string_view{} : selector.substr(selector.find(':') + 1);
+            if (selector.find(':') != std::string_view::npos && name.empty()) return std::nullopt;
+        }
+    }
+    if (explicit_id && form_id == 0) return std::nullopt;
+    if (form_id == 0 && observation != "complete") return std::nullopt;
+    std::optional<core::InventoryItemSnapshot> selected;
+    std::uint64_t total{};
+    for (const auto& item : inventory) {
+        if (!item.valid() || item.form_type != 0x30 || item.equipped ||
+            (form_id != 0 && item.form_id != form_id) ||
+            (!name.empty() && item.display_name != name)) continue;
+        if (selected && (selected->form_id != item.form_id || selected->origin_plugin != item.origin_plugin ||
+                         selected->display_name != item.display_name)) {
+            return std::nullopt;
+        }
+        total += item.count;
+        if (total > 2147483647U) return std::nullopt;
+        if (!selected) selected = item;
+        selected->count = static_cast<std::uint32_t>(total);
+    }
+    return selected;
+}
+
 // Bind model text to one observed item; never use substring matches or invent an unobserved base ID.
 [[nodiscard]] inline std::optional<core::InventoryItemSnapshot> select_equipment_item(
     std::span<const core::InventoryItemSnapshot> inventory, std::string_view observation,
@@ -168,6 +269,7 @@ enum class PickupReferenceState : unsigned char { unavailable, present, retired 
 }
 
 // A consume receipt requires one observed ALCH item to disappear, with every other named stack preserved.
+// Multiple split stacks of the same ALCH base & display name aggregate their count cleanly.
 [[nodiscard]] inline bool consumption_postcondition(
     std::span<const core::InventoryItemSnapshot> before,
     std::span<const core::InventoryItemSnapshot> after,
@@ -175,17 +277,14 @@ enum class PickupReferenceState : unsigned char { unavailable, present, retired 
     if (!selected.valid() || selected.form_type != 0x30 || selected.equipped ||
         selected.count > 2147483647U || before.empty() || before.size() > 64 || after.size() > 64) return false;
     std::map<std::string_view, std::uint64_t> remaining;
-    bool found{};
+    std::uint64_t matched_total{};
     for (const auto& item : before) {
         if (!item.valid() || item.form_id != selected.form_id || item.origin_plugin != selected.origin_plugin ||
             item.form_type != selected.form_type || item.equipped || item.count > 2147483647U) return false;
-        if (item.display_name == selected.display_name) {
-            if (found || item.count != selected.count) return false;
-            found = true;
-        }
+        if (item.display_name == selected.display_name) matched_total += item.count;
         remaining[item.display_name] += item.count;
     }
-    if (!found) return false;
+    if (matched_total == 0 || matched_total != selected.count) return false;
     --remaining[selected.display_name];
     for (const auto& item : after) {
         if (!item.valid() || item.form_id != selected.form_id || item.origin_plugin != selected.origin_plugin ||
@@ -245,24 +344,34 @@ enum class PickupReferenceState : unsigned char { unavailable, present, retired 
     const core::InventoryItemSnapshot& selected, std::uint32_t amount) {
     if (!selected.valid() || selected.equipped || selected.count > 2147483647U ||
         amount == 0 || amount > 1000000 || amount > selected.count || donor_before.empty()) return false;
+    const bool caps_multi_stack = selected.form_id == 0x0000000F && selected.origin_plugin == "Fallout4.esm" &&
+                                  selected.form_type == 0x23;
     using Key = std::pair<std::string_view, bool>;
     const auto verify_side = [&](std::span<const core::InventoryItemSnapshot> before,
                                  std::span<const core::InventoryItemSnapshot> after, bool donor) {
         if (before.size() > 64 || after.size() > 64) return false;
         std::map<Key, std::uint64_t> remaining;
         bool found{};
+        std::uint64_t donor_caps_total{};
         for (const auto& item : before) {
             if (!item.valid() || item.form_id != selected.form_id || item.origin_plugin != selected.origin_plugin ||
                 item.form_type != selected.form_type || item.count > 2147483647U) return false;
             if (donor && item.display_name == selected.display_name) {
-                if (found || item.equipped || item.count != selected.count) return false;
-                found = true;
+                if (caps_multi_stack) {
+                    if (item.equipped) return false;
+                    donor_caps_total += item.count;
+                    if (donor_caps_total > 2147483647U) return false;
+                    found = true;
+                } else {
+                    if (found || item.equipped || item.count != selected.count) return false;
+                    found = true;
+                }
             }
             remaining[{item.display_name, item.equipped}] += item.count;
         }
         const Key key{selected.display_name, false};
         if (donor) {
-            if (!found) return false;
+            if (!found || (caps_multi_stack && donor_caps_total < amount)) return false;
             remaining[key] -= amount;
         } else remaining[key] += amount;
         for (const auto& item : after) {

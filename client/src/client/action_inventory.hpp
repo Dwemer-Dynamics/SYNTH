@@ -3,12 +3,58 @@
 #include "protocol/v1_codec.hpp"
 #include "fallout/fallout_runtime.hpp"
 #include "actions/equipment.hpp"
+#include <algorithm>
 #include <charconv>
 #include <cstdio>
 #include <memory>
+#include <span>
+#include <string_view>
 #include <utility>
 
 namespace synth::client {
+
+// Fallout 4 drink detection (engine-free): checks Fallout 4 keywords (ObjectTypeDrink, ObjectTypeAlcohol, or
+// keyword EditorIDs containing "drink" or "alcohol") or drink consumption sound descriptors.
+[[nodiscard]] inline bool is_fallout_drink(std::span<const std::string_view> keyword_editor_ids,
+                                           std::string_view consumption_sound_editor_id = {}) noexcept {
+    const auto contains_ci = [](std::string_view haystack, std::string_view needle) noexcept {
+        if (needle.empty() || haystack.size() < needle.size()) return false;
+        const auto lower = [](char c) noexcept {
+            return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
+        };
+        for (std::size_t i = 0; i + needle.size() <= haystack.size(); ++i) {
+            bool match = true;
+            for (std::size_t j = 0; j < needle.size(); ++j) {
+                if (lower(haystack[i + j]) != lower(needle[j])) { match = false; break; }
+            }
+            if (match) return true;
+        }
+        return false;
+    };
+    if (contains_ci(consumption_sound_editor_id, "drink") ||
+        contains_ci(consumption_sound_editor_id, "potionuse") ||
+        contains_ci(consumption_sound_editor_id, "nukacola")) {
+        return true;
+    }
+    for (const auto kw : keyword_editor_ids) {
+        if (contains_ci(kw, "drink") || contains_ci(kw, "alcohol")) return true;
+    }
+    return false;
+}
+
+[[nodiscard]] inline std::string_view classify_consumable_kind(bool is_food, bool is_drink, bool is_medicine) noexcept {
+    if (is_drink) return "drink";
+    if (is_food) return "food";
+    if (is_medicine) return "potion";
+    return "food";
+}
+
+// Selects one consumable across split stacks (plain + extra-data copies of the same base ALCH item).
+[[nodiscard]] inline std::optional<core::InventoryItemSnapshot> select_split_stack_consumable(
+    std::span<const core::InventoryItemSnapshot> inventory, std::string_view observation,
+    std::string_view selector) {
+    return actions::select_consumable_item(inventory, observation, selector);
+}
 
 // Freeze the exact NPC and world reference from this turn; the native adapter must revalidate before approach/transfer.
 [[nodiscard]] inline runtime::RuntimePickupRequest prepare_pickup_action(const core::RuntimeSnapshot& snapshot,

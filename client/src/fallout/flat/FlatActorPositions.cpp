@@ -3,7 +3,11 @@
 #include "fallout/flat/FlatActorPositions.h"
 
 #include "fallout/commonlib_capture.hpp"
+#include "features/bgl/BglMerchantRestock.h"
 #include "features/vision/NpcPerception.h"
+
+#include <RE/S/Setting.h>
+#include <RE/T/TESObjectCONT.h>
 
 #include <algorithm>
 #include <charconv>
@@ -140,10 +144,23 @@ namespace synth {
             return lot;
         }
 
-        // Only a loaded vendor's effective faction chest. Do not initialize stock, read carried gear or open barter.
-        void merchantStacks(RE::Actor& actor, BglPositions::Sample& sample) {
+        // Only a loaded vendor's effective faction chest. When restock is requested, evaluate
+        // BglMerchantRestock before reading the chest and call ResetInventory(false) only when due.
+        void merchantStacks(RE::Actor& actor, BglPositions::Sample& sample, bool request_restock,
+                            std::optional<bool>& top_restock) {
+            using namespace std::string_view_literals;
             auto* faction = actor.vendorFaction;
-            if (!faction || !sample.loaded || sample.dead || commonlib::menu_mode_active()) return;
+            if (!faction || sample.dead) return;
+            auto* ui = RE::UI::GetSingleton();
+            const bool inv_menu = ui != nullptr && (ui->GetMenuOpen("BarterMenu"sv) ||
+                ui->GetMenuOpen("ContainerMenu"sv) || ui->GetMenuOpen("GiftMenu"sv));
+            if (inv_menu || commonlib::menu_mode_active()) {
+                if (request_restock) {
+                    sample.restock = false;
+                    if (!top_restock.has_value()) top_restock = false;
+                }
+                return;
+            }
             const auto memberships = commonlib::faction_memberships(actor, actor.GetNPC());
             if (memberships.observation != "effective" || !std::ranges::any_of(memberships.factions, [&](const auto& member) {
                     return member.form_id == faction->GetFormID() && member.origin_plugin == commonlib::origin_plugin(*faction);
@@ -152,6 +169,34 @@ namespace synth {
             if (!chest || chest->IsDeleted() || chest->IsDisabled() || !chest->GetObjectReference() ||
                 !chest->GetObjectReference()->Is(RE::ENUM_FORM_ID::kCONT) || commonlib::origin_plugin(*chest).empty() ||
                 RE::TESForm::GetFormByID<RE::TESObjectREFR>(chest->GetFormID()) != chest) return;
+            if (request_restock) {
+                const auto* cont_base = chest->GetObjectReference()->As<RE::TESObjectCONT>();
+                const bool respawn = cont_base != nullptr &&
+                    (cont_base->data.contFlags & static_cast<std::int8_t>(RE::TESObjectCONT::Flags::kRespawn)) != 0;
+                const auto* cell = chest->GetParentCell();
+                const bool cell_attached = cell != nullptr && cell->IsAttached();
+                const auto* calendar = RE::Calendar::GetSingleton();
+                const float today = calendar
+                    ? (calendar->gameDaysPassed ? calendar->gameDaysPassed->value : calendar->rawDaysPassed)
+                    : -1.0F;
+                float refill_days = BglMerchantRestock::FALLBACK_DAYS;
+                if (auto* gs = RE::GameSettingCollection::GetSingleton()) {
+                    if (const auto* setting = gs->GetSetting("iDaysToRespawnVendor"sv);
+                        setting && setting->GetType() == RE::Setting::SETTING_TYPE::kInt && setting->GetInt() > 0) {
+                        refill_days = static_cast<float>(setting->GetInt());
+                    }
+                }
+                const auto outcome = BglMerchantRestock::get().evaluate(
+                    chest->GetFormID(), today, respawn, cell_attached, inv_menu, refill_days);
+                const bool did_restock = outcome == BglMerchantRestock::Outcome::restocked;
+                if (did_restock) {
+                    chest->ResetInventory(false);
+                    REX::INFO("SYNTH bgl_merchant_restocked container={:08X} day={:.2f}", chest->GetFormID(), today);
+                }
+                sample.restock = did_restock;
+                if (!top_restock.has_value() || did_restock) top_restock = did_restock;
+            }
+            if (!sample.loaded && !request_restock) return;
             const auto inventory = commonlib::inventory_snapshot(*chest);
             if (actor.vendorFaction != faction || faction->vendorData.merchantContainer != chest) return;
             for (const auto& item : inventory.first) {
@@ -282,7 +327,7 @@ namespace synth {
                 continue;
             }
             if (target.merchantGeneration && commonlib::origin_plugin(*actor) == target.originPlugin) {
-                if (target.merchantHistory) merchantStacks(*actor, sample);
+                if (target.merchantHistory) merchantStacks(*actor, sample, target.restock, result.restock);
                 if (target.selectedPrice) {
                     if (selection && sample.loaded && !sample.dead && selection->generation == target.merchantGeneration &&
                         selection->lifetime == lifetime && selection->vendor == target.formId &&
@@ -310,7 +355,7 @@ namespace synth {
                             for (const auto& entry : recent->previous) append(entry.observed, entry.lot);
                         }
                     }
-                } else if (!barter) merchantStacks(*actor, sample);
+                } else if (!barter) merchantStacks(*actor, sample, target.restock, result.restock);
                 else if (sample.loaded && !sample.dead) result.quote = barterQuote(*actor);
             }
             result.samples.push_back(std::move(sample));

@@ -35,7 +35,7 @@ def verify(source: str, native: str) -> int:
         raise ValueError("duplicate native registration")
     registered = {name: callbacks[callback] for name, callback in bindings}
     expected = {"IsAvailable", "SpeakExact", "Comment", "React", "Ask", "OpenPrompt", "SendContextEvent",
-                "SetMouthBusy", "IsMouthBusy"}
+                "SetMouthBusy", "IsMouthBusy", "SetAnimationBusy", "IsAnimationBusy", "SetLocked", "IsLocked"}
     if set(declared) != expected or declared != registered:
         raise ValueError(f"Papyrus/native contract mismatch: {declared} != {registered}")
     return len(declared)

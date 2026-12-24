@@ -12,11 +12,15 @@
 #include "fallout/vr/VrNpcAction.h"
 #include "fallout/flat/flat_attack_action.hpp"
 #else
+#include "fallout/flat/FlatLoadDoors.h"
+#include "fallout/flat/FlatNpcTravel.h"
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
 #include "fallout/flat/flat_npc_action.hpp"
 #include "fallout/flat/flat_interact_recipe.hpp"
 #include "fallout/flat/flat_gift_menu.hpp"
+#include "client/action_inventory.hpp"
+#include "trade/confirmed_trade.hpp"
 #endif
 
 #include <algorithm>
@@ -113,6 +117,44 @@ struct EquipmentInventory final {
         !plugin_name_equal(origin_plugin(object), "Fallout4.esm"))
         return runtime::RuntimeActionResult{Status::rejected, "caps transfer does not match the live Fallout currency object"};
     return std::nullopt;
+}
+
+struct PendingDialogueTravel final {
+    std::string action_id;
+    std::string ticket;
+    core::CancellationToken cancellation;
+};
+inline std::optional<PendingDialogueTravel> pending_dialogue_travel;
+
+inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset(); }
+
+[[nodiscard]] inline actions::CapsStackObservation observe_caps_stacks(const EquipmentInventory& inv,
+                                                                       std::string_view display_name) {
+    actions::CapsStackObservation obs;
+    obs.readable = true;
+    for (std::size_t index = 0; index < inv.items.size(); ++index) {
+        if (inv.items[index].display_name != display_name) continue;
+        obs.total += inv.items[index].count;
+        if (inv.items[index].equipped) obs.worn = true;
+        const auto& extra = inv.stacks[index].extra;
+        if (!extra) continue;
+        const TryReadLock lock{extra->extraRWLock};
+        if (!lock.owns_lock()) {
+            obs.readable = false;
+            return obs;
+        }
+        actions::CapsExtraList list;
+        list.count = static_cast<std::int32_t>(inv.items[index].count);
+        const RE::BSExtraData* node{};
+        std::memcpy(&node, &extra->extraData, sizeof(node));
+        for (; node != nullptr; node = node->next) {
+            const auto type = node->GetExtraType();
+            if (type == RE::ExtraAliasInstanceArray::TYPE) obs.quest_object = true;
+            list.extra_types.push_back(static_cast<std::uint32_t>(type));
+        }
+        obs.lists.push_back(std::move(list));
+    }
+    return obs;
 }
 #endif
 
@@ -242,11 +284,33 @@ struct EquipmentInventory final {
             }
             return result;
         };
+        const bool caps_transfer = taking_caps || request.name == runtime::RuntimeActionName::give_caps;
         std::optional<std::size_t> selected;
-        for (std::size_t index = 0; index < before->items.size(); ++index) {
-            if (before->items[index].display_name != request.item->display_name) continue;
-            if (selected) return {Status::rejected, "transfer item matches multiple live instances"};
-            selected = index;
+        if (caps_transfer) {
+            const auto donor_obs = observe_caps_stacks(*before, request.item->display_name);
+            const auto recipient_obs = observe_caps_stacks(*recipient_before, request.item->display_name);
+            if (!donor_obs.readable) return {Status::unavailable, "caps extra data is busy"};
+            if (!actions::can_give_caps_with_pickup_tags(donor_obs, static_cast<std::int64_t>(request.amount))) {
+                const auto diag = trade::describe_caps_refusal(
+                    taking_caps ? donor_obs : recipient_obs,
+                    taking_caps ? recipient_obs : donor_obs,
+                    request.amount);
+                REX::WARN("SYNTH caps transfer refused: {}", diag);
+                return {Status::rejected, "caps stack cannot satisfy transfer (" + diag + ")"};
+            }
+            for (std::size_t index = 0; index < before->items.size(); ++index) {
+                if (before->items[index].display_name != request.item->display_name) continue;
+                if (!before->stacks[index].extra && before->items[index].count >= request.amount) {
+                    selected = index;
+                    break;
+                }
+            }
+        } else {
+            for (std::size_t index = 0; index < before->items.size(); ++index) {
+                if (before->items[index].display_name != request.item->display_name) continue;
+                if (selected) return {Status::rejected, "transfer item matches multiple live instances"};
+                selected = index;
+            }
         }
         if (!selected) return {Status::rejected, "transfer item is no longer in the donor inventory"};
         auto item = before->items[*selected];
@@ -443,11 +507,19 @@ struct EquipmentInventory final {
         std::optional<std::size_t> selected;
         for (std::size_t index = 0; index < before->items.size(); ++index) {
             if (before->items[index].display_name != request.item->display_name) continue;
+            if (consume) {
+                // Split-stack consume: copies of one ALCH base split over several extra-data lists are
+                // one consumable. Prefer a plain (no extra-data) stack first, otherwise the first stack.
+                if (!selected || (before->stacks[*selected].extra && !before->stacks[index].extra)) {
+                    selected = index;
+                }
+                continue;
+            }
             if (selected) return {Status::rejected, "inventory item matches multiple live instances"};
             selected = index;
         }
         if (!selected) return {Status::rejected, "observed item is no longer in the actor inventory"};
-        const auto& item = before->items[*selected];
+        auto item = before->items[*selected];
         const auto& stack = before->stacks[*selected];
         const bool equip = request.name == runtime::RuntimeActionName::equip_item;
         if (request.worn_batch) {
@@ -472,11 +544,31 @@ struct EquipmentInventory final {
         std::optional<RE::BGSObjectInstance> instance;
         RE::AlchemyItem* potion{};
         RE::MagicCaster* consumable_caster{};
+        std::string_view consumable_kind{"item"};
         if (consume) {
             potion = object->As<RE::AlchemyItem>();
             if (!potion || metadata->instance || potion->listOfEffects.size() > 128 ||
                 (!potion->listOfEffects.empty() && potion->listOfEffects.data() == nullptr))
                 return {Status::unavailable, "consumable base effects are unavailable or unsupported"};
+            std::vector<std::string_view> kw_editor_ids;
+            if (potion->keywords && potion->numKeywords <= 64) {
+                kw_editor_ids.reserve(potion->numKeywords);
+                for (std::uint32_t i = 0; i < potion->numKeywords; ++i) {
+                    if (const auto* kw = potion->keywords[i]) {
+                        if (const char* edid = kw->GetFormEditorID(); edid && edid[0] != '\0') {
+                            kw_editor_ids.emplace_back(edid);
+                        }
+                    }
+                }
+            }
+            std::string_view sound_edid;
+            if (potion->data.consumptionSound) {
+                if (const char* edid = potion->data.consumptionSound->GetFormEditorID(); edid && edid[0] != '\0') {
+                    sound_edid = edid;
+                }
+            }
+            const bool drink = client::is_fallout_drink(kw_editor_ids, sound_edid);
+            consumable_kind = client::classify_consumable_kind(potion->IsFood(), drink, potion->IsMedicine());
             for (const auto* effect : potion->listOfEffects) {
                 if (!effect || !effect->effectSetting)
                     return {Status::unavailable, "consumable has an unavailable effect"};
@@ -550,12 +642,20 @@ struct EquipmentInventory final {
             }
             const auto after = epoch == FlatPickedReference::stamp() && !menu_mode_active()
                 ? equipment_inventory(*actor, *object) : std::nullopt;
+            if (consume) {
+                std::uint64_t total_named{};
+                for (const auto& candidate : before->items) {
+                    if (candidate.display_name == item.display_name) total_named += candidate.count;
+                }
+                item.count = total_named <= 2147483647U ? static_cast<std::uint32_t>(total_named) : 0U;
+            }
             const bool confirmed = epoch == FlatPickedReference::stamp() && !menu_mode_active() && after && (consume
                 ? accepted && actions::consumption_postcondition(before->items, after->items, item)
                 : actions::equipment_operation_confirmed(before->items, after->items, item, equip, accepted));
             if (confirmed) {
-                result = {Status::succeeded, consume ? "one item consumed; live inventory count verified" :
-                    equip ? "item equipped; live state and count verified" : "item unequipped; live state and count verified"};
+                result = {Status::succeeded, consume
+                    ? "one " + std::string{consumable_kind} + " consumed; live inventory count verified"
+                    : equip ? "item equipped; live state and count verified" : "item unequipped; live state and count verified"};
             } else if (!accepted) {
                 result = {Status::rejected, "Fallout 4 rejected the inventory operation; success is unconfirmed"};
             } else {
@@ -665,10 +765,120 @@ struct EquipmentInventory final {
     }
     case runtime::RuntimeActionName::follow_player:
     case runtime::RuntimeActionName::stop_following:
+    case runtime::RuntimeActionName::end_order:
     case runtime::RuntimeActionName::take_a_seat:
     case runtime::RuntimeActionName::set_pace:
     case runtime::RuntimeActionName::follow_actor:
         return FlatOrderAction::apply(*actor, request);
+    case runtime::RuntimeActionName::go_through: {
+#if defined(SYNTH_WITH_F4SEVR)
+        return {runtime::RuntimeActionStatus::unsupported_runtime, "go_through requires the flat adapter"};
+#else
+        runtime::RuntimeActionRequest route{runtime::RuntimeActionName::go_through, request.actor, {},
+            request.cancellation, request.deadline, request.action_id};
+        route.target_name = request.target_name;
+        if (!FlatNpcAction::has_pending(request.action_id)) {
+            if (menu_mode_active() || request.cancellation.is_cancelled())
+                return {runtime::RuntimeActionStatus::unavailable, "go_through paused by menu or cancelled"};
+            if (actor->IsDead(false) || actor->IsDeleted() || actor->IsDisabled() || !actor->Get3D() || actor->IsInCombat() ||
+                (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+                return {runtime::RuntimeActionStatus::rejected, "actor cannot go through a door in the current state"};
+            const auto door = FlatLoadDoors::resolve_door(*actor, request.form, request.form_plugin, request.target_name);
+            if (!door || !door->door || !door->far_door)
+                return {runtime::RuntimeActionStatus::rejected, "entrance_unavailable: load door is missing, locked or unlinked"};
+            FlatOrderAction::end_for_travel(actor->GetFormID());
+            route.form = door->far_door->GetFormID();
+        }
+        auto moved = FlatNpcAction::apply(*actor, route);
+        if (moved.status == runtime::RuntimeActionStatus::succeeded && !moved.pending) {
+            runtime::RuntimeOrderObservation obs;
+            obs.generation = request.cancellation.generation();
+            obs.actor = request.actor;
+            obs.action_id = request.action_id;
+            obs.name = runtime::RuntimeActionName::go_through;
+            obs.went_through = true;
+            obs.destination = request.target_name;
+            moved.order = std::move(obs);
+        }
+        return moved;
+#endif
+    }
+    case runtime::RuntimeActionName::travel_to: {
+#if defined(SYNTH_WITH_F4SEVR)
+        return {runtime::RuntimeActionStatus::unsupported_runtime, "travel_to requires the flat adapter"};
+#else
+        using Status = runtime::RuntimeActionStatus;
+        if (request.cancellation.is_cancelled()) {
+            if (pending_dialogue_travel && pending_dialogue_travel->action_id == request.action_id)
+                pending_dialogue_travel.reset();
+            return {Status::unavailable, "travel_to cancelled"};
+        }
+        if (core::SnapshotClock::now() >= request.deadline) {
+            if (pending_dialogue_travel && pending_dialogue_travel->action_id == request.action_id)
+                pending_dialogue_travel.reset();
+            return {Status::timed_out, "travel_to expired before script confirmation"};
+        }
+        if (pending_dialogue_travel && pending_dialogue_travel->action_id == request.action_id) {
+            const auto completed = NpcTravel::get().result(pending_dialogue_travel->ticket);
+            if (!completed) {
+                return {Status::unavailable, "travel_to queued via FlatNpcTravel; awaiting script result", {}, {}, true};
+            }
+            pending_dialogue_travel.reset();
+            if (completed->outcome == NpcTravel::Outcome::DONE) {
+                runtime::RuntimeActionResult moved{Status::succeeded, "the NPC started traveling to the destination"};
+                runtime::RuntimeOrderObservation obs;
+                obs.generation = request.cancellation.generation();
+                obs.actor = request.actor;
+                obs.action_id = request.action_id;
+                obs.name = runtime::RuntimeActionName::travel_to;
+                obs.traveled = true;
+                obs.destination = request.target_name;
+                moved.order = std::move(obs);
+                return moved;
+            }
+            return {Status::rejected, "the game refused travel_to for this NPC or destination"};
+        }
+        if (menu_mode_active())
+            return {Status::unavailable, "travel_to paused by menu"};
+        if (actor->IsDead(false) || actor->IsDeleted() || actor->IsDisabled() || actor->IsInCombat() ||
+            (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+            return {Status::rejected, "actor cannot travel while incapacitated, in combat or in a scene"};
+        if (request.form == 0 || request.form_plugin.empty())
+            return {Status::rejected, "travel_to requires a resolved destination location"};
+        if (request.anywhere && !FlatLoadDoors::outside_of(*actor))
+            return {Status::rejected, "no_way_out: interior has no known exit to travel from"};
+        NpcTravel::Request travel;
+        travel.formId = request.actor.form_id;
+        travel.originPlugin = request.actor.origin_plugin;
+        travel.playthroughId = request.actor.playthrough_id;
+        travel.action = NpcTravel::Action::PLACE;
+        travel.locationForm = request.form;
+        travel.locationPlugin = request.form_plugin;
+        travel.dialogueTravel = true;
+        travel.anywhere = request.anywhere;
+        const auto started = FlatNpcTravel::start(travel);
+        if (!started) {
+            return {Status::unavailable, "the NPC is not loaded in this playthrough or travel is unavailable"};
+        }
+        if (started->outcome) {
+            if (*started->outcome == NpcTravel::Outcome::DONE) {
+                runtime::RuntimeActionResult moved{Status::succeeded, "the NPC started traveling to the destination"};
+                runtime::RuntimeOrderObservation obs;
+                obs.generation = request.cancellation.generation();
+                obs.actor = request.actor;
+                obs.action_id = request.action_id;
+                obs.name = runtime::RuntimeActionName::travel_to;
+                obs.traveled = true;
+                obs.destination = request.target_name;
+                moved.order = std::move(obs);
+                return moved;
+            }
+            return {Status::rejected, "the game cannot start travel for this NPC now (combat, scene, location or menu)"};
+        }
+        pending_dialogue_travel = PendingDialogueTravel{request.action_id, started->ticket, request.cancellation};
+        return {Status::unavailable, "travel_to queued via FlatNpcTravel; awaiting script result", {}, {}, true};
+#endif
+    }
     case runtime::RuntimeActionName::come_closer:
     case runtime::RuntimeActionName::surrender:
     case runtime::RuntimeActionName::return_home:

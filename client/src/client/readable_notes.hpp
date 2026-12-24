@@ -4,6 +4,9 @@
 #include "core/cancellation.hpp"
 #include "core/readable_note_gate.hpp"
 #include "core/snapshot.hpp"
+#if !defined(SYNTH_WITH_F4SEVR)
+#include "features/books/PhysicalDiaries.h"
+#endif
 #include "integration/prompt_target.hpp"
 #include "protocol/v1_codec.hpp"
 #include "core/task_lanes.hpp"
@@ -104,11 +107,20 @@ public:
         return client_.readable_notes_ready() && !terminal_.load(std::memory_order_acquire);
     }
 
+    // True when the server negotiated physical NPC diaries (flat only).
+    [[nodiscard]] bool physical_diaries_enabled() const noexcept {
+        return client_.physical_diaries_ready() && !terminal_.load(std::memory_order_acquire);
+    }
+
     // Game thread: take one admitted read of this generation, also before the init grant; delivery waits for it. A
     // read that cannot be queued still becomes the latest one, so a later share fails clearly instead of falling back
-    // to an older note. False only when this session cannot own the read (another generation, or halted).
+    // to an older note. False only when this session cannot own the read (another generation, halted, or physical diary).
     bool observe(Read read) {
         if (terminal_.load(std::memory_order_acquire) || read.generation != session_.generation().value()) return false;
+#if !defined(SYNTH_WITH_F4SEVR)
+        if (!read.origin_plugin.empty() && PhysicalDiaries::owns_local_form(read.book_form_id, read.origin_plugin))
+            return false;
+#endif
         std::scoped_lock lock{mutex_};
         const auto serial = ++latest_serial_;
         try {

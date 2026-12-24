@@ -81,6 +81,7 @@ public:
     using DescribePipVision = std::function<std::optional<std::function<void()>>(const std::shared_ptr<void>&,
                                                                                   const protocol_native::Action&,
                                                                                   const core::CancellationToken&)>;
+    using ObserveWorldEvent = std::function<void(Snapshot, core::WorldEvent)>;
 
     struct Dependencies final {
         const config::Config& configuration;
@@ -97,6 +98,7 @@ public:
         Notify notify;
         FreezePipVision freeze_pipvision{};
         DescribePipVision describe_pipvision{};
+        ObserveWorldEvent observe_world_event{};
     };
 
     explicit ActionExecution(Dependencies dependencies)
@@ -114,7 +116,8 @@ public:
           release_social_{std::move(dependencies.release_social)},
           notify_{std::move(dependencies.notify)},
           freeze_pipvision_{std::move(dependencies.freeze_pipvision)},
-          describe_pipvision_{std::move(dependencies.describe_pipvision)} {
+          describe_pipvision_{std::move(dependencies.describe_pipvision)},
+          observe_world_event_{std::move(dependencies.observe_world_event)} {
         if (!route_line_ || !end_conversation_ || !release_social_ || !notify_)
             throw std::invalid_argument{"action execution requires line, conversation, social and notification sinks"};
     }
@@ -468,7 +471,9 @@ private:
                                     (!action.target || actor_key(*action.target) == actor_key(action.actor))) {
                                     for (const auto& actor : snapshot->actors()) {
                                         if (actor_key(identity(actor)) != actor_key(action.actor)) continue;
-                                        request.item = actions::select_equipment_item(actor.inventory(), actor.inventory_observation(), item->as_string());
+                                        request.item = action.name == "consume"
+                                            ? select_split_stack_consumable(actor.inventory(), actor.inventory_observation(), item->as_string())
+                                            : actions::select_equipment_item(actor.inventory(), actor.inventory_observation(), item->as_string());
                                         break;
                                     }
                                 }
@@ -1143,6 +1148,9 @@ private:
         } else if (run->status == "succeeded") {
             notify_("Bought " + std::to_string(offer.count) + " " + offer.item.display_name + " from " + offer.seller_name +
                     " for " + std::to_string(offer.price) + " caps.");
+            if (observe_world_event_ && run->snapshot) {
+                observe_world_event_(run->snapshot, trade::make_confirmed_purchase_event(offer, core::SnapshotClock::now()));
+            }
         } else if (run->status == "cancelled" && run->detail == trade::reason_declined) {
             notify_("You declined. Nothing changed.");
         } else if (run->status == "cancelled" || run->status == "timed_out") {
@@ -1182,6 +1190,7 @@ private:
     Notify notify_;
     FreezePipVision freeze_pipvision_;
     DescribePipVision describe_pipvision_;
+    ObserveWorldEvent observe_world_event_;
     std::atomic_size_t active_actions_{};
     std::atomic<confirm::Interrupt> turn_end_reason_{confirm::Interrupt::interrupted};
     std::mutex action_mutex_;

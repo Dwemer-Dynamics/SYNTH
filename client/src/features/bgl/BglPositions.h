@@ -28,6 +28,7 @@ namespace synth {
             bool recentOffer{};
             bool merchantHistory{};
             bool selectedPrice{};
+            bool restock{};
         };
 
         // A sampled stack in the faction chest. Its value is never a barter quote.
@@ -60,6 +61,7 @@ namespace synth {
             Form          worldspace;
             Form          location;
             std::vector<Stack> merchantStacks{};
+            std::optional<bool> restock{};
         };
 
         // One displayed lot, scoped to the sole requested vendor. No transferable inventory identity.
@@ -78,6 +80,7 @@ namespace synth {
             std::vector<std::size_t> missing;
             std::optional<Quote> quote{};
             std::vector<Quote> history{};
+            std::optional<bool> restock{};
         };
 
         // Whether a sample's coordinates are finite and inside MAX_COORDINATE; a sample that is not is reported missing.

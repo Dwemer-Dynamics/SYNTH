@@ -381,9 +381,12 @@ private:
             secure_ ? WINHTTP_FLAG_SECURE : 0);
         if (handle == nullptr) return failure_from_last_error(epoch);
         detail::AsyncRequest active{handle};
+        // Non-streamed or slow LLM replies can stay quiet while the model thinks; keep WinHTTP's per-read
+        // receive timeout at least 120 s on non-direct calls while AsyncRequest::wait enforces request.timeout_ms.
+        const auto receive_timeout_ms = direct ? request.timeout_ms : std::max<std::uint32_t>(request.timeout_ms, 120'000U);
         if (!WinHttpSetTimeouts(handle, static_cast<int>(connect_timeout_ms_),
                 static_cast<int>(connect_timeout_ms_), static_cast<int>(request.timeout_ms),
-                static_cast<int>(request.timeout_ms))) return failure_from_last_error(epoch);
+                static_cast<int>(receive_timeout_ms))) return failure_from_last_error(epoch);
 
         if (direct) {
             DWORD disabled = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS |

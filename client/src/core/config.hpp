@@ -25,7 +25,7 @@ struct ServerConfig {
     bool operator==(const ServerConfig&) const = default;
     std::string base_url{"http://127.0.0.1:8087/synth/"};
     std::uint32_t connect_timeout_ms{2'000};
-    std::uint32_t request_timeout_ms{30'000};
+    std::uint32_t request_timeout_ms{120'000};
     bool allow_remote{false};
     bool connection_notice{true}; // Tell the player when the server stops answering and when it returns.
     bool wake_channel{true};      // Use the server's wake-up channel when it runs; polling stays the fallback without it.
@@ -107,7 +107,7 @@ struct ActivationConfig {
 
 struct BehaviorConfig {
     bool operator==(const BehaviorConfig&) const = default;
-    std::uint32_t ai_response_timeout_seconds{30};
+    std::uint32_t ai_response_timeout_seconds{120};
     bool pause_dialogue_in_menus{true};
     bool show_subtitles{true};
     bool scene_safety{true};

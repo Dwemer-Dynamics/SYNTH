@@ -45,36 +45,34 @@ void validateModels(const json::Value& argValues) {
     }
     const auto& groups = required(argValues, "groups").as_array();
     check(!groups.empty() && groups.size() <= 257);
-    std::set<std::uint64_t> ids, slots;
+    std::set<std::uint64_t> ids;
     for (const auto& group : groups) {
         const auto id = required(group, "id").as_uint64();
         check(((id == 0) == ids.empty()) && id <= 2147483647 && ids.insert(id).second &&
             group.as_object().size() == 4 && required(group, "label").as_string().size() <= 320 &&
             required(group, "enabled").is_bool());
         const auto& fields = required(group, "fields").as_object();
-        check(fields.size() == modes.size() + (id ? 10U : 4U));
+        const bool hasSlot = id && required(group, "fields").find("slot") != nullptr;
+        check(fields.size() == modes.size() + (id ? (hasSlot ? 10U : 9U) : 4U));
         for (const auto& [key, value] : fields) {
             check(value.as_uint64() <= 2147483647 && (modes.contains(key) || key == "vision" ||
                 (id ? key == "slot" || key == "voice" || key == "primary" || key == "secondary" ||
                       key == "tertiary" || key == "fourth" || key == "fallback" || key == "second" || key == "third"
                     : key == "speech" || key == "player" || key == "life")));
-            if (key == "slot" && value.as_uint64()) check(slots.insert(value.as_uint64()).second);
         }
     }
 }
 
 // A removed or foreign connector cannot be submitted, even if the page changes its option list.
 bool selectable(const json::Value& argValues, std::uint64_t argProfile, const std::string& argKey, std::uint64_t argChoice) {
+    if (argKey == "slot") return false;
     bool found{};
     for (const auto& group : required(argValues, "groups").as_array()) {
         const auto& fields = required(group, "fields");
         if (required(group, "id").as_uint64() == argProfile)
             found = required(fields, argKey).as_uint64() != argChoice;
-        if (argKey == "slot" && argChoice && fields.find("slot") && required(fields, "slot").as_uint64() == argChoice)
-            return false;
     }
     if (!found || !argChoice) return found && argKey != "primary";
-    if (argKey == "slot") return argChoice <= 4;
     const auto kind = argKey == "voice" || argKey == "player" ? "tts" : argKey == "vision" ? "itt" :
         argKey == "speech" ? "stt" : "llm";
     for (const auto& item : required(argValues, kind).as_array())
@@ -162,11 +160,6 @@ bool NativeProfiles::acceptEditor(const json::Value& argCommand, const NativePro
             if (const auto label = argCommand.find("label")) {
                 if (!profileLabel(*label)) return false;
                 fields.emplace_back("label", *label);
-                ++changes;
-            }
-            if (const auto slot = argCommand.find("slot")) {
-                if (slot->as_uint64() > 4) return false;
-                fields.emplace_back("slot", slot->as_uint64());
                 ++changes;
             }
             if (const auto prompt = argCommand.find("prompt")) {
@@ -327,30 +320,30 @@ std::string NativeProfiles::decode(std::string_view argBody, const json::Value::
     std::set<std::uint64_t> ids;
     std::uint64_t assigned{};
     bool enabled{};
-    unsigned current{}, defaults{}, slotted{};
+    unsigned current{}, defaults{};
     for (const auto& row : field(values, "profiles").as_array()) {
         const auto id = field(row, "id").as_uint64();
-        const auto position = field(row, "slot").as_uint64();
+        const auto* slotField = row.find("slot");
+        const auto position = slotField ? slotField->as_uint64() : 0ULL;
         const auto& models = field(row, "models").as_array();
         const bool selected = field(row, "current").as_bool();
         const bool fallback = field(row, "default").as_bool();
-        if (row.as_object().size() != 9 || !id || id > 2147483647 || !ids.insert(id).second ||
-            position > 2147483647 || (!position && !selected) || models.size() != 4 ||
+        if (row.as_object().size() != (slotField ? 9U : 8U) || !id || id > 2147483647 || !ids.insert(id).second ||
+            position > 2147483647 || models.size() != 4 ||
             !field(row, "label").is_string() || !field(row, "memory").is_bool() ||
             !field(row, "rotation").is_bool() || field(row, "backups").as_uint64() > 3 ||
             (selected && !field(values, "assigned").as_bool() && !fallback))
             throw std::invalid_argument{"invalid profile"};
         for (const auto& model : models)
             if (!model.is_bool()) throw std::invalid_argument{"invalid model slot"};
-        if (selected && position && field(values, "assigned").as_bool()) {
+        if (selected && field(values, "assigned").as_bool()) {
             assigned = id;
             enabled = field(row, "memory").as_bool();
         }
         current += selected;
         defaults += fallback;
-        slotted += position != 0;
     }
-    if (current != 1 || defaults > 1 || slotted > 256)
+    if (current != 1 || defaults > 1 || ids.size() > 256)
         throw std::invalid_argument{"ambiguous profile"};
     auto message = owner();
     if (stamp && (!assigned || stamp->as_string().size() != 64 ||
@@ -395,16 +388,18 @@ std::string NativeProfiles::decodeEditor(std::string_view argBody, const json::V
     std::set<std::uint64_t> ids;
     for (const auto& row : rows) {
         const auto id = field(row, "id").as_uint64();
-        check(row.as_object().size() == 5 && id && id <= 2147483647 && ids.insert(id).second &&
-            field(row, "label").as_string().size() <= 512 && field(row, "slot").as_uint64() <= 2147483647 &&
+        const auto* slotField = row.find("slot");
+        check(row.as_object().size() == (slotField ? 5U : 4U) && id && id <= 2147483647 && ids.insert(id).second &&
+            field(row, "label").as_string().size() <= 512 && (!slotField || slotField->as_uint64() <= 2147483647) &&
             field(row, "npc").is_bool() && field(row, "narrator").is_bool());
     }
     const auto& profile = field(values, "profile");
     const auto id = field(profile, "id").as_uint64();
     const auto& label = field(profile, "label");
     const auto& prompt = field(profile, "prompt");
-    check(profile.as_object().size() == 8 && ids.contains(id) && hexHash(field(profile, "revision")) &&
-        (label.is_null() || label.as_string().size() <= 512) && field(profile, "slot").as_uint64() <= 2147483647 &&
+    const auto* profileSlot = profile.find("slot");
+    check(profile.as_object().size() == (profileSlot ? 8U : 7U) && ids.contains(id) && hexHash(field(profile, "revision")) &&
+        (label.is_null() || label.as_string().size() <= 512) && (!profileSlot || profileSlot->as_uint64() <= 2147483647) &&
         (prompt.is_null() || characters(prompt.as_string()) <= 2000) &&
         field(profile, "npc").is_bool() && field(profile, "narrator").is_bool());
     const auto& settings = field(profile, "settings").as_array();

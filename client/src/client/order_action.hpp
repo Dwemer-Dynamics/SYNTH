@@ -21,11 +21,46 @@
 namespace synth::client {
 
 [[nodiscard]] inline bool is_order_action(std::string_view name) noexcept {
-    return name == "follow_player" || name == "stop_following" || name == "take_a_seat" || name == "set_pace" || name == "follow";
+    return name == "follow_player" || name == "stop_following" || name == "take_a_seat" || name == "set_pace" ||
+        name == "follow" || name == "end_order" || name == "go_through" || name == "travel_to";
 }
 
 // Set Pace's closed argument: default (the Follow package as authored), walk, jog or run.
 inline constexpr std::array<std::string_view, 4> kOrderPaces{"default", "walk", "jog", "run"};
+
+// 20-slot companion order local FormID layout matching client/plugin/build_gameplay.py:
+// slots 0..3 live in SYNTH_OrderOwnership (0xC00), slots 4..19 in SYNTH_OrderOwnershipExtra (0xE00).
+inline constexpr std::size_t kBaseOrderSlots = 4;
+inline constexpr std::size_t kExtraOrderSlots = 16;
+inline constexpr std::size_t kTotalOrderSlots = kBaseOrderSlots + kExtraOrderSlots;
+
+[[nodiscard]] constexpr std::uint32_t order_quest_local_id(std::size_t slot) noexcept {
+    return slot < kBaseOrderSlots ? 0x00000C00U : (slot < kTotalOrderSlots ? 0x00000E00U : 0U);
+}
+
+[[nodiscard]] constexpr std::uint32_t order_follow_local_id(std::size_t slot, std::uint8_t pace) noexcept {
+    if (slot >= kTotalOrderSlots || pace > 3U) return 0U;
+    if (slot < kBaseOrderSlots) {
+        const auto s = static_cast<std::uint32_t>(slot);
+        return pace == 0U ? 0x00000C10U + s : 0x00000C30U + (pace - 1U) * static_cast<std::uint32_t>(kBaseOrderSlots) + s;
+    }
+    const auto s = static_cast<std::uint32_t>(slot - kBaseOrderSlots);
+    return pace == 0U ? 0x00000E10U + s : 0x00000E30U + (pace - 1U) * static_cast<std::uint32_t>(kExtraOrderSlots) + s;
+}
+
+[[nodiscard]] constexpr std::uint32_t order_sit_local_id(std::size_t slot) noexcept {
+    if (slot >= kTotalOrderSlots) return 0U;
+    return slot < kBaseOrderSlots
+        ? 0x00000C20U + static_cast<std::uint32_t>(slot)
+        : 0x00000E20U + static_cast<std::uint32_t>(slot - kBaseOrderSlots);
+}
+
+[[nodiscard]] constexpr std::uint32_t order_follow_actor_local_id(std::size_t slot) noexcept {
+    if (slot >= kTotalOrderSlots) return 0U;
+    return slot < kBaseOrderSlots
+        ? 0x00000C40U + static_cast<std::uint32_t>(slot)
+        : 0x00000E60U + static_cast<std::uint32_t>(slot - kBaseOrderSlots);
+}
 
 // Advertised only by a runtime whose adapter applies and observes the orders (orders_ready()).
 inline void append_order_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant, bool orders_ready) {
@@ -35,6 +70,22 @@ inline void append_order_capabilities(std::vector<std::string>& capabilities, co
         capabilities.push_back("action.take_a_seat");
         capabilities.push_back("action.set_pace");
         capabilities.push_back("action.order_verified");
+    }
+}
+
+// Additive order capabilities (end_order on Flat + VR; go_through & travel_to on Flat only).
+inline void append_extended_order_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant,
+                                               bool orders_ready, bool go_through_ready, bool travel_to_ready,
+                                               std::size_t capabilities_max = 256) {
+    if ((variant == core::RuntimeVariant::flat || variant == core::RuntimeVariant::vr) && orders_ready &&
+        capabilities.size() < capabilities_max) {
+        capabilities.push_back("action.end_order");
+    }
+    if (variant == core::RuntimeVariant::flat && go_through_ready && capabilities.size() < capabilities_max) {
+        capabilities.push_back("action.go_through");
+    }
+    if (variant == core::RuntimeVariant::flat && travel_to_ready && capabilities.size() < capabilities_max) {
+        capabilities.push_back("action.travel_to");
     }
 }
 
@@ -54,6 +105,15 @@ public:
         std::scoped_lock lock{mutex_};
         if (replies_.size() >= 64) replies_.pop_front();
         replies_.push_back(Reply{line.generation, line.request_id, line.turn_id, line.line_id, order_actor_key(speaker), turn, false});
+    }
+
+    // Registers a wordless reply line id (e.g. an immediate end_order without spoken dialogue).
+    void note_wordless_reply(std::uint64_t generation, std::string request_id, std::string turn_id, std::string line_id,
+                             const protocol_native::Identity& speaker, const core::CancellationToken& turn) {
+        if (line_id.empty() || line_id.size() > 128 || turn.is_cancelled()) return;
+        std::scoped_lock lock{mutex_};
+        if (replies_.size() >= 64) replies_.pop_front();
+        replies_.push_back(Reply{generation, std::move(request_id), std::move(turn_id), std::move(line_id), order_actor_key(speaker), turn, false});
     }
 
     // Called under the action queue lock path; true exactly once per reply line (per member for a group order) while
@@ -131,30 +191,96 @@ private:
         receipt.emplace_back("follows_actor", true);
         receipt.emplace_back("target", protocol_native::identity_value(*action.target));
     }
+    if (action.name == "go_through") {
+        receipt.emplace_back("went_through", true);
+        if (!request.target_name.empty()) receipt.emplace_back("door", request.target_name);
+    }
+    if (action.name == "travel_to") {
+        receipt.emplace_back("traveled", true);
+        if (!request.target_name.empty()) receipt.emplace_back("destination", request.target_name);
+    }
     auto encoded = json::write(json::Value{std::move(receipt)});
     if (encoded.size() > 1024) throw std::invalid_argument{"order physical receipt exceeds detail budget"};
     return encoded;
 }
 
 // The NPC must be the addressed, live, non-player actor of this playthrough; the order carries no target and no
-// arguments, except Set Pace's one closed pace and Follow's one captured actor, and the game decides where and how it is
-// applied.
+// arguments, except Set Pace's one closed pace, Follow's one captured actor, go_through's door, and travel_to's destination.
 [[nodiscard]] inline runtime::RuntimeActionRequest prepare_order_action(const core::RuntimeSnapshot& snapshot,
     const protocol_native::Action& action, const core::CancellationToken& turn, core::SnapshotClock::time_point deadline) {
-    if (snapshot.game() != core::Game::fallout4 || (snapshot.variant() != core::RuntimeVariant::flat && snapshot.variant() != core::RuntimeVariant::vr) ||
+    const bool flat_only_order = action.name == "go_through" || action.name == "travel_to";
+    if (snapshot.game() != core::Game::fallout4 ||
+        (flat_only_order ? snapshot.variant() != core::RuntimeVariant::flat
+                         : (snapshot.variant() != core::RuntimeVariant::flat && snapshot.variant() != core::RuntimeVariant::vr)) ||
         turn.is_cancelled() || snapshot.generation() != turn.generation() || snapshot.frame() == 0 ||
         deadline <= core::SnapshotClock::now() || deadline <= snapshot.captured_at() ||
         !is_order_action(action.name) || action.capability != "action." + action.name ||
         action.action_id.empty() || action.action_id.size() > 128 || action.reply_line_id.empty() ||
-        action.reply_line_id.size() > 128 || (action.name == "follow") != action.target.has_value() || !action.arguments.is_object() ||
-        action.arguments.as_object().size() != (action.name == "set_pace" ? 1U : 0U))
+        action.reply_line_id.size() > 128 || (action.name == "follow") != action.target.has_value() || !action.arguments.is_object())
         throw std::invalid_argument{"invalid order owner, deadline, reply binding or arguments"};
     std::uint8_t pace{};
+    std::string target_name;
+    std::uint32_t extra_form{};
+    std::string extra_plugin;
+    bool anywhere{};
     if (action.name == "set_pace") {
+        if (action.arguments.as_object().size() != 1U)
+            throw std::invalid_argument{"set_pace requires exactly one argument: pace"};
         const auto* word = action.arguments.find("pace");
         const auto found = word && word->is_string() ? std::ranges::find(kOrderPaces, word->as_string()) : kOrderPaces.end();
         if (found == kOrderPaces.end()) throw std::invalid_argument{"set_pace requires one pace: walk, jog, run or default"};
         pace = static_cast<std::uint8_t>(found - kOrderPaces.begin());
+    } else if (action.name == "go_through") {
+        const auto& args = action.arguments.as_object();
+        const auto* door = action.arguments.find("door");
+        if (!door || !door->is_string() || door->as_string().empty() || door->as_string().size() > 128)
+            throw std::invalid_argument{"go_through requires a non-empty door name"};
+        target_name = door->as_string();
+        std::size_t expected = 1;
+        if (const auto* ref = action.arguments.find("door_ref")) {
+            ++expected;
+            if (!ref->is_object() || ref->as_object().size() != 2U)
+                throw std::invalid_argument{"go_through door_ref must be a {form_id, origin_plugin} object"};
+            const auto* fid = ref->find("form_id");
+            const auto* plug = ref->find("origin_plugin");
+            if (!fid || !fid->is_string() || fid->as_string().size() != 10 || !fid->as_string().starts_with("0x") ||
+                !plug || !plug->is_string() || plug->as_string().empty() || plug->as_string().size() > 255)
+                throw std::invalid_argument{"go_through door_ref requires canonical form_id and origin_plugin"};
+            const auto parsed_ref = std::from_chars(fid->as_string().data() + 2, fid->as_string().data() + 10, extra_form, 16);
+            if (parsed_ref.ec != std::errc{} || parsed_ref.ptr != fid->as_string().data() + 10 || extra_form == 0)
+                throw std::invalid_argument{"go_through door_ref form_id is invalid"};
+            extra_plugin = plug->as_string();
+        }
+        if (args.size() != expected) throw std::invalid_argument{"go_through received unexpected arguments"};
+    } else if (action.name == "travel_to") {
+        const auto& args = action.arguments.as_object();
+        const auto* dest = action.arguments.find("destination");
+        if (!dest || !dest->is_string() || dest->as_string().empty() || dest->as_string().size() > 128)
+            throw std::invalid_argument{"travel_to requires a non-empty destination name"};
+        target_name = dest->as_string();
+        std::size_t expected = 1;
+        if (const auto* loc = action.arguments.find("location_form_id")) {
+            ++expected;
+            if (!loc->is_string() || loc->as_string().size() != 10 || !loc->as_string().starts_with("0x"))
+                throw std::invalid_argument{"travel_to location_form_id must be a canonical 0x FormID"};
+            const auto parsed_loc = std::from_chars(loc->as_string().data() + 2, loc->as_string().data() + 10, extra_form, 16);
+            if (parsed_loc.ec != std::errc{} || parsed_loc.ptr != loc->as_string().data() + 10 || extra_form == 0)
+                throw std::invalid_argument{"travel_to location_form_id is invalid"};
+        }
+        if (const auto* plug = action.arguments.find("location_origin_plugin")) {
+            ++expected;
+            if (!plug->is_string() || plug->as_string().empty() || plug->as_string().size() > 255)
+                throw std::invalid_argument{"travel_to location_origin_plugin is invalid"};
+            extra_plugin = plug->as_string();
+        }
+        if (const auto* any = action.arguments.find("anywhere")) {
+            ++expected;
+            if (!any->is_bool()) throw std::invalid_argument{"travel_to anywhere must be a boolean"};
+            anywhere = any->as_bool();
+        }
+        if (args.size() != expected) throw std::invalid_argument{"travel_to received unexpected arguments"};
+    } else if (!action.arguments.as_object().empty()) {
+        throw std::invalid_argument{"invalid order owner, deadline, reply binding or arguments"};
     }
     (void)protocol_native::identity(protocol_native::identity_value(action.actor));
     std::uint32_t form_id{};
@@ -201,12 +327,18 @@ private:
     }
     const auto name = action.name == "follow_player" ? runtime::RuntimeActionName::follow_player
         : action.name == "stop_following" ? runtime::RuntimeActionName::stop_following
+        : action.name == "end_order" ? runtime::RuntimeActionName::end_order
+        : action.name == "go_through" ? runtime::RuntimeActionName::go_through
+        : action.name == "travel_to" ? runtime::RuntimeActionName::travel_to
         : action.name == "follow" ? runtime::RuntimeActionName::follow_actor
         : action.name == "set_pace" ? runtime::RuntimeActionName::set_pace : runtime::RuntimeActionName::take_a_seat;
     runtime::RuntimeActionRequest request{name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn, deadline,
         action.action_id};
     request.pace = pace;
-    request.form = leader;
+    request.form = action.name == "follow" ? leader : extra_form;
+    request.form_plugin = std::move(extra_plugin);
+    request.target_name = std::move(target_name);
+    request.anywhere = anywhere;
     return request;
 }
 

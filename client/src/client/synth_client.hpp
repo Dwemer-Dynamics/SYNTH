@@ -49,7 +49,7 @@ struct SessionOptions final {
     std::string runtime_version;
     std::string locale{"en-US"};
     std::vector<std::string> capabilities;
-    std::uint32_t request_timeout_ms{30'000};
+    std::uint32_t request_timeout_ms{120'000};
     std::size_t maximum_response_bytes{4U * 1024U * 1024U};
     std::uint64_t protocol_version{1};
     // Called with the acknowledged wake-up port after an init, and with 0 when the session no longer has one.
@@ -573,6 +573,7 @@ public:
     }
     // music.performance.v1: additive flat and VR capability; server may optionally mirror music_performance: true.
     static constexpr std::uint32_t music_song_wait_timeout_ms = 180'000U;
+    static constexpr std::uint32_t llm_reply_timeout_ms = 120'000U;
     [[nodiscard]] bool uses_music_performance_contract() const noexcept {
         return options_.protocol_version == 2 && !halted_.load(std::memory_order_acquire) &&
             std::ranges::find(options_.capabilities, "music.performance.v1") != options_.capabilities.end();
@@ -584,6 +585,17 @@ public:
                                                                  bool pending_music_performance) noexcept {
         return pending_music_performance ? std::max(configured_timeout_ms, music_song_wait_timeout_ms)
                                          : configured_timeout_ms;
+    }
+    // Non-streamed plugin/LLM calls permit waiting the full 120 s for slow model replies.
+    [[nodiscard]] static std::uint32_t effective_llm_reply_timeout_ms(std::uint32_t configured_timeout_ms) noexcept {
+        return std::max(configured_timeout_ms, llm_reply_timeout_ms);
+    }
+    [[nodiscard]] bool speak_player_lines() const noexcept {
+        return speak_player_lines_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool physical_diaries_ready() const noexcept {
+        return physical_diaries_.load(std::memory_order_acquire) && options_.runtime_variant == "flat" &&
+            !halted_.load(std::memory_order_acquire);
     }
     // Actions other plugins registered: v2, listed in init and granted by the server.
     [[nodiscard]] bool plugin_actions_ready() const noexcept {
@@ -984,6 +996,13 @@ public:
                 (status->music_performance || start_music_perf) &&
                 std::ranges::find(options_.capabilities, "music.performance.v1") != options_.capabilities.end(),
                 std::memory_order_release);
+            speak_player_lines_.store(framed_init && options_.protocol_version == 2 &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
+                status->speak_player_lines.value_or(false), std::memory_order_release);
+            physical_diaries_.store(framed_init && options_.protocol_version == 2 &&
+                options_.runtime_variant == "flat" &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
+                status->physical_diaries.value_or(false), std::memory_order_release);
             text_origin_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->text_origin &&
                 std::ranges::find(options_.capabilities, "speech.text_origin.v1") != options_.capabilities.end(),
@@ -1328,7 +1347,9 @@ public:
         const std::optional<protocol_native::NativeDialogueObservation>& observed_dialogue = std::nullopt,
         const std::optional<protocol_native::NativeReadingEvent>& reading_event = std::nullopt,
         const std::vector<protocol_native::NativeWorldEvent>& world_events = {},
-        const std::optional<protocol_native::ScheduleArrival>& schedule_arrival = std::nullopt) {
+        const std::optional<protocol_native::ScheduleArrival>& schedule_arrival = std::nullopt,
+        const std::vector<protocol_native::WayOut>& ways_out = {},
+        std::optional<bool> group_roster_selected = std::nullopt) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -1484,7 +1505,7 @@ public:
                     typed_audience, negotiated_states, negotiated_world, negotiated_quests, nearby_items, points_of_interest, loaded_context,
                     active_quests_observation, nearby_items_observation,
                     points_of_interest_observation, audience_observation, quest_events, negotiated_player_event, actor_events,
-                    observed_dialogue, reading_event, world_events, schedule_arrival);
+                    observed_dialogue, reading_event, world_events, schedule_arrival, ways_out, group_roster_selected);
                 if (body.size() <= 1'048'576) break;
             } catch (const json::ByteLimitError&) {
                 // The bounded writer stops before allocating an oversized body. Other errors propagate.
@@ -3752,7 +3773,9 @@ private:
             blocked_turn_ = turn;
             throw std::invalid_argument{"conversation group changed before dispatch"};
         }
-        if (selection.direct) blocked_turn_ = turn;
+        // An aimed direct line omits the group roster while still opening Rechat to heard NPCs.
+        // Only private turns (WHISPER or private object NPC) block Rechat continuation.
+        if (selection.mode == "WHISPER" || selection.private_object) blocked_turn_ = turn;
         group_turn_ = selection.group_revision ? turn : std::string{};
     }
 
@@ -3790,6 +3813,8 @@ private:
     std::atomic_bool place_vision_negotiated_{};
     std::atomic_bool agents_deactivate_negotiated_{};
     std::atomic_bool music_performance_negotiated_{};
+    std::atomic_bool speak_player_lines_{};
+    std::atomic_bool physical_diaries_{};
     std::optional<std::vector<std::string>> place_vision_known_;  // guarded by state_mutex_
     std::atomic_bool place_vision_known_pending_{};
     std::atomic_bool npc_vision_negotiated_{};

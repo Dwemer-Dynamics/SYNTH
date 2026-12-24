@@ -1,5 +1,6 @@
 // Flat game-thread dialogue gestures. Resolve the retained speaker again at presentation.
 #pragma once
+#include "client/actor_locks.hpp"
 #include "client/mouth_busy.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/flat/flat_speech_exclusion.hpp"
@@ -82,7 +83,8 @@ class FlatGesture final {
             owner.origin_plugin.empty() || owner.base_origin_plugin.empty() || owner.playthrough_id.empty() ||
             owner.form_id != gesture.speaker_form_id || owner.origin_plugin != gesture.speaker_plugin ||
             owner.playthrough_id != gesture.playthrough_id || !owner.session.same_owner(line.cancellation) ||
-            client::MouthBusy::get().busy_or_contended(owner.form_id, line.generation)) return nullptr;
+            client::MouthBusy::get().busy_or_contended(owner.form_id, line.generation) ||
+            client::ActorLocks::get().animation_busy_or_contended(owner.form_id, line.generation)) return nullptr;
         try {
             if (owner.playthrough_id != playthrough_id()) return nullptr;
         } catch (const std::runtime_error&) {

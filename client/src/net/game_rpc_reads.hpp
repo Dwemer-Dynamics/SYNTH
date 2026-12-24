@@ -575,6 +575,9 @@ template <class Make>
             }
             row.emplace_back("merchant_stacks", std::move(stacks));
         }
+        if (sample.restock.has_value()) {
+            row.emplace_back("restock", *sample.restock);
+        }
         rows.emplace_back(std::move(row));
     }
     json::Value::Array missing;
@@ -587,6 +590,7 @@ template <class Make>
         if (request_id) object.emplace_back("request_id", *request_id);
         object.emplace_back("positions", std::move(positions));
         object.emplace_back("missing", missing);
+        if (read.restock.has_value()) object.emplace_back("restock", *read.restock);
         object.emplace_back("truncated", cut);
         return json::Value{std::move(object)};
     });
@@ -833,7 +837,7 @@ namespace game_rpc_detail {
     }
     if (reads.positions) {
         table.add("actors.positions", [read_positions = reads.positions, session = reads.session_id](const json::Value& params, std::chrono::milliseconds deadline) {
-            if (!only_keys(params, {"actors", "playthrough_id", "request_id", "merchant_generation", "session_id", "barter"})) return RpcResult::failure("invalid_params");
+            if (!only_keys(params, {"actors", "playthrough_id", "request_id", "merchant_generation", "session_id", "barter", "restock"})) return RpcResult::failure("invalid_params");
             const auto* actors = params.find("actors");
             const auto* playthrough = params.find("playthrough_id");
             const auto* request = params.find("request_id");
@@ -843,6 +847,8 @@ namespace game_rpc_detail {
             const auto* generation = params.find("merchant_generation");
             const auto* owner = params.find("session_id");
             const auto* barter = params.find("barter");
+            const auto* restock = params.find("restock");
+            if (restock && (!generation || !restock->is_bool())) return RpcResult::failure("invalid_params");
             if (barter && (!generation || !barter->is_string() || (barter->as_string() != "quantity" && barter->as_string() != "recent" &&
                 barter->as_string() != "history" && barter->as_string() != "selection") || actors->as_array().size() != 1))
                 return RpcResult::failure("invalid_params");
@@ -866,7 +872,8 @@ namespace game_rpc_detail {
                     (!targets.empty() && targets.front().formId == *form_id))) return RpcResult::failure("invalid_params");
                 targets.push_back({*form_id, plugin->as_string(), generation ? generation->as_uint64() : 0,
                     barter && barter->as_string() == "quantity", barter && barter->as_string() != "quantity",
-                    barter && barter->as_string() == "history", barter && barter->as_string() == "selection"});
+                    barter && barter->as_string() == "history", barter && barter->as_string() == "selection",
+                    restock != nullptr && restock->as_bool()});
             }
             const auto read = read_positions(std::move(targets), deadline);
             if (read.status != GameReadStatus::ok) return read_failure(read.status);
