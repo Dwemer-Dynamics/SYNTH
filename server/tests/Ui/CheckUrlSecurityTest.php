@@ -34,6 +34,9 @@ final class CheckUrlSecurityTest extends TestCase
         yield 'ipv6 loopback' => ['http://[::1]/'];
         yield 'ipv4-mapped loopback' => ['http://[::ffff:127.0.0.1]/'];
         yield 'ipv4-mapped metadata' => ['http://[::ffff:169.254.169.254]/'];
+        yield 'ipv6 6to4 loopback' => ['http://[2002:7f00:0001::1]/'];
+        yield 'ipv4 documentation range' => ['http://192.0.2.1/'];
+        yield 'ipv6 documentation range' => ['http://[2001:db8::1]/'];
         yield 'file scheme' => ['file:///etc/passwd'];
         yield 'gopher scheme' => ['gopher://93.184.216.34:70/'];
         yield 'ftp scheme' => ['ftp://example.com/resource'];
@@ -137,8 +140,13 @@ final class CheckUrlSecurityTest extends TestCase
         );
 
         self::assertIsArray($capturedOptions);
-        self::assertSame(0, $capturedOptions['http']['follow_location']);
-        self::assertSame(0, $capturedOptions['http']['max_redirects']);
+        self::assertSame(['example.com:443:93.184.216.34'], $capturedOptions[CURLOPT_RESOLVE]);
+        self::assertSame('', $capturedOptions[CURLOPT_PROXY]);
+        self::assertFalse($capturedOptions[CURLOPT_FOLLOWLOCATION]);
+        self::assertSame(0, $capturedOptions[CURLOPT_MAXREDIRS]);
+        self::assertTrue($capturedOptions[CURLOPT_NOBODY]);
+        self::assertTrue($capturedOptions[CURLOPT_SSL_VERIFYPEER]);
+        self::assertSame(2, $capturedOptions[CURLOPT_SSL_VERIFYHOST]);
         self::assertSame(0, $ok['body']['status']);
         self::assertSame('HTTP/1.1 200 OK', $ok['body']['info']);
         self::assertStringNotContainsString('topsecret', $ok['body']['info']);
@@ -158,6 +166,7 @@ final class CheckUrlSecurityTest extends TestCase
 
         $source = (string) file_get_contents(dirname(__DIR__, 2) . '/ui/tools/check_url.php');
         self::assertStringNotContainsString('error_reporting(E_ALL)', $source);
+        self::assertStringNotContainsString('get_headers(', $source);
         self::assertStringNotContainsString('print_r(', $source);
     }
 }

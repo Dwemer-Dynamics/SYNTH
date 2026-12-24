@@ -26,11 +26,15 @@ function synthCheckUrlIsPublicIp(string $ip): bool
         return is_string($mappedIpv4) && synthCheckUrlIsPublicIp($mappedIpv4);
     }
 
-    if (filter_var($trimmed, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+    $flags = FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
+    if (defined('FILTER_FLAG_GLOBAL_RANGE')) {
+        $flags |= FILTER_FLAG_GLOBAL_RANGE;
+    }
+    if (filter_var($trimmed, FILTER_VALIDATE_IP, $flags) === false) {
         return false;
     }
 
-    // Explicitly block CGNAT / shared address space (100.64.0.0/10) and multicast/benchmarking ranges.
+    // Explicitly block CGNAT / shared address space (100.64.0.0/10), documentation, multicast/benchmarking, and 6to4 IPv6.
     if (strlen($packed) === 4) {
         $b0 = ord($packed[0]);
         $b1 = ord($packed[1]);
@@ -44,9 +48,10 @@ function synthCheckUrlIsPublicIp(string $ip): bool
             return false;
         }
     } else {
-        // Block IPv6 multicast (ff00::/8).
+        // Block IPv6 multicast (ff00::/8) and 6to4 (2002::/16, which can embed private IPv4 addresses).
         $b0 = ord($packed[0]);
-        if ($b0 === 0xFF) {
+        $b1 = ord($packed[1]);
+        if ($b0 === 0xFF || ($b0 === 0x20 && $b1 === 0x02)) {
             return false;
         }
     }
@@ -89,7 +94,7 @@ function synthCheckUrlResolveHost(string $host): array
  * Validates that a URL is an http(s) URL pointing strictly to a public host (no credentials, no private/loopback/metadata IPs).
  *
  * @param callable(string): list<string>|null $dnsResolver
- * @return array{ok: true, url: string}|array{ok: false, status: int, info: string}
+ * @return array{ok: true, url: string, host: string, port: int, ips: list<string>}|array{ok: false, status: int, info: string}
  */
 function synthCheckUrlValidateTarget(mixed $rawUrl, ?callable $dnsResolver = null): array
 {
@@ -121,6 +126,8 @@ function synthCheckUrlValidateTarget(mixed $rawUrl, ?callable $dnsResolver = nul
         return ['ok' => false, 'status' => 2, 'info' => 'Error parsing url'];
     }
 
+    $port = isset($parts['port']) ? $parts['port'] : ($scheme === 'https' ? 443 : 80);
+
     $unbracketed = trim($host, '[]');
     if (
         $unbracketed === 'localhost'
@@ -135,7 +142,7 @@ function synthCheckUrlValidateTarget(mixed $rawUrl, ?callable $dnsResolver = nul
         if (!synthCheckUrlIsPublicIp($unbracketed)) {
             return ['ok' => false, 'status' => 2, 'info' => 'URL host is not allowed'];
         }
-        return ['ok' => true, 'url' => $url];
+        return ['ok' => true, 'url' => $url, 'host' => $unbracketed, 'port' => $port, 'ips' => [$unbracketed]];
     }
 
     if (preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/D', $host) !== 1) {
@@ -146,13 +153,15 @@ function synthCheckUrlValidateTarget(mixed $rawUrl, ?callable $dnsResolver = nul
     if (!is_array($ips) || $ips === []) {
         return ['ok' => false, 'status' => 1, 'info' => 'Unable to resolve URL host'];
     }
+    $validatedIps = [];
     foreach ($ips as $ip) {
         if (!is_string($ip) || !synthCheckUrlIsPublicIp($ip)) {
             return ['ok' => false, 'status' => 2, 'info' => 'URL host is not allowed'];
         }
+        $validatedIps[] = trim($ip, "[] \t\r\n");
     }
 
-    return ['ok' => true, 'url' => $url];
+    return ['ok' => true, 'url' => $url, 'host' => $host, 'port' => $port, 'ips' => array_values(array_unique($validatedIps))];
 }
 
 /**
@@ -187,11 +196,80 @@ function synthCheckUrlFormatProbeResult(mixed $headers): array
 }
 
 /**
- * Handles a check_url request with strict method, JSON, SSRF, and non-redirecting probe enforcement.
+ * Builds DNS-pinned, non-redirecting, proxy-disabled libcurl HEAD probe options from a validated target.
+ *
+ * @param array{ok: true, url: string, host: string, port: int, ips: list<string>} $validated
+ * @return array<int, mixed>
+ */
+function synthCheckUrlBuildCurlOptions(array $validated): array
+{
+    $host = $validated['host'];
+    $port = $validated['port'];
+    $pinnedIp = $validated['ips'][0];
+    $resolve = filter_var($host, FILTER_VALIDATE_IP) === false
+        ? ["{$host}:{$port}:{$pinnedIp}"]
+        : [];
+
+    $options = [
+        CURLOPT_URL => $validated['url'],
+        CURLOPT_NOBODY => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HEADER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_MAXREDIRS => 0,
+        CURLOPT_PROXY => '',
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_RESOLVE => $resolve,
+    ];
+    if (defined('CURLOPT_PROTOCOLS_STR')) {
+        $options[CURLOPT_PROTOCOLS_STR] = 'http,https';
+    } elseif (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+        $options[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+    }
+
+    return $options;
+}
+
+/**
+ * Executes a DNS-pinned libcurl HEAD probe and returns the raw response status/header lines (or false on failure).
+ *
+ * @param array<int, mixed> $curlOptions
+ * @return list<string>|false
+ */
+function synthCheckUrlProbeWithCurl(array $curlOptions): array|false
+{
+    if (!function_exists('curl_init')) {
+        return false;
+    }
+    $handle = curl_init();
+    if ($handle === false) {
+        return false;
+    }
+    try {
+        curl_setopt_array($handle, $curlOptions);
+        $raw = curl_exec($handle);
+        if (!is_string($raw) || $raw === '') {
+            return false;
+        }
+        $lines = preg_split('/\r\n|\n|\r/', $raw);
+        if (!is_array($lines) || $lines === []) {
+            return false;
+        }
+        return array_values(array_filter($lines, static fn (string $line): bool => $line !== ''));
+    } finally {
+        curl_close($handle);
+    }
+}
+
+/**
+ * Handles a check_url request with strict method, JSON, DNS-pinned SSRF, and non-redirecting probe enforcement.
  *
  * @param array<string, mixed> $server
  * @param callable(string): list<string>|null $dnsResolver
- * @param callable(string, array<string, mixed>): mixed|null $headerFetcher
+ * @param callable(string, array<int, mixed>): mixed|null $headerFetcher
  * @return array{http_status: int, body: array{status: int, info: string}}
  */
 function synthCheckUrlHandleRequest(
@@ -224,25 +302,11 @@ function synthCheckUrlHandleRequest(
         return ['http_status' => 200, 'body' => ['status' => $validated['status'], 'info' => $validated['info']]];
     }
 
-    $options = [
-        'http' => [
-            'method' => 'HEAD',
-            'timeout' => 10,
-            'follow_location' => 0,
-            'max_redirects' => 0,
-            'ignore_errors' => true,
-        ],
-        'ssl' => [
-            'verify_peer' => true,
-            'verify_peer_name' => true,
-        ],
-    ];
-
+    $curlOptions = synthCheckUrlBuildCurlOptions($validated);
     if ($headerFetcher !== null) {
-        $headers = $headerFetcher($validated['url'], $options);
+        $headers = $headerFetcher($validated['url'], $curlOptions);
     } else {
-        $context = stream_context_create($options);
-        $headers = @get_headers($validated['url'], false, $context);
+        $headers = synthCheckUrlProbeWithCurl($curlOptions);
     }
 
     return ['http_status' => 200, 'body' => synthCheckUrlFormatProbeResult($headers)];
