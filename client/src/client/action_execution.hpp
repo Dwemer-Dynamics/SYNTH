@@ -15,6 +15,7 @@
 #include "fallout/action_completion.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
 #include "core/task_lanes.hpp"
+#include "presentation/dialogue_presentation.hpp"
 #include "trade/confirmed_trade.hpp"
 
 #include <atomic>
@@ -571,6 +572,13 @@ private:
                                                 if(!completion->result->order)throw std::invalid_argument{"order action lacks a physical receipt"};
                                                 detail=verified_order_result(action,request,*completion->result->order);
                                             } catch(const std::invalid_argument& error) {status="failed";detail=error.what();}
+                                        }
+                                        if(!action_pending && status=="succeeded" && action.name=="consume" && request.item &&
+                                            !cancellation.is_cancelled()) {
+                                            if (auto notice = presentation::consume_notice_for(action.actor.display_name, request.item->display_name);
+                                                !notice.empty()) {
+                                                notify_(std::move(notice));
+                                            }
                                         }
                                     }
                                 }

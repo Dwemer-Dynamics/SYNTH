@@ -29,6 +29,31 @@ namespace synth::presentation {
 // reading, so the player heard none of it. A line discarded after it started is reported as discarded.
 enum class DialogueDelivery { pending, playing, spoken, reading, text_complete, discarded, skipped };
 
+// Bounded HUD notice for a confirmed NPC consume action (empty if either name is missing).
+[[nodiscard]] inline std::string consume_notice_for(std::string_view actor_name, std::string_view item_name) {
+    if (actor_name.empty() || item_name.empty()) return {};
+    return "[SYNTH] " + std::string{actor_name} + " consumes " + std::string{item_name} + ".";
+}
+
+// Bounded HUD notice for a closing dialogue line's fixed action_feedback code.
+// Never displays untrusted model text: item_missing re-checks the short plain item name.
+[[nodiscard]] inline std::string format_action_feedback_notice(
+    std::string_view code, std::string_view item_name, std::string_view speaker_name) {
+    if (code == "unclear") return "SYNTH: Please be more specific about the action.";
+    if (code == "unavailable") return "SYNTH: Could not process that action. Try again.";
+    if (code != "item_missing" || speaker_name.empty() || item_name.empty() || item_name.size() > 40 ||
+        item_name.front() == ' ' || item_name.back() == ' ') {
+        return {};
+    }
+    const bool plain = std::ranges::all_of(item_name, [](char ch) {
+        const auto byte = static_cast<unsigned char>(ch);
+        return byte >= 0x80U || (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') ||
+               (byte >= '0' && byte <= '9') || ch == ' ' || ch == '\'' || ch == '-' || ch == '.';
+    });
+    if (!plain) return {};
+    return "[SYNTH] " + std::string{speaker_name} + " has no " + std::string{item_name} + ".";
+}
+
 struct DialogueCaption final {
     std::uint64_t generation{};
     std::string speaker;
@@ -47,10 +72,13 @@ struct DialogueCaption final {
     std::function<void(DialogueDelivery terminal, bool cancelled)> on_terminal;
     // Optional copy-only lifecycle hook invoked once on any terminal delivery without altering on_terminal presence.
     std::function<void()> on_finish{};
+    // Optional copy-only action_feedback HUD notice hook, invoked once on terminal delivery without altering on_terminal.
+    std::function<void(DialogueDelivery terminal, bool cancelled)> on_feedback{};
     // Copies share one publication boundary. A prepared parent can owe one terminal reply.
     struct TerminalState {
         std::atomic_bool reported{};
         std::atomic_bool finished{};
+        std::atomic_bool feedback_reported{};
         std::mutex mutex;
         bool published{}, reply_interrupted{};
         std::shared_ptr<const DialogueCaption> reply;
@@ -68,6 +96,9 @@ struct DialogueCaption final {
     // speech.gesture.v1 (flat): the retained speaker and the idle (plugin and local FormID) it plays once as this line starts.
     struct Gesture { std::uint32_t speaker_form_id{}; std::string speaker_plugin, playthrough_id, cue, idle_plugin; std::uint32_t idle_form_id{}; };
     std::optional<Gesture> gesture{};
+    // Optional server-resolved facial expression for a retained NPC speaker.
+    struct Expression { std::uint32_t speaker_form_id{}; std::string emotion; float strength{0.9F}; bool clear_on_end{}; };
+    std::optional<Expression> expression{};
     mutable bool gesture_attempted{};  // Game thread only, including interrupted text that resumes.
     mutable double reading_fraction{};  // Active reading time excludes pauses and voice interruptions.
     std::optional<std::uint64_t> drunk_until_ticks{};  // Only ordinary retained NPCs. Zero clears a previous reply.
@@ -119,6 +150,9 @@ struct DialogueCaption final {
         if (child->on_finish && !child->terminal_state->finished.exchange(true, std::memory_order_acq_rel)) {
             try { child->on_finish(); } catch (...) {}
         }
+        if (child->on_feedback && !child->terminal_state->feedback_reported.exchange(true, std::memory_order_acq_rel)) {
+            try { child->on_feedback(state, interrupted); } catch (...) {}
+        }
         if (!child->on_terminal || child->terminal_state->reported.exchange(true)) return;
         {
             std::scoped_lock lock{terminal_state->mutex};
@@ -137,6 +171,13 @@ struct DialogueCaption final {
         if (on_finish && (state == DialogueDelivery::spoken || state == DialogueDelivery::text_complete ||
             state == DialogueDelivery::discarded) && !terminal_state->finished.exchange(true, std::memory_order_acq_rel)) {
             try { on_finish(); } catch (...) {}
+        }
+        if (on_feedback && (state == DialogueDelivery::spoken || state == DialogueDelivery::text_complete ||
+            state == DialogueDelivery::discarded) && !terminal_state->feedback_reported.exchange(true, std::memory_order_acq_rel)) {
+            const auto reported = state == DialogueDelivery::discarded && previous == DialogueDelivery::pending
+                ? DialogueDelivery::skipped : state;
+            const bool drained = prepare_rechat && state == DialogueDelivery::spoken;
+            try { on_feedback(reported, !drained && (interrupted || cancellation.is_cancelled() || scene_rejected())); } catch (...) {}
         }
         if (on_terminal && (state == DialogueDelivery::spoken || state == DialogueDelivery::text_complete ||
             state == DialogueDelivery::discarded) && !terminal_state->reported.exchange(true, std::memory_order_acq_rel)) {

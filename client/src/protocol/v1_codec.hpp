@@ -238,6 +238,24 @@ struct Action {
 struct Start { std::string server_version; std::string conversation_id; bool music_performance{}; };
 // One IDLE (its plugin and local FormID) named by its cue: a reviewed Fallout4.esm one, or an imported one.
 struct DialogueGesture { std::string cue; std::string plugin; std::uint32_t idle_form_id{}; };
+// Optional server-resolved facial expression carried on a v2 dialogue line.
+struct DialogueExpression {
+    std::string name;
+    std::string emotion;
+    float intensity{0.66F};
+    float strength{0.9F};
+    bool clear_on_end{};
+};
+// True for a short plain item name safe to show in an item_missing HUD notice (max 40 bytes, no leading/trailing space).
+[[nodiscard]] inline bool plain_feedback_item_name(std::string_view name) noexcept {
+    constexpr std::size_t max_bytes = 40;
+    if (name.empty() || name.size() > max_bytes || name.front() == ' ' || name.back() == ' ') return false;
+    return std::ranges::all_of(name, [](char ch) {
+        const auto byte = static_cast<unsigned char>(ch);
+        return byte >= 0x80U || (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') ||
+               (byte >= '0' && byte <= '9') || ch == ' ' || ch == '\'' || ch == '-' || ch == '.';
+    });
+}
 struct Dialogue {
     Speaker speaker;
     std::string text;
@@ -259,6 +277,11 @@ struct Dialogue {
     bool music_song{};
     // Optional silent-player subtitle reading-time gate: hold NPC reply only when speak_player_lines is true.
     std::optional<bool> speak_player_lines;
+    // Optional server-resolved facial expression for this dialogue line.
+    std::optional<DialogueExpression> expression;
+    // Optional fixed action failure feedback shown when this dialogue line finishes ("unclear", "unavailable", "item_missing").
+    std::string action_feedback;
+    std::string action_feedback_item;
 };
 // dialogue.spectator.v1: the policy snapshot and this runtime's private binding, granted only by a v2 init acknowledgement.
 struct SpectatorGrant { std::string epoch; std::uint64_t revision{}; bool enabled{}; std::string binding; };
@@ -920,6 +943,32 @@ inline NarratorState narrator_state(const json::Value& value) {
         return std::nullopt;
     }
 }
+[[nodiscard]] inline DialogueExpression dialogue_expression(const json::Value& value) {
+    closed_object(value, {"name", "emotion", "intensity", "strength", "clear_on_end"});
+    DialogueExpression out;
+    out.emotion = text(value, "emotion");
+    constexpr std::array<std::string_view, 8> emotions{"happy", "sad", "angry", "fearful", "surprised", "puzzled", "disgusted", "neutral"};
+    if (std::ranges::find(emotions, out.emotion) == emotions.end())
+        throw std::invalid_argument{"invalid dialogue expression emotion"};
+    const auto unit = [&](std::string_view key) {
+        const auto& field = required(value, key);
+        if (!field.is_number()) throw std::invalid_argument{"invalid dialogue expression number"};
+        const double number = field.as_double();
+        if (!std::isfinite(number) || number < 0.0 || number > 1.0)
+            throw std::invalid_argument{"dialogue expression number out of range"};
+        return static_cast<float>(number);
+    };
+    out.strength = unit("strength");
+    out.clear_on_end = boolean(value, "clear_on_end");
+    if (value.find("intensity")) out.intensity = unit("intensity");
+    if (value.find("name")) {
+        out.name = text(value, "name");
+        if (out.name.empty() || out.name.size() > 64 || !std::isalpha(static_cast<unsigned char>(out.name.front())) ||
+            !std::ranges::all_of(out.name, [](unsigned char ch) { return std::isalnum(ch) != 0 || ch == '_'; }))
+            throw std::invalid_argument{"invalid dialogue expression name"};
+    }
+    return out;
+}
 inline Line decode_line(std::string_view wire) {
     auto root = json::parse(wire);
     const auto version = integer(root, "protocol_version");
@@ -960,13 +1009,27 @@ inline Line decode_line(std::string_view wire) {
     else if(type=="dialogue") {
         if (version == 2) closed_object(payload, {"speaker", "text", "media", "speech", "listener", "native_turn", "receipt_required",
                                                   "player_directed", "spectator_revision", "gesture", "drunk_until_ticks", "rechat_timing",
-                                                  "music_song_intro", "music_song", "speak_player_lines"});
+                                                  "music_song_intro", "music_song", "speak_player_lines", "expression",
+                                                  "action_feedback", "action_feedback_item"});
         else closed_object(payload, {"speaker", "text", "media", "speech"});
         Dialogue d{speaker(required(payload,"speaker")), text(payload,"text"), std::nullopt,
                    std::nullopt};
         if(auto* m=payload.find("media")) d.media=media(*m);
         if(auto* s=payload.find("speech")) d.speech=speech(*s);
         if(const auto* value=payload.find("gesture")) d.gesture=dialogue_gesture(*value);
+        if(const auto* value=payload.find("expression")) d.expression=dialogue_expression(*value);
+        if(payload.find("action_feedback")) {
+            d.action_feedback = text(payload, "action_feedback");
+            if (d.action_feedback != "unclear" && d.action_feedback != "unavailable" && d.action_feedback != "item_missing")
+                throw std::invalid_argument{"invalid action_feedback code"};
+        }
+        if(payload.find("action_feedback_item")) {
+            if (d.action_feedback != "item_missing")
+                throw std::invalid_argument{"action_feedback_item requires item_missing"};
+            d.action_feedback_item = text(payload, "action_feedback_item");
+            if (d.action_feedback_item.empty() || d.action_feedback_item.size() > 40)
+                throw std::invalid_argument{"invalid action_feedback_item length"};
+        }
         // An invalid optional expiry clears the idle without losing the spoken line.
         if ((line.runtime_variant == "flat" || line.runtime_variant == "vr") && payload.find("drunk_until_ticks")) {
             try {

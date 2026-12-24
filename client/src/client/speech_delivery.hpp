@@ -410,6 +410,7 @@ public:
         auto admission = std::move(built.admission);
         const bool recent_npc = built.recent_npc;
         std::optional<presentation::DialogueCaption::Gesture> gesture;
+        std::optional<presentation::DialogueCaption::Expression> expression;
         std::optional<std::uint64_t> drunk_until;
         if (std::holds_alternative<protocol_native::Identity>(dialogue.speaker) && !admission->actors.empty()) {
             if (line.runtime_variant == "flat" && !private_terminal)
@@ -420,6 +421,12 @@ public:
                 const auto& speaker = admission->actors.front();
                 gesture = presentation::DialogueCaption::Gesture{speaker.form_id, speaker.origin_plugin, speaker.playthrough_id,
                     dialogue.gesture->cue, dialogue.gesture->plugin, dialogue.gesture->idle_form_id};
+            }
+            // Server-resolved facial expression for any retained NPC speaker (not narrator, player, or object speaker).
+            if (dialogue.expression && !private_terminal) {
+                const auto& speaker = admission->actors.front();
+                expression = presentation::DialogueCaption::Expression{speaker.form_id, dialogue.expression->emotion,
+                    dialogue.expression->strength, dialogue.expression->clear_on_end};
             }
         }
         const auto facing=snapshot ? bind_speech_facing(line,dialogue,*snapshot,cancellation) : nullptr;
@@ -450,16 +457,35 @@ public:
             wire_actor_key(std::get<protocol_native::Identity>(dialogue.speaker)) == wire_actor_key(wire_identity(snapshot->player()));
         const bool silent_player_echo = is_player_speaker && (!dialogue.speech || dialogue.speech->status == "failed");
         const bool echo_holds_reply = silent_player_echo && dialogue.speak_player_lines.value_or(client_.speak_player_lines());
+        const std::string speaker_name = std::visit([](const auto& value) {
+            return value.display_name.empty() ? std::string{"SYNTH"} : value.display_name;
+        }, dialogue.speaker);
+        std::function<void(presentation::DialogueDelivery, bool)> on_feedback;
+        if (!dialogue.action_feedback.empty()) {
+            const std::string feedback_speaker = std::visit([](const auto& value) {
+                return value.display_name;
+            }, dialogue.speaker);
+            on_feedback = [notify = notify_, code = dialogue.action_feedback, item = dialogue.action_feedback_item,
+                           feedback_speaker](presentation::DialogueDelivery terminal, bool cancelled) {
+                if (cancelled || (terminal != presentation::DialogueDelivery::spoken &&
+                                  terminal != presentation::DialogueDelivery::text_complete)) {
+                    return;
+                }
+                if (auto notice = presentation::format_action_feedback_notice(code, item, feedback_speaker); !notice.empty()) {
+                    notify(std::move(notice));
+                }
+            };
+        }
         auto caption = std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
             .generation = line.generation,
-            .speaker = std::visit([](const auto& value) {
-                return value.display_name.empty() ? std::string{"SYNTH"} : value.display_name;
-            }, dialogue.speaker),
+            .speaker = speaker_name,
             .text = dialogue.text, .cancellation = cancellation,
             .facing = facing,
             .trace = trace_, .request_id = line.request_id, .line_id = line.line_id, .context_sequence = line.context_sequence,
             .admission = std::move(admission), .on_terminal = std::move(on_terminal), .on_finish = std::move(on_finish),
+            .on_feedback = std::move(on_feedback),
             .recent_npc_pending = recent_npc, .preceding_player = preceding_player, .gesture = std::move(gesture),
+            .expression = std::move(expression),
             .drunk_until_ticks = drunk_until,
             .prepare_rechat = dialogue.timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready(),
             .music_song_intro = dialogue.music_song_intro,

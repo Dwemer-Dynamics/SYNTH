@@ -1,3 +1,4 @@
+#include "presentation/commonlib_face_animation.hpp"
 #include "presentation/dialogue_presentation.hpp"
 #include "presentation/speech_facing.hpp"
 #include "client/speech_facing_binding.hpp"
@@ -532,6 +533,74 @@ int main() try {
         runtime.animate_speech(speech);
         CHECK(speech_calls==2); // Old generation cannot clear a new runtime's face owner.
         CHECK(!once.pump(bound,runtime)); CHECK(attempts==2);
+    }
+    // Action feedback & consume HUD notice formatting (Flat + VR shared, never leaks untrusted text).
+    {
+        CHECK(consume_notice_for("Piper", "Nuka-Cola") == "[SYNTH] Piper consumes Nuka-Cola.");
+        CHECK(consume_notice_for("", "Nuka-Cola").empty() && consume_notice_for("Piper", "").empty());
+        CHECK(format_action_feedback_notice("unclear", "", "Piper") == "SYNTH: Please be more specific about the action.");
+        CHECK(format_action_feedback_notice("unavailable", "", "Piper") == "SYNTH: Could not process that action. Try again.");
+        CHECK(format_action_feedback_notice("item_missing", "Nuka-Cola", "Piper") == "[SYNTH] Piper has no Nuka-Cola.");
+        CHECK(format_action_feedback_notice("item_missing", "Deezer's Lemonade", "Preston") == "[SYNTH] Preston has no Deezer's Lemonade.");
+        CHECK(format_action_feedback_notice("item_missing", "", "Piper").empty());
+        CHECK(format_action_feedback_notice("item_missing", " Wine", "Piper").empty());
+        CHECK(format_action_feedback_notice("item_missing", "Wine ", "Piper").empty());
+        CHECK(format_action_feedback_notice("item_missing", "Wine\nInjection", "Piper").empty());
+        CHECK(format_action_feedback_notice("item_missing", "Wine<script>", "Piper").empty());
+        CHECK(format_action_feedback_notice("item_missing", std::string(41, 'a'), "Piper").empty());
+        CHECK(format_action_feedback_notice("item_missing", "Wine", "").empty());
+        CHECK(format_action_feedback_notice("unknown_code", "Wine", "Piper").empty());
+    }
+    // Server-resolved facial expressions & post-line ExpressionHoldSeconds (game-thread clock, VR-safe).
+    {
+        using namespace synth;
+        using namespace std::chrono_literals;
+        const core::WorldPose pose{{}, core::UnitVector3::from({0,1,0}), core::UnitVector3::from({0,0,1})};
+        adapters::detail::RuntimeBase runtime{adapters::flat_descriptor, [&](auto, auto) {
+            return adapters::detail::CapturedRuntimeValues{pose, std::nullopt, {}, {},
+                core::ActorSnapshot{0x14, "Player", {}, "Fallout4.esm", "save:a"}, {}, 100};
+        }, [](auto) {}, [](auto) { return runtime::RuntimeActionResult{}; }};
+        std::vector<std::optional<runtime::RuntimeSpeechFrame>> frames;
+        runtime.set_speech_pump([&](const auto& frame, bool) { frames.push_back(frame); });
+        core::CancellationSource turn{runtime.generation()};
+        auto caption_value = DialogueCaption{runtime.generation().value(), "Piper", "Great news!", turn.token()};
+        caption_value.expression = DialogueCaption::Expression{0x101, "happy", 0.8F, true};
+        const auto caption = std::make_shared<const DialogueCaption>(std::move(caption_value));
+        audio::PlaybackFrame playing{};
+        playing.generation = runtime.generation().value();
+        playing.utterance_id = "utt:1";
+        playing.speaker_id = "0x00000101";
+        playing.cancellation = turn.token();
+        playing.caption = caption;
+        playing.mouth = {};
+        CommonlibFaceAnimation face;
+        const auto t0 = CommonlibFaceAnimation::Clock::now();
+        face.pump(playing, 500, 1.0, t0, runtime, {}, 5, caption);
+        CHECK(frames.size() == 1 && frames.back().has_value());
+        CHECK(frames.back()->mouth[1] > 0.2F); // happy biases wide mouth shape scaled by strength
+        // Line ends: expression holds for 5 seconds with mouth visemes closed (only gentle expression bias).
+        face.pump(std::nullopt, 500, 1.0, t0 + 100ms, runtime, {}, 5);
+        CHECK(frames.size() == 2 && frames.back().has_value() && frames.back()->utterance_id == "hold/utt:1");
+        const float full_hold = frames.back()->mouth[1];
+        CHECK(full_hold > 0.2F && frames.back()->mouth[0] == 0.0F);
+        // Inside final 500ms of hold window: fades smoothly downward.
+        face.pump(std::nullopt, 500, 1.0, t0 + 4850ms, runtime, {}, 5);
+        CHECK(frames.size() == 3 && frames.back().has_value() && frames.back()->mouth[1] < full_hold);
+        // After 5 seconds: releases cleanly (nullopt closes all mouth channels).
+        face.pump(std::nullopt, 500, 1.0, t0 + 5100ms, runtime, {}, 5);
+        CHECK(frames.size() == 4 && !frames.back().has_value());
+        // With hold == 0: releases immediately when the line ends.
+        face.pump(playing, 500, 1.0, t0 + 6s, runtime, {}, 0, caption);
+        CHECK(frames.back().has_value());
+        face.pump(std::nullopt, 500, 1.0, t0 + 6100ms, runtime, {}, 0);
+        CHECK(!frames.back().has_value());
+        // Turn cancellation releases a held expression immediately.
+        face.pump(playing, 500, 1.0, t0 + 7s, runtime, {}, 5, caption);
+        face.pump(std::nullopt, 500, 1.0, t0 + 7100ms, runtime, {}, 5);
+        CHECK(frames.back().has_value());
+        turn.cancel();
+        face.pump(std::nullopt, 500, 1.0, t0 + 7200ms, runtime, {}, 5);
+        CHECK(!frames.back().has_value());
     }
     std::cout << "presentation tests passed: subtitles, facing binding, yaw, ownership, pause and cancellation\n";
 } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

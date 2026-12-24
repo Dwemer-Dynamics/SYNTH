@@ -223,6 +223,23 @@
         "speak_player_lines": {
           "$comment": "Optional silent-player subtitle reading-time gate: hold NPC reply only when speak_player_lines is true.",
           "type": "boolean"
+        },
+        "expression": {
+          "$ref": "#/$defs/expression"
+        },
+        "action_feedback": {
+          "$comment": "Optional fixed failure code shown as a HUD notice when this dialogue line finishes.",
+          "enum": [
+            "unclear",
+            "unavailable",
+            "item_missing"
+          ]
+        },
+        "action_feedback_item": {
+          "$comment": "Optional short plain item name paired with action_feedback == 'item_missing'.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
         }
       },
       "maxProperties": 64
@@ -259,6 +276,47 @@
         "form_id": {
           "type": "string",
           "pattern": "^0x(?!000000)[0-9A-F]{6}$"
+        }
+      }
+    },
+    "expression": {
+      "$comment": "Server-resolved facial expression for an NPC dialogue line (flat and VR). Older servers omit it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "emotion",
+        "strength",
+        "clear_on_end"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+        },
+        "emotion": {
+          "enum": [
+            "happy",
+            "sad",
+            "angry",
+            "fearful",
+            "surprised",
+            "puzzled",
+            "disgusted",
+            "neutral"
+          ]
+        },
+        "intensity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "strength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "clear_on_end": {
+          "type": "boolean"
         }
       }
     }
@@ -1011,6 +1069,94 @@
               "required": [
                 "music_song_intro"
               ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "expression: optional server-resolved facial expression appears only on dialogue lines",
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "expression"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "const": "dialogue"
+          },
+          "runtime_variant": {
+            "enum": [
+              "flat",
+              "vr"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "$comment": "action-feedback: fixed failure notice code appears only on dialogue lines",
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "action_feedback"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "const": "dialogue"
+          },
+          "runtime_variant": {
+            "enum": [
+              "flat",
+              "vr"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "$comment": "action-feedback-item: item name requires action_feedback == item_missing on a dialogue line",
+      "if": {
+        "properties": {
+          "payload": {
+            "required": [
+              "action_feedback_item"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "const": "dialogue"
+          },
+          "payload": {
+            "required": [
+              "action_feedback"
+            ],
+            "properties": {
+              "action_feedback": {
+                "const": "item_missing"
+              }
             }
           }
         }

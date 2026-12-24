@@ -49,6 +49,7 @@
                 "Voice & Face": [
                     ["Audio.AnimationResolution", "Resolution Of Lip Animations", "integer", "How often mouth shapes update. Lower values are smoother and use more CPU.", 50.0, 1500.0, 50.0],
                     ["Audio.AnimationIntensity", "Lip-Sync Intensity", "decimal", "Strength of mouth movement while NPCs speak. Lower this if mouths open too wide.", 0.0, 3.0, 0.1],
+                    ["Audio.ExpressionHoldSeconds", "Expression Hold Seconds", "integer", "Flat only. Seconds a line's facial expression stays after the line ends before releasing. 0 releases at once.", 0.0, 60.0, 1.0],
                     ["Audio.HeadTracking", "Hold Head Tracking", "toggle", "Flat only. Keep speaking NPCs looking at each other for the whole exchange."],
                     ["Audio.HeadTrackingReleaseSeconds", "Head Tracking Release", "integer", "Flat only. Seconds an NPC keeps looking after its last line. 0 releases at once.", 0.0, 60.0, 1.0]
                 ],

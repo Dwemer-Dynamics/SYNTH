@@ -1186,6 +1186,14 @@ json::Value describe(const pn::Payload& payload) {
                     {"idle_form_id", std::uint64_t{p.gesture->idle_form_id}}})});
             if (p.music_song_intro) description.emplace_back("music_song_intro", true);
             if (p.music_song) description.emplace_back("music_song", true);
+            if (p.expression) {
+                auto expr = pn::object({{"emotion", p.expression->emotion}, {"strength", static_cast<double>(p.expression->strength)},
+                    {"clear_on_end", p.expression->clear_on_end}});
+                if (!p.expression->name.empty()) expr.emplace_back("name", p.expression->name);
+                description.emplace_back("expression", json::Value{std::move(expr)});
+            }
+            if (!p.action_feedback.empty()) description.emplace_back("action_feedback", p.action_feedback);
+            if (!p.action_feedback_item.empty()) description.emplace_back("action_feedback_item", p.action_feedback_item);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::Action>) {
             auto description = pn::object({{"kind", "action"}, {"action_id", p.action_id}, {"idempotency_key", p.idempotency_key},

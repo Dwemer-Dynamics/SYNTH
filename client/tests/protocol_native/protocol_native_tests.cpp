@@ -2294,6 +2294,38 @@ int main(int argc,char** argv){
           "\"drunk_until_ticks\":1500000}}");
       if (std::get<Dialogue>(vr_drunk_line.payload).drunk_until_ticks != 1500000ULL)
         throw std::runtime_error{"VR dialogue drunk_until_ticks not decoded"};
+
+      // 6) Server-resolved facial expression and action_feedback decoding (Flat + VR, additive & backwards-compatible).
+      const auto expr_line = decode_line(
+          "{\"schema\":\"synth.response.line.v2\",\"protocol_version\":2,\"type\":\"dialogue\",\"line_id\":\"flat:d2\","
+          "\"request_id\":\"flat:r2\",\"turn_id\":\"flat:t2\",\"generation\":3,\"game\":\"fo4\",\"runtime_variant\":\"flat\","
+          "\"context_sequence\":7,\"payload\":{\"speaker\":{\"form_id\":\"0x00002F1F\",\"origin_plugin\":\"Fallout4.esm\","
+          "\"playthrough_id\":\"save-1\",\"display_name\":\"Piper\"},\"text\":\"Cheers!\","
+          "\"expression\":{\"name\":\"DialogueHappy\",\"emotion\":\"happy\",\"intensity\":0.66,\"strength\":0.8,\"clear_on_end\":true},"
+          "\"action_feedback\":\"item_missing\",\"action_feedback_item\":\"Nuka-Cola\"}}");
+      const auto& expr_dialogue = std::get<Dialogue>(expr_line.payload);
+      if (!expr_dialogue.expression || expr_dialogue.expression->emotion != "happy" ||
+          expr_dialogue.expression->name != "DialogueHappy" || !expr_dialogue.expression->clear_on_end ||
+          expr_dialogue.action_feedback != "item_missing" || expr_dialogue.action_feedback_item != "Nuka-Cola")
+        throw std::runtime_error{"dialogue expression or action_feedback not decoded"};
+      // Reject malformed expression and mismatched action_feedback_item.
+      const auto bad_line = [](std::string_view raw) {
+        try { (void)decode_line(raw); return false; } catch (const std::invalid_argument&) { return true; }
+      };
+      if (!bad_line(
+          "{\"schema\":\"synth.response.line.v2\",\"protocol_version\":2,\"type\":\"dialogue\",\"line_id\":\"flat:d3\","
+          "\"request_id\":\"flat:r3\",\"turn_id\":\"flat:t3\",\"generation\":3,\"game\":\"fo4\",\"runtime_variant\":\"flat\","
+          "\"context_sequence\":7,\"payload\":{\"speaker\":{\"form_id\":\"0x00002F1F\",\"origin_plugin\":\"Fallout4.esm\","
+          "\"playthrough_id\":\"save-1\",\"display_name\":\"Piper\"},\"text\":\"Nope.\","
+          "\"action_feedback\":\"unclear\",\"action_feedback_item\":\"Nuka-Cola\"}}"))
+        throw std::runtime_error{"action_feedback_item without item_missing was accepted"};
+      if (!bad_line(
+          "{\"schema\":\"synth.response.line.v2\",\"protocol_version\":2,\"type\":\"dialogue\",\"line_id\":\"flat:d4\","
+          "\"request_id\":\"flat:r4\",\"turn_id\":\"flat:t4\",\"generation\":3,\"game\":\"fo4\",\"runtime_variant\":\"flat\","
+          "\"context_sequence\":7,\"payload\":{\"speaker\":{\"form_id\":\"0x00002F1F\",\"origin_plugin\":\"Fallout4.esm\","
+          "\"playthrough_id\":\"save-1\",\"display_name\":\"Piper\"},\"text\":\"Nope.\","
+          "\"expression\":{\"emotion\":\"ecstatic\",\"strength\":0.8,\"clear_on_end\":true}}}"))
+        throw std::runtime_error{"unknown dialogue expression emotion was accepted"};
     }
   }
   std::cout<<"protocol native tests passed\n"; return 0;

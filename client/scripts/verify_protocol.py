@@ -341,6 +341,12 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         # Musician performance (music.performance.v1): spoken intro and full-duration sung performance markers.
         payload_schema["properties"]["music_song_intro"] = {"const": True}
         payload_schema["properties"]["music_song"] = {"const": True}
+        # Optional silent-player subtitle reading-time gate.
+        payload_schema["properties"]["speak_player_lines"] = {"type": "boolean"}
+        # Optional server-resolved facial expression and action feedback notices (additive, backwards-compatible).
+        payload_schema["properties"]["expression"] = {"$ref": "../../v2/schemas/response-line.schema.json#/$defs/expression"}
+        payload_schema["properties"]["action_feedback"] = {"enum": ["unclear", "unavailable", "item_missing"]}
+        payload_schema["properties"]["action_feedback_item"] = {"type": "string", "minLength": 1, "maxLength": 40}
     if value.get("schema") == "synth.event.v2" and payload_type == "context":
         catalog_path = PROTOCOL / "v2/schemas/context.schema.json"
         payload_schema = load_json(catalog_path)

@@ -176,22 +176,25 @@ private:
         ++applied_frames_;
     }
 
-    // Caller owns the native lock. Only restore channels not taken over by native/other animation.
+    // Caller owns the native lock. Close every mouth channel we drove and force FaceGen to flush
+    // final_expression so no viseme stays open on the face once the AI line ends.
     static void restore(FlatSpeechFaceView* face) {
         if (!applied_) return;
         if (!(face->native_lip && (face->lip_state == 1 || face->lip_state == 2))) {
             for (std::size_t i = 0; i < channels_.size(); ++i) {
                 const auto channel = channels_[i];
-                if (face->speech_expression[channel] == last_[i]) {
-                    const auto saved = std::isfinite(baseline_[i]) ? baseline_[i] : 0.0F;
-                    face->speech_expression[channel] = saved;
+                if (std::fabs(face->speech_expression[channel] - last_[i]) <= 1e-4F) {
+                    face->speech_expression[channel] = 0.0F;
                     const auto emotion = face->emotion_expression[channel];
-                    face->final_expression[channel] = std::clamp(std::max(saved, std::isfinite(emotion) ? emotion : 0.0F),0.0F,1.0F);
+                    face->final_expression[channel] = std::clamp(std::isfinite(emotion) ? emotion : 0.0F, 0.0F, 1.0F);
                 }
             }
             face->dirty = true;
+            face->force_update = true;
         }
         applied_ = false;
+        last_ = {};
+        baseline_ = {};
     }
 
     // Ordinary completion restores only still-owned channels on the same live handle/FaceGen object.

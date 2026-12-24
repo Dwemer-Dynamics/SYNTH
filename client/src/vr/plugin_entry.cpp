@@ -786,7 +786,7 @@ void pump_runtime_impl() {
         face_animation.pump(playback_frame,
                             configuration.audio.lip_animation_resolution,
                             configuration.audio.lip_animation_intensity,
-                            now, *runtime);
+                            now, *runtime, {}, configuration.audio.expression_hold_seconds, caption);
         session->drain_notifications(present_notification);
         if (session->halt_complete()) {
             invalidate_sessions();
