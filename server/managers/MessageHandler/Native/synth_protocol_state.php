@@ -142,8 +142,8 @@ function synth_protocol_assert_request_active(): void
     $db = \Synth\Bootstrap::db();
     synth_protocol_assert_owner_active($db, $event, synth_protocol_retains_gift_owner($event));
     $session = synth_protocol_session_id($event);
-    $request = strval($event['request_id']);
-    $generation = intval($event['generation']);
+    $request = strval($event['request_id'] ?? '');
+    $generation = intval($event['generation'] ?? 0);
     if (\Synth\Bootstrap::has('SYNTH_MIDDLETERM_JOB_LEASE')) {
         require_once dirname(__DIR__, 3).'/workers/Memory/Native/synth_middleterm_jobs.php';
         synth_middleterm_assert_lease($db);
@@ -154,7 +154,7 @@ function synth_protocol_assert_request_active(): void
         synth_tts_assert_job_lease($db,$speechLease);
     }
     $jobs = \Synth\Core\DbManager\Dao\WorkerJobDao::current($db);
-    $sequence = intval($event['context_sequence']);
+    $sequence = intval($event['context_sequence'] ?? 0);
     $turn = strval($event['turn_id'] ?? '');
     $lease = \Synth\Bootstrap::config('SYNTH_MEMORY_JOB_LEASE') ?? null;
     if (is_array($lease)) {
@@ -180,8 +180,8 @@ function synth_protocol_assert_request_active(): void
 // active turn and context sequence. Stale or cancelled requests throw the protocol cancellation.
 function synth_protocol_assert_owner_active($db, array $event, bool $mayRetainGift = false, bool $finishing = false): void
 {
-    $generation = intval($event['generation']);
-    $row = \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db)->ownerState(synth_protocol_session_id($event), strval($event['request_id']), $generation);
+    $generation = intval($event['generation'] ?? 0);
+    $row = \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db)->ownerState(synth_protocol_session_id($event), strval($event['request_id'] ?? ''), $generation);
     // Only the relationship worker can retain an exact completed gift receipt across turn rollover.
     $retainedGift=$mayRetainGift && ($row['state'] ?? '')==='complete'
         && ($row['error_code'] ?? null)===null;
@@ -191,8 +191,8 @@ function synth_protocol_assert_owner_active($db, array $event, bool $mayRetainGi
         || in_array($row['error_code'] ?? '',['turn_cancelled','request_cancelled'],true)
         || $row['runtime_state'] !== $runtimeState || intval($row['active_generation']) !== $generation
         || (!$retainedGift && synth_protocol_owns_dialogue_turn($event)
-            && (($row['active_turn_id'] ?? '') !== $event['turn_id']
-                || intval($row['active_turn_sequence']) !== intval($event['context_sequence'])))) {
+            && (($row['active_turn_id'] ?? '') !== strval($event['turn_id'] ?? '')
+                || intval($row['active_turn_sequence'] ?? 0) !== intval($event['context_sequence'] ?? 0)))) {
         throw new SYNTHProtocolCancelled('request_cancelled');
     }
 }

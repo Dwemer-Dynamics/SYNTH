@@ -56,7 +56,7 @@ final class QuestWitnessDao
         $rows = $this->connection()->fetchAllAssociative(
             'SELECT quest_name, objective_text, kind, stage, failed, gamets FROM public.core_quest_witness
              WHERE playthrough_id = ? AND upper(actor_form_id) = upper(?) AND lower(actor_origin_plugin) = lower(?)
-               AND (? = 0 OR gamets <= ?)
+               AND (CAST(? AS bigint) = 0 OR gamets <= ?)
              ORDER BY gamets DESC, id DESC LIMIT ' . max(1, $limit),
             [$playthroughId, $actorFormId, $actorPlugin, $gamets, $gamets]
         );

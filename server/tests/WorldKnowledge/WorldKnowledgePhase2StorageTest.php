@@ -50,7 +50,7 @@ require_once dirname(__DIR__, 2) . '/managers/WorldKnowledgeManager/Native/world
 
 /**
  * End-to-end PostgreSQL 17 verification for World Knowledge Phase 2A storage parity:
- * migration Version20270114100000 (fresh + pre-WK-2A upgrade + safe down/up), additive
+ * 1.0.0 baseline migration Version00000000000001 (fresh install + idempotent migrate), additive
  * core_worldknowledge_custom overlay, CatalogAdmin preview-digest sync & collision refusal,
  * CustomTransfer JSON export/import/remove, LegacyReview CSV/JSON conversion, DB-backed
  * PersonSubjects, bounded 1,000-slot request_id audit ring with zero PII, and WK-2B
@@ -79,8 +79,7 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
 
         $migrations = $db->fetchAll('SELECT version FROM synth_meta.doctrine_migration_versions ORDER BY version');
         $versions = array_map(static fn (array $r): string => (string) $r['version'], is_array($migrations) ? $migrations : []);
-        self::assertGreaterThanOrEqual(89, count($versions));
-        self::assertContains('Synth\\Migrations\\Version20270114100000', $versions);
+        self::assertSame(['Synth\\Migrations\\Version00000000000001'], $versions);
 
         // All 1,014 factory articles have deterministic 64-hex row_sha256 matching WorldKnowledgeImporter::rowSha256().
         $factoryCount = (int) ($db->fetchOne("SELECT COUNT(*) AS c FROM public.core_worldknowledge_article WHERE source_kind = 'factory' AND is_active")['c'] ?? 0);
@@ -121,21 +120,21 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
         self::assertSame(424, $status['supplements']['subjects']['csv_row_count']);
     }
 
-    public function testUpgradeFromPreWk2AMigratesCustomRowsLosslesslyAndSupportsSafeDown(): void
+    public function testBaselineSchemaInstallsWorldKnowledgeTablesEffectiveViewAndIdempotentMigrate(): void
     {
         $settings = \synthTestDatabaseSettings();
-        $upgradeDbName = 'wk2a_upgrade_' . bin2hex(random_bytes(4));
+        $baselineDbName = 'wk2a_baseline_' . bin2hex(random_bytes(4));
         $admin = self::connectToAdminDatabase();
-        $created = pg_query($admin, "CREATE DATABASE {$upgradeDbName} OWNER dwemer");
-        self::assertNotFalse($created, 'Failed to create temporary upgrade test database.');
-        pg_query($admin, "ALTER DATABASE {$upgradeDbName} SET search_path TO synth, synth_meta, public");
+        $created = pg_query($admin, "CREATE DATABASE {$baselineDbName} OWNER dwemer");
+        self::assertNotFalse($created, 'Failed to create temporary baseline test database.');
+        pg_query($admin, "ALTER DATABASE {$baselineDbName} SET search_path TO synth, synth_meta, public");
         pg_close($admin);
 
         try {
             $owner = \Synth\Core\Doctrine\SchemaMigrations::connect([
                 'host' => $settings['host'],
                 'port' => $settings['port'],
-                'dbname' => $upgradeDbName,
+                'dbname' => $baselineDbName,
                 'username' => $settings['user'],
                 'password' => $settings['password'],
             ]);
@@ -143,124 +142,94 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
                 'driver' => 'pgsql',
                 'host' => $settings['host'],
                 'port' => (int) $settings['port'],
-                'dbname' => $upgradeDbName,
+                'dbname' => $baselineDbName,
                 'user' => $settings['user'],
                 'password' => $settings['password'],
             ]);
             try {
-                // Bootstrap and revert to exact pre-WK-2A floor (Version20270113120900, 88 migrations).
+                // Fresh install applies the single 1.0.0 baseline migration cleanly and idempotently.
                 $owner->migrate();
-                $owner->revertTo('Synth\\Migrations\\Version20270113120900');
+                $owner->migrate();
 
-                $preCount = (int) $connection->fetchOne('SELECT COUNT(*) FROM synth_meta.doctrine_migration_versions');
-                self::assertSame(88, $preCount);
-                self::assertFalse((bool) $connection->fetchOne("SELECT to_regclass('public.core_worldknowledge_custom') IS NOT NULL"));
+                $versions = $connection->fetchFirstColumn('SELECT version FROM synth_meta.doctrine_migration_versions ORDER BY version');
+                self::assertSame(['Synth\\Migrations\\Version00000000000001'], $versions);
 
-                // Insert both a stock-replacing custom row (over an active factory topic) and a standalone custom row.
-                $factoryTopic = (string) $connection->fetchOne(
-                    "SELECT canonical_topic FROM public.core_worldknowledge_article WHERE source_kind = 'factory' AND is_active ORDER BY canonical_topic LIMIT 1"
+                foreach ([
+                    'public.core_worldknowledge_article',
+                    'public.core_worldknowledge_custom',
+                    'public.core_worldknowledge_catalog_state',
+                    'public.core_worldknowledge_subject',
+                    'public.core_worldknowledge_reader_tags',
+                    'public.core_worldknowledge_audit',
+                    'public.core_worldknowledge_update',
+                    'public.core_worldknowledge_update_rule',
+                    'public.core_worldknowledge_gameplay_state',
+                    'public.core_worldknowledge_gameplay_contact',
+                    'synth.worldknowledge_effective',
+                ] as $relation) {
+                    self::assertTrue(
+                        (bool) $connection->fetchOne('SELECT to_regclass(?) IS NOT NULL', [$relation]),
+                        "Expected 1.0.0 baseline relation {$relation} to exist."
+                    );
+                }
+
+                // Use the active catalog seeded by the 1.0.0 baseline (or insert one if empty) to test factory + addition composition.
+                $catalog = $connection->fetchAssociative(
+                    'SELECT catalog_id, catalog_version FROM public.core_worldknowledge_catalog WHERE is_active LIMIT 1'
                 );
-                self::assertNotSame('', $factoryTopic);
-
-                $connection->executeStatement(
-                    "DELETE FROM public.core_worldknowledge_article WHERE source_kind = 'custom' AND canonical_topic = ?",
-                    [$factoryTopic]
-                );
+                if (!is_array($catalog)) {
+                    $connection->executeStatement(
+                        "INSERT INTO public.core_worldknowledge_catalog
+                            (catalog_id, catalog_version, display_name, row_count, checksum_sha256, is_active, manifest)
+                         VALUES
+                            ('fallout-4-starter-official', '1.0.0', 'Fallout 4 Official Starter', 1, ?, TRUE, '{}'::jsonb)",
+                        [str_repeat('b', 64)]
+                    );
+                    $catalog = ['catalog_id' => 'fallout-4-starter-official', 'catalog_version' => '1.0.0'];
+                }
+                $factoryTopic = 'baseline_diamond_city';
                 $connection->executeStatement(
                     "INSERT INTO public.core_worldknowledge_article
-                        (topic, aliases, canonical_topic, topic_desc, knowledge_class, topic_desc_basic, knowledge_class_basic, tags, category, source_kind, is_active)
+                        (topic, aliases, canonical_topic, topic_desc, knowledge_class, topic_desc_basic, knowledge_class_basic, tags, category, source_kind, catalog_id, catalog_version, is_active, row_sha256)
                      VALUES
-                        (?, 'local alias', ?, 'Added advanced stock overlay note.', 'minutemen', 'Added basic stock overlay note.', 'commonwealth', 'custom_tag', 'location', 'custom', TRUE),
-                        ('bunker_seven_archive', 'bunker seven', 'bunker_seven_archive', 'Pre-war telemetry archive beneath Natick.', 'brotherhood_of_steel', 'Rumor of a sealed pre-war bunker.', 'common', 'archive', 'location', 'custom', TRUE)",
-                    [$factoryTopic, $factoryTopic]
+                        (?, 'the great green jewel', ?, 'Base advanced stock dossier.', 'minutemen', 'Base basic stock note.', 'common', 'settlement', 'location', 'factory', ?, ?, TRUE, ?)",
+                    [$factoryTopic, $factoryTopic, (string) $catalog['catalog_id'], (string) $catalog['catalog_version'], str_repeat('a', 64)]
                 );
-
-                // Upgrade to Version20270114100000.
-                $owner->migrate();
-
-                // Stock-replacing custom row migrated as kind='addition', source='legacy', zero data lost.
-                $addition = $connection->fetchAssociative(
-                    'SELECT topic, kind, source, basic_text, basic_tags, advanced_text, advanced_tags, aliases, tags, category, provenance FROM public.core_worldknowledge_custom WHERE topic = ?',
+                $connection->executeStatement(
+                    "INSERT INTO public.core_worldknowledge_custom
+                        (topic, kind, source, basic_text, basic_tags, advanced_text, advanced_tags, aliases, tags, category, provenance)
+                     VALUES
+                        (?, 'addition', 'manual', 'Added basic stock overlay note.', 'commonwealth', 'Added advanced stock overlay note.', 'minutemen', 'local alias', 'custom_tag', 'location', '{}'::jsonb),
+                        ('bunker_seven_archive', 'custom_only', 'manual', 'Rumor of a sealed pre-war bunker.', 'common', 'Pre-war telemetry archive beneath Natick.', 'brotherhood_of_steel', 'bunker seven', 'archive', 'location', '{}'::jsonb)",
                     [$factoryTopic]
                 );
-                self::assertIsArray($addition);
-                self::assertSame('addition', $addition['kind']);
-                self::assertSame('legacy', $addition['source']);
-                self::assertSame('Added basic stock overlay note.', $addition['basic_text']);
-                self::assertSame('commonwealth', $addition['basic_tags']);
-                self::assertSame('Added advanced stock overlay note.', $addition['advanced_text']);
-                self::assertSame('minutemen', $addition['advanced_tags']);
-                self::assertSame('local alias', $addition['aliases']);
-                self::assertSame('custom_tag', $addition['tags']);
-                self::assertSame('location', $addition['category']);
-
-                // Standalone custom row migrated as kind='custom_only', source='legacy', zero data lost.
-                $standalone = $connection->fetchAssociative(
-                    "SELECT topic, kind, source, basic_text, basic_tags, advanced_text, advanced_tags, aliases, tags, category FROM public.core_worldknowledge_custom WHERE topic = 'bunker_seven_archive'"
-                );
-                self::assertIsArray($standalone);
-                self::assertSame('custom_only', $standalone['kind']);
-                self::assertSame('legacy', $standalone['source']);
-                self::assertSame('Rumor of a sealed pre-war bunker.', $standalone['basic_text']);
-                self::assertSame('common', $standalone['basic_tags']);
-                self::assertSame('Pre-war telemetry archive beneath Natick.', $standalone['advanced_text']);
-                self::assertSame('brotherhood_of_steel', $standalone['advanced_tags']);
-                self::assertSame('bunker seven', $standalone['aliases']);
-
-                // Migrated rows in core_worldknowledge_article are cleanly marked inactive (preserved for down()).
-                $stillActive = (int) $connection->fetchOne(
-                    "SELECT COUNT(*) FROM public.core_worldknowledge_article WHERE source_kind = 'custom' AND is_active AND canonical_topic IN (?, 'bunker_seven_archive')",
-                    [$factoryTopic]
-                );
-                self::assertSame(0, $stillActive);
-
-                // Factory rows received deterministic row_sha256 backfill.
-                $unhashed = (int) $connection->fetchOne(
-                    "SELECT COUNT(*) FROM public.core_worldknowledge_article WHERE source_kind = 'factory' AND row_sha256 !~ '^[a-f0-9]{64}$'"
-                );
-                self::assertSame(0, $unhashed);
 
                 // synth.worldknowledge_effective composes factory + addition and surfaces custom_only.
                 $effectiveAddition = $connection->fetchAssociative(
-                    'SELECT topic_desc_basic, topic_desc FROM synth.worldknowledge_effective WHERE canonical_topic = ?',
+                    'SELECT topic_desc_basic, topic_desc, source_kind FROM synth.worldknowledge_effective WHERE canonical_topic = ?',
                     [$factoryTopic]
                 );
                 self::assertIsArray($effectiveAddition);
+                self::assertSame('factory', $effectiveAddition['source_kind']);
+                self::assertStringContainsString('Base basic stock note.', (string) $effectiveAddition['topic_desc_basic']);
                 self::assertStringContainsString('Added basic stock overlay note.', (string) $effectiveAddition['topic_desc_basic']);
+                self::assertStringContainsString('Base advanced stock dossier.', (string) $effectiveAddition['topic_desc']);
                 self::assertStringContainsString('Added advanced stock overlay note.', (string) $effectiveAddition['topic_desc']);
 
                 $effectiveStandalone = $connection->fetchAssociative(
-                    "SELECT topic_desc_basic, source_kind FROM synth.worldknowledge_effective WHERE canonical_topic = 'bunker_seven_archive'"
+                    "SELECT topic_desc_basic, topic_desc, source_kind FROM synth.worldknowledge_effective WHERE canonical_topic = 'bunker_seven_archive'"
                 );
                 self::assertIsArray($effectiveStandalone);
                 self::assertSame('custom', $effectiveStandalone['source_kind']);
                 self::assertSame('Rumor of a sealed pre-war bunker.', $effectiveStandalone['topic_desc_basic']);
-
-                // Safe down() rolls back cleanly and restores legacy custom rows to active state.
-                $owner->revertTo('Synth\\Migrations\\Version20270113120900');
-                self::assertFalse((bool) $connection->fetchOne("SELECT to_regclass('public.core_worldknowledge_custom') IS NOT NULL"));
-                $restored = (int) $connection->fetchOne(
-                    "SELECT COUNT(*) FROM public.core_worldknowledge_article WHERE source_kind = 'custom' AND is_active AND canonical_topic IN (?, 'bunker_seven_archive')",
-                    [$factoryTopic]
-                );
-                self::assertSame(2, $restored);
-
-                // Re-running up() succeeds cleanly and idempotently.
-                $owner->migrate();
-                self::assertSame(
-                    2,
-                    (int) $connection->fetchOne(
-                        "SELECT COUNT(*) FROM public.core_worldknowledge_custom WHERE topic IN (?, 'bunker_seven_archive')",
-                        [$factoryTopic]
-                    )
-                );
+                self::assertSame('Pre-war telemetry archive beneath Natick.', $effectiveStandalone['topic_desc']);
             } finally {
                 $connection->close();
                 $owner->close();
             }
         } finally {
             $adminCleanup = self::connectToAdminDatabase();
-            pg_query($adminCleanup, "DROP DATABASE IF EXISTS {$upgradeDbName} WITH (FORCE)");
+            pg_query($adminCleanup, "DROP DATABASE IF EXISTS {$baselineDbName} WITH (FORCE)");
             pg_close($adminCleanup);
         }
     }
@@ -855,203 +824,62 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
     }
 
     /**
-     * B2 + NB1 + NB2 regression on an isolated pre-WK-2A (Version20270113120900) database:
-     * - B2: 1,250 legacy core_worldknowledge_audit PII rows are purged before slot NOT NULL;
-     *       0 null-slot rows, 0 residual PII, 1,050 ring writes stay strictly at COUNT(*) === 1000.
-     * - NB1: down() preserves edited legacy rows AND post-upgrade manual/import custom rows in core_worldknowledge_article.
-     * - NB2: CatalogSync::readiness() detects 0 subject/reader_tag rows on upgraded DB and non-forced CatalogSync::sync() seeds them.
+     * B2 + NB2 regression on the 1.0.0 baseline (Version00000000000001):
+     * - B2: slot NOT NULL rejects NULL-slot writes, and 1,050 ring writes stay strictly at COUNT(*) === 1000 with zero NULL slots.
+     * - NB2: CatalogSync::readiness() detects 0 subject/reader_tag rows and non-forced CatalogSync::sync() re-seeds them cleanly.
      */
-    public function testUpgradePurgesLegacyAuditPiiPreservesCustomRowsOnDownAndSeedsSubjectsOnSync(): void
+    public function testBaselineAuditRingConstraintAndCatalogSyncSubjectSeeding(): void
     {
-        $settings = \synthTestDatabaseSettings();
-        self::resetSharedTestConnection();
+        $db = $this->freshPgDb();
 
-        $owner = \Synth\Core\Doctrine\SchemaMigrations::connect([
-            'host' => $settings['host'],
-            'port' => $settings['port'],
-            'dbname' => self::$testDatabaseName,
-            'username' => $settings['user'],
-            'password' => $settings['password'],
-        ]);
-        $connection = DriverManager::getConnection([
-            'driver' => 'pgsql',
-            'host' => $settings['host'],
-            'port' => (int) $settings['port'],
-            'dbname' => self::$testDatabaseName,
-            'user' => $settings['user'],
-            'password' => $settings['password'],
-        ]);
+        // Verify schema constraint rejects NULL slot writes on the 1.0.0 baseline.
+        $nullRejected = false;
         try {
-            // Revert the freshly bootstrapped test DB (which already has all 6 catalog packs synced in core_catalog_version)
-            // to the exact pre-WK-2A floor (Version20270113120900, 88 migrations).
-            $owner->revertTo('Synth\\Migrations\\Version20270113120900');
-
-            // B2: Seed 1,250 pre-upgrade legacy audit rows containing raw PII.
-            $connection->executeStatement('DELETE FROM public.core_worldknowledge_audit');
-            $connection->executeStatement(<<<'SQL'
-                INSERT INTO public.core_worldknowledge_audit (
-                    algorithm_version, status, request_type, npc_name, input_text, normalized_input,
-                    context_tags, tag_decisions, settings
-                )
-                SELECT
-                    'legacy-v1',
-                    'grounded',
-                    'conversation',
-                    'Preston Legacy PII ' || g,
-                    'Secret launch code 99123 row ' || g,
-                    'secret launch code 99123 row ' || g,
-                    '["secret_minutemen_cell"]'::jsonb,
-                    '[{"tag":"secret_minutemen_cell"}]'::jsonb,
-                    '{"secret_setting":"alpha-99123"}'::jsonb
-                  FROM generate_series(1, 1250) AS g
-                SQL);
-            self::assertSame(1250, (int) $connection->fetchOne('SELECT COUNT(*) FROM public.core_worldknowledge_audit'));
-
-            // Seed one legacy custom row for NB1 edit-before-down verification.
-            $connection->executeStatement(<<<'SQL'
-                INSERT INTO public.core_worldknowledge_article
-                    (topic, aliases, canonical_topic, topic_desc, knowledge_class, topic_desc_basic, knowledge_class_basic, tags, category, source_kind, is_active)
-                VALUES
-                    ('nb1_legacy_topic', 'nb1 legacy', 'nb1_legacy_topic', 'Old legacy advanced.', 'minutemen', 'Old legacy basic.', 'common', 'legacy', 'location', 'custom', TRUE)
-                SQL);
-
-            // Upgrade to Version20270114100000.
-            $owner->migrate();
-
-            // B2 assertions: 0 legacy null-slot rows, 0 residual PII, COUNT(*) <= 1000, slot is NOT NULL.
-            $postUpgradeCount = (int) $connection->fetchOne('SELECT COUNT(*) FROM public.core_worldknowledge_audit');
-            $nullSlots = (int) $connection->fetchOne('SELECT COUNT(*) FROM public.core_worldknowledge_audit WHERE slot IS NULL');
-            $piiHits = (int) $connection->fetchOne(
-                "SELECT COUNT(*) FROM public.core_worldknowledge_audit
-                  WHERE coalesce(npc_name, '') LIKE '%Preston%'
-                     OR input_text LIKE '%99123%'
-                     OR normalized_input LIKE '%99123%'
-                     OR context_tags::text LIKE '%secret_minutemen_cell%'
-                     OR tag_decisions::text LIKE '%secret_minutemen_cell%'
-                     OR settings::text LIKE '%alpha-99123%'"
+            Database::getEntityManager()->getConnection()->executeStatement(
+                "INSERT INTO public.core_worldknowledge_audit
+                    (slot, algorithm_version, status, request_type, input_text, normalized_input)
+                 VALUES (NULL, 'baseline-v1', 'no_match', 'conversation', '', '')"
             );
-            self::assertLessThanOrEqual(1000, $postUpgradeCount);
-            self::assertSame(0, $nullSlots);
-            self::assertSame(0, $piiHits);
-
-            // Verify schema constraint rejects NULL slot writes.
-            $nullRejected = false;
-            try {
-                $connection->executeStatement(
-                    "INSERT INTO public.core_worldknowledge_audit
-                        (slot, algorithm_version, status, request_type, input_text, normalized_input)
-                     VALUES (NULL, 'legacy-v1', 'no_match', 'conversation', '', '')"
-                );
-            } catch (\Throwable) {
-                $nullRejected = true;
-            }
-            self::assertTrue($nullRejected, 'slot NOT NULL constraint must reject NULL slots');
-
-            // Connect the runtime \sql session to the upgraded DB for ring writes (B2), CatalogSync (NB2), and custom edits (NB1).
-            $upgradeSql = $this->freshPgDb();
-
-            // B2: Write 1,050 ring rows -> exact COUNT(*) === 1000 and pageRing() never returns null-slot rows.
-            $auditDao = WorldknowledgeAuditDao::current($upgradeSql);
-            for ($i = 1; $i <= 1050; $i++) {
-                $uuid = sprintf('22222222-0000-4000-8000-%012d', $i);
-                self::assertTrue($auditDao->recordRing($uuid, 'ok', 'native', [
-                    ['topic' => 'diamond_city', 'why' => 'named', 'decision' => 'included', 'access' => 'basic'],
-                ]));
-            }
-            self::assertSame(1000, (int) ($upgradeSql->fetchOne('SELECT COUNT(*) AS c FROM public.core_worldknowledge_audit')['c'] ?? 0));
-            self::assertSame(0, (int) ($upgradeSql->fetchOne('SELECT COUNT(*) AS c FROM public.core_worldknowledge_audit WHERE slot IS NULL')['c'] ?? -1));
-            $page = WorldknowledgeAudit::pageRing(50, 0, null, null, $upgradeSql);
-            self::assertCount(50, $page['items']);
-            foreach ($page['items'] as $item) {
-                self::assertIsInt($item['slot']);
-                self::assertNotNull($item['request_id']);
-            }
-
-            // NB2: Upgraded DB starts with 0 subjects & 0 reader_tags -> readiness reports not ready,
-            // then non-forced CatalogSync::sync() seeds them cleanly!
-            $beforeReadiness = CatalogSync::readiness($upgradeSql);
-            self::assertFalse($beforeReadiness['ready']);
-            self::assertContains('worldknowledge_subjects', $beforeReadiness['empty']);
-            self::assertContains('worldknowledge_reader_tags', $beforeReadiness['empty']);
-
-            $serverRoot = dirname(__DIR__, 2);
-            $syncReport = CatalogSync::sync($upgradeSql, $serverRoot, false);
-            self::assertTrue($syncReport['readiness']['ready']);
-            self::assertSame(423, $syncReport['readiness']['counts']['worldknowledge_subjects']);
-            self::assertSame(154, $syncReport['readiness']['counts']['worldknowledge_reader_tags']);
-            $wkStatus = WorldKnowledgeCatalogState::status($upgradeSql);
-            self::assertSame(423, $wkStatus['subject_bindings']);
-            self::assertSame(154, $wkStatus['reader_tag_topics']);
-            self::assertArrayHasKey('subjects', $wkStatus['supplements']);
-
-            // NB1: Modify migrated legacy row AND create post-upgrade manual + import rows before down().
-            $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
-            $customDao = WorldKnowledgeCustomDao::current($upgradeSql);
-            $customDao->updateAuthored('nb1_legacy_topic', [
-                'basic_text' => 'Updated legacy basic after upgrade.',
-                'advanced_text' => 'Updated legacy advanced after upgrade.',
-            ], $now);
-            $customDao->insert([
-                'topic' => 'nb1_manual_topic',
-                'kind' => 'custom_only',
-                'source' => 'manual',
-                'basic_text' => 'Post-upgrade manual basic note.',
-                'basic_tags' => 'common',
-                'advanced_text' => 'Post-upgrade manual advanced note.',
-                'advanced_tags' => 'minutemen',
-                'aliases' => 'nb1 manual',
-                'tags' => 'manual',
-                'category' => 'location',
-                'provenance' => ['origin' => 'test'],
-            ], $now, $now);
-            $customDao->insert([
-                'topic' => 'nb1_import_topic',
-                'kind' => 'custom_only',
-                'source' => 'import',
-                'basic_text' => 'Post-upgrade imported basic note.',
-                'basic_tags' => 'common',
-                'advanced_text' => null,
-                'advanced_tags' => null,
-                'aliases' => 'nb1 import',
-                'tags' => 'import',
-                'category' => 'concept',
-                'provenance' => ['origin' => 'test_import'],
-            ], $now, $now);
-
-            $upgradeSql->close();
-            \Synth\Bootstrap::forget('db');
-            \sql::resetConnection();
-
-            // NB1: Run down() and verify edited legacy + manual + import rows are ALL preserved in core_worldknowledge_article.
-            $owner->revertTo('Synth\\Migrations\\Version20270113120900');
-            $preserved = $connection->fetchAllAssociative(
-                "SELECT canonical_topic, topic_desc_basic, topic_desc, aliases
-                   FROM public.core_worldknowledge_article
-                  WHERE source_kind = 'custom' AND is_active
-                    AND canonical_topic IN ('nb1_legacy_topic', 'nb1_manual_topic', 'nb1_import_topic')
-                  ORDER BY canonical_topic"
-            );
-            $byTopic = array_column($preserved, null, 'canonical_topic');
-            self::assertCount(3, $byTopic);
-            self::assertSame('Updated legacy basic after upgrade.', $byTopic['nb1_legacy_topic']['topic_desc_basic']);
-            self::assertSame('Updated legacy advanced after upgrade.', $byTopic['nb1_legacy_topic']['topic_desc']);
-            self::assertSame('Post-upgrade manual basic note.', $byTopic['nb1_manual_topic']['topic_desc_basic']);
-            self::assertSame('Post-upgrade manual advanced note.', $byTopic['nb1_manual_topic']['topic_desc']);
-            self::assertSame('Post-upgrade imported basic note.', $byTopic['nb1_import_topic']['topic_desc_basic']);
-
-            // Re-running up() migrates all 3 preserved rows right back into core_worldknowledge_custom.
-            $owner->migrate();
-            self::assertSame(
-                3,
-                (int) $connection->fetchOne(
-                    "SELECT COUNT(*) FROM public.core_worldknowledge_custom
-                      WHERE topic IN ('nb1_legacy_topic', 'nb1_manual_topic', 'nb1_import_topic')"
-                )
-            );
-        } finally {
-            $connection->close();
-            $owner->close();
+        } catch (\Doctrine\DBAL\Exception\DriverException $e) {
+            $nullRejected = str_contains($e->getMessage(), 'violates not-null constraint');
         }
+        self::assertTrue($nullRejected, 'slot NOT NULL constraint must reject NULL slots');
+
+        // B2: Write 1,050 ring rows -> exact COUNT(*) === 1000 and pageRing() never returns null-slot rows.
+        $db->execQuery('DELETE FROM public.core_worldknowledge_audit');
+        $auditDao = WorldknowledgeAuditDao::current($db);
+        for ($i = 1; $i <= 1050; $i++) {
+            $uuid = sprintf('22222222-0000-4000-8000-%012d', $i);
+            self::assertTrue($auditDao->recordRing($uuid, 'ok', 'native', [
+                ['topic' => 'diamond_city', 'why' => 'named', 'decision' => 'included', 'access' => 'basic'],
+            ]));
+        }
+        self::assertSame(1000, (int) ($db->fetchOne('SELECT COUNT(*) AS c FROM public.core_worldknowledge_audit')['c'] ?? 0));
+        self::assertSame(0, (int) ($db->fetchOne('SELECT COUNT(*) AS c FROM public.core_worldknowledge_audit WHERE slot IS NULL')['c'] ?? -1));
+        $page = WorldknowledgeAudit::pageRing(50, 0, null, null, $db);
+        self::assertCount(50, $page['items']);
+        foreach ($page['items'] as $item) {
+            self::assertIsInt($item['slot']);
+            self::assertNotNull($item['request_id']);
+        }
+
+        // NB2: Empty subject & reader_tag tables -> readiness reports not ready, then non-forced CatalogSync::sync() seeds them cleanly.
+        $db->execQuery('DELETE FROM public.core_worldknowledge_subject');
+        $db->execQuery('DELETE FROM public.core_worldknowledge_reader_tags');
+        $beforeReadiness = CatalogSync::readiness($db);
+        self::assertFalse($beforeReadiness['ready']);
+        self::assertContains('worldknowledge_subjects', $beforeReadiness['empty']);
+        self::assertContains('worldknowledge_reader_tags', $beforeReadiness['empty']);
+
+        $serverRoot = dirname(__DIR__, 2);
+        $syncReport = CatalogSync::sync($db, $serverRoot, false);
+        self::assertTrue($syncReport['readiness']['ready']);
+        self::assertSame(423, $syncReport['readiness']['counts']['worldknowledge_subjects']);
+        self::assertSame(154, $syncReport['readiness']['counts']['worldknowledge_reader_tags']);
+        $wkStatus = WorldKnowledgeCatalogState::status($db);
+        self::assertSame(423, $wkStatus['subject_bindings']);
+        self::assertSame(154, $wkStatus['reader_tag_topics']);
+        self::assertArrayHasKey('subjects', $wkStatus['supplements']);
     }
 
     /**

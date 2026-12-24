@@ -51,7 +51,7 @@
     --synth-control-lg: 44px;
     --synth-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
 
-    /* Spacing: the gap, padding and margin steps the pages use (chevo --chim-space-1..6). */
+    /* Spacing: the gap, padding and margin steps the pages use (--synth-space-1..7). */
     --synth-space-1: 4px;
     --synth-space-2: 6px;
     --synth-space-3: 8px;

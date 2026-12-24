@@ -10,8 +10,8 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'roleplay-memories', class: 'control-view roleplay-view', title: 'Memories', note: 'What NPCs remember in the selected playthrough, with the evidence behind each memory'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-diaries.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-memories.css?v=wp16-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-memory-edits.css?v=chim-memory-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-diaries.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-memories.css?v=wp16-1"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-memory-edits.css?v=1.0.0">{% endblock %}
 {% block page_body %}
 <div id="roleplay-content" class="memory-manager" data-content><p role="status">Loading memories…</p><noscript><p class="error">Memories needs JavaScript.</p></noscript></div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=activity-1" defer></script><script src="{{ ui_base_path }}/assets/journal-book.js?v=chim-memory-1" defer></script><script src="{{ ui_base_path }}/assets/roleplay-memories.js?v=chim-memory-1" defer></script><script src="{{ ui_base_path }}/assets/roleplay-memory-edits.js?v=chim-memory-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=activity-1" defer></script><script src="{{ ui_base_path }}/assets/journal-book.js?v=1.0.0" defer></script><script src="{{ ui_base_path }}/assets/roleplay-memories.js?v=1.0.0" defer></script><script src="{{ ui_base_path }}/assets/roleplay-memory-edits.js?v=1.0.0" defer></script>{% endblock %}

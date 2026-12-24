@@ -16,9 +16,15 @@ function removeAndReturnNext(&$array, $value) {
     return current($array);
 }
 
+function DMactiveProfileSlug(): string {
+    $raw = (string)(\Synth\Bootstrap::config("active_profile") ?? "72dc4b1c501563d149fec99eb45b45f1");
+    $clean = preg_replace('/[^A-Za-z0-9_-]/', '', $raw);
+    return ($clean !== null && $clean !== '') ? $clean : "72dc4b1c501563d149fec99eb45b45f1";
+}
+
 function DMgetCurrentModel() {
     
-    $lprof=\Synth\Bootstrap::config("active_profile") ?? "72dc4b1c501563d149fec99eb45b45f1"; // default profile: 72dc4b1c501563d149fec99eb45b45f1 = md5("The Narrator")
+    $lprof=DMactiveProfileSlug(); // default profile: 72dc4b1c501563d149fec99eb45b45f1 = md5("The Narrator")
     $file=dirname(__DIR__, 3).'/lib'.DIRECTORY_SEPARATOR."..".DIRECTORY_SEPARATOR."data".DIRECTORY_SEPARATOR."CurrentModel_{$lprof}.json";
     if (!file_exists($file) || getenv("PHPUNIT_TEST")) {
         DMsetCurrentModel(\Synth\Bootstrap::config("CONNECTORS")[0]);
@@ -33,7 +39,7 @@ function DMgetCurrentModel() {
 
 function DMgetCurrentModelFile() {
     
-    $lprof=\Synth\Bootstrap::config("active_profile") ?? "72dc4b1c501563d149fec99eb45b45f1"; 
+    $lprof=DMactiveProfileSlug();
     
     $file=dirname(__DIR__, 3).'/lib'.DIRECTORY_SEPARATOR."..".DIRECTORY_SEPARATOR."data".DIRECTORY_SEPARATOR."CurrentModel_{$lprof}.json";
     if (!file_exists($file)) {
@@ -57,7 +63,7 @@ function DMgetDefaultModelFile() {
             $model="openrouterjson";
             $file=$file_def;
             $cmj=file_put_contents($file,json_encode($model));
-            shell_exec("chmod 0777 {$file}");
+            @chmod($file, 0664);
         }
     }
     
@@ -66,14 +72,14 @@ function DMgetDefaultModelFile() {
 
 function DMsetCurrentModel($model='') {
 
-    $lprof=\Synth\Bootstrap::config("active_profile") ?? "72dc4b1c501563d149fec99eb45b45f1"; 
+    $lprof=DMactiveProfileSlug();
     
     $file=dirname(__DIR__, 3).'/lib'.DIRECTORY_SEPARATOR."..".DIRECTORY_SEPARATOR."data".DIRECTORY_SEPARATOR."CurrentModel_{$lprof}.json";
 
-    shell_exec("chmod 0777 {$file}");
     if (empty($model))
         $model="openrouterjson";
     $cmj=file_put_contents($file,json_encode($model));
+    @chmod($file, 0664);
 
 }
 

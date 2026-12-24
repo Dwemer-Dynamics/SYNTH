@@ -149,7 +149,7 @@ final class TimelineStateDao {
                 AND f.context_payload->'loaded_context' = jsonb_build_object('session_id', a.session_id,
                     'generation', a.generation, 'context_sequence', a.snapshot_sequence, 'playthrough_id', a.playthrough_id)
                 AND s.playthrough_id = f.playthrough_id AND jsonb_exists(s.capabilities, 'context.saved_anchor')
-                AND (? = 0 OR NOT EXISTS (SELECT 1 FROM public.core_runtime_context c WHERE c.playthrough_id = f.playthrough_id
+                AND (CAST(? AS bigint) = 0 OR NOT EXISTS (SELECT 1 FROM public.core_runtime_context c WHERE c.playthrough_id = f.playthrough_id
                     AND (c.session_id, c.generation) <> (f.session_id, f.generation)
                     AND c.received_at >= f.received_at))
             LIMIT 2

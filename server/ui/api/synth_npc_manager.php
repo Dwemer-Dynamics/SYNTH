@@ -1,20 +1,25 @@
 <?php
 
 require_once __DIR__ . '/../../lib/autoload.php';
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'management_request_guard.php';
 
-ob_start();
+if (!defined('SYNTH_NPC_MANAGER_NO_DISPATCH')) {
+    ob_start();
+}
 
 $enginePath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR;
 \Synth\Bootstrap::set('ENGINE_PATH', $enginePath);
 
 require_once $enginePath . 'lib' . DIRECTORY_SEPARATOR . 'runtime_bootstrap.php';
-synthRuntimeBootstrap($enginePath, [
-    'load_general_settings' => true,
-    'load_stt_connector' => false,
-    'load_tts_connector' => false,
-    'load_player_name' => true,
-    'load_narrator' => true,
-]);
+if (!defined('SYNTH_NPC_MANAGER_NO_DISPATCH')) {
+    synthRuntimeBootstrap($enginePath, [
+        'load_general_settings' => true,
+        'load_stt_connector' => false,
+        'load_tts_connector' => false,
+        'load_player_name' => true,
+        'load_narrator' => true,
+    ]);
+}
 
 require_once $enginePath . 'lib/legacy_logger.php';
 require_once $enginePath . 'managers/ContextManager/Native/utils_game_timestamp.php';
@@ -148,7 +153,7 @@ function synthNpcManagerHistory(array $input): array
     return [
         'npc' => ['id' => intval($npc['id'] ?? 0), 'name' => $npcName],
         'events' => $mergedEvents,
-        'relationship_change_count' => count($relationshipEvents),
+        'relationship_change_count' => 0,
         'filters' => [
             'selected_event_type' => $selectedEventType,
             'hidden_event_types' => $hiddenEventTypes,
@@ -245,36 +250,89 @@ function synthNpcManagerDeleteEvent(array $input): array
     return ['message' => 'Event deleted.', 'rowid' => $rowId];
 }
 
-try {
-    $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-    if ($method === 'GET') {
-        $operation = strtolower(trim((string)($_GET['operation'] ?? '')));
-        if ($operation === 'list') {
-            synthNpcManagerRespond(['success' => true, 'data' => synthNpcManagerList()]);
+function synthNpcManagerReadCsrfToken(): string
+{
+    $token = synthManagementCsrfToken();
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+    return $token;
+}
+
+/**
+ * Validates same-origin, Content-Type, body size, JSON object structure, and CSRF token for POST mutations.
+ *
+ * @param array<string, mixed> $server
+ * @param callable(mixed): bool|null $csrfValidator
+ * @return array{ok: true, input: array<string, mixed>}|array{ok: false, status: int, error: string}
+ */
+function synthNpcManagerValidatePostRequest(array $server, string $rawBody, ?callable $csrfValidator = null): array
+{
+    $refusal = synthManagementRequestRefusal($server, 'browser', true);
+    if ($refusal !== null) {
+        return ['ok' => false, 'status' => 403, 'error' => $refusal];
+    }
+    $contentType = strtolower(trim(explode(';', (string)($server['CONTENT_TYPE'] ?? ''))[0]));
+    if ($contentType !== 'application/json') {
+        return ['ok' => false, 'status' => 415, 'error' => 'Send a JSON request.'];
+    }
+    if (strlen($rawBody) > 65536) {
+        return ['ok' => false, 'status' => 413, 'error' => 'Request is too large.'];
+    }
+    $input = json_decode($rawBody, true, 16);
+    if (!is_array($input) || array_is_list($input)) {
+        return ['ok' => false, 'status' => 400, 'error' => 'Invalid JSON request'];
+    }
+    $token = $input['csrf_token'] ?? ($server['HTTP_X_CSRF_TOKEN'] ?? null);
+    if ($csrfValidator !== null) {
+        $valid = (bool)$csrfValidator($token);
+    } else {
+        $valid = synthManagementCsrfValid($token);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
         }
-        if ($operation === 'history') {
-            synthNpcManagerRespond(['success' => true, 'data' => synthNpcManagerHistory($_GET)]);
+    }
+    if (!$valid) {
+        return ['ok' => false, 'status' => 403, 'error' => 'Reload the page and try again.'];
+    }
+    return ['ok' => true, 'input' => $input];
+}
+
+if (!defined('SYNTH_NPC_MANAGER_NO_DISPATCH')) {
+    try {
+        $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        if ($method === 'GET') {
+            $operation = strtolower(trim((string)($_GET['operation'] ?? '')));
+            if ($operation === 'list') {
+                synthNpcManagerRespond(['success' => true, 'csrf_token' => synthNpcManagerReadCsrfToken(), 'data' => synthNpcManagerList()]);
+            }
+            if ($operation === 'history') {
+                synthNpcManagerRespond(['success' => true, 'csrf_token' => synthNpcManagerReadCsrfToken(), 'data' => synthNpcManagerHistory($_GET)]);
+            }
+            throw new InvalidArgumentException('Unsupported NPC manager operation');
+        }
+        if ($method !== 'POST') {
+            header('Allow: GET, POST');
+            synthNpcManagerRespond(['success' => false, 'error' => 'GET or POST is required'], 405);
+        }
+        $rawBody = (string)file_get_contents('php://input', false, null, 0, 65537);
+        $checked = synthNpcManagerValidatePostRequest($_SERVER, $rawBody);
+        if (!$checked['ok']) {
+            synthNpcManagerRespond(['success' => false, 'error' => $checked['error']], $checked['status']);
+        }
+        $input = $checked['input'];
+        $operation = strtolower(trim((string)($input['operation'] ?? '')));
+        if ($operation === 'inject_event') {
+            synthNpcManagerRespond(['success' => true, 'data' => synthNpcManagerInjectEvent($input)]);
+        }
+        if ($operation === 'delete_event') {
+            synthNpcManagerRespond(['success' => true, 'data' => synthNpcManagerDeleteEvent($input)]);
         }
         throw new InvalidArgumentException('Unsupported NPC manager operation');
+    } catch (InvalidArgumentException $error) {
+        synthNpcManagerRespond(['success' => false, 'error' => $error->getMessage()], 400);
+    } catch (Throwable $error) {
+        Logger::error('SYNTH NPC manager API failed: ' . $error->getMessage());
+        synthNpcManagerRespond(['success' => false, 'error' => 'Unable to process NPC manager request'], 500);
     }
-    if ($method !== 'POST') {
-        throw new InvalidArgumentException('GET or POST is required');
-    }
-    $input = json_decode((string)file_get_contents('php://input'), true);
-    if (!is_array($input)) {
-        throw new InvalidArgumentException('Invalid JSON request');
-    }
-    $operation = strtolower(trim((string)($input['operation'] ?? '')));
-    if ($operation === 'inject_event') {
-        synthNpcManagerRespond(['success' => true, 'data' => synthNpcManagerInjectEvent($input)]);
-    }
-    if ($operation === 'delete_event') {
-        synthNpcManagerRespond(['success' => true, 'data' => synthNpcManagerDeleteEvent($input)]);
-    }
-    throw new InvalidArgumentException('Unsupported NPC manager operation');
-} catch (InvalidArgumentException $error) {
-    synthNpcManagerRespond(['success' => false, 'error' => $error->getMessage()], 400);
-} catch (Throwable $error) {
-    Logger::error('SYNTH NPC manager API failed: ' . $error->getMessage());
-    synthNpcManagerRespond(['success' => false, 'error' => 'Unable to process NPC manager request'], 500);
 }

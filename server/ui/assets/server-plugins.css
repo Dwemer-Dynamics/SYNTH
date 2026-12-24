@@ -28,7 +28,7 @@
 .plugins-page .plugin-actions > :only-child { grid-column: 1 / -1; }
 .plugins-page .plugin-actions .btn-base { margin: 0 !important; }
 /* One button size for the page: the head bar, the list toggle and the card buttons. */
-.plugins-page :is(.chim-page-head-actions, .plugins-topics, .plugin-actions) .btn-base { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 108px; height: 36px; margin: 0; font-size: 13px; line-height: 1.2; text-decoration: none; white-space: nowrap; vertical-align: middle; }
+.plugins-page :is(.synth-page-head-actions, .plugins-topics, .plugin-actions) .btn-base { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 108px; height: 36px; margin: 0; font-size: 13px; line-height: 1.2; text-decoration: none; white-space: nowrap; vertical-align: middle; }
 .plugins-page .plugin-actions .btn-base { width: 100%; }
 .plugins-page .plugin-download { border-color: #2e9e5e !important; background: #1f7a46 !important; color: #fff !important; }
 .plugins-page .plugin-download:hover, .plugins-page .plugin-download:focus-visible { border-color: #3fbf75 !important; background: #258f53 !important; }

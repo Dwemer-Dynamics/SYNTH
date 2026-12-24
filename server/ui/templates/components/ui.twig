@@ -1,12 +1,12 @@
 {#
   Shared UI macros of the SYNTH dashboard. Import with {% import 'components/ui.twig' as ui %} inside the block that
   uses them. Each macro writes the class names the legacy pages already use for that component, so ui/css and the page
-  styles paint it the same way, and the .chim-* names sit beside the .synth-* ones so styles shared with chevo match
-  either. Text arguments are escaped; arguments named *_html are markup the caller has already built (captured with
-  {% set x %}...{% endset %}); they are printed as they are, so never pass request or database text in them.
+  styles paint it the same way using the shared .synth-* page-shell classes. Text arguments are escaped; arguments named
+  *_html are markup the caller has already built (captured with {% set x %}...{% endset %}); they are printed as they are,
+  so never pass request or database text in them.
 
   page_head(title, note, opts)
-    The one page header bar (ui/assets/page-shell.css): .page-header.chim-page-head.synth-page-head with the h1 title
+    The one page header bar (ui/assets/page-shell.css): .page-header.synth-page-head with the h1 title
     and the one-line purpose. opts: class (extra header classes), actions_html (buttons at the right end),
     focusable (tabindex="-1" on the h1, for pages whose script moves focus to it), title_id.
 
@@ -47,13 +47,13 @@
 
 {% macro page_head(title, note, opts) %}
 {% set o = {class: '', actions_html: '', focusable: false, title_id: null}|merge(opts|default({})) %}
-<div class="page-header chim-page-head synth-page-head{{ o.class ? ' ' ~ o.class : '' }}">
-    <h1{% if o.title_id %} id="{{ o.title_id }}"{% endif %} class="api-title chim-page-head-title synth-page-head-title"{% if o.focusable %} tabindex="-1"{% endif %}>{{ title }}</h1>
+<div class="page-header synth-page-head{{ o.class ? ' ' ~ o.class : '' }}">
+    <h1{% if o.title_id %} id="{{ o.title_id }}"{% endif %} class="api-title synth-page-head-title"{% if o.focusable %} tabindex="-1"{% endif %}>{{ title }}</h1>
 {% if note is not null and note != '' %}
-    <p class="page-subtitle chim-page-head-note synth-page-head-note">{{ note }}</p>
+    <p class="page-subtitle synth-page-head-note">{{ note }}</p>
 {% endif %}
 {% if o.actions_html %}
-    <div class="chim-page-head-actions synth-page-head-actions">{{ o.actions_html|raw }}</div>
+    <div class="synth-page-head-actions">{{ o.actions_html|raw }}</div>
 {% endif %}
 </div>
 {% endmacro %}
