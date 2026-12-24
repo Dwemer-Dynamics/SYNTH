@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -45,6 +46,8 @@ struct HttpRequest final {
     // Keep the request layout identical in the core library and both plugins.
     enum class Common { none, negotiate, star };
     Common common{};
+    // Optional X-Synth-Request marker (e.g. "diary-audio" on Flat).
+    std::string request_marker;
     // Present only on a manual isolated portrait PUT. Its matching capture consumes the upload once.
     struct Portrait final {
         std::string session, capture;
@@ -56,6 +59,7 @@ struct HttpResponse final {
     int status{};
     std::string content_type;
     std::string body;
+    std::optional<bool> synth_more;
 };
 
 enum class TransportFailure : unsigned char {

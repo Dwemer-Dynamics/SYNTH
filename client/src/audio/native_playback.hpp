@@ -125,6 +125,71 @@ public:
     }
     void start_dub(const core::CancellationToken& owner, const std::vector<std::int16_t>& samples, float volume);
 
+    // Dedicated centered diary output voice: independent of NPC dialogue queues, scales with VoiceVolume,
+    // and visible to any_playing()/idle() so open-mic remains gated while listening.
+    [[nodiscard]] bool play_diary_wav(std::shared_ptr<const std::vector<std::byte>> wav_bytes, float volume) noexcept {
+        if (!wav_bytes || wav_bytes->empty()) return false;
+        try {
+            auto wave = parse_wave(*wav_bytes);
+            auto* format = reinterpret_cast<const WAVEFORMATEX*>(wave.format.data());
+            std::unique_lock lock{mutex_};
+            if (terminal_ || engine_state_ == EngineState::failed) return false;
+            if (engine_state_ == EngineState::idle) start_engine_locked();
+            if (engine_state_ == EngineState::initializing) {
+                engine_condition_.wait_for(lock, std::chrono::seconds{2}, [this] {
+                    return terminal_ || engine_state_ == EngineState::ready || engine_state_ == EngineState::failed;
+                });
+            }
+            if (terminal_ || engine_state_ != EngineState::ready || engine_ == nullptr) return false;
+            destroy_diary_locked();
+            IXAudio2SourceVoice* voice{};
+            if (FAILED(engine_->CreateSourceVoice(&voice, format)) || voice == nullptr) return false;
+            const auto clamped_volume = std::clamp(volume, 0.0F, 2.0F);
+            if (FAILED(voice->SetVolume(clamped_volume * duck_))) {
+                voice->DestroyVoice();
+                return false;
+            }
+            if (format->nChannels == 1 && destination_channels_ >= 2) {
+                std::vector<float> matrix(destination_channels_, 0.0F);
+                const float center = std::sqrt(0.5F);
+                matrix[0] = center;
+                matrix[1] = center;
+                (void)voice->SetOutputMatrix(mastering_, 1, destination_channels_, matrix.data());
+            }
+            XAUDIO2_BUFFER buffer{};
+            buffer.Flags = XAUDIO2_END_OF_STREAM;
+            buffer.AudioBytes = wave.audio_bytes;
+            buffer.pAudioData = reinterpret_cast<const BYTE*>(wave.audio);
+            if (FAILED(voice->SubmitSourceBuffer(&buffer)) || FAILED(voice->Start())) {
+                (void)voice->Stop();
+                (void)voice->FlushSourceBuffers();
+                voice->DestroyVoice();
+                return false;
+            }
+            diary_voice_ = voice;
+            diary_bytes_ = std::move(wav_bytes);
+            diary_volume_ = clamped_volume;
+            return true;
+        } catch (...) {
+            return false;
+        }
+    }
+
+    void stop_diary_wav() noexcept {
+        std::scoped_lock lock{mutex_};
+        destroy_diary_locked();
+    }
+
+    [[nodiscard]] bool diary_playing() const noexcept {
+        std::scoped_lock lock{mutex_};
+        return diary_playing_locked();
+    }
+
+    [[nodiscard]] bool any_playing() const noexcept {
+        std::scoped_lock lock{mutex_};
+        return active_ != nullptr || !queued_.empty() || dub_.voice != nullptr || diary_playing_locked();
+    }
+
     [[nodiscard]] bool enqueue(NativeClip clip) {
         if (!clip.bytes || clip.bytes->empty() || clip.generation == 0 || clip.request_id.empty() ||
             clip.turn_id.empty() || clip.utterance_id.empty()) {
@@ -295,6 +360,7 @@ public:
                 std::scoped_lock lock{mutex_};
                 dub_.retire(current_generation, now);
                 filler_.retire(current_generation, now);
+                if (diary_voice_ && !diary_playing_locked()) destroy_diary_locked();
                 if (engine_state_ == EngineState::failed && !terminal_) {
                     // Drain one failed clip per frame instead of discarding its dialogue text.
                     if (!queued_.empty()) {
@@ -461,6 +527,7 @@ public:
                 clip.caption->mark_delivery(presentation::DialogueDelivery::discarded);
             dub_.clear();
             filler_.clear();
+            destroy_diary_locked();
             queued_.clear();
             // Retire the borrowed voice before its engine, while keeping the parent receipt first.
             const bool enrolled = started_enrolled_voice();
@@ -478,6 +545,7 @@ public:
             clip.caption->mark_delivery(presentation::DialogueDelivery::discarded, true);
         dub_.clear();
         filler_.clear();
+        destroy_diary_locked();
         queued_.clear();
         destroy_active(enrolled_voice_drained() ? VoiceEnd::completed : VoiceEnd::interrupted);
     }
@@ -510,6 +578,9 @@ public:
             const auto volume = active_->clip.spatial ? active_->spatial_volume : std::clamp(active_->clip.volume, 0.0F, 2.0F);
             (void)active_->voice->SetVolume(volume * duck_);
         }
+        if (diary_voice_) {
+            (void)diary_voice_->SetVolume(diary_volume_ * duck_);
+        }
     }
 
     // True once after pump skipped a mouth-busy held clip, for the host's notification.
@@ -531,7 +602,7 @@ public:
 
     [[nodiscard]] bool idle() const noexcept {
         std::scoped_lock lock{mutex_};
-        return queued_.empty() && !active_ && !dub_.voice;
+        return queued_.empty() && !active_ && !dub_.voice && !diary_playing_locked();
     }
 
     // The token of the current line once it has really started, zero before that and between lines.
@@ -1055,6 +1126,23 @@ private:
         active_.reset();
     }
 
+    [[nodiscard]] bool diary_playing_locked() const noexcept {
+        if (!diary_voice_ || terminal_) return false;
+        XAUDIO2_VOICE_STATE state{};
+        diary_voice_->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+        return state.BuffersQueued > 0;
+    }
+
+    void destroy_diary_locked() noexcept {
+        if (!diary_voice_) return;
+        (void)diary_voice_->Stop();
+        (void)diary_voice_->FlushSourceBuffers();
+        diary_voice_->DestroyVoice();
+        diary_voice_ = nullptr;
+        diary_bytes_.reset();
+        diary_volume_ = 1.0F;
+    }
+
     std::size_t capacity_{};
     IXAudio2* engine_{};
     IXAudio2MasteringVoice* mastering_{};
@@ -1077,6 +1165,9 @@ private:
     }
     FillerVoice filler_;
     FillerVoice dub_;
+    IXAudio2SourceVoice* diary_voice_{};
+    std::shared_ptr<const std::vector<std::byte>> diary_bytes_;
+    float diary_volume_{1.0F};
     std::deque<NativeClip> queued_;
     std::unique_ptr<Active> active_;
     EngineState engine_state_{EngineState::idle};

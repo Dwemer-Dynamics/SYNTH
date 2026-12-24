@@ -417,6 +417,13 @@ struct NarratorObjectBinding { std::string definition_id; NarratorObjectRef obje
 struct NarratorOffer { std::uint64_t offer_id{}; NarratorRef narrator; bool switch_selection{}; };
 // The answer to `/narrator read`: the readable's title and the passage read or reached, of all.
 struct NarratorReading { std::string title, status; std::uint64_t passage{}, passages{}; };
+struct NarratorDynamicProfile {
+    std::string personality;
+    std::string style;
+    std::string goals;
+    [[nodiscard]] bool empty() const noexcept { return personality.empty() && style.empty() && goals.empty(); }
+    bool operator==(const NarratorDynamicProfile&) const = default;
+};
 struct NarratorState {
     std::uint64_t state_id{};
     std::optional<NarratorRef> selected;
@@ -432,6 +439,7 @@ struct NarratorState {
     std::optional<NarratorOffer> offer;
     std::string guest_id;
     std::optional<NarratorReading> reading;
+    std::optional<NarratorDynamicProfile> dynamic_profile;
     // The unselected roster narrator an addressed turn or transcript answered for (`/narrator talk`).
     std::string addressed_id;
     // Only in a chorus turn's state (`/narrator chorus`, on narrator.conversation.v1): the members, lead voice first, the
@@ -776,7 +784,7 @@ inline bool narrator_trigger_kind(std::string_view value) noexcept {
         value == "smart_wait";
 }
 inline NarratorState narrator_state(const json::Value& value) {
-    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers", "offer", "guest_id", "reading", "addressed_id", "chorus", "routed_id", "via"});
+    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers", "offer", "guest_id", "reading", "dynamic_profile", "addressed_id", "chorus", "routed_id", "via"});
     NarratorState out{narrator_record_id(value, "state_id", 0), std::nullopt, {}, {}, {}, {}};
     if (const auto* selected = value.find("selected")) out.selected = narrator_ref(*selected);
     const auto& definitions = required(value, "definitions");
@@ -862,6 +870,14 @@ inline NarratorState narrator_state(const json::Value& value) {
                                       narrator_record_id(*reading, "passage"), narrator_record_id(*reading, "passages")};
         if ((out.reading->status != "reading" && out.reading->status != "finished" && out.reading->status != "stopped") ||
             out.reading->passage > out.reading->passages) throw std::invalid_argument{"invalid narrator reading"};
+    }
+    if (const auto* dynamic = value.find("dynamic_profile")) {
+        closed_object(*dynamic, {"personality", "style", "goals"});
+        NarratorDynamicProfile profile;
+        if (dynamic->find("personality")) profile.personality = bounded_text(*dynamic, "personality", 4000);
+        if (dynamic->find("style")) profile.style = bounded_text(*dynamic, "style", 2000);
+        if (dynamic->find("goals")) profile.goals = bounded_text(*dynamic, "goals", 1000);
+        if (!profile.empty()) out.dynamic_profile = std::move(profile);
     }
     if (value.find("next_cursor")) {
         out.next_cursor = text(value, "next_cursor");
@@ -2364,7 +2380,7 @@ struct RuntimeActorResult { std::string operation, runtime_actor_id, status, rea
 }
 // Private narrator requests (protocol/v2/schemas/narrator.schema.json). All three are bound to an acknowledged
 // context and require the negotiated capability set; a receipt names its exact reply and checkpoint.
-enum class NarratorAction { state, select, cancel, transcript, bind_object, retire, accept_offer, decline_offer, read };
+enum class NarratorAction { state, select, cancel, transcript, bind_object, retire, accept_offer, decline_offer, read, update_profile };
 enum class NarratorTurnKind { typed, voice, scene, trigger, guest };
 // One automatic cue (narrator.triggers.v1). Only a readable carries its note's text, and optionally a title. A
 // smart_wait (narrator.smart_wait.v1) carries the player's one-line description and the finished wait's game hours. An
@@ -2455,6 +2471,7 @@ inline std::string encode_narrator_command(const EventContext& context, Narrator
     auto payload = object({{"action", action == NarratorAction::state ? "state" : action == NarratorAction::select ? "select" :
         action == NarratorAction::transcript ? "transcript" : binds ? "bind_object" : retires ? "retire" :
         action == NarratorAction::accept_offer ? "accept_offer" : action == NarratorAction::decline_offer ? "decline_offer" :
+        action == NarratorAction::update_profile ? "update_profile" :
         reads ? "read" : "cancel"}});
     if (reads) payload.emplace_back("op", json::Value{std::string{read_op}});
     if (answers) payload.emplace_back("offer_id", json::Value{offer_id});

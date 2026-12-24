@@ -157,6 +157,18 @@ struct NarratorLibraryAnswer {
     }
 };
 
+// Read-only preview of the selected narrator's last generated dynamic profile fields on this save (#710).
+struct NarratorDynamicPreview final {
+    std::string personality;
+    std::string style;
+    std::string goals;
+
+    [[nodiscard]] bool empty() const noexcept {
+        return personality.empty() && style.empty() && goals.empty();
+    }
+    bool operator==(const NarratorDynamicPreview&) const = default;
+};
+
 class MenuNarrator final {
     using Clock = std::chrono::steady_clock;
     using Action = MenuBridgeCodec::NarratorAction;

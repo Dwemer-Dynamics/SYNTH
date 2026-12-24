@@ -1854,7 +1854,8 @@ void pump_runtime_impl(bool& dub_checked) {
             }
             const bool lifeDashboard = request->kind == Kind::server_life || request->kind == Kind::server_life_history;
             if (lifeDashboard || request->kind == Kind::server_home || request->kind == Kind::server_player ||
-                request->kind == Kind::server_narrators || request->kind == Kind::server_plugins) {
+                request->kind == Kind::server_narrators || request->kind == Kind::server_narrator_diary ||
+                request->kind == Kind::server_plugins) {
                 // Consume once after close. Never defer a browser launch across a focus change.
                 const auto& opening = request->target.session;
                 if (was_open && !flat_menu::captures_input() && !opening.is_cancelled() &&
@@ -1867,6 +1868,7 @@ void pump_runtime_impl(bool& dub_checked) {
                         request->kind == Kind::server_life_history ? Page::life_history :
                         request->kind == Kind::server_player ? Page::player :
                         request->kind == Kind::server_narrators ? Page::narrators :
+                        request->kind == Kind::server_narrator_diary ? Page::narrator_diary :
                         request->kind == Kind::server_plugins ? Page::plugins : Page::home;
                     // As in CHIM 4, the full dashboard (Server Home) opens in the web browser; the other pages open
                     // in the in-game server page, or in the web browser when PrismaUI can't show it.

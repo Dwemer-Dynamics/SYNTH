@@ -36,6 +36,37 @@ namespace synth::targeting {
            posture != "sleeping";
 }
 
+// Case-insensitive race EditorID fallback for synthetic snapshots where Actor::IsChild() was not populated.
+[[nodiscard]] inline bool race_contains_child_ci(std::string_view race_editor_id) noexcept {
+    constexpr std::string_view needle{"child"};
+    if (race_editor_id.size() < needle.size()) return false;
+    for (std::size_t i = 0; i + needle.size() <= race_editor_id.size(); ++i) {
+        bool match = true;
+        for (std::size_t j = 0; j < needle.size(); ++j) {
+            const auto ch = static_cast<unsigned char>(race_editor_id[i + j]);
+            if (static_cast<char>(std::tolower(ch)) != needle[j]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return true;
+    }
+    return false;
+}
+
+[[nodiscard]] inline bool is_child_actor(const core::ActorSnapshot& actor) noexcept {
+    return actor.is_child() || race_contains_child_ci(actor.race());
+}
+
+[[nodiscard]] inline bool child_activation_allowed(const core::ActorSnapshot& actor,
+                                                   config::ChildActivationMode mode,
+                                                   bool automatic) noexcept {
+    if (!is_child_actor(actor)) return true;
+    if (mode == config::ChildActivationMode::automatic) return true;
+    if (mode == config::ChildActivationMode::manual) return !automatic;
+    return false;
+}
+
 // Keep automatic activation conservative while allowing Fallout's conversational actor classes.
 [[nodiscard]] inline bool automatic_actor_class_supported(std::string_view race_editor_id,
                                                           bool include_creatures) {

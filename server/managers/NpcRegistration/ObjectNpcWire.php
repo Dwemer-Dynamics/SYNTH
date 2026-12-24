@@ -43,10 +43,11 @@ final class ObjectNpcWire
     public const GAME_VOICES = ['maleeventoned', 'maleboston', 'malerough', 'maleold', 'maleyoungeager', 'malebrute',
         'femaleeventoned', 'femaleboston', 'femalerough', 'femaleold', 'femaleyoungeager'];
 
-    /** The flat v2 lane that listed the capability; VR and v1 never may. */
+    /** Any flat or VR v2 lane that listed the capability; v1 never may. */
     public static function supported(array $event): bool
     {
-        return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+        return ($event['protocol_version'] ?? 1) === 2
+            && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
             && in_array(self::CAPABILITY, $event['capabilities'] ?? [], true);
     }
 

@@ -216,6 +216,15 @@ public:
             }
             wire_source = disable ? "manual_off" : "manual";
         }
+        if (wire_source != "manual_off" && snapshot) {
+            const auto found = std::ranges::find_if(snapshot->actors(), [&](const auto& candidate) {
+                return actor_key(identity(candidate)) == automatic_key;
+            });
+            if (found != snapshot->actors().end() &&
+                !targeting::child_activation_allowed(*found, configuration_.activation.children_mode, !manual)) {
+                return false;
+            }
+        }
         if(flat_automatic) {
             std::scoped_lock lock{activation_mutex_};
             if(!automatic_activation_cadence_.due(automatic_key,tasks::TaskLanes::Clock::now()))return false;
@@ -431,6 +440,7 @@ public:
                 const auto key = actor_key(identity(actor));
                 return std::ranges::find(deactivated_actors_, key) == deactivated_actors_.end() &&
                     std::ranges::find(active_quest_actors_, key) != active_quest_actors_.end() &&
+                    targeting::child_activation_allowed(actor, configuration_.activation.children_mode, false) &&
                     !cooling(key, now) && (!only || only(actor)) &&
                     targeting::dialogue_actor_available(actor) && actor.life_state() == "alive" &&
                     (actor.posture() == "normal" || actor.posture() == "sitting") &&
@@ -570,7 +580,9 @@ public:
                 hearing, configuration_.activation.automatic_hearing_distance,
                 [&](const auto& value) {
                     const auto key = actor_key(identity(value));
-                    return !is_deactivated(key) && !dialogue_.on_cooldown(key, observed_now);
+                    return !is_deactivated(key) &&
+                        targeting::child_activation_allowed(value, configuration_.activation.children_mode, true) &&
+                        !dialogue_.on_cooldown(key, observed_now);
                 });
             if (!pair || actor_key(identity(*pair->speaker)) != actor_key(actor) || !ambient_ready_()) return false;
         }

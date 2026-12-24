@@ -70,6 +70,16 @@
         master.hidden = false;
         byId('open-diaries')?.focus();
         command('diaryBack');
+    }, entry => {
+        const ticket = ++request;
+        command('diaryPlay', {entry}, ticket);
+        return ticket;
+    }, () => {
+        command('diaryStop');
+    }, () => {
+        if (!session || session.type !== 'masterMenuSetState' || destination || pendingClose || disconnected) return;
+        destination = 'serverNarratorDiary';
+        command('serverNarratorDiary');
     });
     // Create Character keeps the launcher frame; Back returns to the shortcuts.
     const creator = createCharacterCreator(byId, (operation, payload) => {
@@ -894,7 +904,7 @@
         const {opening, token, generation} = session;
         // The wheel allows only one outstanding chat transition. Its reply may still be queued.
         retireHud();
-        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverPlugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel', 'initializeStart', 'initializeStop', 'locationsExport', 'locationsStop', 'questsStopAll', 'npcActivate', 'npcDeactivate', 'npcPortrait', 'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow'].includes(destination);
+        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverNarratorDiary', 'serverPlugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel', 'initializeStart', 'initializeStop', 'locationsExport', 'locationsStop', 'questsStopAll', 'npcActivate', 'npcDeactivate', 'npcPortrait', 'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow'].includes(destination);
         const transition = awaitingChat && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
         // A retry must retain the original parent request even if chat has since opened.
         pendingClose ??= {action: 'close', opening, token, generation, request: ++request, ...transition};
@@ -1191,7 +1201,8 @@
             };
             byId('shortcuts').append(button);
         }
-        const books = {player: can('diary.player'), narrator: can('diary.narrator'), npc: can('diary.npc')};
+        const books = {player: can('diary.player'), narrator: can('diary.narrator'), npc: can('diary.npc'),
+            narratorWeb: can('browserHome') && (can('diary.narrator') || can('serverNarrators'))};
         if (books.player || books.narrator || books.npc) {
             const button = document.createElement('button');
             button.id = 'open-diaries';
@@ -3266,6 +3277,7 @@
         if (data.type === 'bglWrite') return life.receiveWrite(data);
         if (data.type === 'bglMap') return life.receiveMap(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
+        if (data.type === 'diaryAudioState') return diaries.audioState(data);
         if (data.type === 'creatorReply') return creator.receive(data);
         if (data.type === 'diaryPortrait') return diaries.portrait(data);
         if (data.type === 'menuScale') {
@@ -3391,7 +3403,7 @@
         const libraryTimeout = 22000;
 
         const controls = () => [...fields, profile, pick, byId('narrator-new'), byId('narrator-save'), byId('narrator-discard'),
-            byId('narrator-select'), byId('narrator-retire')];
+            byId('narrator-select'), byId('narrator-update-profile'), byId('narrator-retire')];
         const dirty = () => loaded && (fields.some(field => field.value !== field.dataset.saved) || profile.value !== profile.dataset.saved);
         const say = text => { status.textContent = text; };
         const name = id => state?.roster.find(row => row.id === id)?.name || rows.find(row => row.id === id)?.name || '';
@@ -3424,6 +3436,30 @@
             // A Make Active, Retire or save-and-apply still waiting for the narrator keeps both locked.
             byId('narrator-select').disabled = busy || !loaded || !shown || dirty() || reviewing || goalLocks ||
                 (state?.selected === shown && !!entry && entry.revision >= latest);
+            const updateBtn = byId('narrator-update-profile');
+            if (updateBtn) {
+                const isSelected = !!entry && shown === state?.selected;
+                updateBtn.hidden = !isSelected;
+                updateBtn.disabled = busy || !isSelected || dirty() || reviewing || goalLocks;
+            }
+            const dynamicBox = byId('narrator-dynamic-values');
+            if (dynamicBox) {
+                dynamicBox.replaceChildren();
+                const dyn = !!entry && shown === state?.selected && state?.dynamicProfile && typeof state.dynamicProfile === 'object'
+                    ? state.dynamicProfile : null;
+                const keys = dyn ? ['personality', 'style', 'goals'].filter(k => typeof dyn[k] === 'string' && dyn[k].trim()) : [];
+                dynamicBox.hidden = keys.length === 0;
+                if (keys.length > 0) {
+                    const intro = document.createElement('p');
+                    intro.textContent = 'Last dynamic update in this save. Only enabled fields are used.';
+                    dynamicBox.append(intro);
+                    for (const key of keys) {
+                        const line = document.createElement('div');
+                        line.textContent = key.charAt(0).toUpperCase() + key.slice(1) + ': ' + dyn[key];
+                        dynamicBox.append(line);
+                    }
+                }
+            }
             byId('narrator-retire').hidden = !state?.retire || !entry;
             byId('narrator-retire').disabled = busy || !entry || goalLocks;
             byId('narrator-discard').disabled = busy || !dirty();
@@ -3774,6 +3810,13 @@
             press('narratorSelect', {narrator: id}, null, next => next.selected === id &&
                 (next.roster.find(row => row.id === id)?.revision || 0) >= revision, {locks: true});
         };
+        if (byId('narrator-update-profile')) {
+            byId('narrator-update-profile').onclick = () => {
+                if (!shown || shown !== state?.selected || dirty()) return;
+                say('Updating dynamic profile for ' + name(shown) + '...');
+                press('narratorUpdateProfile', {}, null, next => !next.busy);
+            };
+        }
         byId('narrator-retire').onclick = () => ask('retire', 'Retire ' + name(shown) + ' from this save? The server keeps it, ' +
             'and an older save still has it.', 'Keep Narrator', 'Retire Narrator');
         byId('narrator-review-keep').onclick = () => {

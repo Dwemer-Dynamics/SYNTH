@@ -45,6 +45,8 @@ public:
     }
 
     [[nodiscard]] bool active() const { return action_.request != 0; }
+    [[nodiscard]] const std::string& current_role() const noexcept { return action_.role; }
+    [[nodiscard]] std::uint64_t current_actor() const noexcept { return read_actor_; }
 
     [[nodiscard]] bool current(const DiaryOpening& now) const {
         return opening.receipt && opening.receipt == now.receipt && (!opening.player || now.player) &&

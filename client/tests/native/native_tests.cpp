@@ -2,6 +2,12 @@
 #include "client/action_inventory.hpp"
 #include "client/actor_locks.hpp"
 #include "client/automatic_activation.hpp"
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include "client/context_publication.hpp"
+#endif
 #include "client/object_npcs.hpp"
 #include "client/order_action.hpp"
 #include "client/private_narrator.hpp"
@@ -21,6 +27,7 @@
 #include "features/bgl/BglMerchantRestock.h"
 #include "features/bgl/BglPositions.h"
 #include "features/books/PhysicalDiaries.h"
+#include "features/diary/DiaryAudioPlayer.h"
 #include "features/settings/NativeProfiles.h"
 #include "features/speech/LineTiming.h"
 #include "integration/native_api.hpp"
@@ -2464,6 +2471,212 @@ void test_a107_5_parity_pack() {
     }
 }
 
+void test_a108_4_vr_talking_objects_and_diary_audio() {
+    using namespace synth;
+
+    // 1. A107-OBJ-5: VR advertises npc.object.v1; neither flat nor VR advertises retired narrator.object.v1.
+#if defined(_WIN32)
+    const auto flat_caps = client::ContextPublication::capabilities(core::RuntimeVariant::flat);
+    const auto vr_caps = client::ContextPublication::capabilities(core::RuntimeVariant::vr);
+    CHECK(std::ranges::find(flat_caps, "npc.object.v1") != flat_caps.end());
+    CHECK(std::ranges::find(vr_caps, "npc.object.v1") != vr_caps.end());
+    CHECK(std::ranges::find(flat_caps, "narrator.object.v1") == flat_caps.end());
+    CHECK(std::ranges::find(vr_caps, "narrator.object.v1") == vr_caps.end());
+#endif
+
+    // 2. VR SynthClient negotiates object_npcs_ready() cleanly on v2 init ack.
+    struct VrObjWire final : client::IHttpTransport {
+        client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+            const auto req = json::parse(request.body);
+            const auto req_id = protocol_native::text(req, "request_id");
+            const auto turn_id = protocol_native::text(req, "turn_id");
+            const auto g = protocol_native::integer(req, "generation");
+            auto mk = [&](std::string type, std::string id, json::Value payload) {
+                return json::write(json::Value{protocol_native::object({
+                    {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                    {"type", std::move(type)}, {"line_id", std::move(id)},
+                    {"request_id", req_id}, {"turn_id", turn_id},
+                    {"generation", g}, {"game", "fo4"}, {"runtime_variant", "vr"},
+                    {"payload", std::move(payload)}, {"context_sequence", std::uint64_t{0}}
+                })}) + "\n";
+            };
+            std::string resp = mk("response_start", req_id + ":s",
+                json::Value{protocol_native::object({{"server_version", "0.1.0"}})});
+            resp += mk("status", req_id + ":st", json::Value{protocol_native::object({
+                {"code", "init_accepted"}, {"object_npcs", true}
+            })});
+            resp += mk("response_end", req_id + ":e", json::Value{protocol_native::object({{"status", "complete"}})});
+            return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(resp)}};
+        }
+        void cancel_all() noexcept override {}
+    };
+    VrObjWire vr_wire;
+    client::SynthClient vr_client{vr_wire, client::SessionOptions{
+        .runtime_session_id = "session:vr:obj",
+        .runtime_variant = "vr",
+        .client_version = "0.1.0",
+        .runtime_version = "1.2.72",
+        .capabilities = {"dialogue.text", "npc.object.v1"},
+        .protocol_version = 2}};
+    CHECK(vr_client.uses_object_npc_contract());
+    CHECK(vr_client.initialize(2, false).status == client::RequestStatus::complete);
+    CHECK(vr_client.object_npcs_ready());
+
+    // 3. PrivateNarrator: /narrator update parses to update_profile; /narrator object guides player to Item NPCs.
+    const auto update_cmd = client::PrivateNarrator::parse("/narrator update");
+    CHECK(update_cmd.has_value() && update_cmd->command == client::PrivateNarrator::Command::update_profile);
+    const auto retired_cmd = client::PrivateNarrator::parse("/narrator object");
+    CHECK(retired_cmd.has_value() && retired_cmd->command == client::PrivateNarrator::Command::object);
+    {
+        tasks::TaskLanes lanes{{tasks::LaneConfig{"network", 4, 1, 2}}, 1};
+        std::atomic_bool terminal{false};
+        client::ConversationHolds holds;
+        client::DialogueRequests requests{{
+            vr_client, lanes, terminal, holds,
+            [](const client::DialogueRequests::Snapshot&, const std::optional<protocol_native::Identity>&,
+               core::CancellationToken, const protocol_native::ControlSelection&) { return client::RequestOutcome{}; },
+            [](const protocol_native::Line&, const client::DialogueRequests::Snapshot&, const core::CancellationToken&) {},
+            [](const client::RequestOutcome&) { return false; },
+            [](std::string) {},
+            [](const client::RequestOutcome&) {},
+            {}
+        }};
+        core::CancellationSource cancel{RuntimeGeneration::initial()};
+        std::vector<std::string> notices;
+        client::PrivateNarrator narrator{{
+            vr_client, lanes, requests, terminal, cancel.token(),
+            [](const client::PrivateNarrator::Snapshot&, core::CancellationToken) {
+                return client::RequestOutcome{};
+            },
+            [](const protocol_native::Line&, const protocol_native::Dialogue&, const client::PrivateNarrator::Snapshot&,
+               const core::CancellationToken&, client::PrivateNarrator::TerminalHook) {},
+            [](std::uint64_t, const core::CancellationToken&) {},
+            [&](std::string text) { notices.push_back(std::move(text)); },
+            30'000,
+            {}
+        }};
+        const auto empty_snap = std::make_shared<core::RuntimeSnapshot>(
+            core::Game::fallout4, RuntimeVariant::vr, RuntimeGeneration::initial(), 1, SnapshotClock::now(),
+            WorldPose{Vec3{0, 0, 0}, UnitVector3::from(Vec3{1, 0, 0}), UnitVector3::from(Vec3{0, 0, 1})},
+            std::nullopt, std::nullopt, std::nullopt,
+            core::ActorSnapshot{0x14, "Player", {}, "Fallout4.esm", "save:vr"}, std::vector<core::ActorSnapshot>{});
+        narrator.object_command(empty_snap, {});
+        CHECK(!notices.empty() && notices.back().find("Item NPC") != std::string::npos);
+        lanes.shutdown();
+    }
+
+    // 4. #712 DiaryAudioPlayer: request encoding, multi-part WAV playback, cancellation, bounds & HTTP error mapping.
+    {
+        using synth::diary::DiaryAudioPlayer;
+        DiaryAudioPlayer::PlayRequest npc_req{
+            .generation = 2, .opening = 1, .request = 7,
+            .playthrough_id = "save:diary", .session_id = "sess:diary",
+            .author_kind = "npc", .character_id = 42, .definition_id = {}, .entry_id = 101};
+        const auto npc_json = json::parse(DiaryAudioPlayer::encode_request_body(npc_req, 0));
+        CHECK(protocol_native::text(npc_json, "author_kind") == "npc");
+        CHECK(npc_json.find("character_id")->as_uint64() == 42U);
+        CHECK(npc_json.find("entry_id")->as_uint64() == 101U);
+        CHECK(npc_json.find("part")->as_uint64() == 0U);
+
+        DiaryAudioPlayer::PlayRequest nar_req{
+            .generation = 2, .opening = 1, .request = 8,
+            .playthrough_id = "save:diary", .session_id = "sess:diary",
+            .author_kind = "narrator", .character_id = 0, .definition_id = "nd-1", .entry_id = 202};
+        const auto nar_json = json::parse(DiaryAudioPlayer::encode_request_body(nar_req, 31));
+        CHECK(protocol_native::text(nar_json, "definition_id") == "nd-1");
+        CHECK(nar_json.find("part")->as_uint64() == 31U);
+
+        bool bad_part_rejected = false;
+        try { (void)DiaryAudioPlayer::encode_request_body(npc_req, DiaryAudioPlayer::max_parts); }
+        catch (const std::invalid_argument&) { bad_part_rejected = true; }
+        CHECK(bad_part_rejected);
+
+        CHECK(DiaryAudioPlayer::is_wav_content_type("audio/wav"));
+        CHECK(DiaryAudioPlayer::is_wav_content_type("AUDIO/WAV; charset=binary"));
+        CHECK(!DiaryAudioPlayer::is_wav_content_type("application/json"));
+
+        // Multi-part playback (part 0 -> has_more=true, part 1 -> has_more=false).
+        std::atomic<int> played_parts{0};
+        std::atomic<int> stopped_calls{0};
+        std::atomic<bool> playing_flag{false};
+        DiaryAudioPlayer player({
+            .fetch = [](const DiaryAudioPlayer::PlayRequest&, std::uint32_t part, std::stop_token) {
+                DiaryAudioPlayer::FetchResult res;
+                res.ok = true;
+                res.http_status = 200;
+                res.content_type = "audio/wav";
+                res.has_more = (part == 0);
+                res.wav_bytes = {std::byte{'R'}, std::byte{'I'}, std::byte{'F'}, std::byte{'F'}};
+                return res;
+            },
+            .play_wav = [&](std::shared_ptr<const std::vector<std::byte>>) {
+                played_parts.fetch_add(1, std::memory_order_relaxed);
+                playing_flag.store(false, std::memory_order_release);
+                return true;
+            },
+            .is_playing = [&] { return playing_flag.load(std::memory_order_acquire); },
+            .stop_wav = [&] {
+                playing_flag.store(false, std::memory_order_release);
+                stopped_calls.fetch_add(1, std::memory_order_relaxed);
+            },
+        });
+        CHECK(player.play(npc_req));
+        for (int i = 0; i < 100 && player.active(); ++i) std::this_thread::sleep_for(5ms);
+        CHECK(!player.active());
+        CHECK(played_parts.load() == 2);
+        const auto final_status = player.poll_status();
+        CHECK(final_status.has_value() && final_status->state == "ready" && final_status->entry_id == 101);
+
+        // Immediate stop() cancels a slow fetch via std::stop_token.
+        std::atomic<bool> fetch_entered{false};
+        std::atomic<bool> fetch_saw_stop{false};
+        DiaryAudioPlayer cancel_player({
+            .fetch = [&](const DiaryAudioPlayer::PlayRequest&, std::uint32_t, std::stop_token tok) {
+                fetch_entered.store(true, std::memory_order_release);
+                for (int i = 0; i < 200 && !tok.stop_requested(); ++i) std::this_thread::sleep_for(5ms);
+                fetch_saw_stop.store(tok.stop_requested(), std::memory_order_release);
+                return DiaryAudioPlayer::FetchResult{};
+            },
+            .play_wav = [](auto) { return true; },
+            .is_playing = [] { return false; },
+            .stop_wav = [&] { stopped_calls.fetch_add(1, std::memory_order_relaxed); },
+        });
+        CHECK(cancel_player.play(npc_req));
+        for (int i = 0; i < 100 && !fetch_entered.load(std::memory_order_acquire); ++i) std::this_thread::sleep_for(5ms);
+        CHECK(fetch_entered.load(std::memory_order_acquire));
+        cancel_player.stop();
+        CHECK(fetch_saw_stop.load(std::memory_order_acquire));
+        CHECK(!cancel_player.active());
+
+        // HTTP 429 -> busy, non-WAV content-type -> error.
+        DiaryAudioPlayer busy_player({
+            .fetch = [](const DiaryAudioPlayer::PlayRequest&, std::uint32_t, std::stop_token) {
+                return DiaryAudioPlayer::FetchResult{false, 429, "voice_busy", "application/json", false, {}};
+            },
+            .play_wav = [](auto) { return true; },
+            .is_playing = [] { return false; },
+            .stop_wav = [] {},
+        });
+        CHECK(busy_player.play(npc_req));
+        for (int i = 0; i < 100 && busy_player.active(); ++i) std::this_thread::sleep_for(5ms);
+        const auto busy_st = busy_player.poll_status();
+        CHECK(busy_st.has_value() && busy_st->state == "busy");
+
+        DiaryAudioPlayer bad_ct_player({
+            .fetch = [](const DiaryAudioPlayer::PlayRequest&, std::uint32_t, std::stop_token) {
+                return DiaryAudioPlayer::FetchResult{true, 200, {}, "text/plain", false, {std::byte{'x'}}};
+            },
+            .play_wav = [](auto) { return true; },
+            .is_playing = [] { return false; },
+            .stop_wav = [] {},
+        });
+        CHECK(bad_ct_player.play(npc_req));
+        for (int i = 0; i < 100 && bad_ct_player.active(); ++i) std::this_thread::sleep_for(5ms);
+        const auto err_st = bad_ct_player.poll_status();
+        CHECK(err_st.has_value() && err_st->state == "error");
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -2485,6 +2698,7 @@ int main() {
         test_music_performance_client_round_trip_and_timeout_protection();
         test_object_npc_all_kinds_presence_lifecycle_and_cancel();
         test_a107_5_parity_pack();
+        test_a108_4_vr_talking_objects_and_diary_audio();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

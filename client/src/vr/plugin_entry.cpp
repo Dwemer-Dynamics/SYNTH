@@ -738,11 +738,13 @@ void pump_runtime_impl() {
         } else {
             location_catalog.reset();
         }
-        // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
+        // identity.runtime_actors and npc.object.v1: name asked-for 0xFF actors and pump Object NPC sync here.
         synth::adapters::commonlib::pump_runtime_actors();
         try {
-            if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty())
+            if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty()) {
+                session->pump_object_npcs(playthrough);
                 session->pump_runtime_actors(std::move(playthrough));
+            }
         } catch (...) {}
         log_conversation_trace();
         if (const auto target=session->rechat_capture_target()) {
@@ -1394,6 +1396,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     LifecycleAction action{LifecycleAction::none};
     switch (message->type) {
     case F4SE::MessagingInterface::kPreLoadGame:
+        synth::core::object_npc_store().clear();
         synth::adapters::commonlib::save_context_store.begin_load();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
@@ -1414,6 +1417,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         break;
     }
     case F4SE::MessagingInterface::kNewGame: {
+        synth::core::object_npc_store().clear();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
         try {
             identity = synth::adapters::commonlib::save_context_store.start_new_game(

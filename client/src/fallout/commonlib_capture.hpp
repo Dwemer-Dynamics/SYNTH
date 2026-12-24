@@ -1945,7 +1945,7 @@ private:
             if (pair.valid()) stats[index]=pair;
         }
     }
-    auto with_stats = std::move(captured).with_actor_stats(std::move(stats));
+    auto with_stats = std::move(captured).with_actor_stats(std::move(stats)).with_is_child(actor.IsChild());
 #if defined(SYNTH_WITH_F4SEVR)
     if (observation_handle) with_stats = std::move(with_stats).with_observation_handle(observation_handle);
 #else

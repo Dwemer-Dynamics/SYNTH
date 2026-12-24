@@ -1,9 +1,9 @@
 #pragma once
 
+#include "core/object_npc_store.hpp"
 #include "core/runtime_actors.hpp"
 #include "core/save_context.hpp"
 #if !defined(SYNTH_WITH_F4SEVR)
-#include "core/object_npc_store.hpp"
 #include "features/bgl/BglMerchantRestock.h"
 #include "features/books/PhysicalDiaries.h"
 #include <vector>
@@ -67,10 +67,10 @@ inline void save_context_callback(const F4SE::SerializationInterface* serializat
             if (dialogue)
                 (void)serialization->WriteRecord(core::vanilla_dialogue_record_type, core::vanilla_dialogue_record_version,
                                                  &*dialogue, 1);
-#if !defined(SYNTH_WITH_F4SEVR)
             try {
                 (void)core::write_object_npcs(*serialization, core::object_npc_store());
             } catch (...) {}
+#if !defined(SYNTH_WITH_F4SEVR)
             try {
                 const auto [diar_ver, diar_bytes] = PhysicalDiaries::get().serialize();
                 if (diar_ver == PhysicalDiaries::RECORD_VERSION && !diar_bytes.empty()) {
@@ -95,8 +95,8 @@ inline void save_context_callback(const F4SE::SerializationInterface* serializat
 // becomes active. A missing interface or any exception stages a malformed outcome through the claim.
 inline void load_context_callback(const F4SE::SerializationInterface* serialization) noexcept {
     try {
-#if !defined(SYNTH_WITH_F4SEVR)
         try { core::object_npc_store().clear(); } catch (...) {}
+#if !defined(SYNTH_WITH_F4SEVR)
         try { PhysicalDiaries::get().reset(); } catch (...) {}
         try { BglMerchantRestock::get().reset(); } catch (...) {}
 #endif
@@ -104,9 +104,9 @@ inline void load_context_callback(const F4SE::SerializationInterface* serializat
             [](const F4SE::SerializationInterface& source, std::uint32_t type, std::uint32_t version, std::uint32_t length) {
                 if (type == core::runtime_actors_record_type)
                     (void)core::read_runtime_actors(source, version, length, core::runtime_actor_store());
-#if !defined(SYNTH_WITH_F4SEVR)
                 else if (type == core::object_npc_record_type)
                     (void)core::read_object_npcs(source, version, length, core::object_npc_store());
+#if !defined(SYNTH_WITH_F4SEVR)
                 else if (type == PhysicalDiaries::RECORD_TYPE) {
                     if (length <= PhysicalDiaries::CAPACITY * sizeof(std::uint32_t)) {
                         std::vector<std::uint8_t> buf(length);
@@ -136,8 +136,8 @@ inline void revert_context_callback(const F4SE::SerializationInterface*) noexcep
     bool revoked{};
     try { revoked = save_context_store.revert(); } catch (...) {}
     try { core::runtime_actor_store().clear(); } catch (...) {}
-#if !defined(SYNTH_WITH_F4SEVR)
     try { core::object_npc_store().clear(); } catch (...) {}
+#if !defined(SYNTH_WITH_F4SEVR)
     try { PhysicalDiaries::get().reset(); } catch (...) {}
     try { BglMerchantRestock::get().reset(); } catch (...) {}
 #endif

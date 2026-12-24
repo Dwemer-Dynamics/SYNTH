@@ -25,6 +25,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <charconv>
 #include <functional>
 #include <memory>
@@ -391,9 +392,10 @@ public:
     [[nodiscard]] bool npc_hypnosis_ready() const noexcept {
         return npc_hypnosis_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
-    // Object NPCs (npc.object.v1): flat v2 only, granted by an init acknowledgement that carried object_npcs.
+    // Object NPCs (npc.object.v1): flat or VR v2, granted by an init acknowledgement that carried object_npcs.
     [[nodiscard]] bool uses_object_npc_contract() const noexcept {
-        return options_.protocol_version == 2 && options_.runtime_variant == "flat" &&
+        return options_.protocol_version == 2 &&
+            (options_.runtime_variant == "flat" || options_.runtime_variant == "vr") &&
             std::ranges::find(options_.capabilities, "npc.object.v1") != options_.capabilities.end();
     }
     [[nodiscard]] bool speech_gestures_ready() const noexcept {
@@ -971,7 +973,7 @@ public:
                 status->code.ends_with("_accepted") && status->speech_gesture &&
                 std::ranges::find(options_.capabilities, "speech.gesture.v1") != options_.capabilities.end(),
                 std::memory_order_release);
-            object_npcs_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            object_npcs_negotiated_.store((supported_init || vr_init) && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->object_npcs && uses_object_npc_contract(),
                 std::memory_order_release);
             // `/place` reads the position over game RPC, so the server grants it only with rpc.game listed (flat and VR).
@@ -2088,6 +2090,59 @@ private:
 
 #if !defined(SYNTH_WITH_F4SEVR)
 public:
+    // Flat-only binary WAV fetch for on-demand Diary Audio playback (POST /api/v1/diary/audio).
+    // Guarded out of SYNTH_WITH_F4SEVR so zero diary-audio route strings leak into SYNTHVR.dll.
+    struct DiaryAudioFetch final {
+        bool ok{};
+        int http_status{};
+        std::string error_code;
+        std::string content_type;
+        bool has_more{};
+        std::vector<std::byte> wav_bytes;
+    };
+
+    [[nodiscard]] DiaryAudioFetch fetch_diary_audio(std::string body, const Cancelled& stopped = {}) {
+        DiaryAudioFetch out;
+        if (halted_.load(std::memory_order_acquire) || body.empty() || body.size() > 4096U) return out;
+        try {
+            HttpRequest request;
+            request.method = HttpMethod::post;
+            request.target = "/api/v1/diary/audio";
+            request.content_type = "application/json";
+            request.body = std::move(body);
+            request.timeout_ms = 60'000U;
+            request.accept = "audio/wav, application/json";
+            request.maximum_response_bytes = 8U * 1024U * 1024U;
+            request.request_marker = "diary-audio";
+            const Cancelled cancel = [this, &stopped] {
+                return halted_.load(std::memory_order_acquire) || (stopped && stopped());
+            };
+            auto result = transport_.send(request, cancel);
+            if (!result.delivered()) return out;
+            out.http_status = result.response.status;
+            out.content_type = std::move(result.response.content_type);
+            out.has_more = result.response.synth_more.value_or(false);
+            if (result.response.status == 200) {
+                out.ok = true;
+                out.wav_bytes.resize(result.response.body.size());
+                if (!result.response.body.empty()) {
+                    std::memcpy(out.wav_bytes.data(), result.response.body.data(), result.response.body.size());
+                }
+                return out;
+            }
+            if (!result.response.body.empty() && result.response.body.size() <= 4096U) {
+                try {
+                    const auto parsed = json::parse(result.response.body, {4096, 4, 512, 8, 16});
+                    if (const auto* err = parsed.find("error"); err && err->is_string()) {
+                        out.error_code = err->as_string();
+                    } else if (const auto* code = parsed.find("code"); code && code->is_string()) {
+                        out.error_code = code->as_string();
+                    }
+                } catch (...) {}
+            }
+        } catch (const std::exception&) {}
+        return out;
+    }
 #endif
     // Worker-only private narrator request bound to an acknowledged context of this generation. Narrator lines are
     // accepted only on a negotiated session; a transport failure leaves the outcome unknown. Never retried here.

@@ -590,6 +590,30 @@ void talking_object_tests(const std::string& root) {
     require(json::write(pn::required(pn::required(json::parse(pn::encode_narrator_turn(context,runtime)),"payload"),"object")).find("\"ref_plugin\":null")!=std::string::npos,"runtime object keeps a null plugin");
     runtime.object->ref_plugin="Fallout4.esm";
     require(refused([&]{return pn::encode_narrator_turn(context,runtime);}),"plugin with a runtime id");
+
+    // #710 Narrator update_profile command & optional dynamic_profile on narrator_state.
+    pn::EventContext dyn_ctx{"session:flat:fixture","narrator-dyn-1","narrator-turn-dyn-1","flat","0.1.0","1.11.240",3,
+        {"context.saved_anchor","dialogue.text","dialogue.turn_ownership","narrator.private.v1"},2,7};
+    const auto upd = json::parse(pn::encode_narrator_command(dyn_ctx, pn::NarratorAction::update_profile));
+    const auto& upd_payload = pn::required(upd, "payload");
+    require(pn::text(upd_payload, "action") == "update_profile" && !upd_payload.find("definition_id"),
+        "update_profile command payload");
+    require(refused([&]{return pn::encode_narrator_command(dyn_ctx, pn::NarratorAction::update_profile, definition);}),
+        "update_profile must reject definition_id");
+
+    const auto dyn_line = pn::decode_line(
+        R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"narrator_state","line_id":"r:ns","request_id":"r","turn_id":"t","generation":3,"game":"fo4","runtime_variant":"flat","payload":{"state_id":14,"definitions":[],"transcript":[],"dynamic_profile":{"personality":"Dry and watchful.","style":"Short noir sentences.","goals":"Keep the Sole Survivor alive."}},"context_sequence":7})");
+    const auto& dyn_state = std::get<pn::NarratorState>(dyn_line.payload);
+    require(dyn_state.dynamic_profile.has_value() &&
+        dyn_state.dynamic_profile->personality == "Dry and watchful." &&
+        dyn_state.dynamic_profile->style == "Short noir sentences." &&
+        dyn_state.dynamic_profile->goals == "Keep the Sole Survivor alive.",
+        "dynamic_profile decode failed");
+    const auto bad_dyn_extra = [&]{
+        return pn::decode_line(
+            R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"narrator_state","line_id":"r:ns","request_id":"r","turn_id":"t","generation":3,"game":"fo4","runtime_variant":"flat","payload":{"state_id":14,"definitions":[],"transcript":[],"dynamic_profile":{"personality":"Ok","unknown":"nope"}},"context_sequence":7})");
+    };
+    require(refused(bad_dyn_extra), "dynamic_profile must reject unknown keys");
 }
 
 void native_turn_receipt_tests(const std::string& root) {

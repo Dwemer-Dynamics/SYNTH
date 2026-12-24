@@ -348,6 +348,10 @@ private:
             headers += L"Accept: " + detail::utf8_to_wide(request.accept) + L"\r\n";
         if (!request.binding.empty())
             headers += L"X-SYNTH-Binding: " + detail::utf8_to_wide(request.binding) + L"\r\n";
+#if !defined(SYNTH_WITH_F4SEVR)
+        if (!request.request_marker.empty())
+            headers += L"X-Synth-Request: " + detail::utf8_to_wide(request.request_marker) + L"\r\n";
+#endif
         if (!request.portrait.capture.empty()) {
             headers += L"X-SYNTH-Portrait-Session: " + detail::utf8_to_wide(request.portrait.session) + L"\r\n";
             headers += L"X-SYNTH-Portrait-Generation: " + std::to_wstring(request.portrait.generation) + L"\r\n";
@@ -420,6 +424,11 @@ private:
             return failure_from_last_error(epoch);
         response.status = static_cast<int>(status);
         response.content_type = query_content_type(handle);
+#if !defined(SYNTH_WITH_F4SEVR)
+        if (const auto more = query_custom_header(handle, L"X-Synth-More"); !more.empty()) {
+            response.synth_more = (more == "1");
+        }
+#endif
 
         for (;;) {
             if (stopped()) return {TransportFailure::cancelled, {}};
@@ -506,6 +515,19 @@ private:
         while (!value.empty() && value.back() == L'\0') value.pop_back();
         return detail::wide_to_utf8(value);
     }
+
+#if !defined(SYNTH_WITH_F4SEVR)
+    [[nodiscard]] static std::string query_custom_header(HINTERNET request, const wchar_t* name) {
+        DWORD size{};
+        WinHttpQueryHeaders(request, WINHTTP_QUERY_CUSTOM, name, nullptr, &size, WINHTTP_NO_HEADER_INDEX);
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || size < sizeof(wchar_t)) return {};
+        std::wstring value(size / sizeof(wchar_t), L'\0');
+        if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CUSTOM, name, value.data(), &size, WINHTTP_NO_HEADER_INDEX))
+            return {};
+        while (!value.empty() && value.back() == L'\0') value.pop_back();
+        return detail::wide_to_utf8(value);
+    }
+#endif
 
     [[nodiscard]] HttpResult failure_from_last_error(std::uint64_t cancellation_epoch,
                                                      DWORD error = GetLastError()) const noexcept {

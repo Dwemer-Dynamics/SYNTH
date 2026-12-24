@@ -91,6 +91,9 @@ struct HotkeysConfig {
     std::uint32_t item_npc{};
 };
 
+// [AutoActivate] ChildrenMode: 0 = Auto, 1 = Manual (default), 2 = Off.
+enum class ChildActivationMode : std::uint8_t { automatic = 0, manual = 1, off = 2 };
+
 struct ActivationConfig {
     bool operator==(const ActivationConfig&) const = default;
     bool enabled{true};
@@ -103,6 +106,7 @@ struct ActivationConfig {
     bool walls_block_hearing{};
     bool include_hostile{};
     bool include_creatures{};
+    ChildActivationMode children_mode{ChildActivationMode::manual};
 };
 
 struct BehaviorConfig {
@@ -650,6 +654,8 @@ inline void apply(Config& config,
         config.activation.include_hostile = parse_bool(value, qualified);
     else if (section == "AutoActivate" && key == "AutoAddCreatures")
         config.activation.include_creatures = parse_bool(value, qualified);
+    else if (section == "AutoActivate" && key == "ChildrenMode")
+        config.activation.children_mode = static_cast<ChildActivationMode>(parse_range(value, 0, 2, qualified));
     else if (section == "Distance" && key == "ActivatingNpcInterior")
         config.activation.interior_distance = parse_range(value, 200, 4000, qualified);
     else if (section == "Distance" && key == "ActivatingNpcExterior")

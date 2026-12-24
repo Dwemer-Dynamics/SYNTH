@@ -116,6 +116,8 @@ enum class ControlAction : unsigned char {
     audience,          // value: an `audiences` catalog value
     send_locations,    // value: empty; starts the location catalog export, or stops the running one
     model_mode,        // value: a server-listed named chat mode key, or "rotate"
+    narrator_diary,    // value: empty; opens the embedded Narrator Diary page (flat)
+    narrator_update_profile, // value: empty; updates the selected private narrator's dynamic profile
 };
 
 // One selection, handed over exactly once.
@@ -540,6 +542,8 @@ inline bool open_control_menu(std::uint64_t generation, std::string target_name,
     case ControlAction::diary_target: return "Requesting this NPC\'s diary...";
     case ControlAction::open_dashboard: return "Opening the server dashboard...";
     case ControlAction::send_locations: return "Asking SYNTH to send locations...";
+    case ControlAction::narrator_diary: return "Opening the Narrator Diary...";
+    case ControlAction::narrator_update_profile: return "Updating the narrator's dynamic profile...";
     default: return "Applying...";
     }
 }

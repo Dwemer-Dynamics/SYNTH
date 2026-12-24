@@ -21,7 +21,8 @@
                     ["Hotkeys.WriteDiary", "Write NPC Diary", "keybind", "Aim at an NPC and press to have them write a diary entry. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.CancelConversation", "Cancel Conversation", "keybind", "End the current conversation and drop pending replies while keeping SYNTH running. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.ContinueSpeaking", "Continue Speaking", "keybind", "Ask the targeted NPC to keep talking after their reply finishes. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.ChatStatus", "Status HUD", "keybind", "Show or hide the SYNTH status card. Visible by default; VR shows a one-time message. Unbound by default.", 0.0, 255.0, 1.0]
+                    ["Hotkeys.ChatStatus", "Status HUD", "keybind", "Show or hide the SYNTH status card. Visible by default; VR shows a one-time message. Unbound by default.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.ItemNpc", "Item NPC", "keybind", "Open the Item NPC panel directly to turn the object you are looking at into an AI NPC. Flat only. Unbound by default.", 0.0, 255.0, 1.0]
                 ]
             }
         ],
@@ -37,8 +38,8 @@
                 ],
                 "Distance & Timing": [
                     ["Audio.DistanceScale", "AI Voice Distance Scale", "decimal", "How loud AI voices stay at a distance.", 0.1, 20.0, 0.1],
-                    ["Audio.PlaybackDropoffInteriorPercent", "Interior Playback Dropoff", "integer", "How quickly voices fade with distance indoors. Lower values fade slower.", 25.0, 200.0, 5.0],
-                    ["Audio.PlaybackDropoffExteriorPercent", "Exterior Playback Dropoff", "integer", "How quickly voices fade with distance outdoors. Lower values fade slower.", 25.0, 200.0, 5.0],
+                    ["Audio.PlaybackDropoffInteriorPercent", "Interior Playback Dropoff", "integer", "How quickly voices fade with distance indoors (requires Directional Audio). Lower values fade slower.", 25.0, 200.0, 1.0],
+                    ["Audio.PlaybackDropoffExteriorPercent", "Exterior Playback Dropoff", "integer", "How quickly voices fade with distance outdoors (requires Directional Audio). Lower values fade slower.", 25.0, 200.0, 1.0],
                     ["Audio.InvertHeading", "3D Sound Invert Heading", "toggle", "Swap left and right 3D audio if directions sound reversed."],
                     ["Audio.PreClipMs", "Skip Milliseconds At Beginning", "integer", "Trim silence from the start of AI voice clips.", 0.0, 1000.0, 25.0],
                     ["Audio.PostClipMs", "Skip Milliseconds At End", "integer", "Trim silence from the end of AI voice clips.", 0.0, 1000.0, 25.0]
@@ -105,7 +106,8 @@
             {
                 "Actor Categories": [
                     ["AutoActivate.AutoAddHostile", "Add Hostile NPCs", "toggle", "Allow hostile NPCs to be auto activated."],
-                    ["AutoActivate.AutoAddCreatures", "Include Creatures In Auto-Activation", "toggle", "Allow creatures as well as humanoid NPCs to be auto activated."]
+                    ["AutoActivate.AutoAddCreatures", "Include Creatures In Auto-Activation", "toggle", "Allow creatures as well as humanoid NPCs to be auto activated."],
+                    ["AutoActivate.ChildrenMode", "Children", "choice", "How child NPCs are activated. Manual (default) requires manual activation; Off skips them completely.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"]]
                 ]
             }
         ],
@@ -906,7 +908,13 @@
         NARRATOR_PRESERVE_ASTERISKS_IN_CONTEXT: 'Preserve Asterisks In Context',
         NARRATOR_REMOVE_ASTERISKS_FROM_PLAYER_INPUT: 'Remove Asterisks From Player Input',
         NARRATOR_REMOVE_PLAYER_AUTOCHAT_ASTERISKS: 'Remove Player Autochat Asterisks',
-        DEFAULT_PROFILE_VOICE: 'Default Profile Voice'
+        DEFAULT_PROFILE_VOICE: 'Default Profile Voice',
+        BGL_LIFE_CONNECTOR: 'Background Life Model',
+        CORE_CONNECTOR_MEDIUMTERM: 'Recollections Model',
+        BGL_ENCOUNTER_PARTICIPATE: 'Combat Participation',
+        BGL_ENCOUNTER_INITIATE: 'Initiate Combat',
+        BGL_ENCOUNTER_LETHAL: 'Lethal Outcomes',
+        BGL_ENCOUNTER_LOOT: 'Loot Encounters'
     };
     const validFavoriteKey = key => typeof key === 'string' && key.length > 0 && key.length <= 64 &&
         /^[A-Z][A-Z0-9_]*(?:@[A-Z][A-Z0-9_]*)*$/.test(key);
@@ -2674,6 +2682,7 @@
         const controls = new Map();
         const labels = { speech: 'Speech To Text', player: 'Player Voice',
             voice: 'NPC Voice', vision: group.id ? 'NPC Vision' : 'Default PipVision', life: 'Background Life Model',
+            BGL_LIFE_CONNECTOR: 'Background Life Model', CORE_CONNECTOR_MEDIUMTERM: 'Recollections Model',
             primary: 'Primary Chat', secondary: 'Chat 2', tertiary: 'Chat 3', fourth: 'Chat 4', fallback: 'Dialogue Fallback 1',
             second: 'Dialogue Fallback 2', third: 'Dialogue Fallback 3' };
         const note = element('p', '');
@@ -2709,16 +2718,20 @@
                 control.append(option);
             };
             const kind = ['voice', 'player'].includes(key) ? 'tts' : key === 'vision' ? 'itt' : key === 'speech' ? 'stt' : 'llm';
+            const largeDefault = ['life', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'].includes(key);
+            if (current === null) add('', largeDefault ? 'Use Large Tasks Model' : 'Not Selected');
             if (key !== 'primary') add(0, group.id && (mode || key === 'vision') ? 'Use global' :
-                mode ? (mode[2] ? 'Use primary' : 'Use Standard') : key === 'life' ? 'Use Dynamic Profile' : 'Not selected');
+                mode ? (mode[2] ? 'Use primary' : 'Use Standard') :
+                largeDefault ? (current === null ? 'Off' : 'Use Large Tasks Model') : 'Not selected');
             for (const [id, label] of values[kind]) add(id, (label || 'Connector') + ' · #' + id);
-            if (!options.has(current)) add(current, current ? 'Unavailable · #' + current : 'Not selected', true);
-            control.value = String(current);
+            const selectedKey = current === null ? '' : current;
+            if (!options.has(selectedKey)) add(selectedKey, current ? 'Unavailable · #' + current : (largeDefault ? 'Use Large Tasks Model' : 'Not selected'), true);
+            control.value = String(selectedKey);
             control.onchange = () => {
                 if (profileSaving || profileUncertain || (modelDraft && modelDraft.field !== key)) return;
-                const choice = Number(control.value);
+                const choice = control.value === '' ? null : Number(control.value);
                 modelDraft = choice === current ? null : { profile: group.id, field: key, choice,
-                    before: options.get(current), after: options.get(choice) };
+                    before: options.get(selectedKey), after: options.get(choice === null ? '' : choice) };
                 update();
                 message(modelDraft ? 'Review and save your selection or discard it.' : 'No selection changes.');
             };
