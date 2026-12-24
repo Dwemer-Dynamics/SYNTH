@@ -41,14 +41,14 @@ namespace synth::adapters::commonlib {
          source_cell->worldSpace != target_cell->worldSpace)))
         return {Status::unavailable, "speech facing skipped: actors no longer share a spatial context"};
     const auto speed = speaker->DoGetCurrentSpeed();
-    const auto scene_flags = static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage) |
-        static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kSceneHeadtrackRotation) |
-        static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kIsInKillMove);
+    const bool in_scene_or_killmove = speaker->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage) ||
+        speaker->boolFlags.any(RE::Actor::BOOL_FLAGS::kSceneHeadtrackRotation) ||
+        speaker->boolFlags.any(RE::Actor::BOOL_FLAGS::kIsInKillMove);
     if (!speaker->currentProcess || speaker->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal ||
         (speaker->lifeState != 0 && !(conversation_hold_observer && conversation_hold_observer(speaker->GetFormID()))) || speaker->knockState != 0 || speaker->flyState != 0 ||
         speaker->meleeAttackState != 0 || speaker->staggered || speaker->inSyncAnim || speaker->talkingToPlayer ||
         speaker->interactingState != RE::INTERACTING_STATE::kNotInteracting || speaker->IsInCombat() ||
-        (speaker->niFlags.flags & scene_flags) != 0 || !std::isfinite(speed) || std::abs(speed) > 0.1F ||
+        in_scene_or_killmove || !std::isfinite(speed) || std::abs(speed) > 0.1F ||
         speaker->DoGetSprinting() ||
         (speaker->weaponState != RE::WEAPON_STATE::kSheathed && speaker->weaponState != RE::WEAPON_STATE::kDrawn))
         return {Status::rejected, "speech facing skipped: actor moving, busy or in a scene"};

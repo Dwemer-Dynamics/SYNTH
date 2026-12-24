@@ -185,7 +185,8 @@ public:
                                                              bool vr_quest_reactions = false,
                                                              bool vr_hypnosis = false,
                                                              bool vr_pickup_events = false,
-                                                             bool vr_discovery_events = false) {
+                                                             bool vr_discovery_events = false,
+                                                             bool vr_object_npcs = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -334,8 +335,8 @@ public:
         // In-game Hypnosis asks the player in the confirmation box first, so it needs that presenter; VR never lists it.
         if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < capabilities_max)
             result.push_back("npc.hypnosis.v1");
-        // Object NPCs (npc.object.v1) are offered on both flat and VR v2 lanes.
-        if ((variant == core::RuntimeVariant::flat || variant == core::RuntimeVariant::vr) &&
+        // Object NPCs (npc.object.v1): flat always offers them; VR offers them only when VR rename/drop/cancel hooks are active.
+        if ((variant == core::RuntimeVariant::flat || (variant == core::RuntimeVariant::vr && vr_object_npcs)) &&
             result.size() < capabilities_max)
             result.push_back("npc.object.v1");
         // A follower's remark on two overheard lines; the server grants it only while its chance is above 0. Listed last

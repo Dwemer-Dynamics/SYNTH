@@ -11,12 +11,20 @@
 
 namespace synth::client {
 
-// Blocking WinHTTP WebSocket receive for the optional wake-up channel. It uses its own synchronous session, never the
-// request transport's, so it cannot delay or be delayed by a protocol request. Plain ws:// on purpose: frames are
-// content-free hints, and a refused or failed connection only means the client keeps polling.
+// Blocking WinHTTP WebSocket receive for the optional wake-up and game RPC channel. It uses its own synchronous
+// session, never the request transport's, so it cannot delay or be delayed by a protocol request. Plain ws:// on
+// purpose: a refused or failed connection only means the client keeps polling.
 class WinHttpNotifyConnection final : public transport::INotifyConnection {
 public:
-    static constexpr std::size_t maximum_message_bytes = 1024;
+    static constexpr std::size_t maximum_message_bytes = transport::maximum_rpc_frame_bytes;
+
+    // Appends one UTF-8 fragment onto `frame` if the combined payload stays within `maximum_message_bytes`.
+    [[nodiscard]] static bool accept_fragment(std::string& frame, std::string_view chunk) {
+        if (chunk.size() > maximum_message_bytes || frame.size() > maximum_message_bytes - chunk.size())
+            return false;
+        frame.append(chunk.data(), chunk.size());
+        return true;
+    }
 
     WinHttpNotifyConnection(detail::InternetHandle session, detail::InternetHandle connection, HINTERNET socket) noexcept
         : session_{std::move(session)}, connection_{std::move(connection)}, socket_{socket} {}
@@ -28,7 +36,7 @@ public:
 
     [[nodiscard]] transport::ReceiveResult receive(std::string& frame) override {
         frame.clear();
-        std::array<char, 256> buffer;
+        std::array<char, 1024> buffer;
         for (;;) {
             const HINTERNET socket = socket_.load(std::memory_order_acquire);
             if (socket == nullptr) return transport::ReceiveResult::closed;
@@ -39,8 +47,7 @@ public:
             if (type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) return transport::ReceiveResult::closed;
             if (type != WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE && type != WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE)
                 return transport::ReceiveResult::failed; // The channel never sends binary frames.
-            if (frame.size() + read > maximum_message_bytes) return transport::ReceiveResult::failed;
-            frame.append(buffer.data(), read);
+            if (!accept_fragment(frame, std::string_view{buffer.data(), read})) return transport::ReceiveResult::failed;
             if (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) return transport::ReceiveResult::frame;
         }
     }

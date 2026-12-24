@@ -90,7 +90,7 @@
     }, () => {
         byId('open-creator')?.focus();
     });
-    // Close, Settings, Player and Narrators leave Create Character too: ask before discarding a draft, then retire it.
+    // Close, Settings and Player leave Create Character too: ask before discarding a draft, then retire it.
     master.querySelector('.menu-header-actions').addEventListener('click', event => {
         if (!creator.active() || !event.target.closest('button')) return;
         if (!creator.mayLeave()) {
@@ -246,6 +246,7 @@
         hudPending = hudPair = null;
         showRecentToggle();
         if (!hasLayout) return;
+        hudLayout.open = false;
         hudLayout.hidden = hudError.hidden = true;
         for (const select of corners) select.disabled = true;
     }
@@ -1054,6 +1055,7 @@
     }
 
     function showMenu(data) {
+        if (hasLayout) hudLayout.open = false;
         if (hasLayout && corners.every(select => can(select.id))) requestHud();
         hideItemNpc();
         fillItemNpc(can('itemNpc') ? data.itemNpc : null);
@@ -1064,9 +1066,10 @@
         primarySlot = npc?.active || npc?.dead ? 'talk' : 'npcActivate';
         byId('master-menu-server').textContent = data.server ? 'Connected' : 'Not connected';
         byId('master-menu-server').classList.toggle('offline', !data.server);
-        // Shown as text only; a missing or over-long version leaves the footer line blank.
-        const modVersion = typeof data.modVersion === 'string' && data.modVersion.length <= 64 ? data.modVersion : '';
-        byId('plugin-version').textContent = modVersion ? 'Mod ' + modVersion : '';
+        // Shown as plain text (e.g. 1.0.0); a missing or over-long version leaves the footer line blank.
+        const rawVersion = typeof data.modVersion === 'string' && data.modVersion.length <= 64 ? data.modVersion.trim() : '';
+        const modVersion = rawVersion.replace(/^Mod\s+/i, '').replace(/^(\d+\.\d+\.\d+)\.0$/, '$1');
+        byId('plugin-version').textContent = modVersion;
         byId('target').hidden = !wheelReady;
         byId('target-name').textContent = byId('npc-wheel-name').textContent = npc?.name || '';
         // CHIM 4 detail line: race · location, each shown only when the host sends it.
@@ -1248,8 +1251,6 @@
                 'M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M8 15v6'],
             ['browserHome', 'browser-home-button', 'Server Home', 'View the target and Background Life here, or open the full dashboard in your browser.',
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
-            ['serverNarrators', 'narrators-button', 'Narrators', 'Edit narrators on the server page without changing the current speaker.',
-                'M3 4h18v12H9l-6 5z M7 8h10 M7 12h6'],
             ['serverPlayer', 'player-button', 'Player', 'Open your character, voice, dialogue and diary on the server page.',
                 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21a8 7 0 0 1 16 0'],
             ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins on the server page.',
@@ -1259,8 +1260,8 @@
             const button = document.createElement('button');
             button.id = id;
             button.dataset.help = help;
-            // Player and Narrators are header text buttons, as in CHIM 4.
-            const header = action === 'serverPlayer' || action === 'serverNarrators';
+            // Player is a header text button beside Settings and Close.
+            const header = action === 'serverPlayer';
             button.className = header ? 'menu-gear' : 'setting-btn';
             if (header) button.append(label);
             else {
@@ -1349,24 +1350,18 @@
             };
             byId('shortcuts').append(button);
         }
-        // Settings is the header gear and shares the left wheel position with Profile when the NPC is active.
+        // Settings sits beside Player in the header and shares the left wheel position with Profile when the NPC is active.
         if (settingsShortcut) {
             settingsShortcut.id = 'master-settings-button';
             settingsShortcut.className = 'menu-gear';
             settingsShortcut.setAttribute('aria-label', 'Settings');
             settingsShortcut.title = 'Settings';
-            const gear = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            gear.setAttribute('viewBox', '0 0 24 24');
-            gear.setAttribute('aria-hidden', 'true');
-            const cog = document.createElementNS(gear.namespaceURI, 'path');
-            cog.setAttribute('d', 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z M10.3 2h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8L2 13.7v-3.4l2.6-.5.8-1.8-1.5-2.2 2.4-2.4 2.2 1.5 1.8-.8z');
-            gear.append(cog);
-            settingsShortcut.replaceChildren(gear);
+            settingsShortcut.replaceChildren('Settings');
             headerButtons.settings = settingsShortcut;
             settingsSlot.hidden = Boolean(npc?.active && !npc?.dead) && can('profileRefresh');
         }
-        // Header order matches CHIM 4: Player, Narrators, Settings, then Close.
-        for (const key of ['serverPlayer', 'serverNarrators', 'settings']) {
+        // Header order: Player, Settings, then Close.
+        for (const key of ['serverPlayer', 'settings']) {
             if (headerButtons[key]) headerActions.insertBefore(headerButtons[key], master.querySelector('[data-close]'));
         }
         byId('shortcuts').hidden = byId('shortcuts').childElementCount === 0;
@@ -1391,7 +1386,9 @@
         } else if (wheelReady) byId('target').click();
         else {
             master.hidden = false;
-            master.querySelector('[data-close]').focus();
+            (byId('shortcuts').firstElementChild ||
+                master.querySelector('.menu-header-actions button:not([data-close])') ||
+                master.querySelector('[data-close]'))?.focus();
         }
     }
 
@@ -1843,7 +1840,9 @@
     wheel.addEventListener('pointermove', () => { wheelPointerReady = true; });
 
     // Draw only available actions. Each full annular sector shares its button's handler.
-    byId('target').onclick = () => {
+    byId('target').onclick = event => {
+        event?.preventDefault();
+        event?.stopPropagation();
         if (byId('target').hidden || destination || disconnected || pendingClose) return;
         master.hidden = true;
         wheel.hidden = false;
@@ -1852,7 +1851,9 @@
 
     const wheelEscapeButton = byId('wheel-escape-button');
     if (wheelEscapeButton) {
-        wheelEscapeButton.onclick = () => {
+        wheelEscapeButton.onclick = event => {
+            event?.preventDefault();
+            event?.stopPropagation();
             if (disconnected || pendingClose) return close();
             if (!wheel.hidden && inOther) return layoutWheel(false, 'other');
             requestClose();
@@ -1860,12 +1861,16 @@
     }
 
     // Both routes stay in the current opening. Only the native bridge can change targets.
-    byId('npc-wheel-menu').onclick = () => {
+    byId('npc-wheel-menu').onclick = event => {
+        event?.preventDefault();
+        event?.stopPropagation();
         if (wheel.hidden || destination || disconnected || pendingClose) return;
         resetWheelRing(true);
         wheel.hidden = true;
         master.hidden = false;
-        (byId('shortcuts').firstElementChild || master.querySelector('.menu-header-actions button'))?.focus();
+        (byId('shortcuts').firstElementChild ||
+            master.querySelector('.menu-header-actions button:not([data-close])') ||
+            master.querySelector('[data-close]'))?.focus();
     };
 
     // Profile is a child of the wheel chat. Native revalidates its frozen recipient before opening.
@@ -4067,7 +4072,8 @@
             }
             if (event.key !== 'Tab') return;
         }
-        if (!utilities.hidden && event.repeat && ['Enter', ' '].includes(event.key) && !event.target.matches?.('input[type="text"], textarea')) {
+        if ((!utilities.hidden || !wheel.hidden || !master.hidden) && event.repeat &&
+            ['Enter', ' '].includes(event.key) && !event.target.matches?.('input, textarea')) {
             event.preventDefault();
             return;
         }
@@ -4121,7 +4127,7 @@
         } else if (event.key === 'Tab') {
             const root = [dialog, chat, wheel, utilities, master].find(node => !node.hidden);
             if (!root) return;
-            const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary,#creator-panel summary,#lines'))
+            const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary,#creator-panel summary,#hud-layout summary,#lines'))
                 .filter(node => node.offsetWidth && !node.matches(':disabled'));
             const first = controls[0];
             const last = controls[controls.length - 1];

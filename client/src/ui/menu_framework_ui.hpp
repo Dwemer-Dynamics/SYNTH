@@ -64,6 +64,7 @@
 // window queues nothing by itself - only Send and Stop do.
 
 #include "core/config.hpp"
+#include "core/DefaultIni.h"
 #include "integration/prompt_target.hpp"
 #include "ui/control_menu.hpp"
 #include "ui/trade_prompt.hpp"
@@ -686,15 +687,28 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
         break;
     }
 
-    // Read the shipped layer only on a click. Never snap a default to a slider step (e.g. 784 units).
+    // Read the shipped layer only on a click, falling back to built-in defaults on read-only installs.
     std::optional<config::Config> defaults;
     if (setting.kind != SettingKind::action) {
         if (ImGuiMCP::SmallButton(("Default##SYNTH.Default." + edit_key(setting)).c_str())) {
-            try {
-                defaults = config::load(settings_override_path().parent_path() / "SYNTH.ini");
-            } catch (const std::exception&) {
-                std::scoped_lock lock{edit_mutex};
-                last_write_error = "SYNTH could not read defaults from SYNTH.ini";
+            const auto defaults_path = settings_override_path().parent_path() / "SYNTH.ini";
+            std::error_code error;
+            if (std::filesystem::is_regular_file(defaults_path, error) && !error) {
+                try {
+                    defaults = config::load(defaults_path);
+                } catch (const std::exception&) {
+                }
+            }
+            if (!defaults) {
+                try {
+                    config::Config fallback;
+                    config::detail::merge_text(fallback, config::DefaultIni::text(), "built-in defaults");
+                    config::detail::validate(fallback);
+                    defaults = std::move(fallback);
+                } catch (const std::exception&) {
+                    std::scoped_lock lock{edit_mutex};
+                    last_write_error = "SYNTH could not read defaults from SYNTH.ini";
+                }
             }
         }
         if (ImGuiMCP::IsItemHovered()) ImGuiMCP::SetTooltip("Restore %s from SYNTH.ini", setting.label);

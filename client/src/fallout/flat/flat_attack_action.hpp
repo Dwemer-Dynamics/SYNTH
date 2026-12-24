@@ -47,7 +47,7 @@ public:
             return {Status::unavailable,"Attack actors are no longer in the same loaded area"};
         for (auto* value:{&actor,target}) if (value->IsDead(false) || value->IsDeleted() || value->IsDisabled() ||
             !value->Get3D() || !value->currentProcess || value->lifeState!=0 || value->knockState!=0 || value->inSyncAnim ||
-            (value->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))!=0)
+            value->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
             return {Status::unavailable,"Attack actor is unavailable, restrained or in a scene"};
         if ((actor.niFlags.flags & (1u<<26))==0 || actor.GetHostileToActor(player) ||
             !(target->GetHostileToActor(&actor) || target->GetHostileToActor(player)))

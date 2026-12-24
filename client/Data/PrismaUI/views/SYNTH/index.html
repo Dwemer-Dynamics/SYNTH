@@ -97,7 +97,7 @@
         <header>
             <h1 id="master-menu-title">SYNTH</h1>
             <p id="master-menu-server" role="status"></p>
-            <!-- Player, Narrators and the Settings gear join Close here when granted, as in CHIM 4. -->
+            <!-- Player and Settings join Close here when granted. -->
             <div class="menu-header-actions">
                 <button data-close aria-label="Close menu" data-help="Close the menu (Esc)">×</button>
             </div>
@@ -105,11 +105,13 @@
         <div class="choices">
             <p id="fallback">Aim at a managed NPC and reopen the menu.</p>
             <div id="shortcuts" class="prisma-panels-layout"></div>
-            <section id="hud-layout" aria-labelledby="hud-layout-title" hidden>
-                <h2 id="hud-layout-title">HUD Layout</h2>
-                <label>Recent Context Position<select id="contextCorner" disabled></select></label>
-                <label>Info HUD Position<select id="infoHudCorner" disabled></select></label>
-            </section>
+            <details id="hud-layout" hidden>
+                <summary id="hud-layout-title" data-help="Show or hide HUD corner positions">HUD Layout</summary>
+                <div class="hud-layout-body">
+                    <label>Recent Context Position<select id="contextCorner" disabled></select></label>
+                    <label>Info HUD Position<select id="infoHudCorner" disabled></select></label>
+                </div>
+            </details>
             <p id="hud-layout-error" role="alert" hidden></p>
             <!-- Item NPC (CHIM 4 screen 03): one item from the list the plugin sent at opening becomes an NPC. It replaces the
                  menu's buttons until Back. The voices are the Fallout 4 generic voices the server accepts. -->
@@ -163,7 +165,7 @@
         </section>
         <footer class="menu-footer">
             <div id="hover-description" role="status">Choose a shortcut or return to the NPC wheel.</div>
-            <button id="target" data-help="Return to the NPC wheel">NPC Wheel · <strong id="target-name"></strong></button>
+            <button type="button" id="target" data-help="Return to the NPC wheel">NPC Wheel · <strong id="target-name"></strong></button>
             <div class="menu-version" id="plugin-version"></div>
         </footer>
     </main>
@@ -323,7 +325,7 @@
         <p class="npc-wheel-hints">
             <span><kbd>←→</kbd>Choose</span><span><kbd>Enter</kbd>Select</span>
             <button id="wheel-escape-button" type="button"><kbd>Esc</kbd><span id="wheel-escape">Close</span></button>
-            <button id="npc-wheel-menu">SYNTH Menu</button>
+            <button type="button" id="npc-wheel-menu">SYNTH Menu</button>
         </p>
     </section>
     <main id="focus-chatbox-modal" hidden>

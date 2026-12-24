@@ -80,7 +80,7 @@ private:
         result.calm=!actor->IsInCombat() && !player->IsInCombat() && !actor->GetHostileToActor(player) &&
             actor->lifeState==0 && actor->knockState==0 && !actor->inSyncAnim && !actor->talkingToPlayer &&
             actor->DoGetSitSleepState()==RE::SIT_SLEEP_STATE::kNormal &&
-            (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))==0;
+            !actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage);
         const auto p=point(actor->GetPosition()),q=point(player->GetPosition());
         const auto dx=p.x-q.x,dy=p.y-q.y,dz=p.z-q.z;
         result.distance=std::sqrt(dx*dx+dy*dy+dz*dz);
@@ -112,7 +112,7 @@ public:
             !actor->Get3D() || actor->IsDeleted() || actor->IsDisabled() || actor->IsDead(false) || !actor->currentProcess)
             return "conversation_ended";
         if (actor->GetCurrentScene() ||
-            (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))!=0) return "ended_scene";
+            actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage)) return "ended_scene";
         if (actor->IsInCombat()) return "ended_combat";
         // Same nonblocking package read as package_type(); unknown ownership is never re-evaluated.
         const auto quest=[&]() -> std::optional<bool> {

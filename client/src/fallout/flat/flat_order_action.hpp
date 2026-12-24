@@ -431,7 +431,7 @@ class FlatOrderAction final {
         auto* player=RE::PlayerCharacter::GetSingleton();
         proof.actor_available=player && live(actor) && actor.lifeState==0 && !actor.IsInCombat() &&
             !actor.GetHostileToActor(player) && !actor.knockState && !actor.inSyncAnim &&
-            !(actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) &&
+            !actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage) &&
             same_plugin(origin_plugin(actor),slot.identity.origin_plugin) && playthrough_id()==slot.identity.playthrough_id;
         if (!proof.actor_available) return proof;
         const auto* cell=actor.GetParentCell();
@@ -695,7 +695,7 @@ public:
         if (actor.IsInCombat() || actor.GetHostileToActor(player)) return {Status::rejected,"the NPC is in combat or hostile"};
 #if defined(SYNTH_WITH_F4SEVR)
         if (!is_release && (!same_area(actor,*player) || actor.knockState || actor.inSyncAnim ||
-            (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))))
+            actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage)))
             return {Status::unavailable,"the NPC is unavailable for a companion order"};
 #else
         if (!is_release && FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))

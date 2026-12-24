@@ -250,7 +250,7 @@ private:
         if (!player || &actor == player || !marker || marker->GetFormID() != request.schedule_marker ||
             actor.Get3D() || marker->Get3D() || marker->IsDisabled() || actor.IsDisabled() || actor.IsDeleted() ||
             actor.IsDead(false) || actor.IsInCombat() || actor.GetHostileToActor(player) || actor.lifeState != 0 ||
-            actor.knockState != 0 || actor.inSyncAnim || (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) ||
+            actor.knockState != 0 || actor.inSyncAnim || actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage) ||
             !same_area(actor, *marker) || !free_for_schedule(actor, allowed)) return false;
         const auto gap = distance(actor, *marker);
         return std::isfinite(gap) && gap <= 1440 * kPlaceRadius && (gap <= kPlaceRadius) == request.schedule_activity;
@@ -427,7 +427,7 @@ public:
         if (actor.IsDead(false) || actor.IsDeleted() || actor.IsDisabled() || (loaded && !actor.currentProcess) ||
             (!loaded && !request.observe_place) ||
             actor.lifeState!=0 || actor.knockState!=0 || actor.inSyncAnim ||
-            (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))!=0)
+            actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
             return {Status::unavailable,"the NPC is unavailable, restrained or in a scene"};
         const bool fighting=actor.IsInCombat() || actor.GetHostileToActor(player);
         if (request.name==Name::surrender ? !actor.IsInCombat() : fighting)
