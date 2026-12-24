@@ -37,6 +37,8 @@ final class CheckUrlSecurityTest extends TestCase
         yield 'ipv6 6to4 loopback' => ['http://[2002:7f00:0001::1]/'];
         yield 'ipv4 documentation range' => ['http://192.0.2.1/'];
         yield 'ipv6 documentation range' => ['http://[2001:db8::1]/'];
+        yield 'trailing dot fqdn' => ['https://example.com./'];
+        yield 'multi trailing dot fqdn' => ['https://example.com.../'];
         yield 'file scheme' => ['file:///etc/passwd'];
         yield 'gopher scheme' => ['gopher://93.184.216.34:70/'];
         yield 'ftp scheme' => ['ftp://example.com/resource'];

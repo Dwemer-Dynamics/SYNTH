@@ -121,8 +121,8 @@ function synthCheckUrlValidateTarget(mixed $rawUrl, ?callable $dnsResolver = nul
         return ['ok' => false, 'status' => 2, 'info' => 'Invalid URL port'];
     }
 
-    $host = strtolower(rtrim(trim((string)($parts['host'] ?? '')), '.'));
-    if ($host === '') {
+    $host = strtolower(trim((string)($parts['host'] ?? '')));
+    if ($host === '' || str_ends_with($host, '.')) {
         return ['ok' => false, 'status' => 2, 'info' => 'Error parsing url'];
     }
 
