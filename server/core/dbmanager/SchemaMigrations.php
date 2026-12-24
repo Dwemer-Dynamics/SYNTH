@@ -352,17 +352,45 @@ final class SchemaMigrations
 
             $check = SchemaCheck::forTree();
             $manifest = $check->loadManifest();
-            $expected = $check->expectedStructure($manifest);
+            $baselineName = 'Version00000000000001';
+            $baselineEntry = $manifest['migrations'][$baselineName] ?? null;
+            if (!is_array($baselineEntry)) {
+                throw new \RuntimeException(
+                    'Cannot upgrade pre-1.0 database to SYNTH 1.0.0 baseline: schema manifest is missing ' . $baselineName . '. No data was changed.'
+                );
+            }
+            $expected = $check->expectedStructure(['migrations' => [$baselineName => $baselineEntry]]);
             $live = $check->liveStructure($this->connection);
             $comparison = SchemaCheck::compare($expected, $live);
-            if ($comparison['total'] > 0 || $comparison['unmanifested_tables'] > 0) {
+
+            // Also reject unexpected extra columns, indexes, constraints, or tables on any tracked schema/core_* object.
+            $expectedSet = array_fill_keys($expected, true);
+            $extraEntries = [];
+            foreach ($live as $line) {
+                if (isset($expectedSet[$line])) {
+                    continue;
+                }
+                if (str_contains($line, '|synth_meta|doctrine_migration_versions|')
+                    || str_ends_with($line, '|synth_meta|doctrine_migration_versions')) {
+                    continue;
+                }
+                $extraEntries[] = $line;
+            }
+
+            if ($comparison['total'] > 0 || $comparison['unmanifested_tables'] > 0 || $extraEntries !== []) {
                 $sample = array_map(
                     static fn (array $change): string => "{$change['kind']}:{$change['name']}({$change['status']})",
                     array_slice($comparison['changes'], 0, 5)
                 );
+                if (count($sample) < 5) {
+                    foreach (array_slice($extraEntries, 0, 5 - count($sample)) as $extra) {
+                        $sample[] = 'unexpected:' . $extra;
+                    }
+                }
                 throw new \RuntimeException(
                     'Cannot upgrade pre-1.0 database to SYNTH 1.0.0 baseline: live schema does not match the 1.0.0 manifest ('
-                    . $comparison['total'] . ' differences, ' . $comparison['unmanifested_tables'] . ' unmanifested tables'
+                    . $comparison['total'] . ' differences, ' . $comparison['unmanifested_tables'] . ' unmanifested tables, '
+                    . count($extraEntries) . ' unexpected objects'
                     . ($sample !== [] ? ': ' . implode('; ', $sample) : '') . '). No data was changed.'
                 );
             }
@@ -374,8 +402,6 @@ final class SchemaMigrations
                 );
             }
 
-            $this->verifyPostMigrateGuards();
-
             // Verified 100% identical to the 1.0.0 baseline: replace the 117 legacy ledger rows atomically.
             $this->connection->executeStatement('DELETE FROM '.self::METADATA_TABLE);
             $factory->getMetadataStorage()->complete(
@@ -386,8 +412,8 @@ final class SchemaMigrations
             $plan = $factory->getMigrationPlanCalculator()->getPlanUntilVersion($latest);
             if (count($plan) > 0) {
                 $factory->getMigrator()->migrate($plan, (new MigratorConfiguration())->setAllOrNothing(true));
-                $this->verifyPostMigrateGuards();
             }
+            $this->verifyPostMigrateGuards();
         });
 
         return $this->recordedVersions();

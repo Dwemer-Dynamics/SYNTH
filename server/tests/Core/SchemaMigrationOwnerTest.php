@@ -398,16 +398,45 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         self::assertSame($partial, array_keys($this->recorded()));
         self::assertSame($dataBefore, $this->dataChecksum());
 
-        // Case 2: All 117 legacy migrations recorded, but schema has drift (dropped index). Must refuse atomically.
+        // Case 2: All 117 legacy migrations recorded, but an unguarded table has an unexpected extra column. Must refuse atomically.
         foreach (array_slice(\Synth\Core\Doctrine\SchemaMigrations::LEGACY_PRE_1_0_VERSIONS, 88) as $v) {
             $this->rows('INSERT INTO synth_meta.doctrine_migration_versions (version, executed_at, execution_time) VALUES ($1, NOW(), 1)', [$v]);
         }
+        $this->rows('ALTER TABLE public.core_npc ADD COLUMN rogue_col text');
+        $result = $this->bootstrap();
+        self::assertNotSame(0, $result['exit'], $result['output']);
+        self::assertStringContainsString('Cannot upgrade pre-1.0 database to SYNTH 1.0.0 baseline', $result['output']);
+        self::assertStringContainsString('unexpected objects', $result['output']);
+        self::assertCount(117, $this->recorded());
+        $this->rows('ALTER TABLE public.core_npc DROP COLUMN rogue_col');
+        self::assertSame($dataBefore, $this->dataChecksum());
+
+        // Case 3: All 117 legacy migrations recorded, but schema has drift (dropped index). Must refuse atomically.
         $this->rows('DROP INDEX public.memory_summaries_batch');
         $result = $this->bootstrap();
         self::assertNotSame(0, $result['exit'], $result['output']);
         self::assertStringContainsString('Cannot upgrade pre-1.0 database to SYNTH 1.0.0 baseline', $result['output']);
         self::assertCount(117, $this->recorded());
         self::assertSame($dataBefore, $this->dataChecksum());
+    }
+
+    public function testDatabaseBackupsRecognizesPre10BackupsAcrossBaselineFlatten(): void
+    {
+        $engine = dirname(__DIR__, 2) . '/';
+        $backups = new \Synth\Managers\DatabaseBackups\DatabaseBackups(
+            ['host' => '127.0.0.1', 'port' => 5432, 'dbname' => 'synth', 'user' => 'dwemer', 'password' => 'dwemer'],
+            new \Synth\Managers\DatabaseBackups\BackupStore(sys_get_temp_dir()),
+            $engine
+        );
+        $method = new \ReflectionMethod($backups, 'schemaRelation');
+        $method->setAccessible(true);
+
+        self::assertSame('older', $method->invoke($backups, 'Version20270309100000'));
+        self::assertSame('older', $method->invoke($backups, 'Synth\\Migrations\\Version20270309100000'));
+        self::assertSame('legacy_incomplete', $method->invoke($backups, 'Version20261117000000'));
+        self::assertSame('legacy_incomplete', $method->invoke($backups, 'Version20270308100000'));
+        self::assertSame('same', $method->invoke($backups, 'Version00000000000001'));
+        self::assertSame('newer', $method->invoke($backups, 'Version00000000000002'));
     }
 
     public static function baselineDrift(): array
