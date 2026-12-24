@@ -12,6 +12,7 @@
 #include "fallout/vr/VrNpcAction.h"
 #include "fallout/flat/flat_attack_action.hpp"
 #else
+#include "fallout/flat/FlatLoadDoors.h"
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
 #include "fallout/flat/flat_npc_action.hpp"
@@ -242,9 +243,33 @@ struct EquipmentInventory final {
             }
             return result;
         };
+        const bool caps_transfer = taking_caps || request.name == runtime::RuntimeActionName::give_caps;
         std::optional<std::size_t> selected;
         for (std::size_t index = 0; index < before->items.size(); ++index) {
             if (before->items[index].display_name != request.item->display_name) continue;
+            if (caps_transfer) {
+                // World-pickup caps keep unowned extra-data lists (kReferenceHandle / kCount) beside plain caps.
+                // Pick the plain (no extra-data) stack when it covers the requested amount; reject unknown extra types.
+                const auto& extra = before->stacks[index].extra;
+                if (!extra) {
+                    if (before->items[index].count >= request.amount) selected = index;
+                    continue;
+                }
+                const TryReadLock lock{extra->extraRWLock};
+                if (!lock.owns_lock()) return {Status::unavailable, "caps extra data is busy"};
+                const RE::BSExtraData* node{};
+                std::memcpy(&node, &extra->extraData, sizeof(node));
+                bool only_pickup_tags = true;
+                for (; node != nullptr; node = node->next) {
+                    const auto type = node->GetExtraType();
+                    if (type != RE::EXTRA_DATA_TYPE::kReferenceHandle && type != RE::EXTRA_DATA_TYPE::kCount) {
+                        only_pickup_tags = false;
+                        break;
+                    }
+                }
+                if (!only_pickup_tags) return {Status::rejected, "caps stack carries non-pickup extra data"};
+                continue;
+            }
             if (selected) return {Status::rejected, "transfer item matches multiple live instances"};
             selected = index;
         }
@@ -443,6 +468,14 @@ struct EquipmentInventory final {
         std::optional<std::size_t> selected;
         for (std::size_t index = 0; index < before->items.size(); ++index) {
             if (before->items[index].display_name != request.item->display_name) continue;
+            if (consume) {
+                // Split-stack consume: copies of one ALCH base split over several extra-data lists are
+                // one consumable. Prefer a plain (no extra-data) stack first, otherwise the first stack.
+                if (!selected || (before->stacks[*selected].extra && !before->stacks[index].extra)) {
+                    selected = index;
+                }
+                continue;
+            }
             if (selected) return {Status::rejected, "inventory item matches multiple live instances"};
             selected = index;
         }
@@ -665,10 +698,74 @@ struct EquipmentInventory final {
     }
     case runtime::RuntimeActionName::follow_player:
     case runtime::RuntimeActionName::stop_following:
+    case runtime::RuntimeActionName::end_order:
     case runtime::RuntimeActionName::take_a_seat:
     case runtime::RuntimeActionName::set_pace:
     case runtime::RuntimeActionName::follow_actor:
         return FlatOrderAction::apply(*actor, request);
+    case runtime::RuntimeActionName::go_through: {
+#if defined(SYNTH_WITH_F4SEVR)
+        return {runtime::RuntimeActionStatus::unsupported_runtime, "go_through requires the flat adapter"};
+#else
+        if (menu_mode_active() || request.cancellation.is_cancelled())
+            return {runtime::RuntimeActionStatus::unavailable, "go_through paused by menu or cancelled"};
+        if (actor->IsDead(false) || actor->IsDeleted() || actor->IsDisabled() || !actor->Get3D() || actor->IsInCombat() ||
+            (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+            return {runtime::RuntimeActionStatus::rejected, "actor cannot go through a door in the current state"};
+        const auto door = FlatLoadDoors::resolve_door(*actor, request.form, request.target_name);
+        if (!door || !door->far_door)
+            return {runtime::RuntimeActionStatus::rejected, "entrance_unavailable: load door is missing, locked or unlinked"};
+        FlatOrderAction::end_for_travel(actor->GetFormID());
+        runtime::RuntimeActionRequest route{runtime::RuntimeActionName::move_to, request.actor, {}, request.cancellation,
+            request.deadline, request.action_id};
+        route.form = door->far_door->GetFormID();
+        auto moved = FlatNpcAction::apply(*actor, route);
+        if (moved.status == runtime::RuntimeActionStatus::succeeded && !moved.pending) {
+            runtime::RuntimeOrderObservation obs;
+            obs.generation = request.cancellation.generation();
+            obs.actor = request.actor;
+            obs.action_id = request.action_id;
+            obs.name = runtime::RuntimeActionName::go_through;
+            obs.went_through = true;
+            obs.destination = request.target_name;
+            moved.order = std::move(obs);
+        }
+        return moved;
+#endif
+    }
+    case runtime::RuntimeActionName::travel_to: {
+#if defined(SYNTH_WITH_F4SEVR)
+        return {runtime::RuntimeActionStatus::unsupported_runtime, "travel_to requires the flat adapter"};
+#else
+        if (menu_mode_active() || request.cancellation.is_cancelled())
+            return {runtime::RuntimeActionStatus::unavailable, "travel_to paused by menu or cancelled"};
+        if (actor->IsDead(false) || actor->IsDeleted() || actor->IsDisabled() || actor->IsInCombat() ||
+            (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+            return {runtime::RuntimeActionStatus::rejected, "actor cannot travel while incapacitated, in combat or in a scene"};
+        if (request.anywhere && !FlatLoadDoors::outside_of(*actor))
+            return {runtime::RuntimeActionStatus::rejected, "no_way_out: interior has no known exit to travel from"};
+        FlatOrderAction::end_for_travel(actor->GetFormID());
+        if (request.form != 0 && !request.form_plugin.empty()) {
+            runtime::RuntimeActionRequest route{runtime::RuntimeActionName::go_to_place, request.actor, {},
+                request.cancellation, request.deadline, request.action_id};
+            route.form = request.form;
+            route.form_plugin = request.form_plugin;
+            auto moved = FlatNpcAction::apply(*actor, route);
+            if (moved.status == runtime::RuntimeActionStatus::succeeded && !moved.pending) {
+                runtime::RuntimeOrderObservation obs;
+                obs.generation = request.cancellation.generation();
+                obs.actor = request.actor;
+                obs.action_id = request.action_id;
+                obs.name = runtime::RuntimeActionName::travel_to;
+                obs.traveled = true;
+                obs.destination = request.target_name;
+                moved.order = std::move(obs);
+            }
+            return moved;
+        }
+        return {runtime::RuntimeActionStatus::rejected, "travel_to requires a resolved destination location"};
+#endif
+    }
     case runtime::RuntimeActionName::come_closer:
     case runtime::RuntimeActionName::surrender:
     case runtime::RuntimeActionName::return_home:

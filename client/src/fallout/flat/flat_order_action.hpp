@@ -226,7 +226,7 @@ class FlatOrderAction final {
         if (status==Status::succeeded) {
             result.order=runtime::RuntimeOrderObservation{request.cancellation.generation(),request.actor,
                 request.action_id,request.name,follows,request.name==Name::take_a_seat,
-                request.name==Name::stop_following,package,request.name==Name::take_a_seat?slot.seat:0,
+                request.name==Name::stop_following || request.name==Name::end_order,package,request.name==Name::take_a_seat?slot.seat:0,
                 request.name==Name::set_pace?slot.pace:std::uint8_t{}};
             if (request.name==Name::follow_actor) { result.order->follows_actor=true;result.order->target_form=slot.target; }
         }
@@ -549,6 +549,15 @@ public:
             return slot.form == actor || slot.target == actor;
         });
     }
+    // Release any active SYNTH order held by actor (used when travel_to or go_through replaces it).
+    static void end_for_travel(std::uint32_t actor_form_id) {
+        if (!initialized_ || actor_form_id == 0) return;
+        for (auto& slot : slots_) {
+            if (slot.form == actor_form_id && slot.mode != Mode::none && slot.mode != Mode::release) {
+                release(slot, "replaced by travel");
+            }
+        }
+    }
 #endif
     // Game thread: the natives are bound and SYNTH.esp carries the order quest and every slot's packages.
     static bool ready() {
@@ -621,9 +630,10 @@ public:
     }
     static runtime::RuntimeActionResult apply(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
         const auto now=core::SnapshotClock::now();
+        const bool is_release=request.name==Name::stop_following || request.name==Name::end_order;
         if (request.action_id.empty() || request.action_id.size()>128 || request.actor.form_id!=actor.GetFormID() ||
             request.actor.playthrough_id!=playthrough_id() || !same_plugin(origin_plugin(actor),request.actor.origin_plugin) ||
-            (request.name!=Name::follow_player && request.name!=Name::stop_following && request.name!=Name::take_a_seat &&
+            (request.name!=Name::follow_player && !is_release && request.name!=Name::take_a_seat &&
 #if defined(SYNTH_WITH_F4SEVR)
              request.name!=Name::wait_here && request.name!=Name::release_wait &&
 #endif
@@ -651,11 +661,11 @@ public:
             return {Status::unavailable,"an order requires a live, loaded NPC"};
         if (actor.IsInCombat() || actor.GetHostileToActor(player)) return {Status::rejected,"the NPC is in combat or hostile"};
 #if defined(SYNTH_WITH_F4SEVR)
-        if (request.name!=Name::stop_following && (!same_area(actor,*player) || actor.knockState || actor.inSyncAnim ||
+        if (!is_release && (!same_area(actor,*player) || actor.knockState || actor.inSyncAnim ||
             (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))))
             return {Status::unavailable,"the NPC is unavailable for a companion order"};
 #else
-        if (FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))
+        if (!is_release && FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))
             return {Status::rejected,"the NPC is waiting for the player; release the wait first"};
 #endif
         RE::Actor* leader{};
@@ -714,7 +724,7 @@ public:
             commands_.emplace(request.action_id,Command{request,{}});
             return pending("pace queued; awaiting the game's state");
         }
-        if (request.name==Name::stop_following && slot==slots_.end()) {
+        if (is_release && slot==slots_.end()) {
 #if defined(SYNTH_WITH_F4SEVR)
             return {Status::rejected,"no_follow_order: SYNTH has no order to release on this NPC"};
 #else

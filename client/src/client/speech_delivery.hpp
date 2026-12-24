@@ -3,6 +3,7 @@
 #include "audio/dialogue_audio.hpp"
 #include "audio/native_playback.hpp"
 #include "audio/wave_silence.hpp"
+#include "client/actor_locks.hpp"
 #include "client/conversation_holds.hpp"
 #include "client/mouth_busy.hpp"
 #include "client/rechat_prefetch.hpp"
@@ -146,6 +147,8 @@ public:
         };
         if (const auto* actor = std::get_if<protocol_native::Identity>(&dialogue.speaker)) {
             retain(*actor, true);
+            if (!admission->actors.empty())
+                admission->speaker_form_id = admission->actors.front().form_id;
             if (combat_bark && !admission->actors.empty())
                 admission->combat_speaker_form_id = admission->actors.front().form_id;
             if (companion_start_by) {
@@ -427,6 +430,10 @@ public:
                 preceding_player = player;
             return false;
         });
+        const bool is_player_speaker = snapshot && std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
+            wire_actor_key(std::get<protocol_native::Identity>(dialogue.speaker)) == wire_actor_key(wire_identity(snapshot->player()));
+        const bool silent_player_echo = is_player_speaker && (!dialogue.speech || dialogue.speech->status == "failed");
+        const bool echo_holds_reply = silent_player_echo && dialogue.speak_player_lines.value_or(client_.speak_player_lines());
         auto caption = std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
             .generation = line.generation,
             .speaker = std::visit([](const auto& value) {
@@ -440,10 +447,12 @@ public:
             .drunk_until_ticks = drunk_until,
             .prepare_rechat = dialogue.timing == protocol_native::Dialogue::Timing::prepare && client_.timed_rechat_ready(),
             .music_song_intro = dialogue.music_song_intro,
-            .music_song = dialogue.music_song});
-        if (dialogue.speech && dialogue.speech->message_id && dialogue.speech->utterance_id.starts_with("autochat.") &&
-            snapshot && std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
-            wire_actor_key(std::get<protocol_native::Identity>(dialogue.speaker)) == wire_actor_key(wire_identity(snapshot->player())))
+            .music_song = dialogue.music_song,
+            .silent_player_echo = silent_player_echo,
+            .echo_holds_reply = echo_holds_reply});
+        if (is_player_speaker &&
+            (echo_holds_reply ||
+             (dialogue.speech && dialogue.speech->message_id && dialogue.speech->utterance_id.starts_with("autochat."))))
             queued_players_.emplace_back(caption);
         return caption;
     }
@@ -475,6 +484,7 @@ public:
         playback_.set_game_mix(mixing_ ? gain * 0.5F : gain, menu_open, audio_.muffle);
         rechat_voice_.set_game_mix(gain, menu_open, audio_.muffle);
         MouthBusy::get().open(generation);
+        ActorLocks::get().open(generation);
         const auto timing = client_.speech_timing();
         line_timing_.configure(timing ? LineTiming::Settings{timing->gap_ms, timing->variation_percent,
             timing->overlap_chance, timing->overlap_ms, timing->voices} : LineTiming::Settings{});
@@ -574,8 +584,12 @@ public:
             if (caption) caption->mark_delivery(presentation::DialogueDelivery::discarded);
             return;
         }
-        if (!dialogue.speech || dialogue.speech->status == "failed")
+        if (!dialogue.speech || dialogue.speech->status == "failed") {
+            if (caption && caption->echo_holds_reply && !caption->hide_subtitle) {
+                line_timing_.holdPlayerEcho(LineTiming::Clock::now() + LineTiming::readingTime(caption->text));
+            }
             captions_.enqueue(caption);
+        }
         if (dialogue.speech) {
             queue_speech(line, dialogue, snapshot, cancellation, caption, prefetch);
         }
@@ -833,11 +847,11 @@ private:
                 audio_.invert_heading};
     }
 
-    // Another mod holds this NPC's mouth (an animation scene): the clip waits at the head of the playback queue,
-    // never on the worker, so voice preparation for later lines continues. Playback is one ordered queue, so
-    // clips behind it (any speaker) wait too, at most until the mark is MouthBusyWaitSeconds old.
+    // Another mod holds this NPC's mouth (wait up to MouthBusyWaitSeconds, then skip) or speech-locked it
+    // via SetLocked (skip immediately before the line starts; a line already playing finishes).
     [[nodiscard]] std::function<audio::PlaybackHold()> mouth_busy_hold(std::uint32_t form_id, std::uint64_t generation) const {
         return [form_id, generation, wait = std::chrono::seconds{audio_.mouth_busy_wait_seconds}] {
+            if (ActorLocks::get().is_speech_locked(form_id, generation)) return audio::PlaybackHold::skip;
             const auto since = MouthBusy::get().marked_since(form_id, generation);
             if (!since) return audio::PlaybackHold::none;
             return MouthBusy::Clock::now() - *since < wait ? audio::PlaybackHold::wait : audio::PlaybackHold::skip;

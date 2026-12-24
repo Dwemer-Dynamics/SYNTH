@@ -80,6 +80,12 @@ enum class RuntimeActionName : unsigned char {
     follow_actor,
     // Interact Recipe (recipe_steps): restores the NPC's own Health or crippled limbs and reports each step; flat only.
     interact_recipe,
+    // Release any held SYNTH order for the NPC (flat + VR; allowed in group orders and wordless replies).
+    end_order,
+    // Walk through one nearby load door named in context ways_out (flat only).
+    go_through,
+    // Travel to a destination from anywhere including interiors/walled settlements (flat only).
+    travel_to,
 };
 
 enum class RuntimeActionStatus : unsigned char {
@@ -189,6 +195,9 @@ struct RuntimeActionRequest final {
         std::vector<std::size_t> needs;
     };
     std::vector<RecipeStep> recipe_steps{};
+    // go_through / travel_to: chosen door name or destination label, and travel_to anywhere flag.
+    std::string target_name{};
+    bool anywhere{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.
@@ -283,9 +292,15 @@ struct RuntimeOrderObservation final {
     // follow_actor only: the slot's follow-actor package runs, and the actor it follows.
     bool follows_actor{};
     std::uint32_t target_form{};
+    // go_through / travel_to: confirmed door crossing or travel start.
+    bool went_through{};
+    bool traveled{};
+    std::string destination{};
     [[nodiscard]] static bool order_name(RuntimeActionName value) noexcept {
         return value==RuntimeActionName::follow_player || value==RuntimeActionName::stop_following ||
-            value==RuntimeActionName::take_a_seat || value==RuntimeActionName::set_pace || value==RuntimeActionName::follow_actor;
+            value==RuntimeActionName::take_a_seat || value==RuntimeActionName::set_pace ||
+            value==RuntimeActionName::follow_actor || value==RuntimeActionName::end_order ||
+            value==RuntimeActionName::go_through || value==RuntimeActionName::travel_to;
     }
     [[nodiscard]] bool valid_for(const RuntimeActionRequest& request) const noexcept;
     [[nodiscard]] bool confirms_success(const RuntimeActionRequest& request) const noexcept;
@@ -343,7 +358,13 @@ inline bool RuntimeOrderObservation::confirms_success(const RuntimeActionRequest
         target_form!=0 && target_form!=0x14 && target_form==request.form && target_form!=request.actor.form_id;
     case RuntimeActionName::set_pace: return follows_player && !follows_actor && !seated && !released && owned_package!=0 && seat_form==0 && pace==request.pace;
     case RuntimeActionName::take_a_seat: return seated && !follows_player && !follows_actor && !released && owned_package!=0 && seat_form!=0;
-    case RuntimeActionName::stop_following: return released && !follows_player && !follows_actor && !seated && owned_package==0 && seat_form==0;
+    case RuntimeActionName::stop_following:
+    case RuntimeActionName::end_order:
+        return released && !follows_player && !follows_actor && !seated && owned_package==0 && seat_form==0;
+    case RuntimeActionName::go_through:
+        return went_through && !follows_player && !follows_actor && !seated;
+    case RuntimeActionName::travel_to:
+        return traveled && !follows_player && !follows_actor && !seated;
     default: return false;
     }
 }

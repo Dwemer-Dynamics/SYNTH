@@ -468,7 +468,9 @@ private:
                                     (!action.target || actor_key(*action.target) == actor_key(action.actor))) {
                                     for (const auto& actor : snapshot->actors()) {
                                         if (actor_key(identity(actor)) != actor_key(action.actor)) continue;
-                                        request.item = actions::select_equipment_item(actor.inventory(), actor.inventory_observation(), item->as_string());
+                                        request.item = action.name == "consume"
+                                            ? select_split_stack_consumable(actor.inventory(), actor.inventory_observation(), item->as_string())
+                                            : actions::select_equipment_item(actor.inventory(), actor.inventory_observation(), item->as_string());
                                         break;
                                     }
                                 }

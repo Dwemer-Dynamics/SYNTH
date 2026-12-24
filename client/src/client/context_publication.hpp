@@ -85,6 +85,8 @@ public:
     using PublicObjectNpcs = std::function<std::vector<protocol_native::Identity>(const core::RuntimeSnapshot&, double)>;
     // Present Item NPC target check (world, moved 0xFF, or carried): prevents non-actor targets from throwing in actor-only targeting.
     using ObjectTargetPresent = std::function<bool(const core::RuntimeSnapshot&, const protocol_native::Identity&)>;
+    // Flat-only nearby load doors for go_through (up to 12 ways out).
+    using WaysOutProvider = std::function<std::vector<protocol_native::WayOut>(const core::RuntimeSnapshot&, const std::optional<protocol_native::Identity>&)>;
 
     struct Dependencies final {
         const config::Config& configuration;
@@ -138,6 +140,12 @@ public:
     void set_object_target_present(ObjectTargetPresent predicate) {
         std::scoped_lock lock{public_object_npcs_mutex_};
         object_target_present_ = std::move(predicate);
+    }
+
+    // Any thread: install or replace the flat-only nearby load-door provider for context ways_out.
+    void set_ways_out_provider(WaysOutProvider provider) {
+        std::scoped_lock lock{public_object_npcs_mutex_};
+        ways_out_provider_ = std::move(provider);
     }
 
     [[nodiscard]] static std::vector<std::string> capabilities(core::RuntimeVariant variant, bool rest_events_available,
@@ -1102,6 +1110,20 @@ public:
         // A meeting's NPC that reached its place rides the next flat context once (npc.schedules, schedule_arrival).
         const auto arrival = client_.runtime_variant() == "flat"
             ? schedules_.arrival(snapshot.generation(), snapshot.player().playthrough_id()) : std::nullopt;
+        std::vector<protocol_native::WayOut> ways_out;
+        if (client_.runtime_variant() == "flat" && target) {
+            WaysOutProvider provider;
+            {
+                std::scoped_lock lock{public_object_npcs_mutex_};
+                provider = ways_out_provider_;
+            }
+            if (provider) {
+                ways_out = provider(snapshot, target);
+                if (ways_out.size() > 12) ways_out.resize(12);
+            }
+        }
+        const std::optional<bool> group_roster_selected = controls.group_roster_selected
+            ? std::optional<bool>{true} : std::nullopt;
         auto outcome = client_.publish_context(0, snapshot.player().playthrough_id(),
                                        identity(snapshot.player()),
                                        target,
@@ -1127,7 +1149,7 @@ public:
                                        reading ? std::optional{protocol_native::NativeReadingEvent{
                                            reading->event, reading_age_ms(reading->event)}}
                                                : std::nullopt,
-                                       world_event_packet(world_events), arrival);
+                                       world_event_packet(world_events), arrival, ways_out, group_roster_selected);
         if (!cancellation.is_cancelled() && !save_writer_current()) {
             outcome.status = RequestStatus::stale_response;
             outcome.detail = "save writer revoked";
@@ -1413,6 +1435,7 @@ private:
     mutable std::mutex public_object_npcs_mutex_;
     PublicObjectNpcs public_object_npcs_;
     ObjectTargetPresent object_target_present_;
+    WaysOutProvider ways_out_provider_;
 };
 
 }  // namespace synth::client

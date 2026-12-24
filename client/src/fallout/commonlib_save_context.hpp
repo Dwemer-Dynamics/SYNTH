@@ -4,6 +4,9 @@
 #include "core/save_context.hpp"
 #if !defined(SYNTH_WITH_F4SEVR)
 #include "core/object_npc_store.hpp"
+#include "features/bgl/BglMerchantRestock.h"
+#include "features/books/PhysicalDiaries.h"
+#include <vector>
 #endif
 #include <F4SE/F4SE.h>
 
@@ -68,6 +71,20 @@ inline void save_context_callback(const F4SE::SerializationInterface* serializat
             try {
                 (void)core::write_object_npcs(*serialization, core::object_npc_store());
             } catch (...) {}
+            try {
+                const auto [diar_ver, diar_bytes] = PhysicalDiaries::get().serialize();
+                if (!diar_bytes.empty()) {
+                    (void)serialization->WriteRecord(PhysicalDiaries::RECORD_TYPE, diar_ver,
+                                                     diar_bytes.data(), static_cast<std::uint32_t>(diar_bytes.size()));
+                }
+            } catch (...) {}
+            try {
+                const auto bglm_bytes = BglMerchantRestock::get().serialize();
+                if (!bglm_bytes.empty()) {
+                    (void)serialization->WriteRecord(BglMerchantRestock::RECORD_TYPE, BglMerchantRestock::RECORD_VERSION,
+                                                     bglm_bytes.data(), static_cast<std::uint32_t>(bglm_bytes.size()));
+                }
+            } catch (...) {}
 #endif
         }
     } catch (...) {}
@@ -80,6 +97,8 @@ inline void load_context_callback(const F4SE::SerializationInterface* serializat
     try {
 #if !defined(SYNTH_WITH_F4SEVR)
         try { core::object_npc_store().clear(); } catch (...) {}
+        try { PhysicalDiaries::get().reset(); } catch (...) {}
+        try { BglMerchantRestock::get().reset(); } catch (...) {}
 #endif
         if (serialization) core::read_saved_context(*serialization, save_context_store,
             [](const F4SE::SerializationInterface& source, std::uint32_t type, std::uint32_t version, std::uint32_t length) {
@@ -88,6 +107,26 @@ inline void load_context_callback(const F4SE::SerializationInterface* serializat
 #if !defined(SYNTH_WITH_F4SEVR)
                 else if (type == core::object_npc_record_type)
                     (void)core::read_object_npcs(source, version, length, core::object_npc_store());
+                else if (type == PhysicalDiaries::RECORD_TYPE) {
+                    if (length <= PhysicalDiaries::CAPACITY * sizeof(std::uint32_t)) {
+                        std::vector<std::uint8_t> buf(length);
+                        if (length == 0 || source.ReadRecordData(buf.data(), length) == length) {
+                            (void)PhysicalDiaries::get().deserialize(version, buf);
+                        }
+                    }
+                } else if (type == BglMerchantRestock::RECORD_TYPE) {
+                    constexpr std::uint32_t max_bglm = static_cast<std::uint32_t>(
+                        sizeof(std::uint32_t) + BglMerchantRestock::MAX_CONTAINERS * 8U);
+                    if (length <= max_bglm) {
+                        std::vector<std::uint8_t> buf(length);
+                        if (length > 0 && source.ReadRecordData(buf.data(), length) == length) {
+                            (void)BglMerchantRestock::get().deserialize(version, buf, [&](std::uint32_t old_id) {
+                                std::uint32_t resolved{};
+                                return source.ResolveFormID(old_id, resolved) ? resolved : 0U;
+                            });
+                        }
+                    }
+                }
 #endif
             });
         else (void)save_context_store.enter_load();
@@ -100,6 +139,8 @@ inline void revert_context_callback(const F4SE::SerializationInterface*) noexcep
     try { core::runtime_actor_store().clear(); } catch (...) {}
 #if !defined(SYNTH_WITH_F4SEVR)
     try { core::object_npc_store().clear(); } catch (...) {}
+    try { PhysicalDiaries::get().reset(); } catch (...) {}
+    try { BglMerchantRestock::get().reset(); } catch (...) {}
 #endif
     if (revoked && save_context_observer.revoked) save_context_observer.revoked();
 }

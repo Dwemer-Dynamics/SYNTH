@@ -3,6 +3,7 @@
 #include "integration/native_api.hpp"
 #include "integration/papyrus_requests.hpp"
 #include "features/plugins/ModEvents.h"
+#include "client/actor_locks.hpp"
 #include "client/mouth_busy.hpp"
 #include <string>
 #if defined(SYNTH_WITH_F4SEVR)
@@ -62,6 +63,20 @@ inline bool papyrus_set_mouth_busy(std::monostate, std::int32_t actor, bool busy
 inline bool papyrus_is_mouth_busy(std::monostate, std::int32_t actor) {
     return client::MouthBusy::get().is_busy(static_cast<std::uint32_t>(actor));
 }
+inline bool papyrus_set_animation_busy(std::monostate, std::int32_t actor, bool busy) {
+    return client::ActorLocks::get().set_animation_busy(static_cast<std::uint32_t>(actor), busy) ==
+        client::ActorLocks::accepted;
+}
+inline bool papyrus_is_animation_busy(std::monostate, std::int32_t actor) {
+    return client::ActorLocks::get().is_animation_busy(static_cast<std::uint32_t>(actor));
+}
+inline bool papyrus_set_locked(std::monostate, std::int32_t actor, bool locked) {
+    return client::ActorLocks::get().set_speech_locked(static_cast<std::uint32_t>(actor), locked) ==
+        client::ActorLocks::accepted;
+}
+inline bool papyrus_is_locked(std::monostate, std::int32_t actor) {
+    return client::ActorLocks::get().is_speech_locked(static_cast<std::uint32_t>(actor));
+}
 
 // F4SE owns VM registration; subsequent callbacks only enqueue copied requests for the ordinary safe pump.
 inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
@@ -80,6 +95,10 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
     bound &= bind("SendContextEvent", papyrus_send_context_event);
     bound &= bind("SetMouthBusy", papyrus_set_mouth_busy);
     bound &= bind("IsMouthBusy", papyrus_is_mouth_busy);
+    bound &= bind("SetAnimationBusy", papyrus_set_animation_busy);
+    bound &= bind("IsAnimationBusy", papyrus_is_animation_busy);
+    bound &= bind("SetLocked", papyrus_set_locked);
+    bound &= bind("IsLocked", papyrus_is_locked);
     bound &= FlatOrderAction::bind(*vm);
 #if !defined(SYNTH_WITH_F4SEVR)
     bound &= FlatWaitPackage::bind(*vm);

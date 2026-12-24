@@ -41,7 +41,9 @@ enum class WorldEventKind : std::uint8_t {
     player_speech_challenge,
     // A place whose map marker the player discovered (context.world_events.discovery.v1): sent only once the server
     // granted discovery_events.
-    location_discovered
+    location_discovered,
+    // Direct item/caps transfer with an NPC or vendor (barter or confirmed purchase, optional trade: true).
+    items_transferred
 };
 enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
 // How a speech challenge went, as the NPC's reply line was conditioned.
@@ -69,6 +71,7 @@ enum class WorldSpeechOutcome : std::uint8_t { succeeded, failed };
         case WorldEventKind::player_magazine_read: return "player_magazine_read";
         case WorldEventKind::player_speech_challenge: return "player_speech_challenge";
         case WorldEventKind::location_discovered: return "location_discovered";
+        case WorldEventKind::items_transferred: return "items_transferred";
     }
     return {};
 }
@@ -212,7 +215,8 @@ struct WorldEvent final {
     std::uint32_t rank{};             // player_perk_gained: ranks now held in the perk's chain
     std::vector<WorldStack> given, taken;
     std::vector<WorldStack> items;    // items_crafted, settlement_built, items_harvested
-    bool truncated{};                 // container_exchange and the items kinds
+    bool truncated{};                 // container_exchange, items_transferred and the items kinds
+    std::optional<bool> trade;        // container_exchange and items_transferred only: barter or confirmed purchase
     std::optional<WorldCrimeKind> crime;
     std::optional<WorldSpeechOutcome> outcome;  // player_speech_challenge
     std::vector<WorldForm> witnesses;
@@ -240,6 +244,8 @@ struct WorldEvent final {
         if (kind != WorldEventKind::mod_event && !no_mod) return false;
         if (kind != WorldEventKind::player_perk_gained && rank != 0) return false;
         if ((kind == WorldEventKind::player_speech_challenge) != outcome.has_value()) return false;
+        if (trade.has_value() && kind != WorldEventKind::container_exchange && kind != WorldEventKind::items_transferred)
+            return false;
         switch (kind) {
             case WorldEventKind::crime_witnessed:
                 return crime && !witnesses.empty() && !actor && !object && count == 0 && no_items && no_travel;
@@ -251,6 +257,7 @@ struct WorldEvent final {
             case WorldEventKind::item_picked_up:
                 return object && count >= 1 && count <= world_count_limit && no_items && !crime && witnesses.empty() && no_travel;
             case WorldEventKind::container_exchange:
+            case WorldEventKind::items_transferred:
                 return actor && !object && count == 0 && (!given.empty() || !taken.empty()) && !crime && witnesses.empty() && no_travel;
             case WorldEventKind::downed:
                 return actor && !object && count == 0 && no_items && !crime && witnesses.empty() && no_travel;

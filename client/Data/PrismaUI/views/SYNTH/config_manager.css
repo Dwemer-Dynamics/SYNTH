@@ -190,20 +190,13 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 
 .synth-mcm #profiles-page { display: grid; grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); gap: 14px; align-items: start; overflow-wrap: anywhere; }
 .synth-mcm #profile-summary { margin-bottom: 9px; }
-.synth-mcm #profile-summary .profile-placement { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px; margin-top: 4px; }
-.synth-mcm #profile-summary br { display: none; }
 .synth-mcm #profile-summary strong { color: var(--accent); }
-.synth-mcm #profile-summary .profile-placement span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .synth-mcm #profile-list { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); margin-left: -2px; --profile-scroll-ready: 1; }
 .synth-mcm #profile-list.continuous { max-height: max(84px, 94vh - 368px); overflow-y: auto; }
 .synth-mcm #profile-list.continuous button:focus-visible { outline-offset: -2px; }
 .synth-mcm #profile-list button { padding: 9px; border-radius: 6px; text-align: left; white-space: normal; height: auto; overflow-wrap: anywhere; }
 .synth-mcm #profile-list .profile-card-title { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
 .synth-mcm #profile-list strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.synth-mcm #profile-list .profile-badge {
-    flex: none; border: 1px solid var(--accent-soft); border-radius: 999px; padding: 2px 5px;
-    color: var(--accent); background: var(--panel-soft); font-size: .61rem; font-weight: 700; white-space: nowrap;
-}
 .synth-mcm #profile-list small { display: block; margin-top: 5px; font-size: .7rem; }
 .synth-mcm #profile-list [aria-pressed=true] { background: var(--active-fill); border-color: var(--accent); color: var(--accent); }
 .synth-mcm #profiles-page button:focus-visible { outline: 2px solid var(--accent); }
@@ -496,7 +489,6 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm .mcm-key.capturing { background: var(--active-fill); border-color: var(--fo); color: var(--fo); }
 .synth-mcm #profile-list [aria-pressed=true], .synth-mcm #npc-grid [aria-pressed=true],
 .synth-mcm #npcs-page .scope-button[aria-pressed=true] { background: var(--active-fill); border-color: var(--fo); color: var(--fo); }
-.synth-mcm #profile-list .profile-badge { background: transparent; border-color: var(--accent-soft); }
 .synth-mcm .npc-toolbar { background: var(--panel-raised); }
 .synth-mcm .npc-initial { background: var(--synth-portrait); color: var(--muted); }
 .synth-mcm #known-dialog, .synth-mcm #global-review, .synth-mcm .mcm-confirm { background: var(--panel); border-color: var(--accent-soft); }
@@ -525,7 +517,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 /* Review pass: brighter placeholders, no text under .75rem, inset header ticks. */
 .synth-mcm .panel-header::after { left: 12px; right: 12px; }
 .synth-mcm input::placeholder { color: rgba(var(--fo-rgb), .55); }
-.synth-mcm .common-intro small, .synth-mcm #npcs-page .filter-field, .synth-mcm #profile-list .profile-badge { font-size: .75rem; }
+.synth-mcm .common-intro small, .synth-mcm #npcs-page .filter-field { font-size: .75rem; }
 
 /* ---- CHIM 4 layout parity (V202) ------------------------------------------------------------------
    Refresh sits in the header, an empty status row is hidden, the NPC count joins the paging bar and
@@ -580,7 +572,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm #profile-detail .profile-editor-toolbar span { flex: none; color: var(--muted); font-size: .75rem; }
 .synth-mcm .profile-card-section, .synth-mcm .profile-overrides { margin-bottom: 10px; padding: 11px; border: 1px solid var(--line); background: var(--panel-raised); }
 .synth-mcm #settings-shell #profile-detail .profile-card-section h3 { margin: 0 0 8px; }
-.synth-mcm .profile-core-grid { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 10px; align-items: start; }
+.synth-mcm .profile-core-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
 .synth-mcm #profile-detail textarea { width: 100%; min-height: 120px; resize: vertical; border: 1px solid var(--input-border); background: var(--input-bg); color: var(--text); padding: 8px 10px; font: inherit; font-size: .85rem; line-height: 1.4; outline: none; }
 .synth-mcm #profile-detail textarea:focus { border-color: var(--fo); box-shadow: inset 0 0 0 1px var(--fo); }
 .synth-mcm #profile-detail :is(input, select, textarea):disabled { opacity: .6; }

@@ -46,6 +46,8 @@ namespace synth {
             std::uint64_t expectedGeneration = 0;  // Zero only for legacy editor calls.
             std::uint32_t locationForm = 0;        // PLACE only: the Location to move to and the plugin that defines it.
             std::string   locationPlugin;
+            bool          dialogueTravel = false;  // True when agreed in dialogue (travel_to): replaces orders & allows teammates.
+            bool          anywhere = false;        // True when travel_to starts from indoors/walled settlements.
         };
 
         // What the game thread answered: a final outcome, or the ticket of the script call that is still running.

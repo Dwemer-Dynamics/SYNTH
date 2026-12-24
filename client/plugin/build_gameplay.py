@@ -33,6 +33,16 @@ ORDER_QUEST = 0x01000C00
 ORDER_FOLLOW_FIRST = 0x01000C10
 ORDER_SIT_FIRST = 0x01000C20
 ORDER_SLOTS = 4
+# Additive order slots 4..19 (16 extra slots -> 20 total) placed after the creator range so no earlier FormID moves.
+ORDER_EXTRA_SLOTS = 16
+ORDER_TOTAL_SLOTS = ORDER_SLOTS + ORDER_EXTRA_SLOTS
+ORDER_EXTRA_QUEST = 0x01000E00
+ORDER_EXTRA_FOLLOW_FIRST = 0x01000E10
+ORDER_EXTRA_SIT_FIRST = 0x01000E20
+ORDER_EXTRA_PACE_FIRST = 0x01000E30
+ORDER_EXTRA_FOLLOW_ACTOR_FIRST = 0x01000E60
+# Physical NPC diary template BOOK record (flat-only runtime feature).
+DIARY_BOOK_TEMPLATE = 0x01000F00
 # Set pace (walk, jog, run) for a Follow order: per slot one more Follow package per pace, after 0xC23.
 # PKDT byte 6 is the preferred speed (CommonLibF4 PACKAGE_DATA::maxSpeed): 0 walk, 1 jog, 2 run, as Fallout4.esm uses it
 # (RECampLC01JulesPostSandboxWalk 0, REObjectKMK02TravelAndGuardObjectJog 1, RECampLC01JulesPostSandboxRun 2), and the
@@ -193,30 +203,39 @@ def build_approach_quest(*, visit=False):
     return record('QUST', VISIT_QUEST if visit else APPROACH_QUEST, quest)
 
 
-def build_order_follow_package(slot, pace=None):
+def build_order_follow_package(slot, pace=None, *, extra=False):
     """Follow the player while this slot's follow alias (or, given a pace index, that pace's alias) holds the NPC."""
-    form = ORDER_FOLLOW_FIRST + slot if pace is None else ORDER_PACE_FIRST + pace * ORDER_SLOTS + slot
+    slots = ORDER_EXTRA_SLOTS if extra else ORDER_SLOTS
+    quest_id = ORDER_EXTRA_QUEST if extra else ORDER_QUEST
+    follow_first = ORDER_EXTRA_FOLLOW_FIRST if extra else ORDER_FOLLOW_FIRST
+    pace_first = ORDER_EXTRA_PACE_FIRST if extra else ORDER_PACE_FIRST
+    form = follow_first + slot if pace is None else pace_first + pace * slots + slot
     label = '' if pace is None else ORDER_PACES[pace][0]
-    package = sub('EDID', f'SYNTH_OrderFollow{label}{slot}\0'.encode())
+    global_slot = ORDER_SLOTS + slot if extra else slot
+    package = sub('EDID', f'SYNTH_OrderFollow{label}{global_slot}\0'.encode())
     # Same flags as the approach packages: normal combat and scene interruption, no warp or recruitment.
     # A pace variant adds only the preferred speed and the flag that makes the engine use it.
     flags, speed = (0, 0) if pace is None else (PREFERRED_SPEED_FLAG, ORDER_PACES[pace][1])
     package += sub('PKDT', struct.pack('<IBBBBHH', flags, 18, 0, speed, 0, 0, 0))
     package += sub('PSDT', bytes.fromhex('00ff00ffff00000000000000'))
-    package += sub('QNAM', struct.pack('<I', ORDER_QUEST))
+    package += sub('QNAM', struct.pack('<I', quest_id))
     package += sub('PKCU', struct.pack('<III', 5, FOLLOW_TEMPLATE, 1))
     package += follow_inputs((0, PLAYER_REF, 0))  # Specific reference: the player, as vanilla follow packages do.
     return record('PACK', form, package + package_events())
 
 
-def build_order_sit_package(slot):
+def build_order_sit_package(slot, *, extra=False):
     """Sit on the furniture in this slot's seat alias. Inputs copied from Fallout4.esm DN024_RaiderSit01."""
-    package = sub('EDID', f'SYNTH_OrderSit{slot}\0'.encode())
+    slots = ORDER_EXTRA_SLOTS if extra else ORDER_SLOTS
+    quest_id = ORDER_EXTRA_QUEST if extra else ORDER_QUEST
+    sit_first = ORDER_EXTRA_SIT_FIRST if extra else ORDER_SIT_FIRST
+    global_slot = ORDER_SLOTS + slot if extra else slot
+    package = sub('EDID', f'SYNTH_OrderSit{global_slot}\0'.encode())
     package += sub('PKDT', struct.pack('<IBBBBHH', 0, 18, 0, 2, 0, 0xFFFF, 0))
     package += sub('PSDT', bytes.fromhex('00ff00ffff00000000000000'))  # Month 0 is Any in record version 131.
-    package += sub('QNAM', struct.pack('<I', ORDER_QUEST))
+    package += sub('QNAM', struct.pack('<I', quest_id))
     package += sub('PKCU', struct.pack('<III', 6, SIT_TEMPLATE, 3))
-    package += sub('ANAM', b'SingleRef\0') + sub('PTDA', struct.pack('<iii', 4, 2 * ORDER_SLOTS + slot, 0))
+    package += sub('ANAM', b'SingleRef\0') + sub('PTDA', struct.pack('<iii', 4, 2 * slots + slot, 0))
     package += sub('ANAM', b'Float\0') + sub('CNAM', struct.pack('<f', 0.0))
     package += sub('ANAM', b'Bool\0') + sub('CNAM', b'\0')
     package += sub('ANAM', b'Bool\0') + sub('CNAM', b'\0')  # Eat? off.
@@ -225,45 +244,69 @@ def build_order_sit_package(slot):
     for index in (0, 1, 2, 4, 6, 8):
         package += sub('UNAM', bytes([index]))
     package += sub('XNAM', b'\x03')
-    return record('PACK', ORDER_SIT_FIRST + slot, package + package_events())
+    return record('PACK', sit_first + slot, package + package_events())
 
 
-def build_order_follow_actor_package(slot):
+def build_order_follow_actor_package(slot, *, extra=False):
     """Follow the actor in this slot's follow-target alias while its follow-actor alias holds the NPC."""
-    package = sub('EDID', f'SYNTH_OrderFollowActor{slot}\0'.encode())
+    slots = ORDER_EXTRA_SLOTS if extra else ORDER_SLOTS
+    quest_id = ORDER_EXTRA_QUEST if extra else ORDER_QUEST
+    follow_actor_first = ORDER_EXTRA_FOLLOW_ACTOR_FIRST if extra else ORDER_FOLLOW_ACTOR_FIRST
+    target_alias = (ORDER_ALIAS_KINDS - 1) * slots
+    global_slot = ORDER_SLOTS + slot if extra else slot
+    package = sub('EDID', f'SYNTH_OrderFollowActor{global_slot}\0'.encode())
     # Same flags as the order follow packages: normal combat and scene interruption, no warp or recruitment.
     package += sub('PKDT', struct.pack('<IBBBBHH', 0, 18, 0, 0, 0, 0, 0))
     package += sub('PSDT', bytes.fromhex('00ff00ffff00000000000000'))
-    package += sub('QNAM', struct.pack('<I', ORDER_QUEST))
+    package += sub('QNAM', struct.pack('<I', quest_id))
     package += sub('PKCU', struct.pack('<III', 5, FOLLOW_TEMPLATE, 1))
-    package += follow_inputs((4, ORDER_FOLLOW_TARGET_ALIAS + slot, 0))
-    return record('PACK', ORDER_FOLLOW_ACTOR_FIRST + slot, package + package_events())
+    package += follow_inputs((4, target_alias + slot, 0))
+    return record('PACK', follow_actor_first + slot, package + package_events())
 
 
-def build_order_quest():
-    """Per slot: a follow alias, a sit alias and the seat it sits on, then (aliases 12-23) one follow alias per pace,
-    then (24-31) a follow-actor alias and the actor it follows. The native bridge fills them."""
-    quest = sub('EDID', b'SYNTH_OrderOwnership\0')
+def build_order_quest(*, extra=False):
+    """Per slot: a follow alias, a sit alias and the seat it sits on, then one follow alias per pace,
+    then a follow-actor alias and the actor it follows. The native bridge fills them."""
+    slots = ORDER_EXTRA_SLOTS if extra else ORDER_SLOTS
+    quest_id = ORDER_EXTRA_QUEST if extra else ORDER_QUEST
+    follow_first = ORDER_EXTRA_FOLLOW_FIRST if extra else ORDER_FOLLOW_FIRST
+    sit_first = ORDER_EXTRA_SIT_FIRST if extra else ORDER_SIT_FIRST
+    pace_first = ORDER_EXTRA_PACE_FIRST if extra else ORDER_PACE_FIRST
+    follow_actor_first = ORDER_EXTRA_FOLLOW_ACTOR_FIRST if extra else ORDER_FOLLOW_ACTOR_FIRST
+    edid = b'SYNTH_OrderOwnershipExtra\0' if extra else b'SYNTH_OrderOwnership\0'
+    quest = sub('EDID', edid)
     quest += sub('DNAM', struct.pack('<HBBfI', 0, 100, 0, 0.0, 0))
-    quest += sub('NEXT') + sub('ANAM', struct.pack('<I', ORDER_ALIAS_KINDS * ORDER_SLOTS))
-    for alias in range(ORDER_ALIAS_KINDS * ORDER_SLOTS):
-        kind, slot = divmod(alias, ORDER_SLOTS)
+    quest += sub('NEXT') + sub('ANAM', struct.pack('<I', ORDER_ALIAS_KINDS * slots))
+    for alias in range(ORDER_ALIAS_KINDS * slots):
+        kind, slot = divmod(alias, slots)
+        global_slot = ORDER_SLOTS + slot if extra else slot
         names = ('OrderFollow', 'OrderSit', 'OrderSeat') + tuple('OrderFollow' + pace for pace, _ in ORDER_PACES) +             ('OrderFollowActor', 'OrderFollowTarget')
         reference = kind in (2, ORDER_ALIAS_KINDS - 1)  # The seat and the followed actor: any reference, no package.
         quest += sub('ALST', struct.pack('<I', alias))
-        quest += sub('ALID', (names[kind] + f'{slot}\0').encode())
+        quest += sub('ALID', (names[kind] + f'{global_slot}\0').encode())
         # Actor aliases as the approach quest; reference aliases are Optional/Allow Reuse/Allow Reserved, any reference.
         quest += sub('FNAM', struct.pack('<I', 0x20A if reference else 0x4020A))
         if not reference:
             if kind < 2:
-                package = (ORDER_FOLLOW_FIRST, ORDER_SIT_FIRST)[kind] + slot
+                package = (follow_first, sit_first)[kind] + slot
             elif kind < 3 + len(ORDER_PACES):
-                package = ORDER_PACE_FIRST + alias - 3 * ORDER_SLOTS
+                package = pace_first + alias - 3 * slots
             else:
-                package = ORDER_FOLLOW_ACTOR_FIRST + slot
+                package = follow_actor_first + slot
             quest += sub('ALPC', struct.pack('<I', package))
         quest += sub('VTCK', bytes(4)) + sub('ALED')
-    return record('QUST', ORDER_QUEST, quest)
+    return record('QUST', quest_id, quest)
+
+
+def build_diary_book_template():
+    """Original Fallout 4 BOOK template used by Physical Diaries on the flat runtime."""
+    data = sub('EDID', b'SYNTH_PhysicalDiaryTemplate\0')
+    data += sub('OBND', struct.pack('<6h', -6, -9, 0, 6, 8, 1))
+    data += sub('FULL', b'Diary\0')
+    data += sub('DESC', b'These pages are blank.\0')
+    data += sub('DATA', struct.pack('<B3xIIf', 0, 0, 1, 0.5))
+    data += sub('CNAM', bytes(4))
+    return record('BOOK', DIARY_BOOK_TEMPLATE, data)
 
 
 def group(label, kind, data):
@@ -324,8 +367,9 @@ def build_plugin():
     """Keep original record identities while binding separate owned AI packages."""
     schedule, activities = schedule_records()
     creators = 3 * len(creator_faces())
+    extra_order_records = 1 + (3 + len(ORDER_PACES)) * ORDER_EXTRA_SLOTS
     header = sub('HEDR', struct.pack('<fII', 1.0, 10 + 2 * WAIT_SLOTS + 2 * APPROACH_SLOTS + 1 + (3 + len(ORDER_PACES)) * ORDER_SLOTS
-                                       + creators, (CREATOR_FIRST & 0xFFFFFF) + creators))
+                                       + creators + extra_order_records + 1, (DIARY_BOOK_TEMPLATE & 0xFFFFFF) + 1))
     header += sub('CNAM', b'Dwemer Dynamics\0') + sub('SNAM', b'SYNTH owned NPC wait aliases and anchors\0')
     header += sub('MAST', b'Fallout4.esm\0') + sub('DATA', bytes(8))
     # The quest is explicitly started by the bounded script command, not a start-game quest.
@@ -340,6 +384,10 @@ def build_plugin():
     order_packages += b''.join(build_order_sit_package(slot) for slot in range(ORDER_SLOTS))
     order_packages += b''.join(build_order_follow_package(slot, pace) for pace in range(len(ORDER_PACES)) for slot in range(ORDER_SLOTS))
     order_packages += b''.join(build_order_follow_actor_package(slot) for slot in range(ORDER_SLOTS))
+    extra_order_packages = b''.join(build_order_follow_package(slot, extra=True) for slot in range(ORDER_EXTRA_SLOTS))
+    extra_order_packages += b''.join(build_order_sit_package(slot, extra=True) for slot in range(ORDER_EXTRA_SLOTS))
+    extra_order_packages += b''.join(build_order_follow_package(slot, pace, extra=True) for pace in range(len(ORDER_PACES)) for slot in range(ORDER_EXTRA_SLOTS))
+    extra_order_packages += b''.join(build_order_follow_actor_package(slot, extra=True) for slot in range(ORDER_EXTRA_SLOTS))
     markers = b''
     for slot in range(WAIT_SLOTS):
         quest += sub('ALST', struct.pack('<I', slot)) + sub('ALID', f'WaitNPC{slot}\0'.encode())
@@ -365,10 +413,11 @@ def build_plugin():
     cell = record('CELL', MARKER_CELL, sub('EDID', b'SYNTH_InternalWaitAnchors\0') + sub('DATA', b'\x01\x00'))
     cell += group(MARKER_CELL, 6, group(MARKER_CELL, 8, markers))
     cells = group(b'CELL', 0, group(0, 2, group(5, 3, cell)))
-    return record('TES4', 0, header) + group(b'STAT', 0, marker_base) + group(b'NPC_', 0, creator_records()) + \
-        group(b'PACK', 0, packages + activities + order_packages) + \
+    return record('TES4', 0, header) + group(b'STAT', 0, marker_base) + group(b'BOOK', 0, build_diary_book_template()) + \
+        group(b'NPC_', 0, creator_records()) + \
+        group(b'PACK', 0, packages + activities + order_packages + extra_order_packages) + \
         group(b'QUST', 0, record('QUST', WAIT_QUEST, quest) + build_approach_quest() + build_approach_quest(visit=True) +
-                       schedule + build_order_quest()) + cells
+                       schedule + build_order_quest() + build_order_quest(extra=True)) + cells
 
 
 def plugin_records(data):
@@ -390,15 +439,24 @@ def verify_plugin(data):
     """Byte-exact allowlist includes signed Wait priority100, inputs and record ownership."""
     if data != build_plugin():
         raise ValueError('SYNTH.esp is not the original deterministic wait package')
-    # Companion orders own exactly one quest, and per slot a follow, a sit, one package per pace and a follow-actor package.
-    orders = {form: tag for form, (tag, _) in plugin_records(data).items() if ORDER_QUEST <= form < CREATOR_FIRST}
+    records = plugin_records(data)
+    # Companion orders slots 0..3 keep their exact original FormIDs.
+    orders = {form: tag for form, (tag, _) in records.items() if ORDER_QUEST <= form < CREATOR_FIRST}
     expected = {ORDER_QUEST: 'QUST'} | {ORDER_FOLLOW_FIRST + slot: 'PACK' for slot in range(ORDER_SLOTS)} |         {ORDER_SIT_FIRST + slot: 'PACK' for slot in range(ORDER_SLOTS)} |         {ORDER_PACE_FIRST + index: 'PACK' for index in range(len(ORDER_PACES) * ORDER_SLOTS)} |         {ORDER_FOLLOW_ACTOR_FIRST + slot: 'PACK' for slot in range(ORDER_SLOTS)}
     if orders != expected:
         raise ValueError('SYNTH.esp companion order records are not the owned set')
     # Create Character owns exactly three NPC_ bases per catalog face from CREATOR_FIRST.
-    creators = {form: tag for form, (tag, _) in plugin_records(data).items() if form >= CREATOR_FIRST}
+    creators = {form: tag for form, (tag, _) in records.items() if CREATOR_FIRST <= form < ORDER_EXTRA_QUEST}
     if creators != {CREATOR_FIRST + i: 'NPC_' for i in range(3 * len(creator_faces()))}:
         raise ValueError('SYNTH.esp Create Character bases are not the owned set')
+    # Additive order slots 4..19 and physical diary BOOK template.
+    extra_orders = {form: tag for form, (tag, _) in records.items() if ORDER_EXTRA_QUEST <= form < DIARY_BOOK_TEMPLATE}
+    expected_extra = {ORDER_EXTRA_QUEST: 'QUST'} | {ORDER_EXTRA_FOLLOW_FIRST + slot: 'PACK' for slot in range(ORDER_EXTRA_SLOTS)} |         {ORDER_EXTRA_SIT_FIRST + slot: 'PACK' for slot in range(ORDER_EXTRA_SLOTS)} |         {ORDER_EXTRA_PACE_FIRST + index: 'PACK' for index in range(len(ORDER_PACES) * ORDER_EXTRA_SLOTS)} |         {ORDER_EXTRA_FOLLOW_ACTOR_FIRST + slot: 'PACK' for slot in range(ORDER_EXTRA_SLOTS)}
+    if extra_orders != expected_extra:
+        raise ValueError('SYNTH.esp additive companion order records are not the owned set')
+    diaries = {form: tag for form, (tag, _) in records.items() if form >= DIARY_BOOK_TEMPLATE}
+    if diaries != {DIARY_BOOK_TEMPLATE: 'BOOK'}:
+        raise ValueError('SYNTH.esp physical diary template record is not the owned set')
 
 
 if __name__ == '__main__':

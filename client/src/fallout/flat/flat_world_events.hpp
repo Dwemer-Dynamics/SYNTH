@@ -5,6 +5,7 @@
 #include "fallout/flat/flat_room_rental.hpp"
 
 #include <F4SE/F4SE.h>
+#include <RE/B/BarterMenu.h>
 #include <RE/B/BSTEvent.h>
 #include <RE/T/TESContainerChangedEvent.h>
 #include <RE/T/TESFurnitureEvent.h>
@@ -129,8 +130,10 @@ public:
         bleedout_pending_.store(false, std::memory_order_release);
         for (auto& crime : crime_pending_) crime.store(false, std::memory_order_release);
         exchange_ = {};
+        barter_ = {};
         recent_.clear();
         menu_open_ = false;
+        barter_menu_open_ = false;
         travel_.reset();
     }
 
@@ -185,9 +188,18 @@ public:
             }
         }
         const bool container_menu = ui->GetMenuOpen("ContainerMenu"sv);
+        const bool barter_menu = ui->GetMenuOpen("BarterMenu"sv);
+        if (barter_menu) {
+            if (!barter_menu_open_) barter_ = {};
+            if (const auto menu = ui->GetMenu<RE::BarterMenu>()) {
+                if (const auto vendor = menu->vendorActor.get()) barter_.merchant = vendor->GetFormID();
+                if (const auto chest = menu->vendorChestRef.get()) barter_.vendor_chest = chest->GetFormID();
+            }
+        }
         // A move between the player and a teammate counts only while the container menu is (or just was) open,
         // so items handed over by scripts or by SYNTH's own actions are not reported as the player's exchange.
         const bool exchange_window = container_menu || menu_open_;
+        const bool barter_window = barter_menu || barter_menu_open_;
         std::map<std::uint32_t, std::uint64_t> pickups;
         std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> teammate_pickups;
         for (std::size_t i = 0; i < count; ++i) {
@@ -200,6 +212,8 @@ public:
             }
             if (entry.kind == RawKind::furniture) {
                 furniture_used(entry, now, result.events);
+            } else if (barter_window && (entry.from == 0x14 || entry.to == 0x14)) {
+                note_barter(entry);
             } else if (entry.from == 0 && entry.to == 0x14 && entry.reference != 0) {
                 pickups[entry.base] += entry.count;
             } else if (entry.from == 0x14 && entry.to == 0) {
@@ -215,7 +229,9 @@ public:
         for (const auto& [who_what, picked] : teammate_pickups)
             teammate_item_picked_up(who_what.first, who_what.second, picked, now, result.events);
         if (!container_menu && exchange_.partner != 0) finish_exchange(now, result.events);
+        if (!barter_menu && barter_.merchant != 0) finish_barter(now, result.events);
         menu_open_ = container_menu;
+        barter_menu_open_ = barter_menu;
         if (bleedout_pending_.exchange(false, std::memory_order_acq_rel)) downed(*player, now, result.events);
         for (std::size_t kind = 0; kind < crime_pending_.size(); ++kind)
             if (crime_pending_[kind].exchange(false, std::memory_order_acq_rel) && crimes)
@@ -238,6 +254,20 @@ private:
         std::uint32_t partner{};
         std::map<std::uint32_t, std::uint32_t> given, taken;
     };
+    struct BarterMove final {
+        std::uint32_t other{};
+        std::uint32_t base{};
+        std::uint32_t count{};
+        bool give{};
+    };
+    struct BarterExchange final {
+        std::uint32_t merchant{};
+        std::uint32_t vendor_chest{};
+        std::vector<BarterMove> moves;
+        bool truncated{};
+    };
+    static constexpr std::size_t max_barter_moves = 512;
+    static constexpr std::uint32_t caps_form_id = 0x0000000FU;
     static constexpr std::size_t raw_capacity = 64;
     static constexpr auto repeat_window = 60s;
     static constexpr auto pickup_window = 30s;
@@ -472,6 +502,68 @@ private:
         keep(std::move(event), out);
     }
 
+    static void note_barter(const Raw& entry) {
+        const bool give = entry.from == 0x14;
+        const auto other = give ? entry.to : entry.from;
+        if (other == 0 || entry.base == 0 || entry.count == 0) return;
+        if (barter_.moves.size() >= max_barter_moves) {
+            barter_.truncated = true;
+            return;
+        }
+        barter_.moves.push_back(BarterMove{other, entry.base, entry.count, give});
+    }
+
+    static void finish_barter(core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out) {
+        auto done = std::exchange(barter_, {});
+        if (done.moves.empty()) return;
+        auto* merchant = RE::TESForm::GetFormByID<RE::Actor>(done.merchant);
+        if (!merchant || merchant->IsDeleted() || merchant->IsDisabled() || merchant->IsDead(false)) return;
+        std::uint32_t faction_chest = done.vendor_chest;
+        if (faction_chest == 0 && merchant->vendorFaction && merchant->vendorFaction->vendorData.merchantContainer) {
+            faction_chest = merchant->vendorFaction->vendorData.merchantContainer->GetFormID();
+        }
+        std::map<std::uint32_t, std::uint32_t> sold, bought;
+        std::int64_t net_caps_paid{};
+        for (const auto& move : done.moves) {
+            if (move.other != done.merchant && (faction_chest == 0 || move.other != faction_chest)) continue;
+            if (move.base == caps_form_id) {
+                net_caps_paid += move.give ? static_cast<std::int64_t>(move.count)
+                                           : -static_cast<std::int64_t>(move.count);
+            } else {
+                auto& bucket = move.give ? sold : bought;
+                bucket[move.base] += move.count;
+            }
+        }
+        if (sold.empty() && bought.empty() && net_caps_paid == 0) return;
+        auto event = base_event(core::WorldEventKind::items_transferred, now);
+        event.actor = actor_form(*merchant);
+        event.trade = true;
+        event.truncated = done.truncated;
+        const auto append_stacks = [&](const std::map<std::uint32_t, std::uint32_t>& moves, std::vector<core::WorldStack>& list) {
+            for (const auto& [base, moved] : moves) {
+                auto item = item_form(base);
+                if (!item) continue;
+                if (list.size() == core::world_stack_capacity) { event.truncated = true; continue; }
+                list.push_back({std::move(*item), std::min(moved, core::world_count_limit)});
+            }
+        };
+        append_stacks(sold, event.given);
+        append_stacks(bought, event.taken);
+        if (net_caps_paid != 0) {
+            if (auto caps = item_form(caps_form_id)) {
+                auto& side = net_caps_paid > 0 ? event.given : event.taken;
+                const auto magnitude = static_cast<std::uint32_t>(std::min<std::int64_t>(
+                    net_caps_paid > 0 ? net_caps_paid : -net_caps_paid, core::world_count_limit));
+                if (side.size() < core::world_stack_capacity) {
+                    side.push_back({std::move(*caps), magnitude});
+                } else {
+                    event.truncated = true;
+                }
+            }
+        }
+        keep(std::move(event), out);
+    }
+
     // The player or a teammate who is now down. The hook says only that someone entered bleedout.
     static void downed(RE::PlayerCharacter& player, core::SnapshotClock::time_point now, std::vector<core::WorldEvent>& out) {
         const auto down = [](const RE::Actor& actor) {
@@ -562,8 +654,10 @@ private:
     static inline std::size_t raw_count_{};
     static inline std::atomic_uint64_t dropped_{};
     static inline Exchange exchange_{};
+    static inline BarterExchange barter_{};
     static inline std::map<std::string, core::SnapshotClock::time_point> recent_;
     static inline bool menu_open_{};
+    static inline bool barter_menu_open_{};
     static inline std::optional<TravelSample> travel_{};
 };
 

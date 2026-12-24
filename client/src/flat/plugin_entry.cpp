@@ -63,6 +63,7 @@
 #include "fallout/flat/flat_drunk_stumble.hpp"
 #include "fallout/flat/flat_menu_pause.hpp"
 #include "fallout/flat/flat_capture_presentation.hpp"
+#include "fallout/flat/FlatLoadDoors.h"
 #include "fallout/flat/flat_readable_notes.hpp"
 #include "fallout/native_fault_recorder.hpp"
 #include "fallout/flat/FlatLookAt.h"
@@ -646,11 +647,21 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     player_inventory_refresh.reset(runtime->generation().value(), now);
     session->set_actor_enricher([](const auto& snapshot, std::uint32_t form_id) {
         auto enriched = runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
+        synth::adapters::commonlib::FlatLoadDoors::publish_for_actor(form_id);
         // Granted context.nearby_equipment.v1: the same capture also carries nearby NPCs' equipped gear.
         if (enriched && session && session->nearby_equipment_ready())
             enriched = std::make_shared<const synth::core::RuntimeSnapshot>(
                 synth::adapters::commonlib::with_nearby_equipment(*enriched, form_id));
         return enriched;
+    });
+    session->set_ways_out_provider([](const synth::core::RuntimeSnapshot&, const std::optional<synth::protocol_native::Identity>& target) {
+        if (!target || target->form_id.size() != 10 || !target->form_id.starts_with("0x"))
+            return std::vector<synth::protocol_native::WayOut>{};
+        std::uint32_t form_id{};
+        const auto parsed = std::from_chars(target->form_id.data() + 2, target->form_id.data() + 10, form_id, 16);
+        if (parsed.ec != std::errc{} || parsed.ptr != target->form_id.data() + 10)
+            return std::vector<synth::protocol_native::WayOut>{};
+        return synth::adapters::commonlib::FlatLoadDoors::cached_ways_out(form_id);
     });
     session->set_object_npc_created_hook(
         [](std::uint32_t ref_form_id, const std::string& name, std::string* previous_name_out) {
@@ -2571,6 +2582,7 @@ void apply_lifecycle(LifecycleAction action) {
         synth::adapters::FlatReadingEvents::reset();
         reading_recents.clear();
         synth::adapters::FlatWorldEvents::reset();
+        synth::adapters::commonlib::FlatLoadDoors::clear_cache();
         synth::adapters::FlatDetailEvents::reset();
         synth::adapters::FlatActivationEvents::reset();
         synth::adapters::FlatPerkEvents::reset();

@@ -2,7 +2,13 @@
 
 #include "features/speech/LineTiming.h"
 
+#include <algorithm>
+
 namespace synth {
+
+    std::chrono::milliseconds LineTiming::readingTime(std::string_view argText) noexcept {
+        return std::chrono::milliseconds{std::clamp<std::size_t>(1500 + argText.size() * 55, 2000, 30000)};
+    }
 
     void LineTiming::configure(const Settings& argSettings) noexcept {
         if (settings == argSettings) return;
@@ -16,6 +22,10 @@ namespace synth {
         if (argToken == 0 || argToken == heardTokens[argVoice]) return;
         heardTokens[argVoice] = argToken;
         nextStart = settings.gapMs == 0 ? Clock::time_point{} : argNow + std::chrono::milliseconds(vary(settings.gapMs, true));
+    }
+
+    void LineTiming::holdPlayerEcho(Clock::time_point argUntil) noexcept {
+        if (argUntil > playerEchoUntil) playerEchoUntil = argUntil;
     }
 
     std::uint32_t LineTiming::overlap(std::uint64_t argToken) noexcept {

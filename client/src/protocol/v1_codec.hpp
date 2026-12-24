@@ -257,6 +257,8 @@ struct Dialogue {
     Timing timing{Timing::wait};
     bool music_song_intro{};
     bool music_song{};
+    // Optional silent-player subtitle reading-time gate: hold NPC reply only when speak_player_lines is true.
+    std::optional<bool> speak_player_lines;
 };
 // dialogue.spectator.v1: the policy snapshot and this runtime's private binding, granted only by a v2 init acknowledgement.
 struct SpectatorGrant { std::string epoch; std::uint64_t revision{}; bool enabled{}; std::string binding; };
@@ -394,7 +396,9 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     // agents.deactivate.v1 (flat and VR): init grant and context_accepted playthrough sync.
     bool agents_deactivate{};
     std::optional<std::vector<Identity>> deactivated_actors;
-    bool music_performance{}; };
+    bool music_performance{};
+    std::optional<bool> speak_player_lines;
+    std::optional<bool> physical_diaries; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -940,7 +944,7 @@ inline Line decode_line(std::string_view wire) {
     else if(type=="dialogue") {
         if (version == 2) closed_object(payload, {"speaker", "text", "media", "speech", "listener", "native_turn", "receipt_required",
                                                   "player_directed", "spectator_revision", "gesture", "drunk_until_ticks", "rechat_timing",
-                                                  "music_song_intro", "music_song"});
+                                                  "music_song_intro", "music_song", "speak_player_lines"});
         else closed_object(payload, {"speaker", "text", "media", "speech"});
         Dialogue d{speaker(required(payload,"speaker")), text(payload,"text"), std::nullopt,
                    std::nullopt};
@@ -976,6 +980,9 @@ inline Line decode_line(std::string_view wire) {
                 !d.speech || d.music_song_intro)
                 throw std::invalid_argument{"music_song requires a bound NPC dialogue line with speech and no music_song_intro"};
             d.music_song = true;
+        }
+        if (const auto* marker = payload.find("speak_player_lines")) {
+            d.speak_player_lines = marker->as_bool();
         }
         if (payload.find("rechat_timing")) {
             const auto timing = text(payload, "rechat_timing");
@@ -1035,7 +1042,7 @@ inline Line decode_line(std::string_view wire) {
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
         closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
                                   "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument", "location_form_id", "location_origin_plugin",
-                                  "pace", "worn", "recipe", "revision", "steps"});
+                                  "pace", "worn", "recipe", "revision", "steps", "door", "door_ref", "destination", "anywhere"});
         Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                        text(a,"capability"),identity(required(a,"actor")),std::move(target),
                        arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
@@ -1057,12 +1064,42 @@ inline Line decode_line(std::string_view wire) {
         } else if (confirmation) {
             throw std::invalid_argument{"confirmation on an action that is not player-confirmed"};
         }
-        // A group marker is only ever true, on a bound v2 Follow, Stop Following or Take a Seat order.
+        // A group marker is only ever true, on a bound v2 Follow, Stop Following, Take a Seat or End Order action.
         if (a.find("group")) {
             if (!boolean(a, "group") || line.protocol_version != 2 || decoded.reply_line_id.empty() ||
-                (decoded.name != "follow_player" && decoded.name != "stop_following" && decoded.name != "take_a_seat"))
+                (decoded.name != "follow_player" && decoded.name != "stop_following" &&
+                 decoded.name != "take_a_seat" && decoded.name != "end_order"))
                 throw std::invalid_argument{"invalid group order marker"};
             decoded.group = true;
+        }
+        // Go Through carries door (and optional door_ref); Travel To carries destination (and optional location ref/anywhere).
+        if (decoded.name == "go_through") {
+            closed_object(arguments, {"door", "door_ref"});
+            const auto door = text(arguments, "door");
+            if (door.empty() || door.size() > 128 || decoded.target || decoded.capability != "action.go_through")
+                throw std::invalid_argument{"invalid go_through action"};
+            if (const auto* ref = arguments.find("door_ref")) {
+                closed_object(*ref, {"form_id", "origin_plugin"});
+                const auto fid = text(*ref, "form_id");
+                const auto plug = text(*ref, "origin_plugin");
+                if (fid.size() != 10 || !fid.starts_with("0x") || fid == "0x00000000" || plug.empty() || plug.size() > 255)
+                    throw std::invalid_argument{"invalid go_through door_ref"};
+            }
+        } else if (arguments.find("door") || arguments.find("door_ref")) {
+            throw std::invalid_argument{"go_through arguments on another action"};
+        }
+        if (decoded.name == "travel_to") {
+            closed_object(arguments, {"destination", "location_form_id", "location_origin_plugin", "anywhere"});
+            const auto dest = text(arguments, "destination");
+            if (dest.empty() || dest.size() > 128 || decoded.target || decoded.capability != "action.travel_to")
+                throw std::invalid_argument{"invalid travel_to action"};
+            if (const auto* any = arguments.find("anywhere")) (void)any->as_bool();
+        } else if (arguments.find("destination") || arguments.find("anywhere")) {
+            throw std::invalid_argument{"travel_to arguments on another action"};
+        }
+        if (decoded.name == "end_order") {
+            if (!arguments.as_object().empty() || decoded.target || decoded.capability != "action.end_order")
+                throw std::invalid_argument{"invalid end_order action"};
         }
         if (const auto* worn = arguments.find("worn")) {
             if (line.protocol_version != 2 || (line.runtime_variant != "flat" && line.runtime_variant != "vr") ||
@@ -1108,7 +1145,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "vr_detail_events", "vr_quest_reactions", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "vr_detail_events", "vr_quest_reactions", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance", "speak_player_lines", "physical_diaries"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1135,6 +1172,12 @@ inline Line decode_line(std::string_view wire) {
                 !boolean(payload, "music_performance"))
                 throw std::invalid_argument{"invalid music_performance acknowledgement"};
             status.music_performance = true;
+        }
+        if (payload.find("speak_player_lines")) {
+            std::get<Status>(line.payload).speak_player_lines = boolean(payload, "speak_player_lines");
+        }
+        if (payload.find("physical_diaries")) {
+            std::get<Status>(line.payload).physical_diaries = boolean(payload, "physical_diaries");
         }
         if (payload.find("player_mood")) {
             auto& status = std::get<Status>(line.payload);
@@ -2754,12 +2797,13 @@ struct ControlSelection final {
     std::uint64_t audience_reset_epoch{};
     std::string model_mode{}; // Named chat mode key or "rotate" (control.chat_modes); empty keeps the model slot.
     PlayerMood mood{};
-    // Frozen only for player input. Direct routing stays local and never opens a continuation.
+    // Frozen only for player input. Direct routing omits the group roster while still permitting open Rechat.
     bool direct{};
     std::vector<Identity> rechat_roster;
     std::optional<std::uint64_t> group_revision; // Local admission only, never sent to the server.
     bool private_object{}; // Local admission only: private object NPC turns omit conversation_id and group rosters.
     std::optional<std::string> performer_role{}; // music.performance.v1: live game-thread role ("musician" | "other").
+    bool group_roster_selected{}; // True when an explicit manual group roster is active (distinct from followers-only).
 };
 
 inline void append_performer_role(json::Value::Object& payload, const EventContext& context,
@@ -3295,10 +3339,12 @@ inline json::Value world_events_value(const std::vector<NativeWorldEvent>& value
         if (event.kind == core::WorldEventKind::item_picked_up) fields.emplace_back("count", std::uint64_t{event.count});
         if (event.kind == core::WorldEventKind::player_perk_gained) fields.emplace_back("rank", std::uint64_t{event.rank});
         if (event.outcome) fields.emplace_back("outcome", std::string{core::world_speech_outcome_name(*event.outcome)});
-        if (event.kind == core::WorldEventKind::container_exchange) {
+        if (event.kind == core::WorldEventKind::container_exchange ||
+            event.kind == core::WorldEventKind::items_transferred) {
             fields.emplace_back("given", stacks(event.given));
             fields.emplace_back("taken", stacks(event.taken));
             fields.emplace_back("truncated", event.truncated);
+            if (event.trade.has_value()) fields.emplace_back("trade", *event.trade);
         }
         if (core::world_event_items_kind(event.kind)) {
             fields.emplace_back("items", stacks(event.items));
@@ -3325,6 +3371,14 @@ inline json::Value world_events_value(const std::vector<NativeWorldEvent>& value
     }
     return json::Value{std::move(events)};
 }
+// Optional nearby load-door exit (context.schema.json $defs/way_out) for the go_through action.
+struct WayOut {
+    std::string name;
+    std::optional<std::pair<std::string, std::string>> door_ref; // {form_id, origin_plugin}
+    std::optional<std::string> destination_cell;
+    std::optional<std::string> destination_worldspace;
+};
+
 inline std::string encode_context(const EventContext& context, std::string playthrough_id,
                                   std::uint64_t sequence, const Identity& player,
                                   const std::optional<Identity>& target,
@@ -3345,7 +3399,9 @@ inline std::string encode_context(const EventContext& context, std::string playt
                                   const std::optional<NativeDialogueObservation>& observed_dialogue = std::nullopt,
                                   const std::optional<NativeReadingEvent>& reading_event = std::nullopt,
                                   const std::vector<NativeWorldEvent>& world_events = {},
-                                  const std::optional<ScheduleArrival>& schedule_arrival = std::nullopt) {
+                                  const std::optional<ScheduleArrival>& schedule_arrival = std::nullopt,
+                                  const std::vector<WayOut>& ways_out = {},
+                                  std::optional<bool> group_roster_selected = std::nullopt) {
     if (schedule_arrival && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
         std::ranges::find(context.capabilities, "npc.schedules") == context.capabilities.end() ||
         !schedule_arrival->schedule_id.starts_with("npc-schedule-") || schedule_arrival->schedule_id.size() > 29 ||
@@ -3401,6 +3457,38 @@ inline std::string encode_context(const EventContext& context, std::string playt
     if (loaded_context) payload.emplace_back("loaded_context", json::Value{object({
         {"playthrough_id", loaded_context->playthrough_id}, {"session_id", loaded_context->session_id},
         {"generation", loaded_context->generation}, {"context_sequence", loaded_context->context_sequence}})});
+    if (!ways_out.empty()) {
+        if (context.protocol_version != 2 || ways_out.size() > 12)
+            throw std::invalid_argument{"invalid ways_out list"};
+        json::Value::Array exits;
+        for (const auto& exit : ways_out) {
+            if (exit.name.empty() || exit.name.size() > 128)
+                throw std::invalid_argument{"invalid way_out name"};
+            auto entry = object({{"name", exit.name}});
+            if (exit.door_ref) {
+                const auto& [fid, plug] = *exit.door_ref;
+                if (fid.size() != 10 || !fid.starts_with("0x") || fid == "0x00000000" || plug.empty() || plug.size() > 255)
+                    throw std::invalid_argument{"invalid way_out door_ref"};
+                entry.emplace_back("door_ref", json::Value{object({{"form_id", fid}, {"origin_plugin", plug}})});
+            }
+            if (exit.destination_cell) {
+                if (exit.destination_cell->empty() || exit.destination_cell->size() > 128)
+                    throw std::invalid_argument{"invalid way_out destination_cell"};
+                entry.emplace_back("destination_cell", *exit.destination_cell);
+            }
+            if (exit.destination_worldspace) {
+                if (exit.destination_worldspace->empty() || exit.destination_worldspace->size() > 128)
+                    throw std::invalid_argument{"invalid way_out destination_worldspace"};
+                entry.emplace_back("destination_worldspace", *exit.destination_worldspace);
+            }
+            exits.emplace_back(json::Value{std::move(entry)});
+        }
+        payload.emplace_back("ways_out", std::move(exits));
+    }
+    if (group_roster_selected.has_value()) {
+        if (context.protocol_version != 2) throw std::invalid_argument{"group_roster_selected requires v2"};
+        payload.emplace_back("group_roster_selected", *group_roster_selected);
+    }
     if(!actor_states.empty()) {
         if (actor_states.size() > 16) throw std::invalid_argument{"too many context actor states"};
         json::Value::Array states;

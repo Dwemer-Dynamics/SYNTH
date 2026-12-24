@@ -3,7 +3,9 @@
 #include "fallout/flat/FlatNpcTravel.h"
 
 #include "fallout/commonlib_actions.hpp"
+#include "fallout/flat/FlatLoadDoors.h"
 #include "fallout/flat/flat_npc_action.hpp"
+#include "fallout/flat/flat_order_action.hpp"
 #include "targeting/targeting.hpp"
 
 #include <bit>
@@ -42,11 +44,16 @@ namespace synth {
 
         // Whether moving the NPC itself could break a quest, a scene, a wait or a companion: it is in a scene, held by a
         // quest alias, travelling with the player, waiting for the player, fighting or hostile. A busy lock counts as held.
-        bool held(RE::Actor& argActor) {
+        // Dialogue-agreed travel (travel_to) replaces companion orders and allows player teammates, while still refusing
+        // combat, hostility, and active quest scenes.
+        bool held(RE::Actor& argActor, bool argDialogueTravel) {
             auto* player = RE::PlayerCharacter::GetSingleton();
-            if (!player || argActor.IsInCombat() || argActor.GetHostileToActor(player) || teammate(argActor) ||
-                (argActor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0 ||
-                adapters::commonlib::FlatWaitPackage::explicit_wait_owned(argActor.GetFormID())) {
+            if (!player || argActor.IsInCombat() || argActor.GetHostileToActor(player) ||
+                (argActor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0) {
+                return true;
+            }
+            if (argDialogueTravel) return false;
+            if (teammate(argActor) || adapters::commonlib::FlatWaitPackage::explicit_wait_owned(argActor.GetFormID())) {
                 return true;
             }
             if (const auto& extra = argActor.extraList) {
@@ -56,24 +63,30 @@ namespace synth {
             return false;
         }
 
-        // Background Life: the map marker argActor may be moved to now, or null. The Location must come from the named plugin
-        // and its marker be enabled and discovered. Neither end may be loaded, so nobody sees the move. An essential or
-        // protected NPC, an animal or monster, one moved by hand from the NPC editor, and one another SYNTH feature or package
-        // holds stay put.
+        // Background Life / dialogue travel_to: the map marker argActor may be moved to now, or null. The Location must come
+        // from the named plugin and its marker be enabled and discovered. For dialogue travel_to anywhere, interior or walled
+        // settlement NPCs resolve their exterior exit via FlatLoadDoors::outside_of() and replace active companion orders.
         RE::TESObjectREFR* placeMarker(RE::Actor& argActor, const NpcTravel::Request& argRequest) {
             using Flags = RE::Actor::BOOL_FLAGS;
             const auto* base = argActor.GetNPC();
-            if (!base || base->IsEssential() || base->IsProtected() || argActor.boolFlags.any(Flags::kEssential, Flags::kProtected) ||
-                !argActor.race || !targeting::automatic_actor_class_supported(argActor.race->formEditorID.c_str(), false) ||
-                argActor.Get3D() || argActor.lifeState != 0 || argActor.knockState != 0 || argActor.inSyncAnim ||
-                NpcTravel::get().hasReturn(argActor.GetFormID()) || !adapters::commonlib::FlatNpcAction::free_for_schedule(argActor)) {
+            if (!base || !argActor.race || !targeting::automatic_actor_class_supported(argActor.race->formEditorID.c_str(), false) ||
+                argActor.lifeState != 0 || argActor.knockState != 0 || argActor.inSyncAnim) {
+                return nullptr;
+            }
+            if (!argRequest.dialogueTravel) {
+                if (base->IsEssential() || base->IsProtected() || argActor.boolFlags.any(Flags::kEssential, Flags::kProtected) ||
+                    argActor.Get3D() || NpcTravel::get().hasReturn(argActor.GetFormID()) ||
+                    !adapters::commonlib::FlatNpcAction::free_for_schedule(argActor)) {
+                    return nullptr;
+                }
+            } else if (argRequest.anywhere && !adapters::commonlib::FlatLoadDoors::outside_of(argActor)) {
                 return nullptr;
             }
             auto* location = RE::TESForm::GetFormByID<RE::BGSLocation>(argRequest.locationForm);
             const auto* file = location ? location->GetFile(0) : nullptr;
             if (!file || !adapters::commonlib::plugin_name_equal(file->GetFilename(), argRequest.locationPlugin)) return nullptr;
             const auto marker = location->worldLocMarker.get();
-            if (!marker || marker->IsDeleted() || marker->IsDisabled() || marker->Get3D()) return nullptr;
+            if (!marker || marker->IsDeleted() || marker->IsDisabled() || (!argRequest.dialogueTravel && marker->Get3D())) return nullptr;
             const auto* extra = marker->extraList ? marker->extraList->GetByType<RE::ExtraMapMarker>() : nullptr;
             const auto* data = extra ? extra->mapMarkerData : nullptr;
             // The marker's "can travel to" bit, read as the player's fast travel reads it (commonlib_actions.hpp).
@@ -102,13 +115,16 @@ namespace synth {
         auto& book = NpcTravel::get();
         const auto npc = actor->GetFormID();
         auto marker = book.marker(npc);
-        if (argRequest.action != Action::VISIT && held(*actor)) return blocked;
+        if (argRequest.action != Action::VISIT && held(*actor, argRequest.dialogueTravel)) return blocked;
         if (argRequest.action == Action::RETURN && marker == 0) return NpcTravel::Start{Outcome::NO_RETURN, {}};
         if (argRequest.action == Action::TELEPORT && book.full(npc)) return NpcTravel::Start{Outcome::FULL, {}};
         if (argRequest.action == Action::PLACE) {
             const auto* place = placeMarker(*actor, argRequest);
             if (!place) return blocked;
             marker = place->GetFormID();
+        }
+        if (argRequest.dialogueTravel) {
+            adapters::commonlib::FlatOrderAction::end_for_travel(npc);
         }
         auto ticket = book.begin(npc, argRequest.action);
         if (!ticket) return blocked;

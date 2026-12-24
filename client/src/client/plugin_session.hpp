@@ -179,6 +179,29 @@ public:
     // Installed on the game thread when the coordinator-created session is adopted.
     void set_actor_enricher(ActorEnricher enrich) { observations_.set_actor_enricher(std::move(enrich)); }
     void set_object_npc_created_hook(ObjectNpcs::CreatedHook hook) { object_npcs_.set_created_hook(std::move(hook)); }
+    void set_ways_out_provider(ContextPublication::WaysOutProvider provider) {
+        context_.set_ways_out_provider(std::move(provider));
+    }
+
+    // Return greetings queue (game thread): queued when an NPC returns after separation and drained
+    // once LOS, distance, idle state and load grace permit.
+    [[nodiscard]] bool enqueue_return_greeting(
+        protocol_native::Identity actor, std::uint64_t generation,
+        core::SnapshotClock::time_point now = core::SnapshotClock::now()) {
+        return activation_.enqueue_return_greeting(std::move(actor), generation, now);
+    }
+    std::vector<ReturnGreetingQueue::ExpiredGreeting> clear_return_greetings_for_dialogue() {
+        return activation_.clear_return_greetings_for_dialogue();
+    }
+    template <class PlayerSeesFn = std::function<bool(const core::ActorSnapshot&)>>
+    std::vector<ReturnGreetingQueue::ExpiredGreeting> poll_return_greetings(
+        Snapshot snapshot, core::SnapshotClock::time_point now, bool game_busy,
+        PlayerSeesFn&& player_sees_actor = [](const core::ActorSnapshot&) { return false; }) {
+        return activation_.poll_return_greetings(
+            std::move(snapshot), now, game_busy, std::forward<PlayerSeesFn>(player_sees_actor));
+    }
+    [[nodiscard]] std::size_t pending_return_greetings() { return activation_.pending_return_greetings(); }
+
     void set_performer_role_probe(PerformerRoleProbe probe) {
         performer_role_probe_ = probe;
         rechat_.set_performer_role_probe(std::move(probe));
@@ -3674,6 +3697,11 @@ private:
         // A Follow/Sit/Stop order applies only for the exact reply line it rode on, once, in a live turn.
         if (is_order_action(action->name) && snapshot->variant()==core::RuntimeVariant::vr &&
             (!configuration_.behavior.companion_orders || !client_.vr_order_ready(action->capability))) return;
+        if (action->name == "end_order" && !action->reply_line_id.empty()) {
+            // Wordless end_order may arrive without a preceding spoken dialogue line.
+            order_replies_.note_wordless_reply(line.generation, line.request_id, line.turn_id,
+                                               action->reply_line_id, action->actor, cancellation);
+        }
         if (is_order_action(action->name) && !order_replies_.claim(line, *action, cancellation)) return;
         // A sale offer likewise applies only for the exact reply line it rode on, once: no box for a line never accepted.
         if (action->name == "barter" && !order_replies_.claim(line, *action, cancellation)) return;

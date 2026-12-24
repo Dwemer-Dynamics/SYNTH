@@ -1,17 +1,34 @@
+#include "actions/equipment.hpp"
+#include "client/action_inventory.hpp"
+#include "client/actor_locks.hpp"
+#include "client/automatic_activation.hpp"
 #include "client/object_npcs.hpp"
+#include "client/order_action.hpp"
 #include "client/private_narrator.hpp"
 #include "client/synth_client.hpp"
 #include "core/cancellation.hpp"
+#include "core/config.hpp"
 #include "core/event_witness.hpp"
 #include "core/object_npc_store.hpp"
 #include "core/priority_event_queue.hpp"
 #include "core/runtime_identity.hpp"
 #include "core/save_context.hpp"
 #include "core/snapshot.hpp"
+#include "core/world_event.hpp"
 #include "fallout/fake_fallout_runtime.hpp"
 #include "fallout/musician_performance.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
+#include "features/bgl/BglMerchantRestock.h"
+#include "features/bgl/BglPositions.h"
+#include "features/books/PhysicalDiaries.h"
+#include "features/settings/NativeProfiles.h"
+#include "features/speech/LineTiming.h"
+#include "integration/native_api.hpp"
+#include "net/game_rpc_reads.hpp"
 #include "net/notify_wake.hpp"
+#include "presentation/dialogue_presentation.hpp"
+#include "presentation/scene_admission.hpp"
+#include "trade/confirmed_trade.hpp"
 #include "voice/voice_sample_resolver.hpp"
 #include "voice/voice_sample_worker.hpp"
 
@@ -1881,6 +1898,483 @@ void test_object_npc_all_kinds_presence_lifecycle_and_cancel() {
     lanes.shutdown();
 }
 
+void test_a107_5_parity_pack() {
+    using namespace synth;
+    using namespace std::chrono_literals;
+
+    // 1. External API V1-V4 ABI backward compat + ActorLocks + SceneAdmission speech-lock gate.
+    {
+        const auto* v1 = SYNTH_GetExternalAPI(SYNTH_EXTERNAL_API_VERSION_1);
+        const auto* v2 = SYNTH_GetExternalAPI(SYNTH_EXTERNAL_API_VERSION_2);
+        const auto* v3 = SYNTH_GetExternalAPI(SYNTH_EXTERNAL_API_VERSION_3);
+        const auto* v4_raw = SYNTH_GetExternalAPI(SYNTH_EXTERNAL_API_VERSION_4);
+        CHECK(v1 && v1->version == 1 && v1->size == sizeof(SynthExternalAPIV1));
+        CHECK(v2 && v2->version == 2 && v2->size == sizeof(SynthExternalAPIV2));
+        CHECK(v3 && v3->version == 3 && v3->size == sizeof(SynthExternalAPIV3));
+        CHECK(v4_raw && v4_raw->version == 4 && v4_raw->size == sizeof(SynthExternalAPIV4));
+        CHECK(SYNTH_GetExternalAPI(0) == nullptr && SYNTH_GetExternalAPI(5) == nullptr);
+        const auto* v4 = reinterpret_cast<const SynthExternalAPIV4*>(v4_raw);
+        CHECK(v4->get_epoch == v1->get_epoch && v4->submit == v1->submit);
+
+        auto& locks = client::ActorLocks::get();
+        const auto gen10 = core::RuntimeGeneration::from_value(10);
+        const auto gen11 = core::RuntimeGeneration::from_value(11);
+        locks.open(gen10.value());
+        // Rejects 0 and player (0x14).
+        CHECK(v4->set_animation_busy(0, 1) == SYNTH_EXTERNAL_INVALID);
+        CHECK(v4->set_animation_busy(0x14, 1) == SYNTH_EXTERNAL_INVALID);
+        CHECK(v4->set_locked(0, 1) == SYNTH_EXTERNAL_INVALID);
+        CHECK(v4->set_locked(0x14, 1) == SYNTH_EXTERNAL_INVALID);
+        CHECK(v4->is_animation_busy(0x14) == 0 && v4->is_locked(0x14) == 0);
+
+        CHECK(v4->set_animation_busy(0x0001A4D7U, 1) == SYNTH_EXTERNAL_ACCEPTED);
+        CHECK(v4->is_animation_busy(0x0001A4D7U) == 1);
+        CHECK(locks.animation_busy_or_contended(0x0001A4D7U, gen10.value()));
+        CHECK(v4->set_locked(0x00002F1FU, 1) == SYNTH_EXTERNAL_ACCEPTED);
+        CHECK(v4->is_locked(0x00002F1FU) == 1);
+        const auto locked_list = locks.speech_locked_actors(gen10.value());
+        CHECK(locked_list.size() == 1 && locked_list.front() == 0x00002F1FU);
+
+        // SceneAdmission rejects a speech-locked speaker BEFORE the line starts.
+        const auto now = core::SnapshotClock::now();
+        core::WorldState world{"Diamond City", "DiamondCityExt", "Commonwealth", "Clear", false, 100};
+        world.scene = core::SceneIdentity{0x00000D74U, 0x0000003CU, "Fallout4.esm", "Fallout4.esm"};
+        core::ActorSnapshot player{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:lock"};
+        core::ActorSnapshot piper{0x2F1F, "Piper", {100, 0, 0}, "Fallout4.esm", "save:lock"};
+        core::ActorSnapshot preston{0x1A4D7, "Preston", {120, 0, 0}, "Fallout4.esm", "save:lock"};
+        const auto snap = std::make_shared<const core::RuntimeSnapshot>(
+            core::Game::fallout4, core::RuntimeVariant::flat, gen10, 1, now, pose(),
+            std::nullopt, std::nullopt, std::nullopt, player, std::vector{piper, preston}, 100, world);
+        core::CancellationSource sess{gen10};
+        presentation::SceneAdmission admission;
+        admission.original = snap;
+        admission.actors = {
+            integration::PromptTarget{sess.token(), piper.form_id(), piper.base_form_id(), piper.origin_plugin(),
+                                      piper.base_origin_plugin(), "save:lock", "Piper", false},
+            integration::PromptTarget{sess.token(), preston.form_id(), preston.base_form_id(), preston.origin_plugin(),
+                                      preston.base_origin_plugin(), "save:lock", "Preston", false},
+        };
+        admission.speaker_form_id = 0x00002F1FU;
+        CHECK(admission.rejection_reason(snap.get(), now) == diagnostics::ConversationStage::presentation_actor_unavailable);
+        // Unlocked speaker passes.
+        admission.speaker_form_id = 0x0001A4D7U;
+        CHECK(!admission.rejection_reason(snap.get(), now).has_value());
+
+        // Generation change clears all locks.
+        locks.open(gen11.value());
+        CHECK(v4->is_animation_busy(0x0001A4D7U) == 0 && v4->is_locked(0x00002F1FU) == 0);
+
+        // Capacity bound: 256 per kind, 257th rejected with SYNTH_EXTERNAL_BUSY.
+        for (std::uint32_t i = 0; i < 256; ++i) {
+            CHECK(v4->set_locked(0x00020000U + i, 1) == SYNTH_EXTERNAL_ACCEPTED);
+        }
+        CHECK(v4->set_locked(0x00030000U, 1) == SYNTH_EXTERNAL_BUSY);
+        locks.clear();
+    }
+
+    // 2. Profile Slots removal (#707 client): NativeProfiles rejects slot writes & decodes unslotted model groups.
+    {
+        client::NativeProfiles models_read{1, 10, 1, {}, {}, 0, false, {}, true};
+        const json::Value::Object owner = {
+            {"type", "settings.models.v1"}, {"opening", "1"}, {"generation", "10"}, {"request", std::uint64_t{1}}
+        };
+        const std::string models_reply = R"({
+            "type": "settings.models.v1",
+            "opening": "1",
+            "generation": "10",
+            "request": 1,
+            "ok": true,
+            "edit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "values": {
+                "llm": [[1, "Primary LLM"], [2, "Secondary LLM"]],
+                "tts": [[3, "Voice TTS"]],
+                "stt": [[4, "Speech STT"]],
+                "itt": [[5, "Vision ITT"]],
+                "modes": [],
+                "groups": [
+                    {"id": 0, "label": "Global", "enabled": true, "fields": {"speech": 4, "player": 3, "life": 1, "vision": 5}},
+                    {"id": 1, "label": "Default", "enabled": true, "fields": {"voice": 3, "primary": 1, "secondary": 0, "tertiary": 0, "fourth": 0, "fallback": 0, "second": 0, "third": 0, "vision": 5}}
+                ]
+            }
+        })";
+        const auto decoded = models_read.decode(models_reply, owner);
+        CHECK(decoded.find("\"ok\":true") != std::string::npos);
+
+        // Reject legacy "slot" field edit.
+        client::NativeProfiles slot_write{1, 10, 2};
+        const std::string bad_slot_cmd =
+            R"({"type":"settings.profiles.v1","opening":"1","generation":"10","request":2,"models":true,"base":1,"profile":1,"field":"slot","choice":1})";
+        CHECK(!slot_write.accept(bad_slot_cmd, &models_read));
+
+        // Accept valid "primary" model edit.
+        client::NativeProfiles good_write{1, 10, 2};
+        const std::string good_cmd =
+            R"({"type":"settings.profiles.v1","opening":"1","generation":"10","request":2,"models":true,"base":1,"profile":1,"field":"primary","choice":2})";
+        CHECK(good_write.accept(good_cmd, &models_read));
+    }
+
+    // 3. Return Greetings queue, silent player subtitle hold, and 120s LLM reply timeout (#724).
+    {
+        client::ReturnGreetingQueue queue;
+        const auto t0 = core::SnapshotClock::now();
+        const auto gen_rg = core::RuntimeGeneration::from_value(5);
+        const protocol_native::Identity piper_id{"0x00002F1F", "Fallout4.esm", "save:rg", "Piper"};
+        core::ActorSnapshot player{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:rg"};
+        core::ActorSnapshot piper{0x2F1F, "Piper", {100, 0, 0}, "Fallout4.esm", "save:rg",
+            true, false, false, false, false, 1, {}, {}, {}, false, 100.0, 100.0, {}, std::optional<bool>{false}};
+        const core::RuntimeSnapshot snap{core::Game::fallout4, core::RuntimeVariant::flat,
+            gen_rg, 1, t0, pose(), std::nullopt, std::nullopt, std::nullopt,
+            player, std::vector{piper}};
+        const auto key_of = [](const core::ActorSnapshot& a) { return a.origin_plugin() + ":" + std::to_string(a.form_id()); };
+        const auto key = key_of(piper);
+        CHECK(queue.enqueue(piper_id, key, gen_rg.value(), t0));
+        CHECK(queue.size() == 1);
+        // Load grace (5s) holds back immediate firing.
+        CHECK(!queue.take_ready(snap, t0 + 2s, 1000.0, false, key_of, [](const auto&) { return true; },
+                                [](const auto&) { return true; }).has_value());
+        // After load grace, LOS failure holds.
+        CHECK(!queue.take_ready(snap, t0 + 6s, 1000.0, false, key_of, [](const auto&) { return true; },
+                                [](const auto&) { return false; }).has_value());
+        CHECK(queue.size() == 1);
+        // Bidirectional LOS (player sees NPC even when NPC doesn't see player) delivers!
+        const auto ready = queue.take_ready(snap, t0 + 6s, 1000.0, false, key_of, [](const auto&) { return true; },
+                                            [](const auto&) { return true; });
+        CHECK(ready.has_value() && ready->key == key && ready->attempts == 1);
+        CHECK(queue.empty());
+        // Dialogue menu clears queue; capacity capped at max_queued (16).
+        for (std::uint32_t i = 0; i < 20; ++i) {
+            (void)queue.enqueue(piper_id, "Fallout4.esm:" + std::to_string(0x1000U + i), gen_rg.value(), t0);
+        }
+        CHECK(queue.size() == client::ReturnGreetingQueue::max_queued);
+        const auto dropped = queue.clear_for_dialogue_menu();
+        CHECK(dropped.size() == client::ReturnGreetingQueue::max_queued && queue.empty());
+
+        // LineTiming silent player subtitle reading-time hold & 2000ms short echo.
+        LineTiming timing;
+        const auto rt = LineTiming::readingTime("Hello Commonwealth, how is everyone doing today?");
+        CHECK(rt >= std::chrono::milliseconds{1500});
+        CHECK(LineTiming::SILENT_ECHO_SHORT == std::chrono::milliseconds{2000});
+        timing.holdPlayerEcho(t0 + rt);
+        CHECK(timing.playerEchoActive(t0 + 500ms));
+        CHECK(!timing.ready(t0 + 500ms));
+        CHECK(timing.ready(t0 + rt + 10ms));
+        timing.clearPlayerEcho();
+        CHECK(!timing.playerEchoActive(t0));
+
+        // DialogueCaptions: hide_subtitle (Cheat Mode) completes without displaying;
+        // silent_player_echo uses 2000ms when !echo_holds_reply.
+        presentation::DialogueCaptions captions;
+        const auto gen = core::RuntimeGeneration::initial();
+        core::CancellationSource cancel{gen};
+        auto hidden = std::make_shared<presentation::DialogueCaption>();
+        hidden->generation = gen.value();
+        hidden->cancellation = cancel.token();
+        hidden->speaker = "Player";
+        hidden->text = "Secret cheat direction";
+        hidden->hide_subtitle = true;
+        captions.enqueue(hidden);
+        CHECK(hidden->delivered());
+        CHECK(captions.idle());
+
+        auto silent_echo = std::make_shared<presentation::DialogueCaption>();
+        silent_echo->generation = gen.value();
+        silent_echo->cancellation = cancel.token();
+        silent_echo->speaker = "Player";
+        silent_echo->text = "A very long spoken player line that would normally take many seconds to read aloud";
+        silent_echo->silent_player_echo = true;
+        silent_echo->echo_holds_reply = false;
+        captions.enqueue(silent_echo);
+        const auto f0 = presentation::DialogueCaptions::Clock::now();
+        CHECK(captions.frame(gen.value(), {}, false, f0) == silent_echo);
+        CHECK(captions.frame(gen.value(), {}, false, f0 + 1900ms) == silent_echo);
+        CHECK(!captions.frame(gen.value(), {}, false, f0 + 2100ms));
+        CHECK(silent_echo->delivered());
+
+        // #724: 120s LLM reply timeout default + helper while keeping 30s turn helper compatible.
+        config::Config cfg;
+        CHECK(cfg.server.request_timeout_ms == 120'000U);
+        CHECK(cfg.behavior.ai_response_timeout_seconds == 120U);
+        CHECK(client::SynthClient::llm_reply_timeout_ms == 120'000U);
+        CHECK(client::SynthClient::effective_llm_reply_timeout_ms(30'000U) == 120'000U);
+        CHECK(client::SynthClient::effective_llm_reply_timeout_ms(180'000U) == 180'000U);
+        CHECK(client::SynthClient::effective_turn_timeout_ms(30'000U, false) == 30'000U);
+    }
+
+    // 4. Orders (end_order, go_through, travel_to, wordless end_order) & aimed direct line open Rechat.
+    {
+        const auto gen = core::RuntimeGeneration::initial();
+        core::CancellationSource turn{gen};
+        const auto now = core::SnapshotClock::now();
+        core::ActorSnapshot player{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:ord"};
+        core::ActorSnapshot piper{0x2F1F, "Piper", {100, 0, 0}, "Fallout4.esm", "save:ord"};
+        const core::RuntimeSnapshot flat_snap{core::Game::fallout4, core::RuntimeVariant::flat, gen, 5, now, pose(),
+            std::nullopt, std::nullopt, std::nullopt, player, {piper}};
+        const core::RuntimeSnapshot vr_snap{core::Game::fallout4, core::RuntimeVariant::vr, gen, 5, now, pose(),
+            std::nullopt, std::nullopt, std::nullopt, player, {piper}};
+        const protocol_native::Identity piper_id{"0x00002F1F", "Fallout4.esm", "save:ord", "Piper"};
+
+        protocol_native::Action end_act;
+        end_act.action_id = "act:end";
+        end_act.idempotency_key = "idem:end";
+        end_act.name = "end_order";
+        end_act.capability = "action.end_order";
+        end_act.actor = piper_id;
+        end_act.arguments = json::Value{json::Value::Object{}};
+        end_act.deadline_ms = 5000;
+        end_act.reply_line_id = "line:wordless";
+        end_act.group = true;
+        const auto end_req = client::prepare_order_action(flat_snap, end_act, turn.token(), now + 5s);
+        CHECK(end_req.name == runtime::RuntimeActionName::end_order);
+        CHECK(client::prepare_order_action(vr_snap, end_act, turn.token(), now + 5s).name == runtime::RuntimeActionName::end_order);
+
+        client::OrderReplyBinding binding;
+        binding.note_wordless_reply(gen.value(), "req:1", "turn:1", "line:wordless", piper_id, turn.token());
+        protocol_native::Line action_line;
+        action_line.line_id = "line:act";
+        action_line.request_id = "req:1";
+        action_line.turn_id = "turn:1";
+        action_line.runtime_variant = "flat";
+        action_line.generation = gen.value();
+        action_line.payload = end_act;
+        action_line.protocol_version = 2;
+        action_line.context_sequence = 1;
+        CHECK(binding.claim(action_line, end_act, turn.token()));
+        CHECK(!binding.claim(action_line, end_act, turn.token())); // Once per member.
+
+        protocol_native::Action door_act;
+        door_act.action_id = "act:door";
+        door_act.idempotency_key = "idem:door";
+        door_act.name = "go_through";
+        door_act.capability = "action.go_through";
+        door_act.actor = piper_id;
+        door_act.arguments = json::parse(R"({"door":"Outside, Commonwealth","door_ref":"0x000165AB"})");
+        door_act.deadline_ms = 5000;
+        door_act.reply_line_id = "line:1";
+        const auto door_req = client::prepare_order_action(flat_snap, door_act, turn.token(), now + 5s);
+        CHECK(door_req.name == runtime::RuntimeActionName::go_through && door_req.form == 0x000165ABU &&
+              door_req.target_name == "Outside, Commonwealth");
+        // VR refuses Flat-only go_through & travel_to.
+        bool vr_refused = false;
+        try { (void)client::prepare_order_action(vr_snap, door_act, turn.token(), now + 5s); }
+        catch (const std::invalid_argument&) { vr_refused = true; }
+        CHECK(vr_refused);
+
+        protocol_native::Action travel_act;
+        travel_act.action_id = "act:trav";
+        travel_act.idempotency_key = "idem:trav";
+        travel_act.name = "travel_to";
+        travel_act.capability = "action.travel_to";
+        travel_act.actor = piper_id;
+        travel_act.arguments = json::parse(
+            R"({"destination":"Diamond City","location_form_id":"0x00002CF0","location_origin_plugin":"Fallout4.esm","anywhere":true})");
+        travel_act.deadline_ms = 5000;
+        travel_act.reply_line_id = "line:2";
+        const auto travel_req = client::prepare_order_action(flat_snap, travel_act, turn.token(), now + 5s);
+        CHECK(travel_req.name == runtime::RuntimeActionName::travel_to && travel_req.anywhere &&
+              travel_req.form == 0x00002CF0U && travel_req.form_plugin == "Fallout4.esm");
+
+        // Aimed direct line (non-WHISPER, non-private-object) does NOT block Rechat.
+        struct DirectWire final : client::IHttpTransport {
+            std::string last_turn;
+            client::HttpResult send(const client::HttpRequest& req, const client::Cancelled&) override {
+                const auto ev = json::parse(req.body);
+                const auto type = protocol_native::text(ev, "type");
+                const auto req_id = protocol_native::text(ev, "request_id");
+                const auto turn_id = protocol_native::text(ev, "turn_id");
+                const auto g = protocol_native::integer(ev, "generation");
+                const auto seq = protocol_native::integer(ev, "context_sequence");
+                if (type == "input_text") last_turn = turn_id;
+                auto mk = [&](std::string lt, std::string lid, json::Value p) {
+                    return json::write(json::Value{protocol_native::object({
+                        {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                        {"type", std::move(lt)}, {"line_id", std::move(lid)},
+                        {"request_id", req_id}, {"turn_id", turn_id}, {"generation", g},
+                        {"game", "fo4"}, {"runtime_variant", "flat"}, {"context_sequence", seq},
+                        {"payload", std::move(p)}})}) + "\n";
+                };
+                std::string body = mk("response_start", req_id + ":s",
+                    json::Value{protocol_native::object({{"server_version", "0.1.0"}})});
+                if (type == "init") {
+                    body += mk("status", req_id + ":st", json::Value{protocol_native::object({
+                        {"code", "init_accepted"}, {"speak_player_lines", true}, {"physical_diaries", true}})});
+                } else if (type == "context") {
+                    body += mk("status", req_id + ":st", json::Value{protocol_native::object({{"code", "context_accepted"}})});
+                }
+                body += mk("response_end", req_id + ":e", json::Value{protocol_native::object({{"status", "complete"}})});
+                return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+            }
+            void cancel_all() noexcept override {}
+        };
+        DirectWire dw;
+        client::SynthClient sc{dw, {.runtime_session_id = "sess:direct", .runtime_variant = "flat",
+            .client_version = "0.1.0", .runtime_version = "1.11.240",
+            .capabilities = {"dialogue.text", "dialogue.turn_ownership", "control.menu"}, .protocol_version = 2}};
+        CHECK(sc.initialize(gen.value(), false).status == client::RequestStatus::complete);
+        CHECK(sc.speak_player_lines() && sc.physical_diaries_ready());
+        const protocol_native::Identity pl{"0x00000014", "Fallout4.esm", "save:ord", "Player"};
+        protocol_native::WayOut way;
+        way.name = "Outside";
+        way.door_ref = std::pair<std::string, std::string>{"0x000165AB", "Fallout4.esm"};
+        way.destination_cell = "Commonwealth";
+        way.destination_worldspace = "Commonwealth";
+        const auto ctx = sc.publish_context(1, "save:ord", pl, piper_id, {piper_id}, {}, std::nullopt, {}, {}, {},
+            {}, {}, std::nullopt, {}, {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+            {}, std::nullopt, {way}, true);
+        CHECK(ctx.status == client::RequestStatus::complete);
+        protocol_native::ControlSelection aimed{"STANDARD", 1};
+        aimed.direct = true;
+        CHECK(sc.send_text("Hey Piper.", {}, ctx.context_binding, aimed).status == client::RequestStatus::complete);
+        CHECK(!sc.rechat_blocked(dw.last_turn)); // Aimed direct line opens Rechat!
+        protocol_native::ControlSelection whisper{"WHISPER", 1};
+        whisper.direct = true;
+        CHECK(sc.send_text("Pssst.", {}, ctx.context_binding, whisper).status == client::RequestStatus::complete);
+        CHECK(sc.rechat_blocked(dw.last_turn)); // WHISPER still blocks Rechat!
+    }
+
+    // 5. Physical Diaries (#708), BGL Merchant Restock (#720) & actors.positions restock RPC.
+    {
+        auto& diaries = PhysicalDiaries::get();
+        diaries.reset();
+        diaries.set_enabled(true);
+        CHECK(PhysicalDiaries::owns_local_form(0x000F00U, "SYNTH.esp"));
+        CHECK(PhysicalDiaries::owns_local_form(0x01000F00U, "synth.esp"));
+        CHECK(!PhysicalDiaries::owns_local_form(0x000F00U, "Fallout4.esm"));
+        CHECK(!PhysicalDiaries::owns_local_form(0x000C00U, "SYNTH.esp"));
+        CHECK(diaries.upsert_pages(42U, {"Piper's Diary", "Day 1 in Diamond City.", "Fallout4.esm", 0x2F1FU}));
+        const auto slot = diaries.assign_slot(42U);
+        CHECK(slot.has_value() && *slot == 0U && diaries.assign_slot(42U) == slot);
+        const auto opened = diaries.open_slot(*slot);
+        CHECK(opened.has_value() && opened->title == "Piper's Diary");
+        const auto [ver, bytes] = diaries.serialize();
+        CHECK(ver == PhysicalDiaries::RECORD_VERSION && bytes.size() == PhysicalDiaries::CAPACITY * sizeof(std::uint32_t));
+        diaries.reset();
+        CHECK(diaries.deserialize(ver, bytes));
+        CHECK(!diaries.invalid_save() && diaries.author_for_slot(0U) == 42U);
+        // Reject duplicate author IDs in co-save.
+        auto bad = bytes;
+        bad[4] = bad[0]; bad[5] = bad[1]; bad[6] = bad[2]; bad[7] = bad[3];
+        CHECK(!diaries.deserialize(ver, bad) && diaries.invalid_save());
+        diaries.reset();
+
+        auto& restock = BglMerchantRestock::get();
+        restock.reset();
+        CHECK(restock.evaluate(0x100U, 10.0F, false, false, false) == BglMerchantRestock::Outcome::no_respawn);
+        CHECK(restock.evaluate(0x200U, 10.0F, true, true, false) == BglMerchantRestock::Outcome::loaded);
+        // First unloaded read records day and returns not_due (no premature refill!).
+        CHECK(restock.evaluate(0x300U, 10.0F, true, false, false) == BglMerchantRestock::Outcome::not_due);
+        CHECK(restock.evaluate(0x300U, 11.5F, true, false, false) == BglMerchantRestock::Outcome::not_due);
+        // Menu open defers restock when due.
+        CHECK(restock.evaluate(0x300U, 12.5F, true, false, true) == BglMerchantRestock::Outcome::menu_open);
+        // Once due and menu closed -> restocked!
+        CHECK(restock.evaluate(0x300U, 12.5F, true, false, false) == BglMerchantRestock::Outcome::restocked);
+        // BGLM co-save round-trip.
+        const auto bglm = restock.serialize();
+        CHECK(!bglm.empty());
+        restock.reset();
+        CHECK(restock.deserialize(BglMerchantRestock::RECORD_VERSION, bglm));
+        CHECK(restock.last_refill_day(0x300U).has_value() && *restock.last_refill_day(0x300U) == 12.5F);
+        restock.reset();
+
+        // actors.positions RPC restock flag validation + encoding.
+        transport::GameRpcReads reads;
+        reads.session_id = "sess:rpc";
+        reads.positions = [](std::vector<BglPositions::Target> targets, std::chrono::milliseconds) {
+            CHECK(targets.size() == 1 && targets.front().restock);
+            BglPositions::Read r;
+            r.playthroughId = "save:rpc";
+            r.restock = true;
+            BglPositions::Sample s;
+            s.formId = targets.front().formId;
+            s.originPlugin = targets.front().originPlugin;
+            s.loaded = false;
+            s.restock = true;
+            r.samples.push_back(s);
+            return transport::PositionsOutcome{transport::GameReadStatus::ok, std::move(r)};
+        };
+        const auto table = transport::game_rpc_methods({"0.1.0", "flat", "1.11.240"}, std::move(reads));
+        // restock without merchant_generation must be rejected.
+        const auto bad_rpc = table.handle("actors.positions", json::parse(R"({
+            "actors": [{"form_id": "0x00002F1F", "origin_plugin": "Fallout4.esm"}],
+            "playthrough_id": "save:rpc", "restock": true
+        })"), 1000ms);
+        CHECK(!bad_rpc.ok);
+        // restock with merchant_generation succeeds and emits restock: true.
+        const auto ok_rpc = table.handle("actors.positions", json::parse(R"({
+            "actors": [{"form_id": "0x00002F1F", "origin_plugin": "Fallout4.esm"}],
+            "playthrough_id": "save:rpc", "request_id": "req:1",
+            "merchant_generation": 1, "session_id": "sess:rpc", "restock": true
+        })"), 1000ms);
+        CHECK(ok_rpc.ok && ok_rpc.result.find("restock") && ok_rpc.result.find("restock")->as_bool());
+    }
+
+    // 6. Trade events, Caps pickup-tag tolerance, split-stack consume & Fallout 4 drink detection.
+    {
+        actions::CapsStackObservation stack;
+        stack.readable = true;
+        stack.total = 4812;
+        stack.lists.push_back({0U, 14, false, {actions::kCapsExtraReferenceHandle, actions::kCapsExtraCount}});
+        CHECK(stack.plain_count() == 4798);
+        CHECK(actions::can_give_caps_with_pickup_tags(stack, 100));
+        CHECK(!actions::can_give_caps_with_pickup_tags(stack, 4800)); // exceeds plain count
+        // Owned or unknown extra type is refused.
+        auto bad_stack = stack;
+        bad_stack.lists.front().extra_types.push_back(0x99U);
+        CHECK(!actions::can_give_caps_with_pickup_tags(bad_stack, 10));
+        CHECK(actions::describe_caps_stack(stack).find("plain=4798") != std::string::npos);
+
+        // Split-stack ALCH consume.
+        core::InventoryItemSnapshot bottle_plain{0x0004835DU, "Fallout4.esm", "Nuka-Cola", 2, 20, 1.0, 0x30, false};
+        core::InventoryItemSnapshot bottle_owned{0x0004835DU, "Fallout4.esm", "Nuka-Cola", 1, 20, 1.0, 0x30, false};
+        const auto picked = client::select_split_stack_consumable(
+            std::vector{bottle_plain, bottle_owned}, "complete", "Nuka-Cola");
+        CHECK(picked.has_value() && picked->count == 3);
+        core::InventoryItemSnapshot bottle_after{0x0004835DU, "Fallout4.esm", "Nuka-Cola", 1, 20, 1.0, 0x30, false};
+        CHECK(actions::consumption_postcondition(std::vector{bottle_plain, bottle_owned},
+                                                 std::vector{bottle_after, bottle_owned}, *picked));
+
+        // Fallout 4 drink detection.
+        const std::array<std::string_view, 1> drink_kw{"ObjectTypeDrink"};
+        const std::array<std::string_view, 1> food_kw{"ObjectTypeFood"};
+        CHECK(client::is_fallout_drink(drink_kw, ""));
+        CHECK(!client::is_fallout_drink(food_kw, "NPCHumanEat"));
+        CHECK(client::is_fallout_drink(food_kw, "NPCHumanDrinkNukaCola"));
+        CHECK(client::classify_consumable_kind(true, true, false) == "drink");
+
+        // Confirmed purchase & BarterMenu trade event wire encoding.
+        trade::TradeOffer offer;
+        offer.seller = {0x2F1FU, "Fallout4.esm", "save:t"};
+        offer.seller_name = "Arturo";
+        offer.item = {0x0001F66AU, "Fallout4.esm", "Laser Musket", 1, 57, 8.0, 0x2B, false};
+        offer.count = 1;
+        offer.price = 120;
+        auto trade_ev = trade::make_confirmed_purchase_event(offer, core::SnapshotClock::now());
+        trade_ev.serial = 1;
+        CHECK(trade_ev.valid() && trade_ev.kind == core::WorldEventKind::items_transferred && trade_ev.trade == true);
+        protocol_native::EventContext ev_ctx;
+        ev_ctx.session_id = "sess:t";
+        ev_ctx.request_id = "req:t";
+        ev_ctx.turn_id = "turn:t";
+        ev_ctx.runtime_variant = "flat";
+        ev_ctx.client_version = "0.1.0";
+        ev_ctx.runtime_version = "1.11.240";
+        ev_ctx.generation = 1;
+        ev_ctx.capabilities = {"context.world_events"};
+        ev_ctx.protocol_version = 2;
+        const protocol_native::Identity pl_id{"0x00000014", "Fallout4.esm", "save:t", "Player"};
+        const auto encoded_ev = protocol_native::world_events_value({{trade_ev, 5}}, ev_ctx, pl_id);
+        const auto& ev_obj = encoded_ev.as_array().front();
+        CHECK(protocol_native::text(ev_obj, "kind") == "items_transferred");
+        CHECK(ev_obj.find("trade") && ev_obj.find("trade")->as_bool());
+        // trade flag on non-transfer event is invalid.
+        core::WorldEvent bad_ev;
+        bad_ev.serial = 2;
+        bad_ev.kind = core::WorldEventKind::fast_travel;
+        bad_ev.game_hours = 1.0;
+        bad_ev.trade = true;
+        CHECK(!bad_ev.valid());
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -1901,6 +2395,7 @@ int main() {
         test_musician_performance_probe_and_runtime_seams();
         test_music_performance_client_round_trip_and_timeout_protection();
         test_object_npc_all_kinds_presence_lifecycle_and_cancel();
+        test_a107_5_parity_pack();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

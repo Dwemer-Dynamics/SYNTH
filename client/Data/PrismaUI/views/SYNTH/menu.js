@@ -2982,9 +2982,10 @@
         pendingProfile = 0;
         byId('profile-refresh').disabled = false;
         const data = reply.data;
+        const listed = Array.isArray(data?.profiles) ? data.profiles : Array.isArray(data?.slots) ? data.slots : null;
         if (reply.state !== 'ready' || reply.problem || typeof data?.revision !== 'string' ||
             !data.revision.trim() || new TextEncoder().encode(data.revision).length > 256 || (saved && data.revision === revision) ||
-            !Array.isArray(data.slots) || data.slots.length > 256 || !data.profile) {
+            !listed || listed.length > 256 || !data.profile) {
             byId('profile-problem').textContent = reply.problem || 'Could not confirm the profile. Press Read Again.';
             byId('profile-refresh').hidden = false;
             return;
@@ -2992,18 +2993,18 @@
         revision = data.revision;
         byId('profile-problem').textContent = saved ? 'Saved' : '';
         byId('profile-refresh').hidden = true;
-        // Names only, as in CHIM 4. An ID is added only to a blank name or one that two profiles share.
-        const labels = new Map([data.profile, ...data.slots].filter(slot => Number.isSafeInteger(slot?.id) &&
-            (slot.id > 0 || slot === data.profile) && typeof slot.label === 'string')
-            .map(slot => [slot.id, slot.label.trim()]));
+        // List every profile by name. An ID is added only to a blank name or one that two profiles share.
+        const labels = new Map([data.profile, ...listed].filter(entry => Number.isSafeInteger(entry?.id) &&
+            (entry.id > 0 || entry === data.profile) && typeof entry.label === 'string')
+            .map(entry => [entry.id, entry.label.trim()]));
         const profileName = item => {
             const label = item.label.trim();
             const shared = Array.from(labels).some(([id, other]) => id !== item.id && other === label);
             return !label ? 'Profile ' + item.id : shared ? label + ' · #' + item.id : label;
         };
         select.textContent = '';
-        for (const slot of data.slots) {
-            if (Number.isSafeInteger(slot?.id) && slot.id > 0) select.add(new Option(profileName(slot), slot.id));
+        for (const entry of listed) {
+            if (Number.isSafeInteger(entry?.id) && entry.id > 0) select.add(new Option(profileName(entry), entry.id));
         }
         const offered = select.options.length;
         const hint = byId('profile-select-hint');

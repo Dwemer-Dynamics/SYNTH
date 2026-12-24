@@ -16,6 +16,7 @@
 #include "actions/equipment.hpp"
 #include "core/cancellation.hpp"
 #include "core/snapshot.hpp"
+#include "core/world_event.hpp"
 #include "protocol/v1_codec.hpp"
 #include "fallout/fallout_runtime.hpp"
 
@@ -75,6 +76,31 @@ struct TradeOffer final {
 [[nodiscard]] inline std::string confirmation_text(const TradeOffer& offer) {
     return offer.seller_name + " offers to sell you " + std::to_string(offer.count) + " " + offer.item.display_name + " for " +
         std::to_string(offer.price) + " caps. You have " + std::to_string(offer.buyer_caps) + " caps.";
+}
+
+// Per-stack diagnostic string logged when a caps request or confirmed purchase is refused.
+[[nodiscard]] inline std::string describe_caps_refusal(const actions::CapsStackObservation& player_caps,
+                                                       const actions::CapsStackObservation& npc_caps,
+                                                       std::uint32_t amount) {
+    return "amount=" + std::to_string(amount) + " player_caps=(" + actions::describe_caps_stack(player_caps) +
+        ") npc_caps=(" + actions::describe_caps_stack(npc_caps) + ")";
+}
+
+// Builds the trade world event emitted when a confirmed purchase completes, matching BarterMenu's
+// items_transferred event with trade: true (bought item in taken, caps paid in given).
+[[nodiscard]] inline core::WorldEvent make_confirmed_purchase_event(const TradeOffer& offer,
+                                                                    core::SnapshotClock::time_point observed_at) {
+    core::WorldEvent event;
+    event.kind = core::WorldEventKind::items_transferred;
+    event.observed_at = observed_at;
+    event.trade = true;
+    event.actor = core::WorldForm{offer.seller.form_id, offer.seller.origin_plugin, offer.seller_name};
+    event.taken.push_back({core::WorldForm{offer.item.form_id, offer.item.origin_plugin, offer.item.display_name},
+                           offer.count});
+    if (offer.price > 0) {
+        event.given.push_back({core::WorldForm{caps_form_id, "Fallout4.esm", "Bottlecap"}, offer.price});
+    }
+    return event;
 }
 
 namespace detail {

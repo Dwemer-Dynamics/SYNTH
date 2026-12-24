@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/readable_note_gate.hpp"
+#include "features/books/PhysicalDiaries.h"
 #include <F4SE/F4SE.h>
 #include <RE/Fallout.h>
 #include <array>
@@ -73,6 +74,7 @@ public:
             }
         }
         installed_ = true;
+        PhysicalDiaries::get().set_enabled(true);
         REX::INFO("SYNTH readable notes: exact flat BookMenu open callers installed");
         return true;
     }
@@ -161,19 +163,28 @@ private:
         const auto generation = generation_.load(std::memory_order_acquire);
         std::uint32_t book_id{};
         bool was_open{true};
+        bool is_physical_diary{};
         std::string copied;
         if (eligible) {
-            if (book && book->GetFormType() == RE::ENUM_FORM_ID::kBOOK) book_id = book->GetFormID();
-            auto* ui = RE::UI::GetSingleton();
-            was_open = !ui || ui->GetMenuOpen(*book_menu_name_); // No instance means not on stack.
-            try {
-                copied.assign(bounded(body));
-            } catch (...) {
-                copied.clear();
+            if (book && book->GetFormType() == RE::ENUM_FORM_ID::kBOOK) {
+                book_id = book->GetFormID();
+                const auto* file = book->GetFile(0);
+                if (file && PhysicalDiaries::owns_local_form(book->GetLocalFormID(), file->GetFilename())) {
+                    is_physical_diary = true;
+                }
+            }
+            if (!is_physical_diary) {
+                auto* ui = RE::UI::GetSingleton();
+                was_open = !ui || ui->GetMenuOpen(*book_menu_name_); // No instance means not on stack.
+                try {
+                    copied.assign(bounded(body));
+                } catch (...) {
+                    copied.clear();
+                }
             }
         }
         original_(body, extra, ref, book, pos, rot, scale, flag);
-        if (eligible && generation == generation_.load(std::memory_order_acquire))
+        if (eligible && !is_physical_diary && generation == generation_.load(std::memory_order_acquire))
             (void)gate_.stage(attempt, generation, was_open, book_id, copied, core::ReadableNoteGate::Clock::now());
     }
 
