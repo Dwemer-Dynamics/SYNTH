@@ -261,6 +261,9 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 100000
+        },
+        "physical": {
+          "type": "boolean"
         }
       }
     },
@@ -365,6 +368,25 @@
         },
         "more": {
           "type": "boolean"
+        },
+        "physical_diary": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "item_title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "entry_limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            }
+          }
         }
       }
     },

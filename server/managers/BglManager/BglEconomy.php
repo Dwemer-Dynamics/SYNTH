@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\BglManager;
 
+use Synth\Core\DbManager\Dao\BglLifeDao;
 use Synth\Core\Entities\System\BglActivity;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Managers\NpcTaskManager\NpcTaskActions;
@@ -95,6 +96,103 @@ final class BglEconomy
         $times = BglRoster::setting('BGL_PURCHASE_PRICE');
 
         return (int) ceil(self::GOODS[$goods] * (is_numeric($times) ? max(1.0, min(5.0, (float) $times)) : 1.0));
+    }
+
+    /**
+     * Lowest caps one unit of anything in $purseGoods pays when sold (optionally limited to $merchantGoods),
+     * or null when the NPC carries nothing sellable to that merchant.
+     *
+     * @param array<string, int> $purseGoods
+     * @param list<string> $merchantGoods
+     */
+    public static function cheapestSale(array $purseGoods, array $merchantGoods = []): ?int
+    {
+        $prices = [];
+        foreach ($purseGoods as $kind => $count) {
+            if (!is_string($kind) || !isset(self::GOODS[$kind]) || (int) $count < 1) {
+                continue;
+            }
+            if ($merchantGoods !== [] && !in_array($kind, $merchantGoods, true)) {
+                continue;
+            }
+            $price = self::salePrice($kind, 1);
+            if ($price >= 1) {
+                $prices[] = $price;
+            }
+        }
+
+        return $prices === [] ? null : min($prices);
+    }
+
+    /**
+     * Prompt suffix marking a merchant whose caps cannot buy even one unit of what the NPC carries,
+     * plus an optional restock awareness note when the merchant's container was just refilled.
+     *
+     * @param array{caps: int, goods?: list<string>, restocked?: bool} $merchant
+     * @param array<string, int> $purseGoods
+     */
+    public static function merchantPromptSuffix(string $npcName, array $merchant, array $purseGoods): string
+    {
+        $suffix = '';
+        $cheapest = self::cheapestSale($purseGoods, $merchant['goods'] ?? []);
+        if ($cheapest !== null && (int) ($merchant['caps'] ?? 0) < $cheapest) {
+            $suffix .= " (too little to buy anything {$npcName} carries)";
+        }
+        if (($merchant['restocked'] ?? false) === true) {
+            $suffix .= ' (freshly restocked)';
+        }
+
+        return $suffix;
+    }
+
+    /**
+     * Records one settled Background Life merchant deal as a private `bgl.trade` context event visible only to the NPC
+     * and the merchant. Market sales (no merchant), work shifts, and refused deals are skipped.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @param array<string, mixed> $activity
+     */
+    public static function recordTrade(string $playthroughId, array $load, string $npcName, array $activity,
+        ?int $activityId = null, ?int $runId = null): bool
+    {
+        if (($activity['status'] ?? null) !== 'done'
+            || !in_array($activity['action'] ?? null, ['buy', 'sell'], true)
+            || empty($activity['other_form_id']) || empty($activity['other_name'])) {
+            return false;
+        }
+        $merchantName = trim((string) $activity['other_name']);
+        $npcName = trim($npcName);
+        if ($merchantName === '' || $npcName === '') {
+            return false;
+        }
+        $sentence = BglDrive::describe(['npc_name' => $npcName] + $activity);
+        $metadata = [
+            'action' => (string) $activity['action'],
+            'goods' => $activity['goods'] ?? null,
+            'goods_count' => (int) ($activity['goods_count'] ?? 0),
+            'caps' => (int) ($activity['caps'] ?? 0),
+            'other_form_id' => (string) $activity['other_form_id'],
+            'other_name' => $merchantName,
+        ];
+        if ($activityId !== null) {
+            $metadata['activity_id'] = $activityId;
+        }
+        if ($runId !== null) {
+            $metadata['run_id'] = $runId;
+        }
+        $dedupe = $activityId !== null ? ['activity_id' => $activityId]
+            : ($runId !== null ? ['run_id' => $runId, 'other_form_id' => (string) $activity['other_form_id']] : []);
+
+        return BglLifeDao::current(null)->recordBglContextEvent(
+            $playthroughId,
+            $load,
+            'bgl.trade',
+            $sentence,
+            [$npcName, $merchantName],
+            (string) ($activity['place_name'] ?? ''),
+            $metadata,
+            $dedupe
+        );
     }
 
     /** Most caps one NPC's purse holds (BGL_CAPS_MAX, 100 to 20000). */

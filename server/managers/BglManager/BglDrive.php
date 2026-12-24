@@ -17,11 +17,13 @@ declare(strict_types=1);
 
 namespace Synth\Managers\BglManager;
 
+use Synth\Core\DbManager\Dao\BglLifeDao;
 use Synth\Core\Entities\System\BglActivity;
 use Synth\Core\Entities\System\BglEncounter;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\NpcPlace;
 use Synth\Core\Entities\System\NpcSchedule;
+use Synth\Core\Entities\System\NpcTask;
 use Synth\Managers\ContextManager\AdventureJournal;
 use Synth\Managers\NpcTaskManager\NpcSchedules;
 use Synth\Managers\NpcTaskManager\NpcTaskActions;
@@ -40,6 +42,10 @@ final class BglDrive
     public const MAX_REASON = 200;
     // Game hours before a visit or deal between the same two is a new meeting.
     public const MEETING_GAP_HOURS = 4;
+    // Two exterior places at most one Commonwealth cell apart are next to each other (isPlayerClose).
+    public const CLOSE_RADIUS = 4096.0;
+    // Player letters from the last week can still name travel destinations for this NPC.
+    public const LETTER_DESTINATION_HOURS = 168;
     // What one run is told about: places it could go, people it could visit, and its own activity of the last game days.
     private const PLACES_LISTED = 12;
     private const PEOPLE_LISTED = 10;
@@ -89,7 +95,7 @@ final class BglDrive
         return $rules;
     }
 
-    /** Where an NPC calls home: the place of its own sleep routine, else BGL_NPC_HOME; '' without one. */
+    /** Where an NPC calls home: the place of its own sleep routine, else BGL_NPC_HOME (fuzzy-matched against known places); '' without one. */
     public static function home(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin): string
     {
         foreach (NpcSchedule::forNpc($db, $playthroughId, $npcFormId, $npcPlugin) as $entry) {
@@ -97,8 +103,148 @@ final class BglDrive
                 return $entry['place']['name'];
             }
         }
+        $configured = mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) BglRoster::setting('BGL_NPC_HOME'))), 0, 128, 'UTF-8');
+        if ($configured === '') {
+            return '';
+        }
+        try {
+            $known = BglLifeDao::current($db)->knownLocationNames($playthroughId);
+            $matched = $known === [] ? null : PlaceNameMatcher::best($configured, $known);
+            if ($matched !== null) {
+                return $known[$matched['key']];
+            }
+        } catch (\Throwable) {
+            // Keep the configured home text when the catalog is unavailable.
+        }
 
-        return mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) BglRoster::setting('BGL_NPC_HOME'))), 0, 128, 'UTF-8');
+        return $configured;
+    }
+
+    /**
+     * Says whether the player is so close to an NPC that mailing a letter makes no sense:
+     * in the same place, in a nested place (location ancestry), or within CLOSE_RADIUS exterior units.
+     * Being in the same broad worldspace (e.g., Commonwealth) is not close. False when either place is unknown.
+     *
+     * @param array{session_id?: string, generation?: int, sequence?: int, gamets?: int, location?: string} $load
+     * @param array<string, mixed> $npc
+     * @param array{location?: string, cell?: string, worldspace?: string, interior?: bool, ancestry?: list<string>, x?: float|int, y?: float|int}|null $playerPlace
+     */
+    public static function isPlayerClose(string $playthroughId, array $load, array $npc, ?array $playerPlace = null): bool
+    {
+        $npcLocation = trim((string) ($npc['location_name'] ?? ''));
+        $npcCell = trim((string) ($npc['cell_name'] ?? ''));
+        $npcWorldspace = trim((string) ($npc['worldspace_name'] ?? ''));
+        $npcInterior = ($npc['interior'] ?? false) === true || ($npc['interior'] ?? '') === 't';
+        if ($playerPlace === null) {
+            try {
+                if (isset($load['session_id'], $load['generation'], $load['sequence'])) {
+                    $playerPlace = BglLifeDao::current(null)->playerContextPlace($playthroughId, $load);
+                }
+            } catch (\Throwable) {
+                $playerPlace = null;
+            }
+            if ($playerPlace === null && isset($load['location']) && trim((string) $load['location']) !== '') {
+                $playerPlace = ['location' => trim((string) $load['location']), 'cell' => '', 'worldspace' => '', 'interior' => false, 'ancestry' => []];
+            }
+        }
+        if ($playerPlace === null) {
+            return false;
+        }
+        $playerLoc = trim((string) ($playerPlace['location'] ?? ''));
+        $playerCell = trim((string) ($playerPlace['cell'] ?? ''));
+        $playerWorldspace = trim((string) ($playerPlace['worldspace'] ?? ''));
+        $playerInterior = ($playerPlace['interior'] ?? false) === true;
+        $worldspaces = array_values(array_filter([
+            mb_strtolower($npcWorldspace, 'UTF-8'),
+            mb_strtolower($playerWorldspace, 'UTF-8'),
+            'commonwealth',
+            'far harbor',
+            'nuka-world',
+        ], static fn (string $v): bool => $v !== ''));
+        $isRegionRoot = static fn (string $name): bool => $name === '' || in_array(mb_strtolower($name, 'UTF-8'), $worldspaces, true);
+
+        $npcPlaces = array_values(array_filter([$npcLocation, $npcCell], static fn (string $v): bool => !$isRegionRoot($v)));
+        $playerPlaces = array_values(array_filter(array_merge([$playerLoc, $playerCell], (array) ($playerPlace['ancestry'] ?? [])),
+            static fn (string $v): bool => is_string($v) && !$isRegionRoot(trim($v))));
+        foreach ($npcPlaces as $np) {
+            foreach ($playerPlaces as $pp) {
+                if (strcasecmp($np, $pp) === 0) {
+                    return true;
+                }
+            }
+        }
+
+        if (!$npcInterior && !$playerInterior
+            && is_numeric($npc['x'] ?? null) && is_numeric($npc['y'] ?? null)
+            && is_numeric($playerPlace['x'] ?? null) && is_numeric($playerPlace['y'] ?? null)) {
+            if ($npcWorldspace === '' || $playerWorldspace === '' || strcasecmp($npcWorldspace, $playerWorldspace) === 0) {
+                $dx = (float) $npc['x'] - (float) $playerPlace['x'];
+                $dy = (float) $npc['y'] - (float) $playerPlace['y'];
+
+                return hypot($dx, $dy) <= self::CLOSE_RADIUS;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Converts a `too_tired` refusal into a done `rest` activity at the NPC's current place so an exhausted NPC sleeps
+     * instead of retrying a refused journey on every run. Returns null for any other activity.
+     *
+     * @param array<string, mixed> $activity
+     * @return array<string, mixed>|null
+     */
+    public static function sleepFallback(array $activity, string $placeName): ?array
+    {
+        if (($activity['status'] ?? null) !== 'refused' || ($activity['refusal'] ?? null) !== 'too_tired') {
+            return null;
+        }
+
+        return self::activity(['name' => 'rest', 'reason' => 'too tired to set out'], 'done', null, $placeName);
+    }
+
+    /**
+     * Records a private `bgl.travel` context event (`departed`, `arrived`, or `gave_up`) visible only to the travelling NPC.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @param array<string, mixed> $activity
+     */
+    public static function recordTravel(string $playthroughId, array $load, string $npcName, array $activity, ?int $runId = null,
+        string $phase = 'departed'): bool
+    {
+        if (($activity['action'] ?? null) !== 'travel' || ($activity['status'] ?? null) !== 'done') {
+            return false;
+        }
+        $place = trim((string) ($activity['place_name'] ?? ''));
+        $with = isset($activity['other_name']) && is_string($activity['other_name']) ? trim($activity['other_name']) : '';
+        $reason = isset($activity['reason']) && is_string($activity['reason']) ? trim($activity['reason']) : '';
+        $sentence = match ($phase) {
+            'arrived' => "{$npcName} arrived at " . ($place !== '' ? $place : 'their destination')
+                . ($with !== '' ? " to find {$with}" : '') . '.',
+            'gave_up' => "{$npcName} gave up on travelling to " . ($place !== '' ? $place : 'their destination') . '.',
+            default => "{$npcName} set out for " . ($place !== '' ? $place : 'another place')
+                . ($with !== '' ? " to find {$with}" : '') . ($reason !== '' ? " ({$reason})" : '') . '.',
+        };
+        $metadata = ['phase' => $phase, 'place' => $place, 'npc_name' => $npcName];
+        if ($runId !== null) {
+            $metadata['run_id'] = $runId;
+        }
+        if ($with !== '') {
+            $metadata['find'] = $with;
+        }
+        $dedupe = $runId !== null ? ['run_id' => $runId, 'phase' => $phase] : [];
+
+        return BglLifeDao::current(null)->recordBglContextEvent(
+            $playthroughId,
+            $load,
+            'bgl.travel',
+            $sentence,
+            [$npcName],
+            $place,
+            $metadata,
+            $dedupe
+        );
     }
 
     /**
@@ -166,7 +312,7 @@ final class BglDrive
      * @param array{name: string, text: string} $place
      * @return array<string, mixed>|null
      */
-    public static function offer(string $playthroughId, array $load, array $npc, array $place): ?array
+    public static function offer(string $playthroughId, array $load, array $npc, array $place, string $schedule = 'standard'): ?array
     {
         $formId = (string) $npc['npc_form_id'];
         $name = (string) $npc['npc_name'];
@@ -187,6 +333,30 @@ final class BglDrive
         }
         $remembered = array_column(NpcPlace::forNpc(null, $playthroughId, $formId, self::OWN_PLACES, $plugin), 'name');
         array_push($places, ...$remembered);
+        // Destinations named in open tasks or player letters from the last 168 game hours (fuzzy-matched against known places).
+        try {
+            $knownPlaces = BglLifeDao::current(null)->knownLocationNames($playthroughId);
+            if ($knownPlaces !== []) {
+                $texts = BglLifeDao::current(null)->recentPlayerLetterTexts(
+                    $playthroughId,
+                    $formId,
+                    $load,
+                    max(0, $load['gamets'] - BglEconomy::hours(self::LETTER_DESTINATION_HOURS))
+                );
+                foreach (NpcTask::open(null, $playthroughId, $formId, $plugin, $load['gamets'], NpcTaskActions::MAX_OPEN_TASKS) as $task) {
+                    if (is_string($task['text'] ?? null) && trim($task['text']) !== '') {
+                        $texts[] = $task['text'];
+                    }
+                }
+                foreach ($texts as $text) {
+                    foreach (array_keys(PlaceNameMatcher::mentioned($text, $knownPlaces)) as $mentionedPlace) {
+                        $places[] = $mentionedPlace;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // Optional destination hints never block a run.
+        }
         foreach (BglEnrollment::roster(null, $playthroughId, false, BglRoster::MAX_LISTED) as $row) {
             $where = trim((string) ($row['location_name'] ?? '')) ?: trim((string) ($row['cell_name'] ?? ''));
             if ($row['npc_form_id'] === $formId || $row['dead'] === true || $row['dead'] === 't' || count($people) >= self::PEOPLE_LISTED) {
@@ -197,7 +367,8 @@ final class BglDrive
                 $places[] = $where;
             }
         }
-        $economy = BglEconomy::enabled();
+        // Daily schedule offers movement/rest drive actions while keeping trading standard-only.
+        $economy = $schedule !== 'daily' && BglEconomy::enabled();
         $merchants = $economy ? BglEconomy::merchants($playthroughId, $rules, $load, $formId, $place['name']) : [];
         foreach ($merchants as $merchant) {
             if ($merchant['place'] !== '') {
@@ -241,7 +412,8 @@ final class BglDrive
             $data .= "Home: {$home}.\n";
         }
         if ($tired) {
-            $data .= "{$name} has been awake too long and can only rest" . ($places !== [] ? ' or go home' : '') . " now.\n";
+            $data .= "{$name} is too tired for a new journey now: travel and visiting others are refused until {$name} has rested, so answer rest"
+                . ($places !== [] ? ' or go home' : '') . ".\n";
         }
         if ($purse !== null) {
             $data .= 'Job: ' . ($rule['job'] === 'none' ? 'none' : $rule['job']) . '. Caps: ' . $purse['caps'] . '. Carries: '
@@ -251,10 +423,12 @@ final class BglDrive
             }
         }
         if ($merchants !== []) {
+            $purseGoods = $purse['goods'] ?? [];
             $data .= "Merchants {$name} knows of:\n" . implode("\n", array_map(static fn (array $merchant): string => '- '
                 . $merchant['name'] . ' (' . $merchant['kind'] . ($merchant['place'] === '' ? '' : ', at ' . $merchant['place'])
                 . ($merchant['here'] ? ', here' : '') . '): sells ' . implode(', ', array_map(static fn (string $goods): string => $goods
-                    . ' ' . BglEconomy::buyPrice($goods) . ' caps each', $merchant['goods'])) . '; has ' . $merchant['caps'] . ' caps to buy with',
+                    . ' ' . BglEconomy::buyPrice($goods) . ' caps each', $merchant['goods'])) . '; has ' . $merchant['caps'] . ' caps to buy with'
+                . BglEconomy::merchantPromptSuffix($name, $merchant, $purseGoods),
                 $merchants)) . "\n";
             $data .= BglTracker::knownStock($playthroughId, $load, $merchants);
         }
@@ -418,8 +592,12 @@ final class BglDrive
      */
     public static function settle(string $playthroughId, string $npcFormId, array $action, array $offer, array $load, array $place): array
     {
+        $person = isset($action['with']) ? self::person($offer['people'], $action['with']) : null;
         if (!in_array($action['name'], $offer['actions'], true)) {
-            return self::activity($action, 'refused', $offer['tired'] ? 'too_tired' : 'not_offered', $place['name']);
+            $named = ($action['name'] === 'socialize' || $action['name'] === 'travel') && $person !== null
+                ? ['other_form_id' => $person['form_id'], 'other_name' => $person['name']] : [];
+
+            return $named + self::activity($action, 'refused', $offer['tired'] ? 'too_tired' : 'not_offered', $place['name']);
         }
         if ($action['name'] === 'plan') {
             return self::plan($playthroughId, $npcFormId, $action, $offer, $load, $place);
@@ -431,7 +609,6 @@ final class BglDrive
         if ($action['name'] === 'rest') {
             return self::activity($action, 'done', null, $place['name']);
         }
-        $person = isset($action['with']) ? self::person($offer['people'], $action['with']) : null;
         if ($action['name'] === 'socialize') {
             return $person === null ? self::activity($action, 'refused', 'unknown_npc', $place['name'])
                 : ['other_form_id' => $person['form_id'], 'other_name' => $person['name']]
@@ -454,9 +631,23 @@ final class BglDrive
             return ($person === null ? [] : ['other_form_id' => $person['form_id'], 'other_name' => $person['name']])
                 + self::activity($action, 'done', null, $places[$key]);
         }
+        if ($target !== '' && $offer['places'] !== []) {
+            $fuzzy = PlaceNameMatcher::best($target, $offer['places']);
+            if ($fuzzy !== null) {
+                return ($person === null ? [] : ['other_form_id' => $person['form_id'], 'other_name' => $person['name']])
+                    + self::activity($action, 'done', null, $offer['places'][$fuzzy['key']]);
+            }
+        }
+        $isHere = $key !== '' && ($key === mb_strtolower($place['name'], 'UTF-8')
+            || ($place['name'] !== '' && PlaceNameMatcher::score($target, $place['name']) >= PlaceNameMatcher::MIN_SCORE));
+        $named = $person === null ? [] : ['other_form_id' => $person['form_id'], 'other_name' => $person['name']];
 
-        return self::activity($action, 'refused', $key !== '' && $key === mb_strtolower($place['name'], 'UTF-8') ? 'already_there'
-            : 'unknown_place', $place['name']);
+        return $named + self::activity(
+            $action,
+            'refused',
+            $isHere ? 'already_there' : ($offer['tired'] ? 'too_tired' : 'unknown_place'),
+            $place['name']
+        );
     }
 
     /**
@@ -551,7 +742,10 @@ final class BglDrive
         $with = $row['other_name'] === null ? '' : (string) $row['other_name'];
         if ($row['status'] !== 'done') {
             return "{$name} meant to " . match ($row['action']) {
-                'socialize' => 'see someone', 'plan' => 'change their routine', default => $row['action'],
+                'socialize' => $with !== '' ? "see {$with}" : 'see someone',
+                'travel' => $with !== '' ? "find {$with}" : 'travel',
+                'plan' => 'change their routine',
+                default => $row['action'],
             } . ' but could not ('
                 . self::refusalText((string) $row['refusal']) . ').';
         }

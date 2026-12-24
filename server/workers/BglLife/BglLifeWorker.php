@@ -48,7 +48,7 @@ final class BglLifeWorker extends RuntimeWorker
 
     public function description(): string
     {
-        return 'Background Life: thoughts, diary entries, letters and drive-mode actions of roster NPCs while the player is elsewhere, and conversations between NPCs that met (LLM, capped per run and per hour).';
+        return 'Background Life: thoughts, diary entries, letters, drive-mode travel/rest/trade actions (including daily travel and exhausted-sleep fallback), private BGL history events, and conversations between NPCs that met (LLM, capped per run and per hour).';
     }
 
     protected function countPending(object $db): int

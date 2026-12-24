@@ -79,7 +79,7 @@ final class BglLifeDao
               WHERE e.playthrough_id = :playthrough AND e.state = 'enrolled'
                 AND NOT COALESCE(p.loaded, false) AND NOT COALESCE(p.dead, false)
                 AND NOT EXISTS (SELECT 1 FROM public.core_bgl_run r WHERE r.playthrough_id = e.playthrough_id
-                     AND r.npc_form_id = e.npc_form_id AND r.slot = :slot AND r.schedule = :schedule AND r.status = 'done' AND " . self::visible('r') . ")
+                     AND r.npc_form_id = e.npc_form_id AND r.slot = CAST(:slot AS bigint) AND r.schedule = :schedule AND r.status = 'done' AND " . self::visible('r') . ")
                 AND NOT EXISTS (SELECT 1 FROM public.core_bgl_run f WHERE f.playthrough_id = e.playthrough_id
                      AND f.npc_form_id = e.npc_form_id AND f.status <> 'done'
                      AND f.created_at > now() - make_interval(mins => " . self::FAILURE_WAIT_MINUTES . "))
@@ -89,8 +89,8 @@ final class BglLifeDao
               ORDER BY (SELECT max(r.id) FROM public.core_bgl_run r WHERE r.playthrough_id = e.playthrough_id
                      AND r.npc_form_id = e.npc_form_id) NULLS FIRST, e.id
               LIMIT :limit",
-            self::loadParameters($playthroughId, $load) + ['slot' => $slot, 'schedule' => $schedule, 'limit' => max(1, $limit)],
-            ['slot' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
+            self::loadParameters($playthroughId, $load) + ['slot' => (string) $slot, 'schedule' => $schedule, 'limit' => max(1, $limit)],
+            ['limit' => ParameterType::INTEGER]
         );
     }
 
@@ -300,15 +300,14 @@ final class BglLifeDao
         $connection = $this->connection();
         $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-life:' || ? || ':' || ?, 0))",
             [$playthroughId, $npcFormId]);
-        $parameters = self::loadParameters($playthroughId, $load) + ['npc' => $npcFormId, 'slot' => $slot, 'schedule' => $schedule];
-        $types = ['slot' => ParameterType::INTEGER];
+        $parameters = self::loadParameters($playthroughId, $load) + ['npc' => $npcFormId, 'slot' => (string) $slot, 'schedule' => $schedule];
         $taken = $requestId !== null
-            ? $connection->fetchOne('SELECT 1 FROM public.core_bgl_run_request WHERE request_id = ? AND claimed_at IS NOT NULL',
-                [$requestId], [ParameterType::INTEGER])
+            ? $connection->fetchOne('SELECT 1 FROM public.core_bgl_run_request WHERE request_id = CAST(? AS bigint) AND claimed_at IS NOT NULL',
+                [(string) $requestId])
             : $connection->fetchOne(
                 self::lineage() . " SELECT 1 FROM public.core_bgl_run r WHERE r.playthrough_id = :playthrough AND r.npc_form_id = :npc
-                    AND r.slot = :slot AND r.schedule = :schedule AND r.status = 'done' AND " . self::visible('r'),
-                $parameters, $types
+                    AND r.slot = CAST(:slot AS bigint) AND r.schedule = :schedule AND r.status = 'done' AND " . self::visible('r'),
+                $parameters
             );
         if ($taken !== false) {
             return null;
@@ -317,7 +316,7 @@ final class BglLifeDao
             "WITH run AS (
                 INSERT INTO public.core_bgl_run (playthrough_id, npc_form_id, slot, schedule, gamets, session_id, generation,
                     context_sequence, status)
-                VALUES (:playthrough, :npc, :slot, :schedule, :gamets, :lsession, :lgeneration, :lsequence, 'done') RETURNING id
+                VALUES (:playthrough, :npc, CAST(:slot AS bigint), :schedule, CAST(:gamets AS bigint), :lsession, CAST(:lgeneration AS bigint), CAST(:lsequence AS bigint), 'done') RETURNING id
              ), letters AS (
                 UPDATE public.core_bgl_player_letter l SET read_run_id = run.id FROM run
                  WHERE l.id = ANY(CAST(:read AS bigint[])) AND l.playthrough_id = :playthrough AND l.npc_form_id = :npc
@@ -332,10 +331,9 @@ final class BglLifeDao
                     CAST(:lsequence AS bigint)
                   FROM run CROSS JOIN jsonb_to_recordset(CAST(:entries AS jsonb)) AS x(kind text, title text, recipient text, body text)
              ) SELECT id FROM run",
-            $parameters + ['gamets' => $load['gamets'], 'name' => $npcName, 'location' => $locationName,
+            $parameters + ['gamets' => (string) $load['gamets'], 'name' => $npcName, 'location' => $locationName,
                 'entries' => json_encode($entries, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-                'read' => '{' . implode(',', array_map('intval', $readLetterIds)) . '}', 'request' => $requestId],
-            $types + ['gamets' => ParameterType::INTEGER]
+                'read' => '{' . implode(',', array_map('intval', $readLetterIds)) . '}', 'request' => $requestId === null ? null : (string) $requestId]
         );
 
         return $runId === false ? null : (int) $runId;
@@ -354,11 +352,11 @@ final class BglLifeDao
         $this->connection()->executeStatement(
             'WITH run AS (
                 INSERT INTO public.core_bgl_run (playthrough_id, npc_form_id, slot, schedule, gamets, session_id, generation,
-                    context_sequence, status, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                    context_sequence, status, error) VALUES (?, ?, CAST(? AS bigint), ?, CAST(? AS bigint), ?, CAST(? AS bigint), CAST(? AS bigint), ?, ?) RETURNING id
              ) UPDATE public.core_bgl_run_request q SET claimed_at = now(), run_id = run.id FROM run
                 WHERE q.request_id = CAST(? AS bigint) AND q.claimed_at IS NULL',
-            [$playthroughId, $npcFormId, $slot, $schedule, $load['gamets'], $load['session_id'], $load['generation'], $load['sequence'],
-                $status, $error, $requestId]
+            [$playthroughId, $npcFormId, (string) $slot, $schedule, (string) $load['gamets'], $load['session_id'], (string) $load['generation'], (string) $load['sequence'],
+                $status, $error, $requestId === null ? null : (string) $requestId]
         );
     }
 
@@ -379,12 +377,12 @@ final class BglLifeDao
                          AND " . self::visible('d') . ") AS delivered
                FROM public.core_bgl_entry x
               WHERE x.playthrough_id = :playthrough AND x.kind = 'letter' AND x.recipient = 'player' AND " . self::visible('x') . "
-                AND x.gamets <= :ready AND x.gamets >= :oldest
+                AND x.gamets <= CAST(:ready AS bigint) AND x.gamets >= CAST(:oldest AS bigint)
                 AND NOT EXISTS (SELECT 1 FROM public.core_bgl_letter_delivery d WHERE d.entry_id = x.id AND d.state = 'read'
                      AND " . self::visible('d') . ")
               ORDER BY x.gamets, x.id LIMIT :limit",
-            self::loadParameters($playthroughId, $load) + ['ready' => $now - $travel, 'oldest' => $now - $maxAge, 'limit' => max(1, $limit)],
-            ['ready' => ParameterType::INTEGER, 'oldest' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
+            self::loadParameters($playthroughId, $load) + ['ready' => (string) ($now - $travel), 'oldest' => (string) ($now - $maxAge), 'limit' => max(1, $limit)],
+            ['limit' => ParameterType::INTEGER]
         );
 
         return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'npc_form_id' => (string) $row['npc_form_id'],
@@ -407,8 +405,7 @@ final class BglLifeDao
                     CAST(:lsession AS text), CAST(:lgeneration AS bigint), CAST(:lsequence AS bigint)
               WHERE NOT EXISTS (SELECT 1 FROM public.core_bgl_letter_delivery d WHERE d.entry_id = CAST(:entry AS bigint)
                     AND d.state = CAST(:state AS text) AND " . self::visible('d') . ')',
-            self::loadParameters($playthroughId, $load) + ['entry' => $entryId, 'state' => $state, 'gamets' => $load['gamets']],
-            ['entry' => ParameterType::INTEGER, 'gamets' => ParameterType::INTEGER]
+            self::loadParameters($playthroughId, $load) + ['entry' => (string) $entryId, 'state' => $state, 'gamets' => (string) $load['gamets']]
         );
     }
 
@@ -506,10 +503,9 @@ final class BglLifeDao
     {
         return (int) $this->connection()->fetchOne(
             self::lineage() . " SELECT count(*) FROM public.core_bgl_player_letter mail " . self::postage('mail') . "
-              WHERE mail.playthrough_id = :playthrough AND mail.gamets >= :from AND postage.state <> 'not_sent' AND "
+              WHERE mail.playthrough_id = :playthrough AND mail.gamets >= CAST(:from AS bigint) AND postage.state <> 'not_sent' AND "
                 . self::visible('mail'),
-            self::loadParameters($playthroughId, $load) + ['from' => $from],
-            ['from' => ParameterType::INTEGER]
+            self::loadParameters($playthroughId, $load) + ['from' => (string) $from]
         );
     }
 
@@ -562,9 +558,9 @@ final class BglLifeDao
                     CAST(:gamets AS bigint), CAST(:lsession AS text), CAST(:lgeneration AS bigint), CAST(:lsequence AS bigint)
               WHERE NOT EXISTS (SELECT 1 FROM public.core_bgl_letter_fee f WHERE f.letter_id = CAST(:letter AS bigint)
                     AND (f.state <> 'asked' OR CAST(:state AS text) = 'asked') AND " . self::visible('f') . ')',
-            self::loadParameters($playthroughId, $load) + ['letter' => $letterId, 'state' => $state, 'caps' => $caps,
-                'gamets' => $load['gamets']],
-            ['letter' => ParameterType::INTEGER, 'caps' => ParameterType::INTEGER, 'gamets' => ParameterType::INTEGER]
+            self::loadParameters($playthroughId, $load) + ['letter' => (string) $letterId, 'state' => $state, 'caps' => $caps,
+                'gamets' => (string) $load['gamets']],
+            ['caps' => ParameterType::INTEGER]
         );
     }
 
@@ -707,6 +703,226 @@ final class BglLifeDao
     private static function flag(mixed $value): bool
     {
         return $value === true || $value === 't' || $value === 1 || $value === '1';
+    }
+
+    /**
+     * Bodies of player letters sent to one NPC since $sinceGamets (excluding declined courier letters), newest first.
+     * Used to pick up destination place names mentioned in recent player letters (PlaceNameMatcher).
+     *
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return list<string>
+     */
+    public function recentPlayerLetterTexts(string $playthroughId, string $npcFormId, array $load, int $sinceGamets, int $limit = 10): array
+    {
+        $rows = $this->connection()->fetchFirstColumn(
+            self::lineage() . "
+             SELECT mail.body
+               FROM public.core_bgl_player_letter mail " . self::postage('mail') . "
+              WHERE mail.playthrough_id = :playthrough AND mail.npc_form_id = :npc
+                AND mail.gamets >= CAST(:since AS bigint) AND postage.state <> 'not_sent'
+                AND " . self::visible('mail') . '
+              ORDER BY mail.gamets DESC, mail.id DESC LIMIT :limit',
+            self::loadParameters($playthroughId, $load) + ['npc' => $npcFormId, 'since' => (string) $sinceGamets, 'limit' => max(1, $limit)],
+            ['limit' => ParameterType::INTEGER]
+        );
+
+        return array_values(array_filter(array_map('strval', $rows), static fn (string $text): bool => trim($text) !== ''));
+    }
+
+    /**
+     * Known Fallout 4 location names for a playthrough (location catalog, player-marked places, and tracked BGL positions),
+     * used as canonical targets for PlaceNameMatcher.
+     *
+     * @return list<string>
+     */
+    public function knownLocationNames(string $playthroughId, int $limit = 250): array
+    {
+        $rows = $this->connection()->fetchFirstColumn(
+            "SELECT name FROM (
+                SELECT DISTINCT name FROM public.core_location_place WHERE playthrough_id = :playthrough AND btrim(name) <> ''
+                UNION
+                SELECT DISTINCT location_name AS name FROM public.core_bgl_position WHERE playthrough_id = :playthrough AND COALESCE(btrim(location_name), '') <> ''
+                UNION
+                SELECT DISTINCT name FROM public.core_location WHERE COALESCE(btrim(name), '') <> ''
+             ) places
+             ORDER BY name
+             LIMIT :limit",
+            ['playthrough' => $playthroughId, 'limit' => max(1, $limit)],
+            ['limit' => ParameterType::INTEGER]
+        );
+
+        return array_values(array_filter(array_map('strval', $rows), static fn (string $name): bool => trim($name) !== ''));
+    }
+
+    /**
+     * The player's current place context at $load (location, cell, worldspace, interior, ancestry chain), or null.
+     *
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return array{location: string, cell: string, worldspace: string, interior: bool, ancestry: list<string>}|null
+     */
+    public function playerContextPlace(string $playthroughId, array $load): ?array
+    {
+        $raw = $this->connection()->fetchOne(
+            "SELECT context_payload->'world' FROM public.core_runtime_context
+              WHERE session_id = :lsession AND generation = CAST(:lgeneration AS bigint)
+                AND snapshot_sequence = CAST(:lsequence AS bigint) AND playthrough_id = :playthrough
+              LIMIT 1",
+            self::loadParameters($playthroughId, $load)
+        );
+        $world = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($world)) {
+            return null;
+        }
+        $ancestry = [];
+        $chain = $world['location_ancestry']['chain'] ?? null;
+        if (is_array($chain)) {
+            foreach ($chain as $node) {
+                $display = is_array($node) && is_string($node['display_name'] ?? null) ? trim($node['display_name']) : '';
+                if ($display !== '') {
+                    $ancestry[] = $display;
+                }
+            }
+        }
+
+        return [
+            'location' => trim((string) ($world['location'] ?? '')),
+            'cell' => trim((string) ($world['cell'] ?? '')),
+            'worldspace' => trim((string) ($world['worldspace'] ?? '')),
+            'interior' => ($world['interior'] ?? false) === true,
+            'ancestry' => $ancestry,
+        ];
+    }
+
+    /**
+     * Records a private Background Life context event (`bgl.travel`, `bgl.diary`, `bgl.trade`) in public.core_context_event.
+     * Visible only to the listed $people (stored in `|Name|` pipe notation). Optional $dedupe key/value pairs skip duplicates.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @param list<string> $people
+     * @param array<string, mixed> $metadata
+     * @param array<string, mixed> $dedupe
+     */
+    public function recordBglContextEvent(string $playthroughId, array $load, string $type, string $data, array $people,
+        string $location, array $metadata = [], array $dedupe = []): bool
+    {
+        $cleanPeople = array_values(array_unique(array_filter(array_map(
+            static fn (string $name): string => trim(str_replace('|', '', $name)),
+            $people
+        ), static fn (string $name): bool => $name !== '')));
+        $data = trim($data);
+        if ($cleanPeople === [] || $data === '') {
+            return false;
+        }
+        $peopleText = '|' . implode('|', $cleanPeople) . '|';
+        $metaJson = json_encode($metadata === [] ? (object) [] : $metadata, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $now = time();
+        $params = [
+            'type' => $type,
+            'data' => $data,
+            'playthrough' => $playthroughId,
+            'gamets' => (string) $load['gamets'],
+            'now' => (string) $now,
+            'people' => $peopleText,
+            'location' => mb_substr(trim($location), 0, 255, 'UTF-8'),
+            'session' => (string) $load['session_id'],
+            'generation' => (string) $load['generation'],
+            'sequence' => (string) $load['sequence'],
+            'meta' => $metaJson,
+        ];
+        if ($dedupe !== []) {
+            $dedupeJson = json_encode($dedupe, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            $affected = $this->connection()->executeStatement(
+                "INSERT INTO public.core_context_event (type, data, sess, gamets, localts, ts, people, location, party, delivery_state,
+                    synth_session_id, synth_generation, synth_context_sequence, context_metadata)
+                 SELECT CAST(:type AS varchar(128)), CAST(:data AS text), CAST(:playthrough AS varchar(1024)), CAST(:gamets AS bigint),
+                        CAST(:now AS bigint), CAST(:now AS bigint), CAST(:people AS text), CAST(:location AS text), '[]', 'received',
+                        CAST(:session AS text), CAST(:generation AS bigint), CAST(:sequence AS bigint), CAST(:meta AS jsonb)
+                  WHERE NOT EXISTS (
+                      SELECT 1 FROM public.core_context_event e
+                       WHERE e.sess = CAST(:playthrough AS varchar(1024))
+                         AND e.type = CAST(:type AS varchar(128))
+                         AND e.context_metadata @> CAST(:dedupe AS jsonb)
+                  )",
+                $params + ['dedupe' => $dedupeJson]
+            );
+
+            return $affected > 0;
+        }
+
+        $affected = $this->connection()->executeStatement(
+            "INSERT INTO public.core_context_event (type, data, sess, gamets, localts, ts, people, location, party, delivery_state,
+                synth_session_id, synth_generation, synth_context_sequence, context_metadata)
+             VALUES (CAST(:type AS varchar(128)), CAST(:data AS text), CAST(:playthrough AS varchar(1024)), CAST(:gamets AS bigint),
+                CAST(:now AS bigint), CAST(:now AS bigint), CAST(:people AS text), CAST(:location AS text), '[]', 'received',
+                CAST(:session AS text), CAST(:generation AS bigint), CAST(:sequence AS bigint), CAST(:meta AS jsonb))",
+            $params
+        );
+
+        return $affected > 0;
+    }
+
+    /**
+     * Playthroughs that have settled Background Life merchant deals in core_bgl_activity (for bgl-trade-backfill.php --all).
+     *
+     * @return list<string>
+     */
+    public function playthroughsWithMerchantDeals(): array
+    {
+        return array_map('strval', $this->connection()->fetchFirstColumn(
+            "SELECT DISTINCT playthrough_id FROM public.core_bgl_activity
+              WHERE action IN ('buy', 'sell') AND status = 'done' AND other_form_id IS NOT NULL
+              ORDER BY playthrough_id"
+        ));
+    }
+
+    /**
+     * Settled Background Life merchant deals for one playthrough that do not yet have a bgl.trade event (for backfill).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function settledMerchantDealsMissingEvents(string $playthroughId): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT a.id, a.run_id, a.playthrough_id, a.npc_form_id, a.npc_name, a.action, a.status, a.refusal,
+                    a.place_name, a.other_form_id, a.other_name, a.goods, a.goods_count, a.caps, a.reason,
+                    a.gamets, a.session_id, a.generation, a.context_sequence
+               FROM public.core_bgl_activity a
+              WHERE a.playthrough_id = :playthrough
+                AND a.action IN ('buy', 'sell')
+                AND a.status = 'done'
+                AND a.other_form_id IS NOT NULL
+                AND a.other_name IS NOT NULL
+                AND NOT EXISTS (
+                    SELECT 1 FROM public.core_context_event e
+                     WHERE e.sess = a.playthrough_id
+                       AND e.type = 'bgl.trade'
+                       AND e.context_metadata->>'activity_id' = a.id::text
+                )
+              ORDER BY a.gamets, a.id",
+            ['playthrough' => $playthroughId]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'run_id' => (int) $row['run_id'],
+            'playthrough_id' => (string) $row['playthrough_id'],
+            'npc_form_id' => (string) $row['npc_form_id'],
+            'npc_name' => (string) $row['npc_name'],
+            'action' => (string) $row['action'],
+            'status' => (string) $row['status'],
+            'refusal' => $row['refusal'] === null ? null : (string) $row['refusal'],
+            'place_name' => (string) $row['place_name'],
+            'other_form_id' => (string) $row['other_form_id'],
+            'other_name' => (string) $row['other_name'],
+            'goods' => $row['goods'] === null ? null : (string) $row['goods'],
+            'goods_count' => (int) $row['goods_count'],
+            'caps' => (int) $row['caps'],
+            'reason' => $row['reason'] === null ? null : (string) $row['reason'],
+            'gamets' => (int) $row['gamets'],
+            'session_id' => (string) $row['session_id'],
+            'generation' => (int) $row['generation'],
+            'sequence' => (int) $row['context_sequence'],
+        ], $rows);
     }
 
     /**

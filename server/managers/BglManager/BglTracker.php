@@ -292,10 +292,20 @@ final class BglTracker
                     return null;
                 }
             }
+            if (array_key_exists('restock', $reply) && !is_bool($reply['restock'])) {
+                return null;
+            }
+            $expectedKeys = 8 + (array_key_exists('restock', $reply) ? 1 : 0);
             $rows = $reply['positions'] ?? null;
-            if (count($reply) !== 8 || ($reply['missing'] ?? null) !== [] || ($reply['truncated'] ?? null) !== false
+            if (count($reply) !== $expectedKeys || ($reply['missing'] ?? null) !== [] || ($reply['truncated'] ?? null) !== false
                 || !is_array($rows) || array_keys($rows) !== [0] || !is_array($rows[0]) || in_array(null, $rows[0], true)) {
                 return null;
+            }
+            if (array_key_exists('restock', $rows[0])) {
+                if (!is_bool($rows[0]['restock'])) {
+                    return null;
+                }
+                unset($rows[0]['restock']);
             }
             $stock = [];
             if ($mode === 'history') {
@@ -511,8 +521,44 @@ final class BglTracker
         }
     }
 
+    /**
+     * Reads optional merchant container restock flags from an `actors.positions` merchant reply.
+     * Validates that any top-level or per-position `restock` field is a strict boolean.
+     *
+     * @param array<string, mixed> $reply
+     * @return array{restocked: bool, by_actor: array<string, bool>}
+     */
+    public static function parseRestockResult(array $reply): array
+    {
+        $topRestocked = false;
+        if (array_key_exists('restock', $reply)) {
+            if (!is_bool($reply['restock'])) {
+                throw new \UnexpectedValueException('actors.positions answered with a non-boolean restock flag');
+            }
+            $topRestocked = $reply['restock'];
+        }
+        $byActor = [];
+        foreach (is_array($reply['positions'] ?? null) ? $reply['positions'] : [] as $position) {
+            if (!is_array($position) || !array_key_exists('restock', $position)) {
+                continue;
+            }
+            if (!is_bool($position['restock'])) {
+                throw new \UnexpectedValueException('actors.positions position answered with a non-boolean restock flag');
+            }
+            $formId = is_string($position['form_id'] ?? null) ? $position['form_id'] : '';
+            if ($formId !== '') {
+                $byActor[$formId] = $position['restock'];
+            }
+            if ($position['restock']) {
+                $topRestocked = true;
+            }
+        }
+
+        return ['restocked' => $topRestocked, 'by_actor' => $byActor];
+    }
+
     /** One optional read for this meeting only. Never attach a later load's chest to a historical conversation. */
-    public static function merchantStacks(GameRpcClient $client, string $playthroughId, array $load, array $encounter): array
+    public static function merchantStacks(GameRpcClient $client, string $playthroughId, array $load, array $encounter, bool $restock = false): array
     {
         foreach (['session_id', 'generation', 'sequence', 'gamets'] as $key) {
             if (($encounter[$key] ?? null) !== $load[$key]) {
@@ -547,13 +593,16 @@ final class BglTracker
             }
             $scope = ['session_id' => $load['session_id'], 'merchant_generation' => $load['generation'],
                 'playthrough_id' => $playthroughId, 'request_id' => 'bgl-stock-' . bin2hex(random_bytes(8))];
-            $reply = $client->call(GameRpcMethods::ACTORS_POSITIONS, $scope + ['actors' => $actors], 800);
+            $params = $scope + ['actors' => $actors] + ($restock ? ['restock' => true] : []);
+            $reply = $client->call(GameRpcMethods::ACTORS_POSITIONS, $params, 800);
             foreach ($scope as $key => $value) {
                 if (($reply[$key] ?? null) !== $value) {
                     return [];
                 }
             }
-            if (count($reply) !== count($scope) + 3 || ($reply['truncated'] ?? null) !== false
+            $restockState = self::parseRestockResult($reply);
+            $expectedKeys = count($scope) + 3 + (array_key_exists('restock', $reply) ? 1 : 0);
+            if (count($reply) !== $expectedKeys || ($reply['truncated'] ?? null) !== false
                 || !is_array($reply['positions'] ?? null) || !array_is_list($reply['positions'])
                 || !is_array($reply['missing'] ?? null) || !array_is_list($reply['missing'])
                 || count($reply['positions']) + count($reply['missing']) !== count($actors)) {
@@ -573,7 +622,7 @@ final class BglTracker
                 }
                 $items = $position['merchant_stacks'] ?? [];
                 $stacks = self::stockLines($position);
-                unset($position['merchant_stacks']);
+                unset($position['merchant_stacks'], $position['restock']);
                 $sample = self::sample($position);
                 if ($sample === null) {
                     return [];
@@ -585,6 +634,9 @@ final class BglTracker
                 }
                 unset($actors[$index]);
                 if ($stacks) {
+                    if ($restockState['by_actor'][$sample['form_id']] ?? $restockState['restocked']) {
+                        \Logger::info("[bgl-tracker] merchant {$sample['form_id']} container restocked before stock read.");
+                    }
                     $stock[$sample['form_id']] = $stacks;
                     $observations[$sample['form_id']] = ['stock' => $items, 'displays' => []];
                 } elseif ($sample['loaded'] && !$sample['dead']) {

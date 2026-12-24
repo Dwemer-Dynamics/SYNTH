@@ -98,6 +98,33 @@
           "maxLength": 255
         }
       }
+    },
+    "way_out": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "door_ref": {
+          "$ref": "#/$defs/scene_reference"
+        },
+        "destination_cell": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "destination_worldspace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
     }
   },
   "type": "object",
@@ -213,7 +240,13 @@
           "$ref": "witness-observation.schema.json#/$defs/actor"
         },
         "topic_kind": {
-          "enum": ["combat", "detection", "hello", "scene", "misc"]
+          "enum": [
+            "combat",
+            "detection",
+            "hello",
+            "scene",
+            "misc"
+          ]
         },
         "topic_info": {
           "$ref": "witness-observation.schema.json#/$defs/reference"
@@ -496,6 +529,18 @@
           "maximum": 9007199254740991
         }
       }
+    },
+    "ways_out": {
+      "description": "Optional nearby load-door exits (ways out) discovered around the speaker for the go_through action.",
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "$ref": "#/$defs/way_out"
+      }
+    },
+    "group_roster_selected": {
+      "description": "Optional flag distinguishing an explicitly selected group roster (true) from a followers-only roster (false).",
+      "type": "boolean"
     }
   }
 }

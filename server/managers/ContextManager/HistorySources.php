@@ -21,17 +21,42 @@ final class HistorySources
     public const WAITING = 'waiting';
     public const BACKGROUND_THOUGHT = 'bgl_thought';
     public const BACKGROUND_TALK = 'bgl_talk';
+    public const BACKGROUND_TRAVEL = 'bgl_travel';
+    public const BACKGROUND_DIARY = 'bgl_diary';
+    public const BACKGROUND_TRADE = 'bgl_trade';
     public const EDITOR_NOTE = 'editor_note';
 
-    private const ROW_SOURCES = [self::NPC_ACTION, self::PLAYER_ACTION, self::TRAVEL, self::WAITING];
+    private const BGL_SETTING_SWITCHES = [
+        self::BACKGROUND_TRAVEL => 'BGL_HISTORY_TRAVEL',
+        self::BACKGROUND_DIARY => 'BGL_HISTORY_DIARY',
+        self::BACKGROUND_TRADE => 'BGL_HISTORY_TRADE',
+    ];
+    private const BGL_EVENT_TYPES = [
+        'bgl.travel' => self::BACKGROUND_TRAVEL,
+        'bgl.diary' => self::BACKGROUND_DIARY,
+        'bgl.trade' => self::BACKGROUND_TRADE,
+    ];
+    private const ROW_SOURCES = [
+        self::NPC_ACTION,
+        self::PLAYER_ACTION,
+        self::TRAVEL,
+        self::WAITING,
+        self::BACKGROUND_TRAVEL,
+        self::BACKGROUND_DIARY,
+        self::BACKGROUND_TRADE,
+    ];
     private const WAITING_TYPES = ['info_timeforward', 'waitstart', 'waitstop'];
     // World events whose actor did it. Any other world event's actor is who the player acted on.
     private const ACTOR_KINDS = ['furniture_used', 'item_picked_up', 'downed'];
     private const VR_WAITING = '/^(?:sleep|wait)_(?:completed|interrupted)$/D';
 
-    /** Whether the player switched this source off. */
+    /** Whether the player switched this source off, via its dedicated BGL history switch or EVENT_TYPE_FILTER. */
     public static function hides(string $source): bool
     {
+        if (isset(self::BGL_SETTING_SWITCHES[$source])
+            && ConfigManager::shared()->effective(self::BGL_SETTING_SWITCHES[$source]) === false) {
+            return true;
+        }
         $stored = ConfigManager::shared()->effective('EVENT_TYPE_FILTER');
 
         return in_array($source, self::parse(is_string($stored) ? $stored : ''), true);
@@ -56,6 +81,11 @@ final class HistorySources
      */
     public static function visible(?object $db, array $rows, array $hidden): array
     {
+        foreach (self::BGL_SETTING_SWITCHES as $source => $setting) {
+            if (!in_array($source, $hidden, true) && ConfigManager::shared()->effective($setting) === false) {
+                $hidden[] = $source;
+            }
+        }
         if ($hidden === []) {
             return $rows;
         }
@@ -84,6 +114,9 @@ final class HistorySources
     {
         $type = strtolower((string) ($row['type'] ?? ''));
         $text = (string) ($row['data'] ?? '');
+        if (isset(self::BGL_EVENT_TYPES[$type])) {
+            return self::BGL_EVENT_TYPES[$type];
+        }
         if (in_array($type, self::WAITING_TYPES, true)) {
             return self::WAITING;
         }

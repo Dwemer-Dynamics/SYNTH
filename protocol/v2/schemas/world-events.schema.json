@@ -5,172 +5,574 @@
   "type": "array",
   "minItems": 1,
   "maxItems": 8,
-  "items": {"$ref": "#/$defs/event"},
+  "items": {
+    "$ref": "#/$defs/event"
+  },
   "$defs": {
     "named_form": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["form_id", "origin_plugin", "display_name"],
+      "required": [
+        "form_id",
+        "origin_plugin",
+        "display_name"
+      ],
       "properties": {
-        "form_id": {"type": "string", "pattern": "^0x[0-9A-Fa-f]{8}$", "not": {"pattern": "^0x(?:00000000|[Ff]{8})$"}},
-        "origin_plugin": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[^/\\\\]+\\.(esm|esp|esl)$"},
-        "display_name": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\u0000-\\u001F\\u007F]+$"}
+        "form_id": {
+          "type": "string",
+          "pattern": "^0x[0-9A-Fa-f]{8}$",
+          "not": {
+            "pattern": "^0x(?:00000000|[Ff]{8})$"
+          }
+        },
+        "origin_plugin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^/\\\\]+\\.(esm|esp|esl)$"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]+$"
+        }
       }
     },
     "stack": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["form_id", "origin_plugin", "display_name", "count"],
+      "required": [
+        "form_id",
+        "origin_plugin",
+        "display_name",
+        "count"
+      ],
       "properties": {
-        "form_id": {"$ref": "#/$defs/named_form/properties/form_id"},
-        "origin_plugin": {"$ref": "#/$defs/named_form/properties/origin_plugin"},
-        "display_name": {"$ref": "#/$defs/named_form/properties/display_name"},
-        "count": {"type": "integer", "minimum": 1, "maximum": 65535}
+        "form_id": {
+          "$ref": "#/$defs/named_form/properties/form_id"
+        },
+        "origin_plugin": {
+          "$ref": "#/$defs/named_form/properties/origin_plugin"
+        },
+        "display_name": {
+          "$ref": "#/$defs/named_form/properties/display_name"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
       }
     },
     "event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event_id", "kind", "age_ms"],
+      "required": [
+        "event_id",
+        "kind",
+        "age_ms"
+      ],
       "properties": {
-        "event_id": {"type": "string", "pattern": "^world:[1-9][0-9]{0,15}$"},
-        "kind": {"enum": ["crime_witnessed", "fast_travel", "furniture_used", "item_picked_up", "container_exchange", "downed",
-          "mod_event", "lock_picked", "terminal_hacked", "items_crafted", "location_cleared", "settlement_built",
-          "items_harvested", "player_addicted", "object_activated", "player_perk_gained", "player_illness",
-          "player_magazine_read", "player_speech_challenge", "location_discovered"]},
-        "age_ms": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
-        "actor": {"$ref": "#/$defs/named_form"},
-        "object": {"$ref": "#/$defs/named_form"},
-        "count": {"type": "integer", "minimum": 1, "maximum": 65535},
-        "rank": {"type": "integer", "minimum": 1, "maximum": 255},
-        "outcome": {"enum": ["succeeded", "failed"]},
-        "given": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/stack"}},
-        "taken": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/stack"}},
-        "items": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/stack"}},
-        "truncated": {"type": "boolean"},
-        "crime": {"enum": ["murder", "assault", "theft", "pickpocket"]},
-        "witnesses": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"$ref": "#/$defs/named_form"}},
-        "game_hours": {"type": "number", "exclusiveMinimum": 0, "maximum": 8760},
-        "destination": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\u0000-\\u001F\\u007F]+$"},
-        "source": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
-        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
-        "text": {"type": "string", "minLength": 1, "maxLength": 400, "pattern": "^[^\\u0000-\\u001F\\u007F]*[^\\u0000-\\u001F\\u007F ][^\\u0000-\\u001F\\u007F]*$"}
+        "event_id": {
+          "type": "string",
+          "pattern": "^world:[1-9][0-9]{0,15}$"
+        },
+        "kind": {
+          "enum": [
+            "crime_witnessed",
+            "fast_travel",
+            "furniture_used",
+            "item_picked_up",
+            "container_exchange",
+            "downed",
+            "mod_event",
+            "lock_picked",
+            "terminal_hacked",
+            "items_crafted",
+            "location_cleared",
+            "settlement_built",
+            "items_harvested",
+            "player_addicted",
+            "object_activated",
+            "player_perk_gained",
+            "player_illness",
+            "player_magazine_read",
+            "player_speech_challenge",
+            "location_discovered",
+            "items_transferred"
+          ]
+        },
+        "age_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "actor": {
+          "$ref": "#/$defs/named_form"
+        },
+        "object": {
+          "$ref": "#/$defs/named_form"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+        },
+        "outcome": {
+          "enum": [
+            "succeeded",
+            "failed"
+          ]
+        },
+        "given": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/stack"
+          }
+        },
+        "taken": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/stack"
+          }
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/stack"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "crime": {
+          "enum": [
+            "murder",
+            "assault",
+            "theft",
+            "pickpocket"
+          ]
+        },
+        "witnesses": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/named_form"
+          }
+        },
+        "game_hours": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 8760
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]+$"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]*[^\\u0000-\\u001F\\u007F ][^\\u0000-\\u001F\\u007F]*$"
+        },
+        "trade": {
+          "type": "boolean"
+        }
       },
       "allOf": [
         {
-          "if": {"properties": {"kind": {"const": "crime_witnessed"}}},
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "crime_witnessed"
+              }
+            }
+          },
           "then": {
-            "required": ["crime", "witnesses"],
-            "properties": {"actor": false, "object": false, "count": false, "given": false, "taken": false, "truncated": false,
-              "game_hours": false, "destination": false}
-          }
-        },
-        {
-          "if": {"properties": {"kind": {"const": "fast_travel"}}},
-          "then": {
-            "required": ["game_hours"],
-            "properties": {"actor": false, "object": false, "count": false, "given": false, "taken": false, "truncated": false,
-              "crime": false, "witnesses": false}
-          }
-        },
-        {
-          "if": {"properties": {"kind": {"const": "furniture_used"}}},
-          "then": {
-            "required": ["actor", "object"],
-            "properties": {"count": false, "given": false, "taken": false, "truncated": false, "crime": false, "witnesses": false,
-              "game_hours": false, "destination": false}
-          }
-        },
-        {
-          "if": {"properties": {"kind": {"const": "item_picked_up"}}},
-          "then": {
-            "required": ["object", "count"],
-            "properties": {"given": false, "taken": false, "truncated": false, "crime": false, "witnesses": false,
-              "game_hours": false, "destination": false}
-          }
-        },
-        {
-          "if": {"properties": {"kind": {"const": "container_exchange"}}},
-          "then": {
-            "required": ["actor", "given", "taken", "truncated"],
-            "anyOf": [
-              {"properties": {"given": {"minItems": 1}}},
-              {"properties": {"taken": {"minItems": 1}}}
+            "required": [
+              "crime",
+              "witnesses"
             ],
-            "properties": {"object": false, "count": false, "crime": false, "witnesses": false, "game_hours": false, "destination": false}
+            "properties": {
+              "actor": false,
+              "object": false,
+              "count": false,
+              "given": false,
+              "taken": false,
+              "truncated": false,
+              "game_hours": false,
+              "destination": false
+            }
           }
         },
         {
-          "if": {"properties": {"kind": {"const": "downed"}}},
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "fast_travel"
+              }
+            }
+          },
           "then": {
-            "required": ["actor"],
-            "properties": {"object": false, "count": false, "given": false, "taken": false, "truncated": false, "crime": false,
-              "witnesses": false, "game_hours": false, "destination": false}
+            "required": [
+              "game_hours"
+            ],
+            "properties": {
+              "actor": false,
+              "object": false,
+              "count": false,
+              "given": false,
+              "taken": false,
+              "truncated": false,
+              "crime": false,
+              "witnesses": false
+            }
           }
         },
         {
-          "if": {"properties": {"kind": {"enum": ["lock_picked", "terminal_hacked"]}}},
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "furniture_used"
+              }
+            }
+          },
           "then": {
-            "properties": {"actor": false, "count": false, "given": false, "taken": false, "truncated": false, "crime": false,
-              "witnesses": false, "game_hours": false, "destination": false}
+            "required": [
+              "actor",
+              "object"
+            ],
+            "properties": {
+              "count": false,
+              "given": false,
+              "taken": false,
+              "truncated": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false
+            }
           }
         },
         {
-          "if": {"properties": {"kind": {"enum": ["items_crafted", "settlement_built", "items_harvested"]}}},
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "item_picked_up"
+              }
+            }
+          },
           "then": {
-            "required": ["items", "truncated"],
-            "properties": {"actor": false, "count": false, "given": false, "taken": false, "crime": false, "witnesses": false,
-              "game_hours": false, "destination": false}
+            "required": [
+              "object",
+              "count"
+            ],
+            "properties": {
+              "given": false,
+              "taken": false,
+              "truncated": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "container_exchange",
+                  "items_transferred"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "actor",
+              "given",
+              "taken",
+              "truncated"
+            ],
+            "anyOf": [
+              {
+                "properties": {
+                  "given": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "taken": {
+                    "minItems": 1
+                  }
+                }
+              }
+            ],
+            "properties": {
+              "object": false,
+              "count": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false
+            }
           },
           "else": {
-            "properties": {"items": false}
+            "properties": {
+              "trade": false
+            }
           }
         },
         {
-          "if": {"properties": {"kind": {"const": "items_harvested"}}},
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "downed"
+              }
+            }
+          },
           "then": {
-            "properties": {"object": false}
+            "required": [
+              "actor"
+            ],
+            "properties": {
+              "object": false,
+              "count": false,
+              "given": false,
+              "taken": false,
+              "truncated": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false
+            }
           }
         },
         {
-          "if": {"properties": {"kind": {"enum": ["location_cleared", "location_discovered", "player_addicted", "object_activated", "player_illness", "player_magazine_read"]}}},
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "lock_picked",
+                  "terminal_hacked"
+                ]
+              }
+            }
+          },
           "then": {
-            "required": ["object"],
-            "properties": {"actor": false, "count": false, "given": false, "taken": false, "truncated": false, "crime": false,
-              "witnesses": false, "game_hours": false, "destination": false}
+            "properties": {
+              "actor": false,
+              "count": false,
+              "given": false,
+              "taken": false,
+              "truncated": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false
+            }
           }
         },
         {
-          "if": {"properties": {"kind": {"const": "player_perk_gained"}}},
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "items_crafted",
+                  "settlement_built",
+                  "items_harvested"
+                ]
+              }
+            }
+          },
           "then": {
-            "required": ["object", "rank"],
-            "properties": {"actor": false, "count": false, "given": false, "taken": false, "truncated": false, "crime": false,
-              "witnesses": false, "game_hours": false, "destination": false}
+            "required": [
+              "items",
+              "truncated"
+            ],
+            "properties": {
+              "actor": false,
+              "count": false,
+              "given": false,
+              "taken": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false
+            }
           },
           "else": {
-            "properties": {"rank": false}
+            "properties": {
+              "items": false
+            }
           }
         },
         {
-          "if": {"properties": {"kind": {"const": "player_speech_challenge"}}},
-          "then": {
-            "required": ["actor", "outcome"],
-            "properties": {"object": false, "count": false, "given": false, "taken": false, "truncated": false, "crime": false,
-              "witnesses": false, "game_hours": false, "destination": false}
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "items_harvested"
+              }
+            }
           },
-          "else": {
-            "properties": {"outcome": false}
+          "then": {
+            "properties": {
+              "object": false
+            }
           }
         },
         {
-          "if": {"properties": {"kind": {"const": "mod_event"}}},
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "location_cleared",
+                  "location_discovered",
+                  "player_addicted",
+                  "object_activated",
+                  "player_illness",
+                  "player_magazine_read"
+                ]
+              }
+            }
+          },
           "then": {
-            "required": ["source", "name", "text"],
-            "properties": {"actor": false, "object": false, "count": false, "given": false, "taken": false, "truncated": false,
-              "crime": false, "witnesses": false, "game_hours": false, "destination": false}
+            "required": [
+              "object"
+            ],
+            "properties": {
+              "actor": false,
+              "count": false,
+              "given": false,
+              "taken": false,
+              "truncated": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "player_perk_gained"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "object",
+              "rank"
+            ],
+            "properties": {
+              "actor": false,
+              "count": false,
+              "given": false,
+              "taken": false,
+              "truncated": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false
+            }
           },
           "else": {
-            "properties": {"source": false, "name": false, "text": false}
+            "properties": {
+              "rank": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "player_speech_challenge"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "actor",
+              "outcome"
+            ],
+            "properties": {
+              "object": false,
+              "count": false,
+              "given": false,
+              "taken": false,
+              "truncated": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false
+            }
+          },
+          "else": {
+            "properties": {
+              "outcome": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "mod_event"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "source",
+              "name",
+              "text"
+            ],
+            "properties": {
+              "actor": false,
+              "object": false,
+              "count": false,
+              "given": false,
+              "taken": false,
+              "truncated": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false
+            }
+          },
+          "else": {
+            "properties": {
+              "source": false,
+              "name": false,
+              "text": false
+            }
           }
         }
       ]

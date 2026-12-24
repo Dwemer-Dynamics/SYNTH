@@ -60,9 +60,12 @@ final class BglLifePrompt
 
             $db = \Synth\Bootstrap::db() ?? null;
             $entries = BglLife::entries($db, $owner['playthrough'], $owner['form_id'], $load, ['thought', 'diary', 'letter'], 12);
-            // Events NPCs Learn About can leave thoughts or talks out of the prompt; the stored ones stay.
+            // Events NPCs Learn About and BGL history switches can leave thoughts, diary, talks, trips or trades out of the prompt; stored rows stay.
             if (HistorySources::hides(HistorySources::BACKGROUND_THOUGHT)) {
                 $entries = array_values(array_filter($entries, static fn (array $entry): bool => $entry['kind'] !== 'thought'));
+            }
+            if (HistorySources::hides(HistorySources::BACKGROUND_DIARY)) {
+                $entries = array_values(array_filter($entries, static fn (array $entry): bool => $entry['kind'] !== 'diary'));
             }
             $letters = array_column(array_filter($entries, static fn (array $entry): bool => $entry['kind'] === 'letter'), 'id');
 
@@ -76,6 +79,12 @@ final class BglLifePrompt
             // Drive mode and the caps economy (BglDrive, BglEconomy): what it did lately, its purse and its shop.
             $since = $owner['gamets'] - self::RECENT_DAYS * BglInnerLife::GAMETS_PER_DAY;
             $done = BglActivity::recent($db, $owner['playthrough'], $owner['form_id'], $load, $since, self::ACTIVITY_SHOWN);
+            if (HistorySources::hides(HistorySources::BACKGROUND_TRAVEL)) {
+                $done = array_values(array_filter($done, static fn (array $row): bool => ($row['action'] ?? '') !== 'travel'));
+            }
+            if (HistorySources::hides(HistorySources::BACKGROUND_TRADE)) {
+                $done = array_values(array_filter($done, static fn (array $row): bool => !in_array($row['action'] ?? '', ['buy', 'sell'], true)));
+            }
             $rule = BglDrive::ruleOf(BglDrive::rules($db, $owner['playthrough']), $owner['form_id']);
             $trading = BglEconomy::enabled() && ($rule['drive'] !== 'none' || $rule['merchant'] !== 'none');
             $caps = $trading
