@@ -558,6 +558,9 @@ public:
         transport::RpcMethodTable::Method order;
         transport::RpcMethodTable::Method automation;
         transport::RpcMethodTable::Method cue;
+#if !defined(SYNTH_WITH_F4SEVR)
+        transport::BglEncounterRunner encounters;
+#endif
         if (variant == core::RuntimeVariant::flat) {
             const auto stopping = [this] {
                 return rpc_reads_stopping_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
@@ -569,6 +572,9 @@ public:
             say = transport::dispatched_npc_say(dispatcher_, generation, stopping);
             gestures = transport::dispatched_gesture_check(dispatcher_, generation, stopping);
             spawn = transport::dispatched_character_spawn(dispatcher_, generation, stopping);
+#if !defined(SYNTH_WITH_F4SEVR)
+            encounters = transport::dispatched_bgl_encounters(dispatcher_, generation, stopping);
+#endif
             const AutomationRpcSources sources{dispatcher_, automation_orders_, client_.runtime_session_id(),
                 [this] { return cancellation_.token(); }, [this] { return wait_action_lifetime(); }, stopping,
                 [this] { return configuration_.behavior.companion_orders; },
@@ -593,7 +599,11 @@ public:
                                              return position_snapshot(params, deadline, binding);
                                          },
 #endif
-                                         std::move(spawn), std::move(order), std::move(automation), std::move(cue)})
+                                         std::move(spawn), std::move(order), std::move(automation), std::move(cue)
+#if !defined(SYNTH_WITH_F4SEVR)
+                                         , std::move(encounters)
+#endif
+                                        })
                 .handler()});
     }
 

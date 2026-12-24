@@ -11,6 +11,9 @@
 #include "../features/npcs/CharacterPlacement.h"
 #include "../features/npcs/NpcTravel.h"
 #include "../features/vision/NpcPerception.h"
+#if !defined(SYNTH_WITH_F4SEVR)
+#include "../protocol/json.hpp"
+#endif
 #include "../radio/diagnostic.hpp"
 
 #include <algorithm>
@@ -609,6 +612,18 @@ public:
         assert_game_thread();
         return std::nullopt;
     }
+#if !defined(SYNTH_WITH_F4SEVR)
+    // Game thread (flat only): Background Life combat encounter observe/apply/loot (bgl.encounter.*).
+    struct BglEncounterOutcome final {
+        bool ok{};
+        json::Value result{json::Value::Object{}};
+        std::string error{"method_unavailable"};
+    };
+    [[nodiscard]] virtual std::optional<BglEncounterOutcome> run_bgl_encounter(std::string_view, const json::Value&) {
+        assert_game_thread();
+        return std::nullopt;
+    }
+#endif
 };
 
 }  // namespace synth::runtime

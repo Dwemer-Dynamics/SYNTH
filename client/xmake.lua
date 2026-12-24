@@ -102,7 +102,8 @@ local test_suites = {
     {name = "presentation", source = "tests/presentation/presentation_tests.cpp"},
     {name = "media-fetch", source = "tests/media_fetch/media_fetch_tests.cpp"},
     {name = "radio", source = "tests/radio/radio_tests.cpp"},
-    {name = "adapters", source = "tests/adapters/adapters_tests.cpp"}
+    {name = "adapters", source = "tests/adapters/adapters_tests.cpp"},
+    {name = "bgl-encounters", source = "tests/unit/bgl_encounters_test.cpp"}
 }
 
 local protocol_native_source = "tests/protocol_native/protocol_native_tests.cpp"

@@ -283,6 +283,25 @@ struct CharacterSpawner final {
     return spawner;
 }
 
+#if !defined(SYNTH_WITH_F4SEVR)
+// Background Life combat encounters & loot (bgl.encounter.{observe,apply,loot}; strictly flat only).
+using BglEncounterRunner = std::function<std::pair<GameReadStatus, std::optional<runtime::IFalloutRuntime::BglEncounterOutcome>>(
+    std::string_view method, const json::Value& params, std::chrono::milliseconds deadline)>;
+
+[[nodiscard]] inline BglEncounterRunner dispatched_bgl_encounters(runtime::GameThreadDispatcher& dispatcher,
+                                                                  std::function<core::RuntimeGeneration()> generation,
+                                                                  std::function<bool()> stopping) {
+    return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping)](
+               std::string_view method, const json::Value& params, std::chrono::milliseconds deadline) {
+        return game_rpc_detail::run_on_game_thread<std::optional<runtime::IFalloutRuntime::BglEncounterOutcome>>(
+            dispatcher, generation(), stopping, deadline,
+            [method = std::string{method}, params](runtime::IFalloutRuntime& fallout) {
+                return fallout.run_bgl_encounter(method, params);
+            });
+    };
+}
+#endif
+
 namespace game_rpc_detail {
 
 // The response frame around a result: {"schema":"synth.rpc.v1","type":"response","id":4294967295,"ok":true,"result":...}.
@@ -615,6 +634,9 @@ struct GameRpcReads final {
     RpcMethodTable::Method order{};          // Empty: npc.order is not offered (flat only; client/automation_rpc.hpp).
     RpcMethodTable::Method automation{};     // Empty: automation.state is not offered (flat only; client/automation_rpc.hpp).
     RpcMethodTable::Method cue{};            // Empty: narrator.cue is not offered (flat only; client/automation_rpc.hpp).
+#if !defined(SYNTH_WITH_F4SEVR)
+    BglEncounterRunner encounters{};         // Empty: bgl.encounter.* are not offered (flat only; VR returns method_unavailable).
+#endif
 };
 
 namespace game_rpc_detail {
@@ -1136,6 +1158,31 @@ namespace game_rpc_detail {
     if (reads.order) table.add("npc.order", std::move(reads.order));
     if (reads.automation) table.add("automation.state", std::move(reads.automation));
     if (reads.cue) table.add("narrator.cue", std::move(reads.cue));
+#if !defined(SYNTH_WITH_F4SEVR)
+    if (facts.runtime_variant == "flat" && reads.encounters) {
+        const auto bind_encounter = [&table, runner = reads.encounters, session = reads.session_id](std::string method) {
+            table.add(method, [runner, session, method](const json::Value& params, std::chrono::milliseconds deadline) {
+                const auto* session_id = params.find("session_id");
+                if (!session_id || !valid_scoped_id(*session_id) || session_id->as_string() != session) {
+                    return RpcResult::failure("invalid_params");
+                }
+                const auto [status, outcome] = runner(method, params, deadline);
+                if (status != GameReadStatus::ok) return read_failure(status);
+                if (!outcome) return RpcResult::failure("method_unavailable");
+                if (!outcome->ok) {
+                    return RpcResult::failure(outcome->error.empty() ? std::string{"failed"} : outcome->error);
+                }
+                if (json::write(outcome->result).size() > result_budget) {
+                    return RpcResult::failure("failed");
+                }
+                return RpcResult::success(std::move(outcome->result));
+            });
+        };
+        bind_encounter("bgl.encounter.observe");
+        bind_encounter("bgl.encounter.apply");
+        bind_encounter("bgl.encounter.loot");
+    }
+#endif
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     if (facts.runtime_variant == "flat" && reads.snapshot)
         table.add("actors.positions.snapshot", std::move(reads.snapshot));

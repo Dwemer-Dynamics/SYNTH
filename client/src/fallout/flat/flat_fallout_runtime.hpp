@@ -129,6 +129,19 @@ public:
         assert_game_thread();
         return automation_state_ ? automation_state_(targets) : std::nullopt;
     }
+#if !defined(SYNTH_WITH_F4SEVR)
+    // Flat-only Background Life combat encounters and plain-stack loot (fallout/flat/FlatBglEncounters).
+    using BglEncounterPump = std::function<runtime::IFalloutRuntime::BglEncounterOutcome(std::string_view, const json::Value&)>;
+    void set_bgl_encounter_pump(BglEncounterPump pump) {
+        assert_game_thread();
+        bgl_encounter_ = std::move(pump);
+    }
+    [[nodiscard]] std::optional<runtime::IFalloutRuntime::BglEncounterOutcome> run_bgl_encounter(
+        std::string_view method, const json::Value& params) override {
+        assert_game_thread();
+        return bgl_encounter_ ? std::optional{bgl_encounter_(method, params)} : std::nullopt;
+    }
+#endif
     // Create Character placement (fallout/flat/FlatCharacterSpawn). Without the pumps nothing is placed.
     using CreationStartPump = std::function<CharacterPlacement::Start(const CharacterPlacement::Request&)>;
     using CreationFinishPump = std::function<std::optional<CharacterPlacement::Receipt>(const CharacterPlacement::Request&,
@@ -163,6 +176,9 @@ private:
     SayPump say_;
     GestureCheckPump gesture_check_;
     AutomationStatePump automation_state_;
+#if !defined(SYNTH_WITH_F4SEVR)
+    BglEncounterPump bgl_encounter_;
+#endif
     CreationStartPump creation_start_;
     CreationFinishPump creation_finish_;
     PositionsPump position_snapshot_;
