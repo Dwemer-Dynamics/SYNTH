@@ -250,3 +250,11 @@ return 405. The existing management guard runs first.
 The first 500 unique names in case-insensitive order are returned. More results set `truncated`.
 Scanning stops at 1,024 directory entries, 1 MiB per record or 8 MiB total (plus overflow probes).
 An incomplete scan returns **no items** with `truncated: true` because unseen records could collide.
+
+## Future LLM service timeout contract
+
+`ExtensionContext` does not expose an `llm()` service yet. When a non-streaming extension LLM helper
+(for example `llm()->chat()`) is added, its per-read socket timeout must match its total request
+timeout (`readTimeout === totalTimeout === 120` seconds). Non-streaming completions emit no response
+bytes until the full reply is complete, so inheriting a shorter read timeout (such as 30 or 60
+seconds) cuts off long replies on slower local or reasoning models prematurely.

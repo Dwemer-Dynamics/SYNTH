@@ -17,7 +17,20 @@ final class ModelSlot {
     public const AMBIENT = 5;
     public const WORKER = 6;
     // Background writers that use the Large tasks model until they have their own.
-    private const LARGE = ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES'];
+    private const LARGE = [
+        'CORE_CONNECTOR_SUMMARY',
+        'CORE_CONNECTOR_MEDIUMTERM',
+        'CORE_CONNECTOR_PROFILES',
+        'RELLLM_CONNECTOR',
+        'BGL_LIFE_CONNECTOR',
+    ];
+
+    // Background tasks where explicit 0 means Off (no fallback), while null/'' inherits the Large tasks model.
+    private const EXPLICIT_OFF = [
+        'RELLLM_CONNECTOR',
+        'BGL_LIFE_CONNECTOR',
+        'CORE_CONNECTOR_MEDIUMTERM',
+    ];
 
     // The one slot every dialogue reply shares while CONVERSATIONS_REPLIES_AT_ONCE is 1.
     private const REPLY = 'synth.reply';
@@ -60,7 +73,10 @@ final class ModelSlot {
 
     // Preserve explicit assignments and Off sentinels. Never write an inherited connector.
     public static function role(string $name, ?array $saved = null): int {
-        $value = $saved === null ? Bootstrap::config($name) : ($saved[$name] ?? '');
+        $value = $saved === null ? Bootstrap::config($name) : ($saved[$name] ?? null);
+        if (in_array($name, self::EXPLICIT_OFF, true) && ($value === 0 || $value === '0')) {
+            return 0;
+        }
         if (!in_array($value, [null, '', 0, '0'], true)) {
             return (int) $value;
         }

@@ -9,7 +9,7 @@
  * game time in core_ai_quest_progress. The NPC's next prompt shows the next objective (AuthoredQuests). Nothing is sent
  * to the game.
  *
- * Off unless QUEST_AUTHORED_PROGRESSION_ENABLED is on (default off: each eligible answer costs one decision call), and
+ * On by default when QUEST_AUTHORED_PROGRESSION_ENABLED is unset or true (explicit false turns it off), and
  * only with a dedicated or Small model. An NPC with no current step costs nothing.
  */
 declare(strict_types=1);
@@ -46,11 +46,11 @@ final class AuthoredQuestProgression
         }
     }
 
-    /** Whether QUEST_AUTHORED_PROGRESSION_ENABLED is on; off when settings are unreadable. */
+    /** Whether QUEST_AUTHORED_PROGRESSION_ENABLED is on (default on; explicit false turns it off). Off when settings are unreadable. */
     public static function enabled(): bool
     {
         try {
-            return \Synth\Managers\ConfigManager\ConfigManager::shared()->effective(self::SETTING) === true;
+            return \Synth\Managers\ConfigManager\ConfigManager::shared()->effective(self::SETTING) !== false;
         } catch (Throwable) {
             return false;
         }

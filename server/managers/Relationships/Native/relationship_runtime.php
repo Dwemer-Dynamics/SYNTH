@@ -23,7 +23,7 @@ if (!function_exists('synthRelationshipUsesDedicatedConnector')) {
     function synthRelationshipUsesDedicatedConnector($value = null): bool
     {
         if (func_num_args() === 0) {
-            $value = \Synth\Bootstrap::config('RELLLM_CONNECTOR') ?? 0;
+            return synthRelationshipSettingEnabled() && \Synth\Managers\Relationships\RelationshipSettings::connectorId() !== null;
         }
 
         return synthRelationshipSettingEnabled() && intval($value) > 0;

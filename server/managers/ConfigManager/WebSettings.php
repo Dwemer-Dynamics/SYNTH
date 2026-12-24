@@ -89,9 +89,15 @@ final class WebSettings {
         return self::patchMany([$key => $value], [$key => $expected])[$key];
     }
 
+    /** Connector settings where clearing the global row restores Large Tasks Model inheritance (distinct from explicit 0 Off). */
+    private static function clearableConnector(string $key): bool {
+        return in_array($key, ['RELLLM_CONNECTOR', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'], true);
+    }
+
     /**
      * Writes several settings in one transaction: every key is locked and compared with its expected revision before the
-     * first write. ['clear' => true] removes the Global row of a comment-chance key, or of any key when $clear is true.
+     * first write. ['clear' => true] removes the Global row of a comment-chance key, a clearable fallback connector key,
+     * or any key when $clear is true.
      */
     public static function patchMany(array $values, array $expected, bool $clear = false): array {
         return ConfigSetting::writeSettings(static function () use ($values, $expected, $clear): array {
@@ -99,7 +105,7 @@ final class WebSettings {
             $items = [];
             foreach ($values as $key => $value) {
                 // Reserve missing keys just like a normal write, then verify physical absence before commit.
-                if (($clear || isset(CommentChance::LABELS[$key])) && $value === ['clear' => true]) {
+                if (($clear || isset(CommentChance::LABELS[$key]) || self::clearableConnector($key)) && $value === ['clear' => true]) {
                     if (!ConfigManager::shared()->delete('general', $key) || ConfigSetting::image($key) !== null) {
                         throw new RuntimeException('The setting could not be cleared.');
                     }

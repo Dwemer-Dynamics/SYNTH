@@ -10,12 +10,21 @@ require_once dirname(__DIR__, 2).'/drivers/llm/Native/provider_stream.php';
 final class OpenAiCompatibleDriver implements LlmDriverInterface
 {
     public const NAME = 'openai-compatible';
+    public const DEFAULT_TIMEOUT_SECONDS = 120;
+    public const MIN_TIMEOUT_SECONDS = 120;
+    public const MAX_TIMEOUT_SECONDS = 1200;
     /**
      * @param \Closure():void $assertActive liveness check before connecting, during provider waits and at every line
      * @param \Closure(array):array $config url, model, api_key and sampling options of one stored connector
      */
     public function __construct(private \Closure $assertActive, private \Closure $config, private int $maxBytes = 2 * 1024 * 1024,
-        private ?\Closure $beforeTransport = null) {}
+        private ?\Closure $beforeTransport = null, private int $timeoutSeconds = self::DEFAULT_TIMEOUT_SECONDS) {}
+
+    /** Enforces the 120s floor so slower reasoning/local models are not cut off mid-reply. */
+    public static function resolveTimeout(int $requested = self::DEFAULT_TIMEOUT_SECONDS): int
+    {
+        return max(self::MIN_TIMEOUT_SECONDS, min(self::MAX_TIMEOUT_SECONDS, $requested));
+    }
 
     public function getName(): string { return self::NAME; }
 
@@ -38,7 +47,7 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         if ($config['api_key'] !== '') $headers[] = 'Authorization: Bearer '.$config['api_key'];
         $context = stream_context_create(['http' => ['method' => 'POST', 'header' => $headers,
             'follow_location' => ($config['api_key'] === ''),
-            'content' => self::requestBody($config, $messages), 'timeout' => 60]]);
+            'content' => self::requestBody($config, $messages), 'timeout' => self::resolveTimeout($this->timeoutSeconds)]]);
         // The owner check also runs before connecting and at the stream's bounded waits, not only per line.
         $stream = new \SynthProviderStream($config['url'], $context, $this->maxBytes, $this->assertActive,
             (int) ($connector['id'] ?? $connector['connector_id'] ?? 0), $this->beforeTransport);

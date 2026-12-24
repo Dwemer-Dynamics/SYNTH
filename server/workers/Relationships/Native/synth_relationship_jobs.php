@@ -84,7 +84,7 @@ function synth_relationship_capture_evaluation($db, int $responseId, string $sys
         foreach ($recent as &$row) { $row['history_event_id']=intval($row['history_event_id']); $sources[]=$row['history_event_id']; }
         unset($row); $sources=array_values(array_unique($sources)); sort($sources,SORT_NUMERIC);
         $input=['schema'=>$playerOnly ? 'synth.relationship.evaluation.v2' : 'synth.relationship.evaluation.v1','evaluation_policy'=>'synth.relationship.policy.v2',
-            'owner'=>$event,'connector_id'=>intval(\Synth\Bootstrap::config('RELLLM_CONNECTOR')),
+            'owner'=>$event,'connector_id'=>intval(\Synth\Managers\Relationships\RelationshipSettings::connectorId() ?? 0),
             'system_prompt'=>$systemPrompt,'context'=>$context['payload'],'subjects'=>array_values($subjects),
             'response_id'=>$responseId,'response'=>$responsePayload,
             'recent_events'=>$recent,'source_ids'=>$sources];

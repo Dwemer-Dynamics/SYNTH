@@ -104,8 +104,10 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .npcs-page .npcs-card .npcs-portrait { width: clamp(84px, 8.5vw, 116px); height: auto; aspect-ratio: 4 / 5; border-radius: 14% / 11.2%; align-self: flex-start; }
 .npcs-page .npcs-portrait img { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
 .npcs-page .npcs-portrait img.is-loaded { opacity: 1; }
-.npcs-page .npcs-star { margin: 0 !important; position: absolute; top: 12px; right: 12px; min-width: 32px; min-height: 32px !important; padding: 3px !important; background: transparent !important; border-color: transparent !important; font-size: 22px !important; line-height: 1; }
-.npcs-page .npcs-star.is-active { color: var(--synth-accent) !important; }
+/* Favorite star toggle: muted grey outline until active, then gold (#ffd700) with subtle glow. */
+.npcs-page .npcs-star { margin: 0 !important; position: absolute; top: 12px; right: 12px; min-width: 32px; min-height: 32px !important; padding: 3px !important; color: #8a8f99 !important; background: transparent !important; border-color: transparent !important; font-size: 24px !important; line-height: 1; transition: color .15s ease, text-shadow .15s ease; }
+.npcs-page .npcs-star.is-active, .npcs-page .npcs-star[aria-pressed="true"] { color: #ffd700 !important; text-shadow: 0 0 6px rgba(255, 215, 0, .45); }
+.npcs-page .npcs-star:not(:disabled):hover, .npcs-page .npcs-star:focus-visible { color: #ffd700 !important; text-shadow: 0 0 8px rgba(255, 215, 0, .7), 0 0 14px rgba(255, 215, 0, .45); }
 
 .npcs-page .npcs-editor { width: min(1180px, calc(100vw - 2rem)); height: 92vh; max-height: 92vh; margin: 4vh auto auto; padding: 0; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .npcs-page:has(.npcs-editor[open]:not(:modal)) > :is(.synth-page-head, .npcs-toolbar, .npcs-results, .npcs-grid) { display: none; }
@@ -516,3 +518,25 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 /* Item NPC card badges (Item & Private). */
 .npcs-page .synth-pill.is-item { border-color: var(--synth-accent-border, #f27c11); background: rgba(242, 124, 17, .14); color: var(--synth-accent-bright, #ffb366); }
 .npcs-page .synth-pill.is-private { border-color: rgba(155, 130, 255, .45); background: rgba(155, 130, 255, .14); color: #d6c8ff; }
+
+/* Sentiments Relationships panel & Zero Feelings dropdown (#729). */
+.npcs-page .npcs-sentiments[hidden] { display: none; }
+.npcs-page .synth-sentiments-box { display: grid; gap: 8px; }
+.npcs-page .synth-sentiments-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.npcs-page .synth-sentiments-head h3 { margin: 0; font-size: 1rem; }
+.npcs-page .synth-sentiments-labels { display: flex; flex-wrap: wrap; gap: 6px; }
+.npcs-page .synth-sentiments-labels .synth-chip { padding: 2px 8px; border: 1px solid var(--synth-border); border-radius: 999px; font-size: .8rem; background: var(--synth-surface-2); }
+.npcs-page .synth-sentiments-vector, .npcs-page .synth-sentiments-zero-list { display: grid; gap: 6px; }
+.npcs-page .synth-sentiments-vector[hidden] { display: none; }
+.npcs-page .synth-sentiment-row { display: grid; grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr) 2.5rem; align-items: center; gap: 8px; font-size: .82rem; }
+.npcs-page .synth-sentiment-name { overflow-wrap: anywhere; }
+.npcs-page .synth-sentiment-track { display: block; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.npcs-page .synth-sentiment-bar { display: block; height: 100%; background: #86efac; border-radius: 999px; }
+.npcs-page .synth-sentiment-bar.is-hostile { background: #fca5a5; }
+.npcs-page .synth-sentiment-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--synth-text-muted); }
+.npcs-page .synth-sentiments-zero { margin: 4px 0 0; }
+.npcs-page .synth-sentiments-zero[hidden] { display: none; }
+.npcs-page .synth-sentiments-zero > summary { cursor: pointer; color: var(--synth-text-muted); font-size: .82rem; }
+.npcs-page .synth-sentiments-zero > .synth-sentiments-zero-list { margin-top: 6px; }
+.npcs-page .synth-sentiments-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.npcs-page .synth-sentiments-box .synth-status:empty { display: none; }

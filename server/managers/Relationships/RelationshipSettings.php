@@ -16,12 +16,31 @@ final class RelationshipSettings
     public const UPDATE_CHANCE = 'relationships.update_chance';
     public const UPDATE_CHANCE_KEY = 'RELATIONSHIPS_UPDATE_CHANCE';
 
-    /** The relationship connector id, or null when none is configured. There is no fallback connector. */
-    public static function connectorId(): ?int
+    /**
+     * The relationship connector id: RELLLM_CONNECTOR when set; explicit 0 turns relationship evaluation off;
+     * when unset (null/''), falls back to Large Tasks Model (CORE_CONNECTOR_LARGE), then Biography Model
+     * (CORE_CONNECTOR_PROFILES), then Standard in Single Model Mode.
+     */
+    public static function connectorId(?array $saved = null): ?int
     {
-        $value = \Synth\Bootstrap::config(self::EVALUATION_CONNECTOR_KEY) ?? null;
-        $id = is_numeric($value) ? (int) $value : 0;
-        return $id > 0 ? $id : null;
+        $own = $saved === null ? \Synth\Bootstrap::config(self::EVALUATION_CONNECTOR_KEY) : ($saved[self::EVALUATION_CONNECTOR_KEY] ?? null);
+        if ($own === 0 || $own === '0') {
+            return null;
+        }
+        if (!in_array($own, [null, ''], true) && is_numeric($own) && (int) $own > 0) {
+            return (int) $own;
+        }
+        $large = (int) ($saved === null ? \Synth\Bootstrap::config('CORE_CONNECTOR_LARGE') : ($saved['CORE_CONNECTOR_LARGE'] ?? 0));
+        if ($large > 0) {
+            return $large;
+        }
+        $profiles = (int) ($saved === null ? \Synth\Bootstrap::config('CORE_CONNECTOR_PROFILES') : ($saved['CORE_CONNECTOR_PROFILES'] ?? 0));
+        if ($profiles > 0) {
+            return $profiles;
+        }
+        $fallback = \Synth\Drivers\Llm\ModelSlot::role(self::EVALUATION_CONNECTOR_KEY, $saved);
+
+        return $fallback > 0 ? $fallback : null;
     }
 
     /**
