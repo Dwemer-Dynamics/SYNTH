@@ -51,6 +51,9 @@ const synthSettingsLayout = (() => {
         [['waiting'], 'Waiting And Sleeping', 'NPCs know when you skipped time.'],
         [['bgl_thought'], 'Background Life Thoughts', 'NPCs remember thoughts they had while you were away.'],
         [['bgl_talk'], 'Background Life Talks', 'NPCs remember what they talked about with others while you were away.'],
+        [['bgl_travel'], 'Background Life Trips', 'NPCs remember trips they took while you were away.'],
+        [['bgl_diary'], 'Background Life Diary', 'NPCs remember diary entries they wrote while you were away.'],
+        [['bgl_trade'], 'Background Life Trades', 'NPCs and merchants remember settled Background Life deals.'],
         [['editor_note'], 'Notes From The Editor', 'NPCs know the notes you gave them in their history.'],
         [['actor_equipment'], 'Gear Changes', 'NPCs notice when you or others change clothes or weapons.'],
         [['visual_result'], 'PipVision Pictures', 'NPCs remember what a PipVision picture showed.'],
@@ -105,7 +108,7 @@ const synthSettingsLayout = (() => {
                 ['JEV_ACTION_MIN_CONFIDENCE', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['TWO_STEP_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
                 ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000, under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
                 ...['ACTIONS_BACKUP_ALWAYS', 'ACTIONS_SHORT_CHOICES', 'SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'SPEECH_TARGET_AI',
-                    'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM', 'CORE_CONNECTOR_QUEST_PROGRESS']
+                    'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM', 'CORE_CONNECTOR_QUEST_PROGRESS', 'SENTIMENTS_CONNECTOR_ID']
                     .map(key => [key, {under: 'CORE_CONNECTOR_TWO_STEP', more: true}])]]]],
             // CHIM's speech, voice, vision and music rows. The Player Voice link (voiceRows below) follows NPC Voice.
             [VOICE, '🎧', [['', '', [['GLOBAL_STT_CONNECTOR_ID', {pick: 'stt-connector'}], NPC_VOICE,
@@ -208,7 +211,13 @@ const synthSettingsLayout = (() => {
                 ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}], 'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE',
                 'WORLDKNOWLEDGE_RUMORS_IN_PROMPT', ['WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS', {unit: 'days'}]]]]],
             ['Characters Over Time', '⏳', [
-                ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', ['RELATIONSHIPS_UPDATE_CHANCE', {control: 'chance', unit: 'percent'}], 'AUTHORED_RELATIONSHIPS_ENABLED']],
+                ['Relationships', '', ['RELATIONSHIP_SYSTEM_ENABLED', ['RELATIONSHIPS_UPDATE_CHANCE', {control: 'chance', unit: 'percent'}], 'AUTHORED_RELATIONSHIPS_ENABLED',
+                    'SENTIMENTS_ENABLED', ['SENTIMENTS_REACTION_STRENGTH', {more: true}], ['SENTIMENTS_MIN_REACTION', {more: true}],
+                    ['SENTIMENTS_FADE_DAYS', {unit: 'days', more: true}], ['SENTIMENTS_PROMPT_MIN_FEELING', {unit: 'points', more: true}],
+                    ['SENTIMENTS_PROMPT_FEELINGS', {more: true}], ['SENTIMENTS_EVALUATIONS_PER_PASS', {more: true}],
+                    ['SENTIMENTS_REQUESTS_PER_HOUR', {more: true}],
+                    ['SENTIMENTS_BACKFILL', {more: true, names: {all: 'Whole History', days: 'Last Days', now: 'From Now On'}}],
+                    ['SENTIMENTS_BACKFILL_DAYS', {unit: 'days', more: true}]]],
                 ['Dynamic Profiles', '', ['DYNAMIC_PROFILE', ['DYNAMIC_PROFILE_MIN_EVENTS', {unit: 'events', more: true}],
                     ['DYNAMIC_PROFILE_SKIP_BELOW_EVENTS', {unit: 'events', more: true}], ['CONTEXT_HISTORY_DYNAMIC_PROFILE', {unit: 'events'}],
                     ['DYNAMIC_PROFILE_MAX_TOKENS', {unit: 'tokens', more: true}], ['DYNAMIC_PROFILE_INTERVAL_HOURS', {unit: 'game hours', more: true}],
@@ -218,7 +227,8 @@ const synthSettingsLayout = (() => {
                 ['NPC Diaries', ['The writing prompt is in the ', ['Prompts Manager', '/configuration', {tab: 'prompts'}], '. Allow each NPC on the ',
                     ['NPCs', '/configuration', {tab: 'npcs'}], ' page. A ', ['profile', '/configuration', {tab: 'profiles'}], ' can choose for itself. Your own diary is on the ',
                     ['Player', '/configuration', {tab: 'player'}], ' page.'], ['AUTO_DIARY_ENABLED', 'AUTO_DIARY_WAIT_ENABLED', 'AUTO_DIARY_NEARBY_ENABLED',
-                    ['DIARY_COOLDOWN', {unit: 'seconds'}], ['CONTEXT_HISTORY_DIARY', {max: 200, unit: 'events'}]]]]],
+                    ['DIARY_COOLDOWN', {unit: 'seconds'}], ['DIARY_HISTORY_EVENTS', {min: 5, max: 60, unit: 'events'}],
+                    'PHYSICAL_DIARIES_ENABLED', ['CONTEXT_HISTORY_DIARY', {max: 200, unit: 'events', more: true}]]]]],
         ],
         'world': [
             ['Background Life', '🏘️', [
@@ -237,7 +247,8 @@ const synthSettingsLayout = (() => {
                     ['BGL_ROSTER_MAX', {min: 1, max: 50, unit: 'NPCs', more: true, help: 'Most Background Life NPCs in one playthrough.'}],
                     ['BGL_TRACK_MINUTES', {min: 1, max: 60, unit: 'minutes', more: true, help: 'Real minutes between two position reads of one NPC while the game runs.'}],
                     ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10, more: true, help: 'Most talks between Background Life NPCs in one game day.'}],
-                    ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, unit: 'NPCs', more: true, help: 'Most NPCs that think in one run. The others wait for the next.'}]]],
+                    ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10, unit: 'NPCs', more: true, help: 'Most NPCs that think in one run. The others wait for the next.'}],
+                    ['BGL_HISTORY_TRAVEL', {more: true}], ['BGL_HISTORY_DIARY', {more: true}], ['BGL_HISTORY_TRADE', {more: true}]]],
                 // CHIM 4's bgl.schedule, bgl.control, bgl.relation, bgl.economy, bgl.job, bgl.job_item and bgl.home. CHIM's Real economy is left out: moving caps and goods between unloaded NPCs is not verified in Fallout 4.
                 ['Background Life NPC Defaults', 'Defaults for every Background Life NPC; an NPC can set its own.', ['BGL_NPC_SCHEDULE',
                     'BGL_NPC_CONTROL', 'BGL_NPC_RELATION', ['BGL_ECONOMY', {choices: ['Off', 'Simulate'], help: 'Off: no trading. Simulate: NPCs set to Drive work and trade caps off screen. Nothing changes in your game. Needs Allow Drive Control.'}],
@@ -409,6 +420,14 @@ const synthSettingsLayout = (() => {
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MINOR: 'Minor: Days Told', WORLDKNOWLEDGE_RUMOR_LIFETIME_NOTABLE: 'Notable: Days Told',
             WORLDKNOWLEDGE_RUMOR_LIFETIME_MAJOR: 'Major: Days Told', WORLDKNOWLEDGE_RUMOR_LIFETIME_LEGENDARY: 'Legendary: Days Told',
             BGL_NPC_SCHEDULE: 'Schedule', BGL_NPC_CONTROL: 'Control', BGL_NPC_RELATION: 'Relation To You', BGL_ECONOMY: 'Economy',
+            BGL_HISTORY_TRAVEL: 'Remember Trips In Dialogue', BGL_HISTORY_DIARY: 'Remember Diary In Dialogue', BGL_HISTORY_TRADE: 'Remember Trades In Dialogue',
+            DIARY_HISTORY_EVENTS: 'Diary History Events', PHYSICAL_DIARIES_ENABLED: 'Physical NPC Diaries',
+            SENTIMENTS_ENABLED: 'Sentiment Relationships', SENTIMENTS_CONNECTOR_ID: 'Sentiment Relationships Model',
+            SENTIMENTS_REACTION_STRENGTH: 'Sentiment Reaction Strength', SENTIMENTS_MIN_REACTION: 'Sentiment Minimum Reaction',
+            SENTIMENTS_FADE_DAYS: 'Sentiment Fade Time', SENTIMENTS_PROMPT_MIN_FEELING: 'Minimum Feeling Shown',
+            SENTIMENTS_PROMPT_FEELINGS: 'Feelings Shown', SENTIMENTS_EVALUATIONS_PER_PASS: 'Sentiment Evaluations Per Pass',
+            SENTIMENTS_REQUESTS_PER_HOUR: 'Sentiment Requests Per Hour', SENTIMENTS_BACKFILL: 'Sentiment Backfill',
+            SENTIMENTS_BACKFILL_DAYS: 'Sentiment Backfill Days',
             BGL_LIFE_CONNECTOR: 'Background Life Model', RECHAT_MODE: 'Who Speaks Next', CONVERSATIONS_DELAY_SECONDS: 'Next Conversation Delay',
             CONVERSATIONS_NEARBY_VOLUME: 'Nearby Talk Volume', CONVERSATIONS_INTERRUPT: 'NPCs Interrupt', CONVERSATIONS_TALK_OVER: 'NPCs Talk Over', BORED_EVENT_SERVERSIDE: 'Smart Bored Events', PROMPT_CONTEXT_OPTIONS: 'Prompt Sections',
             QUEST_AUTHORED_PROGRESSION_ENABLED: 'Advance Quests From Dialogue', QUEST_AUTHORED_REWARDS_ENABLED: 'AI Quest Rewards',
@@ -627,7 +646,7 @@ SynthUi.page('settings', ctx => {
     // The model an unset row really uses, in the order the server tries them.
     const INHERITS = {
         CORE_CONNECTOR_PLAYER: ['CORE_CONNECTOR_SMALL'], CORE_CONNECTOR_AUTO_CHAT: ['CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_SMALL'],
-        ...Object.fromEntries(['CORE_CONNECTOR_QUEST_PROGRESS', 'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS']
+        ...Object.fromEntries(['CORE_CONNECTOR_QUEST_PROGRESS', 'CORE_CONNECTOR_SPEECH_TARGET', 'CORE_CONNECTOR_CONVERSATIONS', 'SENTIMENTS_CONNECTOR_ID']
             .map(key => [key, ['CORE_CONNECTOR_DECISION', 'CORE_CONNECTOR_SMALL']])),
         CORE_CONNECTOR_SUMMARY: ['CORE_CONNECTOR_LARGE'], CORE_CONNECTOR_MEDIUMTERM: ['CORE_CONNECTOR_LARGE'], CORE_CONNECTOR_PROFILES: ['CORE_CONNECTOR_LARGE'],
         BGL_LIFE_CONNECTOR: ['CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_LARGE'], QUEST_DRAFTS_CONNECTOR: ['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_LARGE'],

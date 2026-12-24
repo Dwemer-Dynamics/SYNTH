@@ -665,3 +665,30 @@ The graph is a structural one: no passability, locks or walking cost. Far Harbor
 - No model has answered a drive action yet; whether models keep to the listed goods, places and people is untested.
 - The engine reads behind `actors.positions` are the flat lane's existing reads; that an unloaded persistent NPC's cell and
   coordinates follow its off-screen movement is untested.
+
+## Background Life Upgrades (A107-4)
+
+- **Fuzzy place matching (`PlaceNameMatcher`)**: `PlaceNameMatcher::score()`, `best()`, and `mentioned()` match Fallout 4
+  location names with minor spelling mistakes (0..1 score, threshold `0.82`, minimum lead `0.05`, names shorter than `6`
+  characters require exact match). Used for `BGL_NPC_HOME`, destination names mentioned in open tasks and player letters
+  from the last `168` game hours (`BglLifeDao::recentPlayerLetterTexts()`), and model `travel` answers in `BglDrive::settle()`.
+- **Close-player letter guard (`BglDrive::isPlayerClose()`, `BglLetters::mayOfferLetter()`)**: Automatic inner-life runs do
+  not offer a letter and leave unread player letters pending while the player is in the same place, in a nested location, or
+  within `4096` exterior units (`CLOSE_RADIUS`) of the NPC. Manual Run Now requests still allow writing a letter.
+- **Daily drive travel**: `BGL_NPC_SCHEDULE = daily` now offers drive movement and rest actions (`travel`, `socialize`,
+  `rest`, `plan`) while keeping caps trading (`work`, `sell`, `buy`) on `standard` runs only.
+- **Exhausted-sleep fallback (`BglDrive::sleepFallback()`)**: Past `BGL_MAX_AWAKE_HOURS`, the prompt omits visits and warns
+  that new journeys are refused until the NPC rests. Any action still refused with `too_tired` is paired with a completed
+  `rest` activity (`too tired to set out`) in the same run so the NPC does not retry the same refused journey on every run.
+  Refused `socialize`/`travel` rows also retain the target person's name.
+- **Private BGL history events & switches (`HistorySources`)**: Completed trips write private `bgl.travel` events, diary
+  entries write private `bgl.diary` events, and settled merchant deals write private `bgl.trade` events (visible only to the
+  NPC and merchant). Controlled by `BGL_HISTORY_TRAVEL`, `BGL_HISTORY_DIARY`, and `BGL_HISTORY_TRADE` (and matching
+  `bgl_travel`, `bgl_diary`, `bgl_trade` switches in `HistorySources` and `BglLifePrompt`). Historical settled merchant deals
+  can be backfilled idempotently with `php server/tools/bgl-trade-backfill.php [--playthrough=<id> | --all] [--dry-run]`.
+- **Broke-merchant prompt marker & merchant restock RPC**: `BglEconomy::cheapestSale()` and `merchantPromptSuffix()` mark
+  merchants whose caps cannot afford even one unit of what the NPC carries (`too little to buy anything ... carries`).
+  `GameRpcMethods` (`actors.positions` with `merchant_generation`) and `BglTracker` accept an optional `restock` boolean
+  so the flat client can signal vendor container restocks before reading stock.
+- **64-bit `gamets` safety**: `BglLifeDao` binds `gamets` and `slot` parameters with explicit `bigint` casts so long
+  playthroughs past `2^31` ticks store runs, diary entries, and letter receipts without 32-bit integer truncation.

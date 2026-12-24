@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://synth.local/protocol/v2/schemas/order-action.schema.json",
-  "title": "Owned flat NPC Follow, Follow an actor, Stop Following, Take a Seat or Set Pace order bound to its reply line",
+  "title": "Owned flat/VR NPC Follow, Follow an actor, Stop Following, Take a Seat, Set Pace, Go Through, End Order or Travel To order bound to its reply line",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -33,7 +33,10 @@
         "stop_following",
         "take_a_seat",
         "set_pace",
-        "follow"
+        "follow",
+        "go_through",
+        "end_order",
+        "travel_to"
       ]
     },
     "capability": {
@@ -42,7 +45,10 @@
         "action.stop_following",
         "action.take_a_seat",
         "action.set_pace",
-        "action.follow"
+        "action.follow",
+        "action.go_through",
+        "action.end_order",
+        "action.travel_to"
       ]
     },
     "actor": {
@@ -95,6 +101,55 @@
             "run",
             "default"
           ]
+        },
+        "door": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "door_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "form_id",
+            "origin_plugin"
+          ],
+          "properties": {
+            "form_id": {
+              "type": "string",
+              "pattern": "^0x[0-9A-Fa-f]{8}$",
+              "not": {
+                "const": "0x00000000"
+              }
+            },
+            "origin_plugin": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^/\\\\]+\\.(esm|esp|esl)$"
+            }
+          }
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "location_form_id": {
+          "type": "string",
+          "pattern": "^0x[0-9A-Fa-f]{8}$",
+          "not": {
+            "const": "0x00000000"
+          }
+        },
+        "location_origin_plugin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^/\\\\]+\\.(esm|esp|esl)$"
+        },
+        "anywhere": {
+          "type": "boolean"
         }
       }
     },
@@ -114,7 +169,7 @@
   },
   "allOf": [
     {
-      "$comment": "Set Pace and Follow an actor are never group orders.",
+      "$comment": "Group orders only cover companion follow/seat/end_order actions.",
       "if": {
         "required": [
           "group"
@@ -126,7 +181,8 @@
             "enum": [
               "follow_player",
               "stop_following",
-              "take_a_seat"
+              "take_a_seat",
+              "end_order"
             ]
           }
         }
@@ -146,65 +202,122 @@
             "const": "action.follow_player"
           }
         }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "stop_following"
+          }
+        }
       },
-      "else": {
-        "if": {
-          "properties": {
-            "name": {
-              "const": "stop_following"
-            }
-          }
-        },
-        "then": {
-          "properties": {
-            "capability": {
-              "const": "action.stop_following"
-            }
-          }
-        },
-        "else": {
-          "if": {
-            "properties": {
-              "name": {
-                "const": "set_pace"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "capability": {
-                "const": "action.set_pace"
-              }
-            }
-          },
-          "else": {
-            "if": {
-              "properties": {
-                "name": {
-                  "const": "follow"
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "capability": {
-                  "const": "action.follow"
-                }
-              }
-            },
-            "else": {
-              "properties": {
-                "capability": {
-                  "const": "action.take_a_seat"
-                }
-              }
-            }
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.stop_following"
           }
         }
       }
     },
     {
-      "$comment": "Set Pace carries exactly one closed pace; every other order has an empty arguments object.",
+      "if": {
+        "properties": {
+          "name": {
+            "const": "take_a_seat"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.take_a_seat"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "set_pace"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.set_pace"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "follow"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.follow"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "go_through"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.go_through"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "end_order"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.end_order"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "travel_to"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.travel_to"
+          }
+        }
+      }
+    },
+    {
+      "$comment": "Set Pace carries pace; Go Through carries door (and optional door_ref); Travel To carries destination (and optional location ref/anywhere); every other order has an empty arguments object.",
       "if": {
         "properties": {
           "name": {
@@ -223,9 +336,57 @@
         }
       },
       "else": {
-        "properties": {
-          "arguments": {
-            "maxProperties": 0
+        "if": {
+          "properties": {
+            "name": {
+              "const": "go_through"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "arguments": {
+              "required": [
+                "door"
+              ],
+              "properties": {
+                "pace": false,
+                "destination": false,
+                "location_form_id": false,
+                "location_origin_plugin": false,
+                "anywhere": false
+              }
+            }
+          }
+        },
+        "else": {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "travel_to"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "arguments": {
+                "required": [
+                  "destination"
+                ],
+                "properties": {
+                  "pace": false,
+                  "door": false,
+                  "door_ref": false
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "arguments": {
+                "maxProperties": 0
+              }
+            }
           }
         }
       }

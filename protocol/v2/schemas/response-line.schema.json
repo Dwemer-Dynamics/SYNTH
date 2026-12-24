@@ -219,6 +219,10 @@
         "music_song": {
           "$comment": "music.performance.v1 (flat and VR): full-duration sung performance dialogue line with required audio media",
           "const": true
+        },
+        "speak_player_lines": {
+          "$comment": "Optional silent-player subtitle reading-time gate: hold NPC reply only when speak_player_lines is true.",
+          "type": "boolean"
         }
       },
       "maxProperties": 64
@@ -541,7 +545,10 @@
                       "stop_following",
                       "take_a_seat",
                       "set_pace",
-                      "follow"
+                      "follow",
+                      "go_through",
+                      "end_order",
+                      "travel_to"
                     ]
                   }
                 }
