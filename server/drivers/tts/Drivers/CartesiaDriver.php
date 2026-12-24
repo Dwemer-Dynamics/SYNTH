@@ -1023,6 +1023,7 @@ namespace Synth\Drivers\Tts\Drivers {
     $endTimeTrans = microtime(true) - $startTimeTrans;
     
     // Save debug info
+    if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
     file_put_contents(
         SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . 
         "soundcache/" . md5(trim($stringforhash)) . ".txt",
@@ -1030,6 +1031,7 @@ namespace Synth\Drivers\Tts\Drivers {
         (microtime(true) - $startTime) . " ms\n\rffmpeg transcoding: $endTimeTrans secs\n\r" .
         "size of wav ($size)\n\rfunction tts(\$textString,\$mood,\$stringforhash)"
     );
+    }
     
     \Synth\Bootstrap::append('DEBUG_DATA', (microtime(true) - $startTime) . " secs in Cartesia TTS call");
     

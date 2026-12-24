@@ -64,7 +64,9 @@ namespace Synth\Drivers\Tts\Drivers {
     $result = synth_speech_fetch($ttsServiceUri.$testP.$voiceP.$noiseScaleP.$noiseW.$lengthScaleP.$restP);
 
     if (!$result) {
+        if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
         file_put_contents(SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".err", trim($textString));
+        }
         return false;
     } else {
     }
@@ -78,7 +80,9 @@ namespace Synth\Drivers\Tts\Drivers {
 
     $executionTime = ($end - $start);
 
+    if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
     file_put_contents(SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".txt", trim($textString) . "\n\rsize of wav ($size)\n\rexecution time: $executionTime secs  function tts($textString,$mood=\"cheerful\",$stringforhash)");
+    }
 
     return "soundcache/" . md5(trim($stringforhash)) . ".wav";
 

@@ -313,7 +313,9 @@ namespace Synth\Drivers\Tts\Drivers {
 			$textString.=PHP_EOL.print_r($options,true);
 			$textString.=PHP_EOL.print_r($http_response_header,true);
 			
+            if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
             file_put_contents(SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".txt", trim($textString) . "\n$FFMPEG_FILTER\n\rtotal call time:" . (microtime(true) - $starTime) . " ms\n\rffmpeg transcoding: $endTimeTrans secs\n\rsize of wav ($size)\n\rfunction tts($textString,$mood=\"cheerful\",$stringforhash)");
+            }
 			\Synth\Bootstrap::append('DEBUG_DATA', (microtime(true) - $starTime)." secs in xtts-fast-api call");
 
 			if (\Synth\Bootstrap::has('DEVELOP_STORE_AUDIO_FOR_TRANING') && \Synth\Bootstrap::config("DEVELOP_STORE_AUDIO_FOR_TRANING")) {
@@ -328,7 +330,9 @@ namespace Synth\Drivers\Tts\Drivers {
 		} else {
 			$textString.=PHP_EOL.print_r($options,true);
 			$textString.=PHP_EOL.print_r(isset($http_response_header) ? $http_response_header : 'No HTTP response headers available',true);
+			if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
 			file_put_contents(SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".err", trim($textString));
+			}
             return false;
 			
 		}

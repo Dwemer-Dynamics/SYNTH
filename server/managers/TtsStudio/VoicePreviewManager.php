@@ -78,17 +78,53 @@ final class VoicePreviewManager
      * Speaks $text with the saved voice of an NPC through the connector dialogue would use.
      *
      * The audio is written under a random name in soundcache, read back and deleted with the driver's request log.
+     * When $privateText is true (e.g. diary audio playback), text hooks are bypassed, payload logging is omitted,
+     * and blank or silent voices fail with 422 voice_not_spoken.
      *
      * @return array{audio:string,usedFallback:bool} WAV bytes, and whether the connector's fallback voice spoke.
      * @throws VoicePreviewException with the status and fixed text the route sends.
      */
-    public function preview(int $npcId, string $text): array
+    public function preview(int $npcId, string $text, bool $privateText = false): array
     {
-        return $this->bounded($text, function (string $text) use ($npcId): array {
+        return $this->bounded($text, function (string $text) use ($npcId, $privateText): array {
             $npc = $this->findNpc($npcId) ?? throw new VoicePreviewException(404, 'unknown_npc', 'Unknown NPC.');
             $connector = $this->connectorFor($npc);
-            [$voice, $usedFallback] = $this->voiceFor($npc, $connector);
-            return ['path' => $this->speak((string) ($npc['npc_name'] ?? 'NPC'), $voice, $text), 'usedFallback' => $usedFallback];
+            [$voice, $usedFallback] = $this->voiceFor($npc, $connector, $privateText);
+            return ['path' => $this->speak((string) ($npc['npc_name'] ?? 'NPC'), $voice, $text, $privateText), 'usedFallback' => $usedFallback];
+        });
+    }
+
+    /**
+     * Speaks $text with one explicit speaker voice through a saved TTS connector (or preferred default when $connectorId <= 0).
+     * Used for private narrator diary entries where voice metadata comes from an immutable narrator revision.
+     *
+     * @return array{audio:string,usedFallback:bool} WAV bytes; usedFallback is true only when a connector fallback voice spoke.
+     * @throws VoicePreviewException with the status and fixed text the route sends.
+     */
+    public function previewForVoice(
+        string $speakerName,
+        int $connectorId,
+        string $voiceId,
+        string $text,
+        bool $privateText = true
+    ): array {
+        $speaker = trim($speakerName) !== '' ? trim($speakerName) : 'Narrator';
+        $voice = trim($voiceId);
+        return $this->bounded($text, function (string $text) use ($speaker, $connectorId, $voice, $privateText): array {
+            $this->loadLegacyClasses();
+            if ($privateText && ($voice === '' || synth_tts_is_temporary_silent_voice($voice))) {
+                throw new VoicePreviewException(422, 'voice_not_spoken', 'This voice is silent or unset.');
+            }
+            $connectors = new TTSConnector();
+            $connector = $connectorId > 0 ? $connectors->getById($connectorId) : synthResolvePreferredTtsConnectorRow();
+            if (!is_array($connector)) {
+                throw new VoicePreviewException(422, 'connector_missing', 'No TTS connector is configured for this voice.');
+            }
+            $this->applyConnector($connector, 'This TTS connector cannot speak. Check it in TTS Connectors.');
+            if ($voice === '' || synth_tts_is_temporary_silent_voice($voice)) {
+                throw new VoicePreviewException(422, 'voice_not_spoken', 'This voice is silent or unset.');
+            }
+            return ['path' => $this->speak($speaker, $voice, $text, $privateText), 'usedFallback' => false];
         });
     }
 
@@ -221,12 +257,16 @@ final class VoicePreviewManager
      * @return array{0:string,1:bool} the voice id and whether it is the fallback voice.
      * @throws VoicePreviewException 422 when there is no voice, or only a silent-marker voice.
      */
-    private function voiceFor(array $npc, array $connector): array
+    private function voiceFor(array $npc, array $connector, bool $privateText = false): array
     {
         $resolved = (new TTSConnector())->resolveNpcVoiceForConnector($npc, $connector);
         $voice = trim((string) ($resolved['resolved_voice'] ?? ''));
         if ($voice === '' || synth_tts_is_temporary_silent_voice($voice)) {
-            throw new VoicePreviewException(422, 'no_voice', 'This NPC has no saved voice to preview.');
+            throw new VoicePreviewException(
+                422,
+                $privateText ? 'voice_not_spoken' : 'no_voice',
+                $privateText ? 'This author has no spoken voice configured.' : 'This NPC has no saved voice to preview.'
+            );
         }
         return [$voice, !empty($resolved['used_fallback'])];
     }
@@ -234,8 +274,17 @@ final class VoicePreviewManager
     /**
      * Calls the configured TTS driver once as speaker $name and returns the path the driver wrote the audio to.
      */
-    private function speak(string $name, string $voice, string $text): string
+    private function speak(string $name, string $voice, string $text, bool $privateText = false): string
     {
+        $hadSkipHooks = \Synth\Bootstrap::exists('SYNTH_SKIP_TEXT_HOOKS');
+        $prevSkipHooks = $hadSkipHooks ? \Synth\Bootstrap::config('SYNTH_SKIP_TEXT_HOOKS') : null;
+        $hadOmitLogs = \Synth\Bootstrap::exists('SYNTH_OMIT_TTS_PAYLOAD_LOGS');
+        $prevOmitLogs = $hadOmitLogs ? \Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS') : null;
+        $hadHooks = \Synth\Bootstrap::exists('HOOKS');
+        $prevHooks = $hadHooks ? \Synth\Bootstrap::config('HOOKS') : null;
+        $hadTrainAudio = \Synth\Bootstrap::exists('DEVELOP_STORE_AUDIO_FOR_TRANING');
+        $prevTrainAudio = $hadTrainAudio ? \Synth\Bootstrap::config('DEVELOP_STORE_AUDIO_FOR_TRANING') : null;
+
         \Synth\Bootstrap::set('SYNTH_NAME', $name);
         \Synth\Bootstrap::set('PATCH_OVERRIDE_VOICE', synth_resolve_tts_voice_reference($voice, [
             'root' => rtrim($this->enginePath, DIRECTORY_SEPARATOR), 'actor_name' => $name, 'sync_sample' => false,
@@ -245,13 +294,27 @@ final class VoicePreviewManager
         \Synth\Bootstrap::set('PATCH_DONT_STORE_SPEECH_ON_DB', true);
         \Synth\Bootstrap::setPath('FEATURES', ['MISC', 'TTS_RANDOM_PITCH'], false);
         \Synth\Bootstrap::set('TRACK', []);
+        if ($privateText) {
+            \Synth\Bootstrap::set('SYNTH_SKIP_TEXT_HOOKS', true);
+            \Synth\Bootstrap::set('SYNTH_OMIT_TTS_PAYLOAD_LOGS', true);
+            \Synth\Bootstrap::set('DEVELOP_STORE_AUDIO_FOR_TRANING', false);
+            if (is_array($prevHooks)) {
+                $strippedHooks = $prevHooks;
+                foreach (array_keys($strippedHooks) as $hookKey) {
+                    if (stripos((string) $hookKey, 'TEXTMODIFIER') !== false) {
+                        unset($strippedHooks[$hookKey]);
+                    }
+                }
+                \Synth\Bootstrap::set('HOOKS', $strippedHooks);
+            }
+        }
 
         $directory = $this->enginePath . 'soundcache';
         if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
             throw new VoicePreviewException(503, 'unavailable', 'The speech cache directory is unavailable.');
         }
         // The random seed names the one soundcache file this preview may create, read back and delete.
-        $seed = 'voice-preview|' . bin2hex(random_bytes(16));
+        $seed = ($privateText ? 'diary-audio|' : 'voice-preview|') . bin2hex(random_bytes(16));
         $path = $directory . DIRECTORY_SEPARATOR . md5(trim($seed)) . '.wav';
         $this->pendingFiles[] = $path;
         ob_start();
@@ -259,6 +322,28 @@ final class VoicePreviewManager
             $returned = callConfiguredTts($text, 'default', $seed);
         } finally {
             ob_end_clean();
+            if ($privateText) {
+                if ($hadSkipHooks) {
+                    \Synth\Bootstrap::set('SYNTH_SKIP_TEXT_HOOKS', $prevSkipHooks);
+                } else {
+                    \Synth\Bootstrap::forget('SYNTH_SKIP_TEXT_HOOKS');
+                }
+                if ($hadOmitLogs) {
+                    \Synth\Bootstrap::set('SYNTH_OMIT_TTS_PAYLOAD_LOGS', $prevOmitLogs);
+                } else {
+                    \Synth\Bootstrap::forget('SYNTH_OMIT_TTS_PAYLOAD_LOGS');
+                }
+                if ($hadHooks) {
+                    \Synth\Bootstrap::set('HOOKS', $prevHooks);
+                } else {
+                    \Synth\Bootstrap::forget('HOOKS');
+                }
+                if ($hadTrainAudio) {
+                    \Synth\Bootstrap::set('DEVELOP_STORE_AUDIO_FOR_TRANING', $prevTrainAudio);
+                } else {
+                    \Synth\Bootstrap::forget('DEVELOP_STORE_AUDIO_FOR_TRANING');
+                }
+            }
         }
         // Every shipped driver writes soundcache/<md5(seed)>.wav and returns that path. Should one answer with another
         // file inside soundcache, that file is cleaned up too and is the one read back.

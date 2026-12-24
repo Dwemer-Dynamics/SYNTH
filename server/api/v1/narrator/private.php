@@ -69,6 +69,7 @@ if (!isset($route, $method)) {
             $retireId !== null => ['csrf_token', 'expected_revision'],
             $offerFor !== null => ['csrf_token', 'playthrough_id', 'state_id', 'revision_id', 'switch'],
             $route === 'narrator/private/conversation' => ['csrf_token', 'playthrough_id', 'state_id', 'revision', 'included', 'chance', 'limit', 'automatic'],
+            $route === 'narrator/private/dynamic-profile' => ['csrf_token', 'playthrough_id', 'state_id', 'definition_id', 'enabled', 'fields', 'revision'],
             default => ['csrf_token', 'definition_id', 'expected_revision', 'profile_id', 'scope', 'object_hint', 'narrator_actions_enabled', 'behaviour', ...array_keys(PrivateNarratorLibrary::FIELDS)],
         };
         if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []) {
@@ -92,6 +93,10 @@ if (!isset($route, $method)) {
         }
         if ($route === 'narrator/private/conversation') {
             synthApiSend(200, ['ok' => true, 'revision' => PrivateNarratorLibrary::conversation($body)]);
+            return;
+        }
+        if ($route === 'narrator/private/dynamic-profile') {
+            synthApiSend(200, ['ok' => true] + PrivateNarratorLibrary::dynamicProfile($body));
             return;
         }
         if ($isImport) {

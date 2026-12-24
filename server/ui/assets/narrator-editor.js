@@ -220,6 +220,71 @@ SynthUi.narratorEditor = (ctx, host) => {
         return group('Chorus', 'Applies to every narrator in this save. After a narrator replies, another narrator in the chorus may add a line.', body, empty);
     };
 
+    // Per-playthrough dynamic profile consent for a private narrator; saves immediately without altering authored text.
+    const dynamicProfileCard = () => {
+        const switches = {};
+        const note = h('p', {class: 'synth-status', role: 'status'});
+        const rows = [];
+        let savingChoice = false;
+        const currentSaved = () => {
+            const saved = host.roster()?.dynamic_profiles?.[item.definition_id];
+            return {
+                enabled: saved?.enabled === true,
+                fields: Array.isArray(saved?.fields) ? saved.fields : [],
+                revision: Number.isInteger(saved?.revision) ? saved.revision : 0,
+            };
+        };
+        const syncControls = () => {
+            const row = host.roster();
+            const ready = !!row?.playthrough_id && Number.isSafeInteger(row.state_id) && row.state_id > 0;
+            const saved = currentSaved();
+            for (const [key, input] of Object.entries(switches)) {
+                input.checked = key === 'enabled' ? saved.enabled : saved.fields.includes(key);
+                input.disabled = !ready || savingChoice || busy;
+            }
+            body.hidden = !ready;
+            empty.hidden = ready;
+        };
+        const submitChoice = async () => {
+            const saved = currentSaved();
+            const selectedFields = ['personality', 'style', 'goals'].filter(field => switches[field].checked);
+            const enabled = switches.enabled.checked;
+            savingChoice = true;
+            syncControls();
+            status(note, 'Saving…');
+            const result = await host.saveDynamicProfile(item.definition_id, enabled, selectedFields, saved.revision);
+            savingChoice = false;
+            if (signal.aborted) return;
+            syncControls();
+            if (result.error) {
+                status(note, 'Not saved: ' + result.error, 'error');
+            } else {
+                status(note, enabled && !selectedFields.length ? 'Choose at least one field to allow updates.' : 'Saved for this narrator.');
+            }
+        };
+        for (const [key, label] of [['enabled', 'Enable updates'], ['personality', 'Personality'], ['style', 'Speech style'], ['goals', 'Goals']]) {
+            const id = 'nr-dp-' + key;
+            const input = switches[key] = h('input', {id, type: 'checkbox', role: 'switch', class: 'nr-switch'});
+            input.addEventListener('input', event => event.stopPropagation());
+            input.addEventListener('change', event => {
+                event.stopPropagation();
+                submitChoice();
+            });
+            rows.push(h('div', {class: 'nr-row is-switch'},
+                h('span', {class: 'nr-row-name'}, h('label', {for: id, text: label})),
+                input));
+        }
+        const body = h('div', {}, ...rows, note);
+        const empty = h('p', {class: 'synth-muted', text: 'Play a save with private narrators first. Dynamic profile consent belongs to each playthrough.'});
+        live.push(syncControls);
+        return group(
+            'Dynamic Profile',
+            'Choices save immediately for this narrator in this playthrough. In game, open the active narrator and press Update Dynamic Profile to send recent Wasteland events to the profile model. Only selected fields affect narration. Your original text stays here.',
+            body,
+            empty
+        );
+    };
+
     // ---- Voice preview ------------------------------------------------------------------------------------------------
 
     // Speaks a sample line with the saved profile's voice service. Nothing is requested until Preview voice is pressed.
@@ -474,7 +539,8 @@ SynthUi.narratorEditor = (ctx, host) => {
             roleplay: () => [
                 column(group('Character', null, make('personality', 'Personality', 'long', {max: 4000, help: 'Who the narrator is and how it reacts.'}),
                     make('style', 'Speech style', 'long', {max: 2000, help: 'How it talks: length, tone, wording.'}))),
-                column(group('Background', null, make('background', 'Background', 'long', {max: 4000, help: 'What the narrator knows and where it comes from.'}))),
+                column(group('Background', null, make('background', 'Background', 'long', {max: 4000, help: 'What the narrator knows and where it comes from.'})),
+                    item.isNew || item.retired || object ? null : dynamicProfileCard()),
             ],
             behaviour: () => [
                 column(group('Automatic Comments', 'The lead voice’s settings decide whether a comment happens. Blank numbers follow the shared setting.',

@@ -8,6 +8,23 @@
 .roleplay-diaries-page .activity-empty { margin: 8px 0 0; padding: 30px 12px; border: 1px solid var(--synth-border); border-radius: 10px; background: var(--synth-surface-1); color: var(--synth-text-muted); text-align: center; }
 .roleplay-diaries-page > .activity-empty[data-rd-loading] { border: 0; background: none; }
 
+/* ---- Narrator Diary panel (#711) & Diary Audio button (#712) ---- */
+.roleplay-diaries-page #narrator-diary { margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-1); overflow-wrap: anywhere; }
+.roleplay-diaries-page #narrator-diary > summary { cursor: pointer; padding: 4px 0; color: var(--synth-accent); font-weight: 600; }
+.roleplay-diaries-page #narrator-diary [hidden] { display: none !important; }
+.roleplay-diaries-page #narrator-diary select { min-width: 0; max-width: 100%; }
+.roleplay-diaries-page #narrator-diary label { display: inline-flex; gap: 8px; align-items: center; margin: 0; }
+.roleplay-diaries-page #narrator-diary input[type="checkbox"] { width: 20px; min-width: 20px; height: 20px; margin: 0; }
+.roleplay-diaries-page #narrator-diary [data-nd="review"] { margin: 10px 0; padding: 12px; border: 1px solid var(--synth-border); border-radius: 7px; background: var(--synth-surface-2); }
+.roleplay-diaries-page #narrator-diary [data-nd="sources"] { white-space: pre-wrap; max-height: 35vh; overflow: auto; }
+.roleplay-diaries-page #narrator-diary [data-nd="entries"] { margin: 12px 0; }
+.roleplay-diaries-page #narrator-diary [data-nd="status"]:empty { display: none; }
+.roleplay-diaries-page [data-requested-diary].nd-embedded > [data-rd-book] { display: none; }
+.roleplay-diaries-page .rd-play { min-height: 28px; padding: 2px 10px; border: 1px solid var(--synth-border); border-radius: 4px; background: var(--synth-surface-2); color: var(--synth-text); cursor: pointer; font: 600 0.82rem Arial, sans-serif; }
+.roleplay-diaries-page .rd-play:is(:hover, :focus-visible) { border-color: var(--synth-accent); color: var(--synth-accent); }
+.roleplay-diaries-page .rd-page .rd-play { margin-bottom: 5px; background: transparent; color: #553617; border: 1px solid currentColor; }
+.roleplay-diaries-page .rd-page .rd-play:is(:hover, :focus-visible) { background: #553617; color: #fff6da; }
+
 /* ---- Toolbar ---- */
 .roleplay-diaries-page .bgl-history-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
 .roleplay-diaries-page .bgl-history-toolbar select { width: auto; min-width: 180px; max-width: 100%; min-height: 38px; margin: 0; }
@@ -119,4 +136,5 @@ body .rd-page .rd-title-name { font: 1.9em/1.15 Georgia, serif !important; color
     html.rd-printing .rd-print { position: static; }
     .rd-print .rd-page { width: 148mm; height: 210mm; border-radius: 0; box-shadow: none; break-after: page; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .rd-print .rd-page:last-child { break-after: auto; }
+    .rd-print .rd-play { display: none !important; }
 }

@@ -126,6 +126,7 @@ SynthUi.page('roleplay-diaries', ctx => {
                 nodes.push(el('h3', {class: 'rd-page-date'}, date));
             }
             if (entry.time) nodes.push(el('p', {class: 'rd-page-time'}, entry.time));
+            if (options.entryAction) nodes.push(options.entryAction(entry.id));
             place(nodes, entry.id);
             head = nodes;
             for (const part of entry.paragraphs) placeText(part, entry.id);
@@ -177,6 +178,7 @@ SynthUi.page('roleplay-diaries', ctx => {
         const turn = direction => {
             const target = book.at + direction * step();
             if (book.turning || target < 0 || target > lastStart()) return;
+            options.onLeavePage?.();
             const spread = view?.querySelector('.rd-spread');
             if (!spread || reducedMotion.matches) {
                 book.at = target;
@@ -224,6 +226,7 @@ SynthUi.page('roleplay-diaries', ctx => {
         // Lays the book out for the container width and window height. It opens where options.open begins, or, when
         // laid out again, where the reader was.
         const layout = async (keepPlace = false) => {
+            options.onLeavePage?.();
             const current = book.pages[book.at];
             const anchor = keepPlace && current && book.at === 0 && !book.wide ? null : options.open;
             const render = ++book.render;
@@ -331,6 +334,7 @@ SynthUi.page('roleplay-diaries', ctx => {
 
     const find = name => root.querySelector(`[data-rd-${name}]`);
     const mountNode = root.querySelector('[data-requested-diary]');
+    const apiRoot = mountNode?.dataset.apiRoot || root.dataset.apiRoot || '/api/v1';
     const status = find('status'), alertBox = find('alert'), book = find('book'), title = find('title');
     const pickButton = find('pick'), filterSelect = find('filter'), sub = find('sub');
     const entriesBody = find('entries'), refreshButton = find('refresh'), exportButton = find('export');
@@ -365,6 +369,62 @@ SynthUi.page('roleplay-diaries', ctx => {
         bookKey: null,
     };
     const live = current => root.isConnected && !signal.aborted && current;
+
+    // On-demand WAV playback for NPC diary entries (book and list views); stops on navigation or stale load.
+    const playback = window.SynthDiaryAudio
+        ? window.SynthDiaryAudio.create(apiRoot, message => showAlert(message))
+        : {toggle() {}, stop() {}};
+    const playButton = id => el('button', {
+        type: 'button',
+        class: 'rd-play',
+        'data-rd-play': String(id),
+        'aria-pressed': 'false',
+        title: 'Read this entry aloud using the author’s voice service',
+    }, 'Play');
+    let audioScopePromise = null;
+    const resolveAudioScope = async () => {
+        if (mountNode.dataset.playthroughId && mountNode.dataset.sessionId) {
+            return {playthrough_id: mountNode.dataset.playthroughId, session_id: mountNode.dataset.sessionId};
+        }
+        if (!audioScopePromise) {
+            audioScopePromise = fetch(apiRoot + '/narrator-diary/book', {
+                method: 'POST',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                signal,
+                headers: {'Content-Type': 'application/json', 'X-Synth-Request': 'narrator-diary'},
+                body: '{}',
+            }).then(async response => {
+                if (!response.ok) return null;
+                const data = await response.json().catch(() => null);
+                if (data?.playthrough_id && data?.session_id) {
+                    mountNode.dataset.playthroughId = data.playthrough_id;
+                    mountNode.dataset.sessionId = data.session_id;
+                    return {playthrough_id: data.playthrough_id, session_id: data.session_id};
+                }
+                return null;
+            }).catch(() => null).finally(() => { audioScopePromise = null; });
+        }
+        return audioScopePromise;
+    };
+    entriesBody.addEventListener('click', async event => {
+        const button = event.target.closest('[data-rd-play]');
+        if (!button || !state.entriesLoaded || !state.npc || button.closest('.rd-leaf')) return;
+        showAlert('');
+        const activeScope = await resolveAudioScope();
+        if (!live(true)) return;
+        if (!activeScope) {
+            showAlert('Load a save in Fallout 4 before playing diary audio.');
+            return;
+        }
+        playback.toggle(button, {
+            author_kind: 'npc',
+            npc_name: state.npc,
+            entry_id: button.dataset.rdPlay,
+            playthrough_id: activeScope.playthrough_id,
+            session_id: activeScope.session_id,
+        });
+    });
 
     const setControls = () => {
         pickButton.disabled = !state.diaristsLoaded || state.diarists.length === 0;
@@ -404,7 +464,7 @@ SynthUi.page('roleplay-diaries', ctx => {
                 list.append(day.node);
             }
             day.node.append(h('div', {class: 'rd-entry'},
-                h('div', {class: 'rd-meta'}, entry.time ? h('span', {class: 'rd-time', text: entry.time}) : null, h('span', {}, 'Written ', localTime(entry.localts))),
+                h('div', {class: 'rd-meta'}, entry.time ? h('span', {class: 'rd-time', text: entry.time}) : null, h('span', {}, 'Written ', localTime(entry.localts)), playButton(entry.id)),
                 h('div', {class: 'rd-text'}, ...entry.paragraphs.map(text => h('p', {text})))));
         }
         entriesBody.replaceChildren(list);
@@ -419,10 +479,11 @@ SynthUi.page('roleplay-diaries', ctx => {
         if (keepPlace && journal && state.bookKey === key && entriesBody.querySelector('.rd-bookview')) return;
         closeBook();
         state.bookKey = key;
-        journal = mount(entriesBody, {...journalOptions(), open: state.entries[0].rowid});
+        journal = mount(entriesBody, {...journalOptions(), open: state.entries[0].rowid, entryAction: playButton, onLeavePage: playback.stop});
     };
 
     const renderEntries = ({keepPlace = false} = {}) => {
+        playback.stop();
         const {entries} = state;
         // The diary data carries no source, so the source filter keeps its place with the one choice it can offer.
         filterSelect.hidden = entries.length === 0;
@@ -446,6 +507,7 @@ SynthUi.page('roleplay-diaries', ctx => {
     // Reads the chosen NPC's whole diary (oldest first from the server, at most its limit) and keeps it newest first.
     const loadEntries = async ({keepPlace = false} = {}) => {
         if (state.npc === null) return;
+        playback.stop();
         const read = ++state.entriesRead;
         const npc = state.npc;
         book.setAttribute('aria-busy', 'true');
@@ -481,6 +543,7 @@ SynthUi.page('roleplay-diaries', ctx => {
     };
 
     const chooseAuthor = (npc, {updateUrl = true} = {}) => {
+        playback.stop();
         state.npc = npc;
         state.entries = [];
         state.truncated = false;
@@ -558,6 +621,10 @@ SynthUi.page('roleplay-diaries', ctx => {
     });
 
     (async () => {
+        if (mountNode.classList.contains('nd-embedded') || location.hash.startsWith('#narrator/')) {
+            show('diary');
+            return;
+        }
         try {
             const answer = await api.send(url.edit('/playthrough-profile?limit=1&filter[is_active]=true'), {signal});
             if (!live(true)) return;
@@ -570,5 +637,5 @@ SynthUi.page('roleplay-diaries', ctx => {
         show('diary');
         loadDiarists();
     })();
-    return () => { state.entriesRead++; state.diaristsRead++; closeBook(); };
+    return () => { state.entriesRead++; state.diaristsRead++; playback.stop(); closeBook(); };
 });

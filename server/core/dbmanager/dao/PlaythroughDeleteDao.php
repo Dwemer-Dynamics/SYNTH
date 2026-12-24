@@ -16,6 +16,9 @@
 //   so ownership is never inferred from it, the same rule as the impact counts.
 // - Playthrough-scoped sentiment tables (core_npc_sentiment_snapshot, core_npc_sentiment_recalculation) are swept
 //   with their playthrough while core_npc stays in KEPT_TABLES and global tmp_sentiment_decision_cache stays intact.
+// - Playthrough-scoped private narrator dynamic profile and diary tables (core_narrator_dynamic_setting,
+//   core_narrator_dynamic_profile, core_narrator_diary_target, core_narrator_diary_setting, core_narrator_diary) are
+//   swept with their playthrough while global library tables (core_narrator_definition, core_narrator_definition_revision) stay intact.
 // - Server checkpoints and readable note grants are immutable by trigger. Their guards are disabled for the delete
 //   statement only, inside the transaction, and enabled again before it commits.
 // The transaction takes this playthrough's exclusive recent-history lock ('recent:save:<id>'; every runtime session,

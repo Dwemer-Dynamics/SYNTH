@@ -6,13 +6,32 @@
   /api/v1/roleplay/diaries?npc=Name (one book). Export PDF prints the open diary through the browser's print dialog.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'roleplay-diaries', class: 'roleplay-view roleplay-diaries-page', title: 'Diaries', note: 'Diary entries NPCs write in the active playthrough'} %}
+{% set page = {key: 'roleplay-diaries', class: 'roleplay-view roleplay-diaries-page', title: 'Diaries', note: 'Narrator and NPC diary entries in the active playthrough'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-diaries.css">{% endblock %}
 {% block page_body %}
 <p class="activity-empty" role="status" data-rd-loading>Loading diaries…</p>
 <section class="roleplay-gap" aria-labelledby="rd-unavailable" data-rd-unavailable hidden><h2 id="rd-unavailable">Diaries cannot be read now</h2><p>SYNTH could not open its database for this page. Check that the SYNTH server is running, then reload this page. No diary can be shown until then.</p></section>
 <section class="roleplay-gap" aria-labelledby="rd-inactive" data-rd-inactive hidden><h2 id="rd-inactive">No active playthrough</h2><p>Load a save in Fallout 4, then reload this page. Diary entries belong to the playthrough that is loaded.</p></section>
-<section class="requested-diary" aria-labelledby="rd-title" data-requested-diary hidden>
+<section class="requested-diary" aria-labelledby="rd-title" data-requested-diary data-api-root="{{ api_root_path|e }}" hidden>
+<details id="narrator-diary">
+<summary>Narrator Diary</summary>
+<div class="bgl-history-toolbar rd-toolbar">
+<select aria-label="Narrator" data-nd="author" disabled></select>
+<label hidden><input type="checkbox" data-nd="enabled"> Allow diary requests</label>
+<button class="secondary-button" type="button" data-nd="preview" hidden>Preview events</button>
+<button class="secondary-button" type="button" data-nd="refresh">Refresh</button>
+</div>
+<p role="status" data-nd="status"></p>
+<div data-nd="review" hidden>
+<details><summary>Review narrator and events</summary><p data-nd="sources"></p></details>
+<p data-nd="destination"></p>
+<button class="secondary-button" type="button" data-nd="write">Write diary entry</button>
+<button class="secondary-button" type="button" data-nd="cancel">Cancel</button>
+</div>
+<div data-nd="entries"></div>
+<button class="secondary-button" type="button" data-nd="newer" hidden>Newer entries</button>
+<button class="secondary-button" type="button" data-nd="older" hidden>Older entries</button>
+</details>
 <p class="visually-hidden" role="status" aria-live="polite" data-rd-status></p>
 <div role="alert" data-rd-alert></div>
 <div class="rd-book" data-rd-book>
@@ -35,4 +54,4 @@
 </section>
 <noscript><p class="error">Diaries need JavaScript.</p></noscript>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-diaries.js?v=chim-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/diary-audio.js?v=a108-1" defer></script><script src="{{ ui_base_path }}/assets/narrator-diary.js?v=a108-1" defer></script><script src="{{ ui_base_path }}/assets/roleplay-diaries.js?v=a108-1" defer></script>{% endblock %}

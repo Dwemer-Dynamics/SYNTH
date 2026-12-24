@@ -18,6 +18,12 @@ class PrivateNarratorDao
 
     public function __construct(private $db, private \SYNTHClaimedRequest $owner) {}
 
+    /** The runtime session id of this claimed request. */
+    public function sessionId(): string
+    {
+        return (string) ($this->owner->event['session_id'] ?? '');
+    }
+
     /** The live lane head of this request's session generation; null when the lane was never captured. */
     public function lane(): ?array
     {
