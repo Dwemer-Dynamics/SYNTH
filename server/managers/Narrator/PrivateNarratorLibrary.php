@@ -12,6 +12,7 @@ namespace Synth\Managers\Narrator;
 
 use Synth\Core\DbManager\Dao\NarratorDefinitionDao;
 use Synth\Core\DbManager\Dao\NarratorDefinitionRevisionDao;
+use Synth\Core\DbManager\Dao\NarratorDynamicProfileDao;
 use Synth\Core\DbManager\Dao\NarratorLaneHeadDao;
 use Synth\Core\DbManager\Dao\NarratorOfferDao;
 use Synth\Managers\Notification\NotifyPublisher;
@@ -78,8 +79,18 @@ final class PrivateNarratorLibrary
         $profiles = array_map(static fn(array $row): array => ['id' => (int) $row['id'], 'label' => (string) ($row['label'] ?? '')],
             ProfileDao::current($db)->idLabels() ?: []);
 
+        $rosters = NarratorLaneHeadDao::current($db)->rosters(self::MAX_ROSTERS);
+        $dynamicDao = NarratorDynamicProfileDao::current($db);
+        $dynamicReady = $dynamicDao->storageReady();
+        foreach ($rosters as &$rosterRow) {
+            $rosterRow['dynamic_profiles'] = $dynamicReady
+                ? (object) $dynamicDao->settingsForPlaythrough($rosterRow['playthrough_id'])
+                : (object) [];
+        }
+        unset($rosterRow);
+
         return ['ready' => true, 'narrators' => $narrators, 'profiles' => $profiles,
-            'rosters' => NarratorLaneHeadDao::current($db)->rosters(self::MAX_ROSTERS),
+            'rosters' => $rosters,
             'offers' => NarratorOfferDao::current($db)->pendingByState(),
             'retired' => array_map(static fn(array $row): array => $fields($row) + ['retired_at' => substr((string) $row['retired_at'], 0, 16)],
                 NarratorDefinitionDao::current($db)->retired(self::MAX_RETIRED)), 'max' => self::MAX_ACTIVE];
@@ -395,5 +406,39 @@ final class PrivateNarratorLibrary
         return NarratorOfferDao::current()->saveConversation($roster['playthrough_id'], $roster['state_id'], $input['revision'],
             ['included' => array_values(array_unique($included)), 'chance' => $input['chance'], 'limit' => $input['limit'],
                 'automatic' => $input['automatic'] ?? 'lead']);
+    }
+
+    /**
+     * Saves per-playthrough, per-narrator dynamic profile consent (enabled + allowed fields).
+     * Never copies consent to a new or duplicated narrator; starts off by default.
+     *
+     * @param array<string, mixed> $input
+     * @return array{definition_id: string, enabled: bool, fields: list<string>, revision: int}
+     */
+    public static function dynamicProfile(array $input): array
+    {
+        $definitionId = $input['definition_id'] ?? null;
+        if (!PrivateNarratorProtocol::validDefinitionId($definitionId) || !is_bool($input['enabled'] ?? null)) {
+            throw new \InvalidArgumentException('Choose a narrator and valid dynamic profile settings.');
+        }
+        $fields = NarratorDynamicProfile::validateFields($input['fields'] ?? null);
+        $revision = $input['revision'] ?? null;
+        if ($revision !== null && !PrivateNarratorProtocol::validRecordId($revision, 0)) {
+            throw new \InvalidArgumentException('Reload the narrator and try again.');
+        }
+        $roster = self::target($input);
+        $live = array_column(self::narratorsOnly(NarratorDefinitionDao::current()->currentWithRevisionCounts()), 'definition_id');
+        if (!in_array($definitionId, $live, true)) {
+            throw new \DomainException('Choose a live narrator for dynamic profile updates.');
+        }
+        $saved = NarratorDynamicProfileDao::current()->saveSetting(
+            $roster['playthrough_id'],
+            (string) $definitionId,
+            $input['enabled'],
+            $fields,
+            $revision
+        );
+
+        return ['definition_id' => (string) $definitionId] + $saved;
     }
 }

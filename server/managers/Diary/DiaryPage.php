@@ -29,6 +29,8 @@ final class DiaryPage
     private const PAGE_BYTES = 131072;
     /** At most this many diarists are listed, newest writer first. */
     public const DIARISTS = 100;
+    /** Maximum sequential WAV chunks DiaryAudio may read for one entry. */
+    public const MAX_AUDIO_PARTS = DiaryAudio::MAX_PARTS;
     private const KEYS = ['context_request_id', 'context_sequence', 'generation', 'playthrough_id', 'request_id', 'session_id', 'type'];
 
     /** The read named by type: one cursor entry (diary.page), a book page, the diarists or one diarist's portrait.

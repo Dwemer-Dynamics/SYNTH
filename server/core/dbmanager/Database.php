@@ -109,6 +109,8 @@ use Synth\Core\DbManager\Dao\MiddletermSourceDao;
 use Synth\Core\DbManager\Dao\NarratorContextStateDao;
 use Synth\Core\DbManager\Dao\NarratorDefinitionDao;
 use Synth\Core\DbManager\Dao\NarratorDefinitionRevisionDao;
+use Synth\Core\DbManager\Dao\NarratorDiaryDao;
+use Synth\Core\DbManager\Dao\NarratorDynamicProfileDao;
 use Synth\Core\DbManager\Dao\NarratorLaneHeadDao;
 use Synth\Core\DbManager\Dao\NarratorOfferDao;
 use Synth\Core\DbManager\Dao\NarratorPendingOutputDao;
@@ -353,6 +355,8 @@ final class Database
         NarratorContextStateDao::class,
         NarratorDefinitionRevisionDao::class,
         NarratorDefinitionDao::class,
+        NarratorDiaryDao::class,
+        NarratorDynamicProfileDao::class,
         NarratorLaneHeadDao::class,
         NarratorOfferDao::class,
         NarratorPendingOutputDao::class,

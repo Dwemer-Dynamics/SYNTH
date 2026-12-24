@@ -116,4 +116,23 @@ final class NarratorBehaviour
 
         return $cue;
     }
+
+    /**
+     * Returns a copy of $revision with its behaviour JSON overlaid with $goals, leaving authored rows untouched.
+     *
+     * @param array<string, mixed> $revision
+     * @return array<string, mixed>
+     */
+    public static function withGoals(array $revision, string $goals): array
+    {
+        $clean = trim(str_replace("\r\n", "\n", $goals));
+        if ($clean === '' || mb_strlen($clean, 'UTF-8') > self::FIELDS['goals'][1] || str_contains($clean, "\0")) {
+            return $revision;
+        }
+        $own = self::of($revision);
+        $own['goals'] = $clean;
+        $revision['behaviour'] = self::encode($own);
+
+        return $revision;
+    }
 }

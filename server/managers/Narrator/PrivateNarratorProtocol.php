@@ -91,7 +91,7 @@ final class PrivateNarratorProtocol
                 $action === 'transcript' ? ['cursor', 'definition_id'] : [], 'payload');
             if ($answersOffer && !self::validRecordId($payload['offer_id'])) $invalid('narrator_command_invalid');
             if ($action === 'read' && !in_array($payload['op'], self::READING_OPS, true)) $invalid('narrator_command_invalid');
-            if (!in_array($action, ['state', 'select', 'cancel', 'transcript', 'bind_object', 'retire', 'accept_offer', 'decline_offer', 'read'], true)
+            if (!in_array($action, ['state', 'select', 'cancel', 'transcript', 'bind_object', 'retire', 'accept_offer', 'decline_offer', 'read', 'update_profile'], true)
                 || (($needsDefinition || array_key_exists('definition_id', $payload)) && !self::validDefinitionId($payload['definition_id']))) $invalid('narrator_command_invalid');
             if ($action === 'bind_object') $payload['object'] = NarratorObjectIdentity::validate($payload['object']);
             if (array_key_exists('cursor', $payload) && (!is_string($payload['cursor']) || preg_match('/^[0-9a-f]{64}$/D', $payload['cursor']) !== 1))

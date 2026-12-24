@@ -1,4 +1,32 @@
-# Diary consent
+# Diary: narrator diaries, diary audio & NPC diary consent
+
+## Narrator Diary
+
+Open **Diaries -> Narrator Diary** in game or **Playthrough -> Diaries -> Narrator Diary** on the dashboard.
+Allow diary requests for the active private narrator, choose **Preview events**, inspect the model destination
+and witnessed Wasteland events, then choose **Write diary entry**. Each narrator starts off and no automatic
+requests ever run.
+
+The narrator's profile Diary Connector takes precedence over `CORE_CONNECTOR_DIARY` and `CORE_CONNECTOR_LARGE`.
+The model receives the confirmed narrator's name, personality, background, and speech style, the Sole Survivor's
+name, and up to 30 recent player-witnessed events (public player dialogue, quest objectives, and completed waits
+or sleeps). Routes under `POST /api/v1/narrator-diary/{book,settings,preview,request}` require same-origin plus
+`X-Synth-Request: narrator-diary`, enforce a 512-byte body cap, return `Cache-Control: no-store`, and re-verify
+the SHA-256 `source_fingerprint` both before and after generation. Retired narrators remain readable in history.
+
+## Diary audio playback
+
+Select **Play** on any NPC or private narrator diary entry in the dashboard (or in-game flat UI) to read that
+published entry aloud through the author's configured TTS voice. Each section is bounded to at most 300 characters
+(`VoicePreviewManager::MAX_TEXT_CHARACTERS`, up to 32 sections) and bypasses text hooks and payload logging.
+**Stop**, turning a page, changing authors, or reloading cancels playback and prevents further sections.
+
+`POST /api/v1/diary/audio` requires `X-Synth-Request: diary-audio`, accepts `playthrough_id`, `session_id`,
+`author_kind` (`npc` or `narrator`), author identifier (`character_id`/`npc_name` or `definition_id`), `entry_id`,
+and zero-based `part` (`0..31`). It returns `audio/wav` with `Cache-Control: no-store` and `X-Synth-More: 0|1`.
+No client text or voice override is accepted.
+
+## NPC automatic diary consent
 
 Standing consent for automatic NPC diaries. An NPC diary written after a wait or a sleep sends that NPC's
 recent history to the selected diary connector without the player asking, so it needs the player's consent

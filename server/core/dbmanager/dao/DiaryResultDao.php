@@ -419,4 +419,123 @@ SQL;
             [max(1, $limit)]
         );
     }
+
+    /**
+     * Reads one verified published NPC diary entry for on-demand audio playback by playthrough, character (core_npc.id or
+     * actor_identity_id), and history_event_id. Returns null when unavailable or integrity hashes do not match.
+     *
+     * @return array{text: string, npc_id: int, author_name: string}|null
+     */
+    public function audioText(string $playthroughId, int $characterId, int $entryId): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            <<<'SQL'
+            SELECT r.result_payload->>'content' AS content,
+                   COALESCE(NULLIF(btrim(i.input_payload#>>'{binding,name}'), ''), NULLIF(btrim(a.display_name), ''), '') AS author_name,
+                   n.id AS npc_id
+            FROM public.core_diary_result r
+            JOIN public.core_diary_input i ON i.id = r.input_id
+            JOIN public.core_history_event h
+              ON h.id = r.history_event_id
+             AND h.session_id = i.session_id
+             AND h.request_id = i.request_id
+             AND h.generation = i.generation
+             AND h.context_sequence = i.context_sequence
+            JOIN public.core_actor_identity a
+              ON a.id = i.actor_identity_id
+             AND a.playthrough_id = h.playthrough_id
+             AND a.game = 'fo4'
+            LEFT JOIN public.core_npc n
+              ON n.actor_identity_id = a.id
+              OR (n.id = ? AND lower(btrim(n.npc_name)) = lower(btrim(COALESCE(NULLIF(i.input_payload#>>'{binding,name}', ''), a.display_name, ''))))
+            WHERE h.playthrough_id = ?
+              AND r.history_event_id = ?
+              AND i.diary_role = 'npc'
+              AND (i.actor_identity_id = ? OR n.id = ?)
+              AND h.event_payload->>'type' = 'diary_result'
+              AND h.event_payload->>'delivery_state' = 'derived'
+              AND r.result_sha256 = encode(sha256(convert_to(r.result_payload::text, 'UTF8')), 'hex')
+              AND i.input_sha256 = encode(sha256(convert_to(i.input_payload::text, 'UTF8')), 'hex')
+              AND h.event_payload->'diary_result' = r.result_payload
+              AND h.event_payload->>'diary_result_sha256' = r.result_sha256
+              AND h.event_payload->>'diary_input_sha256' = i.input_sha256
+              AND octet_length(r.result_payload->>'content') BETWEEN 1 AND 65536
+            ORDER BY CASE WHEN n.id = ? THEN 0 ELSE 1 END, n.id ASC NULLS LAST
+            LIMIT 1
+            SQL,
+            [$characterId, $playthroughId, $entryId, $characterId, $characterId, $characterId]
+        );
+        if ($row === false) {
+            return null;
+        }
+        $text = trim((string) ($row['content'] ?? ''));
+        if ($text === '') {
+            return null;
+        }
+        $npcId = $row['npc_id'] === null ? 0 : (int) $row['npc_id'];
+        $authorName = trim((string) ($row['author_name'] ?? ''));
+        if ($npcId < 1 && $authorName !== '') {
+            $foundNpcId = $this->connection()->fetchOne(
+                'SELECT id FROM public.core_npc WHERE lower(btrim(npc_name)) = lower(btrim(?)) ORDER BY id ASC LIMIT 1',
+                [$authorName]
+            );
+            if ($foundNpcId !== false && $foundNpcId !== null) {
+                $npcId = (int) $foundNpcId;
+            }
+        }
+
+        return [
+            'text' => mb_substr($text, 0, 8000, 'UTF-8'),
+            'npc_id' => $npcId,
+            'author_name' => $authorName,
+        ];
+    }
+
+    /**
+     * Reads one published NPC diary entry from core_memory for Web UI audio playback by exact author name and rowid.
+     *
+     * @return array{text: string, npc_id: int, author_name: string}|null
+     */
+    public function memoryAudioText(string $npcName, int $entryId, ?int $characterId = null): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            "SELECT summary AS content, companions AS people
+             FROM public.core_memory
+             WHERE rowid = ?
+               AND source_type = 'diary'
+               AND COALESCE(topic, '') NOT IN ('Sent Letter', 'Journal Note')",
+            [$entryId]
+        );
+        if ($row === false) {
+            return null;
+        }
+        $text = trim((string) ($row['content'] ?? ''));
+        if ($text === '') {
+            return null;
+        }
+        $wanted = mb_strtolower(trim($npcName));
+        $people = array_map(
+            static fn (string $name): string => mb_strtolower(trim($name)),
+            explode('|', (string) ($row['people'] ?? ''))
+        );
+        if ($wanted === '' || !in_array($wanted, $people, true)) {
+            return null;
+        }
+        $npcId = $characterId !== null && $characterId > 0 ? $characterId : 0;
+        if ($npcId < 1) {
+            $foundNpcId = $this->connection()->fetchOne(
+                'SELECT id FROM public.core_npc WHERE lower(btrim(npc_name)) = lower(btrim(?)) ORDER BY id ASC LIMIT 1',
+                [$npcName]
+            );
+            if ($foundNpcId !== false && $foundNpcId !== null) {
+                $npcId = (int) $foundNpcId;
+            }
+        }
+
+        return [
+            'text' => mb_substr($text, 0, 8000, 'UTF-8'),
+            'npc_id' => $npcId,
+            'author_name' => trim($npcName),
+        ];
+    }
 }

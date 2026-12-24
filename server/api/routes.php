@@ -34,6 +34,11 @@ $synthApiRoutes = [
     'dialogue/suggestions' => [['POST'], 'dialogue/suggestions.php'],
     'dialogue/scene-note' => [['POST'], 'dialogue/scene-note.php'],
     'diary/page' => [['POST'], 'diary/page.php'],
+    'diary/audio' => [['POST'], 'diary/audio.php'],
+    'narrator-diary/book' => [['POST'], 'diary/narrator.php'],
+    'narrator-diary/settings' => [['POST'], 'diary/narrator.php'],
+    'narrator-diary/preview' => [['POST'], 'diary/narrator.php'],
+    'narrator-diary/request' => [['POST'], 'diary/narrator.php'],
     // Create Character in the in-game menu (managers/CharacterManager/CharacterCreator).
     'character/creator' => [['POST'], 'character/creator.php'],
     'settings/favorites' => [['GET', 'POST'], 'settings/favorites.php'],
@@ -72,6 +77,7 @@ $synthApiRoutes = [
     'narrator/settings' => [['GET', 'HEAD', 'PATCH'], 'narrator/settings.php'],
     // The Narrator page's private narrator library (R13c): the list and a save; one narrator's retirement below.
     'narrator/private/conversation' => [['POST'], 'narrator/private.php'],
+    'narrator/private/dynamic-profile' => [['POST'], 'narrator/private.php'],
     'narrator/private/import' => [['POST'], 'narrator/private.php'],
     'narrator/private' => [['GET', 'HEAD', 'POST'], 'narrator/private.php'],
     // The chat Scene drawer's narrator editor (V210): the library read and save from the flat menu.

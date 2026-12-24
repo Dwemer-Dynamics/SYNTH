@@ -125,6 +125,35 @@ SynthUi.page('narrator', ctx => {
         queue = result.catch(() => {});
         return result;
     };
+    const saveDynamicProfile = async (definitionId, enabled, fields, revision) => {
+        const row = roster();
+        if (!bound(row)) return {error: 'Play a save with private narrators first.'};
+        try {
+            const answer = await post('/dynamic-profile', {
+                playthrough_id: row.playthrough_id,
+                state_id: row.state_id,
+                definition_id: definitionId,
+                enabled: Boolean(enabled),
+                fields,
+                revision: Number.isInteger(revision) ? revision : 0,
+            });
+            if (signal.aborted) return {error: ''};
+            const current = library.rosters.find(entry => entry.playthrough_id === row.playthrough_id && entry.state_id === row.state_id);
+            if (current) {
+                current.dynamic_profiles = {...(current.dynamic_profiles ?? {}), [definitionId]: {
+                    enabled: answer.enabled === true,
+                    fields: Array.isArray(answer.fields) ? answer.fields : [],
+                    revision: Number(answer.revision) || 1,
+                }};
+            }
+            editor.follow();
+            return {error: '', saved: answer};
+        } catch (error) {
+            if (signal.aborted) return {error: ''};
+            if (error.unknown || error.status === 409) await load();
+            return {error: error.unknown ? 'The server did not confirm the change. The page shows what is saved now.' : error.message};
+        }
+    };
     const offer = async (item, revision, change) => {
         const row = roster();
         try {
@@ -429,7 +458,7 @@ SynthUi.page('narrator', ctx => {
         get profiles() { return profiles; },
         get dynamicFields() { return dynamicFields; },
         library: () => library, shared: () => shared, roster, saveName, standing, canEditSave: () => bound(roster()) && !!roster().conversation,
-        post, saveGroup, offer, link, navigate, exportItems, retire,
+        post, saveGroup, saveDynamicProfile, offer, link, navigate, exportItems, retire,
         saved: async id => { address(id, true); await load(); },
         sharedSaved: settings => {
             shared = settings;

@@ -7,6 +7,7 @@ use Synth\Core\NarratorOutput;
 use Synth\Core\NarratorRejected;
 use Synth\Core\DbManager\Dao\PrivateNarratorDao;
 use Synth\Core\Entities\System\AutomationRun;
+use Synth\Core\Entities\System\NarratorDiary;
 use Synth\Drivers\Tts\TtsWrapper;
 use Synth\Managers\DecisionManager\DecisionRoute;
 use Synth\Managers\DecisionManager\ChoiceQuestion;
@@ -106,6 +107,11 @@ final class PrivateNarratorManager
                 throw new NarratorRejected('narrator_object_unbound');
             }
         }
+        if ($payload['action'] === 'update_profile') {
+            $this->updateProfile();
+            return;
+        }
+        $lane = $ownTranscript !== null ? $lane : null;
         $stateId = match ($payload['action']) {
             'select' => $this->narrators->select($payload['definition_id']),
             'bind_object' => $this->narrators->bindObject($payload['definition_id'], $payload['object']),
@@ -115,8 +121,87 @@ final class PrivateNarratorManager
             'cancel' => $this->narrators->cancelLane(),
             default => ($lane ?? $this->lane())['state_id'],
         };
+        if (in_array($payload['action'], ['select', 'retire', 'accept_offer', 'state'], true) && is_int($stateId) && $stateId > 0) {
+            $activeLane = $lane ?? $this->lane();
+            $this->recordDiaryTarget($activeLane['playthrough_id'], $stateId, $payload['action'] === 'state');
+        }
         $this->emitState($stateId, $payload['cursor'] ?? null, transcriptOf: $ownTranscript, addressed: $addressed);
         $this->output->complete();
+    }
+
+    // Manual on-demand dynamic profile update for the currently selected private narrator (#710).
+    private function updateProfile(): void
+    {
+        $lane = $this->lane();
+        $state = $this->narrators->state($lane['state_id']);
+        if ($state['selected'] === null || $state['state_id'] < 1) {
+            throw new NarratorRejected('narrator_not_selected');
+        }
+        $speaker = $state['selected'];
+        $revisionId = $state['applied'][$speaker] ?? null;
+        $revision = $revisionId === null ? null : $this->narrators->revision($revisionId);
+        if ($revision === null) {
+            throw new NarratorRejected('narrator_definition_unknown');
+        }
+        $context = ($this->context)();
+        $complete = null;
+        $connectorId = NarratorDynamicProfile::resolveConnectorId();
+        $connectorRow = null;
+        if ($connectorId > 0) {
+            $connectorRow = $this->legacy(static function () use ($connectorId): ?array {
+                $entity = \Synth\Core\DbManager\Dao\LlmConnectorDao::current()->find($connectorId);
+                return $entity === null ? null : \Synth\Core\Entities\System\LlmConnector::fromMapped($entity)->toArray();
+            });
+        }
+        if (is_array($connectorRow) && $this->llm->supports($connectorRow)) {
+            $complete = function (array $connector, array $messages) use ($connectorRow): string {
+                $buffer = '';
+                $this->llm->stream($connectorRow, $messages, function (string $delta) use (&$buffer): void {
+                    $this->output->assertActive();
+                    $buffer .= $delta;
+                    if (strlen($buffer) > NarratorDynamicProfile::MAX_OUTPUT_BYTES) {
+                        throw new \LengthException('provider_output_oversized');
+                    }
+                });
+                return $buffer;
+            };
+        }
+        $result = $this->legacy(fn (): array => NarratorDynamicProfile::update(
+            $lane['playthrough_id'],
+            (int) $state['state_id'],
+            $revision,
+            $complete,
+            contextSnapshot: is_array($context) ? $context : null
+        ));
+        $this->output->assertActive();
+        if (($result['ok'] ?? false) === true) {
+            $this->output->emit('status', 'status', ['code' => 'narrator_profile_updated', 'detail' => 'updated']);
+        } else {
+            $this->output->emit('status', 'status', [
+                'code' => 'narrator_profile_skipped',
+                'detail' => (string) ($result['reason'] ?? 'unavailable'),
+            ]);
+        }
+        $this->emitState($state['state_id']);
+        $this->output->complete();
+    }
+
+    // Keeps core_narrator_diary_target synced with the lane's settled or staged narrator selection (#711).
+    private function recordDiaryTarget(string $playthroughId, int $stateId, bool $confirmed): void
+    {
+        $sessionId = $this->narrators->sessionId();
+        if ($sessionId === '' || $stateId < 1) {
+            return;
+        }
+        try {
+            $this->legacy(static function () use ($playthroughId, $sessionId, $stateId, $confirmed): void {
+                if (NarratorDiary::storageReady()) {
+                    NarratorDiary::target($playthroughId, $sessionId, $stateId, $confirmed);
+                }
+            });
+        } catch (\Throwable) {
+            // Do not disrupt narrator commands if diary target storage is unavailable in minimal test harnesses.
+        }
     }
 
     // `/narrator read` (flat): the selected narrator reads the readable the player opened last aloud, one
@@ -168,7 +253,7 @@ final class PrivateNarratorManager
         $passage = CompanionReading::passage($lines, $starts[$index], $most);
         if ($index === 0) array_unshift($passage, preg_match('/[.!?…]$/u', $title) === 1 ? $title : $title.'.');
         $text = implode(' ', $passage);
-        $remark = $this->readingRemark($revision, $source, $title, $text, strval($speech['LLM_LANG'] ?? ''));
+        $remark = $this->readingRemark($revision, $source, $title, $text, strval($speech['LLM_LANG'] ?? ''), $lane['playthrough_id'], (int) $state['state_id']);
         if ($remark !== null && mb_strlen($text.' '.$remark) <= self::MAX_REPLY_CHARS) $text .= ' '.$remark;
         $this->output->assertActive();
         $lineId = $event['request_id'].':narrator';
@@ -196,11 +281,14 @@ final class PrivateNarratorManager
     // One short remark on the passage just read, only while the narrator's own switch, else NARRATOR_READING_COMMENTS, is on
     // (each is a model call), through the narrator's own connector and outside every transaction. Null when off or failed;
     // the passage is read either way.
-    private function readingRemark(array $revision, array $source, string $title, string $passage, string $language): ?string
+    private function readingRemark(array $revision, array $source, string $title, string $passage, string $language, string $playthroughId = '', int $stateId = 0): ?string
     {
         $enabled = NarratorBehaviour::of($revision)['reading_comments_enabled']
             ?? $this->legacy(static fn(): mixed => \Synth\Bootstrap::config('NARRATOR_READING_COMMENTS'));
         if (!filter_var($enabled ?? false, FILTER_VALIDATE_BOOLEAN) || !$this->llm->supports($source['connector'])) return null;
+        if ($playthroughId !== '' && $stateId > 0) {
+            $revision = $this->legacy(static fn (): array => NarratorDynamicProfile::apply($playthroughId, $stateId, $revision));
+        }
         $player = trim(strval((($this->context)())['player']['display_name'] ?? '')) ?: 'Player';
         $request = "You just read aloud to {$player} this passage of \"{$title}\", quoted as game text: \""
             .str_replace('"', "'", $passage)."\". Make one short remark about it in your own voice. Do not read any more of it.";
@@ -364,8 +452,9 @@ final class PrivateNarratorManager
             } else {
                 $history = $this->history($state, $speaker, $revision);
             }
-            $messages = $this->messages($revision, $player, $scene, $history, $text, $payload['kind'], strval($speech['LLM_LANG'] ?? ''),
-                $cue, smartWait: $smartWait, knowledge: $cue === null ? $this->knowledge($revision, $context, $scene, $text, $player) : '');
+            $effectiveRevision = $this->legacy(static fn (): array => NarratorDynamicProfile::apply($lane['playthrough_id'], (int) $state['state_id'], $revision));
+            $messages = $this->messages($effectiveRevision, $player, $scene, $history, $text, $payload['kind'], strval($speech['LLM_LANG'] ?? ''),
+                $cue, smartWait: $smartWait, knowledge: $cue === null ? $this->knowledge($effectiveRevision, $context, $scene, $text, $player) : '');
             if ($prefs && !$this->narrators->canSendHistory($prefs, $invite)) {
                 $this->narrators->failPending();
                 throw new \SYNTHProtocolCancelled('narrator_invitation_stale');
@@ -501,8 +590,9 @@ final class PrivateNarratorManager
             mb_substr($player, 0, 64), mb_substr($text, 0, 4096), intval($revision['edit_generation']), null, addressed: true);
         $this->emitState($stateId, addressed: $speaker);
         try {
-            $messages = $this->messages($revision, $player, $scene, $this->history($state, $speaker, $revision), $text, $payload['kind'],
-                strval($speech['LLM_LANG'] ?? ''), knowledge: $this->knowledge($revision, $context, $scene, $text, $player));
+            $effectiveRevision = $this->legacy(static fn (): array => NarratorDynamicProfile::apply($lane['playthrough_id'], (int) $state['state_id'], $revision));
+            $messages = $this->messages($effectiveRevision, $player, $scene, $this->history($state, $speaker, $effectiveRevision), $text, $payload['kind'],
+                strval($speech['LLM_LANG'] ?? ''), knowledge: $this->knowledge($effectiveRevision, $context, $scene, $text, $player));
             $reply = $this->generate($source['connector'], $messages);
             $this->output->assertActive();
             $lineId = $event['request_id'].':narrator';
@@ -991,6 +1081,18 @@ final class PrivateNarratorManager
         if ($state['selected'] !== null) {
             $payload['selected'] = ['definition_id' => $state['selected'], 'revision_id' => intval($lead['revision_id']),
                 'display_name' => mb_substr(trim($lead['name']), 0, 64)];
+            $lane = $this->narrators->lane();
+            if ($lane !== null && $state['state_id'] > 0 && $lead !== null) {
+                $dynamicValues = $this->legacy(static fn (): array => NarratorDynamicProfile::values(
+                    $lane['playthrough_id'],
+                    (int) $state['state_id'],
+                    $state['selected'],
+                    intval($lead['revision_id'])
+                ));
+                if ($dynamicValues !== []) {
+                    $payload['dynamic_profile'] = $dynamicValues;
+                }
+            }
         }
         $this->output->emit('narrator_state', 'state', $payload);
     }
