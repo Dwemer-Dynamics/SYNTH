@@ -58,6 +58,35 @@ final class BglJournal
                 $entry['lines'] = array_map(static fn (array $line): array => [
                     'speaker' => $line['speaker'], 'text' => $line['text'],
                 ], $data['lines'] ?? []);
+            } elseif ($row['kind'] === 'encounter') {
+                $attacker = trim((string) ($data['initiator_name'] ?? '')) ?: ($names[$data['initiator_form_id'] ?? ''] ?? 'Unknown');
+                $defender = trim((string) ($data['target_name'] ?? '')) ?: ($names[$data['target_form_id'] ?? ''] ?? 'Unknown');
+                $attackOutcome = str_replace('_', ' ', (string) ($data['initiator_outcome'] ?? 'unconfirmed'));
+                $defenseOutcome = str_replace('_', ' ', (string) ($data['target_outcome'] ?? 'unconfirmed'));
+                $taken = (int) ($data['items_taken'] ?? 0);
+                $summary = sprintf(
+                    '%s attacked %s. %s (%s), %s (%s).',
+                    $attacker,
+                    $defender,
+                    $attacker,
+                    $attackOutcome,
+                    $defender,
+                    $defenseOutcome
+                );
+                if ($taken > 0) {
+                    $summary .= ' Items taken: ' . $taken . '.';
+                }
+                $narrative = is_string($data['narrative'] ?? null) ? trim($data['narrative']) : '';
+                if ($narrative !== '') {
+                    $summary .= ' ' . $narrative;
+                }
+                $entry['kind'] = 'encounter';
+                $entry['title'] = $attacker . ' vs ' . $defender;
+                $entry['place'] = '';
+                if (is_string($data['result'] ?? null) && $data['result'] !== '') {
+                    $entry['status'] = (string) $data['result'];
+                }
+                $entry['text'] = mb_substr($summary, 0, BglRoster::LIFE_TEXT, 'UTF-8');
             } else {
                 $entry['text'] = mb_substr($data['text'], 0, BglRoster::LIFE_TEXT, 'UTF-8');
                 $entry['title'] = $data['title'] ?? '';

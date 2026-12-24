@@ -128,8 +128,12 @@ final class BglPage
             foreach (BglJournal::entries($pt, $load, $names, array_slice($rows, $offset, 10)) as $entry) {
                 $text = $entry['text'] !== '' ? $entry['text'] : implode("\n", array_map(static fn (array $line): string =>
                     $line['speaker'] . ': ' . $line['text'], $entry['lines'] ?? []));
+                $title = (string) ($entry['title'] ?? '');
+                if ($entry['kind'] === 'encounter' && !empty($entry['status'])) {
+                    $title = $title !== '' ? $title . ' · ' . $entry['status'] : (string) $entry['status'];
+                }
                 $entries[] = ['kind' => mb_strcut($entry['kind'], 0, 64, 'UTF-8'), 'date' => $entry['date'] ?? '',
-                    'title' => mb_strcut($entry['title'] ?? '', 0, 512, 'UTF-8'),
+                    'title' => mb_strcut($title, 0, 512, 'UTF-8'),
                     'text' => mb_substr($text, 0, BglRoster::LIFE_TEXT, 'UTF-8')];
             }
 

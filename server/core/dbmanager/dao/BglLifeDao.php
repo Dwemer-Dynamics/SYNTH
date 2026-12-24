@@ -949,4 +949,75 @@ final class BglLifeDao
         return ['playthrough' => $playthroughId, 'lsession' => $load['session_id'], 'lgeneration' => $load['generation'],
             'lsequence' => $load['sequence']];
     }
+
+    /**
+     * Reads strictly one NPC's own metadata JSON object from public.core_npc (never profile or global settings).
+     *
+     * @return array<string, mixed>
+     */
+    public function npcMetadata(string $playthroughId, string $npcFormId, string $npcName = ''): array
+    {
+        $hex = str_starts_with($npcFormId, '0x') || str_starts_with($npcFormId, '0X')
+            ? strtoupper(substr($npcFormId, 2))
+            : strtoupper($npcFormId);
+        $raw = $this->connection()->fetchOne(
+            "SELECT n.metadata::text
+               FROM public.core_npc n
+               LEFT JOIN public.core_actor_identity a ON a.id = n.actor_identity_id
+              WHERE (a.playthrough_id = :playthrough AND a.game = 'fo4' AND upper(substr(a.full_form_id, 3)) = :hex)
+                 OR (n.actor_identity_id IS NULL AND :name <> '' AND lower(n.npc_name) = lower(:name))
+              ORDER BY (a.id IS NOT NULL) DESC, n.id LIMIT 1",
+            ['playthrough' => $playthroughId, 'hex' => $hex, 'name' => trim($npcName)]
+        );
+        if (!is_string($raw) || $raw === '') {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+
+        return is_array($decoded) && !array_is_list($decoded) ? $decoded : [];
+    }
+
+    /**
+     * Enrolled NPCs currently loaded near the player (seen within $windowGamets) whose scheduled slot has not yet run.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @return list<array<string, mixed>>
+     */
+    public function nearbyDue(
+        string $playthroughId,
+        array $load,
+        int $slot,
+        int $limit,
+        string $schedule = 'standard',
+        int $windowGamets = 2_500_000,
+    ): array {
+        return $this->connection()->fetchAllAssociative(
+            self::lineage() . "
+             SELECT e.npc_form_id, e.npc_plugin, e.npc_name, e.reason, p.interior, p.x, p.y,
+                    p.cell_name, p.worldspace_name, p.location_name, p.gamets AS seen_gamets
+               FROM public.core_bgl_enrollment e
+               JOIN LATERAL (SELECT * FROM public.core_bgl_position q
+                    WHERE q.playthrough_id = e.playthrough_id AND q.npc_form_id = e.npc_form_id ORDER BY q.id DESC LIMIT 1) p ON true
+              WHERE e.playthrough_id = :playthrough AND e.state = 'enrolled'
+                AND COALESCE(p.loaded, false) AND NOT COALESCE(p.dead, false)
+                AND p.gamets > 0 AND p.gamets <= CAST(:now_gamets AS bigint)
+                AND (CAST(:now_gamets AS bigint) - p.gamets) <= CAST(:window_gamets AS bigint)
+                AND NOT EXISTS (SELECT 1 FROM public.core_bgl_run r WHERE r.playthrough_id = e.playthrough_id
+                     AND r.npc_form_id = e.npc_form_id AND r.slot = CAST(:slot AS bigint) AND r.schedule = :schedule AND r.status = 'done' AND " . self::visible('r') . ")
+                AND NOT EXISTS (SELECT 1 FROM public.core_bgl_run f WHERE f.playthrough_id = e.playthrough_id
+                     AND f.npc_form_id = e.npc_form_id AND f.status <> 'done'
+                     AND f.created_at > now() - make_interval(mins => " . self::FAILURE_WAIT_MINUTES . "))
+              ORDER BY (SELECT max(r.id) FROM public.core_bgl_run r WHERE r.playthrough_id = e.playthrough_id
+                     AND r.npc_form_id = e.npc_form_id) NULLS FIRST, e.id
+              LIMIT :limit",
+            self::loadParameters($playthroughId, $load) + [
+                'slot' => (string) $slot,
+                'schedule' => $schedule,
+                'now_gamets' => (string) $load['gamets'],
+                'window_gamets' => (string) $windowGamets,
+                'limit' => max(1, $limit),
+            ],
+            ['limit' => ParameterType::INTEGER]
+        );
+    }
 }

@@ -30,6 +30,7 @@ use Synth\Core\DbManager\Dao\AutomationFeedDao;
 use Synth\Core\DbManager\Dao\AutomationLibraryDao;
 use Synth\Core\DbManager\Dao\AutomationRunDao;
 use Synth\Core\DbManager\Dao\BglActivityDao;
+use Synth\Core\DbManager\Dao\BglCombatEncounterDao;
 use Synth\Core\DbManager\Dao\BglEncounterDao;
 use Synth\Core\DbManager\Dao\BglEnrollmentDao;
 use Synth\Core\DbManager\Dao\BglHistoryDao;
@@ -329,6 +330,7 @@ final class Database
         BglNavGraphDao::class,
         BglLifeDao::class,
         BglHistoryDao::class,
+        BglCombatEncounterDao::class,
         BglEncounterDao::class,
         BglActivityDao::class,
         ResponseLogDao::class,

@@ -19,6 +19,9 @@
 // - Playthrough-scoped private narrator dynamic profile and diary tables (core_narrator_dynamic_setting,
 //   core_narrator_dynamic_profile, core_narrator_diary_target, core_narrator_diary_setting, core_narrator_diary) are
 //   swept with their playthrough while global library tables (core_narrator_definition, core_narrator_definition_revision) stay intact.
+// - Playthrough-scoped Background Life combat encounter tables (core_bgl_combat_encounter,
+//   core_bgl_combat_participant, core_bgl_combat_receipt, core_bgl_combat_loot, core_bgl_combat_transition)
+//   are swept with their playthrough while public.core_bgl_encounter (social meetings) stays separate.
 // - Server checkpoints and readable note grants are immutable by trigger. Their guards are disabled for the delete
 //   statement only, inside the transaction, and enabled again before it commits.
 // The transaction takes this playthrough's exclusive recent-history lock ('recent:save:<id>'; every runtime session,

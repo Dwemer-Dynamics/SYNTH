@@ -1,0 +1,126 @@
+# Structure additions for Synth\Migrations\Version20270306110000
+column|public|core_bgl_combat_encounter|bound_session|text|text|YES||
+column|public|core_bgl_combat_encounter|context_sequence|bigint|int8|NO||
+column|public|core_bgl_combat_encounter|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_bgl_combat_encounter|dispatch_session|text|text|YES||
+column|public|core_bgl_combat_encounter|encounter_id|bigint|int8|NO|nextval('core_bgl_combat_encounter_encounter_id_seq'::regclass)|
+column|public|core_bgl_combat_encounter|encounter_key|uuid|uuid|NO||
+column|public|core_bgl_combat_encounter|expected_transition|text|text|YES||
+column|public|core_bgl_combat_encounter|gamets|bigint|int8|NO||
+column|public|core_bgl_combat_encounter|generation|bigint|int8|NO||
+column|public|core_bgl_combat_encounter|initiator_form_id|text|text|NO||
+column|public|core_bgl_combat_encounter|loot_operation_id|uuid|uuid|YES||
+column|public|core_bgl_combat_encounter|loot_status|text|text|NO|'locked'::text|
+column|public|core_bgl_combat_encounter|narrative|text|text|YES||
+column|public|core_bgl_combat_encounter|outcome_operation_id|uuid|uuid|NO||
+column|public|core_bgl_combat_encounter|planned_result|text|text|NO||
+column|public|core_bgl_combat_encounter|planned_winning_side|text|text|NO||
+column|public|core_bgl_combat_encounter|playthrough_id|text|text|NO||
+column|public|core_bgl_combat_encounter|result|text|text|YES||
+column|public|core_bgl_combat_encounter|session_id|text|text|NO||
+column|public|core_bgl_combat_encounter|state|text|text|NO||
+column|public|core_bgl_combat_encounter|target_form_id|text|text|NO||
+column|public|core_bgl_combat_encounter|updated_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_bgl_combat_encounter|winning_side|text|text|YES||
+column|public|core_bgl_combat_loot|applied_count|integer|int4|NO|0|
+column|public|core_bgl_combat_loot|encounter_id|bigint|int8|NO||
+column|public|core_bgl_combat_loot|gamets|bigint|int8|NO||
+column|public|core_bgl_combat_loot|item_base_id|text|text|NO||
+column|public|core_bgl_combat_loot|item_name|text|text|NO|''::text|
+column|public|core_bgl_combat_loot|item_plugin|text|text|NO||
+column|public|core_bgl_combat_loot|loot_id|bigint|int8|NO|nextval('core_bgl_combat_loot_loot_id_seq'::regclass)|
+column|public|core_bgl_combat_loot|operation_id|uuid|uuid|NO||
+column|public|core_bgl_combat_loot|playthrough_id|text|text|NO||
+column|public|core_bgl_combat_loot|recipient_form_id|text|text|NO||
+column|public|core_bgl_combat_loot|requested_count|integer|int4|NO||
+column|public|core_bgl_combat_loot|source_form_id|text|text|NO||
+column|public|core_bgl_combat_loot|status|text|text|NO|'pending'::text|
+column|public|core_bgl_combat_participant|applied_outcome|text|text|YES||
+column|public|core_bgl_combat_participant|encounter_id|bigint|int8|NO||
+column|public|core_bgl_combat_participant|intended_outcome|text|text|NO||
+column|public|core_bgl_combat_participant|npc_form_id|text|text|NO||
+column|public|core_bgl_combat_participant|npc_name|text|text|NO|''::text|
+column|public|core_bgl_combat_participant|npc_plugin|text|text|NO|'Fallout4.esm'::text|
+column|public|core_bgl_combat_participant|participant_id|bigint|int8|NO|nextval('core_bgl_combat_participant_participant_id_seq'::regclass)|
+column|public|core_bgl_combat_participant|playthrough_id|text|text|NO||
+column|public|core_bgl_combat_participant|side|text|text|NO||
+column|public|core_bgl_combat_participant|status|text|text|NO|'pending'::text|
+column|public|core_bgl_combat_receipt|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_bgl_combat_receipt|detail|text|text|NO||
+column|public|core_bgl_combat_receipt|encounter_id|bigint|int8|NO||
+column|public|core_bgl_combat_receipt|gamets|bigint|int8|NO||
+column|public|core_bgl_combat_receipt|kind|text|text|NO||
+column|public|core_bgl_combat_receipt|operation_id|uuid|uuid|NO||
+column|public|core_bgl_combat_receipt|playthrough_id|text|text|NO||
+column|public|core_bgl_combat_receipt|receipt_id|bigint|int8|NO|nextval('core_bgl_combat_receipt_receipt_id_seq'::regclass)|
+column|public|core_bgl_combat_receipt|session_id|text|text|NO||
+column|public|core_bgl_combat_receipt|status|text|text|NO||
+column|public|core_bgl_combat_receipt|subject_key|text|text|NO||
+column|public|core_bgl_combat_transition|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_bgl_combat_transition|encounter_id|bigint|int8|NO||
+column|public|core_bgl_combat_transition|from_state|text|text|YES||
+column|public|core_bgl_combat_transition|gamets|bigint|int8|NO||
+column|public|core_bgl_combat_transition|gate|text|text|NO||
+column|public|core_bgl_combat_transition|operation_id|uuid|uuid|NO||
+column|public|core_bgl_combat_transition|payload|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_bgl_combat_transition|playthrough_id|text|text|NO||
+column|public|core_bgl_combat_transition|session_id|text|text|NO||
+column|public|core_bgl_combat_transition|to_state|text|text|NO||
+column|public|core_bgl_combat_transition|transition_id|bigint|int8|NO|nextval('core_bgl_combat_transition_transition_id_seq'::regclass)|
+constraint|public|core_bgl_combat_encounter|core_bgl_combat_encounter_actors_check|c|t|CHECK ((initiator_form_id <> target_form_id))
+constraint|public|core_bgl_combat_encounter|core_bgl_combat_encounter_gamets_check|c|t|CHECK ((gamets >= 0))
+constraint|public|core_bgl_combat_encounter|core_bgl_combat_encounter_key_unique|u|t|UNIQUE (playthrough_id, encounter_key)
+constraint|public|core_bgl_combat_encounter|core_bgl_combat_encounter_loot_status_check|c|t|CHECK ((loot_status = ANY (ARRAY['locked'::text, 'available'::text, 'reserved'::text, 'complete'::text, 'not_available'::text])))
+constraint|public|core_bgl_combat_encounter|core_bgl_combat_encounter_pkey|p|t|PRIMARY KEY (encounter_id)
+constraint|public|core_bgl_combat_encounter|core_bgl_combat_encounter_planned_result_check|c|t|CHECK ((planned_result = ANY (ARRAY['victory'::text, 'draw'::text, 'interrupted'::text])))
+constraint|public|core_bgl_combat_encounter|core_bgl_combat_encounter_planned_winning_side_check|c|t|CHECK ((planned_winning_side = ANY (ARRAY['aggressor'::text, 'defender'::text, 'none'::text])))
+constraint|public|core_bgl_combat_encounter|core_bgl_combat_encounter_result_check|c|t|CHECK (((result IS NULL) OR (result = ANY (ARRAY['victory'::text, 'draw'::text, 'interrupted'::text]))))
+constraint|public|core_bgl_combat_encounter|core_bgl_combat_encounter_state_check|c|t|CHECK ((state = ANY (ARRAY['reserved'::text, 'resolving'::text, 'applied'::text, 'loot_pending'::text, 'complete'::text, 'abandoned'::text])))
+constraint|public|core_bgl_combat_encounter|core_bgl_combat_encounter_winning_side_check|c|t|CHECK (((winning_side IS NULL) OR (winning_side = ANY (ARRAY['aggressor'::text, 'defender'::text, 'none'::text]))))
+constraint|public|core_bgl_combat_loot|core_bgl_combat_loot_applied_check|c|t|CHECK (((applied_count >= 0) AND (applied_count <= 999)))
+constraint|public|core_bgl_combat_loot|core_bgl_combat_loot_encounter_fkey|f|t|FOREIGN KEY (encounter_id) REFERENCES core_bgl_combat_encounter(encounter_id) ON DELETE CASCADE
+constraint|public|core_bgl_combat_loot|core_bgl_combat_loot_gamets_check|c|t|CHECK ((gamets >= 0))
+constraint|public|core_bgl_combat_loot|core_bgl_combat_loot_pkey|p|t|PRIMARY KEY (loot_id)
+constraint|public|core_bgl_combat_loot|core_bgl_combat_loot_requested_check|c|t|CHECK (((requested_count >= 1) AND (requested_count <= 999)))
+constraint|public|core_bgl_combat_loot|core_bgl_combat_loot_status_check|c|t|CHECK ((status = ANY (ARRAY['pending'::text, 'applied'::text, 'partial'::text, 'failed'::text, 'unknown'::text])))
+constraint|public|core_bgl_combat_loot|core_bgl_combat_loot_unique|u|t|UNIQUE (encounter_id, operation_id, source_form_id, recipient_form_id, item_plugin, item_base_id)
+constraint|public|core_bgl_combat_participant|core_bgl_combat_participant_applied_check|c|t|CHECK (((applied_outcome IS NULL) OR (applied_outcome = ANY (ARRAY['unhurt'::text, 'minor_wound'::text, 'serious_wound'::text, 'incapacitated'::text, 'surrendered'::text, 'escaped'::text, 'dead'::text]))))
+constraint|public|core_bgl_combat_participant|core_bgl_combat_participant_encounter_fkey|f|t|FOREIGN KEY (encounter_id) REFERENCES core_bgl_combat_encounter(encounter_id) ON DELETE CASCADE
+constraint|public|core_bgl_combat_participant|core_bgl_combat_participant_intended_check|c|t|CHECK ((intended_outcome = ANY (ARRAY['unhurt'::text, 'minor_wound'::text, 'serious_wound'::text, 'incapacitated'::text, 'surrendered'::text, 'escaped'::text, 'dead'::text])))
+constraint|public|core_bgl_combat_participant|core_bgl_combat_participant_pkey|p|t|PRIMARY KEY (participant_id)
+constraint|public|core_bgl_combat_participant|core_bgl_combat_participant_side_check|c|t|CHECK ((side = ANY (ARRAY['aggressor'::text, 'defender'::text])))
+constraint|public|core_bgl_combat_participant|core_bgl_combat_participant_status_check|c|t|CHECK ((status = ANY (ARRAY['pending'::text, 'applied'::text, 'failed'::text, 'abandoned'::text])))
+constraint|public|core_bgl_combat_participant|core_bgl_combat_participant_unique|u|t|UNIQUE (encounter_id, npc_form_id)
+constraint|public|core_bgl_combat_receipt|core_bgl_combat_receipt_encounter_fkey|f|t|FOREIGN KEY (encounter_id) REFERENCES core_bgl_combat_encounter(encounter_id) ON DELETE CASCADE
+constraint|public|core_bgl_combat_receipt|core_bgl_combat_receipt_gamets_check|c|t|CHECK ((gamets >= 0))
+constraint|public|core_bgl_combat_receipt|core_bgl_combat_receipt_kind_check|c|t|CHECK ((kind = ANY (ARRAY['outcome'::text, 'loot'::text])))
+constraint|public|core_bgl_combat_receipt|core_bgl_combat_receipt_pkey|p|t|PRIMARY KEY (receipt_id)
+constraint|public|core_bgl_combat_receipt|core_bgl_combat_receipt_status_check|c|t|CHECK ((status = ANY (ARRAY['applied'::text, 'partial'::text, 'failed'::text, 'refused'::text, 'unknown'::text])))
+constraint|public|core_bgl_combat_receipt|core_bgl_combat_receipt_unique|u|t|UNIQUE (operation_id, kind, subject_key)
+constraint|public|core_bgl_combat_transition|core_bgl_combat_transition_encounter_fkey|f|t|FOREIGN KEY (encounter_id) REFERENCES core_bgl_combat_encounter(encounter_id) ON DELETE CASCADE
+constraint|public|core_bgl_combat_transition|core_bgl_combat_transition_gamets_check|c|t|CHECK ((gamets >= 0))
+constraint|public|core_bgl_combat_transition|core_bgl_combat_transition_payload_check|c|t|CHECK ((jsonb_typeof(payload) = 'object'::text))
+constraint|public|core_bgl_combat_transition|core_bgl_combat_transition_pkey|p|t|PRIMARY KEY (transition_id)
+index|public|core_bgl_combat_encounter|core_bgl_combat_encounter_ancestry_idx|CREATE INDEX core_bgl_combat_encounter_ancestry_idx ON public.core_bgl_combat_encounter USING btree (playthrough_id, session_id, generation, context_sequence)
+index|public|core_bgl_combat_encounter|core_bgl_combat_encounter_key_unique|CREATE UNIQUE INDEX core_bgl_combat_encounter_key_unique ON public.core_bgl_combat_encounter USING btree (playthrough_id, encounter_key)
+index|public|core_bgl_combat_encounter|core_bgl_combat_encounter_pkey|CREATE UNIQUE INDEX core_bgl_combat_encounter_pkey ON public.core_bgl_combat_encounter USING btree (encounter_id)
+index|public|core_bgl_combat_encounter|core_bgl_combat_encounter_session_state_idx|CREATE INDEX core_bgl_combat_encounter_session_state_idx ON public.core_bgl_combat_encounter USING btree (playthrough_id, bound_session, state, encounter_id)
+index|public|core_bgl_combat_loot|core_bgl_combat_loot_encounter_idx|CREATE INDEX core_bgl_combat_loot_encounter_idx ON public.core_bgl_combat_loot USING btree (encounter_id, loot_id)
+index|public|core_bgl_combat_loot|core_bgl_combat_loot_pkey|CREATE UNIQUE INDEX core_bgl_combat_loot_pkey ON public.core_bgl_combat_loot USING btree (loot_id)
+index|public|core_bgl_combat_loot|core_bgl_combat_loot_unique|CREATE UNIQUE INDEX core_bgl_combat_loot_unique ON public.core_bgl_combat_loot USING btree (encounter_id, operation_id, source_form_id, recipient_form_id, item_plugin, item_base_id)
+index|public|core_bgl_combat_participant|core_bgl_combat_participant_npc_idx|CREATE INDEX core_bgl_combat_participant_npc_idx ON public.core_bgl_combat_participant USING btree (playthrough_id, npc_form_id, encounter_id)
+index|public|core_bgl_combat_participant|core_bgl_combat_participant_pkey|CREATE UNIQUE INDEX core_bgl_combat_participant_pkey ON public.core_bgl_combat_participant USING btree (participant_id)
+index|public|core_bgl_combat_participant|core_bgl_combat_participant_unique|CREATE UNIQUE INDEX core_bgl_combat_participant_unique ON public.core_bgl_combat_participant USING btree (encounter_id, npc_form_id)
+index|public|core_bgl_combat_receipt|core_bgl_combat_receipt_encounter_idx|CREATE INDEX core_bgl_combat_receipt_encounter_idx ON public.core_bgl_combat_receipt USING btree (encounter_id, kind, receipt_id)
+index|public|core_bgl_combat_receipt|core_bgl_combat_receipt_pkey|CREATE UNIQUE INDEX core_bgl_combat_receipt_pkey ON public.core_bgl_combat_receipt USING btree (receipt_id)
+index|public|core_bgl_combat_receipt|core_bgl_combat_receipt_playthrough_gamets_idx|CREATE INDEX core_bgl_combat_receipt_playthrough_gamets_idx ON public.core_bgl_combat_receipt USING btree (playthrough_id, gamets)
+index|public|core_bgl_combat_receipt|core_bgl_combat_receipt_unique|CREATE UNIQUE INDEX core_bgl_combat_receipt_unique ON public.core_bgl_combat_receipt USING btree (operation_id, kind, subject_key)
+index|public|core_bgl_combat_transition|core_bgl_combat_transition_encounter_idx|CREATE INDEX core_bgl_combat_transition_encounter_idx ON public.core_bgl_combat_transition USING btree (encounter_id, gamets, transition_id)
+index|public|core_bgl_combat_transition|core_bgl_combat_transition_pkey|CREATE UNIQUE INDEX core_bgl_combat_transition_pkey ON public.core_bgl_combat_transition USING btree (transition_id)
+index|public|core_bgl_combat_transition|core_bgl_combat_transition_playthrough_gamets_idx|CREATE INDEX core_bgl_combat_transition_playthrough_gamets_idx ON public.core_bgl_combat_transition USING btree (playthrough_id, gamets)
+table|public|core_bgl_combat_encounter|BASE TABLE
+table|public|core_bgl_combat_loot|BASE TABLE
+table|public|core_bgl_combat_participant|BASE TABLE
+table|public|core_bgl_combat_receipt|BASE TABLE
+table|public|core_bgl_combat_transition|BASE TABLE
+table|public|core_interact_composition|BASE TABLE

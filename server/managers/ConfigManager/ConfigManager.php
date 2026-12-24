@@ -291,6 +291,7 @@ class ConfigManager
                 'description' => strval($schema['description'] ?? ''),
                 'readonly' => !empty($schema['readonly']),
                 'global_only' => isset($globalOnly[$id]) || strval($schema['scope'] ?? '') === 'global',
+                'npc_only' => strval($schema['scope'] ?? '') === 'npc',
                 'options' => is_array($schema['values'] ?? null) ? array_values($schema['values']) : null,
             ];
             if (isset($schema['min']) && (is_int($schema['min']) || is_float($schema['min']))) {
@@ -332,7 +333,7 @@ class ConfigManager
         if ($definition === null) {
             throw new InvalidArgumentException('Unknown setting.');
         }
-        if ($definition['readonly']) {
+        if ($definition['readonly'] || !empty($definition['npc_only'])) {
             throw new InvalidArgumentException('This setting is read-only.');
         }
         if (isset(CommentChance::LABELS[$key]) && (!is_int($value) || $value < 0 || $value > 100)) {
@@ -473,7 +474,7 @@ class ConfigManager
     public function normaliseOverride(string $key, mixed $value): mixed
     {
         $definition = $this->definition($key);
-        if ($definition === null || $definition['readonly'] || $definition['global_only']) {
+        if ($definition === null || $definition['readonly'] || $definition['global_only'] || !empty($definition['npc_only'])) {
             throw new InvalidArgumentException('Unknown setting.');
         }
         $normalised = $this->normaliseValue($definition, $value);
@@ -502,6 +503,16 @@ class ConfigManager
     {
         $definition = $this->definition($key);
         $ignored = [];
+        if ($definition !== null && !empty($definition['npc_only'])) {
+            if (is_array($profileSettings) && array_key_exists($key, $profileSettings) && $profileSettings[$key] !== null) {
+                $ignored[] = 'profile';
+            }
+            if (is_array($npcSettings) && array_key_exists($key, $npcSettings) && $npcSettings[$key] !== null) {
+                return ['key' => $key, 'value' => $npcSettings[$key] === true, 'source' => 'npc', 'ignored' => $ignored];
+            }
+
+            return ['key' => $key, 'value' => $definition['default'] ?? false, 'source' => 'default', 'ignored' => $ignored];
+        }
         foreach (['npc' => $npcSettings, 'profile' => $profileSettings] as $source => $settings) {
             if (!is_array($settings) || !array_key_exists($key, $settings) || $settings[$key] === null) {
                 continue;
