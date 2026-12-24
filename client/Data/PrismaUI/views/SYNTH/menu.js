@@ -3813,8 +3813,13 @@
         if (byId('narrator-update-profile')) {
             byId('narrator-update-profile').onclick = () => {
                 if (!shown || shown !== state?.selected || dirty()) return;
+                const prevProfile = JSON.stringify(state?.dynamicProfile || null);
+                let sawBusy = false;
                 say('Updating dynamic profile for ' + name(shown) + '...');
-                press('narratorUpdateProfile', {}, null, next => !next.busy);
+                press('narratorUpdateProfile', {}, null, next => {
+                    if (next.busy) sawBusy = true;
+                    return !next.busy && (sawBusy || JSON.stringify(next.dynamicProfile || null) !== prevProfile);
+                });
             };
         }
         byId('narrator-retire').onclick = () => ask('retire', 'Retire ' + name(shown) + ' from this save? The server keeps it, ' +

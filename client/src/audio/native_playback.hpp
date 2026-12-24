@@ -185,11 +185,6 @@ public:
         return diary_playing_locked();
     }
 
-    [[nodiscard]] bool any_playing() const noexcept {
-        std::scoped_lock lock{mutex_};
-        return active_ != nullptr || !queued_.empty() || dub_.voice != nullptr || diary_playing_locked();
-    }
-
     [[nodiscard]] bool enqueue(NativeClip clip) {
         if (!clip.bytes || clip.bytes->empty() || clip.generation == 0 || clip.request_id.empty() ||
             clip.turn_id.empty() || clip.utterance_id.empty()) {

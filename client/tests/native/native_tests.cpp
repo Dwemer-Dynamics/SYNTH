@@ -2476,8 +2476,8 @@ void test_a108_4_vr_talking_objects_and_diary_audio() {
 
     // 1. A107-OBJ-5: VR advertises npc.object.v1; neither flat nor VR advertises retired narrator.object.v1.
 #if defined(_WIN32)
-    const auto flat_caps = client::ContextPublication::capabilities(core::RuntimeVariant::flat);
-    const auto vr_caps = client::ContextPublication::capabilities(core::RuntimeVariant::vr);
+    const auto flat_caps = client::ContextPublication::capabilities(core::RuntimeVariant::flat, false, false, false);
+    const auto vr_caps = client::ContextPublication::capabilities(core::RuntimeVariant::vr, false, false, false);
     CHECK(std::ranges::find(flat_caps, "npc.object.v1") != flat_caps.end());
     CHECK(std::ranges::find(vr_caps, "npc.object.v1") != vr_caps.end());
     CHECK(std::ranges::find(flat_caps, "narrator.object.v1") == flat_caps.end());
@@ -2521,6 +2521,26 @@ void test_a108_4_vr_talking_objects_and_diary_audio() {
     CHECK(vr_client.uses_object_npc_contract());
     CHECK(vr_client.initialize(2, false).status == client::RequestStatus::complete);
     CHECK(vr_client.object_npcs_ready());
+
+    // 2b. VR wire codec accepts npc_add list and register events on unbound v2 VR context.
+    {
+        protocol_native::EventContext vr_ctx{
+            "session:vr:objectnpc", "npc-add-vr-1", "turn-npc-add-vr-1", "vr",
+            "0.1.0", "1.2.72", 2, 0, {"dialogue.text", "npc.object.v1"}, 2};
+        const auto vr_list = protocol_native::encode_npc_add_list(vr_ctx, "playthrough-objectnpc");
+        const auto parsed_list = json::parse(vr_list);
+        CHECK(protocol_native::text(parsed_list, "runtime_variant") == "vr");
+        CHECK(protocol_native::text(parsed_list, "type") == "npc_add");
+        protocol_native::Identity vr_obj{
+            "playthrough-objectnpc", "fo4:vr_obj", "Fallout4.esm", 0x0001F25DU, 0x0001F25DU, "Radio", std::nullopt};
+        protocol_native::NarratorObjectRef vr_bind{
+            "Radio", "activator", "Fallout4.esm", 0x0001F25DU, "Fallout4.esm", 0x0001F25DU};
+        const auto vr_reg = protocol_native::encode_npc_add_register(
+            vr_ctx, "playthrough-objectnpc", vr_obj, vr_bind, "A crackly tabletop radio.", false, {});
+        const auto parsed_reg = json::parse(vr_reg);
+        CHECK(protocol_native::text(parsed_reg, "runtime_variant") == "vr");
+        CHECK(protocol_native::text(parsed_reg, "type") == "npc_add");
+    }
 
     // 3. PrivateNarrator: /narrator update parses to update_profile; /narrator object guides player to Item NPCs.
     const auto update_cmd = client::PrivateNarrator::parse("/narrator update");

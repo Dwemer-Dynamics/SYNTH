@@ -2650,14 +2650,15 @@ struct NpcHypnosisResult { bool changed{}; std::optional<NpcHypnosisUndo> undo; 
         return std::nullopt;
     }
 }
-// Object NPCs (protocol/v2/schemas/npc-add.schema.json): flat only and unbound (context_sequence 0), on a session that listed
+// Object NPCs (protocol/v2/schemas/npc-add.schema.json): flat or vr and unbound (context_sequence 0), on a session that listed
 // npc.object.v1. Register names one exact placed item by its identity (display_name is the locked name) and talking-object
 // binding; list asks for the playthrough's object NPCs, one status line each.
 inline void require_object_npc_context(const EventContext& context, std::string_view playthrough_id) {
-    if (context.protocol_version != 2 || context.runtime_variant != "flat" || context.context_sequence != 0 ||
+    if (context.protocol_version != 2 || (context.runtime_variant != "flat" && context.runtime_variant != "vr") ||
+        context.context_sequence != 0 ||
         std::ranges::find(context.capabilities, "npc.object.v1") == context.capabilities.end() || playthrough_id.empty() ||
         playthrough_id.size() > 128)
-        throw std::invalid_argument{"object npcs require a negotiated, unbound flat v2 context"};
+        throw std::invalid_argument{"object npcs require a negotiated, unbound flat or vr v2 context"};
 }
 inline bool valid_object_npc_voice_id(std::string_view value) noexcept {
     if (value.empty() || value.size() > 128 || value.find("..") != std::string_view::npos) return false;

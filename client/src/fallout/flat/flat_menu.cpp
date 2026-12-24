@@ -891,6 +891,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     if (event.life) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        stop_diary_audio();
         diary.back();
         return life.start(*owner, *event.life, target.session, previous.serial);
     }

@@ -2718,20 +2718,18 @@
                 control.append(option);
             };
             const kind = ['voice', 'player'].includes(key) ? 'tts' : key === 'vision' ? 'itt' : key === 'speech' ? 'stt' : 'llm';
-            const largeDefault = ['life', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_MEDIUMTERM'].includes(key);
-            if (current === null) add('', largeDefault ? 'Use Large Tasks Model' : 'Not Selected');
+            const largeDefault = key === 'life';
             if (key !== 'primary') add(0, group.id && (mode || key === 'vision') ? 'Use global' :
                 mode ? (mode[2] ? 'Use primary' : 'Use Standard') :
-                largeDefault ? (current === null ? 'Off' : 'Use Large Tasks Model') : 'Not selected');
+                largeDefault ? 'Use Large Tasks Model' : 'Not selected');
             for (const [id, label] of values[kind]) add(id, (label || 'Connector') + ' · #' + id);
-            const selectedKey = current === null ? '' : current;
-            if (!options.has(selectedKey)) add(selectedKey, current ? 'Unavailable · #' + current : (largeDefault ? 'Use Large Tasks Model' : 'Not selected'), true);
-            control.value = String(selectedKey);
+            if (!options.has(current)) add(current, current ? 'Unavailable · #' + current : (largeDefault ? 'Use Large Tasks Model' : 'Not selected'), true);
+            control.value = String(current);
             control.onchange = () => {
                 if (profileSaving || profileUncertain || (modelDraft && modelDraft.field !== key)) return;
-                const choice = control.value === '' ? null : Number(control.value);
+                const choice = Number(control.value);
                 modelDraft = choice === current ? null : { profile: group.id, field: key, choice,
-                    before: options.get(selectedKey), after: options.get(choice === null ? '' : choice) };
+                    before: options.get(current), after: options.get(choice) };
                 update();
                 message(modelDraft ? 'Review and save your selection or discard it.' : 'No selection changes.');
             };
