@@ -78,6 +78,7 @@
         const zeroList = el('div', { class: 'synth-sentiments-zero-list' });
         const zeroSummary = el('summary', { text: 'Zero Feelings (0)' });
         const zeroDetails = el('details', { class: 'synth-sentiments-zero', hidden: true }, zeroSummary, zeroList);
+        const fadeLine = el('p', { class: 'synth-sentiments-fade', hidden: true });
         const historyDetails = el('details', { class: 'synth-sentiments-history', hidden: true },
             el('summary', { text: 'Recent snapshots' }),
             el('ul', { class: 'synth-sentiments-history-list' })
@@ -98,6 +99,7 @@
             labelsRow,
             vectorList,
             zeroDetails,
+            fadeLine,
             actionsRow,
             recalcStatus,
             reportStatus,
@@ -161,39 +163,82 @@
 
             vectorList.replaceChildren();
             zeroList.replaceChildren();
+            const fadeRaw = data.fade;
+            const validFade = fadeRaw && typeof fadeRaw === 'object'
+                && fadeRaw.last && typeof fadeRaw.last.vector === 'object' && Array.isArray(fadeRaw.last.labels)
+                && Number.isSafeInteger(fadeRaw.elapsed_gamets) && typeof fadeRaw.elapsed === 'string'
+                && Number.isSafeInteger(fadeRaw.faded_percent) && typeof fadeRaw.fade_days === 'number';
+            const faded = validFade ? fadeRaw : null;
+            const wasValue = (dimension, currentValue) => {
+                if (!faded) return null;
+                const prev = Math.max(0, Math.min(100, Number(faded.last.vector[dimension]) || 0));
+                return prev > currentValue ? prev : null;
+            };
             const drawRow = (dimension, value) => {
+                const before = wasValue(dimension, value);
                 const bar = el('span', {
                     class: HOSTILE.has(dimension) ? 'synth-sentiment-bar is-hostile' : 'synth-sentiment-bar',
                 });
                 bar.style.width = `${value}%`;
+                const track = el('span', { class: 'synth-sentiment-track' });
+                if (before !== null) {
+                    const ghost = el('span', {
+                        class: HOSTILE.has(dimension) ? 'synth-sentiment-was is-hostile' : 'synth-sentiment-was',
+                    });
+                    ghost.style.width = `${before}%`;
+                    track.append(ghost);
+                }
+                track.append(bar);
                 return el('div', {
-                    class: 'synth-sentiment-row',
+                    class: before !== null ? 'synth-sentiment-row is-faded' : 'synth-sentiment-row',
                     role: 'img',
-                    'aria-label': `${dimension} ${value} of 100`,
+                    'aria-label': before === null
+                        ? `${dimension} ${value} of 100`
+                        : `${dimension} ${value} of 100, ${before} at the last interaction`,
                 },
                     el('span', { class: 'synth-sentiment-name', text: dimension }),
-                    el('span', { class: 'synth-sentiment-track' }, bar),
-                    el('span', { class: 'synth-sentiment-value', text: String(value) })
+                    track,
+                    el('span', { class: 'synth-sentiment-value', text: before === null ? String(value) : `${before}→${value}` })
                 );
             };
-            if (data.vector && typeof data.vector === 'object') {
+            if (data.status === 'learned' && data.vector && typeof data.vector === 'object') {
                 const entries = Object.entries(data.vector)
                     .map(([k, v]) => [k, Math.max(0, Math.min(100, Number(v) || 0))])
-                    .sort((a, b) => b[1] - a[1]);
-                const nonZero = entries.filter(([, value]) => value > 0);
-                const zero = entries.filter(([, value]) => value === 0);
-                for (const [dimension, value] of nonZero) {
+                    .sort((a, b) => (b[1] - a[1]) || ((wasValue(b[0], b[1]) || 0) - (wasValue(a[0], a[1]) || 0)));
+                const visible = entries.filter(([dimension, value]) => value > 0 || wasValue(dimension, value) !== null);
+                const zero = entries.filter(([dimension, value]) => value === 0 && wasValue(dimension, value) === null);
+                for (const [dimension, value] of visible) {
                     vectorList.append(drawRow(dimension, value));
                 }
                 for (const [dimension, value] of zero) {
                     zeroList.append(drawRow(dimension, value));
                 }
-                vectorList.hidden = nonZero.length === 0;
+                vectorList.hidden = visible.length === 0;
                 zeroSummary.textContent = `Zero Feelings (${zero.length})`;
                 zeroDetails.hidden = zero.length === 0;
+                if (faded) {
+                    const labelNames = items => items.map(item => typeof item?.displayName === 'string' ? item.displayName : String(item?.type ?? '')).filter(Boolean);
+                    const thenLabels = labelNames(faded.last.labels);
+                    const nowLabels = labelNames(labels);
+                    const changed = thenLabels.join('|') !== nowLabels.join('|')
+                        ? ` Labels at the last interaction: ${thenLabels.length ? thenLabels.join(', ') : 'none'}.`
+                        : '';
+                    const days = `${faded.fade_days} game ${faded.fade_days === 1 ? 'day' : 'days'}`;
+                    fadeLine.textContent = faded.elapsed_gamets === 0
+                        ? 'Last interaction with the player: just now; nothing has faded yet.'
+                        : `Last interaction with the player: ${faded.elapsed} of game time ago. `
+                            + (faded.fade_days === 0
+                                ? 'Fade Time is off, so nothing fades.'
+                                : `Since then the feelings have faded ${faded.faded_percent}% of the way to zero (Fade Time ${days}); pale bars show the values at that interaction.`)
+                            + changed;
+                    fadeLine.hidden = false;
+                } else {
+                    fadeLine.hidden = true;
+                }
             } else {
                 vectorList.hidden = true;
                 zeroDetails.hidden = true;
+                fadeLine.hidden = true;
             }
 
             const history = Array.isArray(data.history) ? data.history : [];
@@ -235,6 +280,7 @@
                 if (disposed) return;
                 vectorList.hidden = true;
                 zeroDetails.hidden = true;
+                fadeLine.hidden = true;
                 stateBadge.textContent = 'Unavailable';
                 statusLine.textContent = `Could not load sentiment relationships (${safeMessage(error, 'request failed')}).`;
             }

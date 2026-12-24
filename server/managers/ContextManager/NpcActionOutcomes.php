@@ -21,6 +21,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Synth\Managers\ActionsManager\ActionDefinitions;
 use Synth\Managers\ActionsManager\ActionReceipt;
+use Synth\Managers\ActionsManager\ConsumeAction;
 use Throwable;
 
 final class NpcActionOutcomes
@@ -56,6 +57,7 @@ final class NpcActionOutcomes
         'out_of_reach' => 'the entrance was out of reach',
         'actors_unavailable' => 'the actor was unavailable',
         'helper_unavailable' => 'the travel helper was unavailable',
+        'item_missing' => 'you carry none left',
     ];
 
     /**
@@ -142,6 +144,20 @@ final class NpcActionOutcomes
             . 'Mention one only when it fits the conversation.';
 
         return "\n\n<action_outcomes>\n" . $head . "\n" . implode("\n", $lines) . "\n</action_outcomes>";
+    }
+
+    /**
+     * Renders one unfulfilled-intent outcome line, using the specific missing-consumable wording when $intent was
+     * produced by ConsumeAction::missingIntent().
+     */
+    public static function unfulfilledOutcomeLine(string $intent): string
+    {
+        $missing = ConsumeAction::missingIntentItem($intent);
+        $line = $missing !== null
+            ? ConsumeAction::promptOutcomeLine($missing)
+            : 'You meant to act (' . $intent . '), but no game action was carried out.';
+
+        return '  <outcome>' . htmlspecialchars($line, ENT_QUOTES | ENT_XML1, 'UTF-8') . '</outcome>';
     }
 
     /**

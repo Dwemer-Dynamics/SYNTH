@@ -528,11 +528,16 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .npcs-page .synth-sentiments-vector, .npcs-page .synth-sentiments-zero-list { display: grid; gap: 6px; }
 .npcs-page .synth-sentiments-vector[hidden] { display: none; }
 .npcs-page .synth-sentiment-row { display: grid; grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr) 2.5rem; align-items: center; gap: 8px; font-size: .82rem; }
+.npcs-page .synth-sentiment-row.is-faded { grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr) 3.8rem; }
 .npcs-page .synth-sentiment-name { overflow-wrap: anywhere; }
-.npcs-page .synth-sentiment-track { display: block; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
-.npcs-page .synth-sentiment-bar { display: block; height: 100%; background: #86efac; border-radius: 999px; }
+.npcs-page .synth-sentiment-track { position: relative; display: block; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.npcs-page .synth-sentiment-bar { position: relative; display: block; height: 100%; background: #86efac; border-radius: 999px; }
 .npcs-page .synth-sentiment-bar.is-hostile { background: #fca5a5; }
+.npcs-page .synth-sentiment-was { position: absolute; left: 0; top: 0; height: 100%; background: rgba(134, 239, 172, .3); border-radius: 999px; }
+.npcs-page .synth-sentiment-was.is-hostile { background: rgba(252, 165, 165, .3); }
 .npcs-page .synth-sentiment-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--synth-text-muted); }
+.npcs-page .synth-sentiments-fade { margin: 4px 0 0; color: var(--synth-text-muted); font-size: .8rem; }
+.npcs-page .synth-sentiments-fade[hidden] { display: none; }
 .npcs-page .synth-sentiments-zero { margin: 4px 0 0; }
 .npcs-page .synth-sentiments-zero[hidden] { display: none; }
 .npcs-page .synth-sentiments-zero > summary { cursor: pointer; color: var(--synth-text-muted); font-size: .82rem; }

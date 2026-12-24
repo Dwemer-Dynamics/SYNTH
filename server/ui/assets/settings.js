@@ -284,7 +284,7 @@ const synthSettingsLayout = (() => {
                 ['INTERACT_MAX_STEPS', {min: 1, max: 5, more: true, help: 'Most effects one Interact recipe may have. A recipe with more is not offered to the NPC.'}],
                 ['INTERACT_NPC_REACTION', {help: 'The NPC answers the action you describe. Off, the NPC only remembers it, and Interact recipes do not run.'}],
                 ['INTERACT_RATE_PER_MINUTE', {min: 1, max: 30, more: true}]]]]],
-            ['Drunk NPCs', '🍺', [['', 'Hours on this card are game hours.', [
+            ['Drunk NPCs', '🍺', [['', ['Hours on this card are game hours. What a drunk NPC is told about itself: ', ['Prompts Manager', '/configuration', {tab: 'prompts', prompt: 'npc_drunk'}], '.'], [
                 ['NPC_DRUNK_ENABLED', {help: 'NPCs who drink too much alcohol talk and act drunk for a while.'}],
                 ['NPC_DRUNK_DRINKS', {min: 1, max: 20, help: 'Alcoholic drinks within the window that make an NPC drunk.'}],
                 ['NPC_DRUNK_WINDOW_HOURS', {min: 1, max: 24, unit: 'hours', help: 'Game hours in which those drinks must be taken.'}],

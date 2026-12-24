@@ -71,7 +71,7 @@ final class SentimentManager
     /**
      * Returns the current feelings of $npcId toward the player at $gamets, or null when no snapshot exists.
      *
-     * @return array{vector: array<string, int>, labels: list<array<string, mixed>>, evaluations: int, gamets: int, updated_gamets: int}|null
+     * @return array{vector: array<string, int>, labels: list<array<string, mixed>>, evaluations: int, gamets: int, updated_gamets: int, fade: array<string, mixed>|null}|null
      */
     public static function currentTowardPlayer(
         string $playthroughId,
@@ -92,6 +92,7 @@ final class SentimentManager
             'evaluations' => (int) ($snapshot['state']['interactions'] ?? 0),
             'gamets' => $at,
             'updated_gamets' => (int) $snapshot['cursor_gamets'],
+            'fade' => SentimentReport::fade($snapshot['state'], $at, $parameters ?? new SentimentParameters()),
         ];
     }
 
@@ -179,7 +180,11 @@ final class SentimentManager
             $block = self::promptBlock(null, $playthroughId, $npcId, $gamets, $npcName, $playerName, $db);
 
             return $block === null ? '' : "\n\n<sentiments>\n{$block}\n</sentiments>";
-        } catch (\Throwable) {
+        } catch (\Throwable $exception) {
+            if (class_exists(\Synth\Lib\Logger::class)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'SentimentManager', "Sentiment feelings left out of turn prompt: {$exception->getMessage()}");
+            }
+
             return '';
         }
     }

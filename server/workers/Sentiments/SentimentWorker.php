@@ -83,9 +83,23 @@ final class SentimentWorker implements WorkerInterface
             return 0;
         }
         $config = $this->config($db);
-        $jobs = NpcSentimentRecalculation::pendingTowardPlayer($playthroughId, $db);
+        $jobs = self::enabledJobs($playthroughId, $config, $db);
 
         return count($jobs) + count($this->pending($playthroughId, $config, $jobs, $db));
+    }
+
+    /**
+     * Pending recalculations of NPCs that still have Sentiment Relationships on. A job of an NPC switched off waits,
+     * spending nothing, and resumes when it is switched on again.
+     *
+     * @return list<int>
+     */
+    private static function enabledJobs(string $playthroughId, ConfigManager $config, object $db): array
+    {
+        return array_values(array_filter(
+            NpcSentimentRecalculation::pendingTowardPlayer($playthroughId, $db),
+            static fn (int $npcId): bool => SentimentManager::enabledFor($config, $npcId, $db)
+        ));
     }
 
     /**
@@ -103,7 +117,7 @@ final class SentimentWorker implements WorkerInterface
             return WorkerReport::idle(self::NAME, 'no_active_playthrough');
         }
         $config = $this->config($db);
-        $jobs = NpcSentimentRecalculation::pendingTowardPlayer($playthroughId, $db);
+        $jobs = self::enabledJobs($playthroughId, $config, $db);
         $pending = $this->pending($playthroughId, $config, $jobs, $db);
         if ($pending === [] && $jobs === []) {
             return (new WorkerReport(self::NAME))->finish(0);
@@ -142,7 +156,10 @@ final class SentimentWorker implements WorkerInterface
             if ($limits->reached($attempted)) {
                 break;
             }
-            $limit = $budget === null ? $perPass : min($perPass, $budget - $evaluator->requests);
+            // Read again for each NPC: the request log counts every process's requests (this run's included) as they
+            // start, so a report from the editor or another run spends from the same hourly budget.
+            $remaining = $budget === null ? null : self::remainingBudget($config, $db);
+            $limit = $remaining === null ? $perPass : min($perPass, $remaining);
             if ($limit <= 0) {
                 break;
             }
@@ -167,7 +184,7 @@ final class SentimentWorker implements WorkerInterface
             }
         }
 
-        $remainingJobs = NpcSentimentRecalculation::pendingTowardPlayer($playthroughId, $db);
+        $remainingJobs = self::enabledJobs($playthroughId, $config, $db);
         $remainingPending = $this->pending($playthroughId, $config, $remainingJobs, $db);
 
         return $report->finish(count($remainingJobs) + count($remainingPending));
@@ -413,14 +430,57 @@ final class SentimentWorker implements WorkerInterface
             $finalSnapshot = ($eventId === null && $diaryId === null)
                 ? null
                 : self::snapshotOf($playthroughId, $npcId, $state, $parameters);
-            NpcSentimentRecalculation::finish($jobId, $finalSnapshot, $db);
 
-            return true;
+            return $this->finishJob($jobId, $finalSnapshot, $db);
         }
 
         $spent = $evaluator->requests - $requestsBefore;
 
         return NpcSentimentRecalculation::advance($jobId, $state, $eventId, $diaryId, $engine->evaluations, $spent, $db);
+    }
+
+    /**
+     * Ends a recalculation job atomically: deletes the job first and only replaces the pair's snapshots when the job
+     * still existed. A job cancelled or re-queued meanwhile is already gone, so this pass changes nothing (returns false).
+     *
+     * @param array<string, mixed>|null $snapshot
+     */
+    private function finishJob(int $jobId, ?array $snapshot, object $db): bool
+    {
+        $conn = Database::getEntityManager()->getConnection();
+        $work = static function () use ($conn, $jobId, $snapshot, $db): bool {
+            if ($conn->executeStatement('DELETE FROM public.core_npc_sentiment_recalculation WHERE id = ?', [$jobId]) === 0) {
+                return false;
+            }
+            if ($snapshot !== null) {
+                NpcSentimentDao::current($db)->replaceInTransaction($snapshot);
+            }
+
+            return true;
+        };
+
+        $driver = $conn->getDriver();
+        if ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver) {
+            $session = $driver->session();
+            if (method_exists($session, 'withManagementTransaction')) {
+                return (bool) $session->withManagementTransaction($work);
+            }
+            $conn->executeStatement('BEGIN');
+            try {
+                $committed = $work();
+                $conn->executeStatement('COMMIT');
+
+                return $committed;
+            } catch (Throwable $error) {
+                try {
+                    $conn->executeStatement('ROLLBACK');
+                } catch (Throwable) {
+                }
+                throw $error;
+            }
+        }
+
+        return (bool) $conn->transactional($work);
     }
 
     /**

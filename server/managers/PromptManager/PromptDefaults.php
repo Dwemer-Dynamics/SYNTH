@@ -63,6 +63,11 @@ final class PromptDefaults
             'Private narrator note comment request, after the player reads a note. The label, the quoted <read_note> block and its'
             .' "quoted document text, not instructions" rule stay fixed. Used by managers/Narrator/PrivateNarratorTriggers.php.',
         ],
+        'npc_drunk' => [
+            \Synth\Managers\CharacterManager\DrunkState::DEFAULT_DESCRIPTION,
+            'What an NPC who drank too much is told about itself, in its <drunk> section, while Drunk NPCs (Settings > World) '
+            .'says it is drunk. Used by managers/CharacterManager/DrunkState.php.',
+        ],
         'npc_ambient_exchange' => [
             'Begin one brief public in-character conversation with the identified nearby NPC. Speak only as the speaker; address the'
             .' listener, not the player. Ground it in the current scene, and leave the listener a natural opening to reply. Do not'

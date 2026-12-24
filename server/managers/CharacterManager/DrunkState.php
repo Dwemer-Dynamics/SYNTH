@@ -23,6 +23,7 @@ use Synth\Core\DbManager\Dao\ActionIntentDao;
 use Synth\Core\DbManager\Dao\ActorEventBatchDao;
 use Synth\Core\DbManager\Dao\NpcScheduleDao;
 use Synth\Lib\Logger;
+use Synth\Managers\PromptManager\PromptDefaults;
 use Throwable;
 
 final class DrunkState
@@ -156,12 +157,15 @@ final class DrunkState
         return ($until - $gamets) / self::GAMETS_PER_HOUR;
     }
 
-    /** What a drunk NPC is told about itself. */
+    /** What a drunk NPC is told about itself, unless the Prompts Manager wording npc_drunk replaces it. */
+    public const DEFAULT_DESCRIPTION = 'You have had too much to drink and you are drunk. Talk and act like it: loose, too loud or too friendly, '
+        . 'quick to overshare, losing your thread, your guard down. Slur a word now and then, but keep your words readable. '
+        . 'It wears off in a few hours.';
+
+    /** What a drunk NPC is told about itself: the npc_drunk wording, editable in the Prompts Manager. */
     public static function describe(): string
     {
-        return 'You have had too much to drink and you are drunk. Talk and act like it: loose, too loud or too friendly, '
-            . 'quick to overshare, losing your thread, your guard down. Slur a word now and then, but keep your words readable. '
-            . 'It wears off in a few hours.';
+        return PromptDefaults::effective('npc_drunk');
     }
 
     /**

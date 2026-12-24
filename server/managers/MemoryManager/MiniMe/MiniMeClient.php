@@ -15,6 +15,9 @@ final class MiniMeClient
     /** @var \Closure(string, string): (string|false) Posts JSON to a URL and returns the body; replaced by tests. */
     private readonly \Closure $post;
 
+    /** @var list<array{path: string, duration_ms: float, http_code: int, status: string, error: ?string, label: ?string}> */
+    private array $calls = [];
+
     /**
      * @param array<string, mixed>|null $settings FEATURES.MEMORY_EMBEDDING; read from the runtime when null.
      * @param \Closure(string, string): (string|false)|null $post Replaces the HTTP call; used by tests.
@@ -22,6 +25,22 @@ final class MiniMeClient
     public function __construct(private readonly ?array $settings = null, ?\Closure $post = null)
     {
         $this->post = $post ?? self::httpPost(...);
+    }
+
+    /**
+     * Returns per-call diagnostics for the most recent embed() or analyze() invocation.
+     *
+     * @return list<array{path: string, duration_ms: float, http_code: int, status: string, error: ?string, label: ?string}>
+     */
+    public function lastCalls(): array
+    {
+        return $this->calls;
+    }
+
+    /** Sum of per-call durations in milliseconds for the most recent invocation. */
+    public function totalDurationMs(): float
+    {
+        return round(array_sum(array_column($this->calls, 'duration_ms')), 2);
     }
 
     /**
@@ -39,13 +58,27 @@ final class MiniMeClient
      */
     public function embed(string $text): ?array
     {
+        $this->calls = [];
         $url = $this->url();
         $text = trim($text);
         if ($url === null || $text === '' || strlen($text) > 65536 || !mb_check_encoding($text, 'UTF-8')) {
+            $this->calls[] = ['path' => 'embed', 'duration_ms' => 0.0, 'http_code' => 0, 'status' => 'disabled', 'error' => null, 'label' => null];
             return null;
         }
+        $started = hrtime(true);
         $body = ($this->post)($url . '/embed', json_encode(['text' => $text], JSON_THROW_ON_ERROR));
-        return self::vector($body);
+        $durationMs = round((hrtime(true) - $started) / 1_000_000, 2);
+        $vector = self::vector($body);
+        $this->calls[] = [
+            'path' => 'embed',
+            'duration_ms' => $durationMs,
+            'http_code' => $body === false ? 0 : 200,
+            'status' => $vector !== null ? 'ok' : ($body === false ? 'http_error' : 'invalid_body'),
+            'error' => $vector !== null ? null : ($body === false ? 'request_failed' : 'invalid_embedding'),
+            'label' => null,
+        ];
+
+        return $vector;
     }
 
     /**
@@ -54,6 +87,7 @@ final class MiniMeClient
      */
     public function analyze(string $text, bool $classify, \Closure $assertActive, int $timeoutMs = 400): array
     {
+        $this->calls = [];
         $answers = ['trigger' => null, 'embedding' => null, 'http_code' => 0];
         $url = $this->url();
         $text = trim($text);
@@ -65,12 +99,15 @@ final class MiniMeClient
         $multi = curl_multi_init();
         $handles = [];
         $bodies = [];
+        $startedAt = [];
+        $recorded = [];
         try {
             $json = json_encode(['text' => $text], JSON_THROW_ON_ERROR);
             $paths = $classify ? ['memory-trigger', 'embed'] : ['embed'];
             foreach ($paths as $path) {
                 $handle = curl_init($url . '/' . $path);
                 $bodies[$path] = '';
+                $startedAt[$path] = hrtime(true);
                 curl_setopt_array($handle, [
                     CURLOPT_POST => true,
                     CURLOPT_POSTFIELDS => $json,
@@ -96,28 +133,77 @@ final class MiniMeClient
                 $assertActive();
                 $status = curl_multi_exec($multi, $running);
                 while ($info = curl_multi_info_read($multi)) {
-                    $code = curl_getinfo($info['handle'], CURLINFO_RESPONSE_CODE);
-                    if ($info['handle'] === $handles['embed']) {
-                        $answers['http_code'] = (int) $code;
+                    $path = $info['handle'] === $handles['embed'] ? 'embed' : 'memory-trigger';
+                    $code = (int) curl_getinfo($info['handle'], CURLINFO_RESPONSE_CODE);
+                    $durationMs = round((hrtime(true) - $startedAt[$path]) / 1_000_000, 2);
+                    if ($path === 'embed') {
+                        $answers['http_code'] = $code;
                     }
-                    if ($info['result'] !== CURLE_OK || $code !== 200) {
+                    if ($info['result'] !== CURLE_OK) {
+                        $callStatus = $info['result'] === CURLE_OPERATION_TIMEDOUT ? 'timeout' : 'curl_error';
+                        $recorded[$path] = [
+                            'path' => $path,
+                            'duration_ms' => $durationMs,
+                            'http_code' => $code,
+                            'status' => $callStatus,
+                            'error' => curl_strerror($info['result']),
+                            'label' => null,
+                        ];
                         continue;
                     }
-                    if ($info['handle'] === $handles['embed']) {
+                    if ($code !== 200) {
+                        $recorded[$path] = [
+                            'path' => $path,
+                            'duration_ms' => $durationMs,
+                            'http_code' => $code,
+                            'status' => 'http_error',
+                            'error' => "HTTP {$code}",
+                            'label' => null,
+                        ];
+                        continue;
+                    }
+                    if ($path === 'embed') {
                         $answers['embedding'] = self::vector($bodies['embed']);
+                        $recorded[$path] = [
+                            'path' => $path,
+                            'duration_ms' => $durationMs,
+                            'http_code' => $code,
+                            'status' => $answers['embedding'] !== null ? 'ok' : 'invalid_body',
+                            'error' => $answers['embedding'] !== null ? null : 'invalid_embedding',
+                            'label' => null,
+                        ];
                     } else {
                         $payload = json_decode($bodies['memory-trigger'], true, 16);
-                        $answers['trigger'] = match ($payload['label'] ?? null) {
+                        $label = is_string($payload['label'] ?? null) ? $payload['label'] : null;
+                        $answers['trigger'] = match ($label) {
                             'TRIGGER' => true,
                             'NO_TRIGGER' => false,
                             default => null,
                         };
+                        $recorded[$path] = [
+                            'path' => $path,
+                            'duration_ms' => $durationMs,
+                            'http_code' => $code,
+                            'status' => $answers['trigger'] !== null ? 'ok' : 'invalid_body',
+                            'error' => $answers['trigger'] !== null ? null : 'invalid_trigger_label',
+                            'label' => $label,
+                        ];
                     }
                 }
                 if ($running && $status === CURLM_OK && curl_multi_select($multi, 0.05) === -1) {
                     usleep(1000);
                 }
             } while ($running && $status === CURLM_OK);
+            foreach ($paths as $path) {
+                $this->calls[] = $recorded[$path] ?? [
+                    'path' => $path,
+                    'duration_ms' => round((hrtime(true) - $startedAt[$path]) / 1_000_000, 2),
+                    'http_code' => 0,
+                    'status' => 'incomplete',
+                    'error' => 'no_response',
+                    'label' => null,
+                ];
+            }
             $assertActive();
             return $answers;
         } finally {
