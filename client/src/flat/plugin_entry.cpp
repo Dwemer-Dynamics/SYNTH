@@ -69,6 +69,7 @@
 #include "fallout/flat/FlatLookAt.h"
 #include "fallout/flat/FlatActorPositions.h"
 #include "fallout/flat/FlatAutomationState.h"
+#include "fallout/flat/FlatBglEncounters.h"
 #include "fallout/flat/FlatCharacterSpawn.h"
 #include "fallout/flat/FlatNpcTravel.h"
 #include "fallout/flat/FlatPerceptionScan.h"
@@ -403,6 +404,11 @@ void bind_runtime_to_game_thread() {
     });
     runtime->set_positions_pump(synth::FlatActorPositions::read);
     runtime->set_automation_state_pump(synth::FlatAutomationState::read);
+    runtime->set_bgl_encounter_pump([](std::string_view method, const synth::json::Value& params) {
+        auto outcome = synth::FlatBglEncounters::handle(method, params);
+        return synth::runtime::IFalloutRuntime::BglEncounterOutcome{
+            outcome.ok, std::move(outcome.result), std::move(outcome.error)};
+    });
     // NPC editor (npc.travel, npc.say): a line goes to the same exact-speech queue as SYNTHNative.SpeakExact, only for the
     // named live NPC of this playthrough.
     runtime->set_npc_editor_pumps(synth::FlatNpcTravel::start, [](const synth::NpcTravel::Request& request, std::string_view text) {
@@ -519,6 +525,7 @@ void retire_session(bool discard_speech = false) noexcept {
     if (runtime && !session->stop_local_speech(*runtime, discard_speech))
         REX::WARN("SYNTH speech: local ownership cleanup failed during retirement");
     synth::FlatActorPositions::observeBarter(0);
+    synth::FlatBglEncounters::reset();
     synth::core::quest_choices.cancel();
     session_save_epoch = 0;
     session->request_stop();
@@ -564,6 +571,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatGiftMenu::retire();
     synth::adapters::commonlib::FlatConversationApproach::retire();
     synth::adapters::commonlib::FlatSocialVisit::retire();
+    synth::FlatBglEncounters::reset();
     synth::ui::Chatbox::close();
     synth::ui::ControlMenu::invalidate();
     // In-game chat panel (P48): nothing of the retired session stays on the panel or the status HUD.

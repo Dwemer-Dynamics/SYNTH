@@ -105,7 +105,11 @@ BglPage BglPage::decode(std::string_view argBody, const json::Value& argExpected
             }
             result.rows.emplace_back(std::move(display));
         } else {
-            if (row.as_object().size() != 4 || text(row, "kind", 64).empty())
+            const auto kind = text(row, "kind", 64);
+            // Known display kinds include thought, diary, letter, deal, move, conversation, meeting, encounter, and inception.
+            const bool valid_kind = !kind.empty() &&
+                kind.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
+            if (row.as_object().size() != 4 || !valid_kind)
                 throw std::invalid_argument{"invalid Background Life entry"};
             (void)text(row, "date", 32);
             (void)text(row, "title", 512);

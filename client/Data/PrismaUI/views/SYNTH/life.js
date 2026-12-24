@@ -461,7 +461,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
 
     // CHIM 4 entry labels; other server kinds read with a capital first letter.
     const kinds = {thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move',
-        conversation: 'Conversation', meeting: 'Meeting', inception: 'Start'};
+        conversation: 'Conversation', meeting: 'Meeting', encounter: 'Encounter', inception: 'Start'};
 
     function appendEntry(row) {
         const item = document.createElement('article'), kind = document.createElement('span');
