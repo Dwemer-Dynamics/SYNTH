@@ -1234,12 +1234,6 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
         if (strtolower(trim(strval($candidateLine['action'] ?? ''))) !== 'rolecommand') {
             continue;
         }
-        $cmdName = strtolower(trim(strval(
-            $candidateLine['command_name'] ?? $candidateLine['metadata']['command_name'] ?? $candidateLine['text'] ?? ''
-        )));
-        if ($cmdName !== 'consume') {
-            continue;
-        }
         $missing = synth_precheck_consume_missing_item($candidateLine);
         if ($missing !== null) {
             $lines[$idx]['_synth_consume_missing_item'] = $missing;
@@ -1404,13 +1398,42 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
  */
 function synth_precheck_consume_missing_item(array $line): ?string
 {
-    $requestEvent = \Synth\Bootstrap::requestEvent();
-    $event = $requestEvent['json'] ?? null;
+    $db = \Synth\Bootstrap::db() ?? null;
+    if (!$db || !function_exists('synth_protocol_record_action_intent')) {
+        return null;
+    }
+    $serverCode = trim(strval($line['command_name'] ?? $line['metadata']['command_name'] ?? $line['text'] ?? ''));
+    if ($serverCode === '') {
+        return null;
+    }
+    if (function_exists('getFunctionCodeName')) {
+        $resolved = getFunctionCodeName($serverCode);
+        if (is_string($resolved) && $resolved !== '') {
+            $serverCode = $resolved;
+        }
+    }
+    if ($serverCode !== \Synth\Managers\ActionsManager\ConsumeAction::CODE) {
+        return null;
+    }
+    if (!synth_jev_action_code_allowed($serverCode)) {
+        return null;
+    }
+    $clientCaps = is_array(\Synth\Bootstrap::config('SYNTH_CLIENT_CAPABILITIES') ?? null)
+        ? \Synth\Bootstrap::config('SYNTH_CLIENT_CAPABILITIES')
+        : [];
+    if (!in_array('action.consume', $clientCaps, true)) {
+        return null;
+    }
+    $event = \Synth\Bootstrap::requestEvent()['json'] ?? null;
     if (!is_array($event) || intval($event['protocol_version'] ?? 1) !== 2) {
         return null;
     }
-    $capabilities = is_array($event['capabilities'] ?? null) ? $event['capabilities'] : [];
-    if (!in_array('action.consume', $capabilities, true)) {
+    if (($event['type'] ?? '') === 'trigger'
+        && ($event['payload']['kind'] ?? '') === 'rechat'
+        && !synth_rechat_action_code_allowed($serverCode)) {
+        return null;
+    }
+    if (!synth_protocol_supports_consumption($event)) {
         return null;
     }
     $targetName = trim(strval($line['target'] ?? $line['metadata']['target'] ?? ''));
@@ -1424,8 +1447,7 @@ function synth_precheck_consume_missing_item(array $line): ?string
     if ($consumeItem === '' || strlen($consumeItem) > 255) {
         return null;
     }
-    $db = \Synth\Bootstrap::db();
-    $actor = synth_protocol_resolve_actor($db, $event, strval($line['speaker'] ?? ''), 'npc');
+    $actor = synth_protocol_response_speaker(strval($line['speaker'] ?? ''));
     if (!is_array($actor) || isset($actor['kind'])) {
         return null;
     }
