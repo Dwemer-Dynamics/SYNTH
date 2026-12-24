@@ -161,7 +161,9 @@ namespace Synth\Drivers\Tts\Drivers {
         }
         $endTimeTrans = microtime(true)-$startTimeTrans;
 
+        if (!\\Synth\\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
         file_put_contents(SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".txt", trim($textString) . "\n\rtotal call time:" . (microtime(true) - $starTime) . " ms\n\rffmpeg transcoding: $endTimeTrans secs\n\rsize of wav ($size)\n\rfunction tts($textString,$mood=\"cheerful\",$stringforhash)");
+        }
         \Synth\Bootstrap::append('DEBUG_DATA', (microtime(true) - $starTime)." secs in melotts call");
         return "soundcache/" . md5(trim($stringforhash)) . ".wav";
 

@@ -280,6 +280,10 @@ final class VoicePreviewManager
         $prevSkipHooks = $hadSkipHooks ? \Synth\Bootstrap::config('SYNTH_SKIP_TEXT_HOOKS') : null;
         $hadOmitLogs = \Synth\Bootstrap::exists('SYNTH_OMIT_TTS_PAYLOAD_LOGS');
         $prevOmitLogs = $hadOmitLogs ? \Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS') : null;
+        $hadHooks = \Synth\Bootstrap::exists('HOOKS');
+        $prevHooks = $hadHooks ? \Synth\Bootstrap::config('HOOKS') : null;
+        $hadTrainAudio = \Synth\Bootstrap::exists('DEVELOP_STORE_AUDIO_FOR_TRANING');
+        $prevTrainAudio = $hadTrainAudio ? \Synth\Bootstrap::config('DEVELOP_STORE_AUDIO_FOR_TRANING') : null;
 
         \Synth\Bootstrap::set('SYNTH_NAME', $name);
         \Synth\Bootstrap::set('PATCH_OVERRIDE_VOICE', synth_resolve_tts_voice_reference($voice, [
@@ -293,6 +297,16 @@ final class VoicePreviewManager
         if ($privateText) {
             \Synth\Bootstrap::set('SYNTH_SKIP_TEXT_HOOKS', true);
             \Synth\Bootstrap::set('SYNTH_OMIT_TTS_PAYLOAD_LOGS', true);
+            \Synth\Bootstrap::set('DEVELOP_STORE_AUDIO_FOR_TRANING', false);
+            if (is_array($prevHooks)) {
+                $strippedHooks = $prevHooks;
+                foreach (array_keys($strippedHooks) as $hookKey) {
+                    if (stripos((string) $hookKey, 'TEXTMODIFIER') !== false) {
+                        unset($strippedHooks[$hookKey]);
+                    }
+                }
+                \Synth\Bootstrap::set('HOOKS', $strippedHooks);
+            }
         }
 
         $directory = $this->enginePath . 'soundcache';
@@ -318,6 +332,16 @@ final class VoicePreviewManager
                     \Synth\Bootstrap::set('SYNTH_OMIT_TTS_PAYLOAD_LOGS', $prevOmitLogs);
                 } else {
                     \Synth\Bootstrap::forget('SYNTH_OMIT_TTS_PAYLOAD_LOGS');
+                }
+                if ($hadHooks) {
+                    \Synth\Bootstrap::set('HOOKS', $prevHooks);
+                } else {
+                    \Synth\Bootstrap::forget('HOOKS');
+                }
+                if ($hadTrainAudio) {
+                    \Synth\Bootstrap::set('DEVELOP_STORE_AUDIO_FOR_TRANING', $prevTrainAudio);
+                } else {
+                    \Synth\Bootstrap::forget('DEVELOP_STORE_AUDIO_FOR_TRANING');
                 }
             }
         }

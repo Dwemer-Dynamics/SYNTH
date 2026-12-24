@@ -90,8 +90,19 @@ final class NarratorDynamicProfile
             if (!NarratorDynamicProfileEntity::storageReady($db)) {
                 return [];
             }
+            $setting = NarratorDynamicProfileEntity::setting($playthroughId, $definitionId, $db);
+            if (!$setting['enabled'] || $setting['fields'] === []) {
+                return [];
+            }
+            $raw = NarratorDynamicProfileEntity::latestForState($playthroughId, $stateId, $definitionId, $sourceRevisionId, $db) ?? [];
+            $filtered = [];
+            foreach ($setting['fields'] as $field) {
+                if (isset($raw[$field]) && trim($raw[$field]) !== '') {
+                    $filtered[$field] = $raw[$field];
+                }
+            }
 
-            return NarratorDynamicProfileEntity::latestForState($playthroughId, $stateId, $definitionId, $sourceRevisionId, $db) ?? [];
+            return $filtered;
         } catch (\Throwable) {
             return [];
         }

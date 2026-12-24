@@ -157,7 +157,9 @@ namespace Synth\Drivers\Tts\Drivers {
 			}
 			$endTimeTrans = microtime(true)-$startTimeTrans;
 			
+            if (!\\Synth\\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
             file_put_contents(SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".txt", trim($textString) . "\n$FFMPEG_FILTER\n\rtotal call time:" . (microtime(true) - $starTime) . " ms\n\rffmpeg transcoding: $endTimeTrans secs\n\rsize of wav ($size)\n\rfunction tts($textString,$mood=\"cheerful\",$stringforhash)");
+            }
 			\Synth\Bootstrap::append('DEBUG_DATA', (microtime(true) - $starTime)." secs in Piper-TTS call, voice id={$voice} / {$speaker_name} / {$speaker_id}.");
 
 			/* if (isset(\Synth\Bootstrap::config("DEVELOP_STORE_AUDIO_FOR_TRANING")) && \Synth\Bootstrap::config("DEVELOP_STORE_AUDIO_FOR_TRANING")) {
@@ -172,7 +174,9 @@ namespace Synth\Drivers\Tts\Drivers {
 		} else {
 			Logger::error("PiperTTS: error occurred. ".__FILE__." ".__LINE__." ".__FUNCTION__);
 			$textString.=print_r($http_response_header,true);
+			if (!\\Synth\\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
 			file_put_contents(SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".err", trim($textString));
+			}
             return false;
 			
 		}

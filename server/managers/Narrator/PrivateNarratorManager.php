@@ -123,7 +123,8 @@ final class PrivateNarratorManager
         };
         if (in_array($payload['action'], ['select', 'retire', 'accept_offer', 'state'], true) && is_int($stateId) && $stateId > 0) {
             $activeLane = $lane ?? $this->lane();
-            $this->recordDiaryTarget($activeLane['playthrough_id'], $stateId, $payload['action'] === 'state');
+            $confirmed = in_array($payload['action'], ['state', 'select', 'accept_offer'], true);
+            $this->recordDiaryTarget($activeLane['playthrough_id'], $stateId, $confirmed, $payload['action'] === 'state');
         }
         $this->emitState($stateId, $payload['cursor'] ?? null, transcriptOf: $ownTranscript, addressed: $addressed);
         $this->output->complete();
@@ -187,16 +188,30 @@ final class PrivateNarratorManager
     }
 
     // Keeps core_narrator_diary_target synced with the lane's settled or staged narrator selection (#711).
-    private function recordDiaryTarget(string $playthroughId, int $stateId, bool $confirmed): void
+    private function recordDiaryTarget(string $playthroughId, int $stateId, bool $confirmed, bool $pruneAfterSave = false): void
     {
         $sessionId = $this->narrators->sessionId();
         if ($sessionId === '' || $stateId < 1) {
             return;
         }
+        $rewindGamets = 0;
+        if ($pruneAfterSave) {
+            try {
+                $ctx = ($this->context)();
+                if (is_array($ctx)) {
+                    $rewindGamets = intval($ctx['gamets'] ?? ($ctx['world']['gamets'] ?? 0));
+                }
+            } catch (\Throwable) {
+                $rewindGamets = 0;
+            }
+        }
         try {
-            $this->legacy(static function () use ($playthroughId, $sessionId, $stateId, $confirmed): void {
+            $this->legacy(static function () use ($playthroughId, $sessionId, $stateId, $confirmed, $rewindGamets): void {
                 if (NarratorDiary::storageReady()) {
                     NarratorDiary::target($playthroughId, $sessionId, $stateId, $confirmed);
+                    if ($rewindGamets > 0) {
+                        NarratorDiary::discardAfterSave($playthroughId, $rewindGamets);
+                    }
                 }
             });
         } catch (\Throwable) {

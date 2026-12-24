@@ -17,13 +17,19 @@
     if (location.hash.startsWith('#narrator/')) {
         const parts = location.hash.slice('#narrator/'.length).split('/');
         if (parts.length === 2 && parts[0] && parts[1]) {
-            embedded = true;
-            scope = {
-                playthrough_id: decodeURIComponent(parts[0]),
-                session_id: decodeURIComponent(parts[1]),
-            };
-            container.dataset.playthroughId = scope.playthrough_id;
-            container.dataset.sessionId = scope.session_id;
+            try {
+                const playthroughId = decodeURIComponent(parts[0]);
+                const sessionId = decodeURIComponent(parts[1]);
+                if (playthroughId && sessionId) {
+                    embedded = true;
+                    scope = { playthrough_id: playthroughId, session_id: sessionId };
+                    container.dataset.playthroughId = scope.playthrough_id;
+                    container.dataset.sessionId = scope.session_id;
+                }
+            } catch {
+                embedded = false;
+                scope = null;
+            }
         }
     } else if (container.dataset.playthroughId && container.dataset.sessionId) {
         scope = {

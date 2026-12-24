@@ -80,7 +80,9 @@ namespace Synth\Drivers\Tts\Drivers {
 			return "soundcache/" . md5(trim($stringforhash)) . ".wav";
 		} else {
 			$textString.=print_r($http_response_header,true);
+			if (!\\Synth\\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
 			file_put_contents(SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".err", trim($textString));
+			}
             return false;
 
 		}
