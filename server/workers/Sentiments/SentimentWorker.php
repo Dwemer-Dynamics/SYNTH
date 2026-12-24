@@ -227,6 +227,7 @@ final class SentimentWorker implements WorkerInterface
         if ($id === null) {
             return null;
         }
+        require_once dirname(__DIR__, 2) . '/core/dbmanager/SharedApiKeyStore.php';
 
         return JevDecisionsDriver::connector($id);
     }

@@ -527,7 +527,7 @@ final class NpcSentimentDao
         $limit = max(1, min(500, $limit));
         $sql = <<<'SQL'
             SELECT dr.history_event_id AS id,
-                   COALESCE(di.reason, 'diary') AS source,
+                   COALESCE(di.diary_role, 'diary') AS source,
                    COALESCE(e.gamets, 0) AS gamets,
                    0 AS gametm,
                    dr.result_payload

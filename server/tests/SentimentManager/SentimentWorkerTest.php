@@ -443,6 +443,50 @@ final class SentimentWorkerTest extends DatabaseTestCase
         self::assertInstanceOf(SentimentWorker::class, WorkerRegistry::create(SentimentWorker::NAME));
     }
 
+    public function testNullMenuDialogueEmitsSkipCursorItemAndAdvances(): void
+    {
+        $sources = new \Synth\Managers\SentimentManager\SentimentSources(
+            $this->piper,
+            'Piper',
+            'Nate',
+            [$this->piper => 'Piper', $this->nick => 'Nick']
+        );
+        $row = [
+            'id' => 999,
+            'type' => 'menu_dialogue',
+            'gamets' => 1500,
+            'gametm' => 0,
+            'recorded_at' => '2026-01-01 00:00:00+00',
+            'payload' => ['text' => 'GREETING_TOPIC', 'speaker' => 'Piper'],
+        ];
+        $items = $sources->items([$row], [], time());
+        self::assertCount(1, $items);
+        self::assertSame('skip', $items[0]['kind']);
+        self::assertSame(999, $items[0]['cursor']['event']);
+    }
+
+    public function testFindWrittenDiariesAfterQueriesDiaryRoleOnBoundActor(): void
+    {
+        $conn = Database::getEntityManager()->getConnection();
+        $actorId = (int) $conn->fetchOne(
+            "INSERT INTO public.core_actor_identity (game, playthrough_id, full_form_id, origin_plugin, display_name)
+             VALUES ('fo4', ?, '0x00002F1F', 'Fallout4.esm', 'Piper') RETURNING id",
+            [self::PLAYTHROUGH]
+        );
+        $conn->executeStatement('UPDATE public.core_npc SET actor_identity_id = ? WHERE id = ?', [$actorId, $this->piper]);
+
+        $dao = \Synth\Core\DbManager\Dao\NpcSentimentDao::current($this->db);
+        $diaries = $dao->findWrittenDiariesAfter(self::PLAYTHROUGH, $this->piper, 0, 0, 0, 10);
+        self::assertSame([], $diaries);
+    }
+
+    public function testResolveConnectorLoadsSharedApiKeyStoreCleanly(): void
+    {
+        $config = ConfigManager::forSession($this->db);
+        $resolved = SentimentWorker::resolveConnector($config, $this->db);
+        self::assertTrue(class_exists(\Synth\Core\SharedApiKeyStore::class) || $resolved === null);
+    }
+
     private function setNpcOverride(int $npcId, string $key, mixed $value): void
     {
         $conn = Database::getEntityManager()->getConnection();

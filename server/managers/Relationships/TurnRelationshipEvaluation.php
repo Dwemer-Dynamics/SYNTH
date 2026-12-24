@@ -111,6 +111,12 @@ final class TurnRelationshipEvaluation
             }
         }
 
+        // When Sentiments owns NPC -> player evaluation for this NPC, yield player-only legacy updates; NPC -> NPC stays active.
+        if (!$isNpcToNpcConversation && $npcId && function_exists('synth_relationship_should_yield_player_evaluation')
+            && synth_relationship_should_yield_player_evaluation(\Synth\Bootstrap::db(), $npcId, true)) {
+            return;
+        }
+
         // Check if RelationshipLLM is configured
         $useRelLLM = synthRelationshipUsesDedicatedConnector();
 

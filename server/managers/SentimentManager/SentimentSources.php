@@ -57,6 +57,7 @@ final class SentimentSources
             if ($kind === 'line') {
                 $line = $this->line($row);
                 if ($line === null) {
+                    $items[] = ['kind' => 'skip', 'events' => [$row]];
                     continue;
                 }
                 $chainKey = $row['chain_id'] ?? ('event:' . $row['id']);

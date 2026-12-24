@@ -327,7 +327,8 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
     $body = [];
     if ($method === 'POST' || $method === 'DELETE') {
-        if (PHP_SAPI !== 'cli' && !LocalAccess::allows($_SERVER)) {
+        $allowedHosts = function_exists('synthManagementConfiguredHosts') ? synthManagementConfiguredHosts() : [];
+        if (PHP_SAPI !== 'cli' && !LocalAccess::allows($_SERVER, $allowedHosts)) {
             \synthApiRefuse(403, 'Local access required', 'forbidden');
 
             return;
