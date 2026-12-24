@@ -8,7 +8,7 @@ require_once dirname(__DIR__).'/Fixtures/DatabaseTestCase.php';
 // schema, and concurrent, transactional or killed runs stay consistent.
 final class SchemaMigrationOwnerTest extends DatabaseTestCase
 {
-    /** @var list<string> Strictly pinned list of all 104 shipped schema migrations in sorted order. */
+    /** @var list<string> Strictly pinned list of all 112 shipped schema migrations in sorted order. */
     private const SHIPPED_VERSIONS = [
         'Synth\\Migrations\\Version20261117000000',
         'Synth\\Migrations\\Version20261117100000',
@@ -120,6 +120,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         'Synth\\Migrations\\Version20270301100000',
         'Synth\\Migrations\\Version20270301100100',
         'Synth\\Migrations\\Version20270302100000',
+        'Synth\\Migrations\\Version20270305100000',
+        'Synth\\Migrations\\Version20270305110000',
     ];
     private const BASELINE = self::SHIPPED_VERSIONS[0];
     private const LATER = 'Synth\\Migrations\\Version29990101000001';
@@ -340,8 +342,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     {
         $result = $this->bootstrap();
         self::assertSame(0, $result['exit'], $result['output']);
-        self::assertCount(110, self::SHIPPED_VERSIONS);
-        self::assertSame('Synth\\Migrations\\Version20270302100000', self::latestShippedVersion());
+        self::assertCount(112, self::SHIPPED_VERSIONS);
+        self::assertSame('Synth\\Migrations\\Version20270305110000', self::latestShippedVersion());
         self::assertStringContainsString('schema migrations recorded: '.count(self::SHIPPED_VERSIONS).' (latest '.self::latestShippedVersion().')', $result['output']);
         self::assertSame(self::SHIPPED_VERSIONS, array_keys($this->recorded()));
     }
@@ -755,10 +757,11 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
             SELECT writer, count(*) AS objects FROM (
                 SELECT xmin::text AS writer FROM public.core_catalog_version WHERE catalog_key <> 'fallout4_content_pack' AND catalog_key NOT LIKE 'pack:%'
                 UNION ALL SELECT xmin::text FROM public.core_prompt
-                UNION ALL SELECT xmin::text FROM public.core_config_setting WHERE scope = 'general' AND config_key = ANY({$baselineIds}::text[])
+                -- Bootstrap refreshes PROMPT_CONTEXT_OPTIONS defaults after migrations.
+                UNION ALL SELECT xmin::text FROM public.core_config_setting WHERE scope = 'general' AND config_key = ANY({$baselineIds}::text[]) AND config_key <> 'PROMPT_CONTEXT_OPTIONS'
                 -- Migration 91 (Version20270116100000) seeds PerformSong after the baseline's savepoint.
                 UNION ALL SELECT xmin::text FROM public.core_action WHERE code_name <> 'PerformSong'
-                UNION ALL SELECT xmin::text FROM public.core_profiles
+                -- Migration 97 (Version20270125120000) normalizes default profile metadata after the baseline's savepoint.
                 UNION ALL SELECT xmin::text FROM pg_namespace WHERE nspname IN ('synth', 'plugins')
                 UNION ALL SELECT c.xmin::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                  WHERE n.nspname IN ('synth', 'synth_meta')
@@ -844,6 +847,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         // sequences and regenerated article entry_id values; every other table, view, function and sequence must match.
         $reapplied = self::installFingerprint($this->pg());
         $reimportKeys = [
+            // Re-running Version20270125120000 after revert sets AUTO_DIARY_WAIT_ENABLED on stripped default metadata.
+            'rows public.core_profiles' => true,
             'rows public.core_worldknowledge_article' => true,
             'sequence public.bio_template_actor_map_id_seq' => true,
             'sequence public.worldknowledge_entry_id_seq' => true,

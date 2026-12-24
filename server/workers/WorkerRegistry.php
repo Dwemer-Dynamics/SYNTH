@@ -26,6 +26,7 @@ use Synth\Workers\Player2\Player2HealthWorker;
 use Synth\Workers\Profiles\DynamicProfileWorker;
 use Synth\Workers\Profiles\ProfileAutofillWorker;
 use Synth\Workers\Relationships\RelationshipWorker;
+use Synth\Workers\Sentiments\SentimentWorker;
 use Synth\Workers\GameplayWorldKnowledge\GameplayWorldKnowledgeWorker;
 use Synth\Workers\RumorJudge\RumorJudgeWorker;
 use Synth\Workers\RumorScan\RumorScanWorker;
@@ -43,6 +44,7 @@ final class WorkerRegistry
         MemoryEmbeddingWorker::NAME => MemoryEmbeddingWorker::class,
         MiddleTermWorker::NAME => MiddleTermWorker::class,
         RelationshipWorker::NAME => RelationshipWorker::class,
+        SentimentWorker::NAME => SentimentWorker::class,
         DynamicProfileWorker::NAME => DynamicProfileWorker::class,
         BiographyAutofillWorker::NAME => BiographyAutofillWorker::class,
         BglTrackWorker::NAME => BglTrackWorker::class,
@@ -78,6 +80,7 @@ final class WorkerRegistry
             MemoryEmbeddingWorker::NAME,
             MiddleTermWorker::NAME,
             RelationshipWorker::NAME,
+            SentimentWorker::NAME,
             DynamicProfileWorker::NAME,
             BiographyAutofillWorker::NAME,
             BglTrackWorker::NAME,
