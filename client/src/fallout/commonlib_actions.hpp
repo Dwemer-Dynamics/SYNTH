@@ -774,19 +774,21 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
 #if defined(SYNTH_WITH_F4SEVR)
         return {runtime::RuntimeActionStatus::unsupported_runtime, "go_through requires the flat adapter"};
 #else
-        if (menu_mode_active() || request.cancellation.is_cancelled())
-            return {runtime::RuntimeActionStatus::unavailable, "go_through paused by menu or cancelled"};
-        if (actor->IsDead(false) || actor->IsDeleted() || actor->IsDisabled() || !actor->Get3D() || actor->IsInCombat() ||
-            (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
-            return {runtime::RuntimeActionStatus::rejected, "actor cannot go through a door in the current state"};
-        const auto door = FlatLoadDoors::resolve_door(*actor, request.form, request.form_plugin, request.target_name);
-        if (!door || !door->door || !door->far_door)
-            return {runtime::RuntimeActionStatus::rejected, "entrance_unavailable: load door is missing, locked or unlinked"};
-        FlatOrderAction::end_for_travel(actor->GetFormID());
         runtime::RuntimeActionRequest route{runtime::RuntimeActionName::go_through, request.actor, {},
             request.cancellation, request.deadline, request.action_id};
-        route.form = door->far_door->GetFormID();
         route.target_name = request.target_name;
+        if (!FlatNpcAction::has_pending(request.action_id)) {
+            if (menu_mode_active() || request.cancellation.is_cancelled())
+                return {runtime::RuntimeActionStatus::unavailable, "go_through paused by menu or cancelled"};
+            if (actor->IsDead(false) || actor->IsDeleted() || actor->IsDisabled() || !actor->Get3D() || actor->IsInCombat() ||
+                (actor->niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage)) != 0)
+                return {runtime::RuntimeActionStatus::rejected, "actor cannot go through a door in the current state"};
+            const auto door = FlatLoadDoors::resolve_door(*actor, request.form, request.form_plugin, request.target_name);
+            if (!door || !door->door || !door->far_door)
+                return {runtime::RuntimeActionStatus::rejected, "entrance_unavailable: load door is missing, locked or unlinked"};
+            FlatOrderAction::end_for_travel(actor->GetFormID());
+            route.form = door->far_door->GetFormID();
+        }
         auto moved = FlatNpcAction::apply(*actor, route);
         if (moved.status == runtime::RuntimeActionStatus::succeeded && !moved.pending) {
             runtime::RuntimeOrderObservation obs;

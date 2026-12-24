@@ -379,6 +379,11 @@ public:
         if (!std::isfinite(hour) || hour<0.0F || hour>=24.0F || !std::isfinite(days) || days<0.0F || days>=4.0e6F) return std::nullopt;
         return std::pair{static_cast<std::uint32_t>(days),static_cast<std::uint16_t>(std::min(1439,static_cast<int>(hour*60.0F)))};
     }
+    static bool has_pending(std::string_view action_id) {
+        if (action_id.empty()) return false;
+        std::scoped_lock lock{mutex_};
+        return job_ && !job_->consumed && job_->action == action_id;
+    }
     static runtime::RuntimeActionResult apply(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
         using Status=runtime::RuntimeActionStatus;
         using Name=runtime::RuntimeActionName;
