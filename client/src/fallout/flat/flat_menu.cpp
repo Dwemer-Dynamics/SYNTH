@@ -1074,13 +1074,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                     }
                     if (action_name == "spectatorGet") {
                         wheel_api->enqueue({WheelApiWorker::Kind::spectator_get, previous.serial, req_id,
-                            "api/v1/edit/config/player.spectator", "", ""});
+                            "api/v1/edit/npc/spectator/settings", "", ""});
                     } else {
                         const auto* on_val = parsed.find("on");
                         if (!on_val || !on_val->is_bool()) return true;
                         const auto body = json::write(json::Value::Object{{"value", on_val->as_bool()}}, {1024, 4, 256, 8, 8});
                         wheel_api->enqueue({WheelApiWorker::Kind::spectator_patch, previous.serial, req_id,
-                            "api/v1/edit/config/player.spectator", "", body});
+                            "api/v1/edit/npc/spectator/settings", "", body});
                     }
                     return true;
                 }
@@ -1149,9 +1149,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                     return delivered || !view || epoch != serial;
                 }
 
-                // One-shot per-line Speech Mode or Shortcut Mode override on send/sendDirect/sendAuto:
+                // One-shot per-line Speech Mode or Shortcut Mode override on send/sendDirect/sendAuto/untargetedSend:
                 // extract and strip extra keys so MenuBridgeCodec validates cleanly.
-                if (action_name == "send" || action_name == "sendDirect" || action_name == "sendAuto") {
+                if (action_name == "send" || action_name == "sendDirect" || action_name == "sendAuto" ||
+                    action_name == "untargetedSend") {
                     auto obj = parsed.as_object();
                     auto strip_field = [&](std::string_view key) -> std::string {
                         for (auto it = obj.begin(); it != obj.end(); ++it) {

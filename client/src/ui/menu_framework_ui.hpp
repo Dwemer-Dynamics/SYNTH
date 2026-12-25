@@ -1176,7 +1176,7 @@ inline void __stdcall render_chatbox() {
         const auto& target = chatbox_draft->target;
         const char* target_instruction = "No NPC selected. Using the current chat mode.";
         if ((!target || target->manual_chat) && ChatPanel::get().status().privateChat) {
-            target_instruction = "Private chat active. Type /narrator npcs to return.";
+            target_instruction = "Private chat active. Use the Narrator tab to switch back to NPCs.";
         } else if (target && target->manual_chat && control_menu.status().audience == "everyone") {
             target_instruction = "Everyone active. Nearby listeners are chosen at Send.";
         } else if (target) {
@@ -1192,7 +1192,7 @@ inline void __stdcall render_chatbox() {
                 for (const auto& [name, text] : narrator_page.entries)
                     ImGuiMCP::TextWrapped("%s: %s", name.c_str(), text.c_str());
             ImGuiMCP::EndChild();
-            ImGuiMCP::TextDisabled(narrator_page.older ? "Type /narrator older for the previous page." : "Beginning of transcript.");
+            ImGuiMCP::TextDisabled(narrator_page.older ? "Older pages are available in the Narrator panel." : "Beginning of transcript.");
             if (ImGuiMCP::Button("Hide transcript##SYNTH.Narrator")) narrator_transcript.hide();
         }
         if (chatbox_draft->target) {

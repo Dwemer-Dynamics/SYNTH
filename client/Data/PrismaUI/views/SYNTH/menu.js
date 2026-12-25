@@ -2396,11 +2396,15 @@
         if (trimmed[0] === '@') return {kind: 'narrator', text: rest};
         if (trimmed[0] === '>') return {kind: 'direct', text: rest};
         if (trimmed[0] === '#') return {kind: 'cheat', text: rest};
-        if (trimmed[0] === '?') return {kind: 'assistant', text: rest};
+        if (trimmed[0] === '?' && Boolean(session?.assistantOffered)) return {kind: 'assistant', text: rest};
         return null;
     }
 
     function routeShortcut(shortcut) {
+        if (shortcut.kind === 'assistant') {
+            byId('send-status').textContent = 'Assistant is not available in-game on this server.';
+            return true;
+        }
         if (shortcut.kind === 'sceneNote') {
             if (!can('standingNoteSave')) return false;
             note.value = shortcut.text;

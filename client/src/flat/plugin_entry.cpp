@@ -13,6 +13,7 @@
 #include "fallout/flat/flat_confirmation_view.hpp"
 #include "fallout/flat/flat_plugins_view.hpp"
 #include "fallout/flat/flat_server_page.hpp"
+#include "ui/server_page_url.hpp"
 #include "fallout/flat/flat_dialogue_subtitles.hpp"
 #include "fallout/flat/flat_rest_events.hpp"
 #include "fallout/flat/flat_radio_probe.hpp"
@@ -2066,7 +2067,13 @@ void pump_runtime_impl(bool& dub_checked) {
                 if (!recipient.manual_chat && recipient.form_id != 0) {
                     accepted = session->submit_prompt(std::move(scene), recipient, std::move(text));
                 } else if (untargeted || recipient.form_id == 0) {
-                    accepted = session->submit_text(std::move(scene), std::move(text), nullptr, nullptr, suggested);
+                    if (!recipient.conversation_mode.empty()) {
+                        auto draft = recipient;
+                        draft.conversation_model_slot = current.selection.model_slot;
+                        accepted = session->submit_text(std::move(scene), std::move(text), &draft, nullptr, suggested);
+                    } else {
+                        accepted = session->submit_text(std::move(scene), std::move(text), nullptr, nullptr, suggested);
+                    }
                 } else {
                     // Typed admission retains the opening controls, honoring a one-shot mode override when set.
                     auto draft = recipient;
@@ -2163,7 +2170,11 @@ void pump_runtime_impl(bool& dub_checked) {
                         if (request->kind == Kind::server_player_diary) url += "&diary=1";
                         if (!playthrough.empty() && playthrough != "unknown") url += "&playthrough=" + playthrough;
                         if (!flat_server_page::request(url, menu_generation)) {
-                            ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                            if (synth::ui::is_frameable_server_page_url(url)) {
+                                ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                            } else {
+                                session->open_control_panel(Page::player);
+                            }
                         }
                         return;
                     }
@@ -2366,13 +2377,20 @@ void pump_runtime_impl(bool& dub_checked) {
         using MenuKind = flat_menu::MenuRequest::Kind;
         std::optional<flat_menu::MenuRequest> menu_action;
         if (menu_request && menu_request->kind == MenuKind::portrait &&
-            (now > wheel_portrait_after + std::chrono::seconds{1} || (!menu_input && regular_dialogue_blocked)))
+            (now > wheel_portrait_after + std::chrono::seconds{1} || (!menu_input && external_dialogue_blocked)))
             menu_request.reset();
         if (menu_request && !menu_input && (menu_request->kind != MenuKind::portrait || now >= wheel_portrait_after)) {
-            menu_action = std::exchange(menu_request, std::nullopt);
-            if (menu_action->target.session.is_cancelled() || menu_action->target.session.generation() != runtime->generation() ||
-                (regular_dialogue_blocked && menu_action->kind != MenuKind::halt && menu_action->kind != MenuKind::continue_speaking))
-                menu_action.reset();
+            const bool immediate_kind = menu_request->kind == MenuKind::halt ||
+                menu_request->kind == MenuKind::continue_speaking;
+            // Wait for our own SYNTHPause to finish closing (!menu_mode) before dispatching world actions,
+            // while cancelling cleanly if an external menu/dialogue took over.
+            if (menu_request->target.session.is_cancelled() ||
+                menu_request->target.session.generation() != runtime->generation() ||
+                (external_dialogue_blocked && !immediate_kind)) {
+                menu_request.reset();
+            } else if (immediate_kind || (!menu_mode && !regular_dialogue_blocked)) {
+                menu_action = std::exchange(menu_request, std::nullopt);
+            }
         }
         const auto menu_kind = [&](MenuKind kind) { return menu_action && menu_action->kind == kind; };
         // Wheel and chat actions reuse SYNTH Control's deferred target path with the flat menu's recipient.

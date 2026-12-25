@@ -31,6 +31,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 require_once dirname(__DIR__, 3) . '/managers/ConfigManager/ConfigManager.php';
 
 use Synth\Core\DbManager\Dao\ActorIdentityDao;
+use Synth\Core\DbManager\Dao\SpectatorPolicyDao;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\Npc;
 use Synth\Managers\BglManager\BglRoster;
@@ -50,8 +51,9 @@ if (!isset($route, $method)) {
         header('X-Content-Type-Options: nosniff');
     }
     $isWheelLookup = $route === 'edit/npc/wheel/settings';
+    $isSpectator = $route === 'edit/npc/spectator/settings';
     $matchedId = null;
-    if (!$isWheelLookup) {
+    if (!$isWheelLookup && !$isSpectator) {
         if (preg_match('#^edit/npc/([1-9][0-9]{0,9})/settings$#D', (string) $route, $match) !== 1 || (int) $match[1] > 2147483647) {
             synthApiRefuse(404, 'Route not found', 'not_found');
             return;
@@ -152,9 +154,9 @@ if (!isset($route, $method)) {
             } else {
                 $playthrough = $relationships['playthrough_id'];
                 $form = '0x' . strtoupper(substr((string) ($identity['full_form_id'] ?? ''), 2));
-                $plugin = (string) ($identity['plugin'] ?? '');
+                $plugin = (string) ($identity['origin_plugin'] ?? $identity['plugin'] ?? '');
                 foreach (BglEnrollment::roster(null, $playthrough, false, BglRoster::MAX_LISTED) as $row) {
-                    if (strtoupper((string) ($row['npc_form_id'] ?? '')) === $form
+                    if (strcasecmp((string) ($row['npc_form_id'] ?? ''), $form) === 0
                         && strcasecmp((string) ($row['npc_plugin'] ?? ''), $plugin) === 0
                         && ($row['state'] ?? '') === 'enrolled') {
                         $bglEnabled = true;
@@ -272,6 +274,49 @@ if (!isset($route, $method)) {
         synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
 
+        if ($isSpectator) {
+            $dao = SpectatorPolicyDao::current(\Synth\Bootstrap::db());
+            if ($method === 'PATCH') {
+                $refusal = \Synth\Lib\RequestBody::refusalStatus($_SERVER, 4096);
+                if ($refusal !== null) {
+                    synthApiRefuse($refusal, $refusal === 411 ? 'Content-Length is required.' : 'The request body is too large.');
+                    return;
+                }
+                \Synth\Lib\RequestBody::limit(4096);
+                $raw = \Synth\Lib\RequestBody::read();
+                $body = is_string($raw) ? json_decode($raw, true) : null;
+                if (!is_array($body) || !is_bool($body['value'] ?? null)) {
+                    synthApiRefuse(400, 'A boolean value is required', 'invalid_request');
+                    return;
+                }
+                $want = $body['value'];
+                $snapshot = $dao->inTransaction(static fn (): array => $dao->snapshot());
+                $epoch = is_string($body['epoch'] ?? null) ? $body['epoch'] : $snapshot['epoch'];
+                $revision = is_string($body['revision'] ?? null) ? $body['revision'] : $snapshot['revision'];
+                $res = $dao->compareAndSet($epoch, $revision, $want);
+                if (!empty($res['conflict'])) {
+                    synthApiRefuse(409, 'Spectator setting changed since it was read', 'stale_revision');
+                    return;
+                }
+                $policy = $res['policy'];
+                synthApiSend(200, [
+                    'ok' => true,
+                    'value' => (bool) $policy['enabled'],
+                    'epoch' => $policy['epoch'],
+                    'revision' => $policy['revision'],
+                ]);
+                return;
+            }
+            $policy = $dao->inTransaction(static fn (): array => $dao->snapshot());
+            synthApiSend(200, [
+                'ok' => true,
+                'value' => (bool) $policy['enabled'],
+                'epoch' => $policy['epoch'],
+                'revision' => $policy['revision'],
+            ]);
+            return;
+        }
+
         if ($isWheelLookup) {
             $matchedId = Npc::editorIdForActor(\Synth\Bootstrap::db(), $wheelPlaythrough, $wheelActor, $wheelPlugin, $wheelRuntime);
             if ($matchedId === null) {
@@ -287,7 +332,13 @@ if (!isset($route, $method)) {
         }
 
         if ($method === 'PATCH') {
-            $raw = \Synth\Lib\RequestBody::read(65536);
+            $refusal = \Synth\Lib\RequestBody::refusalStatus($_SERVER, 65536);
+            if ($refusal !== null) {
+                synthApiRefuse($refusal, $refusal === 411 ? 'Content-Length is required.' : 'The request body is too large.');
+                return;
+            }
+            \Synth\Lib\RequestBody::limit(65536);
+            $raw = \Synth\Lib\RequestBody::read();
             $body = is_string($raw) ? json_decode($raw, true) : null;
             if (!is_array($body) || !is_string($body['key'] ?? null) || !is_bool($body['on'] ?? null) || !array_key_exists('expected', $body)) {
                 synthApiRefuse(400, 'Invalid switch update', 'invalid_request');
@@ -296,23 +347,23 @@ if (!isset($route, $method)) {
             $key = $body['key'];
             $want = $body['on'];
             $expected = $body['expected'];
-            $before = $buildSettings($npc);
-            if (!is_array($before['wheel']) || !array_key_exists($key, $before['wheel'])) {
-                synthApiRefuse(400, 'Unsupported switch', 'invalid_request');
-                return;
-            }
-            $current = $before['wheel'][$key];
-            if ($current['reason'] !== '') {
-                synthApiRefuse(409, $current['reason'], 'conflict');
-                return;
-            }
-            if ($current['expected'] !== $expected) {
-                synthApiRefuse(409, 'Setting changed since it was read', 'stale_revision');
-                return;
-            }
 
             $conn = \Synth\Core\DbManager\Database::getEntityManager()->getConnection();
             if ($key === 'bgl.enabled') {
+                $before = $buildSettings($npc);
+                if (!is_array($before['wheel']) || !array_key_exists($key, $before['wheel'])) {
+                    synthApiRefuse(400, 'Unsupported switch', 'invalid_request');
+                    return;
+                }
+                $current = $before['wheel'][$key];
+                if ($current['reason'] !== '') {
+                    synthApiRefuse(409, $current['reason'], 'conflict');
+                    return;
+                }
+                if ($current['expected'] !== $expected) {
+                    synthApiRefuse(409, 'Setting changed since it was read', 'stale_revision');
+                    return;
+                }
                 $rel = $before['relationships'];
                 $identity = $before['identity'];
                 if ($rel === null || $identity === null) {
@@ -331,38 +382,75 @@ if (!isset($route, $method)) {
                     }
                 } else {
                     $form = '0x' . strtoupper(substr((string) ($identity['full_form_id'] ?? ''), 2));
-                    $plugin = (string) ($identity['plugin'] ?? '');
+                    $plugin = (string) ($identity['origin_plugin'] ?? $identity['plugin'] ?? '');
                     BglRoster::remove($rel['playthrough_id'], $form, $plugin);
                 }
-            } elseif ($key === 'dynamic_profile') {
-                $conn->executeStatement(
-                    'UPDATE public.core_npc SET dynamic_profile = ? WHERE id = ?',
-                    [$want ? 1 : 0, $matchedId]
-                );
-            } elseif ($key === 'memory.compact_scene_history') {
-                $meta = $object($npc['metadata'] ?? null);
-                $meta['COMPACT_NPC_CONTEXT_HISTORY'] = $want;
-                $conn->executeStatement(
-                    'UPDATE public.core_npc SET metadata = CAST(? AS jsonb) WHERE id = ?',
-                    [json_encode($meta, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), $matchedId]
-                );
             } else {
-                $ext = $object($npc['extended_data'] ?? null);
-                if ($key === 'diary.auto.enabled') {
-                    $ext['auto_diary_enabled'] = $want ? 1 : 0;
-                } elseif ($key === 'dialogue.private_thoughts.enabled') {
-                    $ext[PrivateThoughts::SETTING_KEY] = $want;
-                } elseif ($key === 'memory.middle_term.enabled') {
-                    $ext['middle_term_enabled'] = $want ? 1 : 0;
-                } elseif ($key === 'individual_memory_enabled') {
-                    $ext['individual_memory_enabled'] = $want ? 1 : 0;
-                } elseif ($key === 'dialogue.auto_greeting.enabled') {
-                    $ext['salutation_after_a_while'] = $want ? 1 : 0;
+                $txError = null;
+                $conn->transactional(static function () use ($conn, $matchedId, $key, $want, $expected, $buildSettings, &$txError): void {
+                    $locked = $conn->fetchAssociative(
+                        'SELECT id FROM public.core_npc WHERE id = ? FOR UPDATE',
+                        [$matchedId]
+                    );
+                    if (!is_array($locked)) {
+                        $txError = [404, 'NPC not found', 'not_found'];
+                        return;
+                    }
+                    $freshNpc = NpcDiarySettings::saved($matchedId);
+                    if ($freshNpc === null) {
+                        $txError = [404, 'NPC not found', 'not_found'];
+                        return;
+                    }
+                    $before = $buildSettings($freshNpc);
+                    if (!is_array($before['wheel']) || !array_key_exists($key, $before['wheel'])) {
+                        $txError = [400, 'Unsupported switch', 'invalid_request'];
+                        return;
+                    }
+                    $current = $before['wheel'][$key];
+                    if ($current['reason'] !== '') {
+                        $txError = [409, $current['reason'], 'conflict'];
+                        return;
+                    }
+                    if ($current['expected'] !== $expected) {
+                        $txError = [409, 'Setting changed since it was read', 'stale_revision'];
+                        return;
+                    }
+                    if ($key === 'dynamic_profile') {
+                        $conn->executeStatement(
+                            'UPDATE public.core_npc SET dynamic_profile = ? WHERE id = ?',
+                            [$want ? 1 : 0, $matchedId]
+                        );
+                    } elseif ($key === 'memory.compact_scene_history') {
+                        $conn->executeStatement(
+                            "UPDATE public.core_npc SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), ARRAY['COMPACT_NPC_CONTEXT_HISTORY'], CAST(? AS jsonb), true) WHERE id = ?",
+                            [$want ? 'true' : 'false', $matchedId]
+                        );
+                    } else {
+                        $jsonField = match ($key) {
+                            'diary.auto.enabled' => 'auto_diary_enabled',
+                            'dialogue.private_thoughts.enabled' => PrivateThoughts::SETTING_KEY,
+                            'memory.middle_term.enabled' => 'middle_term_enabled',
+                            'individual_memory_enabled' => 'individual_memory_enabled',
+                            'dialogue.auto_greeting.enabled' => 'salutation_after_a_while',
+                            default => null,
+                        };
+                        if ($jsonField === null) {
+                            $txError = [400, 'Unsupported switch', 'invalid_request'];
+                            return;
+                        }
+                        $jsonValue = $key === 'dialogue.private_thoughts.enabled'
+                            ? ($want ? 'true' : 'false')
+                            : ($want ? '1' : '0');
+                        $conn->executeStatement(
+                            "UPDATE public.core_npc SET extended_data = jsonb_set(COALESCE(extended_data, '{}'::jsonb), ARRAY[?], CAST(? AS jsonb), true) WHERE id = ?",
+                            [$jsonField, $jsonValue, $matchedId]
+                        );
+                    }
+                });
+                if ($txError !== null) {
+                    synthApiRefuse($txError[0], $txError[1], $txError[2]);
+                    return;
                 }
-                $conn->executeStatement(
-                    'UPDATE public.core_npc SET extended_data = CAST(? AS jsonb) WHERE id = ?',
-                    [json_encode($ext, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), $matchedId]
-                );
             }
 
             $updated = NpcDiarySettings::saved($matchedId);
