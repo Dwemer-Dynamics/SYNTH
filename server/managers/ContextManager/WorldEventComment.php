@@ -14,6 +14,7 @@ namespace Synth\Managers\ContextManager;
 use RuntimeException;
 use Synth\Core\DbManager\Dao\HistoryEventDao;
 use Synth\Core\DbManager\Dao\ProtocolEventDao;
+use Synth\Managers\Fallout4\PerkDescriptions;
 use Synth\Managers\PromptManager\PromptDefaults;
 
 final class WorldEventComment
@@ -128,6 +129,8 @@ final class WorldEventComment
             'used' => isset($input['object']) ? 'the ' . $input['object']['display_name'] : '',
             'perk' => isset($input['object']) ? $input['object']['display_name']
                 . (($input['rank'] ?? 1) > 1 ? ' (rank ' . $input['rank'] . ')' : '') : '',
+            'perk_effect' => isset($input['object'])
+                ? PerkDescriptions::describe($input['object']['origin_plugin'], $input['object']['form_id']) ?? '' : '',
             'illness' => $input['object']['display_name'] ?? '',
             'magazine' => $input['object']['display_name'] ?? '',
             'speech' => isset($input['actor'], $input['outcome'])

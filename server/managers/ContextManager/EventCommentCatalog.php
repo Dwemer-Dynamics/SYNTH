@@ -136,7 +136,7 @@ final class EventCommentCatalog
         // A perk the player took (context.world_events.perk.v1): also in no default RPG_COMMENTS list.
         'player_perk_gained' => [
             'label' => 'Sole Survivor takes a perk', 'rank' => 22, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
-            'fact' => 'You have just noticed that {player} took {perk}.',
+            'fact' => 'You have just noticed that {player} took {perk}. {perk_effect}',
         ],
         // A survival illness the player came down with (context.world_events.illness.v1): also in no default RPG_COMMENTS list.
         'player_illness' => [
@@ -225,7 +225,8 @@ final class EventCommentCatalog
      */
     public static function fact(string $event, array $values = []): string
     {
-        return self::slotted(self::row($event)['fact'], $values);
+        // rtrim: a fact may end in an optional slot, such as a perk's description.
+        return rtrim(self::slotted(self::row($event)['fact'], $values));
     }
 
     /**
