@@ -48,6 +48,9 @@ final class GestureCatalog
         'salute' => '0x1793E7',            // Salute
         'toast' => '0x10BA3A',            // IdleCheeringStanding
         'applause' => '0x141F3C',          // IdleClapping
+        'triumph' => '0x10F9C0',           // IdleFightWinner
+        'admire' => '0x189201',            // IdleBeautifulView
+        'explain' => '0x218566',           // NewscasterPoseA
     ];
 
     // Cue => the IDLE record's editor ID, shown on the web Animations page.
@@ -56,6 +59,7 @@ final class GestureCatalog
         'laugh' => 'ActionCustomLaughingStandingA', 'hand_on_chin' => 'IdleThinking', 'point_far' => 'PointForward',
         'point_left' => 'PointLeft', 'point_right' => 'PointRight', 'point_back' => 'PointBack', 'greet' => 'IdleDeaconGreet',
         'salute' => 'Salute', 'toast' => 'IdleCheeringStanding', 'applause' => 'IdleClapping',
+        'triumph' => 'IdleFightWinner', 'admire' => 'IdleBeautifulView', 'explain' => 'NewscasterPoseA',
     ];
 
     // Mood => cue. Moods without a fitting confirmed idle (neutral, scared, shy, surprised, drunk ...) get none.
@@ -74,6 +78,9 @@ final class GestureCatalog
         'sardonic' => 'shrug', 'mocking' => 'shrug', 'smirking' => 'shrug',
         'firm' => 'point_far', 'grateful' => 'positive_response', 'gratitude' => 'positive_response',
         'amusement' => 'laugh', 'disappointed' => 'negative_response', 'offended' => 'negative_response',
+        'triumphant' => 'triumph', 'proud' => 'triumph', 'victorious' => 'triumph', 'excited' => 'triumph',
+        'awed' => 'admire', 'amazed' => 'admire', 'wistful' => 'admire', 'nostalgic' => 'admire',
+        'serious' => 'explain', 'earnest' => 'explain', 'explaining' => 'explain',
     ];
 
     /**

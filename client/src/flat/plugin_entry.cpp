@@ -1671,15 +1671,33 @@ void pump_runtime_impl(bool& dub_checked) {
             } else if (request->action == synth::ui::ControlAction::send_locations) {
                 synth::ui::ControlMenu::publish_status(controls.selection.mode, model, session->request_location_export(*runtime), audience);
             } else if (request->action == synth::ui::ControlAction::open_dashboard) {
-                const bool accepted = session->open_control_panel();
-                synth::ui::ControlMenu::publish_status(controls.selection.mode, model,
-                    accepted ? "Windows accepted the dashboard request" : "Could not open the server dashboard. Try again.");
+                if (flat_server_page::request(
+                        session->dashboard_url(synth::client::PluginSession::DashboardPage::home),
+                        runtime->generation())) {
+                    synth::ui::ControlMenu::invalidate();
+                    control_status_revision = 0;
+                    control_locations_status.clear();
+                } else {
+                    const bool accepted = session->open_control_panel();
+                    synth::ui::ControlMenu::publish_status(controls.selection.mode, model,
+                        accepted ? "Windows accepted the dashboard request" : "Could not open the server dashboard. Try again.");
+                }
             } else if (request->action == synth::ui::ControlAction::configure_npc) {
                 // playthrough_id() throws until the save identity resolves; an empty id fails the editor check.
                 std::string playthrough;
                 try { playthrough = synth::adapters::commonlib::playthrough_id(); } catch (const std::exception&) {}
-                if (control_editor_target) session->open_npc_editor(*control_editor_target, playthrough);
-                else present_notification("SYNTH NPC selection expired. Reopen SYNTH Control.");
+                if (control_editor_target) {
+                    const auto url = session->npc_editor_url(*control_editor_target, playthrough);
+                    if (!url.empty() && flat_server_page::request(url, runtime->generation())) {
+                        synth::ui::ControlMenu::invalidate();
+                        control_status_revision = 0;
+                        control_locations_status.clear();
+                    } else {
+                        session->open_npc_editor(*control_editor_target, playthrough);
+                    }
+                } else {
+                    present_notification("SYNTH NPC selection expired. Reopen SYNTH Control.");
+                }
             } else if (!deferred_control_action&&!pending_control_wait) {
                 deferred_control_action = request;
                 synth::ui::ControlMenu::publish_status(controls.selection.mode, model,
@@ -1879,9 +1897,9 @@ void pump_runtime_impl(bool& dub_checked) {
                         request->kind == Kind::server_narrators ? Page::narrators :
                         request->kind == Kind::server_narrator_diary ? Page::narrator_diary :
                         request->kind == Kind::server_plugins ? Page::plugins : Page::home;
-                    // As in CHIM 4, the full dashboard (Server Home) opens in the web browser; the other pages open
-                    // in the in-game server page, or in the web browser when PrismaUI can't show it.
-                    if (page == Page::home || !flat_server_page::request(session->dashboard_url(page), menu_generation))
+                    // Open dashboard pages (including Server Home) in the in-game server page when PrismaUI is active,
+                    // falling back to the desktop web browser when PrismaUI is absent, disabled, or refuses the request.
+                    if (!flat_server_page::request(session->dashboard_url(page), menu_generation))
                         session->open_control_panel(page);
                 }
                 return;
