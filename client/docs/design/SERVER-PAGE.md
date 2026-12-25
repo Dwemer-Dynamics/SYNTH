@@ -14,6 +14,7 @@ server browser does (`client/docs/design/service-browser.md` in CHIM 4). The she
 | --- | --- |
 | Menu Server Home; SYNTH Control Open Server Dashboard | `ui/` |
 | Menu header Player, Narrators | `ui/configuration?tab=player#player-character`, `?tab=narration` |
+| Diaries Narrator Diary | `ui/?section=roleplay&tab=diaries#narrator` (or `#narrator/<playthrough>/<session>`) |
 | Plugins window Open `<page title>` | `ui/plugin/<id>/web/<path>?synth_embed=1` (or `ui/extensions/<id>/web/<path>?synth_embed=1`) |
 | Background Life Open On Server (roster, History) | `ui/?section=roleplay&tab=backgroundlife`, `&bgl_tab=history` |
 | Settings Open On Web; SYNTH Control Configure NPC | Models, Profiles (optionally one profile), Narrators, Prompts, Settings, NPCs, one placed NPC's editor |

@@ -581,7 +581,7 @@ aside { width: 300px; flex-shrink: 0; font-size: 14px; }
     flex: 0 0 28px;
     height: 28px;
 }
-.scene-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+.scene-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); color-scheme: dark; }
 .scene-row .scene-direct { padding: 3px 6px; }
 #description-unavailable { margin: 0 0 8px; }
 .scene-row small { margin: 0; font-size: 13px; }

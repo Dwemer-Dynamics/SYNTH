@@ -106,7 +106,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .toggle-field { grid-template-columns: auto 1fr; align-items: center; min-height: 34px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-raised); }
 :where(.synth-mcm) input, :where(.synth-mcm) select { width: 100%; border: 1px solid var(--input-border); border-radius: 6px; background: var(--input-bg); color: var(--text); padding: 8px 10px; outline: none; }
 :where(.synth-mcm) input:focus, :where(.synth-mcm) select:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
-:where(.synth-mcm) input[type="checkbox"] { width: 19px; height: 19px; padding: 0; accent-color: var(--accent); }
+:where(.synth-mcm) input[type="checkbox"] { width: 19px; height: 19px; padding: 0; accent-color: var(--accent); color-scheme: dark; }
 :where(.synth-mcm) .button { min-height: 32px; border: 1px solid var(--line); border-radius: 5px; padding: 6px 11px; cursor: pointer; background: var(--panel-raised); }
 :where(.synth-mcm) .button:hover { border-color: var(--accent-soft); background: var(--active-fill); }
 @media (max-width: 950px) {
@@ -496,7 +496,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm input:focus, .synth-mcm select:focus { border-color: var(--fo); box-shadow: inset 0 0 0 1px var(--fo); }
 .synth-mcm input::placeholder { color: rgba(var(--fo-rgb), .45); }
 .synth-mcm option { background: var(--panel-raised); color: var(--text); }
-.synth-mcm input[type="checkbox"] { accent-color: var(--fo); }
+.synth-mcm input[type="checkbox"] { accent-color: var(--fo); color-scheme: dark; }
 /* Sliders: a thin line with a block thumb, as in the Fallout 4 settings menu. */
 .synth-mcm .mcm-slider { appearance: none; -webkit-appearance: none; height: 22px; background: transparent; border: 0; padding: 0; }
 .synth-mcm .mcm-slider::-webkit-slider-runnable-track { height: 2px; background: var(--accent-soft); }

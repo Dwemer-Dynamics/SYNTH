@@ -33,10 +33,12 @@ class ConnectionNotice final {
 public:
     using Clock = std::chrono::steady_clock;
 
-    static constexpr const char* unreachable = "SYNTH: cannot reach the server.";
+    static constexpr const char* unreachable =
+        "SYNTH: cannot reach the server. Check BaseUrl (Server Address) in SYNTH Settings or F4SE/Plugins/SYNTH_custom.ini (or SYNTH.ini).";
     static constexpr const char* lost = "SYNTH: lost connection to the server.";
     static constexpr const char* restored = "SYNTH: connected to the server again.";
-    static constexpr const char* still_down = "SYNTH: the server is still not reachable.";
+    static constexpr const char* still_down =
+        "SYNTH: the server is still not reachable. Check BaseUrl (Server Address) in SYNTH Settings or F4SE/Plugins/SYNTH_custom.ini (or SYNTH.ini).";
 
     struct Timing final {
         std::chrono::seconds up_interval{20};   // between probes while the server answers

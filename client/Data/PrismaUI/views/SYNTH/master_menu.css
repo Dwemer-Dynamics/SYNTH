@@ -154,6 +154,7 @@
     border: 1px solid var(--frame);
     background: transparent;
     accent-color: var(--accent);
+    color-scheme: dark;
 }
 #utilities .tool-progress::-webkit-progress-bar { background: rgba(var(--fo-rgb), .08); }
 #utilities .tool-progress::-webkit-progress-value { background: var(--fo); }

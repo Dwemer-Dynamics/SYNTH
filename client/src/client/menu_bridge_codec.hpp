@@ -75,7 +75,7 @@ public:
         std::uint32_t distance{};
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
-    enum class HostAction { none, activate, deactivate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, server_plugins, server_narrators, server_narrator_diary, server_player, server_life, server_life_history };
+    enum class HostAction { none, activate, deactivate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, plugins, server_narrators, server_narrator_diary, server_player, server_life, server_life_history };
     struct SavedAction {
         std::string action;
         Id request{}, previous{}, count{};
@@ -590,7 +590,7 @@ public:
             }
             if ((action == "npcPortrait" && allowed_.portrait) ||
                 (allowed_.dashboard && (action == "browserHome" || action == "serverPlayer" ||
-                    action == "serverNarrators" || action == "serverNarratorDiary" || action == "serverPlugins" ||
+                    action == "serverNarrators" || action == "serverNarratorDiary" || action == "plugins" ||
                     (allowed_.background_life && (action == "serverLife" || action == "serverLifeHistory"))))) {
                 if (count != 7) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
@@ -599,7 +599,7 @@ public:
                 else if (action == "serverPlayer") event.host = HostAction::server_player;
                 else if (action == "serverNarrators") event.host = HostAction::server_narrators;
                 else if (action == "serverNarratorDiary") event.host = HostAction::server_narrator_diary;
-                else if (action == "serverPlugins") event.host = HostAction::server_plugins;
+                else if (action == "plugins") event.host = HostAction::plugins;
                 else if (action == "serverLife") event.host = HostAction::server_life;
                 else if (action == "serverLifeHistory") event.host = HostAction::server_life_history;
                 else event.host = HostAction::portrait;
@@ -1318,7 +1318,7 @@ private:
             if (allowed_.portrait) result.emplace_back("npcPortrait");
             if (allowed_.read_profile) result.emplace_back("profileRefresh");
             result.emplace_back("browserHome");
-            result.emplace_back("serverPlugins");
+            result.emplace_back("plugins");
             result.emplace_back("serverNarrators");
             result.emplace_back("serverPlayer");
             if (allowed_.background_life) result.emplace_back("lifeDashboard");

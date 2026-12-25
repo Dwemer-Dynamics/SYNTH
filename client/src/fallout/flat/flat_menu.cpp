@@ -1131,7 +1131,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                                    event.host == Host::server_player ? Kind::server_player :
                                    event.host == Host::server_narrators ? Kind::server_narrators :
                                    event.host == Host::server_narrator_diary ? Kind::server_narrator_diary :
-                                   event.host == Host::server_plugins ? Kind::server_plugins :
+                                   event.host == Host::plugins ? Kind::plugins :
                                    event.host == Host::continue_speaking ? Kind::continue_speaking :
                                    event.host == Host::vision_store ? Kind::vision_store :
                                    event.host == Host::vision_describe ? Kind::vision_describe :

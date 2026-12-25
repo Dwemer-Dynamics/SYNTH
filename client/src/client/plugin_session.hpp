@@ -1956,9 +1956,10 @@ public:
                         const Cancelled cancelled = [this, token] {
                             return token.is_cancelled() || terminal_.load(std::memory_order_acquire);
                         };
+                        const auto sync_epoch = PluginSync::get().cache_epoch();
                         const auto response = PluginSettingsClient::get_sync_snapshot(transport_, cancelled);
                         if (response.ok() && !cancelled()) {
-                            (void)PluginSync::get().apply_sync_snapshot(*response.body);
+                            (void)PluginSync::get().apply_sync_snapshot(*response.body, sync_epoch);
                         }
                     });
                 if (submitted != tasks::SubmitResult::accepted) {

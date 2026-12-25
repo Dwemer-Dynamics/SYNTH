@@ -43,11 +43,17 @@ public:
     // Returns the process-wide cache shared by SynthExternalAPIV5, Papyrus SYNTHNative, and PluginSession.
     static PluginSync& get();
 
+    // Returns the current cache invalidation epoch; incremented on every clear_cache() / reset_for_test().
+    [[nodiscard]] std::uint64_t cache_epoch() const noexcept;
+
     // Merges GET /api/v1/extensions?fields=sync response JSON into the cache.
     // On the first valid snapshot, establishes the baseline without firing spurious change notifications.
     // On subsequent snapshots, computes per-enabled-plugin changed non-secret keys, enqueues notifications
     // for game-thread dispatch, and returns them.
-    std::vector<SettingsChangedNotification> apply_sync_snapshot(const json::Value& snapshot);
+    // When expected_epoch is provided and does not match the current cache_epoch(), the stale snapshot is ignored.
+    std::vector<SettingsChangedNotification> apply_sync_snapshot(
+        const json::Value& snapshot,
+        std::optional<std::uint64_t> expected_epoch = std::nullopt);
 
     // Drains queued settings-changed notifications (called on the game thread).
     std::vector<SettingsChangedNotification> take_pending_notifications();
@@ -100,6 +106,7 @@ private:
     };
 
     mutable std::mutex mutex_;
+    std::uint64_t cache_epoch_{0};
     bool has_snapshot_{false};
     std::map<std::string, PluginStatus> status_;
     std::map<std::string, std::map<std::string, json::Value>> settings_;

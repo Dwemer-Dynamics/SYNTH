@@ -42,6 +42,7 @@
 #include "client/mouth_busy.hpp"
 #include "client/connection_notice.hpp"
 #include "client/plugin_session_host.hpp"
+#include "features/plugins/PluginSync.h"
 #include "fallout/press_gesture.hpp"
 #include "presentation/commonlib_face_animation.hpp"
 #include "fallout/commonlib_speech_facing.hpp"
@@ -271,6 +272,8 @@ void log_conversation_trace() noexcept {
 void invalidate_sessions(bool discard_speech = false) noexcept {
     VrInventory::resetSession();
     synth::adapters::commonlib::FlatOrderAction::retire();
+    synth::adapters::commonlib::PowerArmorOrder::clear();
+    synth::adapters::commonlib::SettlementScan::clear();
     synth::adapters::commonlib::VrNpcAction::retire();
     synth::adapters::commonlib::FlatAttackAction::retire();
     synth::adapters::commonlib::VrCombatAwareness::enable(false);
@@ -309,6 +312,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
         log_conversation_trace();
         session_host->retire(std::move(session));
     }
+    synth::PluginSync::get().clear_cache();
 }
 
 // `lifetime` is read immediately before the bootstrap capture: a snapshot from an earlier lifetime of the
@@ -1457,6 +1461,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     LifecycleAction action{LifecycleAction::none};
     switch (message->type) {
     case F4SE::MessagingInterface::kPreLoadGame:
+        synth::PluginSync::get().clear_cache();
         synth::core::object_npc_store().clear();
         synth::adapters::commonlib::save_context_store.begin_load();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
@@ -1478,6 +1483,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         break;
     }
     case F4SE::MessagingInterface::kNewGame: {
+        synth::PluginSync::get().clear_cache();
         synth::core::object_npc_store().clear();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
         try {

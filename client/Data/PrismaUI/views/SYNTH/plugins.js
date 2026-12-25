@@ -471,16 +471,29 @@
             node.addEventListener('input', function () {
                 if (node.value !== '') { setEdit(setting, node.value); } else { delete edits[setting.key]; refreshForm(); }
             });
-            row.clear = button('Clear', function () { node.value = ''; setEdit(setting, null); });
-            row.clear.dataset.help = 'Remove the saved ' + labelText + ' when you save.';
+            row.clear = button('Clear', function () {
+                node.value = '';
+                if (edits[setting.key] === null) {
+                    delete edits[setting.key];
+                    delete errors[setting.key];
+                    refreshForm();
+                } else {
+                    setEdit(setting, null);
+                }
+            });
             line.appendChild(row.clear);
             row.set = function () {
                 var clearing = edits[setting.key] === null, typed = typeof edits[setting.key] === 'string';
-                secretState.textContent = clearing ? 'Clears On Save' : typed ? 'Replaces On Save' : setting.isSet ? 'Saved' : 'Not Set';
+                secretState.textContent = clearing ? 'Clears On Save' : typed ? 'Replaces On Save' : setting.isSet ? 'Set' : 'Not Set';
                 secretState.className = 'secret-state' + (setting.isSet && !clearing ? ' is-set' : '');
                 node.placeholder = setting.isSet ? 'Type a new value to replace it' : 'Not set';
                 if (!typed) { node.value = ''; }
-                row.clear.hidden = !setting.isSet || clearing;
+                row.clear.textContent = clearing ? 'Keep' : 'Clear';
+                row.clear.dataset.help = clearing
+                    ? 'Keep the saved ' + labelText + '.'
+                    : 'Remove the saved ' + labelText + ' when you save.';
+                row.clear.setAttribute('aria-label', (clearing ? 'Keep ' : 'Clear ') + labelText);
+                row.clear.hidden = !setting.isSet;
             };
         } else {
             node = el(type === 'text' ? 'textarea' : 'input');
@@ -571,13 +584,14 @@
     function resetAll() {
         Object.keys(rows).forEach(function (key) {
             var setting = rows[key].setting;
+            rows[key].typing = '';
+            delete errors[key];
             if (setting.type === 'secret' ? setting.isSet : !same(setting.value, setting.default)) {
                 edits[key] = null;
-                rows[key].typing = '';
-                if (setting.type !== 'secret') { rows[key].set(setting.default); }
             } else {
                 delete edits[key];
             }
+            rows[key].set(setting.default);
         });
         refreshForm();
         saveNote('Every setting goes back to its default when you save.');
@@ -809,7 +823,7 @@
         if (command('scan')) {
             scanning = true;
             byId('scan-button').disabled = true;
-            status('Scanning server plugins folder...');
+            status('Scanning extensions folder...');
         }
     });
     byId('refresh-button').addEventListener('click', function () {

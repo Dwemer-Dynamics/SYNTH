@@ -155,7 +155,8 @@ def main() -> None:
             raise ValueError('normalization must not replace the compiler output')
         args.normalize_output.parent.mkdir(parents=True, exist_ok=True)
         args.normalize_output.write_bytes(canonical)
-    print('Native PEX contract passed: Fallout 4 3.9; nine global natives; no executable instructions. Gameplay unverified.')
+    count = len(re.findall(r'(Bool|Int|Float|String) Function (\w+)\(([^)]*)\) Global Native', source))
+    print(f'Native PEX contract passed: Fallout 4 3.9; {count} global natives; no executable instructions. Gameplay unverified.')
 
 
 if __name__ == '__main__':
