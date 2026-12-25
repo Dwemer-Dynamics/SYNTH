@@ -22,7 +22,7 @@ namespace {
 namespace api = PRISMA_UI_FLAT_API;
 using Clock = std::chrono::steady_clock;
 
-constexpr std::string_view kPageVersion = "1";
+constexpr std::string_view kPageVersion = "2";
 constexpr auto kLoadTimeout = std::chrono::seconds{5};
 constexpr std::size_t kMaxAnswerBytes = 128;
 constexpr std::size_t kMaxTitleBytes = 160;
@@ -31,15 +31,18 @@ constexpr std::size_t kMaxMessageBytes = 1024;
 api::ViewAPI views{};
 api::InteropAPI interop{};
 api::CoreAPI provider{};
+api::ControllerAPI controller{};
 HMODULE module{};
 
-enum class Source : unsigned char { none, trade, confirm };
+enum class Source : unsigned char { none, trade, confirm, rollback, warning };
 
 PrismaView view{};
 std::uint64_t opening{0};
 Source active_source{Source::none};
+Kind active_kind{Kind::trade};
 std::uint64_t active_token{0};
-actions::confirm::Prompt::Kind active_confirm_kind{actions::confirm::Prompt::Kind::action};
+RollbackCallback active_rollback_cb;
+WarningCallback active_warning_cb;
 std::string active_title;
 std::string active_message;
 core::RuntimeGeneration active_generation{};
@@ -66,9 +69,19 @@ std::string limit_utf8(std::string_view text, std::size_t limit) {
     return std::string{text.substr(0, end)};
 }
 
-const char* kind_name() noexcept {
-    if (active_source == Source::trade) return "trade";
-    return active_confirm_kind == actions::confirm::Prompt::Kind::payment ? "payment" : "action";
+const char* kind_name(Kind kind) noexcept {
+    switch (kind) {
+        case Kind::trade: return "trade";
+        case Kind::payment: return "payment";
+        case Kind::action: return "action";
+        case Kind::rollback: return "rollback";
+        case Kind::rollback_delete: return "rollbackDelete";
+        case Kind::version: return "version";
+        case Kind::incompatible: return "incompatible";
+        case Kind::connection: return "connection";
+        case Kind::plugin_issues: return "pluginIssues";
+    }
+    return "trade";
 }
 
 void destroy_view() noexcept {
@@ -89,6 +102,7 @@ void destroy_view() noexcept {
                 interop.InteropCall(old, "synthConfirmationSetState", closed.c_str());
             } catch (...) {}
         }
+        if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(old, false);
         if (views.HasFocus(old)) views.Unfocus(old);
         views.Hide(old);
         views.Destroy(old);
@@ -99,20 +113,27 @@ void destroy_view() noexcept {
     sent_theme.clear();
 }
 
-void retire(bool cancel_prompt) noexcept {
+void retire(bool cancel_prompt, bool notify_rollback_interrupted = true) noexcept {
     const auto src = std::exchange(active_source, Source::none);
     const auto tok = std::exchange(active_token, 0);
+    auto rollback_cb = std::exchange(active_rollback_cb, {});
+    auto warning_cb = std::exchange(active_warning_cb, {});
+    active_kind = Kind::trade;
     active_title.clear();
     active_message.clear();
     active_generation = {};
     destroy_view();
     ++opening;
-    if (cancel_prompt && tok) {
+    if (cancel_prompt) {
         try {
-            if (src == Source::trade) {
+            if (src == Source::trade && tok) {
                 (void)trade::prompt().answer(tok, trade::Answer::cancel);
-            } else if (src == Source::confirm) {
+            } else if (src == Source::confirm && tok) {
                 (void)actions::confirm::prompt().answer(tok, false);
+            } else if (src == Source::rollback && rollback_cb && notify_rollback_interrupted) {
+                rollback_cb(RollbackAnswer::interrupted);
+            } else if (src == Source::warning && warning_cb) {
+                warning_cb();
             }
         } catch (...) {}
     }
@@ -125,8 +146,9 @@ void mark_installed_if_ready() noexcept {
     actions::confirm::prompt().set_installed(true);
 }
 
-bool start_view(Source src, std::uint64_t tok, actions::confirm::Prompt::Kind confirm_kind,
-                std::string title, std::string message, core::RuntimeGeneration generation) noexcept {
+bool start_view(Source src, Kind kind, std::uint64_t tok,
+                std::string title, std::string message, core::RuntimeGeneration generation,
+                RollbackCallback rollback_cb = {}, WarningCallback warning_cb = {}) noexcept {
     destroy_view();
     const auto next_opening = ++opening;
     {
@@ -142,10 +164,13 @@ bool start_view(Source src, std::uint64_t tok, actions::confirm::Prompt::Kind co
         listening_opening = 0;
         return false;
     }
+    if (controller.SetViewRole) controller.SetViewRole(view, api::ViewRole::kPanel);
     views.Hide(view);
     active_source = src;
+    active_kind = kind;
     active_token = tok;
-    active_confirm_kind = confirm_kind;
+    active_rollback_cb = std::move(rollback_cb);
+    active_warning_cb = std::move(warning_cb);
     active_title = limit_utf8(title, kMaxTitleBytes);
     active_message = limit_utf8(message, kMaxMessageBytes);
     active_generation = generation;
@@ -167,6 +192,9 @@ bool underlying_prompt_matches() noexcept {
             const auto current = actions::confirm::prompt().view();
             return current && current->token == active_token;
         }
+        if (active_source == Source::rollback || active_source == Source::warning) {
+            return true;
+        }
     } catch (...) {}
     return false;
 }
@@ -177,13 +205,15 @@ bool available() noexcept {
     static const bool discovered = [] {
         module = GetModuleHandleW(L"PrismaUI_F4.dll");
         if (!module) return false;
-        return api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
+        const bool ok = api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
             provider.HasAnyActiveFocus &&
             api::Discover<api::ApiFeature::View>(api::ViewApiVersion, views) &&
             api::Discover<api::ApiFeature::Interop>(api::InteropApiVersion, interop) &&
             views.CreateView && views.IsValid && views.GetViewHealth && views.Show && views.Hide &&
             views.Focus && views.HasFocus && views.Unfocus && views.Destroy &&
             interop.Invoke && interop.RegisterJSListener && interop.InteropCall;
+        if (ok) (void)api::Discover<api::ApiFeature::Controller>(api::ControllerApiVersion, controller);
+        return ok;
     }();
     return discovered && module == GetModuleHandleW(L"PrismaUI_F4.dll") &&
         api::GetRuntimeState() == api::RuntimeState::Ready;
@@ -191,6 +221,44 @@ bool available() noexcept {
 
 bool active() noexcept {
     return active_source != Source::none;
+}
+
+bool pauses_game() noexcept {
+    return active() && pauses_game(active_kind);
+}
+
+bool rollback_active() noexcept {
+    return active_source == Source::rollback;
+}
+
+bool open_rollback(Kind kind, std::string title, std::string message,
+                   core::RuntimeGeneration generation, RollbackCallback on_answer) noexcept {
+    try {
+        if ((kind != Kind::rollback && kind != Kind::rollback_delete) || !on_answer || message.empty()) return false;
+        if (!available() || active() || !foreground() || provider.HasAnyActiveFocus()) return false;
+        return start_view(Source::rollback, kind, 0, std::move(title), std::move(message),
+                          generation, std::move(on_answer), {});
+    } catch (...) {
+        return false;
+    }
+}
+
+bool open_warning(Kind kind, std::string message,
+                  core::RuntimeGeneration generation, WarningCallback on_closed) noexcept {
+    try {
+        if (!pauses_game(kind) || message.empty()) return false;
+        if (!available() || active() || !foreground() || provider.HasAnyActiveFocus()) return false;
+        return start_view(Source::warning, kind, 0, {}, std::move(message),
+                          generation, {}, std::move(on_closed));
+    } catch (...) {
+        return false;
+    }
+}
+
+void close_rollback() noexcept {
+    if (active_source == Source::rollback) {
+        retire(false, false);
+    }
 }
 
 void init() noexcept {
@@ -214,7 +282,9 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                 retire(false);
                 return;
             }
-            if (blocked || !foreground() || generation != active_generation || !view || !views.IsValid(view)) {
+            // Warning kinds pause the game themselves once shown; do not self-close on pause-induced menu_mode.
+            const bool pause_warning = pauses_game(active_kind);
+            if ((!pause_warning && blocked) || !foreground() || generation != active_generation || !view || !views.IsValid(view)) {
                 retire(true);
                 return;
             }
@@ -281,16 +351,17 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                 json::Value::Object payload;
                 payload.emplace_back("opening", std::to_string(opening));
                 payload.emplace_back("status", "open");
-                payload.emplace_back("kind", kind_name());
+                payload.emplace_back("kind", kind_name(active_kind));
                 if (!active_title.empty()) payload.emplace_back("title", active_title);
                 payload.emplace_back("message", active_message);
                 const auto state_json = json::write(json::Value{std::move(payload)}, {8192, 4, 2048, 16, 16});
                 interop.InteropCall(view, "synthConfirmationSetState", state_json.c_str());
                 views.Show(view);
-                if (!views.Focus(view, false, false) || !views.HasFocus(view)) {
+                if (!views.Focus(view, pause_warning, false) || !views.HasFocus(view)) {
                     retire(true);
                     return;
                 }
+                if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(view, true);
                 shown = true;
                 return;
             }
@@ -319,12 +390,41 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
             if (echoed->as_string() != std::to_string(opening)) return;
 
             const std::string_view ans = choice->as_string();
+            const auto src = active_source;
+            const auto kind = active_kind;
+            const auto tok = active_token;
+
+            if (src == Source::warning) {
+                if (ans != "dismiss") return;
+                auto cb = std::exchange(active_warning_cb, {});
+                retire(false);
+                if (cb) cb();
+                return;
+            }
+            if (src == Source::rollback) {
+                RollbackAnswer result{RollbackAnswer::dismiss};
+                bool known = false;
+                if (kind == Kind::rollback) {
+                    known = (ans == "keep" || ans == "delete" || ans == "dismiss");
+                    if (ans == "keep") result = RollbackAnswer::keep;
+                    else if (ans == "delete") result = RollbackAnswer::discard;
+                } else if (kind == Kind::rollback_delete) {
+                    known = (ans == "confirmDelete" || ans == "dismiss");
+                    if (ans == "confirmDelete") result = RollbackAnswer::discard;
+                }
+                if (!known) return;
+                auto cb = std::exchange(active_rollback_cb, {});
+                retire(false, false);
+                if (cb) cb(result);
+                return;
+            }
+
             bool known = false;
             bool accepted = false;
-            if (active_source == Source::trade) {
+            if (src == Source::trade) {
                 known = (ans == "buy" || ans == "cancel");
                 accepted = (ans == "buy");
-            } else if (active_confirm_kind == actions::confirm::Prompt::Kind::payment) {
+            } else if (kind == Kind::payment) {
                 known = (ans == "give" || ans == "cancel");
                 accepted = (ans == "give");
             } else {
@@ -333,8 +433,6 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
             }
             if (!known) return;
 
-            const auto src = active_source;
-            const auto tok = active_token;
             retire(false);
             if (src == Source::trade) {
                 (void)trade::prompt().answer(tok, accepted ? trade::Answer::yes : trade::Answer::cancel);
@@ -349,12 +447,12 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
 
         if (const auto confirm_view = actions::confirm::prompt().view()) {
             const bool payment = confirm_view->kind == actions::confirm::Prompt::Kind::payment;
-            (void)start_view(Source::confirm, confirm_view->token, confirm_view->kind,
+            (void)start_view(Source::confirm, payment ? Kind::payment : Kind::action, confirm_view->token,
                              payment ? "Give Caps" : "Allow Action?", confirm_view->body, generation);
             return;
         }
         if (const auto trade_view = trade::prompt().view()) {
-            (void)start_view(Source::trade, trade_view->token, actions::confirm::Prompt::Kind::action,
+            (void)start_view(Source::trade, Kind::trade, trade_view->token,
                              trade_view->title.empty() ? "Confirm Purchase" : trade_view->title,
                              trade_view->body, generation);
         }

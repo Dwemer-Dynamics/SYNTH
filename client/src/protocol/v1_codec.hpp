@@ -2382,22 +2382,36 @@ inline std::string encode_save_rollback(const EventContext& context, std::string
     return encode_event(context, "save_rollback", json::Value{std::move(payload)});
 }
 // The JSON detail of status save_rollback_offered; nullopt for any other status or a bad detail.
-struct SaveRollbackOffer { std::uint64_t events{}, through{}; };
+struct SaveRollbackOffer { std::uint64_t events{}, through{}; double days{0.0}; std::uint64_t memories{0}; };
 [[nodiscard]] inline std::optional<SaveRollbackOffer> save_rollback_offer(const Status& status) {
     if (status.code != "save_rollback_offered" || status.detail.empty() || status.detail.size() > 256) return std::nullopt;
     try {
         const auto value = json::parse(status.detail);
-        const auto number = [&](const char* key) -> std::uint64_t {
-            const auto* found = value.is_object() ? value.find(key) : nullptr;
-            if (!found) return 0;
+        if (!value.is_object()) return std::nullopt;
+        const auto non_negative_u64 = [&](const char* key) -> std::optional<std::uint64_t> {
+            const auto* found = value.find(key);
+            if (!found) return std::nullopt;
             if (const auto* unsigned_value = std::get_if<std::uint64_t>(&found->storage())) return *unsigned_value;
-            if (const auto* signed_value = std::get_if<std::int64_t>(&found->storage()); signed_value && *signed_value > 0)
+            if (const auto* signed_value = std::get_if<std::int64_t>(&found->storage()); signed_value && *signed_value >= 0)
                 return static_cast<std::uint64_t>(*signed_value);
-            return 0;
+            return std::nullopt;
         };
-        SaveRollbackOffer offer{number("events"), number("through")};
-        if (offer.events == 0 || offer.through == 0 || offer.through > 9007199254740991ULL) return std::nullopt;
-        return offer;
+        const auto events = non_negative_u64("events");
+        const auto through = non_negative_u64("through");
+        if (!events || *events == 0 || !through || *through == 0 || *through > 9007199254740991ULL) return std::nullopt;
+        double days = 0.0;
+        if (const auto* found = value.find("days")) {
+            if (!found->is_number()) return std::nullopt;
+            days = found->as_double();
+            if (!std::isfinite(days) || days < 0.0) return std::nullopt;
+        }
+        std::uint64_t memories = 0;
+        if (value.find("memories") != nullptr) {
+            const auto parsed_memories = non_negative_u64("memories");
+            if (!parsed_memories || *parsed_memories > 9007199254740991ULL) return std::nullopt;
+            memories = *parsed_memories;
+        }
+        return SaveRollbackOffer{*events, *through, days, memories};
     } catch (const std::exception&) {
         return std::nullopt;
     }

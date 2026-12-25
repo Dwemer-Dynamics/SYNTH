@@ -5,6 +5,8 @@ declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
+use Synth\Managers\ConfigManager\ConfigManager;
+
 final class TimelineBranchDao {
     use UsesEntityManager;
 
@@ -17,7 +19,7 @@ final class TimelineBranchDao {
      * what NPCs know, so nothing is stored and nothing is locked. Play with no recorded link to the current load is left
      * out: it cannot be told apart from another game with the same save ID.
      *
-     * @return array{rows: list<array<string, mixed>>, more: bool}
+     * @return array{rows: list<array<string, mixed>>, more: bool, threshold_days: float}
      */
     public function hidden(): array {
         [$rows, $loads] = $this->lines(false);
@@ -25,7 +27,40 @@ final class TimelineBranchDao {
             unset($row['line']);
         }
         unset($row);
-        return ['rows' => array_slice($rows, 0, self::MAX_ROWS), 'more' => count($rows) > self::MAX_ROWS || $loads >= self::MAX_LOADS];
+        $configured = ConfigManager::shared()->effective('SAVE_ROLLBACK_PROMPT_DAYS');
+        $thresholdDays = max(0.0, is_numeric($configured) ? (float) $configured : 1.0);
+        return [
+            'rows' => array_slice($rows, 0, self::MAX_ROWS),
+            'more' => count($rows) > self::MAX_ROWS || $loads >= self::MAX_LOADS,
+            'threshold_days' => $thresholdDays,
+        ];
+    }
+
+    /**
+     * Finds one specific abandoned line of play by playthrough, runtime variant and line ID, with the deletion parts and
+     * watermark through value needed by HistoryRollbackDao::keepTimeline() and deleteTimeline().
+     *
+     * @return array{id: string, playthrough_id: string, runtime_variant: string, through: int, parts: list<array{s: string, g: int, event: int}>, kept: bool, bookmark: ?array<string, mixed>, selected: bool, events: int, memories: int}|null
+     */
+    public function findLine(string $playthroughId, string $runtimeVariant, string $line): ?array {
+        foreach ($this->lines(true)[0] as $row) {
+            if ([$row['playthrough_id'], $row['runtime_variant'], $row['id']] !== [$playthroughId, $runtimeVariant, $line]) {
+                continue;
+            }
+            return [
+                'id' => $row['id'],
+                'playthrough_id' => $row['playthrough_id'],
+                'runtime_variant' => $row['runtime_variant'],
+                'through' => $row['line']['through'],
+                'parts' => $row['line']['parts'],
+                'kept' => (bool) $row['kept'],
+                'bookmark' => $row['bookmark'],
+                'selected' => (bool) $row['selected'],
+                'events' => (int) $row['events'],
+                'memories' => (int) $row['memories'],
+            ];
+        }
+        return null;
     }
 
     /**

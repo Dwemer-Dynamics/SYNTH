@@ -1,7 +1,8 @@
 <!doctype html>
 <!-- Shared SYNTH confirmation dialog: Buy/Cancel for a confirmed trade, Give Caps/Cancel for a payment,
-     or Allow/Cancel for a player-confirmed action or Hypnosis. Native code supplies the question and kind
-     and owns open and close. -->
+     Allow/Cancel for a player-confirmed action, Decide Later/Delete History/Keep History for a save rollback
+     warning, Cancel/Delete for rollback deletion confirmation, or OK for startup/connection warnings.
+     Native code supplies the question and kind and owns open and close. -->
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -29,6 +30,8 @@
                 <button id="confirmation-cancel" class="confirmation-button confirmation-button-cancel" type="button">Cancel</button>
                 <button id="confirmation-accept" class="confirmation-button confirmation-button-accept" type="button">Buy</button>
                 <button id="confirmation-give" class="confirmation-button confirmation-button-accept" type="button" hidden>Give Caps</button>
+                <button id="confirmation-delete" class="confirmation-button confirmation-button-danger" type="button" hidden>Delete History</button>
+                <button id="confirmation-keep" class="confirmation-button confirmation-button-accept" type="button" hidden>Keep History</button>
                 <button id="confirmation-allow" class="confirmation-button confirmation-button-accept" type="button"
                         aria-label="Allow Action" hidden>Allow</button>
             </div>

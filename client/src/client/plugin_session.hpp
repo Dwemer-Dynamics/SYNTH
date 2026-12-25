@@ -1788,7 +1788,7 @@ public:
                     cancellation_.token(), [this, id = playthrough_id, generation](const core::CancellationToken&) {
                         try {
                             if (const auto offer = client_.send_save_rollback(id, "check"))
-                                RollbackPrompt::get().offer({generation, offer->events, offer->through}, RollbackPrompt::Clock::now());
+                                RollbackPrompt::get().offer({generation, offer->events, offer->through, false, offer->days, offer->memories}, RollbackPrompt::Clock::now());
                         } catch (...) {}
                     });
             }

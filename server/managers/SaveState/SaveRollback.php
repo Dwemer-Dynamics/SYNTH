@@ -29,14 +29,23 @@ final class SaveRollback
             case 'no_saved_anchor':
             case 'no_later_history':
                 return ['save_rollback_none', $result['status']];
+            case 'auto_deleted':
+                $deleted = $result['deleted'] ?? [];
+                \Logger::info('[save_rollback] auto_deleted playthrough='.$playthrough.' rows='.json_encode($deleted));
+                return ['save_rollback_none', 'auto_deleted'];
             case 'stale':
                 return ['save_rollback_stale', 'offer_changed'];
             case 'too_large':
                 \Logger::warn('[save_rollback] refused playthrough='.$playthrough.' reason=too_large');
                 return ['save_rollback_too_large', ''];
             case 'offered':
-                $offer = ['events' => $result['events'], 'through' => $result['through']];
-                \Logger::info('[save_rollback] offered playthrough='.$playthrough.' events='.$offer['events'].' through='.$offer['through']);
+                $offer = [
+                    'events' => $result['events'],
+                    'through' => $result['through'],
+                    'days' => (float) ($result['days'] ?? 0.0),
+                    'memories' => (int) ($result['memories'] ?? 0),
+                ];
+                \Logger::info('[save_rollback] offered playthrough='.$playthrough.' events='.$offer['events'].' memories='.$offer['memories'].' days='.$offer['days'].' through='.$offer['through']);
                 return ['save_rollback_offered', json_encode($offer, JSON_THROW_ON_ERROR)];
             case 'kept':
                 \Logger::info('[save_rollback] kept playthrough='.$playthrough.' through='.$through);

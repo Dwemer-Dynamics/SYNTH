@@ -64,15 +64,13 @@ require_once dirname(__DIR__, 3) . '/lib/db_connection_settings.php';
     $id = $body['id'];
     $digest = $body['expected_counts_digest'];
     if (!is_string($id) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $id) !== 1
-        || !is_string($digest) || preg_match('/\A[0-9a-f]{64}\z/', $digest) !== 1) {
+        || !is_string($digest) || preg_match('/\A[0-9a-f]{64}\z/', $digest) !== 1
+        || !is_string($body['confirm']) || trim($body['confirm']) === '') {
         synthApiRefuse(400, 'Invalid playthrough selection.', 'invalid_selection');
         return;
     }
-    $word = 'DELETE ' . substr($id, 0, 8);
-    if ($body['confirm'] !== $word) {
-        synthApiRefuse(422, 'Type ' . $word . ' exactly to confirm.', 'confirm_mismatch');
-        return;
-    }
+    $confirmText = trim($body['confirm']);
+    $legacyWord = 'DELETE ' . substr($id, 0, 8);
 
     $refusals = [
         'active' => 'This playthrough is in use by a game session. Only inactive playthroughs can be deleted.',
@@ -88,6 +86,30 @@ require_once dirname(__DIR__, 3) . '/lib/db_connection_settings.php';
             'load_general_settings' => false, 'load_stt_connector' => false,
         ]);
         Database::boot(\Synth\Bootstrap::db());
+        $labels = PlaythroughProfile::saveLabels();
+        $meta = $labels[$id] ?? null;
+        $accepted = [$legacyWord, substr($id, 0, 8), $id];
+        if (is_array($meta)) {
+            if (is_string($meta['save_name'] ?? null) && trim($meta['save_name']) !== '') {
+                $accepted[] = trim($meta['save_name']);
+            }
+            if (is_string($meta['character_name'] ?? null) && trim($meta['character_name']) !== '') {
+                $accepted[] = trim($meta['character_name']);
+            }
+        }
+        $lowerConfirm = strtolower($confirmText);
+        $matched = false;
+        foreach ($accepted as $candidate) {
+            if ($candidate !== '' && strtolower($candidate) === $lowerConfirm) {
+                $matched = true;
+                break;
+            }
+        }
+        if (!$matched) {
+            synthApiRefuse(422, 'The confirmation did not match the save. Nothing was deleted.', 'confirm_mismatch');
+            return;
+        }
+        $label = is_array($meta) && is_string($meta['label'] ?? null) ? $meta['label'] : substr($id, 0, 8);
         $refusal = PlaythroughProfile::deleteRefusal($id, $digest);
         if ($refusal !== null) {
             synthApiRefuse(409, $refusals[$refusal], $refusal);
@@ -101,7 +123,7 @@ require_once dirname(__DIR__, 3) . '/lib/db_connection_settings.php';
             'dbname' => (string) $settings['dbname'], 'username' => (string) $settings['username'],
             'password' => (string) $settings['password']], BackupStore::fromSettings(), $engine);
         try {
-            $backup = $backups->safetyBackup('pre-delete', 'Before deleting playthrough ' . substr($id, 0, 8));
+            $backup = $backups->safetyBackup('pre-delete', 'Before deleting save ' . $label);
         } catch (BackupBusy) {
             synthApiRefuse(409, 'Another backup or restore is running. Nothing was deleted; try again shortly.', 'backup_busy');
             return;
@@ -127,6 +149,6 @@ require_once dirname(__DIR__, 3) . '/lib/db_connection_settings.php';
         return;
     }
     $log('Playthrough ' . $id . ' deleted: ' . $result['total'] . ' rows; safety backup ' . $backup['id']);
-    synthApiSend(200, ['ok' => true, 'id' => $id, 'deleted_rows_by_table' => $result['deleted_rows_by_table'],
+    synthApiSend(200, ['ok' => true, 'id' => $id, 'label' => $label, 'deleted_rows_by_table' => $result['deleted_rows_by_table'],
         'total' => $result['total'], 'backup_label' => $backup['id']]);
 })();

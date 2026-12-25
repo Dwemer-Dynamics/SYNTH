@@ -1,7 +1,8 @@
 /*
  * SYNTH shared confirmation dialog: centred over the game for confirmed purchases (Cancel, Buy),
- * caps payments (Cancel, Give Caps), and player-confirmed actions / Hypnosis (Cancel, Allow).
- * Cancel is the resting choice and receives initial keyboard focus.
+ * caps payments (Cancel, Give Caps), player-confirmed actions (Cancel, Allow), save rollback
+ * warnings (Decide Later, Delete History, Keep History / Cancel, Delete), and startup/connection
+ * warnings (OK). The resting harmless button always receives initial keyboard focus.
  */
 
 * {
@@ -61,6 +62,18 @@ body {
     padding: 14px 16px 10px;
     background: var(--synth-surface-raised);
     border-bottom: 1px solid var(--synth-line);
+}
+
+#synth-confirmation[data-kind="rollback"] .confirmation-title,
+#synth-confirmation[data-kind="version"] .confirmation-title {
+    color: #ffd36a;
+}
+
+#synth-confirmation[data-kind="rollbackDelete"] .confirmation-title,
+#synth-confirmation[data-kind="connection"] .confirmation-title,
+#synth-confirmation[data-kind="pluginIssues"] .confirmation-title,
+#synth-confirmation[data-kind="incompatible"] .confirmation-title {
+    color: #ff9487;
 }
 
 .confirmation-title {
@@ -165,6 +178,25 @@ body {
     background: var(--synth-fo);
     border-color: var(--synth-fo);
     color: var(--synth-ink);
+}
+
+.confirmation-button-danger {
+    border-color: var(--synth-danger-border, rgba(196, 98, 86, 0.6));
+    background: var(--synth-danger-fill, rgba(112, 32, 26, 0.72));
+    color: #f2f2f2;
+}
+
+.confirmation-button-danger:hover,
+.confirmation-button-danger:focus {
+    border-color: var(--synth-danger-border-hover, rgba(226, 124, 110, 0.82));
+    background: var(--synth-danger-fill-hover, rgba(140, 40, 32, 0.86));
+    color: #ffffff;
+}
+
+@media (max-width: 520px) {
+    #synth-confirmation[data-kind="rollback"] .confirmation-button {
+        width: 100%;
+    }
 }
 
 @media (max-width: 420px) {

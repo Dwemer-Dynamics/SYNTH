@@ -1241,16 +1241,58 @@ void pump_runtime_impl(bool& dub_checked) {
             if (!playthrough.empty()) session->notify_save_created(std::move(playthrough));
         }
         // session.save_rollback: after loading an older save, ask Keep or Delete about the later history once the player is
-        // out of combat and every menu (SYNTH's own windows included). The answer arrives through the game's message box.
+        // out of combat and every menu (SYNTH's own windows included). Tries PrismaUI first, falling back to the game's message box.
         bool rollback_asked = false;
         try {
             if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty()) {
-                const auto clear = !connection_box_shown && !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured();
-                session->pump_save_rollback(std::move(playthrough), runtime->generation().value(), clear,
-                    [&rollback_asked](const synth::RollbackPrompt::Offer& offer) {
+                const auto gen = runtime->generation().value();
+                const auto player_dead_or_bleeding = []() noexcept {
+                    const auto* player = RE::PlayerCharacter::GetSingleton();
+                    return !player || player->IsDead(false) || player->lifeState != 0;
+                }();
+                const auto player_busy = player_in_combat || player_dead_or_bleeding;
+                if (player_busy && synth::RollbackPrompt::get().withdraw_busy(gen)) {
+                    flat_confirmation_view::close_rollback();
+                }
+                const auto foreground = []() noexcept {
+                    DWORD process{};
+                    return GetWindowThreadProcessId(GetForegroundWindow(), &process) && process == GetCurrentProcessId();
+                };
+                const auto clear = !connection_box_shown && !menu_mode && !player_busy &&
+                    !synth::ui::MenuFramework::input_captured() &&
+                    !flat_menu::active() && !flat_plugins_view::active() &&
+                    !flat_server_page::active() && !flat_confirmation_view::active() && foreground();
+                session->pump_save_rollback(std::move(playthrough), gen, clear,
+                    [&rollback_asked, runtime_gen = runtime->generation()](const synth::RollbackPrompt::Offer& offer) {
                         rollback_asked = true;
+                        const auto kind = offer.confirming
+                            ? flat_confirmation_view::Kind::rollback_delete
+                            : flat_confirmation_view::Kind::rollback;
+                        const bool shown_in_view = flat_confirmation_view::open_rollback(
+                            kind, synth::RollbackPrompt::title(offer), synth::RollbackPrompt::message(offer), runtime_gen,
+                            [offer](flat_confirmation_view::RollbackAnswer ans) {
+                                if (ans == flat_confirmation_view::RollbackAnswer::interrupted) {
+                                    synth::RollbackPrompt::get().interrupted(offer);
+                                } else if (ans == flat_confirmation_view::RollbackAnswer::keep) {
+                                    synth::RollbackPrompt::get().answered(offer, synth::RollbackPrompt::BUTTON_KEEP);
+                                } else if (ans == flat_confirmation_view::RollbackAnswer::discard) {
+                                    synth::RollbackPrompt::get().answered(offer, synth::RollbackPrompt::BUTTON_DELETE);
+                                } else {
+                                    synth::RollbackPrompt::get().answered(offer, synth::RollbackPrompt::BUTTON_LATER);
+                                }
+                            });
+                        if (shown_in_view) {
+                            synth::RollbackPrompt::get().mark_shown(synth::RollbackPrompt::Stage::IN_VIEW);
+                            REX::INFO("SYNTH save rollback: {} events after the loaded save asked via PrismaUI", offer.events);
+                            return;
+                        }
                         const auto shown = synth::adapters::commonlib::show_message_box(synth::RollbackPrompt::title(offer), synth::RollbackPrompt::message(offer),
                             synth::RollbackPrompt::buttons(offer), [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
+                        if (shown) {
+                            synth::RollbackPrompt::get().mark_shown(synth::RollbackPrompt::Stage::IN_BOX);
+                        } else {
+                            synth::RollbackPrompt::get().mark_failed();
+                        }
                         REX::INFO("SYNTH save rollback: {} events after the loaded save {}", offer.events, shown ? "asked" : "not asked (no message box)");
                     });
             }
@@ -3011,7 +3053,8 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         synth::CharacterPlacement::get().reset();
         synth::PluginSync::get().clear_cache();
         synth::core::object_npc_store().clear();
-        synth::adapters::commonlib::save_context_store.begin_load();
+        synth::adapters::commonlib::save_context_store.begin_load(
+            synth::core::extract_save_filename(message->data, message->dataLen));
         // A load moves time and the player; the fast-travel sample must not compare across it.
         synth::adapters::FlatWorldEvents::reset();
         synth::adapters::FlatDetailEvents::reset();
