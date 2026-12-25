@@ -904,7 +904,7 @@ final class WorldKnowledgePhase2DynamicGameplayTest extends \DatabaseTestCase
         // --- C. worldknowledge-catalog.php ---
         $catStatus = \synthDispatchWorldKnowledgeCatalogApi('GET', 'edit/worldknowledge-catalog/status', [], null, $db);
         self::assertSame(200, $catStatus['status']);
-        self::assertSame(1275, $catStatus['body']['stored_articles']);
+        self::assertSame(1310, $catStatus['body']['stored_articles']);
 
         $catPreview = \synthDispatchWorldKnowledgeCatalogApi('POST', 'edit/worldknowledge-catalog/sync/preview', [], [], $db);
         self::assertSame(200, $catPreview['status']);

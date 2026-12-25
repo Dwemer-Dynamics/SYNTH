@@ -1,7 +1,7 @@
 # Fallout 4 World Knowledge Attribution
 
 The catalog in `fallout_worldknowledge_parity_v1.csv` holds 750 topic articles and
-525 NPC person articles (see the person article sections). The first 125 topic articles combine 15
+560 NPC person articles (see the person article sections). The first 125 topic articles combine 15
 corrected starter summaries with 40 source-bound Commonwealth summaries and 50 additional public regional/occupation summaries.
 The 5 faction articles and the 621 catalog pipeline topic articles (471 plus 150) are described in their own sections below.
 The everyday lore pass adds 20 sourced topics and revises the existing farming
@@ -135,9 +135,9 @@ book or terminal text, or game assets are included.
 
 ## Subject-bound person articles for templates and further NPCs
 
-The 24 December 2026 pass (K14a) adds 111 `person` articles in the same subject-bound form: 94 for
-biography templates that had no authored article and 17 for further named characters, including people
-known only from records left before the war. Each adapts one Fallout Wiki page by its contributors
+The 24 December 2026 pass (K14a) adds 146 `person` articles in the same subject-bound form: 94 for
+biography templates that had no authored article, 35 for the new cast pack characters and 17 for further
+named characters, including people known only from records left before the war. Each adapts one Fallout Wiki page by its contributors
 (Fandom, CC BY-SA 3.0), matched to the game record by editor ID, FormID or a reviewed name match; template
 articles are bound to the template's own base records. The text is a concise model-assisted paraphrase,
 checked by the twelve-word copy guard and read in full by reviewers for accuracy, spoilers, hidden
