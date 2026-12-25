@@ -25,7 +25,7 @@ or a new request invalidates stale work.
 | --- | --- | --- |
 | Fallout NV client | `Dwemer-Dynamics/Dialectic@eddbdc77a8347128b5cf5bcd68df0c2404fbf074` | Closest game/client feature baseline and native-runtime invariants. |
 | Fallout NV server | `Dwemer-Dynamics/DialecticServer@f447a9c6b59bfc689c788fb0139a0d13c6c6dc51` | Closest backend, database, connector, memory, UI, and test baseline. |
-| Skyrim client | `Dwemer-Dynamics/CHIM@165b21c11f5005ca270f4711bc1c3b8770571902` | Current mature runtime, spatial, input, audio, action, and lifecycle behavior reference. |
+| Skyrim client | `Dwemer-Dynamics/CHIM-Legacy@165b21c11f5005ca270f4711bc1c3b8770571902` | Current mature runtime, spatial, input, audio, action, and lifecycle behavior reference. |
 | Skyrim server | `Dwemer-Dynamics/HerikaServer@3a5b79e262c2a9256fa8af1c67fa0205dd23e7d9` | Current PHP, PostgreSQL, provider, memory, worker, and management-UI baseline. |
 | FNV ESP example | `Dwemer-Dynamics/DIALECTIC-HERIKA@327bb99a5ff95f1dd835cfe8e049598c3736172d` | Shows why game records and package forms are a separate deliverable. It is not copied into SYNTH. |
 | F4SE | `ianpatt/f4se@cb39721a8155b0ec31640291f2997fa1c43474af` | Official plugin interfaces and runtime compatibility declarations. |

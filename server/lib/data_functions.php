@@ -143,14 +143,6 @@ if (!function_exists('synthResolveDiaryConnectorName')) {
     }
 }
 
-if (function_exists('synthRegisterActorProfileEnricher')) {
-    synthRegisterActorProfileEnricher(
-        'synth.player_survival',
-        'synthPlayerSurvivalProfileEnricher',
-        55
-    );
-}
-
 if (!function_exists('synthFilterRechatHistorySinceLatestInput')) {
     function synthFilterRechatHistorySinceLatestInput(array $historyRows)
     {
