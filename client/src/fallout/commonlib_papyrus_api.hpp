@@ -3,6 +3,7 @@
 #include "integration/native_api.hpp"
 #include "integration/papyrus_requests.hpp"
 #include "features/plugins/ModEvents.h"
+#include "features/plugins/PluginSync.h"
 #include "client/actor_locks.hpp"
 #include "client/mouth_busy.hpp"
 #include <string>
@@ -77,6 +78,35 @@ inline bool papyrus_set_locked(std::monostate, std::int32_t actor, bool locked) 
 inline bool papyrus_is_locked(std::monostate, std::int32_t actor) {
     return client::ActorLocks::get().is_speech_locked(static_cast<std::uint32_t>(actor));
 }
+inline std::string papyrus_get_plugin_version(std::monostate, std::string_view plugin_id) {
+    return PluginSync::get().plugin_version(plugin_id);
+}
+inline bool papyrus_is_plugin_enabled(std::monostate, std::string_view plugin_id, std::string_view min_version) {
+    return PluginSync::get().is_plugin_enabled(plugin_id, min_version);
+}
+inline std::string papyrus_get_plugin_setting(std::monostate, std::string_view plugin_id, std::string_view key) {
+    return PluginSync::get().plugin_setting(plugin_id, key);
+}
+inline std::int32_t papyrus_get_plugin_setting_int(std::monostate, std::string_view plugin_id, std::string_view key, std::int32_t fallback) {
+    return PluginSync::get().plugin_setting_int(plugin_id, key, fallback);
+}
+inline float papyrus_get_plugin_setting_float(std::monostate, std::string_view plugin_id, std::string_view key, float fallback) {
+    return PluginSync::get().plugin_setting_float(plugin_id, key, fallback);
+}
+inline bool papyrus_get_plugin_setting_bool(std::monostate, std::string_view plugin_id, std::string_view key, bool fallback) {
+    return PluginSync::get().plugin_setting_bool(plugin_id, key, fallback);
+}
+
+// Game thread: dispatches a cached settings-changed notification to registered C++ V5 listeners and notifies
+// any Papyrus script declaring a static hook named SYNTH_Plugin_<snake>_SettingsChanged(String, Int).
+inline void dispatch_plugin_settings_changed(const PluginSync::SettingsChangedNotification& notification) noexcept try {
+    PluginSync::get().dispatch_listeners(notification);
+    auto* vm = RE::GameVM::GetSingleton() ? RE::GameVM::GetSingleton()->GetVM().get() : nullptr;
+    if (!vm) return;
+    RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> ignored;
+    (void)vm->DispatchStaticCall(notification.event_name, "OnSettingsChanged", ignored,
+        notification.changed_csv, static_cast<std::int32_t>(notification.changed_count));
+} catch (...) {}
 
 // F4SE owns VM registration; subsequent callbacks only enqueue copied requests for the ordinary safe pump.
 inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
@@ -99,6 +129,12 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
     bound &= bind("IsAnimationBusy", papyrus_is_animation_busy);
     bound &= bind("SetLocked", papyrus_set_locked);
     bound &= bind("IsLocked", papyrus_is_locked);
+    bound &= bind("GetPluginVersion", papyrus_get_plugin_version);
+    bound &= bind("IsPluginEnabled", papyrus_is_plugin_enabled);
+    bound &= bind("GetPluginSetting", papyrus_get_plugin_setting);
+    bound &= bind("GetPluginSettingInt", papyrus_get_plugin_setting_int);
+    bound &= bind("GetPluginSettingFloat", papyrus_get_plugin_setting_float);
+    bound &= bind("GetPluginSettingBool", papyrus_get_plugin_setting_bool);
     bound &= FlatOrderAction::bind(*vm);
 #if !defined(SYNTH_WITH_F4SEVR)
     bound &= FlatWaitPackage::bind(*vm);

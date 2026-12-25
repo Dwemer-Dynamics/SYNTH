@@ -148,12 +148,13 @@ inline std::string bounded(std::string value, std::size_t maximum) {
                                         std::string_view request_id,
                                         std::string_view message,
                                         std::optional<std::string_view> payload = std::nullopt,
-                                        Policy policy = {}) {
+                                        Policy policy = {},
+                                        bool secret_body = false) {
     Record result;
     result.level = level;
     result.request_id = detail::bounded(redact(request_id), policy.maximum_request_id_bytes);
     result.message = detail::bounded(redact(message), policy.maximum_message_bytes);
-    if (policy.include_payloads && payload) {
+    if (!secret_body && policy.include_payloads && payload) {
         result.payload = detail::bounded(redact(*payload), policy.maximum_payload_bytes);
     }
     return result;

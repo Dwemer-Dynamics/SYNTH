@@ -9,12 +9,15 @@
  * Version 3 returns SynthExternalAPIV3, whose first fields are the version 2 table; it adds mouth busy marks.
  * Version 4 returns SynthExternalAPIV4, whose first fields are the version 3 table; it adds animation-busy and
  * speech-lock controls for third-party mod scenes.
+ * Version 5 returns SynthExternalAPIV5, whose first fields are the version 4 table; it adds cached server plugin
+ * status/settings readers and settings-changed listener registration.
  * Spec: docs/design/NATIVE-EVENT-API.md. */
 #define SYNTH_EXTERNAL_API_VERSION_1 1u
 #define SYNTH_EXTERNAL_API_VERSION_2 2u
 #define SYNTH_EXTERNAL_API_VERSION_3 3u
 #define SYNTH_EXTERNAL_API_VERSION_4 4u
-#define SYNTH_EXTERNAL_API_VERSION SYNTH_EXTERNAL_API_VERSION_4
+#define SYNTH_EXTERNAL_API_VERSION_5 5u
+#define SYNTH_EXTERNAL_API_VERSION SYNTH_EXTERNAL_API_VERSION_5
 #define SYNTH_EXTERNAL_SPEAK_EXACT 1u
 #define SYNTH_EXTERNAL_COMMENT 2u
 #define SYNTH_EXTERNAL_REACT 3u
@@ -139,6 +142,51 @@ typedef struct SynthExternalAPIV4 {
     uint32_t (*is_locked)(uint32_t actor_form_id);
 } SynthExternalAPIV4;
 
-/* For version 2, 3 or 4, cast the result to the matching SynthExternalAPIV* struct after checking size. */
+/* One settings-changed notification delivered on the game thread after PluginSync caches new non-secret values.
+ * Every pointer is valid only during the callback. Secrets never reach the game. */
+typedef struct SynthPluginSettingsChangedV5 {
+    uint32_t size; /* sizeof(SynthPluginSettingsChangedV5) */
+    uint32_t changed_count; /* total settings changed by the save */
+    const char* plugin_id; /* canonical plugin id, e.g. "my-plugin" */
+    const char* event_name; /* "SYNTH_Plugin_<snake>_SettingsChanged" */
+    const char* changed_csv; /* comma-joined changed non-secret setting keys (cut at a key within 4 KiB) */
+} SynthPluginSettingsChangedV5;
+
+typedef void (*SynthPluginSettingsChangedCallbackV5)(const SynthPluginSettingsChangedV5* event, void* context);
+
+typedef struct SynthExternalAPIV5 {
+    uint32_t size;
+    uint32_t version;
+    uint64_t (*get_epoch)(void);
+    uint32_t (*submit)(const SynthExternalRequestV1* request);
+    uint32_t (*send_context_event)(const SynthContextEventV2* event);
+    uint32_t (*register_action)(const SynthPluginActionV2* action);
+    uint32_t (*complete_action)(const char* request_id, uint32_t outcome, const char* detail);
+    uint32_t (*set_mouth_busy)(uint32_t actor_form_id, uint32_t busy);
+    uint32_t (*is_mouth_busy)(uint32_t actor_form_id);
+    uint32_t (*set_animation_busy)(uint32_t actor_form_id, uint32_t busy);
+    uint32_t (*is_animation_busy)(uint32_t actor_form_id);
+    uint32_t (*set_locked)(uint32_t actor_form_id, uint32_t locked);
+    uint32_t (*is_locked)(uint32_t actor_form_id);
+    /* Any thread. Copies the cached version of plugin_id into out_buffer (NUL-terminated).
+     * Returns byte length written excluding NUL, or 0 when unknown or out_capacity is too small. */
+    uint32_t (*get_plugin_version)(const char* plugin_id, char* out_buffer, uint32_t out_capacity);
+    /* Any thread. 1 when plugin_id is enabled and its version is at least min_version (NULL or "" for any), else 0. */
+    uint32_t (*is_plugin_enabled)(const char* plugin_id, const char* min_version);
+    /* Any thread. Copies the stringified cached non-secret setting into out_buffer (NUL-terminated).
+     * Returns byte length written excluding NUL, or 0 when unknown, empty, or out_capacity is too small. */
+    uint32_t (*get_plugin_setting)(const char* plugin_id, const char* key, char* out_buffer, uint32_t out_capacity);
+    /* Any thread. Typed readers of cached non-secret plugin settings; return default_value when unknown or another type. */
+    int32_t (*get_plugin_setting_int)(const char* plugin_id, const char* key, int32_t default_value);
+    float (*get_plugin_setting_float)(const char* plugin_id, const char* key, float default_value);
+    uint32_t (*get_plugin_setting_bool)(const char* plugin_id, const char* key, uint32_t default_value);
+    /* Any thread. Registers a game-thread settings-changed listener for plugin_id (NULL or "" listens to all plugins).
+     * Returns SYNTH_EXTERNAL_ACCEPTED, SYNTH_EXTERNAL_INVALID, or SYNTH_EXTERNAL_BUSY. */
+    uint32_t (*register_settings_listener)(const char* plugin_id, SynthPluginSettingsChangedCallbackV5 callback, void* context);
+    /* Any thread. Removes a previously registered (callback, context) listener. */
+    uint32_t (*unregister_settings_listener)(SynthPluginSettingsChangedCallbackV5 callback, void* context);
+} SynthExternalAPIV5;
+
+/* For version 2, 3, 4 or 5, cast the result to the matching SynthExternalAPIV* struct after checking size. */
 typedef const SynthExternalAPIV1* (*SynthGetExternalAPIFn)(uint32_t version);
 #endif

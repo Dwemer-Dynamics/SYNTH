@@ -302,7 +302,9 @@ private:
             return {TransportFailure::protocol_error, {}};
 
         const auto method = request.method == HttpMethod::get ? L"GET"
-                            : request.method == HttpMethod::post ? L"POST" : L"PUT";
+                            : request.method == HttpMethod::post ? L"POST"
+                            : request.method == HttpMethod::put ? L"PUT"
+                            : request.method == HttpMethod::patch ? L"PATCH" : L"DELETE";
         const auto target = target_for(request.target);
         std::wstring headers;
         if (direct && (request.target == "/api/v1/settings/globals" ||
@@ -348,10 +350,10 @@ private:
             headers += L"Accept: " + detail::utf8_to_wide(request.accept) + L"\r\n";
         if (!request.binding.empty())
             headers += L"X-SYNTH-Binding: " + detail::utf8_to_wide(request.binding) + L"\r\n";
-#if !defined(SYNTH_WITH_F4SEVR)
         if (!request.request_marker.empty())
             headers += L"X-Synth-Request: " + detail::utf8_to_wide(request.request_marker) + L"\r\n";
-#endif
+        if (request.send_server_origin && !origin_.empty())
+            headers += L"Origin: " + detail::utf8_to_wide(origin_) + L"\r\n";
         if (!request.portrait.capture.empty()) {
             headers += L"X-SYNTH-Portrait-Session: " + detail::utf8_to_wide(request.portrait.session) + L"\r\n";
             headers += L"X-SYNTH-Portrait-Generation: " + std::to_wstring(request.portrait.generation) + L"\r\n";
@@ -478,6 +480,7 @@ private:
         if (base_path_.back() != L'/') base_path_.push_back(L'/');
         port_ = parts.nPort;
         secure_ = parts.nScheme == INTERNET_SCHEME_HTTPS;
+        origin_ = server_origin_from_base_url(base_url_);
     }
 
     void validate_request(const HttpRequest& request) const {
@@ -493,7 +496,8 @@ private:
         }
         if (request.timeout_ms == 0 || request.maximum_response_bytes == 0
             || request.target.empty() || request.target.front() != '/'
-            || request.binding.find_first_not_of("0123456789abcdef") != std::string::npos) {
+            || request.binding.find_first_not_of("0123456789abcdef") != std::string::npos
+            || request.request_marker.find_first_of("\r\n") != std::string::npos) {
             throw std::invalid_argument{"invalid WinHTTP request"};
         }
     }
@@ -544,6 +548,7 @@ private:
     }
 
     std::string base_url_;
+    std::string origin_;
     std::uint32_t connect_timeout_ms_{};
     std::wstring host_;
     std::wstring base_path_;

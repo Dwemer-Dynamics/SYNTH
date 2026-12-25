@@ -13,7 +13,7 @@
     let opening = '0';
     let retired = true;
     let frame = null;
-    window.synthBrowserVersion = 1;
+    window.synthBrowserVersion = 2;
     // The only server pages this shell frames, by path and query under the server's /ui/ folder, with the titles
     // shown in the header strip. The plugin builds the URL from the same fixed list; anything else is refused.
     const PAGES = {
@@ -27,9 +27,10 @@
         'configuration?tab=settings': 'Settings',
         'configuration?tab=profiles': 'Profiles',
         'configuration?tab=prompts': 'Prompts',
-        'configuration?tab=npc': 'NPCs',
-        'configuration?tab=serverplugins': 'Server Plugins'
+        'configuration?tab=npc': 'NPCs'
     };
+    // A plugin's own web page, opened from the in-game Plugins window: plugin/<id>/web/ or extensions/<id>/web/.
+    const PLUGIN_PAGE = /^(?:plugin|extensions)\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/web\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)?\?synth_embed=1$/;
     // Profiles accept a numeric record; the NPC editor accepts one placed NPC, both checked by the plugin first.
     const RECORDS = [
         [/^\?section=roleplay&tab=diaries#narrator(?:\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}){2}$/, '?section=roleplay&tab=diaries#narrator'],
@@ -75,8 +76,10 @@
         let page = at < 0 ? null : url.pathname.slice(at + 4) + url.search + url.hash;
         const record = page === null ? null : RECORDS.find(([pattern]) => pattern.test(page));
         if (record) page = record[1];
-        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
-            page === null || !Object.prototype.hasOwnProperty.call(PAGES, page)) {
+        const title = page !== null && Object.prototype.hasOwnProperty.call(PAGES, page)
+            ? PAGES[page]
+            : page !== null && PLUGIN_PAGE.test(page) ? 'Plugin Page' : null;
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || title === null) {
             status.textContent = "This page can't open in game.";
             return;
         }
@@ -88,13 +91,13 @@
         lock.content = 'frame-src ' + url.origin;
         document.head.append(lock);
         frame = document.createElement('iframe');
-        frame.title = 'SYNTH ' + PAGES[page];
+        frame.title = 'SYNTH ' + title;
         frame.setAttribute('sandbox', 'allow-same-origin allow-scripts allow-forms allow-modals');
         frame.referrerPolicy = 'no-referrer';
         frame.addEventListener('load', () => {
             // A frame load does not prove HTTP success; error pages also fire this event.
             if (!retired && current === opening) {
-                status.textContent = PAGES[page];
+                status.textContent = title;
                 status.classList.add('is-title');
             }
         });

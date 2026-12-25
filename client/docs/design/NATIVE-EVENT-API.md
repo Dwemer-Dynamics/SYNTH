@@ -1,6 +1,8 @@
 # Native event API, version 1
 
 Version 2 of the same export adds mod context events and plugin actions; see [MOD-API.md](MOD-API.md).
+Version 3 adds mouth-busy marks, version 4 adds animation-busy and speech-lock controls, and version 5 adds
+cached server plugin status/settings readers and settings-changed listener registration.
 Everything below is the version 1 table, which `SYNTH_GetExternalAPI(1)` still returns unchanged.
 
 SYNTH.dll and SYNTHVR.dll export `SYNTH_GetExternalAPI`. Native x64 mods can use
@@ -24,7 +26,8 @@ VR has no supported prompt presenter yet.
 
 - Obtain the export from the already-loaded DLL using GetModuleHandle/GetProcAddress.
   Do not load the game plugin yourself. Pass `SYNTH_EXTERNAL_API_VERSION_1` (1) for this table;
-  2 returns the version 2 table and other versions return null.
+  versions 2 through 5 return their additive `SynthExternalAPIV*` tables (each binary-compatible with
+  prior versions), and other versions return null.
 - Initialize the complete request to zero, set `size=sizeof(SynthExternalRequestV1)`,
   select one allowed kind and supply the intended loaded actor's current full FormID.
   Player and zero IDs are rejected. `reserved` must remain zero.
@@ -112,3 +115,17 @@ ABI layout on x64: request 1032 bytes, epoch offset 16, text offset 24; API tabl
 Return values: accepted 0, invalid 1, unavailable 2, stale 3, busy 4. Never free the API table
 or retain it beyond the module lifetime. Neither automatic tests nor a DLL export prove
 third-party/gameplay behavior; flat and VR require independent manual acceptance.
+
+## Version 5: Plugin status, cached settings, and change listeners
+
+`SYNTH_GetExternalAPI(SYNTH_EXTERNAL_API_VERSION_5)` returns `SynthExternalAPIV5`, preserving every V1-V4
+field and appending thread-safe access to `PluginSync` (shared across Flat `SYNTH.dll` and VR `SYNTHVR.dll`):
+
+- `get_plugin_version(plugin_id, out_buffer, out_capacity)`: copies the cached plugin version string.
+- `is_plugin_enabled(plugin_id, min_version)`: returns `1` when enabled and version `>= min_version` (`NULL`/`""` for any).
+- `get_plugin_setting(plugin_id, key, out_buffer, out_capacity)`: copies the stringified cached non-secret setting.
+- `get_plugin_setting_int`, `get_plugin_setting_float`, `get_plugin_setting_bool`: typed readers returning `default_value` when unknown, wrong type, or secret (secrets never reach the game).
+- `register_settings_listener(plugin_id, callback, context)` / `unregister_settings_listener(callback, context)`:
+  registers a game-thread callback (`SynthPluginSettingsChangedV5`) invoked after `PluginSync` caches updated
+  non-secret values for enabled plugins (`event_name = "SYNTH_Plugin_<snake>_SettingsChanged"`, `changed_csv`
+  comma-joined within 4 KiB, `changed_count`). Pass `NULL` or `""` as `plugin_id` to listen to all plugins.

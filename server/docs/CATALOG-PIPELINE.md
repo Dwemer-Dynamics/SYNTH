@@ -226,7 +226,7 @@ and their `--check` modes.
 | `quests` | `data/fallout_quest_knowledge_rules.json` `quests` (add participants with exact actor references by hand) | the quest rule loader's existing checks |
 | `quest_rules` | `data/fallout_quest_stage_rules.json` `rules`, plus a row in `docs/QUEST-RULE-COVERAGE.md` | `php bin/quest-stage-rules.php verify` |
 
-`build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 1164 articles). A lane
+`build-fallout-content-sql.py` asserts the current counts (300 biographies, 303 mappings, 1310 articles). A lane
 that adds rows updates those counts in the same PR. Bump the catalog and content versions the way the builders
 expect, and add the source records and attribution notes.
 

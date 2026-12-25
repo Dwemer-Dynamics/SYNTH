@@ -50,9 +50,9 @@ Optional in-game UI integrations
   and hotkey remains available through SYNTH_custom.ini, the Chat key sends clipboard text
   instead of opening a window, and the SYNTH Control menu is unavailable.
 - PrismaUI for Fallout 4 (optional): hosts SYNTH's in-game overlay views under
-  Data/PrismaUI_F4/views/SYNTH/ (including the in-game server page, diaries, recent
-  dialogue and config views). Without PrismaUI, SYNTH opens server pages in your desktop
-  web browser.
+  Data/PrismaUI_F4/views/SYNTH/ (including the in-game Plugins window, server page, diaries,
+  recent dialogue and config views). Without PrismaUI, SYNTH opens server pages (including
+  Server Plugins) in your desktop web browser.
 
 Hotkeys
 
