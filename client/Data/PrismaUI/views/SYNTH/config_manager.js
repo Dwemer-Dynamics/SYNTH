@@ -11,7 +11,10 @@
                     ["Hotkeys.ToggleVoice", "Push-To-Talk", "keybind", "Hold and speak to talk to the NPC you look at, or the nearest one.", 0.0, 255.0, 1.0],
                     ["Hotkeys.StopTalking", "Halt AI Actions", "keybind", "Stops active AI speech, replies, and companion orders at once.", 0.0, 255.0, 1.0],
                     ["Hotkeys.SYNTHControl", "SYNTH Control", "keybind", "Opens the SYNTH PrismaUI menu (falls back to F4SE Menu Framework if PrismaUI is not installed).", 0.0, 255.0, 1.0],
-                    ["Hotkeys.OpenMicMute", "Open Mic Mute", "keybind", "Mutes or unmutes Open Mic until you quit.", 0.0, 255.0, 1.0]
+                    ["Hotkeys.OpenMicMute", "Open Mic Mute", "keybind", "Mutes or unmutes Open Mic until you quit.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.RecentContext", "Recent Context", "keybind", "Shows or hides the Recent Context viewer while playing.", 0.0, 255.0, 1.0, null, true],
+                    ["PipVision.Gestures", "PipVision Gestures", "toggle", "Tap: remember this view. Double-tap: capture NPC portrait. Hold: nearby NPC comments.", 0.0, 1.0, 1.0, null, true],
+                    ["Hotkeys.Utilities", "Utilities", "keybind", "Opens the SYNTH Utilities panel for voice sample imports and tools.", 0.0, 255.0, 1.0, null, true]
                 ]
             },
             {
@@ -22,7 +25,10 @@
                     ["Hotkeys.CancelConversation", "Cancel Conversation", "keybind", "Ends the current reply and clears queued lines while keeping SYNTH running.", 0.0, 255.0, 1.0],
                     ["Hotkeys.ContinueSpeaking", "Continue Speaking", "keybind", "Asks the NPC you look at to keep talking.", 0.0, 255.0, 1.0],
                     ["Hotkeys.ChatStatus", "Status HUD", "keybind", "Shows or hides the SYNTH status card.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.ItemNpc", "Item NPC", "keybind", "Turns the item or object you look at into an AI NPC. Flatscreen only.", 0.0, 255.0, 1.0]
+                    ["Hotkeys.ItemNpc", "Item NPC", "keybind", "Turns the item or object you look at into an AI NPC. Flatscreen only.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.Interact", "Interact", "keybind", "Opens Interact on the targeted NPC or object.", 0.0, 255.0, 1.0, null, true],
+                    ["Hotkeys.ConfigureNpc", "Configure NPC", "keybind", "Opens the NPC Editor directly for the targeted NPC.", 0.0, 255.0, 1.0, null, true],
+                    ["Hotkeys.ReleaseOrders", "Release Orders", "keybind", "Ends active SYNTH companion orders and Background Life tasks on your target.", 0.0, 255.0, 1.0, null, true]
                 ]
             }
         ],
@@ -41,12 +47,14 @@
                     ["Audio.PlaybackDropoffInteriorPercent", "Interior Playback Dropoff", "integer", "How fast NPC voices get quieter with distance indoors. Higher fades faster. Needs Directional Audio.", 25.0, 200.0, 1.0],
                     ["Audio.PlaybackDropoffExteriorPercent", "Exterior Playback Dropoff", "integer", "How fast NPC voices get quieter with distance outdoors. Higher fades faster. Needs Directional Audio.", 25.0, 200.0, 1.0],
                     ["Audio.InvertHeading", "Invert 3D Audio Heading", "toggle", "Swaps left and right 3D audio. Turn on only if directions sound reversed."],
+                    ["Audio.CameraBasedAudio", "Camera Heading", "toggle", "Bases 3D audio direction on the camera instead of the character body. Helpful in third-person view."],
                     ["Audio.PreClipMs", "Trim Silence At Start", "integer", "Cuts quiet padding at the start of each voice clip. Raise if lines feel delayed.", 0.0, 1000.0, 25.0],
                     ["Audio.PostClipMs", "Trim Silence At End", "integer", "Cuts quiet padding at the end of each voice clip. Raise if pauses between lines feel long.", 0.0, 1000.0, 25.0]
                 ]
             },
             {
                 "Voice & Face": [
+                    ["Voice.MaxRecordingSeconds", "Max Recording Time", "decimal", "Maximum Push-To-Talk recording length in seconds; longer clips are discarded.", 1.0, 15.0, 0.5, null, true],
                     ["Audio.AnimationResolution", "Lip-Sync Update Interval", "integer", "How often mouth shapes update. Lower is smoother; raise if frame rate drops during speech.", 50.0, 1500.0, 50.0],
                     ["Audio.AnimationIntensity", "Lip-Sync Intensity", "decimal", "How much NPC mouths move while they speak. Lower if mouths open too wide.", 0.0, 3.0, 0.1],
                     ["Audio.ExpressionHoldSeconds", "Expression Hold Time", "integer", "How many seconds an NPC holds their facial expression after a line ends. 0 clears it at once. Flatscreen only.", 0.0, 60.0, 1.0],
@@ -73,7 +81,9 @@
                     ["Behavior.AIResponseTimeout", "AI Response Timeout", "integer", "How many seconds to wait for a reply before giving up. Raise if your server or model is slow.", 5.0, 180.0, 5.0],
                     ["Audio.VanillaVoiceRestoreSeconds", "Vanilla Voice Hold", "integer", "Seconds an NPC's normal game voice stays quiet after a SYNTH line. 0 restores it at once. Flatscreen only.", 0.0, 30.0, 1.0],
                     ["Audio.MuteListenerVoice", "Mute Listener Game Voice", "toggle", "Keeps the listening NPC's normal game voice quiet during a SYNTH exchange. Flatscreen only."],
-                    ["Rechat.EndConversationCooldown", "End Conversation Cooldown", "integer", "Seconds before an NPC who ended a conversation can start another.", 0.0, 300.0, 5.0]
+                    ["Rechat.EndConversationCooldown", "End Conversation Cooldown", "integer", "Seconds before an NPC who ended a conversation can start another.", 0.0, 300.0, 5.0],
+                    ["Speech.Gestures", "Speech Gestures", "toggle", "Lets the first line of an NPC reply play a subtle gesture idle when enabled on the server. Flatscreen only."],
+                    ["Dialogue.NameAddressing", "Name Addressing", "toggle", "Routes a line starting with a nearby NPC's name to that NPC instead of the nearest fallback."]
                 ]
             },
             {
@@ -84,6 +94,8 @@
                     ["Menu.ShowInfoHud", "Info HUD At Startup", "toggle", "Shows the compact Info HUD when you start playing. Flatscreen only."],
                     ["Menu.ThemeColour", "Theme Colour", "choice", "Colour of SYNTH menus, chat, and HUD. Match Game HUD Colour follows your Pip-Boy HUD colour. A theme pack overrides this. Flatscreen only.", 0.0, 4.0, 1.0, ["Pip-Boy Green", "Amber", "Blue", "White", "Match Game HUD Colour"]],
                     ["PipVision.AutoPortraits", "Automatic NPC Portraits", "toggle", "Takes portraits of NPCs who have none, at most one every 15 seconds. Turn off if crowds stutter. Flatscreen only."],
+                    ["PipVision.HideHUD", "Hide HUD For PipVision", "toggle", "Hides the Fallout 4 HUD for the frames captured by PipVision. Flatscreen only."],
+                    ["Quests.AiQuestNotices", "AI Quest Notices", "toggle", "Shows HUD notices when an AI Quest starts, advances, or completes. Flatscreen only."],
                     ["Server.ConnectionNotice", "Server Connection Notice", "toggle", "Shows a HUD notice if the SYNTH server disconnects or reconnects."]
                 ],
                 "Combat": [
@@ -102,7 +114,16 @@
                 "Ranges": [
                     ["SpatialAudio.InteriorHearingDistance", "Interior Hearing Range", "integer", "How far NPCs hear you and others indoors. Chatter farther away is ignored.", 100.0, 4000.0, 50.0],
                     ["SpatialAudio.ExteriorHearingDistance", "Exterior Hearing Range", "integer", "How far NPCs hear you and others outdoors. Chatter farther away is ignored.", 100.0, 6000.0, 50.0],
-                    ["SpatialAudio.AutoHearingDistance", "Default Listener Range", "integer", "How far away nearby NPCs can answer when you speak without aiming at one.", 100.0, 4000.0, 50.0]
+                    ["SpatialAudio.AutoHearingDistance", "Default Listener Range", "integer", "How far away nearby NPCs can answer when you speak without aiming at one.", 100.0, 4000.0, 50.0],
+                    ["SpatialAudio.WallsBlockHearing", "Walls Block Hearing", "toggle", "Beyond half the hearing range, walls prevent bystander NPCs from overhearing. Flatscreen only."],
+                    ["Perception.Enabled", "Perception", "toggle", "Lets NPCs use what they see around them. Also enable NPC Perception in Global Settings.", 0.0, 1.0, 1.0, null, true]
+                ],
+                "Seats": [
+                    ["Seat.SearchRadius", "Seat Search Range", "integer", "How far an NPC searches for a nearby chair or bench.", 100.0, 8100.0, 100.0, null, true],
+                    ["Seat.MaxHeightDelta", "Seat Max Height", "integer", "Maximum vertical distance when choosing a seat on another floor.", 50.0, 1000.0, 50.0, null, true],
+                    ["Seat.DurationGameHours", "Seat Duration", "decimal", "How many game hours a seated NPC stays seated.", 0.5, 72.0, 0.5, null, true],
+                    ["Seat.AllowOwned", "Allow Owned Seats", "toggle", "Lets NPCs use furniture owned by another actor or faction.", 0.0, 1.0, 1.0, null, true],
+                    ["Seat.GroundFallback", "Ground Sit Fallback", "toggle", "Lets NPCs sit on the ground if no suitable seat is nearby.", 0.0, 1.0, 1.0, null, true]
                 ]
             },
             {
@@ -121,12 +142,23 @@
                     ["AutoActivate.Enabled", "Enable Auto-Activate", "toggle", "Turns AI on automatically for nearby eligible NPCs."],
                     ["Distance.ActivatingNpcInterior", "Interior Discovery Range", "integer", "How close an NPC must be indoors to join SYNTH automatically.", 200.0, 4000.0, 100.0],
                     ["Distance.ActivatingNpcExterior", "Exterior Discovery Range", "integer", "How close an NPC must be outdoors to join SYNTH automatically.", 200.0, 6000.0, 100.0]
+                ],
+                "Restrictions": [
+                    ["AutoActivate.Guards", "Guards", "choice", "Off skips settlement and city guards even when their category is Auto.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
+                    ["AutoActivate.NamedOnly", "Named NPCs Only", "toggle", "Skips generic unnamed settlers, raiders, and residents during auto-activation.", 0.0, 1.0, 1.0, null, true],
+                    ["AutoActivate.AutoAddHostile", "Include Hostile NPCs", "toggle", "Lets hostile NPCs join SYNTH automatically."],
+                    ["AutoActivate.AutoAddCreatures", "Include Creatures (Legacy)", "toggle", "Global creature toggle for runtime compatibility with older saves."]
                 ]
             },
             {
                 "NPC Types": [
-                    ["AutoActivate.AutoAddHostile", "Include Hostile NPCs", "toggle", "Lets hostile NPCs join SYNTH automatically."],
-                    ["AutoActivate.AutoAddCreatures", "Include Creatures", "toggle", "Lets creatures join SYNTH automatically, not just people."],
+                    ["AutoActivate.Humanoids", "Humanoids", "choice", "Auto turns AI on. Manual leaves AI off until Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
+                    ["AutoActivate.Followers", "Followers & Companions", "choice", "Auto turns AI on for active companions. Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
+                    ["AutoActivate.Ghouls", "Ghouls", "choice", "Auto turns AI on for non-feral ghouls. Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
+                    ["AutoActivate.Synths", "Synths", "choice", "Auto turns AI on for synthetic NPCs. Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
+                    ["AutoActivate.SuperMutants", "Super Mutants", "choice", "Auto turns AI on for super mutants. Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
+                    ["AutoActivate.Robots", "Robots", "choice", "Auto turns AI on for robots (Mr. Handy, Protectrons, Assaultrons). Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
+                    ["AutoActivate.CreaturesMode", "Creatures", "choice", "Auto turns AI on for wasteland creatures and animals. Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
                     ["AutoActivate.ChildrenMode", "Children", "choice", "Auto turns AI on. Manual leaves AI off until you use the Activate NPC key. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"]]
                 ]
             }
@@ -139,7 +171,11 @@
             }
         ]
     };
-    const rows = Object.values(pages).flatMap(columns => columns.flatMap(column => Object.values(column).flat()));
+    const allMcmRows = Object.values(pages).flatMap(columns => columns.flatMap(column => Object.values(column).flat()));
+    const rows = allMcmRows.filter(row => !row[8]);
+    const extendedRows = allMcmRows.filter(row => row[8] === true);
+    const isExtendedRow = key => extendedRows.some(row => row[0] === key);
+    const mcmValueOf = key => isExtendedRow(key) ? confirmed.extended?.[key] : confirmed.values[key];
     // Keep rows in native order for duplicate ownership. Only rearrange the displayed groups.
     const [tools, npc] = pages.Controls;
     const [chat, talk, halt, control, mute, ...extraTools] = tools['Chat & Tools'];
@@ -183,7 +219,7 @@
     positions(203, 'ArrowLeft');
     positions(205, 'ArrowRight');
     positions(207, 'End ArrowDown PageDown Insert Delete');
-    // Show keys by their printed names, as CHIM 4 does. Escape is display-only; it is never captured.
+    // Show keys by their printed names. Escape is display-only; it is never captured.
     const printed = {ShiftLeft: 'Left Shift', ShiftRight: 'Right Shift', ControlLeft: 'Left Ctrl', ControlRight: 'Right Ctrl',
         AltLeft: 'Left Alt', AltRight: 'Right Alt', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
         PageUp: 'Page Up', PageDown: 'Page Down', CapsLock: 'Caps Lock', NumLock: 'Num Lock', ScrollLock: 'Scroll Lock',
@@ -194,24 +230,25 @@
         [n, printed[code] || code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ')])]);
     const keyName = n => n ? names.get(n) || 'Scan ' + n : 'Unbound';
 
-    // All framework bindings are Hotkeys rows. Consult only the latest native values.
+    // All framework bindings and extended hotkeys share conflict checks. Consult only the latest native values.
     function requestKey(key, code) {
         capture = '';
-        if (!code || !key.startsWith('Hotkeys.')) return send('set', key, code);
-        if (confirmed.values[key] === code) {
+        const ext = isExtendedRow(key);
+        if (!code || !key.startsWith('Hotkeys.')) return send(ext ? 'setExt' : 'set', key, code);
+        if (mcmValueOf(key) === code) {
             message('Binding unchanged.');
             render();
             return;
         }
-        const owner = rows.find(([id, , kind]) => kind === 'keybind' && id.startsWith('Hotkeys.') &&
-            id !== key && confirmed.values[id] === code);
-        if (!owner) return send('set', key, code);
+        const owner = allMcmRows.find(([id, , kind]) => kind === 'keybind' && id.startsWith('Hotkeys.') &&
+            id !== key && mcmValueOf(id) === code);
+        if (!owner) return send(ext ? 'setExt' : 'set', key, code);
 
         showKeyConflict(key, owner, code);
     }
 
     function showKeyConflict(key, owner, code, fromDefault = false) {
-        const target = rows.find(row => row[0] === key);
+        const target = allMcmRows.find(row => row[0] === key);
         keyConflict = { target, owner, code, fromDefault, visiting: false };
         message('No bindings changed. Press Esc to cancel.');
         render();
@@ -273,10 +310,11 @@
     // Serialize edits against the last native readback. Never construct a local success.
     function send(op, setting, value) {
         if (!confirmed || pending || (expired && op !== 'close')) return;
-        if (op === 'close' && profileDirty) {
-            if (profileSaving || profileUncertain) return;
+        if (op === 'close' && (profileDirty || catalogDirty())) {
+            if (profileSaving || profileUncertain || catalogSaving) return;
+            if (catalogDirty() && review?.showModal) return reviewCatalogGlobals();
             if (editorSnapshot && editorDraft.size && !editorConflict && review?.showModal) return reviewProfile();
-            message('Save or discard your profile changes before closing.', true);
+            message('Save or discard your changes before closing.', true);
             return;
         }
         // A typed number commits on change. Commit it before the close check so Escape cannot drop it.
@@ -291,10 +329,10 @@
             message(saving ? 'Saving global settings...' : 'Save or discard your changes before closing.', true);
             return;
         }
-        if (!keyConflict?.visiting || setting !== keyConflict.owner[0] || op !== 'set' || value !== 0) keyConflict = null;
+        if (!keyConflict?.visiting || setting !== keyConflict.owner[0] || (op !== 'set' && op !== 'setExt') || value !== 0) keyConflict = null;
         const { opening, generation, revision } = confirmed;
         const current = document.activeElement;
-        const row = current.closest('[data-setting]');
+        const row = current?.closest ? current.closest('[data-setting]') : null;
         restoreFocus = row && { key: row.dataset.setting, index: [...row.querySelectorAll('button,input,select')].indexOf(current) };
         pending = { schema: 1, opening, generation, request: ++request, revision, op };
         if (op === 'close') {
@@ -305,17 +343,22 @@
             restoreRefresh = false;
             resetCommon();
             snapshot = null;
+            catalogGlobals = null;
+            catalogDraft.clear();
             showGlobals();
         }
         if (setting) pending.setting = setting;
         if (op === 'address') pending.value = value;
-        if (op === 'set') {
+        if (op === 'server') pending.payload = value;
+        if (op === 'set' || op === 'setExt') {
             pending.value = value;
             drafts.set(setting, value);
         }
         capture = '';
-        message(op === 'read' ? 'Refreshing...' : op === 'close' ? 'Closing...' : 'Waiting for SYNTH...');
-        render();
+        if (op !== 'server') {
+            message(op === 'read' ? 'Refreshing...' : op === 'close' ? 'Closing...' : 'Waiting for SYNTH...');
+            render();
+        }
         timer = setTimeout(timeout, 10000);
         try {
             window.synthMcmCommand(JSON.stringify(pending));
@@ -323,6 +366,23 @@
             clearTimeout(timer);
             timeout();
         }
+    }
+
+    // Serialized FIFO queue for server catalog proxy requests over the schema:1 bridge.
+    const serverQueue = [];
+    let serverInFlight = null;
+    function pumpServerQueue() {
+        if (serverInFlight || !serverQueue.length || !confirmed || pending || expired || retired) return;
+        const next = serverQueue.shift();
+        serverInFlight = next;
+        send('server', '', next.payload);
+    }
+    function serverRequest(payload) {
+        return new Promise((resolve, reject) => {
+            if (!confirmed || expired || retired) return reject(new Error('Settings session unavailable.'));
+            serverQueue.push({ payload, resolve, reject });
+            pumpServerQueue();
+        });
     }
 
     function validSnapshot(data) {
@@ -368,6 +428,19 @@
         if (confirmed) {
             if (!pending || data.request !== pending.request) return;
         } else if (expired || data.request !== 0 || data.outcome !== 'ok') return;
+        if (data.op === 'server' && pending?.op === 'server') {
+            clearTimeout(timer);
+            confirmed.revision = data.revision;
+            pending = null;
+            const job = serverInFlight;
+            serverInFlight = null;
+            if (job) {
+                if (data.outcome === 'ok' && data.serverData && typeof data.serverData === 'object') job.resolve(data.serverData);
+                else job.reject(new Error(data.serverData?.error || 'Server catalog unavailable (' + (data.code || 'error') + ').'));
+            }
+            pumpServerQueue();
+            return;
+        }
         if (!validSnapshot(data)) return;
 
         clearTimeout(timer);
@@ -385,7 +458,7 @@
         }
         confirmed = data;
         // Only an acknowledged explicit Unbind returns to the target. Never replay the captured key.
-        if (keyConflict && data.outcome === 'ok' && data.values[keyConflict.owner[0]] === 0) {
+        if (keyConflict && data.outcome === 'ok' && mcmValueOf(keyConflict.owner[0]) === 0) {
             const { target, owner, fromDefault } = keyConflict;
             drafts.delete(owner[0]);
             keyConflict = restoreFocus = null;
@@ -394,7 +467,7 @@
             focusBinding(target);
             return;
         }
-        if (keyConflict && data.values[keyConflict.owner[0]] !== keyConflict.code) {
+        if (keyConflict && mcmValueOf(keyConflict.owner[0]) !== keyConflict.code) {
             // A stale readback can disable Unbind. Keep the changed owner in focus for review.
             restoreFocus = { key: keyConflict.owner[0], index: 0 };
             keyConflict = null;
@@ -409,11 +482,11 @@
             addressNote = { text: notice || (saved ? 'Server address saved.' : 'SYNTH could not save the address (' + data.code + ').'), error: !saved };
             message(saved ? 'Changes save automatically.' : 'Server address not saved.', !saved);
         } else if (data.outcome === 'error') {
-            if (command?.op === 'default' && command.setting?.startsWith('Hotkeys.') && data.code === 'conflict') {
+            if ((command?.op === 'default' || command?.op === 'defaultExt') && command.setting?.startsWith('Hotkeys.') && data.code === 'conflict') {
                 const hint = data.defaultConflict;
-                if (page === 'Controls' && Number.isInteger(hint?.scan) && hint.scan > 0 && data.values[command.setting] !== hint.scan) {
-                    const owners = rows.filter(([id, , kind]) => kind === 'keybind' && id.startsWith('Hotkeys.') &&
-                        data.values[id] === hint.scan);
+                if (page === 'Controls' && Number.isInteger(hint?.scan) && hint.scan > 0 && mcmValueOf(command.setting) !== hint.scan) {
+                    const owners = allMcmRows.filter(([id, , kind]) => kind === 'keybind' && id.startsWith('Hotkeys.') &&
+                        mcmValueOf(id) === hint.scan);
                     if (owners.length === 1 && owners[0][0] === hint.owner) {
                         restoreFocus = null;
                         return showKeyConflict(command.setting, owners[0], hint.scan, true);
@@ -429,6 +502,7 @@
                 'Changes save automatically.');
         }
         render();
+        pumpServerQueue();
         // Opened from the wheel Profile slot: show the menu target in the NPC editor.
         // Otherwise default to Global Settings when connected, falling back to SYNTH MCM when offline.
         if (!command && npcOpenPending) selectPanel(npcTab);
@@ -472,7 +546,8 @@
         if (!helpRow) return;
         if (!helpRow.isConnected || coveredByDialog(helpRow)) return hideHelp();
         const box = helpRow.getBoundingClientRect();
-        const bounds = byId('mcm-page').getBoundingClientRect();
+        const container = helpRow.closest('.page') || byId('settings-shell');
+        const bounds = container.getBoundingClientRect();
         helpTip.hidden = !box.width || box.top < bounds.top || box.bottom > bounds.bottom ||
             box.left < bounds.left || box.right > bounds.right;
         if (helpTip.hidden) return;
@@ -500,7 +575,7 @@
 
     for (const eventName of ['mouseover', 'focusin']) {
         window.addEventListener(eventName, event => {
-            const row = event.target.closest('.mcm-row[data-help]');
+            const row = event.target?.closest?.('.mcm-row[data-help], .global-setting-row[data-help], .override-field[data-help]');
             if (!row?.dataset.help) return hideHelp();
             if (row === helpRow) return;
             helpRow = row;
@@ -534,8 +609,9 @@
 
     // Keep native precision for off-grid values, including fractional readbacks.
     function numberText(key, kind, value) {
-        if (key.startsWith('Distance.') || key.endsWith('HearingDistance')) return Math.round(value / UNITS_PER_METRE) + ' m';
+        if (key.startsWith('Distance.') || key.endsWith('HearingDistance') || key === 'Seat.SearchRadius') return Math.round(value / UNITS_PER_METRE) + ' m';
         const text = kind === 'decimal' && Number.isInteger(value) ? value.toFixed(1) : String(value);
+        if (key === 'Seat.DurationGameHours') return text + ' h';
         if (key === 'Menu.UiScale' || key.endsWith('Percent') || key.endsWith('VoiceVolume')) return text + '%';
         if (key.endsWith('Ms')) return text + ' ms';
         if (key.endsWith('Minutes')) return text + ' min';
@@ -544,8 +620,8 @@
         return text;
     }
 
-    function rowControl([key, label, kind, help, min, max, step, choices]) {
-        const value = confirmed.values[key];
+    function rowControl([key, label, kind, help, min, max, step, choices, isExt]) {
+        const value = isExt ? (confirmed.extended?.[key] ?? (kind === 'toggle' ? false : (min ?? 0))) : confirmed.values[key];
         const row = element('div', 'field mcm-row');
         row.dataset.help = help;
         row.dataset.setting = key;
@@ -553,7 +629,8 @@
         const line = element('div', 'mcm-control');
         row.append(caption, line);
         const locked = expired || !!pending;
-        const set = next => send('set', key, next);
+        const set = next => send(isExt ? 'setExt' : 'set', key, next);
+        const resetDefault = () => send(isExt ? 'defaultExt' : 'default', key);
         function button(text, click, disabled = false) {
             const node = element('button', 'button secondary compact', text);
             node.type = 'button';
@@ -635,7 +712,7 @@
                 line.append(control, output);
             }
         }
-        if (kind !== 'action') button('Default', () => send('default', key)).classList.add('mcm-default');
+        if (kind !== 'action') button('Default', resetDefault).classList.add('mcm-default');
         if (keyConflict?.visiting && keyConflict.owner[0] === key) button('Back', cancelConflict);
         if (drafts.has(key)) {
             const draft = drafts.get(key);
@@ -672,7 +749,7 @@
         return card;
     }
 
-    // CHIM 4's Server Address card: the title page's address check and write (V221), with a note under the field.
+    // Server Address card: the title page's address check and write, with a note under the field.
     let addressDraft = null, addressNote = null;
     function serverAddressCard() {
         const stored = typeof confirmed.status?.server === 'string' ? confirmed.status.server : '';
@@ -770,11 +847,77 @@
         return card;
     }
 
+    // Send All Factions card on the MCM Status sub-tab with confirmation and progress feedback.
+    const factionSync = { waiting: false, label: '', note: '', kind: '' };
+    function factionsCard() {
+        const card = element('section', 'settings-section');
+        card.append(element('h2', '', 'Factions'));
+        const row = element('div', 'field mcm-row');
+        row.dataset.help = 'Synchronizes Fallout 4 factions with the SYNTH server. Use after installing mods that add factions.';
+        const line = element('div', 'mcm-control');
+        const sendBtn = element('button', 'button secondary compact', factionSync.label || 'Send');
+        sendBtn.id = 'mcm-send-factions';
+        sendBtn.type = 'button';
+        sendBtn.disabled = expired || !!pending || factionSync.waiting;
+        sendBtn.onclick = () => {
+            if (factionSync.waiting || expired || !!pending) return;
+            document.querySelector('.mcm-confirm')?.remove();
+            const box = element('div', 'mcm-confirm');
+            box.setAttribute('role', 'alertdialog');
+            box.setAttribute('aria-labelledby', 'factions-confirm-title');
+            box.setAttribute('aria-describedby', 'factions-confirm-text');
+            const title = element('h2', '', 'Send All Factions?');
+            title.id = 'factions-confirm-title';
+            const text = element('span', '', 'Send all Fallout 4 factions to the SYNTH server? Stay on this page until it finishes.');
+            text.id = 'factions-confirm-text';
+            const actions = element('div', 'mcm-control');
+            const cancel = element('button', 'button secondary compact', 'Cancel');
+            cancel.id = 'cancel-utilities';
+            cancel.type = 'button';
+            cancel.onclick = () => { box.remove(); sendBtn.focus(); };
+            const confirmBtn = element('button', 'button compact', 'Send');
+            confirmBtn.type = 'button';
+            confirmBtn.onclick = () => {
+                box.remove();
+                factionSync.waiting = true;
+                factionSync.label = 'Syncing...';
+                factionSync.note = 'Checking Fallout 4 faction catalog...';
+                factionSync.kind = '';
+                render();
+                serverRequest({ op: 'factions.sync' }).then(result => {
+                    factionSync.waiting = false;
+                    factionSync.label = result.done ? 'Done' : 'Failed';
+                    factionSync.note = result.message || (result.done ? 'Factions synced.' : 'Faction sync failed.');
+                    factionSync.kind = result.done ? 'ok' : 'error';
+                    render();
+                }).catch(err => {
+                    factionSync.waiting = false;
+                    factionSync.label = 'Failed';
+                    factionSync.note = err?.message || 'Factions could not be synced. Check the SYNTH server and try again.';
+                    factionSync.kind = 'error';
+                    render();
+                });
+            };
+            actions.append(cancel, confirmBtn);
+            box.append(title, text, actions);
+            sections.before(box);
+            hideHelp();
+            cancel.focus();
+        };
+        line.append(sendBtn);
+        row.append(element('span', '', 'Send All Factions'), line);
+        if (factionSync.note) {
+            row.append(element('p', 'mcm-field-note' + (factionSync.kind ? ' ' + factionSync.kind : ''), factionSync.note));
+        }
+        card.append(row);
+        return card;
+    }
+
     function render() {
         document.querySelector('.mcm-confirm')?.remove();
         hideHelp();
         const focus = document.activeElement;
-        const previous = focus.closest('[data-setting]');
+        const previous = focus?.closest ? focus.closest('[data-setting]') : null;
         const index = previous ? [...previous.querySelectorAll('button,input,select')].indexOf(focus) : -1;
         npcTab.disabled = profilesTab.disabled = globalsTab.disabled = !confirmed || expired || !!pending || !!capture;
         refresh.disabled = !confirmed || expired || !!pending;
@@ -789,10 +932,10 @@
         if (!confirmed) return;
         if (page === 'Status') {
             const opening = element('div', 'mcm-column');
-            opening.append(sessionStatusCard());
+            opening.append(sessionStatusCard(), factionsCard());
             if (origin?.utilities === true) opening.append(catalogCard());
             sections.append(opening);
-            // CHIM 4 keeps the Server Address card in its own column beside Status.
+            // Keep the Server Address card in its own column beside Status.
             if (typeof confirmed.status?.server === 'string') {
                 const address = element('div', 'mcm-column');
                 address.append(serverAddressCard());
@@ -843,11 +986,28 @@
     // Keep the local controls mounted, including unconfirmed drafts and the selected subpage.
     const globalsTab = byId('tab-globals'), localTab = byId('tab-mcm');
     const globalPanel = byId('globals-page'), globalRows = byId('global-rows');
+    const globalTabsHost = byId('global-tabs'), globalsSaveNote = byId('globals-save-note');
     const search = byId('global-search'), lifeTab = byId('global-life');
     const commonTab = byId('global-common'), chatTab = byId('global-chat'), contextTab = byId('global-context');
-    // The group tabs in CHIM 4 order. Common holds starred switches only.
+    // The fallback group tabs when offline. Common holds starred settings.
     const groupTabs = [chatTab, contextTab, lifeTab];
     let common = false, groupTab = chatTab;
+
+    // Dynamic server catalog state (used whenever POST /api/v1/settings/catalog is reachable).
+    const GROUP_ORDER = ['common', 'chat', 'context', 'background_life', 'speech_audio', 'vision', 'narrator', 'gameplay', 'connectors', 'general'];
+    const GROUP_LABELS = {
+        common: 'Common', chat: 'Chat', context: 'Context', background_life: 'Background Life',
+        speech_audio: 'Speech & Audio', vision: 'PipVision', narrator: 'Narrator',
+        gameplay: 'Gameplay', connectors: 'Connectors', general: 'General'
+    };
+    let catalogGlobals = null; // { settings, connectors, favorites, editable }
+    let catalogGroup = 'common';
+    let catalogSaving = false;
+    let catalogLoading = false;
+    const catalogDraft = new Map(); // key -> value | { clear: true }
+    const catalogDirty = () => !!catalogGlobals && catalogDraft.size > 0;
+    const sameSettingVal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const defaultText = val => val === true ? 'On' : val === false ? 'Off' : (val === null || val === undefined || val === '') ? 'Default' : String(val);
     const switches = {
         BGL_ENABLED: 'Background Life', BGL_AUTO_ENROLL: 'Automatic Roster',
         BGL_ENCOUNTERS: 'Encounters', BGL_LIFE_ENABLED: 'Inner Life',
@@ -1188,6 +1348,7 @@
 
     // Search the entire draft, including switches outside Common.
     search.oninput = () => {
+        if (catalogGlobals) return renderCatalogGlobals();
         if (common && !search.value.trim()) return;
         common = false;
         showGlobals();
@@ -1489,7 +1650,388 @@
         }
     }
 
+    // Dynamic server catalog Global Settings renderer (search, Custom badges, Default reset, help tips, stars, inline connectors).
+    function catalogShownValue(setting) {
+        if (!catalogDraft.has(setting.key)) return setting.value;
+        const next = catalogDraft.get(setting.key);
+        return next && typeof next === 'object' && next.clear ? setting.default : next;
+    }
+
+    function updateCatalogActions() {
+        const dirty = catalogDirty();
+        const busy = catalogSaving || catalogLoading;
+        const canEdit = catalogGlobals?.editable === true;
+        saveGlobals.hidden = !canEdit;
+        discardGlobals.hidden = !canEdit && !dirty;
+        if (saveGlobals.parentElement) saveGlobals.parentElement.hidden = saveGlobals.hidden && discardGlobals.hidden;
+        saveGlobals.disabled = !dirty || busy || !canEdit;
+        discardGlobals.disabled = !dirty || busy;
+        refresh.disabled = busy || expired;
+        npcTab.disabled = profilesTab.disabled = localTab.disabled = dirty || busy;
+        close.disabled = catalogSaving;
+        if (globalsSaveNote) {
+            if (catalogSaving) { globalsSaveNote.textContent = 'Saving...'; globalsSaveNote.className = 'save-note'; }
+            else if (dirty) { globalsSaveNote.textContent = catalogDraft.size + (catalogDraft.size === 1 ? ' unsaved change' : ' unsaved changes'); globalsSaveNote.className = 'save-note'; }
+            else if (globalsSaveNote.dataset.sticky !== '1') { globalsSaveNote.textContent = ''; globalsSaveNote.className = 'save-note'; }
+        }
+        if (catalogLoading) message('Loading global settings catalog...');
+        else if (catalogSaving) message('Saving global settings...');
+        else if (dirty) message('Unsaved changes · Save or discard before leaving.');
+        else if (catalogGlobals) message(canEdit ? '' : 'Read-only.');
+    }
+
+    function reviewCatalogGlobals() {
+        if (review.open || !catalogGlobals) return;
+        const keysChanged = [...catalogDraft.keys()];
+        const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
+        byId('review-summary').textContent = (keysChanged.length === 1 ? '1 unsaved change' : keysChanged.length + ' unsaved changes') + ' will be lost.';
+        first.replaceChildren();
+        rest.replaceChildren();
+        keysChanged.forEach((key, index) => {
+            const setting = catalogGlobals.settings.find(item => item.key === key);
+            const item = element('li', '', setting ? setting.label : key);
+            item.append(element('span', '', ' · Global Settings'));
+            (index < 3 ? first : rest).append(item);
+        });
+        more.hidden = !rest.childElementCount;
+        const expand = expanded => {
+            rest.hidden = !expanded;
+            more.setAttribute('aria-expanded', String(expanded));
+            more.textContent = expanded ? 'Show Fewer' : 'Show ' + rest.childElementCount + ' More';
+        };
+        expand(false);
+        more.onclick = () => expand(rest.hidden);
+        byId('review-keep').onclick = () => review.close();
+        byId('review-discard').onclick = () => {
+            if (!review.open) return;
+            review.close();
+            catalogDraft.clear();
+            updateCatalogActions();
+            send('close');
+        };
+        hideHelp();
+        review.showModal();
+        first.parentElement.scrollTop = 0;
+    }
+
+    function setCatalogEdit(setting, nextValue) {
+        if (globalsSaveNote) globalsSaveNote.dataset.sticky = '';
+        const isClear = nextValue && typeof nextValue === 'object' && nextValue.clear === true;
+        if (isClear) {
+            if (!setting.present) catalogDraft.delete(setting.key);
+            else catalogDraft.set(setting.key, { clear: true });
+        } else if (sameSettingVal(nextValue, setting.value)) {
+            catalogDraft.delete(setting.key);
+        } else {
+            catalogDraft.set(setting.key, nextValue);
+        }
+        renderCatalogGlobals();
+    }
+
+    function renderCatalogGlobals() {
+        if (!catalogGlobals) return;
+        const data = catalogGlobals;
+        const query = search.value.trim().toLowerCase();
+        const starred = Array.isArray(data.favorites) ? data.favorites : [];
+        const groupsPresent = new Set(data.settings.map(s => s.group));
+        const groups = ['common', ...GROUP_ORDER.filter(g => g !== 'common' && groupsPresent.has(g))];
+        for (const g of groupsPresent) if (!groups.includes(g)) groups.push(g);
+        if (!groups.includes(catalogGroup)) catalogGroup = starred.length ? 'common' : (groups[1] || 'common');
+
+        // Render dynamic group sub-tabs.
+        globalTabsHost.replaceChildren();
+        groups.forEach(group => {
+            const tab = element('button', 'sub-tab' + (!query && group === catalogGroup ? ' active' : ''), GROUP_LABELS[group] || group.replace(/_/g, ' '));
+            tab.type = 'button';
+            tab.id = 'global-tab-' + group;
+            tab.setAttribute('role', 'tab');
+            tab.setAttribute('aria-selected', String(!query && group === catalogGroup));
+            tab.disabled = catalogSaving || catalogLoading;
+            tab.onclick = () => {
+                search.value = '';
+                catalogGroup = group;
+                renderCatalogGlobals();
+            };
+            tab.onkeydown = event => {
+                if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+                event.preventDefault();
+                const allTabs = [...globalTabsHost.children];
+                const next = allTabs[(allTabs.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : allTabs.length - 1)) % allTabs.length];
+                next.click();
+                next.focus();
+            };
+            globalTabsHost.append(tab);
+        });
+
+        search.disabled = catalogSaving || catalogLoading;
+        globalRows.replaceChildren();
+        const locked = data.editable !== true || catalogSaving || catalogLoading;
+        const isCommon = !query && catalogGroup === 'common';
+
+        let visible;
+        if (query) {
+            visible = data.settings.filter(s =>
+                (s.label + ' ' + s.key + ' ' + (s.description || '') + ' ' + (s.card || '')).toLowerCase().includes(query)
+            );
+        } else if (isCommon) {
+            const byKey = new Map(data.settings.map(s => [s.key, s]));
+            visible = starred.map(k => byKey.get(k)).filter(Boolean);
+        } else {
+            visible = data.settings.filter(s => s.group === catalogGroup);
+        }
+
+        if (isCommon) {
+            const intro = element('div', 'settings-section common-intro');
+            intro.append(element('span', '', 'Starred Settings'), element('small', '',
+                visible.length
+                    ? 'The settings you star here and on the web Settings page. Press a star to add or remove one immediately.'
+                    : 'No starred settings yet. Press the star beside any setting on the other tabs to add it to Common.'));
+            globalRows.append(intro);
+        }
+
+        const cards = new Map();
+        for (const setting of visible) {
+            const cardName = isCommon ? (GROUP_LABELS[setting.group] || setting.group) : (setting.card || 'General');
+            if (!cards.has(cardName)) cards.set(cardName, []);
+            cards.get(cardName).push(setting);
+        }
+
+        for (const [cardTitle, items] of cards) {
+            const card = element('section', 'settings-section starred-card');
+            card.append(element('h2', '', cardTitle));
+            for (const setting of items) {
+                const current = catalogShownValue(setting);
+                const edited = catalogDraft.has(setting.key);
+                const isCustom = !edited
+                    ? (setting.present && setting.default !== null && setting.default !== undefined && !sameSettingVal(setting.value, setting.default))
+                    : !(catalogDraft.get(setting.key)?.clear) && setting.default !== null && setting.default !== undefined && !sameSettingVal(current, setting.default);
+
+                const row = element('div', 'global-setting-row' + (edited ? ' edited' : ''));
+                row.dataset.settingKey = setting.key;
+                if (setting.description) row.dataset.help = setting.description;
+
+                const main = element('div', 'global-setting-main');
+                const labelEl = element('span', 'global-setting-label', setting.label);
+                labelEl.title = setting.key;
+                if (isCustom) {
+                    const badge = element('span', 'changed-mark', 'Custom');
+                    badge.title = 'Default: ' + defaultText(setting.default);
+                    labelEl.append(badge);
+                }
+
+                const controls = element('div', 'global-setting-controls');
+                const disabled = locked || setting.readonly;
+                if (setting.control === 'boolean') {
+                    const toggle = element('button', 'toggle-field');
+                    const state = element('strong', '', current ? 'On' : 'Off');
+                    toggle.type = 'button';
+                    toggle.disabled = disabled;
+                    toggle.setAttribute('role', 'switch');
+                    toggle.setAttribute('aria-checked', String(!!current));
+                    toggle.setAttribute('aria-label', setting.label);
+                    toggle.append(state, element('span', '', current ? 'Enabled' : 'Disabled'));
+                    toggle.onclick = () => setCatalogEdit(setting, !current);
+                    controls.append(toggle);
+                } else if (setting.control === 'connector') {
+                    const select = element('select', '');
+                    select.disabled = disabled;
+                    select.setAttribute('aria-label', setting.label);
+                    select.add(new Option('Use Default', '0'));
+                    const list = data.connectors?.[setting.connector_kind] || [];
+                    for (const conn of list) select.add(new Option(conn.label + ' · #' + conn.id, String(conn.id)));
+                    const curStr = String(current || 0);
+                    if (![...select.options].some(o => o.value === curStr)) select.add(new Option('Connector #' + curStr, curStr));
+                    select.value = curStr;
+                    select.onchange = () => {
+                        const num = Number(select.value);
+                        setCatalogEdit(setting, num === 0 ? { clear: true } : num);
+                    };
+                    controls.append(select);
+                } else if (setting.control === 'select') {
+                    const select = element('select', '');
+                    select.disabled = disabled;
+                    select.setAttribute('aria-label', setting.label);
+                    for (const opt of setting.options || []) select.add(new Option(opt, opt));
+                    const curStr = String(current ?? '');
+                    if (curStr && ![...select.options].some(o => o.value === curStr)) select.add(new Option(curStr, curStr));
+                    select.value = curStr;
+                    select.onchange = () => setCatalogEdit(setting, select.value);
+                    controls.append(select);
+                } else if (setting.control === 'integer' || setting.control === 'number') {
+                    const input = element('input', '');
+                    input.type = 'number';
+                    input.step = setting.control === 'integer' ? '1' : 'any';
+                    if (typeof setting.min === 'number') input.min = String(setting.min);
+                    if (typeof setting.max === 'number') input.max = String(setting.max);
+                    input.value = current === null || current === undefined ? '' : String(current);
+                    input.disabled = disabled;
+                    input.setAttribute('aria-label', setting.label);
+                    input.onchange = () => {
+                        const num = Number(input.value.trim());
+                        if (input.value.trim() === '' || !Number.isFinite(num) || (setting.control === 'integer' && !Number.isInteger(num))) {
+                            input.value = current === null || current === undefined ? '' : String(current);
+                            return message('Enter a valid number for ' + setting.label + '.', true);
+                        }
+                        if ((typeof setting.min === 'number' && num < setting.min) || (typeof setting.max === 'number' && num > setting.max)) {
+                            input.value = current === null || current === undefined ? '' : String(current);
+                            return message(setting.label + ' must be between ' + setting.min + ' and ' + setting.max + '.', true);
+                        }
+                        setCatalogEdit(setting, num);
+                    };
+                    controls.append(input);
+                } else {
+                    const input = element('input', '');
+                    input.type = 'text';
+                    input.maxLength = 512;
+                    input.value = current === null || current === undefined ? '' : String(current);
+                    input.disabled = disabled;
+                    input.setAttribute('aria-label', setting.label);
+                    input.onchange = () => setCatalogEdit(setting, input.value);
+                    controls.append(input);
+                }
+
+                // Per-setting Reset to Default button.
+                if (!setting.readonly) {
+                    const resetBtn = element('button', 'button secondary compact global-reset-btn', 'Default');
+                    resetBtn.type = 'button';
+                    const alreadyDefault = (!setting.present && !edited) || (edited && catalogDraft.get(setting.key)?.clear === true) ||
+                        (setting.default !== null && setting.default !== undefined && sameSettingVal(current, setting.default));
+                    resetBtn.disabled = disabled || alreadyDefault;
+                    resetBtn.title = 'Reset ' + setting.label + ' to default (' + defaultText(setting.default) + ')';
+                    resetBtn.onclick = () => {
+                        setCatalogEdit(setting, { clear: true });
+                    };
+                    controls.append(resetBtn);
+                }
+
+                main.append(labelEl, controls);
+                row.append(main);
+
+                const isStarred = starred.includes(setting.key);
+                const star = element('button', 'star-button' + (isStarred ? ' active' : ''), isStarred ? '★' : '☆');
+                star.type = 'button';
+                star.disabled = locked;
+                star.title = isStarred ? 'Remove from Common' : 'Add to Common';
+                star.setAttribute('aria-label', star.title + ': ' + setting.label);
+                star.setAttribute('aria-pressed', String(isStarred));
+                star.onclick = () => {
+                    if (locked) return;
+                    catalogLoading = true;
+                    updateCatalogActions();
+                    serverRequest({ op: 'globals.save', changes: {}, revisions: {}, favorite: { key: setting.key, favorite: !isStarred } })
+                        .then(res => {
+                            catalogLoading = false;
+                            if (res && Array.isArray(res.settings)) catalogGlobals = res;
+                            renderCatalogGlobals();
+                        })
+                        .catch(err => {
+                            catalogLoading = false;
+                            message(err?.message || 'Could not update Common favorite.', true);
+                            renderCatalogGlobals();
+                        });
+                };
+                const line = element('div', 'starred-line');
+                line.append(star, row);
+                card.append(line);
+            }
+            globalRows.append(card);
+        }
+
+        if (!visible.length && !isCommon) {
+            globalRows.append(element('p', 'npc-editor-note', query ? 'No settings match "' + search.value.trim() + '".' : 'No settings in this group.'));
+        }
+        byId('global-count').textContent = query
+            ? (visible.length ? visible.length + ' of ' + data.settings.length : 'No matching settings')
+            : isCommon
+                ? (visible.length + (visible.length === 1 ? ' starred setting' : ' starred settings'))
+                : (visible.length + (visible.length === 1 ? ' setting' : ' settings'));
+        updateCatalogActions();
+    }
+
+    function loadCatalogGlobals() {
+        catalogLoading = true;
+        catalogGlobals = null;
+        catalogDraft.clear();
+        message('Loading global settings...');
+        serverRequest({ op: 'globals.catalog' }).then(data => {
+            catalogLoading = false;
+            if (globalPanel.hidden || expired || retired) return;
+            if (data && data.ok === true && Array.isArray(data.settings) && data.settings.length > 0) {
+                catalogGlobals = data;
+                const starred = Array.isArray(data.favorites) ? data.favorites : [];
+                if (!search.value.trim()) catalogGroup = starred.length ? 'common' : 'chat';
+                renderCatalogGlobals();
+                return;
+            }
+            // Fallback to legacy 42-setting bridge if catalog is empty/unavailable.
+            restoreFallbackGlobalTabs();
+            requestGlobalsLegacy(false);
+        }).catch(() => {
+            catalogLoading = false;
+            if (globalPanel.hidden || expired || retired) return;
+            restoreFallbackGlobalTabs();
+            requestGlobalsLegacy(false);
+        });
+    }
+
+    function restoreFallbackGlobalTabs() {
+        catalogGlobals = null;
+        catalogDraft.clear();
+        globalTabsHost.replaceChildren(commonTab, chatTab, contextTab, lifeTab);
+    }
+
+    function saveCatalogGlobals() {
+        if (!catalogGlobals || !catalogDirty() || catalogSaving || catalogLoading) return;
+        const changes = {};
+        const revisions = {};
+        for (const [key, val] of catalogDraft) {
+            const item = catalogGlobals.settings.find(s => s.key === key);
+            if (!item) continue;
+            changes[key] = val;
+            revisions[key] = item.revision;
+        }
+        catalogSaving = true;
+        updateCatalogActions();
+        serverRequest({ op: 'globals.save', changes, revisions }).then(res => {
+            catalogSaving = false;
+            if (res && Array.isArray(res.settings)) catalogGlobals = res;
+            if (res?.outcome === 'saved') {
+                const count = res.saved ?? Object.keys(changes).length;
+                catalogDraft.clear();
+                if (globalsSaveNote) {
+                    globalsSaveNote.dataset.sticky = '1';
+                    globalsSaveNote.textContent = count === 1 ? 'Saved 1 setting.' : 'Saved ' + count + ' settings.';
+                    globalsSaveNote.className = 'save-note ok';
+                }
+                message('Global settings saved.');
+            } else {
+                if (globalsSaveNote) {
+                    globalsSaveNote.dataset.sticky = '1';
+                    globalsSaveNote.textContent = res?.message || 'Could not save global settings.';
+                    globalsSaveNote.className = 'save-note error';
+                }
+                message(res?.message || 'Settings changed on server. Review and save again.', true);
+            }
+            renderCatalogGlobals();
+        }).catch(err => {
+            catalogSaving = false;
+            message(err?.message || 'Could not save global settings.', true);
+            renderCatalogGlobals();
+        });
+    }
+
     function requestGlobals(save = false) {
+        if (catalogGlobals) {
+            if (save) return saveCatalogGlobals();
+            return loadCatalogGlobals();
+        }
+        if (!save && confirmed && !expired) {
+            return loadCatalogGlobals();
+        }
+        return requestGlobalsLegacy(save);
+    }
+
+    function requestGlobalsLegacy(save = false) {
         if (waiting || starWork || !confirmed || pending || expired || uncertain || (conflict && !recovery) ||
             (save ? !dirtyGlobals() || recovery : dirtyGlobals() && !port)) return;
         display = 0;
@@ -1513,6 +2055,13 @@
 
     saveGlobals.onclick = () => requestGlobals(true);
     discardGlobals.onclick = () => {
+        if (catalogGlobals) {
+            catalogDraft.clear();
+            if (globalsSaveNote) globalsSaveNote.dataset.sticky = '';
+            renderCatalogGlobals();
+            message('Global setting changes discarded.');
+            return;
+        }
         if (port && !recovery && !uncertain) return queueDraft(snapshot.values, 'discard');
         draft = { ...snapshot.values };
         if (uncertain || recovery) {
@@ -1569,7 +2118,7 @@
                 /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$/.test(row.portrait)));
     }
 
-    // The profile line of a card, as CHIM 4: no assignment uses Global Settings.
+    // The profile line of a card: no assignment uses Global Settings.
     function cardProfile(id) {
         if (id === null) return 'Global Settings';
         const choice = knownChoices.find(item => item.id === id);
@@ -1877,7 +2426,7 @@
         npcSearch.disabled = false;
         drawNpcs();
         message('Read-only · Select an NPC to inspect its place in the group.');
-        // The wheel's own NPC is row 0. Closing an editor opened from the wheel closes Settings, as in CHIM 4.
+        // The wheel's own NPC is row 0. Closing an editor opened from the wheel closes Settings.
         if (openFirst) openNpcEditor('group:' + npcRequest + ':0', 'group:' + npcRequest + ':0', () => send('close'));
     }
 
@@ -1894,7 +2443,7 @@
         catch { receiveNpcs(command); }
     }
 
-    // NPC editor: CHIM 4's in-game NPC tabs. Roleplay and Details saves go through the web NPC editor's save path.
+    // NPC editor: in-game NPC tabs. Roleplay and Details saves go through the web NPC editor's save path.
     // The view never sends a revision or placement. The host binds a save to its last read of the listed NPC.
     const npcEditor = byId('npc-editor'), npcEditorSave = byId('npc-editor-save');
     const NPC_TEXT_LIMIT = 8000, NPC_COMMAND_LIMIT = 31000;
@@ -1907,10 +2456,21 @@
     ];
     const NPC_SHOWN = [['gender', 'Gender'], ['race', 'Race'], ['base', 'Base ID'], ['refid', 'Reference ID']];
     const NPC_WEB_NOTE = 'Too long or not text: not editable here. Edit it in the SYNTH web settings.';
+    const DEFAULT_VOICE_FILTERS = [
+        { value: '', label: 'None (Natural)' },
+        { value: 'power_armor', label: 'Power Armor Helmet' },
+        { value: 'robot', label: 'Robot / Synth Vocoder' },
+        { value: 'radio', label: 'Pip-Boy Radio' },
+        { value: 'ghoul', label: 'Raspy / Ghoul' },
+        { value: 'helmet', label: 'Gas Mask / Respirator' },
+        { value: 'intercom', label: 'Vault Intercom / PA' },
+        { value: 'holotape', label: 'Holotape Playback' },
+        { value: 'stealth', label: 'Low Whisper / Stealth' }
+    ];
     let npcEditorReady = false, npcOpenPending = false, npcEditRequest = 0, npcEditTimer;
     // target: the listed NPC; work: the unanswered command; blocked: a save outcome that needs a fresh read.
     const npcEdit = { target: '', web: '', snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose: null,
-        draft: new Map(), inputs: new Map() };
+        draft: new Map(), inputs: new Map(), extended: null, voiceFilterDraft: null, moveBusy: false, moveNote: '', moveKind: '' };
 
     // Build the field controls once. Text inputs keep their caret; renders only change values and states.
     if (npcEditor) {
@@ -1999,16 +2559,107 @@
         note.textContent = problem || (npcEdit.snapshot && stored === null ? NPC_WEB_NOTE : '');
     }
 
+    function npcHasVoiceFilterEdit() {
+        const stored = npcEdit.extended?.voiceFilter?.value ?? '';
+        return npcEdit.voiceFilterDraft !== null && npcEdit.voiceFilterDraft !== stored;
+    }
+
+    function npcHasAnyDraft() {
+        return npcEdit.draft.size > 0 || npcHasVoiceFilterEdit();
+    }
+
     function updateNpcActions() {
         const invalid = [...npcEdit.draft.keys()].some(column => npcFieldProblem(column, npcEdit.draft.get(column)));
-        npcEditorSave.disabled = !npcEdit.snapshot || !npcEdit.draft.size || invalid || !!npcEdit.work || !!npcEdit.blocked;
-        // As in CHIM 4, Save belongs to Roleplay and Details only.
+        const hasChanges = npcHasAnyDraft();
+        npcEditorSave.disabled = !npcEdit.snapshot || !hasChanges || invalid || !!npcEdit.work || !!npcEdit.blocked;
+        // Save belongs to Roleplay and Details only.
         npcEditorSave.hidden = !['roleplay', 'info'].includes(npcEdit.tab);
-        npcEditor.querySelectorAll('[data-move]').forEach(button => {
-            button.disabled = !npcCanAsk() || !!npcEdit.draft.size;
+        const travel = npcEdit.extended?.travel;
+        const present = travel ? travel.present === true : true;
+        const canReturn = travel ? travel.canReturn === true : false;
+        const busyMove = !npcCanAsk() || npcEdit.moveBusy;
+        const visitBtn = byId('npc-visit'), teleportBtn = byId('npc-teleport'), returnBtn = byId('npc-return');
+        if (visitBtn) visitBtn.disabled = busyMove || !present || hasChanges;
+        if (teleportBtn) teleportBtn.disabled = busyMove || !present;
+        if (returnBtn) returnBtn.disabled = busyMove || !present || !canReturn;
+        const moveStatus = byId('npc-move-status');
+        if (moveStatus) {
+            moveStatus.textContent = npcEdit.moveNote || (!present && travel ? 'This NPC is not currently loaded in the game world.' : '');
+            moveStatus.className = 'npc-editor-note' + (npcEdit.moveKind ? ' ' + npcEdit.moveKind : '');
+        }
+        byId('npc-editor-refresh').disabled = !!npcEdit.work || npcEdit.moveBusy;
+        byId('npc-editor-web').hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || hasChanges || !!npcEdit.work;
+        const delWeb = byId('history-delete-web');
+        if (delWeb) delWeb.hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || hasChanges || !!npcEdit.work;
+    }
+
+    function renderNpcPortrait(npc) {
+        const holder = byId('editor-portrait');
+        const initialSpan = byId('npc-editor-initial');
+        if (!holder || !initialSpan) return;
+        const letter = npc ? String.fromCodePoint((npc.name.trim() || '?').codePointAt(0)).toUpperCase() : '';
+        initialSpan.textContent = letter;
+        holder.querySelector('img.npc-portrait-image')?.remove();
+        const b64 = npcEdit.extended?.portrait;
+        if (typeof b64 === 'string' && b64.length > 0) {
+            const img = document.createElement('img');
+            img.alt = '';
+            img.className = 'npc-portrait-image';
+            img.onerror = () => img.remove();
+            img.src = 'data:image/jpeg;base64,' + b64;
+            holder.append(img);
+        }
+    }
+
+    function renderVoiceFilterField() {
+        const host = byId('npc-voicefilter-field');
+        if (!host) return;
+        host.replaceChildren();
+        const vf = npcEdit.extended?.voiceFilter || { value: '', editable: true, options: DEFAULT_VOICE_FILTERS };
+        const currentVal = npcEdit.voiceFilterDraft !== null ? npcEdit.voiceFilterDraft : (vf.value || '');
+        const dirty = npcHasVoiceFilterEdit();
+        host.className = 'npc-field' + (dirty ? ' is-dirty' : '');
+        const label = element('span', '', 'Voice Filter');
+        const select = document.createElement('select');
+        select.id = 'npc-voicefilter';
+        select.dataset.column = 'c:voicefilter';
+        select.setAttribute('aria-label', 'Voice Filter');
+        select.disabled = !npcEdit.snapshot || !vf.editable || !!npcEdit.work;
+        const opts = Array.isArray(vf.options) && vf.options.length ? vf.options : DEFAULT_VOICE_FILTERS;
+        for (const opt of opts) select.add(new Option(opt.label, opt.value));
+        if (currentVal && ![...select.options].some(o => o.value === currentVal)) {
+            select.add(new Option(currentVal + ' (Stored)', currentVal));
+        }
+        select.value = currentVal;
+        select.onchange = () => {
+            npcEdit.voiceFilterDraft = select.value;
+            host.classList.toggle('is-dirty', npcHasVoiceFilterEdit());
+            updateNpcActions();
+        };
+        host.append(label, select);
+    }
+
+    function loadNpcExtended(npcId, historyOffset = 0) {
+        if (!npcId || !npcEditor.open) return;
+        serverRequest({ op: 'npc.detail', npc_id: npcId, history_offset: historyOffset }).then(data => {
+            if (!npcEditor.open || npcEdit.snapshot?.id !== npcId || !data || data.ok !== true) return;
+            npcEdit.extended = data;
+            if (data.schedules) {
+                npcSchedules = data.schedules;
+                npcSchedulesState = 'ready';
+            }
+            if (data.history) {
+                Object.assign(npcHist, {
+                    loaded: true, state: 'ready', available: data.history.available !== false,
+                    events: Array.isArray(data.history.events) ? data.history.events : [],
+                    total: Number(data.history.total) || 0,
+                    offset: Number(data.history.offset) || 0
+                });
+            }
+            renderNpcEditor();
+        }).catch(() => {
+            // Extended details are optional; native readback remains fully functional.
         });
-        byId('npc-editor-refresh').disabled = !!npcEdit.work;
-        byId('npc-editor-web').hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || !!npcEdit.draft.size || !!npcEdit.work;
     }
 
     function showNpcTab(tab) {
@@ -2033,7 +2684,7 @@
         loading.hidden = !!npc;
         if (npc) {
             byId('npc-editor-title').textContent = npc.name.trim() || 'NPC Profile';
-            byId('npc-editor-initial').textContent = String.fromCodePoint((npc.name.trim() || '?').codePointAt(0)).toUpperCase();
+            renderNpcPortrait(npc);
             byId('npc-editor-subtitle').textContent = [npc.race.trim(), npc.profile].filter(Boolean).join(' · ');
             for (const [column, { control }] of npcEdit.inputs) {
                 const stored = npc.texts[column];
@@ -2041,6 +2692,7 @@
                 control.value = npcEdit.draft.has(column) ? npcEdit.draft.get(column) : stored ?? '';
                 markNpcField(column);
             }
+            renderVoiceFilterField();
             byId('npc-goals').value = npc.goals ?? '';
             byId('npc-goals').nextElementSibling.textContent = npc.goals === null ? NPC_WEB_NOTE : 'Goals are read-only here.';
             npcEditor.querySelectorAll('[data-shown]').forEach(control => { control.value = npc[control.dataset.shown]; });
@@ -2085,10 +2737,37 @@
         updateNpcActions();
     }
 
+    function persistNpcVoiceFilter() {
+        if (!npcHasVoiceFilterEdit() || !npcEdit.snapshot) return Promise.resolve(false);
+        const nextFilter = npcEdit.voiceFilterDraft;
+        return serverRequest({ op: 'npc.save_extended', npc_id: npcEdit.snapshot.id, voicefilter: nextFilter }).then(res => {
+            if (res && res.ok === true) {
+                if (npcEdit.extended?.voiceFilter) npcEdit.extended.voiceFilter.value = nextFilter;
+                npcEdit.voiceFilterDraft = null;
+                return true;
+            }
+            throw new Error(res?.error || res?.message || 'Voice filter could not be saved.');
+        });
+    }
+
     function saveNpcEditor() {
         if (npcEditorSave.disabled) return;
+        if (!npcEdit.draft.size && npcHasVoiceFilterEdit()) {
+            npcStatus('Saving voice filter...');
+            npcEditorSave.disabled = true;
+            persistNpcVoiceFilter().then(() => {
+                npcStatus('Saved voice filter.');
+                renderNpcEditor();
+            }).catch(err => {
+                npcStatus('Not saved. ' + (err?.message || 'Try again.'), true);
+                renderNpcEditor();
+            });
+            return;
+        }
         const columns = Object.fromEntries(npcEdit.draft);
+        const alsoVoiceFilter = npcHasVoiceFilterEdit();
         if (!sendNpcEditor('save', { base: npcEditRequest, columns })) return;
+        npcEdit.pendingVoiceFilter = alsoVoiceFilter;
         npcStatus('Saving...');
         updateNpcActions();
     }
@@ -2131,14 +2810,33 @@
             }
             npcStatus(dropped ? (dropped === 1 ? '1 edit' : dropped + ' edits') + ' dropped: now too long to edit here. Edit it on the web.' :
                 npcEdit.draft.size ? 'Refreshed. Your edits are kept.' : '', dropped > 0);
+            loadNpcExtended(npc.id, npcHist.offset);
         } else if (data.outcome === 'saved') {
             const saved = Object.keys(work.columns).length;
             for (const [column, value] of Object.entries(work.columns)) if (npcEdit.draft.get(column) === value) npcEdit.draft.delete(column);
+            const followUpVoiceFilter = !!npcEdit.pendingVoiceFilter && npcHasVoiceFilterEdit();
+            npcEdit.pendingVoiceFilter = false;
+            if (followUpVoiceFilter) {
+                npcStatus('Saving voice filter...');
+                renderNpcEditor();
+                npcEditorSave.disabled = true;
+                persistNpcVoiceFilter().then(() => {
+                    const total = saved + 1;
+                    npcStatus(total === 1 ? 'Saved 1 change.' : 'Saved ' + total + ' changes.');
+                    renderNpcEditor();
+                }).catch(err => {
+                    npcStatus('Saved text, but voice filter failed: ' + (err?.message || 'Try again.'), true);
+                    renderNpcEditor();
+                });
+                return;
+            }
             npcStatus(saved === 1 ? 'Saved 1 change.' : 'Saved ' + saved + ' changes.');
         } else if (data.outcome === 'conflict') {
+            npcEdit.pendingVoiceFilter = false;
             npcEdit.blocked = 'conflict';
             npcStatus('Not saved. It changed on the server meanwhile. Press Refresh, check the value and save again.', true);
         } else {
+            npcEdit.pendingVoiceFilter = false;
             npcStatus('Not saved. ' + data.message, true);
         }
         renderNpcEditor();
@@ -2148,12 +2846,14 @@
     function openNpcEditor(target, web, onClose) {
         if (!npcEditorAvailable() || npcEditor.open || !confirmed || expired || retired || pending) return false;
         clearTimeout(npcEditTimer);
-        Object.assign(npcEdit, { target, web, snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose });
+        Object.assign(npcEdit, { target, web, snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose,
+            extended: null, voiceFilterDraft: null, moveBusy: false, moveNote: '', moveKind: '' });
         npcEdit.draft.clear();
         resetNpcTabs();
         resetNpcHistory();
         byId('npc-editor-title').textContent = 'NPC Profile';
         byId('npc-editor-subtitle').textContent = byId('npc-editor-initial').textContent = '';
+        byId('editor-portrait')?.querySelector('img.npc-portrait-image')?.remove();
         hideHelp();
         npcEditor.showModal();
         npcEditor.querySelector('.npc-editor-content').scrollTop = 0;
@@ -2182,17 +2882,19 @@
         if (!npcEditor.open) return;
         if (['save', 'historyAdd'].includes(npcEdit.work?.editor)) return npcStatus('A save is still running.', true);
         if (byId('history-text')?.value.trim()) return npcStatus('Add or clear the History note before closing the NPC.', true);
-        if (!npcEdit.draft.size) return closeNpcEditor();
+        if (!npcHasAnyDraft()) return closeNpcEditor();
         if (review.open) return;
         // The unsaved-changes review on close, as for Global Settings and profiles.
         const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
         const name = npcEdit.snapshot?.name.trim() || 'NPC';
-        byId('review-summary').textContent = (npcEdit.draft.size === 1 ? '1 unsaved change' : npcEdit.draft.size + ' unsaved changes') +
+        const changedLabels = [...npcEdit.draft.keys()].map(col => npcEdit.inputs.get(col).label);
+        if (npcHasVoiceFilterEdit()) changedLabels.push('Voice Filter');
+        byId('review-summary').textContent = (changedLabels.length === 1 ? '1 unsaved change' : changedLabels.length + ' unsaved changes') +
             ' will be lost.';
         first.replaceChildren();
         rest.replaceChildren();
-        [...npcEdit.draft.keys()].forEach((column, index) => {
-            const item = element('li', '', npcEdit.inputs.get(column).label);
+        changedLabels.forEach((label, index) => {
+            const item = element('li', '', label);
             item.append(element('span', '', ' · ' + name));
             (index < 3 ? first : rest).append(item);
         });
@@ -2252,32 +2954,62 @@
     }
 
     const ACTIVITY = { sleep: 'Sleep', work: 'Work', meet: 'Meet' };
+    const clockOf = minute => String(Math.floor(((minute % 1440) + 1440) % 1440 / 60)).padStart(2, '0') + ':' + String(((minute % 60) + 60) % 60).padStart(2, '0');
+    const lengthOf = mins => {
+        const h = Math.floor(mins / 60), r = mins % 60;
+        return h ? h + ' h' + (r ? ' ' + r + ' min' : '') : r + ' min';
+    };
     function renderSchedules() {
         const list = byId('schedules-list');
         list.replaceChildren();
         const entries = npcSchedules?.entries ?? [];
-        byId('schedules-count').textContent = npcSchedules?.available && entries.length ?
-            entries.length + (entries.length === 1 ? ' schedule' : ' schedules') : 'Schedules';
-        byId('schedules-web').hidden = !webLinks || webLinks.hidden || !npcSchedules || !!npcEdit.draft.size;
+        const vanilla = Array.isArray(npcSchedules?.vanilla) ? npcSchedules.vanilla : [];
+        const maxQuota = typeof npcSchedules?.max === 'number' ? npcSchedules.max : 6;
+        byId('schedules-count').textContent = npcSchedules?.available
+            ? entries.length + ' of ' + maxQuota + ' SYNTH schedules used'
+            : 'Schedules';
+        byId('schedules-web').hidden = !webLinks || webLinks.hidden || !npcSchedules || npcHasAnyDraft();
         if (npcSchedulesState !== 'ready') {
             list.append(element('p', 'npc-editor-note' + (npcSchedulesState === 'error' ? ' error' : ''), npcSchedulesState === 'loading' ?
                 'Loading schedules...' : 'The schedules could not be read. Press Refresh to try again.'));
             return;
         }
-        if (!npcSchedules.available || !entries.length) {
-            list.append(element('p', 'npc-editor-note', npcSchedules.available ? 'This NPC has no schedules in this playthrough.' :
-                'Schedules are not available for this NPC.'));
+        if (!npcSchedules.available && !vanilla.length) {
+            list.append(element('p', 'npc-editor-note', 'Schedules are not available for this NPC.'));
+            return;
+        }
+        if (!entries.length && !vanilla.length) {
+            list.append(element('p', 'npc-editor-note', 'This NPC has no schedules in this playthrough.'));
             return;
         }
         const hour = value => String(value).padStart(2, '0') + ':00';
         for (const entry of entries) {
             const card = element('article', 'npc-schedule');
             const pills = element('div', 'npc-schedule-pills');
-            pills.append(element('span', 'npc-pill', 'SYNTH'), element('span', 'npc-pill good', ACTIVITY[entry.activity]));
+            pills.append(element('span', 'npc-pill', 'SYNTH'), element('span', 'npc-pill good', ACTIVITY[entry.activity] || entry.activity));
             if (entry.once) pills.append(element('span', 'npc-pill', 'Once'));
             if (entry.activity === 'meet' && !npcSchedules.meetings) pills.append(element('span', 'npc-pill', 'Meetings Off'));
+            if (entry.conflict) pills.append(element('span', 'npc-pill warn', 'Conflict'));
             card.append(pills, element('strong', '', 'From ' + hour(entry.from) + ' to ' + hour(entry.to) +
                 (entry.place ? ' at ' + entry.place : '') + '.'));
+            if (typeof entry.travel === 'number' && entry.travel > 0 && typeof entry.arrive === 'number') {
+                const setsOut = (entry.arrive - entry.travel + 1440) % 1440;
+                const leaves = (entry.arrive + (entry.duration || 60)) % 1440;
+                card.append(element('p', 'npc-schedule-detail',
+                    'Sets out at ' + clockOf(setsOut) + ' (' + lengthOf(entry.travel) + ' of travel), arrives at ' +
+                    clockOf(entry.arrive) + (entry.place ? ' at ' + entry.place : '') + ', leaves by ' + clockOf(leaves) + '.'));
+            }
+            if (entry.conflict) {
+                card.append(element('p', 'npc-schedule-conflict', entry.conflict));
+            }
+            list.append(card);
+        }
+        for (const pkg of vanilla) {
+            const card = element('article', 'npc-schedule');
+            const pills = element('div', 'npc-schedule-pills');
+            pills.append(element('span', 'npc-pill', 'Fallout 4'));
+            card.append(pills, element('strong', '', pkg.label || 'Vanilla AI Package'));
+            if (pkg.detail) card.append(element('p', 'npc-schedule-detail', pkg.detail));
             list.append(card);
         }
     }
@@ -2300,23 +3032,78 @@
         renderNpcEditor();
     }
 
-    // Moves need the game unpaused, so Settings closes first.
+    // Bring Here (teleport) and Send Back (return) execute inline without closing Settings; Go To NPC (visit) closes Settings.
     function npcMove(op) {
-        if (!npcCanAsk()) return;
-        if (npcEdit.draft.size) return npcStatus('Save or undo your edits first. Settings closes for a move.', true);
-        if (sendNpcEditor('move', { base: npcEditRequest, op })) npcStatus('Closing Settings...');
+        if (!npcCanAsk() || npcEdit.moveBusy) return;
+        if (op === 'visit') {
+            if (npcHasAnyDraft()) return npcStatus('Save or undo your edits first. Settings closes to travel to this NPC.', true);
+            if (sendNpcEditor('move', { base: npcEditRequest, op })) npcStatus('Closing Settings...');
+            updateNpcActions();
+            return;
+        }
+        if (!npcEdit.snapshot) return;
+        npcEdit.moveBusy = true;
+        npcEdit.moveNote = op === 'teleport' ? 'Bringing NPC here...' : 'Sending NPC back...';
+        npcEdit.moveKind = '';
         updateNpcActions();
+        serverRequest({ op: 'npc.move', npc_id: npcEdit.snapshot.id, action: op }).then(res => {
+            npcEdit.moveBusy = false;
+            const outcome = res?.outcome || 'unavailable';
+            if (npcEdit.extended?.travel && typeof res?.canReturn === 'boolean') {
+                npcEdit.extended.travel.canReturn = res.canReturn;
+            }
+            if (outcome === 'done') {
+                npcEdit.moveNote = op === 'teleport' ? 'This NPC was brought to you.' : 'This NPC was sent back.';
+                npcEdit.moveKind = 'ok';
+            } else if (outcome === 'paused') {
+                // Fallback to closing Settings if the game refuses inline travel while paused.
+                if (npcHasAnyDraft()) {
+                    npcEdit.moveNote = 'Save or undo your edits first. Settings closes to move this NPC.';
+                    npcEdit.moveKind = 'error';
+                } else if (sendNpcEditor('move', { base: npcEditRequest, op })) {
+                    npcStatus('Closing Settings...');
+                } else {
+                    npcEdit.moveNote = 'The game is paused. Close Settings and try again.';
+                    npcEdit.moveKind = 'error';
+                }
+            } else {
+                const reasons = {
+                    blocked: 'No clear space was available for the move.',
+                    no_return: 'No previous location was saved for this NPC.',
+                    full: 'Too many NPCs are waiting to return.',
+                    no_actor: 'This NPC is not loaded in this playthrough.',
+                    inactive: 'No active game connection for this session.'
+                };
+                npcEdit.moveNote = 'Not moved. ' + (reasons[outcome] || 'Press Refresh and try again.');
+                npcEdit.moveKind = 'error';
+            }
+            updateNpcActions();
+        }).catch(() => {
+            npcEdit.moveBusy = false;
+            // Fallback to native close-and-move if server inline route is unreachable.
+            if (!npcHasAnyDraft() && sendNpcEditor('move', { base: npcEditRequest, op })) {
+                npcStatus('Closing Settings...');
+            } else {
+                npcEdit.moveNote = 'Not moved. Press Refresh and try again.';
+                npcEdit.moveKind = 'error';
+            }
+            updateNpcActions();
+        });
     }
 
     if (npcEditor) {
         npcEditor.querySelectorAll('[data-move]').forEach(button => { button.onclick = () => npcMove(button.dataset.move); });
         byId('schedules-web').onclick = event => openWeb(event, npcEdit.web);
+        if (byId('history-delete-web')) byId('history-delete-web').onclick = event => openWeb(event, npcEdit.web || 'npcs');
     }
 
-    // History: CHIM 4's page of the NPC's events and Add Event. A note is private to this NPC, which remembers it.
+    // History: page of the NPC's events (all 10 event types) and Add Event. A note is private to this NPC, which remembers it.
     const npcHist = { loaded: false, offset: 0, total: 0, events: [], available: true, state: '' };
-    const HISTORY_TYPES = { dialogue: 'Dialogue', 'player.action': 'Player Action', 'npc.action': 'NPC Action',
-        'time.skip': 'Time Skip', 'editor.event': 'Editor Note', other: 'Other' };
+    const HISTORY_TYPES = {
+        dialogue: 'Dialogue', ambient_dialogue: 'Ambient Dialogue', menu_dialogue: 'Menu Dialogue',
+        location: 'Location', 'npc.action': 'NPC Action', 'player.action': 'Player Action',
+        'book.read': 'Book Read', 'time.skip': 'Time Skip', 'editor.event': 'Editor Note', other: 'Other'
+    };
 
     function resetNpcHistory() {
         Object.assign(npcHist, { loaded: false, offset: 0, total: 0, events: [], available: true, state: '' });
@@ -2328,7 +3115,15 @@
     }
 
     function readHistory(offset) {
-        if (!npcCanAsk() || !sendNpcEditor('history', { base: npcEditRequest, offset })) return;
+        if (!npcCanAsk()) return;
+        if (npcEdit.snapshot && npcEdit.extended) {
+            Object.assign(npcHist, { loaded: true, offset, state: 'loading' });
+            historyNote('');
+            renderHistory();
+            loadNpcExtended(npcEdit.snapshot.id, offset);
+            return;
+        }
+        if (!sendNpcEditor('history', { base: npcEditRequest, offset })) return;
         Object.assign(npcHist, { loaded: true, offset, state: 'loading' });
         historyNote('');
         renderHistory();
@@ -2347,7 +3142,7 @@
         renderHistory();
     }
 
-    // The loaded page; the type filter only filters it, as in CHIM 4.
+    // The loaded page; the type filter filters the shown page across all 10 event types.
     function renderHistory() {
         const list = byId('history-list');
         if (!list) return;
@@ -2809,10 +3604,42 @@
     const editorActions = byId('profile-actions'), actionBox = byId('profile-action-box');
     const newButton = byId('profile-new'), deleteButton = byId('profile-delete');
     // editorSnapshot is the last confirmed read; editorBase its request number. Draft fields are
-    // label, prompt and s:KEY ({present, value}) for an override.
+    // label, prompt, c:COLUMN (inline connectors) and s:KEY ({present, value}) for an override.
     let editorSnapshot = null, editorBase = 0, editorPending = '', editorSelection = 0;
     let editorMode = '', editorConflict = false, editorFilter = '', editorNewName = '', inspectionEditable = false;
     const editorDraft = new Map();
+    // Extended profile detail (inline connectors, presets, Copy To All) from POST /api/v1/settings/catalog.
+    const profileExt = {
+        detail: null, presets: [], presetsStatus: 'idle', busy: false,
+        presetMode: '', presetDraftName: '', presetNote: '', presetKind: '',
+        selectedPresetId: '', copyPreview: null, copyNote: '', copyKind: ''
+    };
+    function resetProfileExt() {
+        Object.assign(profileExt, {
+            detail: null, presetMode: '', presetDraftName: '', presetNote: '', presetKind: '',
+            copyPreview: null, copyNote: '', copyKind: '', busy: false
+        });
+    }
+    function loadProfileExtended(profileId) {
+        if (!profileId || profilesPanel.hidden || expired || retired) return;
+        serverRequest({ op: 'profile.detail', profile_id: profileId }).then(data => {
+            if (profilesPanel.hidden || editorSnapshot?.profile?.id !== profileId || !data || data.ok !== true) return;
+            profileExt.detail = data.profile;
+            showEditor();
+        }).catch(() => {});
+        if (profileExt.presetsStatus === 'idle' || profileExt.presetsStatus === 'error') {
+            profileExt.presetsStatus = 'loading';
+            serverRequest({ op: 'profile.presets' }).then(data => {
+                if (profilesPanel.hidden) return;
+                profileExt.presets = Array.isArray(data?.presets) ? data.presets : [];
+                profileExt.presetsStatus = 'ready';
+                if (editorSnapshot) showEditor();
+            }).catch(() => {
+                profileExt.presetsStatus = 'error';
+                if (editorSnapshot) showEditor();
+            });
+        }
+    }
 
     // The game window takes commands up to 4096 bytes of UTF-8.
     function utf8Length(text) {
@@ -2830,6 +3657,10 @@
 
     function storedField(field) {
         const profile = editorSnapshot.profile;
+        if (field.startsWith('c:')) {
+            const conn = profileExt.detail?.connectors?.find(item => item.column === field.slice(2));
+            return conn ? (conn.value ?? null) : undefined;
+        }
         if (!field.startsWith('s:')) return profile[field];
         const setting = profile.settings.find(item => item.key === field.slice(2));
         return setting ? { present: setting.present, value: setting.present ? setting.value : null } : undefined;
@@ -2959,9 +3790,11 @@
         if (!editorDraft.size) editorConflict = false;
         if (op === 'create' && outcome === 'created') editorNewName = '';
         if (outcome !== 'refused') editorMode = '';
+        resetProfileExt();
         lockProfile(editorDraft.size > 0);
         showEditor(op === 'read' ? (listFocus ? 'profile-list-selected' : null) : op === 'create' ?
             (outcome === 'created' ? 'profile-label' : 'profile-new-name') : op === 'delete' ? 'profile-new' : 'profile-save');
+        loadProfileExtended(editorSelection);
         const error = outcome === 'conflict' || outcome === 'refused';
         message(error ? note : note || { read: editorDraft.size ? 'Unsaved changes · Save or discard before leaving.' :
             'Edit a profile, then Save.', saved: 'Profile saved. NPCs using it pick up the change from their next request.',
@@ -2970,7 +3803,7 @@
 
     function updateEditorActions() {
         if (!editorSnapshot) return;
-        const busy = !!awaitingProfile || profileSaving;
+        const busy = !!awaitingProfile || profileSaving || profileExt.busy;
         const profile = editorSnapshot.profile;
         const fixed = profile.npc || profile.narrator;
         newButton.disabled = busy || profileDirty || profileUncertain;
@@ -2985,7 +3818,7 @@
         actionBox.querySelectorAll('button, input').forEach(control => control.disabled = busy);
     }
 
-    // CHIM's inline New and Delete boxes, under the sidebar buttons.
+    // Inline New and Delete boxes, under the sidebar buttons.
     function showActionBox() {
         actionBox.replaceChildren();
         actionBox.hidden = !editorMode;
@@ -3051,12 +3884,14 @@
         showActionBox();
     };
 
-    // An override: a switch that says whether this profile overrides, the value, and the global value.
+    // An override: a switch that says whether this profile overrides, the value, the global value, and Copy To All.
     function overrideRow(setting) {
         const field = 's:' + setting.key;
         const current = editorDraft.get(field) ?? { present: setting.present, value: setting.present ? setting.value : null };
         const row = element('div', 'override-field' + (current.present ? '' : ' disabled') + (editorDraft.has(field) ? ' edited' : ''));
         row.dataset.key = setting.key;
+        const extMeta = profileExt.detail?.settings?.find(item => item.key === setting.key);
+        if (extMeta?.description) row.dataset.help = extMeta.description;
         const name = setting.type === 'boolean' ? setting.label.replace(/ Enabled$/, '') : setting.label;
         row.dataset.search = (name + ' ' + setting.key).toLowerCase();
         const enable = element('label', 'override-enable');
@@ -3111,7 +3946,17 @@
         control.setAttribute('aria-label', name + ' Value');
         const inherited = element('small', 'override-inherited', 'Global: ' + overrideText(setting.global));
         inherited.hidden = current.present;
-        box.append(inherited);
+        const metaRow = element('div', 'override-actions-row');
+        metaRow.append(inherited);
+        if (editorSnapshot?.profiles?.length > 1) {
+            const copyBtn = element('button', 'button secondary compact override-copy-btn', 'Copy To All');
+            copyBtn.type = 'button';
+            copyBtn.disabled = profileDirty || profileExt.busy || profileSaving || !!awaitingProfile;
+            copyBtn.title = profileDirty ? 'Save or discard changes before copying to all profiles.' : 'Copy this saved setting to all other profiles.';
+            copyBtn.onclick = () => startCopyPreview(setting.key);
+            metaRow.append(copyBtn);
+        }
+        box.append(metaRow);
         const value = () => {
             const result = read();
             return typeof result === 'object' ? { present: true, value: result.invalid, invalid: true } : { present: true, value: result };
@@ -3128,6 +3973,218 @@
             });
         row.append(enable, box);
         return row;
+    }
+
+    function startCopyPreview(key) {
+        if (!editorSnapshot || profileDirty || profileExt.busy || profileSaving) return;
+        profileExt.busy = true;
+        profileExt.copyPreview = null;
+        profileExt.copyNote = '';
+        showEditor();
+        serverRequest({ op: 'profile.copy.preview', profile_id: editorSnapshot.profile.id, key }).then(res => {
+            profileExt.busy = false;
+            if (res && res.ok === true) {
+                profileExt.copyPreview = res;
+            } else {
+                profileExt.copyNote = res?.message || 'Could not preview Copy To All.';
+                profileExt.copyKind = 'error';
+            }
+            showEditor();
+            byId('profile-copy-box')?.scrollIntoView({ block: 'center' });
+            byId('profile-copy-confirm')?.focus();
+        }).catch(err => {
+            profileExt.busy = false;
+            profileExt.copyNote = err?.message || 'Could not preview Copy To All.';
+            profileExt.copyKind = 'error';
+            showEditor();
+        });
+    }
+
+    function runCopyToAll(key) {
+        if (!editorSnapshot || profileExt.busy) return;
+        profileExt.busy = true;
+        showEditor();
+        serverRequest({ op: 'profile.copy', profile_id: editorSnapshot.profile.id, key }).then(res => {
+            profileExt.busy = false;
+            profileExt.copyPreview = null;
+            if (res && res.ok === true) {
+                const dest = res.destinations || 0;
+                const chg = res.changed || 0;
+                profileExt.copyNote = 'Copied to ' + dest + (dest === 1 ? ' profile' : ' profiles') + ' (' + chg + ' changed).';
+                profileExt.copyKind = 'ok';
+                message(profileExt.copyNote);
+            } else {
+                profileExt.copyNote = res?.message || 'Copy To All failed.';
+                profileExt.copyKind = 'error';
+            }
+            showEditor();
+        }).catch(err => {
+            profileExt.busy = false;
+            profileExt.copyPreview = null;
+            profileExt.copyNote = err?.message || 'Copy To All failed.';
+            profileExt.copyKind = 'error';
+            showEditor();
+        });
+    }
+
+    function runPresetAction(op, extra = {}) {
+        if (!editorSnapshot || profileExt.busy || profileDirty) return;
+        const pid = editorSnapshot.profile.id;
+        profileExt.busy = true;
+        profileExt.presetMode = '';
+        profileExt.presetNote = 'Working...';
+        profileExt.presetKind = '';
+        showEditor();
+        serverRequest({ op, profile_id: pid, ...extra }).then(res => {
+            profileExt.busy = false;
+            if (res && res.ok === true) {
+                if (Array.isArray(res.presets)) profileExt.presets = res.presets;
+                if (op === 'profile.preset.apply') {
+                    profileExt.presetNote = 'Preset applied: ' + (res.updated || 0) + ' settings updated.';
+                    profileExt.presetKind = 'ok';
+                    message(profileExt.presetNote);
+                    sendEditor('read', { profile: pid });
+                    return;
+                }
+                profileExt.presetNote = op === 'profile.preset.save' ? 'Preset "' + (res.name || '') + '" saved.' : 'Preset overwritten.';
+                profileExt.presetKind = 'ok';
+                if (res.id) profileExt.selectedPresetId = String(res.id);
+                message(profileExt.presetNote);
+            } else {
+                profileExt.presetNote = res?.message || 'Preset action failed.';
+                profileExt.presetKind = 'error';
+            }
+            showEditor();
+        }).catch(err => {
+            profileExt.busy = false;
+            profileExt.presetNote = err?.message || 'Preset action failed.';
+            profileExt.presetKind = 'error';
+            showEditor();
+        });
+    }
+
+    function buildProfilePresetBar(profile, row) {
+        const bar = element('div', 'profile-preset-row');
+        bar.id = 'profile-preset-row';
+        const label = element('span', 'profile-preset-label', 'Profile Preset');
+        label.id = 'profile-preset-label';
+        const select = element('select', 'profile-preset-select');
+        select.id = 'profile-preset-select';
+        select.setAttribute('aria-labelledby', 'profile-preset-label');
+        const presets = profileExt.presets || [];
+        if (!presets.length) {
+            select.add(new Option(profileExt.presetsStatus === 'loading' ? 'Loading presets...' : 'No presets', ''));
+        } else {
+            for (const preset of presets) select.add(new Option(preset.name, String(preset.id)));
+            if (profileExt.selectedPresetId && presets.some(p => String(p.id) === profileExt.selectedPresetId)) {
+                select.value = profileExt.selectedPresetId;
+            } else {
+                profileExt.selectedPresetId = String(presets[0].id);
+                select.value = profileExt.selectedPresetId;
+            }
+        }
+        const hasPreset = presets.length > 0;
+        const busy = profileExt.busy || profileSaving || !!awaitingProfile;
+        const usable = profileExt.detail ? profileExt.detail.presetsUsable !== false : true;
+        const unsaved = editorDraft.size > 0;
+        select.disabled = !hasPreset || busy;
+        select.onchange = () => {
+            profileExt.selectedPresetId = select.value;
+            profileExt.presetMode = '';
+            showEditor();
+        };
+
+        const actions = element('div', 'profile-preset-actions');
+        const applyBtn = element('button', 'button compact', 'Apply');
+        applyBtn.id = 'profile-preset-apply';
+        applyBtn.type = 'button';
+        applyBtn.disabled = busy || !usable || !hasPreset || unsaved;
+        applyBtn.onclick = () => {
+            profileExt.presetMode = profileExt.presetMode === 'apply' ? '' : 'apply';
+            profileExt.presetNote = '';
+            showEditor();
+        };
+        const saveNewBtn = element('button', 'button secondary compact', 'Save As New...');
+        saveNewBtn.id = 'profile-preset-save';
+        saveNewBtn.type = 'button';
+        saveNewBtn.disabled = busy || !usable || unsaved;
+        saveNewBtn.onclick = () => {
+            profileExt.presetMode = profileExt.presetMode === 'save' ? '' : 'save';
+            profileExt.presetDraftName = '';
+            profileExt.presetNote = '';
+            showEditor('profile-preset-name-input');
+        };
+        const overwriteBtn = element('button', 'button secondary compact', 'Overwrite...');
+        overwriteBtn.id = 'profile-preset-overwrite';
+        overwriteBtn.type = 'button';
+        overwriteBtn.disabled = busy || !usable || !hasPreset || unsaved;
+        overwriteBtn.onclick = () => {
+            profileExt.presetMode = profileExt.presetMode === 'overwrite' ? '' : 'overwrite';
+            profileExt.presetNote = '';
+            showEditor();
+        };
+        actions.append(applyBtn, saveNewBtn, overwriteBtn);
+        bar.append(label, select, actions);
+
+        const box = element('div', 'profile-action-box');
+        box.id = 'profile-preset-box';
+        box.hidden = !profileExt.presetMode;
+        const chosenPreset = presets.find(p => String(p.id) === select.value);
+        if (profileExt.presetMode === 'save') {
+            const field = element('label', 'field');
+            field.append(element('span', '', 'New Preset Name'));
+            const input = element('input', '');
+            input.id = 'profile-preset-name-input';
+            input.type = 'text';
+            input.maxLength = 60;
+            input.value = profileExt.presetDraftName;
+            const confirmBtn = element('button', 'button compact', 'Save Preset');
+            confirmBtn.type = 'button';
+            confirmBtn.disabled = !input.value.trim();
+            input.oninput = () => {
+                profileExt.presetDraftName = input.value;
+                confirmBtn.disabled = !input.value.trim();
+            };
+            input.onkeydown = e => { if (e.key === 'Enter' && input.value.trim()) { e.preventDefault(); confirmBtn.click(); } };
+            confirmBtn.onclick = () => runPresetAction('profile.preset.save', { name: input.value.trim() });
+            const cancelBtn = element('button', 'button secondary compact', 'Cancel');
+            cancelBtn.type = 'button';
+            cancelBtn.onclick = () => { profileExt.presetMode = ''; showEditor(); };
+            const btns = element('div', 'profile-action-buttons');
+            btns.append(cancelBtn, confirmBtn);
+            field.append(input);
+            box.append(field, btns);
+        } else if (profileExt.presetMode === 'apply' && chosenPreset) {
+            box.append(element('p', '', 'Apply the preset "' + chosenPreset.name + '" to "' + profileTitle(row) +
+                '"? The preset\'s settings replace this profile\'s overrides.'));
+            const btns = element('div', 'profile-action-buttons');
+            const cancelBtn = element('button', 'button secondary compact', 'Cancel');
+            cancelBtn.type = 'button';
+            cancelBtn.onclick = () => { profileExt.presetMode = ''; showEditor(); };
+            const okBtn = element('button', 'button compact', 'Apply');
+            okBtn.type = 'button';
+            okBtn.onclick = () => runPresetAction('profile.preset.apply', { preset_id: chosenPreset.id });
+            btns.append(cancelBtn, okBtn);
+            box.append(btns);
+        } else if (profileExt.presetMode === 'overwrite' && chosenPreset) {
+            box.append(element('p', '', 'Replace the preset "' + chosenPreset.name + '" with the saved overrides of "' + profileTitle(row) + '"?'));
+            const btns = element('div', 'profile-action-buttons');
+            const cancelBtn = element('button', 'button secondary compact', 'Cancel');
+            cancelBtn.type = 'button';
+            cancelBtn.onclick = () => { profileExt.presetMode = ''; showEditor(); };
+            const okBtn = element('button', 'button danger compact', 'Overwrite');
+            okBtn.type = 'button';
+            okBtn.onclick = () => runPresetAction('profile.preset.overwrite', { preset_id: chosenPreset.id });
+            btns.append(cancelBtn, okBtn);
+            box.append(btns);
+        }
+        bar.append(box);
+
+        const statusEl = element('p', 'profile-preset-status' + (profileExt.presetKind ? ' ' + profileExt.presetKind : ''),
+            profileExt.presetNote || (unsaved ? 'Save or discard this profile\'s edits before using presets.' : ''));
+        statusEl.id = 'profile-preset-status';
+        bar.append(statusEl);
+        return bar;
     }
 
     function filterOverrides() {
@@ -3186,7 +4243,7 @@
         toolbar.append(element('h2', '', profileTitle(row)));
         const flags = [profile.npc && 'NPC Default', profile.narrator && 'Narrator Default'].filter(Boolean);
         if (flags.length) toolbar.append(element('span', '', flags.join(' · ')));
-        detail.append(toolbar);
+        detail.append(toolbar, buildProfilePresetBar(profile, row));
 
         if (editorConflict) {
             const review = element('div', 'profile-action-box profile-conflict');
@@ -3258,26 +4315,67 @@
         detail.append(core);
 
         const connectors = element('section', 'profile-card-section');
-        connectors.append(element('h3', '', 'Connectors'),
-            element('p', 'profile-note', 'Chat models, NPC Voice and PipVision for this profile are set in Models.'));
-        const models = element('button', 'button secondary', 'Open Models');
-        models.type = 'button';
-        models.dataset.profileControl = 'core';
-        models.onclick = () => {
-            if (profileDirty) return message('Save or discard your profile changes first.', true);
-            if (awaitingProfile || !modelButton) return;
-            modelGroup = profile.id;
-            modelView = true;
-            detail.scrollTop = 0;
-            readProfiles();
-        };
-        connectors.append(models);
+        connectors.append(element('h3', '', 'Connectors'));
+        const inlineConnectors = profileExt.detail?.connectors;
+        if (Array.isArray(inlineConnectors) && inlineConnectors.length) {
+            const connGrid = element('div', 'connector-selection-grid');
+            connGrid.id = 'profile-connectors';
+            for (const conn of inlineConnectors) {
+                const fieldKey = 'c:' + conn.column;
+                const currentVal = editorDraft.has(fieldKey) ? editorDraft.get(fieldKey) : (conn.value ?? null);
+                const field = element('label', 'field' + (editorDraft.has(fieldKey) ? ' edited' : ''));
+                field.append(element('span', '', conn.label));
+                const select = element('select', '');
+                select.dataset.profileControl = 'core';
+                select.setAttribute('aria-label', conn.label);
+                select.add(new Option('Use Global Settings', ''));
+                for (const opt of conn.options || []) select.add(new Option(opt.label + ' · #' + opt.id, String(opt.id)));
+                const curStr = currentVal === null ? '' : String(currentVal);
+                if (curStr && ![...select.options].some(o => o.value === curStr)) {
+                    select.add(new Option('Connector #' + curStr, curStr));
+                }
+                select.value = curStr;
+                select.onchange = () => {
+                    const nextVal = select.value === '' ? null : Number(select.value);
+                    editField(fieldKey, nextVal, field);
+                };
+                field.append(select);
+                connGrid.append(field);
+            }
+            connectors.append(connGrid);
+        } else {
+            connectors.append(element('p', 'profile-note',
+                profileExt.detail ? 'No connectors set up yet. Add one on the web.' : 'Loading inline connectors...'));
+        }
         detail.append(connectors);
 
         const overrides = element('details', 'profile-overrides');
         overrides.open = true;
         overrides.append(element('summary', '', 'Overrides'),
-            element('p', 'profile-note', 'Select a setting to change it for this profile.'));
+            element('p', 'profile-note', 'Select a setting to change it for this profile. Use Copy To All to copy a saved override to all other profiles.'));
+        if (profileExt.copyPreview) {
+            const cp = profileExt.copyPreview;
+            const copyBox = element('div', 'profile-action-box');
+            copyBox.id = 'profile-copy-box';
+            copyBox.setAttribute('role', 'alertdialog');
+            const names = (cp.names || []).join(', ') + (cp.count > (cp.names?.length || 0) ? ' and ' + (cp.count - cp.names.length) + ' more' : '');
+            copyBox.append(element('p', '', (cp.present ? 'Copy the saved value of ' : 'Remove the override of ') +
+                (cp.label || cp.key) + (cp.present ? ' to ' : ' from ') + cp.count + (cp.count === 1 ? ' profile' : ' profiles') +
+                (names ? ': ' + names : '') + '.'));
+            const btns = element('div', 'profile-action-buttons');
+            const cancelBtn = element('button', 'button secondary compact', 'Cancel');
+            cancelBtn.type = 'button';
+            cancelBtn.onclick = () => { profileExt.copyPreview = null; showEditor(); };
+            const okBtn = element('button', 'button compact', cp.present ? 'Copy To All' : 'Remove From All');
+            okBtn.id = 'profile-copy-confirm';
+            okBtn.type = 'button';
+            okBtn.onclick = () => runCopyToAll(cp.key);
+            btns.append(cancelBtn, okBtn);
+            copyBox.append(btns);
+            overrides.append(copyBox);
+        } else if (profileExt.copyNote) {
+            overrides.append(element('p', 'profile-preset-status' + (profileExt.copyKind ? ' ' + profileExt.copyKind : ''), profileExt.copyNote));
+        }
         const find = element('input');
         find.type = 'search';
         find.placeholder = 'Find a setting';
@@ -3330,10 +4428,10 @@
     }
 
     function saveEditor() {
-        if (!editorDraft.size || profileSaving || profileUncertain || editorConflict || awaitingProfile) return;
+        if (!editorDraft.size || profileSaving || profileUncertain || editorConflict || awaitingProfile || profileExt.busy) return;
         const profile = editorSnapshot.profile;
         const fields = { profile: profile.id };
-        const set = {}, clear = [];
+        const set = {}, clear = [], connectors = {};
         for (const field of ['label', 'prompt']) {
             if (!editorDraft.has(field)) continue;
             const value = editorDraft.get(field);
@@ -3348,6 +4446,10 @@
             fields[field] = field === 'label' ? value.trim() : value;
         }
         for (const [field, value] of editorDraft) {
+            if (field.startsWith('c:')) {
+                connectors[field.slice(2)] = value;
+                continue;
+            }
             if (!field.startsWith('s:')) continue;
             const key = field.slice(2);
             if (value.invalid) {
@@ -3365,6 +4467,44 @@
         }
         if (Object.keys(set).length) fields.set = set;
         if (clear.length) fields.clear = clear;
+        // When inline connectors are edited (or extended detail is active), save the full batch via profile.save.
+        if (Object.keys(connectors).length && profileExt.detail?.revision) {
+            const payload = { op: 'profile.save', profile_id: profile.id, expected_revision: profileExt.detail.revision };
+            if (fields.label !== undefined) payload.label = fields.label;
+            if (fields.prompt !== undefined) payload.prompt = fields.prompt;
+            if (Object.keys(connectors).length) payload.connectors = connectors;
+            if (fields.set) payload.set = fields.set;
+            if (fields.clear) payload.clear = fields.clear;
+            profileExt.busy = true;
+            profileSaving = true;
+            lockProfile(true);
+            updateEditorActions();
+            message('Saving profile...');
+            serverRequest(payload).then(res => {
+                profileExt.busy = false;
+                profileSaving = false;
+                if (res && res.outcome === 'saved') {
+                    editorDraft.clear();
+                    editorConflict = false;
+                    lockProfile(false);
+                    if (res.profile) profileExt.detail = res.profile;
+                    message('Profile saved. NPCs using it pick up the change from their next request.');
+                    sendEditor('read', { profile: profile.id });
+                } else {
+                    if (res?.profile) profileExt.detail = res.profile;
+                    lockProfile(editorDraft.size > 0);
+                    showEditor();
+                    message(res?.message || 'Profile could not be saved. Press Refresh and try again.', true);
+                }
+            }).catch(err => {
+                profileExt.busy = false;
+                profileSaving = false;
+                lockProfile(editorDraft.size > 0);
+                showEditor();
+                message(err?.message || 'Profile save failed. Press Refresh and try again.', true);
+            });
+            return;
+        }
         sendEditor('save', fields);
     }
 
@@ -3380,7 +4520,8 @@
         rest.replaceChildren();
         [...editorDraft.keys()].forEach((field, index) => {
             const setting = field.startsWith('s:') && profile.settings.find(item => item.key === field.slice(2));
-            const item = element('li', '', setting ? setting.label : { label: 'Name', prompt: 'Prompt' }[field]);
+            const conn = field.startsWith('c:') && profileExt.detail?.connectors?.find(item => item.column === field.slice(2));
+            const item = element('li', '', setting ? setting.label : conn ? conn.label : { label: 'Name', prompt: 'Prompt' }[field]);
             item.append(element('span', '', ' · ' + name));
             (index < 3 ? first : rest).append(item);
         });
@@ -3407,7 +4548,7 @@
     }
 
     function selectPanel(target) {
-        if (profileDirty || starWork || recovery || uncertain || (port && waiting) || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
+        if (profileDirty || catalogDirty() || catalogSaving || starWork || recovery || uncertain || (port && waiting) || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
         window.synthDropdown?.close(false);
         hideHelp();
         if (keyConflict) {
@@ -3421,12 +4562,15 @@
         waiting = 0;
         resetCommon();
         snapshot = null;
+        catalogGlobals = null;
+        catalogDraft.clear();
         restoreRefresh = false;
         search.value = '';
         showGlobals();
         clearNpcs();
         modelView = false;
         clearProfiles();
+        resetProfileExt();
         editorSelection = 0;
         editorFilter = '';
         refresh.disabled = false;
@@ -3438,8 +4582,11 @@
             tab.setAttribute('aria-selected', String(active));
         }
         if (target === globalsTab) requestGlobals();
-        else if (target === npcTab) readNpcs();
-        else if (target === profilesTab) readProfiles();
+        else if (target === npcTab) {
+            // Default directly to Known NPCs when available (unless opened directly for a wheel NPC).
+            if (!npcOpenPending && !scope.hidden) known.onclick();
+            else readNpcs();
+        } else if (target === profilesTab) readProfiles();
         else message(...localMessage);
     }
 
@@ -3461,8 +4608,8 @@
         if (!event.isTrusted || !event.currentTarget.isConnected || !document.hasFocus() || !webLinks ||
             webLinks.hidden || !confirmed || retired || expired) return;
         if (pending || capture || keyConflict || drafts.size || profileDirty || profileSaving || profileUncertain ||
-            saving || dirtyGlobals() || starWork || waiting || uncertain || recovery || npcPending || awaitingProfile ||
-            npcEdit.draft.size || npcEdit.work) {
+            saving || dirtyGlobals() || catalogDirty() || catalogSaving || starWork || waiting || uncertain || recovery ||
+            npcPending || awaitingProfile || npcHasAnyDraft() || npcEdit.work) {
             message('Finish or discard your changes before opening the browser.', true);
             return;
         }
@@ -3505,6 +4652,10 @@
         waiting = 0;
         resetCommon();
         snapshot = null;
+        catalogGlobals = null;
+        catalogDraft.clear();
+        serverQueue.length = 0;
+        serverInFlight = null;
         showGlobals();
         clearTimeout(timer);
         pending = null;

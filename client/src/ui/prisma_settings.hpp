@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace synth::ui {
@@ -19,12 +21,17 @@ class PrismaSettings final {
 public:
     static constexpr auto listener = "synthMcmCommand";
     static constexpr auto receiver = "synthMcmReceive";
-    static constexpr std::size_t maximum_command = 4096;
+    static constexpr std::size_t maximum_command = 32768;
 
     struct Device { std::string id, name; };
     struct PageToken {
         std::uint64_t opening, generation;
         bool operator==(const PageToken&) const = default;
+    };
+    struct ServerReply {
+        bool ok{};
+        int status{};
+        std::string body;
     };
 
     explicit PrismaSettings(PageToken page, std::optional<bool> ready = std::nullopt)
@@ -52,7 +59,7 @@ public:
             if (!raw.empty()) {
                 if (!revision_) return {};
                 try {
-                    message = json::parse(raw, {maximum_command, 2, 512, 1, 8});
+                    message = json::parse(raw, {maximum_command, 6, 16384, 256, 256});
                 } catch (const json::Error&) { return {}; }
                 const auto number = message.find("request");
                 const auto schema = message.find("schema");
@@ -72,6 +79,12 @@ public:
                 }
             } else if (revision_) return {};
 
+            // Server catalog proxy operations bypass device enumeration and INI mutation locks so
+            // HTTP work never contends with render-thread settings writes.
+            if (request && op == "server") {
+                return dispatch_server(message, request, store, valid);
+            }
+
             auto devices = store.devices();
             std::erase_if(devices, [](const Device& d) {
                 return d.id.empty() || d.id.size() > 256 || d.name.size() > 512 ||
@@ -85,6 +98,7 @@ public:
             // Serialize the comparison, single keyed update and readback with native writers.
             [[maybe_unused]] auto guard = store.lock();
             auto current = store.load();
+            auto extCurrent = load_extended(store);
             std::string code;
             Value::Object defaultConflict;
             std::optional<std::string> addressNotice;
@@ -105,8 +119,10 @@ public:
                         if (!saved.saved) code = "address";
                         current = store.load();
                     }
+                } else if (op == "setExt" || op == "defaultExt") {
+                    code = edit_extended(message, op, current, extCurrent, store, valid, defaultConflict);
                 } else {
-                    code = edit(message, op, devices, current, store, valid, defaultConflict);
+                    code = edit(message, op, devices, current, extCurrent, store, valid, defaultConflict);
                 }
             }
             if (!valid()) return {};
@@ -117,6 +133,13 @@ public:
                     if (!row.interactive()) continue;
                     values.emplace_back(std::string{row.section} + "." + std::string{row.key}, value(current, row));
                 }
+            }
+            Value::Object extended;
+            for (const auto& row : extended_settings) {
+                const auto id = std::string{row.section} + "." + std::string{row.key};
+                const auto it = extCurrent.find(id);
+                const double num = it != extCurrent.end() ? it->second : row.default_value;
+                extended.emplace_back(id, extended_value(row, num));
             }
             Value::Array choices;
             for (auto& device : devices)
@@ -136,7 +159,8 @@ public:
                 {"generation", std::to_string(page_.generation)}, {"request", request},
                 {"revision", std::to_string(++revision_)}, {"outcome", code.empty() ? "ok" : "error"},
                 {"code", code}, {"status", std::move(status)},
-                {"values", std::move(values)}, {"devices", std::move(choices)}};
+                {"values", std::move(values)}, {"extended", std::move(extended)},
+                {"devices", std::move(choices)}};
             if (!defaultConflict.empty()) reply.emplace_back("defaultConflict", std::move(defaultConflict));
             if (addressNotice) reply.emplace_back("addressNotice", std::move(*addressNotice));
             return json::write(std::move(reply),
@@ -161,9 +185,132 @@ private:
         return number;
     }
 
+    static Value extended_value(const ExtendedSetting& row, double number) {
+        if (row.kind == Kind::toggle || row.kind == Kind::action) return number != 0.0;
+        return number;
+    }
+
+    template<class Store>
+    static std::map<std::string, double> load_extended(Store& store) {
+        if constexpr (requires { store.load_extended(); }) {
+            return store.load_extended();
+        } else {
+            std::map<std::string, double> defaults;
+            for (const auto& row : extended_settings) {
+                defaults.emplace(std::string{row.section} + "." + std::string{row.key}, row.default_value);
+            }
+            return defaults;
+        }
+    }
+
+    template<class Store, class Live>
+    std::string dispatch_server(const Value& message, std::uint64_t request, Store& store, Live valid) {
+        std::string code;
+        int httpStatus = 0;
+        Value serverData{nullptr};
+        if (!matches(message, "revision", revision_)) {
+            code = "stale";
+        } else {
+            const auto* payload = message.find("payload");
+            if (!payload || !payload->is_object()) {
+                code = "invalid";
+            } else if constexpr (requires { store.server_call(std::string_view{}, std::string_view{}, valid); }) {
+                const auto body = json::write(*payload, {maximum_command, 6, 16384, 256, 256});
+                const auto result = store.server_call("/api/v1/settings/catalog", body, valid);
+                httpStatus = result.status;
+                if (!result.ok || result.body.empty()) {
+                    code = "unavailable";
+                } else {
+                    try {
+                        serverData = json::parse(result.body, {524288, 12, 32768, 4096, 4096});
+                        if (!serverData.is_object()) {
+                            serverData = Value{nullptr};
+                            code = "unavailable";
+                        }
+                    } catch (const json::Error&) {
+                        code = "unavailable";
+                    }
+                }
+            } else {
+                code = "unavailable";
+            }
+        }
+        if (!valid()) return {};
+        Value::Object reply{
+            {"schema", 1}, {"opening", std::to_string(page_.opening)},
+            {"generation", std::to_string(page_.generation)}, {"request", request},
+            {"revision", std::to_string(++revision_)}, {"op", "server"},
+            {"outcome", code.empty() ? "ok" : "error"}, {"code", code},
+            {"httpStatus", httpStatus}, {"serverData", std::move(serverData)}};
+        return json::write(std::move(reply), {540672, 14, 32768, 4096, 4096});
+    }
+
+    template<class Store, class Live>
+    static std::string edit_extended(const Value& message, const std::string& op,
+                                     const config::Config& current, std::map<std::string, double>& extCurrent,
+                                     Store& store, Live valid, Value::Object& argDefaultConflict) {
+        const auto name = message.find("setting");
+        const auto input = message.find("value");
+        if (!name || !name->is_string() || message.as_object().size() != (op == "setExt" ? 8 : 7) ||
+            (op == "setExt") != (input != nullptr)) return "invalid";
+        const std::string_view id = name->as_string();
+        const auto dot = id.find('.');
+        if (dot == id.npos) return "invalid";
+        const auto* row = find_extended_setting(id.substr(0, dot), id.substr(dot + 1));
+        if (!row) return "invalid";
+        double desired = row->default_value;
+        if (op == "setExt") {
+            if (row->kind == Kind::toggle) {
+                if (!input->is_bool()) return "invalid";
+                desired = input->as_bool() ? 1.0 : 0.0;
+            } else {
+                if (!input->is_number()) return "invalid";
+                const double number = input->as_double();
+                if (number < row->minimum || number > row->maximum) return "invalid";
+                const double steps = (number - row->minimum) / row->step;
+                if (row->kind == Kind::decimal ? std::abs(steps - std::round(steps)) > 1e-9
+                                               : steps != std::round(steps)) return "invalid";
+                desired = row->kind == Kind::decimal ? std::round(number * 10.0) / 10.0 : number;
+            }
+        }
+        const auto fullKey = std::string{row->section} + "." + std::string{row->key};
+        const double previous = extCurrent.contains(fullKey) ? extCurrent[fullKey] : row->default_value;
+        if (std::abs(desired - previous) < 1e-9) return {};
+        if (row->kind == Kind::keybind && desired != 0.0) {
+            for (const auto& item : hotkey_bindings) {
+                const auto* other = find_setting("Hotkeys", item.key);
+                if (other && current_value(current, *other) == desired) {
+                    if (op == "defaultExt") {
+                        argDefaultConflict = {{"owner", "Hotkeys." + std::string{item.key}}, {"scan", desired}};
+                    }
+                    return "conflict";
+                }
+            }
+            for (const auto& other : extended_settings) {
+                if (other.kind != Kind::keybind || other.key == row->key) continue;
+                const auto otherId = std::string{other.section} + "." + std::string{other.key};
+                const double otherVal = extCurrent.contains(otherId) ? extCurrent[otherId] : other.default_value;
+                if (otherVal == desired) {
+                    if (op == "defaultExt") {
+                        argDefaultConflict = {{"owner", otherId}, {"scan", desired}};
+                    }
+                    return "conflict";
+                }
+            }
+        }
+        if (!valid()) return "unavailable";
+        if constexpr (requires { store.commit_extended(*row, desired, valid, extCurrent); }) {
+            return store.commit_extended(*row, desired, valid, extCurrent);
+        } else {
+            extCurrent[fullKey] = desired;
+            return {};
+        }
+    }
+
     template<class Store, class Live>
     static std::string edit(const Value& message, const std::string& op, const std::vector<Device>& devices,
-                            config::Config& current, Store& store, Live valid, Value::Object& argDefaultConflict) {
+                            config::Config& current, const std::map<std::string, double>& extCurrent,
+                            Store& store, Live valid, Value::Object& argDefaultConflict) {
         const auto name = message.find("setting");
         const auto input = message.find("value");
         if (!name || !name->is_string() || message.as_object().size() != (op == "set" ? 8 : 7) ||
@@ -204,6 +351,7 @@ private:
         const HotkeyBinding* binding{};
         if (kind == Kind::keybind) {
             const HotkeyBinding* owner{};
+            std::string extOwner;
             for (const auto& item : hotkey_bindings) {
                 if (item.key == row->key) binding = &item;
                 else if (desired.as_double() != 0) {
@@ -211,14 +359,29 @@ private:
                     if (!other) return "unavailable";
                     if (current_value(current, *other) == desired.as_double()) {
                         // Only a unique local owner can guide a Default retry.
-                        if (op != "default" || owner) return "conflict";
+                        if (op != "default" || owner || !extOwner.empty()) return "conflict";
                         owner = &item;
+                    }
+                }
+            }
+            if (desired.as_double() != 0) {
+                for (const auto& other : extended_settings) {
+                    if (other.kind != Kind::keybind) continue;
+                    const auto otherId = std::string{other.section} + "." + std::string{other.key};
+                    const double otherVal = extCurrent.contains(otherId) ? extCurrent.at(otherId) : other.default_value;
+                    if (otherVal == desired.as_double()) {
+                        if (op != "default" || owner || !extOwner.empty()) return "conflict";
+                        extOwner = otherId;
                     }
                 }
             }
             if (!binding) return "unavailable";
             if (owner) {
                 argDefaultConflict = {{"owner", "Hotkeys." + std::string{owner->key}}, {"scan", desired}};
+                return "conflict";
+            }
+            if (!extOwner.empty()) {
+                argDefaultConflict = {{"owner", extOwner}, {"scan", desired}};
                 return "conflict";
             }
         }

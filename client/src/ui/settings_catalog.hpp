@@ -143,6 +143,7 @@ namespace detail {
 // Theme Colour presets, in INI order. ui/theme_colour.hpp holds their colours.
 inline constexpr const char* theme_colours[] = {"Pip-Boy Green", "Amber", "Blue", "White", "Match Game HUD Colour"};
 inline constexpr const char* child_activation_modes[] = {"Auto", "Manual", "Off"};
+inline constexpr const char* actor_activation_modes[] = {"Auto", "Manual", "Off"};
 
 inline constexpr Setting hotkeys_page[] = {
     {"Chat & Tools", "", "", "", SettingKind::section},
@@ -239,6 +240,9 @@ inline constexpr Setting sound_page[] = {
      "Audio", "PlaybackDropoffExteriorPercent", SettingKind::integer, 25, 200, 1},
     {"3D Sound Invert Heading", "Try this if 3D audio left and right are reversed.",
      "Audio", "InvertHeading", SettingKind::toggle},
+    {"Camera Heading",
+     "Base 3D audio direction on the camera instead of the character body. Useful in third-person view.",
+     "Audio", "CameraBasedAudio", SettingKind::toggle},
     {"Skip Milliseconds at Beginning", "Skip silence at the beginning of generated voice clips.",
      "Audio", "PreClipMs", SettingKind::integer, 0, 1000, 25},
     {"Skip Milliseconds at End", "Skip silence at the end of generated voice clips.",
@@ -380,6 +384,9 @@ inline constexpr Setting hearing_page[] = {
     {"Auto Hearing Radius",
      "Default hearing radius used by automatic listener and rechat selection.",
      "SpatialAudio", "AutoHearingDistance", SettingKind::integer, 100, 4000, 50},
+    {"Walls Block Hearing",
+     "Flat only. Beyond half the hearing distance, walls block bystander NPCs from overhearing.",
+     "SpatialAudio", "WallsBlockHearing", SettingKind::toggle},
     {"Dynamic Profiles", "", "", "", SettingKind::section},
     {"Dynamic Profile Timer", "Minutes between automatic dynamic profile refreshes.",
      "DynamicProfile", "TimerMinutes", SettingKind::integer, 5, 240, 5},
@@ -389,6 +396,18 @@ inline constexpr Setting hearing_page[] = {
     {"Bored Event Timer",
      "Seconds of quiet time before SYNTH may ask a nearby managed NPC for an idle comment.",
      "BoredEvents", "TimerSeconds", SettingKind::integer, 5, 600, 5},
+    {"Speech Gestures",
+     "Flat only. Allow the first line of an NPC reply to play a subtle gesture idle when enabled on the server.",
+     "Speech", "Gestures", SettingKind::toggle},
+    {"Name Addressing",
+     "Route a line that starts with a nearby NPC's name to that NPC instead of the nearest fallback.",
+     "Dialogue", "NameAddressing", SettingKind::toggle},
+    {"Hide HUD For PipVision",
+     "Flat only. Hide the Fallout 4 HUD for the frames captured by PipVision.",
+     "PipVision", "HideHUD", SettingKind::toggle},
+    {"AI Quest Notices",
+     "Flat only. Show HUD notices when an AI Quest starts, advances, or completes.",
+     "Quests", "AiQuestNotices", SettingKind::toggle},
 };
 
 inline constexpr Setting tools_page[] = {
@@ -417,6 +436,10 @@ inline constexpr std::array<Page, 6> pages{{
     const auto key = setting.key;
     const auto boolean = [](bool value) { return value ? 1.0 : 0.0; };
     if (section == "PipVision" && key == "AutoPortraits") return boolean(configuration.behavior.auto_portraits);
+    if (section == "PipVision" && key == "HideHUD") return boolean(configuration.behavior.pip_vision_hide_hud);
+    if (section == "Speech" && key == "Gestures") return boolean(configuration.audio.speech_gestures);
+    if (section == "Dialogue" && key == "NameAddressing") return boolean(configuration.behavior.name_addressing);
+    if (section == "Quests" && key == "AiQuestNotices") return boolean(configuration.behavior.ai_quest_notices);
     if (section == "Menu" && key == "UiScale") return configuration.menu_scale;
     if (section == "Menu" && key == "RecentContext") return boolean(configuration.hud_corners.recent);
     if (section == "Menu" && key == "ShowInfoHud") return boolean(configuration.show_info_hud);
@@ -451,6 +474,8 @@ inline constexpr std::array<Page, 6> pages{{
             return configuration.activation.exterior_hearing_distance;
         if (key == "AutoHearingDistance")
             return configuration.activation.automatic_hearing_distance;
+        if (key == "WallsBlockHearing")
+            return boolean(configuration.activation.walls_block_hearing);
     } else if (section == "Server") {
         if (key == "ConnectionNotice") return boolean(configuration.server.connection_notice);
     } else if (section == "Behavior") {
@@ -492,6 +517,7 @@ inline constexpr std::array<Page, 6> pages{{
         if (key == "PlaybackDropoffExteriorPercent")
             return configuration.audio.exterior_dropoff_percent;
         if (key == "InvertHeading") return boolean(configuration.audio.invert_heading);
+        if (key == "CameraBasedAudio") return boolean(configuration.audio.camera_listener);
         if (key == "PreClipMs") return configuration.audio.pre_clip_ms;
         if (key == "PostClipMs") return configuration.audio.post_clip_ms;
         if (key == "AnimationResolution") return configuration.audio.lip_animation_resolution;
@@ -551,6 +577,89 @@ inline constexpr std::array<Page, 6> pages{{
         }
     }
     return nullptr;
+}
+
+// -------------------------------------------------- extended MCM settings ---
+//
+// Fallout 4-native MCM preferences persisted in Data/F4SE/Plugins/SYNTH_mcm.ini
+// alongside SYNTH_custom.ini so core/config.hpp stays strictly backward-compatible.
+struct ExtendedSetting final {
+    const char* label;
+    const char* help;
+    std::string_view section;
+    std::string_view key;
+    SettingKind kind{SettingKind::toggle};
+    double default_value{};
+    double minimum{};
+    double maximum{};
+    double step{};
+    std::span<const char* const> options{};
+};
+
+inline constexpr std::array<ExtendedSetting, 22> extended_settings{{
+    // Granular Fallout 4 NPC Activation categories (0 = Auto, 1 = Manual, 2 = Off)
+    {"Humanoids", "How human settlers, residents, and travellers join SYNTH.",
+     "AutoActivate", "Humanoids", SettingKind::choice, 0.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+    {"Followers & Companions", "How active followers and companions join SYNTH.",
+     "AutoActivate", "Followers", SettingKind::choice, 0.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+    {"Ghouls", "How non-feral ghouls join SYNTH.",
+     "AutoActivate", "Ghouls", SettingKind::choice, 1.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+    {"Synths", "How synthetic NPCs join SYNTH.",
+     "AutoActivate", "Synths", SettingKind::choice, 1.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+    {"Super Mutants", "How super mutants join SYNTH.",
+     "AutoActivate", "SuperMutants", SettingKind::choice, 1.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+    {"Robots", "How robots (Mr. Handy, Protectrons, Assaultrons, Synths) join SYNTH.",
+     "AutoActivate", "Robots", SettingKind::choice, 1.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+    {"Creatures", "How wasteland creatures and animals join SYNTH.",
+     "AutoActivate", "CreaturesMode", SettingKind::choice, 2.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+    {"Guards", "Off skips settlement and city guards even when their category is Auto.",
+     "AutoActivate", "Guards", SettingKind::choice, 0.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+    {"Named NPCs Only", "Skip generic unnamed settlers, raiders, and residents during auto-activation.",
+     "AutoActivate", "NamedOnly", SettingKind::toggle, 0.0, 0.0, 1.0, 1.0},
+    // Perception
+    {"Perception", "Let NPCs use what they see around them. Also enable NPC Perception in Global Settings.",
+     "Perception", "Enabled", SettingKind::toggle, 1.0, 0.0, 1.0, 1.0},
+    // Seat behavior
+    {"Seat Search Range", "How far an NPC searches for a nearby chair or bench.",
+     "Seat", "SearchRadius", SettingKind::integer, 1400.0, 100.0, 8100.0, 100.0},
+    {"Seat Max Height Difference", "Maximum vertical distance when choosing a seat on another floor.",
+     "Seat", "MaxHeightDelta", SettingKind::integer, 200.0, 50.0, 1000.0, 50.0},
+    {"Seat Duration", "How many game hours a seated NPC remains seated.",
+     "Seat", "DurationGameHours", SettingKind::decimal, 2.0, 0.5, 72.0, 0.5},
+    {"Allow Owned Seats", "Allow NPCs to use furniture owned by another actor or faction.",
+     "Seat", "AllowOwned", SettingKind::toggle, 0.0, 0.0, 1.0, 1.0},
+    {"Ground Sit Fallback", "Sit on the ground if no suitable seat is found nearby.",
+     "Seat", "GroundFallback", SettingKind::toggle, 1.0, 0.0, 1.0, 1.0},
+    // PipVision Gestures
+    {"PipVision Gestures", "Tap: remember this view. Double-tap: capture NPC portrait. Hold: nearby NPC comments.",
+     "PipVision", "Gestures", SettingKind::toggle, 1.0, 0.0, 1.0, 1.0},
+    // Max Recording Time
+    {"Max Recording Time", "Maximum duration of a Push-To-Talk recording in seconds; longer clips are discarded.",
+     "Voice", "MaxRecordingSeconds", SettingKind::decimal, 10.0, 1.0, 15.0, 0.5},
+    // Extended Hotkeys
+    {"Recent Context", "Show or hide the Recent Context viewer while playing.",
+     "Hotkeys", "RecentContext", SettingKind::keybind, 0.0, 0.0, 255.0, 1.0},
+    {"Interact", "Open Interact on the targeted NPC or object.",
+     "Hotkeys", "Interact", SettingKind::keybind, 0.0, 0.0, 255.0, 1.0},
+    {"Configure NPC", "Open the NPC Editor directly for the targeted NPC.",
+     "Hotkeys", "ConfigureNpc", SettingKind::keybind, 0.0, 0.0, 255.0, 1.0},
+    {"Release Orders", "Clear active SYNTH companion orders and Background Life tasks on your target.",
+     "Hotkeys", "ReleaseOrders", SettingKind::keybind, 0.0, 0.0, 255.0, 1.0},
+    {"Utilities", "Open the SYNTH Utilities panel for voice sample imports and tools.",
+     "Hotkeys", "Utilities", SettingKind::keybind, 0.0, 0.0, 255.0, 1.0},
+}};
+
+[[nodiscard]] inline const ExtendedSetting* find_extended_setting(std::string_view section, std::string_view key) {
+    for (const auto& setting : extended_settings) {
+        if (setting.section == section && setting.key == key) return &setting;
+    }
+    return nullptr;
+}
+
+[[nodiscard]] inline std::string format_extended_value(const ExtendedSetting& setting, double value) {
+    Setting proxy{setting.label, setting.help, setting.section, setting.key,
+                  setting.kind, setting.minimum, setting.maximum, setting.step, setting.options};
+    return format_value(proxy, value);
 }
 
 }  // namespace synth::ui
