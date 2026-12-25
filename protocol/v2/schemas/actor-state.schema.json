@@ -757,6 +757,9 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "survival": {
+          "$ref": "#/$defs/survival_needs"
         }
       },
       "if": {
@@ -801,6 +804,11 @@
             {
               "required": [
                 "truncated"
+              ]
+            },
+            {
+              "required": [
+                "survival"
               ]
             }
           ]
@@ -890,6 +898,90 @@
           "enum": [
             "chem",
             "effect"
+          ]
+        }
+      }
+    },
+    "survival_needs": {
+      "$comment": "context.actor_condition.survival.v1: the player's Survival-mode needs. Tiers are the Fallout4.esm HC_HungerEffect, HC_ThirstEffect and HC_SleepEffect values; null when unreadable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active"
+      ],
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "hunger": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5
+            }
+          ]
+        },
+        "thirst": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5
+            }
+          ]
+        },
+        "sleep": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "active": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "hunger",
+          "thirst",
+          "sleep"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "hunger"
+              ]
+            },
+            {
+              "required": [
+                "thirst"
+              ]
+            },
+            {
+              "required": [
+                "sleep"
+              ]
+            }
           ]
         }
       }

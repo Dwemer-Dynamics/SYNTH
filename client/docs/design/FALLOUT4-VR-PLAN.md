@@ -28,7 +28,7 @@ The VR dependency pin candidates inspected for this plan are:
   `124e4b18590dfa39efaa204864af961f5b87233e` (was `v1.13.1`; see [VR address IDs](#vr-address-ids));
 - FRIK design/API reference `rollingrock/Fallout-4-VR-Body@81239d99663bde447480b8098c1b400ef250d798`;
 - CHIM dual-runtime design reference
-  `Dwemer-Dynamics/CHIM@77c73ffb6bb32c226340bbda93b3aac5a7ad49f8`.
+  `Dwemer-Dynamics/CHIM-Legacy@77c73ffb6bb32c226340bbda93b3aac5a7ad49f8`.
 
 Revalidate all pins immediately before implementation. Do not copy GPL FRIK or F4VR Common
 Framework code into SYNTH without an explicit client-license decision. CommonLibF4VR and the VR

@@ -170,6 +170,11 @@ the explicit `actor_condition: true` init acknowledgement, so older servers neve
 never send it. Low health and power armor are not repeated: they reuse `health_percent` (when attested) and
 `in_power_armor`. See `protocol/v2/README.md` for the mirrored shape and bounds.
 
+The player's Survival needs ride inside the same object as an optional `survival` (capability
+`context.actor_condition.survival.v1`, acknowledged as `survival_needs: true`, player row only): `active` from
+difficulty 6, and the hunger, thirst and sleep tiers from the Fallout4.esm `HC_HungerEffect`, `HC_ThirstEffect` and
+`HC_SleepEffect` actor values. The condition line adds one `survival needs:` clause only while `active` is true.
+
 The server projects at most one condition line for the player and the exact responder
 (`managers/ContextManager/ConditionProjector.php`, `ContextManager::situation`): clauses are fixed templates, names are plain
 text normalised to 64 characters, deduplicated case-insensitively and capped, the line is capped at 700

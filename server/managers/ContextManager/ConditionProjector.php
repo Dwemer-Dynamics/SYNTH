@@ -2,8 +2,8 @@
 
 namespace Synth\Managers\ContextManager;
 
-// Projects the captured actor condition (radiation, addictions, active chems/effects, crippled limbs, plus the
-// long-standing low-health and power-armor fields) into ONE bounded prompt line for the player and the exact
+// Projects the captured actor condition (radiation, addictions, active chems/effects, crippled limbs, the player's
+// Survival needs, plus the long-standing low-health and power-armor fields) into ONE bounded prompt line for the player and the exact
 // responder. Everything is read from the turn's own snapshot rows; every name is untrusted client text and is
 // normalised, deduplicated and capped. Nothing is stored and no database table is involved.
 final class ConditionProjector
@@ -12,6 +12,12 @@ final class ConditionProjector
     public const LOW_HEALTH_PERCENT = 25;
     private const LIMB_LABELS = ['head' => 'head', 'torso' => 'torso', 'left_arm' => 'left arm',
         'right_arm' => 'right arm', 'left_leg' => 'left leg', 'right_leg' => 'right leg'];
+    // Survival tier names by index, from the Fallout4.esm HC_HE_*, HC_TE_* and HC_SE_* tier globals.
+    private const SURVIVAL_TIERS = [
+        'hunger' => ['fed', 'peckish', 'hungry', 'famished', 'ravenous', 'starving'],
+        'thirst' => ['hydrated', 'parched', 'thirsty', 'mildly dehydrated', 'dehydrated', 'severely dehydrated'],
+        'sleep' => ['well rested', 'rested', 'tired', 'overtired', 'weary', 'exhausted', 'incapacitated'],
+    ];
 
     // The player's and the responder's condition as one short line, or '' when nothing is noteworthy or the setting
     // is off. `$names` carries the display labels for 'player' and 'responder'.
@@ -19,9 +25,10 @@ final class ConditionProjector
     {
         if (!$enabled) return '';
         $captured = ActorConditionValidator::supported($event);
+        $survival = ActorConditionValidator::survivalSupported($event);
         $parts = [];
         foreach (['player' => $player, 'responder' => $responder] as $role => $identity) {
-            $clauses = self::clauses(self::state($payload, $identity), $captured);
+            $clauses = self::clauses(self::state($payload, $identity), $captured, $role === 'player' && $survival);
             if ($clauses === []) continue;
             $label = self::label($names[$role] ?? '');
             $parts[] = ($label !== '' ? $label : ($role === 'player' ? 'Player' : 'Responder')) . ': ' . implode('; ', $clauses);
@@ -115,7 +122,7 @@ final class ConditionProjector
 
     // One actor's clauses. Low health and power armor come from the long-standing state fields, so a client without
     // the capability still gets them; the rest needs the captured actor_condition. Observed zero or empty adds nothing.
-    private static function clauses(?array $state, bool $captured): array
+    private static function clauses(?array $state, bool $captured, bool $survival = false): array
     {
         if ($state === null) return [];
         $clauses = [];
@@ -141,6 +148,21 @@ final class ConditionProjector
             if (is_string($limb) && isset(self::LIMB_LABELS[$limb])) $limbs[self::LIMB_LABELS[$limb]] = true;
         if ($limbs !== []) $clauses[] = 'crippled: ' . implode(', ', array_keys($limbs));
         if (($condition['truncated'] ?? false) === true && $clauses !== []) $clauses[] = 'more may be unlisted';
+        $needs = $survival ? self::survival($condition['survival'] ?? null) : null;
+        if ($needs !== null) $clauses[] = $needs;
         return $clauses;
+    }
+
+    // The player's Survival needs as one clause, only while the snapshot says Survival mode is on; unreadable tiers
+    // are left out and none readable says nothing.
+    private static function survival($survival): ?string
+    {
+        if (!is_array($survival) || ($survival['active'] ?? false) !== true) return null;
+        $tiers = [];
+        foreach (self::SURVIVAL_TIERS as $need => $names) {
+            $tier = $survival[$need] ?? null;
+            if (is_int($tier) && isset($names[$tier])) $tiers[] = $names[$tier];
+        }
+        return $tiers === [] ? null : 'survival needs: ' . implode(', ', $tiers);
     }
 }
