@@ -53,9 +53,9 @@ final class ApiBadgeDao
     {
         return match (self::unavailableReason()) {
             null => '',
-            'not_configured' => 'Global API keys come from the shared dwemer database, which is not configured, so only SYNTH-only keys work. Set CHIM_SHARED_DB_HOST, CHIM_SHARED_DB_PORT, CHIM_SHARED_DB_NAME and CHIM_SHARED_DB_USER (and CHIM_SHARED_DB_PASSWORD) for SYNTH, then reload.',
+            'not_configured' => 'Global API keys are not configured (DwemerDistro shared keys bridge and shared database settings are unavailable), so only SYNTH-only keys work.',
             'not_migrated' => 'The shared dwemer database has no API key table yet, so only SYNTH-only keys work. Run the shared migrations (docs/SCHEMA-MIGRATIONS.md, Shared API keys), then reload.',
-            default => 'The shared dwemer database cannot be reached, so only SYNTH-only keys work. Check that PostgreSQL is running and the CHIM_SHARED_DB_* settings are correct, then reload.',
+            default => 'The shared dwemer database cannot be reached, so only SYNTH-only keys work. Check that PostgreSQL is running and the shared database settings are correct, then reload.',
         };
     }
 
@@ -106,16 +106,52 @@ final class ApiBadgeDao
         return null;
     }
 
-    /** The global key of a provider label: the oldest shared key labelled so (any case). Never a SYNTH-only key. */
+    /**
+     * The global key of a provider label: prefers an exact-label match for that provider, then the oldest active shared
+     * key of that provider (matching DwemerDistro keys with custom labels such as "Standard dialogue"). Never a SYNTH-only key.
+     */
     public function defaultForProvider(string $label): ?ApiBadge
     {
-        // Only a key of the provider the label names: a custom key that merely carries the label is never the default.
+        // Only a key of the provider the label names: a custom key that merely carries the label is never the default,
+        // except Ploofy which older installs stored as custom_openai pinned to https://ploofy.ai:443.
         $provider = SharedApiKeyStore::providerForLabel($label);
         if ($provider === null) return null;
-        foreach ($this->rows(ApiKeyRef::SHARED, false) as $row) {
-            if (strtolower($row['label']) === strtolower($label) && $row['provider'] === $provider) return $this->entity($row);
+        $rows = $this->rows(ApiKeyRef::SHARED, false);
+        $fallback = null;
+        $customPloofy = null;
+        foreach ($rows as $row) {
+            if ($row['provider'] === $provider) {
+                if (strtolower($row['label']) === strtolower($label)) {
+                    return $this->entity($row);
+                }
+                $fallback ??= $row;
+            } elseif ($provider === 'ploofy' && $row['provider'] === 'custom_openai' && $row['origin'] === SharedApiKeyStore::ORIGINS['ploofy']) {
+                $customPloofy ??= $row;
+            }
         }
-        return null;
+        $chosen = $fallback ?? $customPloofy;
+        return $chosen !== null ? $this->entity($chosen) : null;
+    }
+
+    /**
+     * Active global keys matching $provider (or custom_openai) pinned to $origin. Metadata only (no secrets).
+     *
+     * @return list<ApiBadge>
+     */
+    public function globalKeysForOrigin(string $provider, string $origin): array
+    {
+        $canonical = SharedApiKeyStore::canonicalOrigin($origin);
+        if ($canonical === null) {
+            return [];
+        }
+        $allowedProviders = array_unique([$provider, 'custom_openai']);
+        $matches = [];
+        foreach ($this->rows(ApiKeyRef::SHARED, false) as $row) {
+            if ($row['origin'] === $canonical && in_array($row['provider'], $allowedProviders, true)) {
+                $matches[] = $this->entity($row);
+            }
+        }
+        return $matches;
     }
 
     /** The saved secret of $ref, or '' (none saved, unknown key, revoked key, or no shared store). Server-side use only. */
@@ -213,9 +249,25 @@ final class ApiBadgeDao
                 }
             }
         }
+        $secret = $row['secret'];
+        // Sealed legacy row in the shared store: resolve through DwemerDistro's root-owned bridge if available.
+        if ($ref->isShared() && trim($secret) === '') {
+            $resolveEndpoint = trim($endpoint) !== '' ? $endpoint : ($row['origin'] ?? '');
+            $resolveKind = match (true) {
+                in_array($row['provider'], ['sunoapi', 'fal'], true) => 'music',
+                in_array($row['provider'], ['inworld', 'deepgram', 'elevenlabs', 'cartesia', 'azure', 'replicate'], true) => 'tts',
+                default => 'llm',
+            };
+            if ($resolveEndpoint !== '') {
+                $bridged = SharedApiKeyStore::resolveViaDistroBridge($ref->id(), $row['provider'], $resolveKind, $resolveEndpoint);
+                if ($bridged !== null) {
+                    $secret = $bridged;
+                }
+            }
+        }
         // The identity and credential must describe the very same read. Local keys have no revision column.
         $account = ['ref' => $row['id'], 'revision' => (string) ($row['row_version'] ?? $row['revision'])];
-        return $row['secret'];
+        return $secret;
     }
 
     /**
@@ -308,7 +360,7 @@ final class ApiBadgeDao
             $keys = $requireComplete ? $shared->listActive(true) : $this->guard(fn() => $shared->listActive(true), []);
             foreach ($keys as $key) {
                 $out[] = ['id' => 'shared:'.$key['id'], 'store' => ApiKeyRef::SHARED, 'label' => $key['label'], 'provider' => $key['provider'],
-                    'origin' => $key['origin'], 'revision' => $key['revision'], 'secret' => $key['secret']];
+                    'origin' => $key['origin'], 'revision' => $key['revision'], 'secret' => $key['secret'], 'sealed' => $key['sealed'] ?? '0'];
             }
         }
         if ($store !== ApiKeyRef::SHARED) {
@@ -335,7 +387,7 @@ final class ApiBadgeDao
             $key = $shared === null ? null : $this->guard(fn() => $shared->find($ref->id()), null);
             if (!is_array($key) || $key['status'] !== 'active') return null;
             return ['id' => $ref->toString(), 'store' => ApiKeyRef::SHARED, 'label' => $key['label'], 'provider' => $key['provider'], 'origin' => $key['origin'],
-                'revision' => $key['revision'], 'secret' => $key['secret']];
+                'revision' => $key['revision'], 'secret' => $key['secret'], 'sealed' => $key['sealed'] ?? '0'];
         }
         try {
             $key = $this->connection()->executeQuery('SELECT id, label, api_key, xmin::text AS row_version FROM core_api_badge WHERE id = ?', [(int) $ref->id()])->fetchAssociative();
@@ -350,9 +402,15 @@ final class ApiBadgeDao
     private function entity(array $row): ApiBadge
     {
         $secret = trim($row['secret']);
-        $preview = $row['store'] === ApiKeyRef::SHARED && $secret !== '' ? '********' . (strlen($secret) >= 16 ? substr($secret, -4) : '') : '';
+        $sealed = $row['store'] === ApiKeyRef::SHARED
+            && ($row['sealed'] ?? '0') === '1'
+            && SharedApiKeyStore::distroBridgeState() === SharedApiKeyStore::BRIDGE_AVAILABLE;
+        $hasKey = $secret !== '' || $sealed;
+        $preview = $row['store'] === ApiKeyRef::SHARED && $hasKey
+            ? '********' . ($secret !== '' && strlen($secret) >= 16 ? substr($secret, -4) : '')
+            : '';
 
-        return new ApiBadge(ApiKeyRef::parse($row['id']), $row['label'], $row['provider'], $row['origin'], (int) $row['revision'], $secret !== '', $preview);
+        return new ApiBadge(ApiKeyRef::parse($row['id']), $row['label'], $row['provider'], $row['origin'], (int) $row['revision'], $hasKey, $preview);
     }
 
     /** Inserts a SYNTH-only key; the label is unique in exact case. */

@@ -22,6 +22,14 @@ SynthUi.page('roleplay-songs', ctx => {
         return label + ' · ' + id.slice(0, 8);
     };
     const span = text => ctx.h('span', {text});
+    const musicIconFor = provider => {
+        const lower = String(provider || '').toLowerCase();
+        if (lower.includes('eleven')) return 'eleven';
+        if (lower.includes('suno')) return 'suno';
+        if (lower.includes('minimax')) return 'minimax';
+        if (lower.includes('ace')) return 'ace';
+        return '';
+    };
     const formatDuration = ms => {
         const seconds = Math.max(0, Math.round(Number(ms || 0) / 1000));
         return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
@@ -62,7 +70,11 @@ SynthUi.page('roleplay-songs', ctx => {
         get('[data-lyrics]').textContent = song.lyrics || '';
         get('[data-lyrics-block]').hidden = !song.lyrics;
         const serviceLabel = song.provider + (song.model && song.model !== 'server-default' ? ' · ' + song.model : '');
-        get('[data-provider]').textContent = serviceLabel || 'Unknown';
+        const providerEl = get('[data-provider]');
+        providerEl.textContent = serviceLabel || 'Unknown';
+        const iconSlug = musicIconFor(song.provider);
+        if (iconSlug) providerEl.dataset.musicIcon = iconSlug;
+        else delete providerEl.dataset.musicIcon;
         get('[data-date]').textContent = song.game_date || SynthUi.formatLocalTime(song.created_at) || 'Unknown';
         get('[data-playthrough]').textContent = [...run.options].find(o => o.value === song.playthrough_id)?.text || song.playthrough_id;
         get('[data-voice]').textContent = song.voice || 'Original singer';
@@ -165,8 +177,11 @@ SynthUi.page('roleplay-songs', ctx => {
                 const subLine = [song.performer, song.location].filter(Boolean).join(' · ');
                 const details = span(subLine);
                 details.prepend(ctx.h('strong', {text: titleLine}));
+                const provSpan = span(song.provider || '');
+                const provIcon = musicIconFor(song.provider);
+                if (provIcon) provSpan.dataset.musicIcon = provIcon;
                 const button = ctx.h('button', {type: 'button', class: 'song-row', 'data-id': String(song.id)},
-                    details, span(song.provider || ''), span(formatDuration(song.duration_ms)));
+                    details, provSpan, span(formatDuration(song.duration_ms)));
                 button.addEventListener('click', () => select(song, true));
                 list.append(button);
             }

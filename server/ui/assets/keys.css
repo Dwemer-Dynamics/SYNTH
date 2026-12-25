@@ -47,3 +47,25 @@
     .keys-page :is(.keys-row, .keys-add) input[type="password"] { max-width: none; }
 }
 .keys-page [data-name-error] { flex: 1 0 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.keys-page .keys-return-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid var(--synth-accent-border);
+    border-radius: var(--synth-radius-sm);
+    background: var(--synth-accent-soft);
+    color: var(--synth-accent);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.keys-page .keys-return-link:hover {
+    border-color: var(--synth-accent);
+    background: var(--synth-accent-selected);
+}
+.keys-page .keys-row.is-focused {
+    border-left-color: var(--synth-accent);
+    background: var(--synth-accent-soft);
+}

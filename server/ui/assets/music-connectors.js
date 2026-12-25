@@ -95,7 +95,13 @@ SynthUi.page('music', ctx => {
     const paintItemDetails = item => {
         form.querySelector('[data-key]').textContent = 'Global default · ' + (KEYS[item.driver] || item.driver)
             + (item.key_status ? ' · ' + item.key_status : '');
-        form.querySelector('[data-music-title]').textContent = NAMES[item.driver] || item.service;
+        const title = form.querySelector('[data-music-title]');
+        title.textContent = NAMES[item.driver] || item.service;
+        title.dataset.musicIcon = item.driver || '';
+        const manageLink = root.querySelector('#music-key-help a');
+        if (manageLink && item.id) {
+            manageLink.href = url.ui('/configuration', {tab: 'keys', from: 'musiccfg', from_record: String(item.id)});
+        }
         form.querySelector('[data-preview-voice]').hidden = item.conversion !== 'eleven';
     };
 
@@ -122,14 +128,15 @@ SynthUi.page('music', ctx => {
                 const row = presets.get(driver);
                 const on = row.id === current?.id;
                 const name = h('a', {class: 'conn-link conn-name', href: url.ui('/configuration', {tab: 'musiccfg', record: String(row.id)}),
-                    text: NAMES[driver] || row.service, 'aria-current': on ? 'page' : false});
+                    text: NAMES[driver] || row.service, 'data-music-icon': driver, 'aria-current': on ? 'page' : false});
                 const pills = h('div', {class: 'conn-pills', 'data-card-pills': ''});
                 const card = h('div', {class: 'conn-card cp-card' + (on ? ' active' : ''), 'data-preset-id': String(row.id)},
-                    h('div', {class: 'conn-head'},
-                        h('span', {class: 'conn-badge cw-list-icon', role: 'img', 'aria-label': 'Service: ' + name.textContent},
-                            h('span', {class: 'cw-mono', 'aria-hidden': 'true', text: MONOS[driver] || '?'})),
-                        name),
+                    h('div', {class: 'conn-head'}, name),
                     pills);
+                card.addEventListener('click', event => {
+                    if (pending || event.target.closest('a, button')) return;
+                    name.click();
+                });
                 paintCardMeta(card, row, active);
                 cards.set(row.id, card);
                 return h('li', {}, card);

@@ -86,41 +86,41 @@ SynthUi.page('connectors', ctx => {
     const STUDIO_URL = 'http://127.0.0.1:1234/v1/chat/completions';
     const SERVICES = {
         llm: [
-            {id: 'dwemerdistro', mono: 'DD', name: 'DwemerDistro LLM Studio', local: true, driver: 'openaijson', url: STUDIO_URL},
-            {id: 'openrouter', icon: 'images/core/icons/openrouter.jpg', name: 'OpenRouter', driver: 'openrouterjson', url: 'https://openrouter.ai/api/v1/chat/completions'},
-            {id: 'openai', icon: 'images/core/icons/openai.jpg', name: 'OpenAI', driver: 'openaijson', url: 'https://api.openai.com/v1/chat/completions'},
-            {id: 'groq', icon: 'images/core/icons/groq.jpg', name: 'Groq', driver: 'openaijson', url: 'https://api.groq.com/openai/v1/chat/completions'},
-            {id: 'google', icon: 'images/core/icons/google.jpg', name: 'Google Gemini', driver: 'google_openaijson', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'},
-            {id: 'koboldcpp', mono: 'Kc', name: 'KoboldCpp', local: true, driver: 'koboldcppjson', url: 'http://127.0.0.1:5001/v1/chat/completions'},
+            {id: 'dwemerdistro', icon: 'assets/llm/dwemerdistro.webp', name: 'DwemerDistro LLM Studio', local: true, driver: 'openaijson', url: STUDIO_URL},
+            {id: 'openrouter', icon: 'assets/llm/openrouter.jpg', name: 'OpenRouter', driver: 'openrouterjson', url: 'https://openrouter.ai/api/v1/chat/completions'},
+            {id: 'openai', icon: 'assets/llm/openai.jpg', name: 'OpenAI', driver: 'openaijson', url: 'https://api.openai.com/v1/chat/completions'},
+            {id: 'groq', icon: 'assets/llm/groq.jpg', name: 'Groq', driver: 'openaijson', url: 'https://api.groq.com/openai/v1/chat/completions'},
+            {id: 'google', icon: 'assets/llm/google.jpg', name: 'Google Gemini', driver: 'google_openaijson', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'},
+            {id: 'koboldcpp', icon: 'assets/llm/koboldcpp.jpg', name: 'KoboldCpp', local: true, driver: 'koboldcppjson', url: 'http://127.0.0.1:5001/v1/chat/completions'},
             {id: 'llamacpp', mono: 'Ll', name: 'llama.cpp', local: true, driver: 'openaijson', url: 'http://127.0.0.1:8080/v1/chat/completions'},
-            {id: 'nanogpt', icon: 'images/core/icons/nanogpt.jpg', name: 'Nano-GPT', driver: 'openaijson', url: 'https://api.nano-gpt.com/api/v1/chat/completions'},
-            {id: 'ploofy', mono: 'Pf', name: 'Ploofy', driver: 'openaijson', url: 'https://ploofy.ai/llm/v1/chat/completions'},
-            {id: 'custom', icon: 'images/core/icons/custom.jpg', name: 'Custom'},
+            {id: 'nanogpt', icon: 'assets/llm/nanogpt.jpg', name: 'Nano-GPT', driver: 'openaijson', url: 'https://api.nano-gpt.com/api/v1/chat/completions'},
+            {id: 'ploofy', icon: 'assets/llm/ploofy.png', name: 'Ploofy', driver: 'openaijson', url: 'https://ploofy.ai/llm/v1/chat/completions'},
+            {id: 'custom', icon: 'assets/llm/custom.jpg', name: 'Custom'},
         ],
         ttscfg: [
-            {id: 'pockettts', driver: 'pockettts', name: 'PocketTTS', local: true, mono: 'Pk'},
-            {id: 'chatterbox', driver: 'chatterbox', name: 'Chatterbox', local: true, mono: 'Cb'},
-            {id: 'xtts-fastapi', driver: 'xtts-fastapi', name: 'XTTS', local: true, mono: 'XT'},
+            {id: 'pockettts', driver: 'pockettts', name: 'PocketTTS', local: true, icon: 'assets/connector-icons/pockettts.png'},
+            {id: 'chatterbox', driver: 'chatterbox', name: 'Chatterbox', local: true, icon: 'assets/connector-icons/chatterbox.png'},
+            {id: 'xtts-fastapi', driver: 'xtts-fastapi', name: 'XTTS', local: true, icon: 'assets/connector-icons/xtts.png'},
             {id: 'higgs', driver: 'higgs', name: 'Higgs TTS 3', local: true, mono: 'Hg'},
-            {id: 'omnivoice', driver: 'omnivoice', name: 'OmniVoice', local: true, mono: 'Ov'},
-            {id: 'cartesia', driver: 'cartesia', name: 'Cartesia', mono: 'Ca'},
-            {id: 'inworld', driver: 'inworld', name: 'Inworld', mono: 'In'},
+            {id: 'omnivoice', driver: 'omnivoice', name: 'OmniVoice', local: true, icon: 'assets/connector-icons/omnivoice.png'},
+            {id: 'cartesia', driver: 'cartesia', name: 'Cartesia', icon: 'assets/connector-icons/cartesia.png'},
+            {id: 'inworld', driver: 'inworld', name: 'Inworld', icon: 'assets/connector-icons/inworld.png'},
         ],
         sttcfg: [
-            {id: 'deepgram', driver: 'deepgram', name: 'Deepgram', mono: 'Dg'},
-            {id: 'parakeet', driver: 'parakeet', name: 'Parakeet', local: true, mono: 'Pa'},
-            {id: 'whisper', driver: 'whisper', name: 'OpenAI Whisper', icon: 'images/core/icons/openai.jpg'},
-            {id: 'localwhisper', driver: 'localwhisper', name: 'Local Whisper', local: true, icon: 'images/core/icons/openai.jpg'},
-            {id: 'inworld', driver: 'inworld', name: 'Inworld', mono: 'In'},
+            {id: 'deepgram', driver: 'deepgram', name: 'Deepgram', icon: 'assets/connector-icons/deepgram.png'},
+            {id: 'parakeet', driver: 'parakeet', name: 'Parakeet', local: true, icon: 'assets/connector-icons/nvidia.png'},
+            {id: 'whisper', driver: 'whisper', name: 'OpenAI Whisper', icon: 'assets/llm/openai.jpg'},
+            {id: 'localwhisper', driver: 'localwhisper', name: 'Local Whisper', local: true, icon: 'assets/llm/openai.jpg'},
+            {id: 'inworld', driver: 'inworld', name: 'Inworld', icon: 'assets/connector-icons/inworld.png'},
         ],
         ittcfg: [
-            {id: 'openrouter', driver: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', name: 'OpenRouter', icon: 'images/core/icons/openrouter.jpg'},
-            {id: 'local', driver: 'custom', url: STUDIO_URL, name: 'DwemerDistro LLM Studio', local: true, mono: 'DD'},
-            {id: 'openai', driver: 'openai', url: 'https://api.openai.com/v1/chat/completions', name: 'OpenAI', icon: 'images/core/icons/openai.jpg'},
-            {id: 'nanogpt', driver: 'openai', url: 'https://api.nano-gpt.com/api/v1/chat/completions', name: 'Nano-GPT', icon: 'images/core/icons/nanogpt.jpg'},
-            {id: 'custom', driver: 'custom', url: '', name: 'Custom', icon: 'images/core/icons/custom.jpg'},
+            {id: 'openrouter', driver: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', name: 'OpenRouter', icon: 'assets/llm/openrouter.jpg'},
+            {id: 'local', driver: 'custom', url: STUDIO_URL, name: 'DwemerDistro LLM Studio', local: true, icon: 'assets/llm/dwemerdistro.webp'},
+            {id: 'openai', driver: 'openai', url: 'https://api.openai.com/v1/chat/completions', name: 'OpenAI', icon: 'assets/llm/openai.jpg'},
+            {id: 'nanogpt', driver: 'openai', url: 'https://api.nano-gpt.com/api/v1/chat/completions', name: 'Nano-GPT', icon: 'assets/llm/nanogpt.jpg'},
+            {id: 'custom', driver: 'custom', url: '', name: 'Custom', icon: 'assets/llm/custom.jpg'},
             {id: 'llamacpp', driver: 'llamacpp', name: 'llama.cpp', local: true, mono: 'Ll'},
-            {id: 'google', driver: 'google_openai', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', name: 'Google Gemini', icon: 'images/core/icons/google.jpg'},
+            {id: 'google', driver: 'google_openai', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', name: 'Google Gemini', icon: 'assets/llm/google.jpg'},
         ],
     }[tab] || [];
     const LLM_HOSTS = [['openai.com', 'openai'], ['openrouter.ai', 'openrouter'], ['groq.com', 'groq'], ['generativelanguage.googleapis.com', 'google'],
@@ -358,10 +358,13 @@ SynthUi.page('connectors', ctx => {
         const note = keyless ? name + ' runs locally and needs no API key. Choose a key only if your server asks for one.'
             : driver?.api_key === 'unless_local' ? 'Uses the matching Global key when available; a local model server needs none.'
                 : 'Uses the matching Global key when available.';
+        const keyQuery = {tab: 'keys', from: tab};
+        if (current?.saved && current?.record?.id) keyQuery.from_record = String(current.record.id);
+        const keyHash = selected.startsWith('local:') ? '#key-record-' + selected.slice(6) : '';
         const wrap = h('div', {class: 'field-block cw-field cw-key-block', id: 'api_key_row'}, h('label', {for: id, text: 'API Key'}),
             h('div', {class: 'cw-key-row', 'data-mode': 'global'}, select),
             h('div', {class: keyless ? 'cw-key-keyless' : 'api-key-notice', text: note}),
-            h('div', {class: 'key-return'}, h('a', {href: url.ui('/configuration', {tab: 'keys', from: tab}), text: 'Manage API Keys'})));
+            h('div', {class: 'key-return'}, h('a', {href: url.ui('/configuration', keyQuery) + keyHash, text: 'Manage API Keys'})));
         return {select, wrap};
     };
 

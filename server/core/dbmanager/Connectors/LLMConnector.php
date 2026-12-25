@@ -130,7 +130,7 @@ class LLMConnector
     public static function defaultKeyLabel(array $row): string
     {
         $service = strtolower(trim(strval($row['service'] ?? '')));
-        return ['openrouter' => 'OpenRouter', 'openai' => 'OpenAI', 'google' => 'Google', 'groq' => 'Groq', 'nanogpt' => 'Nano-GPT'][$service] ?? '';
+        return ['openrouter' => 'OpenRouter', 'openai' => 'OpenAI', 'google' => 'Google', 'groq' => 'Groq', 'nanogpt' => 'Nano-GPT', 'ploofy' => 'Ploofy'][$service] ?? '';
     }
 
     // Reject ambiguous or malformed selections before decoration can turn them into an unbound row.

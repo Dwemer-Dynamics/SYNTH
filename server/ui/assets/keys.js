@@ -250,12 +250,66 @@ SynthUi.page('keys', ctx => {
         const heading = label
             ? [h('span', {'aria-hidden': 'true', text: '🧩'}), label]
             : [h('h3', {text: item.label}), h('span', {class: 'synth-muted keys-uses', text: item.origin || item.provider || 'Global'})];
-        const row = h('div', {class: 'keys-row', role: 'group', 'aria-label': item.label},
+        const rowAttrs = {class: 'keys-row', role: 'group', 'aria-label': item.label, tabindex: '-1',
+            'data-key-ref': item.id};
+        if (item.store === 'local') rowAttrs.id = 'key-record-' + item.key_id;
+        const row = h('div', rowAttrs,
             h('div', {class: 'keys-row-name'}, heading),
             h('div', {class: 'keys-row-body'}, savedControls(item, item.label, label)));
         if (label) row.addEventListener('keydown', discardCustomField);
         return row;
     };
+
+    // Return link: ?from=<tab>[&from_record=<id>], or same-origin referrer from a connector tab.
+    const TAB_KINDS = {llm: 'LLM', ttscfg: 'TTS', sttcfg: 'STT', ittcfg: 'ITT', musiccfg: 'Music'};
+    const bindReturn = () => {
+        const link = root.querySelector('#keys-return');
+        if (!link) return;
+        const params = new URLSearchParams(window.location.search);
+        let tab = params.get('from');
+        let id = params.get('from_record');
+        if (!Object.hasOwn(TAB_KINDS, tab || '')) {
+            tab = null;
+            try {
+                const referrer = new URL(document.referrer);
+                const back = new URLSearchParams(referrer.search);
+                if (referrer.origin === window.location.origin
+                    && referrer.pathname === url.ui('/configuration')
+                    && Object.hasOwn(TAB_KINDS, back.get('tab') || '')) {
+                    tab = back.get('tab');
+                    id = back.get('record');
+                }
+            } catch { /* no usable referrer */ }
+        }
+        if (!tab) return;
+        const record = /^[1-9][0-9]{0,9}$/.test(id || '') ? id : null;
+        link.href = url.ui('/configuration', record ? {tab, record} : {tab});
+        link.textContent = '← Back to ' + TAB_KINDS[tab];
+        link.hidden = false;
+    };
+
+    // Deep-link focus for #key-record-<id> (local badge ID) or #provider-<slug>.
+    const focusHash = () => {
+        const hash = window.location.hash;
+        if (!hash) return;
+        let target = null;
+        const localMatch = /^#key-record-([1-9][0-9]*)$/.exec(hash);
+        if (localMatch) {
+            target = root.querySelector('#key-record-' + localMatch[1]);
+        } else {
+            const provMatch = /^#provider-([a-z0-9_-]+)$/.exec(hash);
+            if (provMatch) {
+                target = root.querySelector('[data-provider="' + provMatch[1] + '"]');
+            }
+        }
+        if (!target) return;
+        root.querySelectorAll('.keys-row.is-focused').forEach(el => el.classList.remove('is-focused'));
+        target.classList.add('is-focused');
+        target.scrollIntoView({block: 'center'});
+        target.focus({preventScroll: true});
+    };
+    window.addEventListener('hashchange', focusHash, {signal});
+    bindReturn();
 
     const render = (items, store) => {
         storeUp = Boolean(store?.available);
@@ -290,6 +344,7 @@ SynthUi.page('keys', ctx => {
         const saved = items.filter(item => item.configured).length;
         statusLine.classList.toggle('visually-hidden', document.activeElement !== statusLine);
         ctx.status(statusLine, saved + ' key(s) saved: ' + shared.length + ' global, ' + local.length + ' SYNTH-only.');
+        focusHash();
     };
 
     // Read 200 rows per page and return only a complete list.

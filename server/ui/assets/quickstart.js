@@ -1,413 +1,529 @@
+/**
+ * Quickstart keeps drafts on this page and writes only on Save Setup or an explicit Skip Setup.
+ */
 SynthUi.page('quickstart', ctx => {
     'use strict';
-    const {root, h, api, status, signal, url} = ctx;
-    const $ = selector => root.querySelector(selector);
+    const {root, api, signal, url} = ctx;
+    const find = selector => root.querySelector(selector);
     const csrf = root.dataset.csrf || '';
-    const form = $('[data-form]');
-    const post = (path, body = {}) => api.json(url.root('/setup/' + path), {method: 'POST', purpose: api.EDIT, signal, body: {...body, csrf_token: csrf}});
-    const ENDPOINT = '/v1/chat/completions';
-    let state = null;
-    let savedSummary = false;
+    const homeUrl = root.dataset.home || url.ui('/', {section: 'home'});
 
-    const fillSelect = (select, service, otherLabel) => {
-        const recommended = service.choices.filter(choice => choice.recommended);
-        const other = service.choices.filter(choice => !choice.recommended);
-        const option = choice => h('option', {value: choice.value, text: choice.label + (choice.recommended ? ' (Recommended)' : '')});
-        select.replaceChildren(...(recommended.length ? [h('optgroup', {label: 'Recommended'}, ...recommended.map(option))] : []),
-            ...(other.length ? [h('optgroup', {label: otherLabel}, ...other.map(option))] : []));
-        if (!service.value) select.prepend(h('option', {value: '', text: 'Keep current setting'}));
-        select.value = service.value;
+    const scheduling = find('[data-scheduling]');
+    const key = find('#qs-key');
+    const model = find('#qs-model');
+    const speech = find('[data-speech]');
+    const routerKey = find('#qs-router');
+    const routerUse = find('[data-router-use]');
+    const buttons = [...root.querySelectorAll('[data-provider]')];
+    const context = find('#qs-context');
+    const sizes = [...root.querySelectorAll('[name="qs-size"]')];
+
+    let selected = buttons[0];
+    let source = null;
+    let routerSource = null;
+    let busy = false;
+    let selection = 0;
+    let plan = null;
+    let planned = 0;
+    let loaded = {};
+    let strictJson = null;
+    let sizeTouched = false;
+    let dialogueStatus = '';
+    let cancelMic = null;
+
+    const provider = () => selected.dataset.provider;
+    const name = () => selected.querySelector('strong').textContent;
+    const size = () => sizes.find(input => input.checked)?.value || 'recommended';
+    const sizeNames = {recommended: 'Recommended', reduced: 'Reduced', simple: 'Simple', custom: 'Custom'};
+
+    const clearSecrets = () => {
+        key.value = '';
+        routerKey.value = '';
     };
-    const providers = root.querySelectorAll('[data-provider]');
-    let provider = $('[data-provider="keep"]');
-    const summarize = () => {
-        $('[data-choice]').textContent = 'AI: ' + (provider.querySelector('strong')?.textContent || 'Current setup');
-        for (const [kind, target] of [['tts', 'voice'], ['stt', 'listen']]) {
-            const select = form.elements[kind];
-            $('[data-' + target + ']').textContent = kind.toUpperCase() + ': ' + (select.selectedOptions[0]?.textContent || 'Current');
+    const onVisibility = () => { if (document.hidden) cancelMic?.(); };
+    const onPageHide = () => { cancelMic?.(); clearSecrets(); };
+    document.addEventListener('visibilitychange', onVisibility, {signal});
+    window.addEventListener('pagehide', onPageHide, {signal});
+
+    // Only explicit model/test requests and the final save send a key.
+    async function send(action) {
+        const body = {action, provider: provider(), csrf_token: csrf};
+        if (['models', 'test', 'apply'].includes(action)) {
+            body.model = find('[data-custom]').hidden ? '' : model.value.trim();
+            body.source = source;
+            body.speech = speech.checked;
         }
+        if (['plan', 'apply'].includes(action)) {
+            body.size = size();
+            body.single_model = scheduling.checked;
+        }
+        if (action === 'apply') {
+            body.revision = plan?.revision;
+            body.strict_json = strictJson === model.value.trim();
+            body.keep = [...root.querySelectorAll('[data-keep-group]:checked')].map(input => input.dataset.keepGroup);
+            if (provider() === 'local') body.context = context.value;
+            body.routerSource = routerSource;
+            body.routerUse = !find('[data-router]').hidden && routerUse.checked;
+            if (body.routerUse && routerSource === 'missing' && routerKey.value.trim()) {
+                body.routerSecret = routerKey.value.trim();
+            }
+        }
+        if (source === 'missing' && key.value.trim() && ['test', 'models', 'apply'].includes(action)) {
+            body.secret = key.value.trim();
+        }
+        return api.json(url.root('/setup/quickstart'), {method: 'POST', purpose: api.EDIT, signal, body});
+    }
+
+    // A saved key does not prove the selected model can answer. Only a dialogue test does that.
+    function updateChecks(test = dialogueStatus) {
+        dialogueStatus = test;
+        const ai = find('[data-ai]');
+        const needsKey = source === 'missing' && !key.value.trim();
+        const needsModel = !find('[data-custom]').hidden && !model.value.trim();
+        ai.textContent = test || (!source ? 'Checking AI…' : needsKey ? 'AI key needed' : needsModel ? 'Choose a model'
+            : source === 'local' ? 'Local model selected' : source === 'missing' ? 'AI key entered' : 'AI key found');
+        ai.classList.toggle('qs-online', test ? test === 'Dialogue tested' : Boolean(source) && !needsKey && !needsModel);
+        for (const [selector, service, label] of [['[data-voice]', 'tts', 'Voices'], ['[data-listen]', 'stt', 'Speech recognition']]) {
+            const check = find(selector);
+            const state = find('[data-' + service + ']').textContent;
+            check.hidden = !speech.checked;
+            check.textContent = label + ' ' + state.toLowerCase();
+            check.classList.toggle('qs-online', state === 'Online');
+        }
+    }
+
+    function showScheduling() {
+        find('[data-local-idle]').hidden = !scheduling.checked;
+        find('[data-local-pause]').hidden = scheduling.checked;
+    }
+
+    // Presets without a dedicated decision model use Small by default.
+    function showRouter() {
+        const note = find('[data-router-note]');
+        find('[data-router]').hidden = !routerSource || provider() === 'openrouter';
+        find('[data-router-entry]').hidden = !routerUse.checked || routerSource !== 'missing';
+        note.classList.toggle('qs-connected', routerUse.checked && routerSource !== 'missing');
+        note.textContent = !routerUse.checked
+            ? 'Small background handles decisions. PipVision and the reply backup stay off.'
+            : routerSource === 'distro'
+                ? 'Uses your DwemerDistro OpenRouter key for decisions, PipVision and the reply backup only.'
+                : routerSource === 'saved'
+                    ? 'Uses your saved SYNTH OpenRouter key for decisions, PipVision and the reply backup only.'
+                    : 'Saved for SYNTH and used for decisions, PipVision and the reply backup only.';
+    }
+
+    // Manual choices bypass the provider preset and keep the single-model flow.
+    function showModels() {
+        const custom = provider() === 'local' || find('[data-single]').checked;
+        scheduling.checked = custom;
+        showScheduling();
+        find('[data-custom]').hidden = !custom;
+        find('[data-details]').hidden = custom;
+        updateChecks('');
+        root.querySelectorAll('[data-defaults]').forEach(list => {
+            list.hidden = custom || list.dataset.defaults !== provider();
+        });
+        find('[data-test-result]').textContent = '';
+        showRouter();
+    }
+
+    scheduling.addEventListener('change', () => { showScheduling(); refreshPlan(); });
+    find('[data-single]').addEventListener('change', () => { showModels(); refreshPlan(); });
+
+    // The context window caps the prompt size on a local model. Under 8K nothing fits.
+    const allowedSizes = {
+        under8k: [],
+        '8k': ['simple'],
+        '16k': ['simple', 'reduced'],
+        '32k': sizes.map(input => input.value),
+        '64k': sizes.map(input => input.value),
     };
-    const updateProvider = () => {
-        const choice = provider.dataset.provider;
-        $('[data-heading]').textContent = provider.querySelector('strong').textContent;
-        summarize();
-        $('[data-openrouter]').hidden = choice !== 'openrouter';
-        $('[data-nanogpt]').hidden = choice !== 'nanogpt';
-        $('[data-local]').hidden = choice !== 'local';
-        $('[data-routing]').textContent = {
-            keep: 'Keep the current connector settings.',
-            openrouter: 'Only connectors using the OpenRouter preset will use this key.',
-            nanogpt: 'Only connectors using the Nano-GPT preset will use this key.',
-            local: 'Use Apply local model below to save routing immediately.',
-        }[choice];
-        routerSlots();
-    };
-    providers.forEach(button => button.addEventListener('click', () => {
-        provider.setAttribute('aria-pressed', 'false');
-        provider = button;
-        provider.setAttribute('aria-pressed', 'true');
-        updateProvider();
+    function showSizes() {
+        const local = provider() === 'local';
+        const allowed = local ? (allowedSizes[context.value] || sizes.map(input => input.value)) : null;
+        for (const input of sizes) {
+            input.disabled = busy || (allowed !== null && !allowed.includes(input.value));
+        }
+        const active = sizes.find(input => input.checked);
+        if (active && active.disabled) {
+            const simple = sizes.find(input => input.value === 'simple');
+            if (simple) simple.checked = true;
+        }
+        const simpleNote = find('[data-size-name="simple"]').nextElementSibling;
+        simpleNote.dataset.tokens ??= simpleNote.textContent;
+        simpleNote.textContent = local ? simpleNote.dataset.tokens + ' · best for local models' : simpleNote.dataset.tokens;
+        find('[data-size-warn]').hidden = !local || size() === 'simple';
+        find('[data-simple-list]').hidden = size() !== 'simple';
+        const note = find('[data-context-note]');
+        note.classList.toggle('qs-warn', context.value === 'under8k');
+        if (context.value === 'under8k') {
+            note.textContent = 'Reload the model with at least 8K context in LM Studio.';
+        } else if (context.value === '8k') {
+            note.textContent = 'At 8K only Simple fits.';
+        }
+    }
+    sizes.forEach(input => input.addEventListener('change', () => {
+        sizeTouched = true;
+        showSizes();
+        refreshPlan();
     }));
-    $('[data-tts]').addEventListener('change', summarize);
-    $('[data-stt]').addEventListener('change', summarize);
-    const deepgram = () => { $('[data-deepgram]').hidden = $('[data-stt]').value !== 'deepgram'; };
+    context.addEventListener('change', showSizes);
 
-    // "Use OpenRouter": offered only with a saved key or one being entered, and only while a slot is empty. Unticked by default.
-    const routerSlots = () => {
-        const input = form.elements.openrouter_api_key;
-        const entering = !$('[data-openrouter]').hidden && !input.disabled && input.value.trim() !== '';
-        const slots = state?.openrouter_slots || [];
-        $('[data-router-slots]').hidden = !(state?.keys?.openrouter || entering) || !slots.some(item => item.state === 'empty');
-        $('[data-router-slot-list]').replaceChildren(...slots.map(item => h('li', {}, h('strong', {text: item.name + ': '}),
-            {empty: 'empty, OpenRouter fills it', kept: 'kept (' + item.label + ')', off: 'stays off (no OpenRouter PipVision driver)'}[item.state])));
-    };
-    const ROUTER_NAMES = {small: 'Small Tasks Model', two_step: 'Two-step actions', vision: 'PipVision'};
-    const routerSummary = outcome => {
-        const names = state => Object.entries(outcome).filter(([, value]) => value === state).map(([slot]) => ROUTER_NAMES[slot] || slot);
-        const [filled, kept, off] = ['filled', 'kept', 'off'].map(names);
-        return 'Saved. OpenRouter now handles: ' + (filled.join(', ') || 'nothing new') + '.'
-            + (kept.length ? ' Kept your own: ' + kept.join(', ') + '.' : '') + (off.length ? ' Stays off: ' + off.join(', ') + '.' : '');
-    };
+    // Prefill the context window from LM Studio's loaded copy of the chosen model.
+    function detectContext() {
+        const info = loaded[model.value.trim()];
+        find('[data-thinking]').hidden = !info?.reasoning;
+        if (!info || !Number.isFinite(info.context)) return;
+        const k = info.context / 1024;
+        context.value = k < 8 ? 'under8k' : k < 16 ? '8k' : k < 32 ? '16k' : k < 64 ? '32k' : '64k';
+        find('[data-context-note]').textContent = 'Detected ' + Math.round(k) + 'K from LM Studio.';
+        showSizes();
+    }
 
-    // Inspect amplitude only. Release the microphone on navigation, backgrounding or timeout.
-    const mic = $('[data-mic]');
-    const micStatus = $('[data-mic-status]');
-    let cancelMic;
-    mic.addEventListener('click', async () => {
-        mic.disabled = true;
-        let stream, context, timer, finished = false;
+    const shown = value => value === true ? 'On' : value === false ? 'Off' : Array.isArray(value) ? value.length + ' items' : String(value);
+
+    // Shows the active preset, any Global values the user set themselves, and overrides Quickstart leaves alone.
+    async function refreshPlan() {
+        const id = ++planned;
+        plan = null;
+        try {
+            const data = await send('plan');
+            if (id !== planned) return;
+            plan = data;
+        } catch (error) {
+            if (error?.name === 'AbortError' || id !== planned) return;
+            plan = null;
+            find('[data-error]').textContent = error.message;
+            return;
+        }
+        find('[data-size-current]').textContent = plan.current !== size()
+            ? '· Currently saved: ' + (sizeNames[plan.current] ?? plan.current)
+            : '';
+        if (!sizeTouched && provider() !== 'local' && sizeNames[plan.current] && plan.current !== 'custom' && plan.current !== size()) {
+            const match = sizes.find(input => input.value === plan.current);
+            if (match) {
+                match.checked = true;
+                showSizes();
+                return refreshPlan();
+            }
+        }
+        const conflicts = find('[data-conflicts]');
+        conflicts.replaceChildren(...(plan.conflicts || []).map(group => {
+            const box = document.createElement('fieldset');
+            box.className = 'qs-choice';
+            const legend = document.createElement('legend');
+            legend.textContent = group.label;
+            const detail = document.createElement('p');
+            detail.textContent = group.changes
+                .map(change => (change.label || change.key) + ': yours ' + shown(change.yours) + ', preset ' + shown(change.preset))
+                .join(' · ');
+            const options = ['Keep my value', 'Use preset'].map((text, index) => {
+                const label = document.createElement('label');
+                const input = document.createElement('input');
+                Object.assign(input, {type: 'radio', name: 'qs-keep-' + group.group, checked: index === 0});
+                if (index === 0) input.dataset.keepGroup = group.group;
+                label.append(input, ' ' + text);
+                return label;
+            });
+            box.append(legend, detail, ...options);
+            return box;
+        }));
+        if ((plan.conflicts || []).length) {
+            const intro = document.createElement('p');
+            intro.textContent = 'You changed these settings yourself. Choose what Save does with each.';
+            conflicts.prepend(intro);
+        }
+        const {profiles = 0, npcs = 0} = plan.overrides || {};
+        find('[data-overrides]').textContent = profiles || npcs
+            ? [profiles && profiles + (profiles === 1 ? ' profile' : ' profiles'), npcs && npcs + (npcs === 1 ? ' NPC' : ' NPCs')]
+                .filter(Boolean).join(' and ') + ' set their own value for some of these settings. Quickstart leaves them unchanged.'
+            : '';
+        find('[data-review]').hidden = !(plan.conflicts || []).length && !profiles && !npcs;
+    }
+
+    // Switching providers clears private input and invalidates any earlier key lookup.
+    function choose(button) {
+        const id = ++selection;
+        selected = button;
+        buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+        clearSecrets();
+        model.value = '';
+        routerUse.checked = false;
+        loaded = {};
+        strictJson = null;
+        context.value = '';
+        find('#qs-models').replaceChildren();
+        find('[data-error]').textContent = '';
+        find('[data-test-result]').textContent = '';
+        source = null;
+        routerSource = null;
+        const router = provider() === 'openrouter';
+        const local = provider() === 'local';
+        find('[data-heading]').textContent = 'Connect ' + name();
+        find('[data-cloud]').hidden = local;
+        find('[data-local]').hidden = !local;
+        find('[data-override]').hidden = router || local;
+        find('[data-single]').checked = false;
+        find('[data-details]').open = false;
+        showModels();
+        find('[data-context]').hidden = find('[data-bundle]').hidden = !local;
+        find('[data-thinking]').hidden = true;
+        find('[data-context-note]').textContent = 'Load models to detect it, or choose the context length your model is loaded with in LM Studio.';
+        find('[data-context-note]').classList.remove('qs-warn');
+        if (local) {
+            const simple = sizes.find(input => input.value === 'simple');
+            if (simple) simple.checked = true;
+            sizeTouched = false;
+        }
+        showSizes();
+        refreshPlan();
+        find('[data-entry]').hidden = true;
+        showRouter();
+        const note = find('[data-key-note]');
+        if (local) {
+            source = 'local';
+            updateChecks();
+        } else {
+            key.placeholder = 'Paste your ' + name() + ' key';
+            note.textContent = 'Checking DwemerDistro…';
+            note.classList.remove('qs-connected');
+        }
+        send('status').then(data => {
+            if (selection !== id) return;
+            // A found OpenRouter key fills empty slots by default for cloud providers; local requires explicit opt-in.
+            routerSource = data.router;
+            routerUse.checked = !local && Boolean(routerSource) && routerSource !== 'missing';
+            showRouter();
+            if (local) return;
+            source = data.source;
+            updateChecks();
+            find('[data-entry]').hidden = source !== 'missing';
+            note.classList.toggle('qs-connected', source !== 'missing');
+            note.textContent = source === 'distro' ? 'Using your DwemerDistro API key'
+                : source === 'saved' ? 'Using your saved SYNTH key'
+                : 'No matching key in DwemerDistro. Add one there and reload, or save a key here for SYNTH only.';
+        }).catch(error => {
+            if (error?.name === 'AbortError' || selection !== id || local) return;
+            updateChecks('AI check failed');
+            note.textContent = error.message || 'Could not check DwemerDistro. Reload to retry.';
+        });
+    }
+
+    buttons.forEach(button => button.addEventListener('click', () => {
+        if (selected !== button) choose(button);
+    }));
+    routerUse.addEventListener('change', () => {
+        find('[data-error]').textContent = '';
+        showRouter();
+        if (routerUse.checked && routerSource === 'missing') routerKey.focus();
+    });
+    routerKey.addEventListener('input', () => { find('[data-error]').textContent = ''; });
+    for (const input of [key, model]) {
+        input.addEventListener('input', () => {
+            find('[data-test-result]').textContent = '';
+            find('[data-error]').textContent = '';
+            updateChecks('');
+            if (input === key) find('#qs-models').replaceChildren();
+            else detectContext();
+        });
+    }
+
+    // Keep a test or save bound to the provider shown when it began.
+    async function run(action) {
+        if (busy) return;
+        const statusEl = find(action === 'skip' || action === 'apply' ? '[data-error]' : '[data-test-result]');
+        if (action !== 'skip') {
+            if (!source) {
+                find('[data-test-result]').textContent = 'Wait for the key check or reload Quickstart.';
+                return;
+            }
+            if (source === 'missing' && !key.value.trim()) {
+                key.focus();
+                find('[data-test-result]').textContent = 'Enter an API key.';
+                return;
+            }
+            if (action !== 'models' && !find('[data-custom]').hidden && !model.value.trim()) {
+                model.focus();
+                find('[data-test-result]').textContent = 'Enter a model.';
+                return;
+            }
+            if (action === 'apply' && provider() === 'local' && ['', 'under8k'].includes(context.value)) {
+                context.focus();
+                statusEl.textContent = context.value
+                    ? 'Reload the model with at least 8K context in LM Studio.'
+                    : 'Choose the context window your model is loaded with.';
+                return;
+            }
+            if (action === 'apply' && !find('[data-router]').hidden && routerUse.checked && routerSource === 'missing' && !routerKey.value.trim()) {
+                routerKey.focus();
+                statusEl.textContent = 'Enter an OpenRouter key or clear "Use OpenRouter As Backup".';
+                return;
+            }
+            if (action === 'apply' && !plan) {
+                statusEl.textContent = 'Wait for the settings check or reload Quickstart.';
+                return;
+            }
+        }
+        cancelMic?.();
+        busy = true;
+        const controls = root.querySelectorAll('button, input, select');
+        controls.forEach(control => { control.disabled = true; });
+        statusEl.textContent = {
+            test: 'Waiting for a reply…',
+            models: 'Loading models…',
+            apply: 'Saving settings…',
+            skip: 'Opening Home…',
+        }[action];
+        try {
+            const data = await send(action);
+            statusEl.textContent = '';
+            if (action === 'skip') {
+                window.location.assign(homeUrl);
+                return;
+            }
+            if (action === 'models') {
+                const list = Array.isArray(data.models) ? data.models : [];
+                find('#qs-models').replaceChildren(...list.map(id => new Option(id, id)));
+                if (list.length === 1) model.value = list[0];
+                loaded = data.loaded || {};
+                if (provider() === 'local' && !loaded[model.value.trim()] && !context.value) {
+                    find('[data-context-note]').textContent = 'Could not detect the context window. Choose the one your model is loaded with in LM Studio.';
+                }
+                detectContext();
+                updateChecks('');
+                statusEl.textContent = list.length ? 'Models loaded. Choose one in the field above.' : 'No models listed. Enter an ID manually.';
+                return;
+            }
+            if (action === 'test') {
+                updateChecks('Dialogue tested');
+                statusEl.textContent = 'The model returned a valid dialogue sample.';
+                if ('strict_json' in data) {
+                    strictJson = data.strict_json ? model.value.trim() : null;
+                    statusEl.textContent += data.strict_json ? ' Strict JSON: supported.' : ' Strict JSON: not supported.';
+                }
+                return;
+            }
+            // action === 'apply'
+            clearSecrets();
+            const slots = list => list
+                .map(slot => ({decisions: 'decisions', vision: 'PipVision', backup: 'the reply backup'})[slot] || slot)
+                .join(', ')
+                .replace(/, (?=[^,]*$)/, ' and ');
+            const m = data.models || {};
+            const lines = [
+                'Provider: ' + name(),
+                'Models: Standard ' + m.standard + (m.powerful && m.powerful !== m.standard ? ', Powerful ' + m.powerful : '')
+                    + ', small background ' + m.small + ', large background ' + m.large,
+                'Prompt size: ' + (sizeNames[data.size] || data.size) + (data.prompt_size === 'custom' ? ' (your kept values make it Custom)' : ''),
+                'Single Model Mode ' + (data.single_model ? 'on' : 'off'),
+                (data.openrouter || []).length
+                    ? 'OpenRouter handles ' + slots(data.openrouter)
+                    : data.dedicated_decisions ? 'Decisions use the dedicated model' : 'Decisions use Small background',
+                (data.off || []).length
+                    ? 'Off: ' + slots(data.off) + (provider() === 'openrouter' ? ''
+                        : '. Tick "Use OpenRouter As Backup" and save Quickstart again to turn ' + (data.off.length > 1 ? 'them' : 'it') + ' on')
+                    : null,
+            ].filter(Boolean);
+            if ((data.paused || []).length) lines.push('Local performance settings: ' + data.paused.join(', '));
+            if ((data.kept || []).length) lines.push('Kept your values: ' + data.kept.join(', '));
+            find('[data-summary]').replaceChildren(...lines.map(line => Object.assign(document.createElement('li'), {textContent: line})));
+            find('[data-setup]').hidden = true;
+            const skipBtn = find('[data-skip]');
+            if (skipBtn) skipBtn.hidden = true;
+            find('[data-done]').hidden = false;
+            find('[data-done] h2').focus();
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (action === 'test') updateChecks('Dialogue test failed');
+            statusEl.textContent = error.message || 'Check your connection and saved settings.';
+            if (action === 'apply') refreshPlan();
+        } finally {
+            busy = false;
+            controls.forEach(control => { control.disabled = false; });
+            showSizes();
+        }
+    }
+
+    find('[data-models]').addEventListener('click', () => run('models'));
+    find('[data-test]').addEventListener('click', () => run('test'));
+    find('[data-save]').addEventListener('click', () => run('apply'));
+    find('[data-skip]')?.addEventListener('click', () => run('skip'));
+    speech.addEventListener('change', () => {
+        updateChecks();
+        find('[data-audio]').hidden = !speech.checked;
+        find('[data-keep]').hidden = speech.checked;
+    });
+
+    // Snappy local browser microphone amplitude check. No recording leaves the device.
+    const micBtn = find('[data-mic]');
+    const micResult = find('[data-mic-result]');
+    micBtn.addEventListener('click', async () => {
+        cancelMic?.();
+        micBtn.disabled = true;
+        let stream;
+        let audioCtx;
+        let timer;
+        let finished = false;
         const finish = message => {
             if (finished) return;
             finished = true;
             clearInterval(timer);
             stream?.getTracks().forEach(track => track.stop());
-            context?.close().catch(() => {});
-            micStatus.textContent = message;
-            mic.disabled = false;
+            audioCtx?.close().catch(() => {});
+            micResult.textContent = message;
+            micBtn.disabled = busy;
             cancelMic = null;
         };
-        cancelMic = () => finish('Microphone check stopped.');
-        micStatus.textContent = 'Allow microphone access to check input.';
+        cancelMic = () => finish('');
+        micResult.textContent = 'Allow microphone access to check input…';
         try {
             stream = await navigator.mediaDevices.getUserMedia({audio: true});
-            if (finished) { stream.getTracks().forEach(track => track.stop()); return; }
-            context = new AudioContext();
-            const analyser = context.createAnalyser();
-            context.createMediaStreamSource(stream).connect(analyser);
+            if (finished || document.hidden || busy || find('[data-setup]').hidden) {
+                stream.getTracks().forEach(track => track.stop());
+                finish('');
+                return;
+            }
+            audioCtx = new AudioContext();
+            const analyser = audioCtx.createAnalyser();
+            audioCtx.createMediaStreamSource(stream).connect(analyser);
             const samples = new Uint8Array(analyser.fftSize);
             const end = performance.now() + 3000;
-            micStatus.textContent = 'Speak now…';
+            micResult.textContent = 'Speak now. Checking input for 3 seconds…';
             timer = setInterval(() => {
+                if (finished || !stream.active) {
+                    finish('');
+                    return;
+                }
                 analyser.getByteTimeDomainData(samples);
-                if (samples.some(value => Math.abs(value - 128) > 5)) finish('Microphone input detected.');
-                else if (performance.now() >= end) finish('No input detected. Check your browser microphone selection.');
-            }, 75);
+                if (samples.some(value => Math.abs(value - 128) > 5)) {
+                    finish('Microphone signal detected. No audio was sent.');
+                } else if (performance.now() >= end) {
+                    finish('No microphone signal detected. Check your input device.');
+                }
+            }, 60);
         } catch {
-            finish('Microphone unavailable. Check browser permissions and use localhost or HTTPS.');
+            finish('Check microphone permission and your input device.');
         }
     });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) cancelMic?.(); }, {signal});
-    window.addEventListener('pagehide', () => {
+
+    // Initialize default provider (OpenRouter) and probe recommended speech services.
+    choose(selected);
+    send('speech').then(data => {
+        for (const service of ['tts', 'stt']) {
+            const badge = find('[data-' + service + ']');
+            badge.textContent = data[service] ? 'Online' : 'Unavailable';
+            badge.classList.toggle('qs-online', Boolean(data[service]));
+        }
+        if (data.tts && data.stt) find('[data-service-note]').hidden = true;
+    }).catch(error => {
+        if (error?.name === 'AbortError') return;
+        find('[data-tts]').textContent = 'Unknown';
+        find('[data-stt]').textContent = 'Unknown';
+        find('[data-service-note]').textContent = 'Could not check speech services. Check DwemerDistro.';
+    }).finally(() => updateChecks());
+
+    return () => {
         cancelMic?.();
-        form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
-    }, {signal});
-    signal.addEventListener('abort', () => cancelMic?.(), {once: true});
-
-    const checkMiniMe = async () => {
-        const line = $('[data-minime]');
-        status(line, 'Checking MiniMe…');
-        try {
-            const result = await post('minime-probe');
-            const message = result.compatible ? 'MiniMe v2 ready' : 'MiniMe v2 unavailable or incompatible';
-            status(line, message + ' at ' + result.url + ' (' + result.latency_ms + ' ms).', result.compatible ? 'ok' : 'error');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'The MiniMe check failed.', 'error');
-        }
+        clearSecrets();
     };
-    $('[data-minime-check]').addEventListener('click', checkMiniMe);
-
-    // ---- Local model ----
-    const local = {
-        server: $('[data-local-server]'), model: $('[data-local-model]'), url: $('[data-local-url]'), key: $('[data-local-key]'),
-        clear: $('[data-local-clear]'), scope: $('[data-local-scope]'), timeout: $('[data-local-timeout]'), stream: $('[data-local-stream]'),
-        test: $('[data-local-test]'), apply: $('[data-local-apply]'), line: $('[data-local-status]'),
-    };
-    let catalog = {};
-    let hosts = ['127.0.0.1'];
-    let savedUrl = '';
-    let hasKey = false;
-    const normalize = value => {
-        const text = String(value ?? '').trim();
-        try { const parsed = new URL(text); if (parsed.hostname === 'localhost') parsed.hostname = '127.0.0.1'; return parsed.href; } catch { return text; }
-    };
-    const presetUrls = () => Object.values(catalog).flatMap(meta => Number(meta.port) > 0 ? hosts.map(host => `http://${host}:${meta.port}${ENDPOINT}`) : []);
-    const presetFor = id => Number(catalog[id]?.port) > 0 ? `http://${hosts[0]}:${catalog[id].port}${ENDPOINT}` : '';
-    const keyHint = () => {
-        $('[data-local-key-help]').textContent = (hasKey ? 'A key is saved. Blank keeps it, as long as the endpoint stays the same.' : 'No usable key found for this endpoint. Most local servers need none.')
-            + (hasKey && !local.clear.checked && local.key.value === '' && normalize(local.url.value) !== normalize(savedUrl)
-                ? ' The endpoint changed: enter the key again, or tick Clear saved key if this server needs none.' : '');
-        local.key.placeholder = hasKey ? 'Leave blank to keep the saved key' : 'Leave blank if your server needs no key';
-    };
-    local.server.addEventListener('change', () => {
-        const next = presetFor(local.server.value);
-        const label = catalog[local.server.value]?.label || local.server.value;
-        const hint = $('[data-local-url-hint]');
-        if (next === '') hint.textContent = 'No standard port for ' + label + '. Enter the endpoint yourself.';
-        else if (local.url.value.trim() === '' || presetUrls().some(preset => normalize(preset) === normalize(local.url.value))) {
-            local.url.value = next;
-            hint.textContent = 'Endpoint set to the ' + label + ' default.';
-        } else hint.textContent = 'Endpoint left as it is because it looks custom. Change it by hand if needed.';
-        keyHint();
-    });
-    local.url.addEventListener('input', keyHint);
-    local.key.addEventListener('input', keyHint);
-    local.clear.addEventListener('change', () => { local.key.disabled = local.clear.checked; if (local.clear.checked) local.key.value = ''; keyHint(); });
-    const updateLocalPause = () => {
-        const note = $('[data-local-pause]');
-        if (!note) return;
-        note.textContent = $('[data-single-model]')?.checked
-            ? 'Single Model Mode keeps Sentiments as saved; it runs when idle if enabled.'
-            : 'Local setup pauses Sentiments.';
-    };
-    $('[data-single-model]').addEventListener('change', updateLocalPause);
-    local.scope.addEventListener('change', () => { $('[data-local-scope-warning]').hidden = local.scope.value !== 'all'; });
-    const localSubmit = async action => {
-        const endpoint = local.url.value.trim();
-        if (!/^https?:\/\//i.test(endpoint)) { status(local.line, 'Enter a full endpoint URL starting with http:// or https://.', 'error'); local.url.focus(); return; }
-        if (local.model.value.trim() === '') { status(local.line, 'Enter the model name your server has loaded.', 'error'); local.model.focus(); return; }
-        const timeout = Math.min(120, Math.max(5, Number.parseInt(local.timeout.value, 10) || 30));
-        local.timeout.value = String(timeout);
-        local.test.disabled = local.apply.disabled = $('[data-save]').disabled = true;
-        status(local.line, action === 'test' ? 'Testing your local server. This can take a while if the model still has to load…' : 'Applying the local model…');
-        try {
-            const result = await post('local-llm/' + action, {server_type: local.server.value, url: endpoint, model: local.model.value.trim(),
-                api_key: local.key.disabled ? '' : local.key.value, clear_api_key: local.clear.checked, timeout, disable_streaming: local.stream.checked,
-                scope: local.scope.value, single_model: $('[data-single-model]').checked});
-            if (action === 'save') {
-                savedUrl = String(result.url || endpoint);
-                hasKey = result.has_api_key === true;
-                local.key.value = '';
-                local.key.disabled = false;
-                local.clear.checked = false;
-                $('[data-local-chip]').textContent = 'Configured';
-                $('[data-local-chip]').classList.add('is-on');
-                keyHint();
-            }
-            status(local.line, (result.message || (action === 'test' ? 'The local server answered.' : 'Local model applied.'))
-                + (Number(result.elapsed_ms) > 0 ? ` (${result.elapsed_ms} ms)` : ''), 'ok');
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(local.line, error.message || 'The request failed.', 'error');
-        } finally {
-            local.test.disabled = local.apply.disabled = $('[data-save]').disabled = false;
-        }
-    };
-    local.test.addEventListener('click', () => localSubmit('test'));
-    local.apply.addEventListener('click', () => localSubmit('save'));
-
-    const fillLocal = data => {
-        const setup = data.setup || {};
-        catalog = data.catalog || {};
-        hosts = [...new Set([setup.host_ip, '127.0.0.1', setup.wsl_ip].filter(Boolean))];
-        local.server.replaceChildren(...Object.entries(catalog).map(([id, meta]) => h('option', {value: id, text: meta.label || id})),
-            ...(catalog.other ? [] : [h('option', {value: 'other', text: 'Other'})]));
-        local.server.value = setup.server_type in catalog ? setup.server_type : (catalog.lm_studio ? 'lm_studio' : Object.keys(catalog)[0] || 'other');
-        savedUrl = setup.connector_id ? String(setup.url || '') : '';
-        local.url.value = savedUrl || (setup.connector_id ? '' : String(setup.url || '') || presetFor(local.server.value));
-        if (setup.connector_id && !savedUrl) {
-            $('[data-local-url-hint]').textContent = 'The saved address is unavailable. Enter a private endpoint without credentials.';
-        }
-        local.model.value = String(setup.model || '');
-        local.timeout.value = String(Math.min(120, Math.max(5, Number(setup.timeout) || 30)));
-        local.stream.checked = Boolean(setup.disable_streaming);
-        local.scope.value = setup.scope === 'all' ? 'all' : 'conversations';
-        $('[data-local-scope-warning]').hidden = local.scope.value !== 'all';
-        hasKey = Boolean(setup.has_api_key);
-        $('[data-local-host]').textContent = setup.host_ip ? ', probably ' + setup.host_ip : '';
-        if (setup.connector_id) { $('[data-local-chip]').textContent = 'Configured'; $('[data-local-chip]').classList.add('is-on'); }
-        keyHint();
-    };
-
-    // ---- Prompt size: plan reads, Apply writes the Global values the plan showed ----
-    const SIZE_NAMES = {recommended: 'Recommended', reduced: 'Reduced', simple: 'Simple', custom: 'Custom'};
-    const sizeButtons = root.querySelectorAll('[data-size]');
-    const sizeApply = $('[data-size-apply]');
-    const sizeLine = $('[data-size-status]');
-    let sizePlan = null;
-    let sizeChosen = false;
-    let sizeRequest = 0;
-    const showSizePlan = plan => {
-        sizePlan = plan;
-        sizeButtons.forEach(button => button.setAttribute('aria-pressed', String(sizeChosen && button.dataset.size === plan.size)));
-        $('[data-size-current]').textContent = 'Current prompt size: ' + SIZE_NAMES[plan.current]
-            + (plan.recorded && plan.recorded !== plan.current ? ` (Quickstart last applied ${SIZE_NAMES[plan.recorded] || plan.recorded}).` : '.');
-        const list = $('[data-size-conflict-list]');
-        list.replaceChildren(...plan.conflicts.map(item => h('li', {},
-            h('strong', {text: item.label}),
-            h('span', {text: `Yours: ${item.yours} · ${SIZE_NAMES[plan.size]}: ${item.preset}`}),
-            ...[['keep', 'Keep my value'], ['use', 'Use preset']].map(([value, label]) => h('label', {class: 'qs-check'},
-                h('input', {type: 'radio', name: 'size-keep-' + item.key, value, checked: value === 'keep', 'data-keep': item.key}), label)))));
-        $('[data-size-conflicts]').hidden = !sizeChosen || plan.conflicts.length === 0;
-        const {profiles, npcs} = plan.overrides;
-        $('[data-size-overrides]').textContent = profiles || npcs
-            ? `${profiles} profile${profiles === 1 ? '' : 's'} and ${npcs} NPC${npcs === 1 ? '' : 's'} override these settings. Quickstart counts them and leaves them as they are.`
-            : '';
-        sizeApply.disabled = !sizeChosen || (plan.changes.length === 0 && plan.recorded === plan.size);
-        if (sizeChosen) {
-            status(sizeLine, plan.changes.length ? 'Apply changes: ' + plan.changes.length + ' Global setting' + (plan.changes.length === 1 ? '' : 's') + '.'
-                : plan.recorded === plan.size ? 'Already applied. Nothing to change.' : 'The settings already match. Apply records the size.');
-        }
-    };
-    const planSize = async size => {
-        const request = ++sizeRequest;
-        sizeApply.disabled = true;
-        try {
-            const plan = await post('prompt-size/plan', {size});
-            if (request === sizeRequest) showSizePlan(plan);
-        } catch (error) {
-            if (error?.name !== 'AbortError' && request === sizeRequest) status(sizeLine, error.message || 'The prompt size could not be read.', 'error');
-        }
-    };
-    sizeButtons.forEach(button => button.addEventListener('click', () => {
-        sizeChosen = true;
-        sizeButtons.forEach(other => other.setAttribute('aria-pressed', String(other === button)));
-        status(sizeLine, 'Checking your settings…');
-        planSize(button.dataset.size);
-    }));
-    sizeApply.addEventListener('click', async () => {
-        if (!sizePlan || sizeApply.disabled) return;
-        const plan = sizePlan;
-        const keep = [...root.querySelectorAll('[data-keep]:checked')].filter(input => input.value === 'keep').map(input => input.dataset.keep);
-        sizeApply.disabled = true;
-        status(sizeLine, 'Applying the prompt size…');
-        try {
-            const result = await post('prompt-size/apply', {size: plan.size, revision: plan.revision, keep});
-            await planSize(plan.size);
-            status(sizeLine, `${SIZE_NAMES[plan.size]} applied` + (result.kept.length ? `, keeping ${result.kept.length} of your own value${result.kept.length === 1 ? '' : 's'} (recorded as Custom).` : '.'), 'ok');
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            await planSize(plan.size);
-            status(sizeLine, error.message || 'The prompt size could not be applied.', 'error');
-        }
-    });
-
-    form.addEventListener('submit', async event => {
-        event.preventDefault();
-        const button = $('[data-save]');
-        const line = $('[data-save-status]');
-        if (button.disabled) return;
-        const body = {};
-        for (const kind of ['tts', 'stt']) {
-            const value = form.elements[kind].value;
-            if (value && value !== state[kind].value) body[kind] = value;
-        }
-        for (const slug of ['openrouter', 'nanogpt', 'deepgram']) {
-            if ($('[data-' + slug + ']').hidden) continue;
-            const input = form.elements[slug + '_api_key'];
-            if (state.keys[slug] || (slug === 'deepgram' && input.disabled)) continue;
-            const key = input.value.trim();
-            if (key) body[input.name] = key;
-            else if (slug !== 'deepgram') {
-                status(line, 'Add the missing key or choose another service. Check API Keys for unavailable shared keys.', 'error');
-                if (!input.disabled) input.focus();
-                return;
-            }
-        }
-        if ($('[data-single-model]').checked !== $('[data-single-model]').defaultChecked) {
-            body.single_model = $('[data-single-model]').checked;
-        }
-        if (!$('[data-router-slots]').hidden && $('[data-use-openrouter]').checked) body.use_openrouter = true;
-        if (savedSummary && Object.keys(body).length === 0) {
-            window.location.href = url.ui('/', {section: 'home'}) + '#test-dialogue';
-            return;
-        }
-        cancelMic?.();
-        button.disabled = local.test.disabled = local.apply.disabled = true;
-        status(line, 'Saving…');
-        try {
-            const result = await post('quickstart', body);
-            // Keep edits made during the save. Reset only the submitted key fields.
-            for (const slug of ['openrouter', 'nanogpt', 'deepgram']) {
-                const input = form.elements[slug + '_api_key'];
-                if (!body[input.name]) continue;
-                input.value = '';
-                state.keys[slug] = true;
-                input.disabled = true;
-                input.closest('label').hidden = true;
-                $('[data-saved="' + slug + '"]').textContent = 'Shared key saved. Change it in API Keys.';
-            }
-            if (result.openrouter) {
-                // Show which slots OpenRouter now handles before leaving; the button continues to Home.
-                savedSummary = true;
-                state.openrouter_slots = [];
-                for (const kind of ['tts', 'stt']) {
-                    if (body[kind]) state[kind].value = body[kind];
-                }
-                const single = $('[data-single-model]');
-                if ('single_model' in body) single.defaultChecked = body.single_model;
-                $('[data-router-slots]').hidden = true;
-                button.textContent = single.checked === single.defaultChecked ? 'Continue →' : 'Save and Continue →';
-                form.addEventListener('input', () => { button.textContent = 'Save and Continue →'; }, {once: true});
-                button.disabled = local.test.disabled = local.apply.disabled = false;
-                status(line, routerSummary(result.openrouter), 'ok');
-                return;
-            }
-            window.location.href = url.ui('/', {section: 'home'}) + '#test-dialogue';
-        } catch (error) {
-            button.disabled = local.test.disabled = local.apply.disabled = false;
-            if (error?.name !== 'AbortError') status(line, error.message || 'Quickstart could not save.', 'error');
-        }
-    });
-
-    (async () => {
-        const line = $('[data-status]');
-        try {
-            state = await api.json(url.root('/setup/quickstart'), {signal});
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'Quickstart could not be read.', 'error');
-            return;
-        }
-        line.hidden = true;
-        form.hidden = false;
-        if (state.key_store_message) { $('[data-key-store]').textContent = state.key_store_message; $('[data-key-store]').hidden = false; }
-        Object.entries(state.keys || {}).forEach(([slug, saved]) => {
-            const input = form.elements[slug + '_api_key'];
-            const blocked = Boolean(state.key_store_message || state.unavailable_keys?.[slug]);
-            input.disabled = saved || blocked;
-            input.closest('label').hidden = input.disabled;
-            $('[data-saved="' + slug + '"]').textContent = saved ? 'Shared key saved. Change it in API Keys.'
-                : blocked ? 'Shared key unavailable. Restore access or repair the key in API Keys, then reload.'
-                    : 'No shared key found. Enter one to save it for all DwemerDistro mods.';
-        });
-        fillSelect($('[data-tts]'), state.tts, 'Other TTS services');
-        fillSelect($('[data-stt]'), state.stt, 'Other STT services');
-        $('[data-stt]').addEventListener('change', deepgram);
-        deepgram();
-        $('[data-single-model]').defaultChecked = $('[data-single-model]').checked = state.single_model === true;
-        updateLocalPause();
-        form.elements.openrouter_api_key.addEventListener('input', routerSlots);
-        updateProvider();
-        local.apply.disabled = false;
-        $('[data-general]').replaceChildren(...(state.general_connectors.length
-            ? state.general_connectors.map(item => h('li', {}, h('strong', {text: item.name + ': '}), item.label))
-            : [h('li', {class: 'synth-muted', text: 'No other connectors are set in Global Settings.'})]));
-        fillLocal(state.local_llm || {});
-        planSize('recommended');
-        // Non-blocking initialization status note (graceful no-op if endpoint is absent).
-        fetch(url.root('/init-status'), {cache: 'no-store', credentials: 'same-origin', headers: {Accept: 'application/json'}, signal})
-            .then(res => (res.ok ? res.json().catch(() => null) : null))
-            .then(info => {
-                const note = $('[data-init-note]');
-                if (!note || !info || typeof info !== 'object') return;
-                if (info.needs_init === true) {
-                    const steps = [['locations', 'Locations'], ['voices', 'Missing Voice Samples']]
-                        .filter(([key]) => info[key]?.needs_sync === true)
-                        .map(([, label]) => label);
-                    const pending = steps.length ? steps.join(' and ') : 'Locations and Missing Voice Samples';
-                    note.textContent = `Initialization pending: ${pending}. Load a save in Fallout 4 so SYNTH can finish initializing in the background.`;
-                } else if (info.needs_init === false) {
-                    note.textContent = 'Initialization complete: Locations and voice samples are up to date for this load order.';
-                }
-            })
-            .catch(() => {});
-    })();
 });

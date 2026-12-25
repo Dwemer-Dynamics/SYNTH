@@ -55,10 +55,15 @@ if (!array_key_exists($provider, $apiKeyTestEndpoints)) {
  synthRuntimeBootstrap($enginePath, []);
  require_once($enginePath . 'core' . DIRECTORY_SEPARATOR . 'dbmanager' . DIRECTORY_SEPARATOR . 'dao' . DIRECTORY_SEPARATOR . 'ApiKeyRowsDao.php');
  $savedRow = (new \Synth\Core\DbManager\Dao\ApiKeyRowsDao(\Synth\Bootstrap::db()))->byId($badgeId);
+ $providerMatched = false;
  if ($savedRow !== []) {
- // The stored label must equal the provider label apart from letter case; a padded label is a custom entry.
+ // Accept either a shared key registered for this provider (e.g. DwemerDistro custom labels) or an exact-label match.
  $savedLabel = strval($savedRow['label'] ?? '');
- if (strcasecmp($savedLabel, $apiKeyTestLabels[$provider]) === 0) {
+ $savedStore = strval($savedRow['store'] ?? '');
+ $savedProvider = strtolower(strval($savedRow['provider'] ?? ''));
+ $providerMatched = strcasecmp($savedLabel, $apiKeyTestLabels[$provider]) === 0
+ || ($savedStore === 'shared' && $savedProvider === $provider);
+ if ($providerMatched) {
  // The one resolver: a global key is released only for its own provider's origin (this test calls that provider's API).
  $apiKey = trim((new \Synth\Core\DbManager\Dao\ApiBadgeDao(\Synth\Bootstrap::db()))->secretForEndpoint(\Synth\Core\Contracts\ApiKeyRef::parse($badgeId), '', $apiKeyTestLabels[$provider]));
  }
@@ -66,7 +71,7 @@ if (!array_key_exists($provider, $apiKeyTestEndpoints)) {
  } catch (Throwable $_e) {
  $testProblem = 'Could not read the saved key.';
  }
- if ($testProblem === '' && strcasecmp($savedLabel, $apiKeyTestLabels[$provider]) !== 0) {
+ if ($testProblem === '' && !$providerMatched) {
  $testProblem = 'No saved key matches this provider.';
  } else if ($testProblem === '' && $apiKey === '') {
  $testProblem = 'No saved key for this provider.';

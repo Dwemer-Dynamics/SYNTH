@@ -1,145 +1,168 @@
-{# Quickstart writes only changed choices. Local model routing has its own Apply action. #}
+{# Guided 3-step, single-Save Quickstart setup for SYNTH (Fallout 4). #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'quickstart', class: 'quickstart-page', title: 'Quickstart', note: 'Guided setup of the connectors SYNTH needs.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/quickstart.css">{% endblock %}
-{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block page_head %}{% endblock %}
-{% block page_body %}
-<p class="synth-status" data-status role="status" tabindex="-1">Loading Quickstart…</p>
-<form class="qs" data-form novalidate hidden>
-    <p class="synth-callout" data-key-store role="alert" hidden></p>
-    <section aria-labelledby="qs-choose">
-        <div class="qs-heading">
-            <h1 id="qs-choose"><span>1</span> Provider setup</h1>
-            <a href="{{ ui_base_path }}/?section=home">Back to Home →</a>
-        </div>
-        <div class="qs-options" role="group" aria-label="AI provider">
-            {% for id, item in {
-                keep: ['Current setup', 'Keep the connectors and models you already use.', '✓'],
-                openrouter: ['OpenRouter', 'Pay as you go with a shared OpenRouter key.', 'OR'],
-                nanogpt: ['Nano-GPT', 'Use a subscription or pay per request.', 'N'],
-                local: ['Local model', 'Run your own OpenAI-compatible server.', '⌂']
-            } %}
-                <button type="button" data-provider="{{ id }}" aria-pressed="{{ loop.first ? 'true' : 'false' }}">
-                    <i aria-hidden="true">{{ item[2] }}</i>
-                    <strong>{{ item[0] }}</strong><span>{{ item[1] }}</span>
-                </button>
-            {% endfor %}
-        </div>
-    </section>
-    <div class="qs-grid">
-        <section class="qs-panel">
-            <h2><span>2</span> <b data-heading>Current setup</b></h2>
-            <p class="synth-muted" data-routing data-llm-default></p>
-            <label class="qs-check"><input type="checkbox" data-single-model> Single Model Mode</label>
-            <p class="synth-muted">Save and Continue to run one request at a time per endpoint and model. Combat and player dialogue go first. Unassigned text roles can use Standard and incur charges. Decisions keep their existing routes.</p>
-            <div data-openrouter hidden>
-                <p>OpenRouter charges for usage. Saving a shared key leaves model assignments in place.</p>
-                <label>OpenRouter API key<input type="password" name="openrouter_api_key" autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
-                <small data-saved="openrouter" role="status"></small>
-                <div><a href="https://openrouter.ai/keys" target="_blank" rel="noopener">Get an OpenRouter key</a></div>
-            </div>
-            <div data-router-slots hidden>
-                <label class="qs-check"><input type="checkbox" name="use_openrouter" data-use-openrouter> Use OpenRouter for empty Small Tasks Model, two-step and vision slots</label>
-                <small class="synth-muted">Enabled features may make calls billed to your OpenRouter key. Existing models and switches stay unchanged. A dedicated decision model is optional.</small>
-                <ul class="synth-muted" data-router-slot-list></ul>
-            </div>
-            <div data-nanogpt hidden>
-                <p>Use your subscription or pay per request. Choose a Nano-GPT model in LLM connectors.</p>
-                <label>Nano-GPT API key<input type="password" name="nanogpt_api_key" autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
-                <small data-saved="nanogpt" role="status"></small>
-            </div>
-            <div data-local hidden>
-                <p data-local-chip>Not set up</p>
-                <p class="synth-muted">Point SYNTH at a model running on your own machine through an OpenAI-compatible server.</p>
-                <div class="qs-fields">
-                    <label>Server<select data-local-server></select></label>
-                    <label>Model name<input type="text" data-local-model autocomplete="off" spellcheck="false" maxlength="200"></label>
-                    <label class="qs-wide">Endpoint URL<input type="url" data-local-url autocomplete="off" spellcheck="false" maxlength="500"></label>
-                    <small class="synth-muted qs-wide">The full chat-completions endpoint, ending in /v1/chat/completions. Here localhost means the machine running SYNTH (the PHP/WSL host), not Windows.</small>
-                    <p class="synth-muted qs-wide" data-local-url-hint role="status"></p>
-                    <label>API key (optional)<input type="password" data-local-key autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
-                    <label class="qs-check"><input type="checkbox" data-local-clear> Clear saved key</label>
-                    <p class="synth-muted qs-wide" data-local-key-help role="status"></p>
-                    <label>Apply to<select data-local-scope><option value="conversations">Default conversations</option><option value="all">Conversations and background tasks</option></select></label>
-                    <label>Timeout (seconds)<input type="number" min="5" max="120" step="1" data-local-timeout></label>
-                    <label class="qs-check"><input type="checkbox" data-local-stream> Disable streaming</label>
-                    <p class="synth-callout qs-wide" data-local-scope-warning hidden><strong>Global change.</strong> Fills Small Tasks Model if empty for supported local models. Also changes Player Respeech, Summaries, Recollections, Scene Classifier, Dynamic Profile, Director Mode and Custom WorldKnowledge, plus the diary and formatter slots on the default profiles.</p>
-                    <p class="synth-muted qs-wide" data-local-pause>Local setup pauses Sentiments.</p>
-                </div>
-                <details><summary>Which address should I use?</summary>
-                    <ul>
-                        <li>A server on the machine running SYNTH: <code>http://127.0.0.1:&lt;port&gt;/v1/chat/completions</code>.</li>
-                        <li>A server in Windows while SYNTH runs under WSL: your Windows private IP<span data-local-host></span>. That app must listen on the network (0.0.0.0) and Windows Firewall must allow the port; SYNTH changes neither.</li>
-                        <li>Custom profile assignments, speech and image recognition stay as they are; your OpenRouter key stays saved.</li>
-                    </ul>
-                </details>
-                <div class="qs-line"><button type="button" data-local-test>Test connection</button><button type="button" class="btn-primary" data-local-apply>Apply local model</button></div>
-                <small class="synth-muted">Test sends one small prompt and saves nothing; it can take a while if the server still has to load the model. Apply is separate from Save and Continue.</small>
-                <p class="synth-status" data-local-status role="status">Not tested yet.</p>
-            </div>
-            <p class="synth-muted">Manage individual providers and models in <a href="{{ ui_base_path }}/configuration?tab=llm">LLM connectors</a>.</p>
-            <details><summary>Other connectors in use</summary><ul data-general></ul></details>
-            <p>On Home, Test LLM sends one request to the default NPC profile’s Standard model. Provider charges may apply.</p>
-        </section>
-        <section class="qs-panel">
-            <h2><span>3</span> Speech &amp; microphone</h2>
-            <label class="qs-service">NPC voices<select name="tts" data-tts></select></label>
-            <label class="qs-service">Speech recognition<select name="stt" data-stt></select></label>
-            <div data-deepgram hidden>
-                <label>Deepgram API key<input type="password" name="deepgram_api_key" autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
-                <small data-saved="deepgram" role="status"></small>
-                <p>Deepgram sends speech to a paid cloud service. <a href="https://console.deepgram.com/" target="_blank" rel="noopener">Get a key</a></p>
-            </div>
-            <p>Start services in DwemerDistro. <a href="{{ ui_base_path }}/configuration?tab=ttscfg">TTS</a> / <a href="{{ ui_base_path }}/configuration?tab=sttcfg">STT</a> · Inworld needs an account.</p>
-            <div class="qs-line">
-                <button type="button" data-mic>Test microphone</button>
-                <button type="button" data-minime-check>Check local MiniMe v2</button>
-                <a href="{{ ui_base_path }}/tts-studio" target="_blank" rel="noopener">Preview voices ↗</a>
-            </div>
-            <small data-mic-status role="status">Checks the browser microphone for three seconds. Audio stays on this device.</small>
-            <p data-minime role="status"></p>
-        </section>
-    </div>
-    <section class="qs-panel qs-size" aria-labelledby="qs-size">
-        <h2 id="qs-size"><span>4</span> Prompt size</h2>
-        <p>Smaller prompts answer faster on small or local models, but NPCs get less history and scene detail. Nothing changes until you press Apply prompt size.</p>
-        <div class="qs-options qs-sizes" role="group" aria-label="Prompt size">
-            {% for id, item in {
-                recommended: ['Recommended', 'The full prompt, about 4,500 tokens.', 'L'],
-                reduced: ['Reduced', 'Shorter history and fewer scene details, about 3,800 tokens.', 'M'],
-                simple: ['Simple', 'The essentials for small models, about 2,900 tokens.', 'S']
-            } %}
-                <button type="button" data-size="{{ id }}" aria-pressed="false">
-                    <i aria-hidden="true">{{ item[2] }}</i>
-                    <strong>{{ item[0] }}</strong><span>{{ item[1] }}</span>
-                </button>
-            {% endfor %}
-        </div>
-        <small class="synth-muted">Local model: an 8K context window fits Simple only; 16K fits Simple or Reduced.</small>
-        <p class="synth-keep-case" data-size-current role="status"></p>
-        <fieldset class="qs-conflicts" data-size-conflicts hidden>
-            <legend>These Global settings hold your own values</legend>
-            <ul data-size-conflict-list></ul>
-        </fieldset>
-        <p class="synth-muted" data-size-overrides></p>
-        <div class="qs-line"><button type="button" data-size-apply disabled>Apply prompt size</button></div>
-        <p class="synth-status" data-size-status role="status"></p>
-    </section>
-    <section class="qs-player">
-        <h2><span>5</span> Your character <small>Optional</small></h2>
-        <p>After loading a save, tell NPCs about your character’s background and speech style.</p>
-        <a href="{{ ui_base_path }}/configuration?tab=player" target="_blank" rel="noopener">Edit player biography ↗</a>
-    </section>
-    <p class="synth-muted qs-init-note" data-init-note role="status">First load in Fallout 4 initializes SYNTH in the background, syncing your Locations and Missing Voice Samples.</p>
-    <footer>
-        <div class="qs-checks"><span data-choice></span><span data-voice></span><span data-listen></span></div>
-        <div class="qs-scope">
-            <p>Save changes to <a href="{{ ui_base_path }}/configuration?tab=keys">API Keys</a>, speech and, when ticked, the OpenRouter slots. Local routing requires Apply local model; the prompt size requires Apply prompt size.</p>
-            <p class="synth-status" data-save-status role="status"></p>
-        </div>
-        <button type="submit" class="qs-primary" data-save>Save and Continue →</button>
-    </footer>
-</form>
+{% set page = {key: 'quickstart', class: 'quickstart-page', title: 'Quickstart', note: 'Connect an AI and voices to start playing'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/quickstart.css?v=u1-1">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}" data-home="{{ ui_base_path }}/?section=home"{% endblock %}
+{% block page_head %}
+{% import 'components/ui.twig' as ui %}
+{% set actions %}<button type="button" class="qs-skip-btn" data-skip>Skip Setup →</button>{% endset %}
+{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/quickstart.js" defer></script>{% endblock %}
+{% block page_body %}
+<div class="qs">
+    <div data-setup>
+        <section aria-labelledby="qs-choose">
+            <div class="qs-heading">
+                <h2 id="qs-choose"><span>1</span> Choose An AI Provider</h2>
+            </div>
+            <div class="qs-options" role="group" aria-label="AI provider">
+                {% for id, item in {
+                    openrouter: ['OpenRouter', 'openrouter.jpg', 'Pay as you go. Choose from a wide range of AI models.'],
+                    ploofy: ['Ploofy', 'ploofy.png', 'Monthly subscription for fast, in-character conversations.'],
+                    nanogpt: ['Nano-GPT', 'nanogpt.jpg', 'Use multiple AI models with one subscription.'],
+                    local: ['DwemerDistro LLM', 'dwemerdistro.webp', 'Run AI on your own computer. No API key required.']
+                } %}
+                    <button type="button" data-provider="{{ id }}" aria-pressed="{{ loop.first ? 'true' : 'false' }}">
+                        <img src="{{ ui_base_path }}/assets/llm/{{ item[1] }}" width="36" height="36" alt="">
+                        <strong>{{ item[0] }}</strong><span>{{ item[2] }}</span>
+                        {% if loop.first %}<small>Recommended</small>{% endif %}
+                    </button>
+                {% endfor %}
+            </div>
+        </section>
+        <div class="qs-grid">
+            <section class="qs-panel">
+                <h2><span>2</span> <b data-heading>Connect OpenRouter</b></h2>
+                <div data-cloud>
+                    <div data-entry hidden>
+                        <label for="qs-key">API Key</label>
+                        <input type="password" id="qs-key" autocomplete="off" spellcheck="false" maxlength="4096" aria-describedby="qs-note">
+                    </div>
+                    <p id="qs-note" data-key-note role="status">Checking DwemerDistro…</p>
+                </div>
+                <p data-local hidden>Load a chat model in <a href="{{ distro_home_url|replace({'index.php':'lmstudio.php'})|e }}" target="_blank" rel="noopener">LM Studio ↗</a>, then select it below. No API key is needed.</p>
+                <label data-override hidden><input type="checkbox" data-single> Use One Custom Model For All Text Tasks</label>
+                <div data-custom hidden>
+                    <label for="qs-model">Model</label>
+                    <div class="qs-line"><input id="qs-model" list="qs-models" placeholder="Choose or type a model" autocomplete="off" spellcheck="false"><button type="button" data-models>Load Models</button></div>
+                    <datalist id="qs-models"></datalist>
+                    <p>This model handles dialogue, decisions and background tasks.</p>
+                </div>
+                <div class="qs-scheduling">
+                    <label><input type="checkbox" data-scheduling aria-describedby="qs-scheduling-note"> Single Model Mode</label>
+                    <p id="qs-scheduling-note">Runs every task on one model at a time. Combat and dialogue get priority.</p>
+                </div>
+                <div data-context hidden>
+                    <label for="qs-context">Context Window</label>
+                    <select id="qs-context" aria-describedby="qs-context-note">
+                        <option value="">Choose…</option>
+                        <option value="under8k">Less than 8K</option>
+                        <option value="8k">8K</option>
+                        <option value="16k">16K</option>
+                        <option value="32k">32K</option>
+                        <option value="64k">64K or more</option>
+                    </select>
+                    <p id="qs-context-note" data-context-note>Load models to detect it, or choose the context length your model is loaded with in LM Studio.</p>
+                    <p class="qs-warn" data-thinking hidden>Thinking models are slow and may break replies. Prefer an instruct model.</p>
+                </div>
+                <fieldset class="qs-size" data-sizes>
+                    <legend>Prompt Size <small class="synth-keep-case" data-size-current></small></legend>
+                    {# Each card shows a short size line; the full description stays in the tooltip and the radio's description. #}
+                    {% for id, item in {
+                        recommended: ['Recommended', '4,500 tokens', 'Full context for the best roleplay. About 4,500 tokens in a typical scene.'],
+                        reduced: ['Reduced', '3,250 tokens', 'About 3,250 tokens, with lighter World Knowledge and history and fewer small gameplay events (no furniture use, harvesting, perks or chems/food).'],
+                        simple: ['Simple', '1,750 tokens', 'About 1,750 tokens. Minimal World Knowledge, short history, fewer scene details.']
+                    } %}
+                        <label title="{{ item[2] }}"><input type="radio" name="qs-size" value="{{ id }}" aria-describedby="qs-size-{{ id }}" {{ loop.first ? 'checked' }}> <span><b data-size-name="{{ id }}">{{ item[0] }}</b> <small aria-hidden="true">{{ item[1] }}</small><span id="qs-size-{{ id }}" hidden>{{ item[2] }}</span></span></label>
+                    {% endfor %}
+                    <p class="qs-warn" data-size-warn hidden>Larger prompts make local replies slower and can exceed your model's context.</p>
+                    <details data-simple-list hidden>
+                        <summary>What Simple Leaves Out</summary>
+                        <ul>
+                            <li>World Knowledge lore sections and Short-Term Memory summaries in compact chat</li>
+                            <li>History cut to the last 10 events and 1 World Knowledge article</li>
+                            <li>Most small gameplay events: furniture, picking up items, container exchanges, crafting, settlement building, harvesting, perks, illnesses, magazines, speech challenges and companion chem/food comments</li>
+                            <li>The NPC's skills, RPG skills, quest topics and storyline starring details</li>
+                            <li>Points of interest, nearby items, target inventory and equipment</li>
+                            <li>Nearby people's gear, summaries and appearance, and the active quest list</li>
+                        </ul>
+                    </details>
+                </fieldset>
+                <div data-bundle hidden>
+                    <p data-local-pause hidden>Local setup pauses Background Life, automatic enrolment, Sentiments and the rumor scanner.</p>
+                    <details>
+                        <summary>Everything That Changes</summary>
+                        <ul>
+                            <li data-local-idle>Background Life, Sentiments and the rumor scanner run when idle if enabled.</li>
+                            <li>Recollections wait for 20 memories instead of 10</li>
+                            <li>Fewer unprompted remarks: at most 2 unprompted lines per 10 minutes</li>
+                            <li>Still on: NPC replies, combat barks, quest comments, memory summaries, Recollections, biography updates and memory search</li>
+                        </ul>
+                    </details>
+                </div>
+                <div class="qs-router" data-router hidden>
+                    <label><input type="checkbox" data-router-use aria-describedby="qs-router-note"> <span>Use OpenRouter As Backup <small>Optional</small></span></label>
+                    <div data-router-entry hidden>
+                        <label for="qs-router">OpenRouter key</label>
+                        <input type="password" id="qs-router" autocomplete="off" spellcheck="false" maxlength="4096" aria-describedby="qs-router-note">
+                    </div>
+                    <p id="qs-router-note" data-router-note role="status"></p>
+                </div>
+                <details data-details>
+                    <summary>View Recommended Models</summary>
+                {% for provider, models in {
+                    openrouter: ['DeepSeek V4.1 Flash', 'MiniMax M3', 'DeepSeek V4.1 Flash', 'Gemma 4 31B', 'MiMo 2.6 Pro', 'Decision model', 'Gemma 4 31B'],
+                    ploofy: ['Swift', 'Sage', 'Sage', 'Swift', 'Novelist', 'Small background or the optional decision model', 'Gemma 4 31B via OpenRouter, or off'],
+                    nanogpt: ['DeepSeek V4.1 Flash', 'MiniMax M3', 'DeepSeek V4.1 Flash', 'Gemma 4 31B', 'MiMo 2.6 Pro', 'Small background or the optional decision model', 'Gemma 4 31B']
+                } %}
+                    <dl data-defaults="{{ provider }}" {% if provider != 'openrouter' %}hidden{% endif %}>
+                        <dt>Standard &amp; default background</dt><dd>{{ models[0] }}</dd>
+                        <dt>Powerful</dt><dd>{{ models[1] }}</dd>
+                        <dt>Director</dt><dd>{{ models[2] }}</dd>
+                        <dt>Small background</dt><dd>{{ models[3] }}</dd>
+                        <dt>Large background</dt><dd>{{ models[4] }}</dd>
+                        <dt>Decisions</dt><dd>{{ models[5] }}</dd>
+                        <dt>PipVision</dt><dd>{{ models[6] }}</dd>
+                    </dl>
+                {% endfor %}
+                </details>
+                <div class="qs-line"><button type="button" data-test>Test Dialogue</button></div>
+                <p role="status" data-test-result></p>
+                <div class="qs-review" data-review hidden>
+                    <div data-conflicts></div>
+                    <p data-overrides></p>
+                </div>
+            </section>
+            <section class="qs-panel">
+                <h2><span>3</span> Speech &amp; Microphone</h2>
+                <label><input type="checkbox" data-speech checked> Use Recommended Speech Services</label>
+                <div data-audio>
+                    <div class="qs-service"><div><strong>NPC Voices</strong> · PocketTTS</div><span data-tts>Checking…</span></div>
+                    <div class="qs-service"><div><strong>Speech Recognition</strong> · Parakeet</div><span data-stt>Checking…</span></div>
+                    <p data-service-note>Start both services in DwemerDistro. You can also type in chat.</p>
+                </div>
+                <p data-keep hidden>Your current NPC voice and speech recognition settings will stay in place.</p>
+                <div class="qs-line"><button type="button" data-mic>Test Microphone</button><a href="{{ ui_base_path }}/tts-studio" target="_blank" rel="noopener">Preview Voices ↗</a></div>
+                <p role="status" data-mic-result></p>
+            </section>
+        </div>
+        <footer>
+            <div class="qs-checks" role="status" aria-label="Setup checks">
+                <span data-ai>Checking AI…</span><span data-voice>Checking voices…</span><span data-listen>Checking speech…</span>
+            </div>
+            <div class="qs-scope">
+                <p role="alert" data-error></p>
+            </div>
+            <button type="button" class="qs-primary" data-save>Save Setup →</button>
+        </footer>
+    </div>
+    <section class="qs-panel" data-done hidden>
+        <h2 tabindex="-1">Settings Saved</h2>
+        <ul data-summary></ul>
+        <p>Start Fallout 4 with SYNTH enabled and load a save. The first load initializes SYNTH in the background: it syncs your Commonwealth locations and missing voice samples. Open chat to speak to an NPC or bind Push to Talk in the game settings.</p>
+        <p>Want companions to remember more and talk more? <a href="{{ ui_base_path }}/configuration?tab=profiles&amp;starters=1">Add the Companions starter profile</a></p>
+        <div class="qs-line"><a class="qs-primary" href="{{ ui_base_path }}/?section=home">Go to Home →</a><a href="{{ ui_base_path }}/configuration?tab=player">Edit player biography</a></div>
+    </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/quickstart.js?v=u1-1" defer></script>{% endblock %}
