@@ -47,32 +47,46 @@ final class TurnPrompts
     {
         $notable = \Synth\Managers\ContextManager\WorldEventComment::notableConsumablesFromPayload($rawPayload);
         $payload = json_decode($rawPayload, true);
-        $playerName = is_array($payload)
-            ? trim((string)($payload["player"] ?? (\Synth\Bootstrap::config("PLAYER_NAME") ?? "The Sole Survivor")))
-            : (string)(\Synth\Bootstrap::config("PLAYER_NAME") ?? "The Sole Survivor");
-        if ($playerName === "") {
-            $playerName = "The Sole Survivor";
-        }
+        $defaultPlayer = \Synth\Bootstrap::config("PLAYER_NAME");
+        $defaultPlayerName = is_string($defaultPlayer) && trim($defaultPlayer) !== "" ? trim($defaultPlayer) : "The Sole Survivor";
+        $rawPlayer = is_array($payload) ? ($payload["player"] ?? null) : null;
+        $playerName = is_string($rawPlayer) && trim($rawPlayer) !== "" ? trim($rawPlayer) : $defaultPlayerName;
 
         if ($notable !== []) {
             $comment = \Synth\Managers\ContextManager\WorldEventComment::evaluateConsumableComment($notable, $playerName);
             $requestText = $comment['text'] ?? ($playerName . " used " . implode(", ", $notable));
         } elseif (is_array($payload)) {
-            $text = trim((string)($payload["text"] ?? ""));
+            $rawText = $payload["text"] ?? null;
+            $text = is_string($rawText) ? trim($rawText) : "";
             if ($text !== "") {
                 $requestText = $text;
             } else {
                 $itemNames = [];
-                foreach (($payload["items"] ?? []) as $item) {
-                    if (is_array($item)) {
-                        $name = trim((string)($item["name"] ?? $item["display_name"] ?? ""));
+                if (is_array($payload["items"] ?? null)) {
+                    foreach ($payload["items"] as $item) {
+                        if (is_string($item)) {
+                            $name = trim($item);
+                        } elseif (is_array($item)) {
+                            $rawName = $item["name"] ?? $item["display_name"] ?? null;
+                            $name = is_string($rawName) || is_int($rawName) || is_float($rawName) ? trim((string)$rawName) : "";
+                        } else {
+                            $name = "";
+                        }
                         if ($name !== "") {
                             $itemNames[] = $name;
                         }
                     }
                 }
-                if ($itemNames === [] && isset($payload["item"]) && is_array($payload["item"])) {
-                    $name = trim((string)($payload["item"]["name"] ?? $payload["item"]["display_name"] ?? ""));
+                if ($itemNames === [] && array_key_exists("item", $payload)) {
+                    $single = $payload["item"];
+                    if (is_string($single)) {
+                        $name = trim($single);
+                    } elseif (is_array($single)) {
+                        $rawName = $single["name"] ?? $single["display_name"] ?? null;
+                        $name = is_string($rawName) || is_int($rawName) || is_float($rawName) ? trim((string)$rawName) : "";
+                    } else {
+                        $name = "";
+                    }
                     if ($name !== "") {
                         $itemNames[] = $name;
                     }

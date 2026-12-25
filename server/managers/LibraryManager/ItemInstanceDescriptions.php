@@ -23,25 +23,27 @@ final class ItemInstanceDescriptions
     private const MAX_ICONIC_ATTIRE_CUES = 2;
 
     /**
-     * Canonical Fallout4.esm non-legendary tactical/visual weapon OMOD local FormIDs (8-hex uppercase).
+     * Canonical Fallout4.esm non-legendary tactical/visual weapon OMOD local FormIDs (8-hex uppercase),
+     * verified directly against Fallout4.esm concrete OMOD records.
      * Each entry maps to [category_key, concise_descriptor].
      */
     private const KNOWN_WEAPON_MODS = [
-        '001C6BFA' => ['mirv', 'MIRV cluster launcher'],
-        '001BA30C' => ['barrel', 'plasma flamer barrel'],
-        '0015BD66' => ['suppressor', 'suppressed'],
-        '00185BE0' => ['suppressor', 'suppressed'],
-        '0015E93A' => ['suppressor', 'suppressed'],
-        '00188950' => ['suppressor', 'suppressed'],
-        '00185BF7' => ['scope', 'recon scope'],
-        '00187802' => ['scope', 'recon scope'],
-        '0015503A' => ['scope', 'recon scope'],
-        '00188966' => ['scope', 'recon scope'],
-        '00186C5A' => ['bayonet', 'bayonet'],
-        '001483F9' => ['bayonet', 'bayonet'],
-        '00185BD9' => ['magazine', 'drum magazine'],
-        '00188978' => ['magazine', 'drum magazine'],
-        '0015C83E' => ['magazine', 'drum magazine'],
+        '001AC24C' => ['mirv', 'MIRV cluster launcher'],        // mod_Fatman_Barrel_MIRV
+        '0005E6D2' => ['barrel', 'plasma flamer barrel'],       // mod_PlasmaGun_BarrelPlasma_Flamer
+        '000D2A94' => ['suppressor', 'suppressed'],             // mod_10mm_Muzzle_Suppressor
+        '001483F8' => ['suppressor', 'suppressed'],             // mod_CombatRifle_Muzzle_Suppressor
+        '0004F47F' => ['suppressor', 'suppressed'],             // mod_HuntingRifle_Muzzle_Suppressor
+        '00129DC5' => ['suppressor', 'suppressed'],             // mod_AssaultRifle_Muzzle_Suppressor
+        '00148420' => ['scope', 'recon scope'],                 // mod_CombatRifle_Scope_ScopeLong_Recon
+        '00187802' => ['scope', 'recon scope'],                 // mod_LaserGun_Scope_ScopeLong_Recon
+        '00148415' => ['scope', 'recon scope'],                 // mod_HuntingRifle_Scope_ScopeLong_Recon
+        '00188922' => ['scope', 'recon scope'],                 // mod_AssaultRifle_Scope_ScopeLong_Recon
+        '001483F9' => ['bayonet', 'bayonet'],                   // mod_CombatShotgun_Muzzle_BayonetLarge
+        '001483F4' => ['bayonet', 'bayonet'],                   // mod_CombatRifle_Muzzle_BayonetLarge
+        '001483D5' => ['magazine', 'drum magazine'],            // mod_CombatShotgun_Mag_Large
+        '001483DB' => ['magazine', 'drum magazine'],            // mod_CombatShotgun_Mag_LargeQuick
+        '0018896C' => ['magazine', 'drum magazine'],            // mod_AssaultRifle_Mag_ExtraLarge
+        '000BB016' => ['magazine', 'drum magazine'],            // mod_PipeGun_Mag_ExtraLarge
     ];
 
     /**
@@ -81,16 +83,17 @@ final class ItemInstanceDescriptions
         ['mechanist', '/\bmechanist(?:\'s)?\s+(?:armor|helmet)\b/i', "the Mechanist's comic-book robot-villain armor"],
         ['bos_elder', '/\b(?:elder\s+)?maxson(?:\'s)?\s+battlecoat\b|\bbrotherhood(?:\s+of\s+steel)?\s+elder\b/i', "Brotherhood of Steel Elder's battlecoat"],
         ['bos', '/\b(?:brotherhood(?:\s+of\s+steel)?\s+(?:uniform|fatigues|knight|paladin|officer|soldier|scribe|recon)|bos\s+(?:uniform|officer|soldier|knight|paladin|scribe|hood)|(?:field|science)\s+scribe(?:\'s)?\s+(?:armor|hat))\b/i', 'Brotherhood of Steel uniform'],
-        ['minutemen_general', '/\b(?:minutem[ae]n\s+)?general(?:\'s)?\s+(?:uniform|coat|hat)\b/i', "Minutemen General's ceremonial coat and uniform"],
+        ['minutemen_general', '/\bminutem[ae]n\s+general(?:\'s)?\s+(?:uniform|coat|hat)\b/i', "Minutemen General's ceremonial coat and uniform"],
         ['minutemen', '/\b(?:minutem[ae]n\s+(?:outfit|uniform|hat)|colonial\s+duster)\b/i', 'Commonwealth Minutemen uniform'],
         ['railroad', '/\brailroad\s+armored\s+coat\b/i', 'Railroad armored coat'],
         ['courser', '/\bcourser\s+uniform\b/i', "Institute Courser's black tactical coat"],
-        ['institute', '/\b(?:institute\s+(?:lab\s+coat|division\s+head\s+coat|jumper)|father(?:\'s)?\s+lab\s+coat)\b/i', 'Institute lab coat'],
+        ['institute', '/\b(?:institute\s+(?:lab\s+coat|division\s+head\s+coat)|father(?:\'s)?\s+lab\s+coat)\b/i', 'Institute lab coat'],
+        ['institute', '/\binstitute\s+jumper\b/i', 'Institute jumpsuit'],
         ['grognak', '/\bgrognak(?:\'s)?\s+costume\b/i', "Grognak the Barbarian's pre-war comic costume"],
         ['atom_cats', '/\batom\s+cats\s+jacket\b/i', 'Atom Cats greaser leather jacket'],
         ['children_of_atom', '/\b(?:robes\s+of\s+atom(?:\'s)?\s+devoted|child(?:ren)?\s+of\s+atom|inquisitor(?:\'s)?\s+cowl|zealot(?:\'s)?\s+marine\s+armor|atom(?:\'s)?\s+bulwark)\b/i', 'Children of Atom cultist attire'],
         ['nuka_raider_boss', '/\b(?:overboss\b|nuka[- ]world\s+raider\s+boss)\b/i', 'Nuka-World Raider Overboss armor'],
-        ['nuka_raider_boss', '/\b(?:disciples\s+(?:metal|spiked|strapped|wrapped|cowl|blade|armor|helmet|hood|mask)|operators\s+(?:heavy|armored|goggles|suit|armor)|pack\s+(?:elephant|buffalo|deer|jaguar|shawl|stuffed|masked|crown|armor))\b/i', 'Nuka-World raider gang armor'],
+        ['nuka_raider_boss', '/\b(?:disciples\s+(?:metal|spiked|strapped|wrapped|cowl|armor|helmet|hood|mask)|operators\s+(?:heavy|armored|suit|armor)|pack\s+(?:elephant|buffalo|deer|jaguar|shawl|stuffed|masked|crown|armor))\b/i', 'Nuka-World raider gang armor'],
         ['nuka_girl', '/\bnuka[- ]girl\s+rocketsuit\b/i', 'retro-futuristic Nuka-Girl Rocketsuit'],
     ];
 

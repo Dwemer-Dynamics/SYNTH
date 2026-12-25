@@ -188,15 +188,26 @@ function synthPersistPlayerConsumption($db,array $event,array $batch,array $know
     $present=[$player];
     foreach ($payload['audience']??[] as $member) $present[]=str_replace('|',' ',trim(strval($member['display_name']??'')));
     $people='|'.implode('|',array_values(array_unique(array_filter($present,static fn(string $n): bool => $n!=='')))).'|';
+    $formatItem=static function(array $i): string {
+        $label=\Synth\Managers\ContextManager\WorldEventComment::consumableCategoryLabel($i['display_name']);
+        $text=$i['display_name'].($label!==null ? ' ['.$label.']' : '');
+        return $i['count']>1 ? $text.' x'.$i['count'] : $text;
+    };
     if (count($items)===1) {
-        $used=$items[0]['display_name'].($items[0]['count']>1 ? ' ('.$items[0]['count'].' times)' : '');
+        $label=\Synth\Managers\ContextManager\WorldEventComment::consumableCategoryLabel($items[0]['display_name']);
+        $used=$items[0]['display_name'].($label!==null ? ' ['.$label.']' : '').($items[0]['count']>1 ? ' ('.$items[0]['count'].' times)' : '');
     } else {
-        $used=implode(', ',array_map(static fn(array $i): string => $i['display_name'].($i['count']>1 ? ' x'.$i['count'] : ''),$items));
+        $used=implode(', ',array_map($formatItem,$items));
     }
     $notable=\Synth\Managers\ContextManager\WorldEventComment::notableConsumables($items);
+    $categories=[];
+    foreach ($items as $i) {
+        $cat=\Synth\Managers\ContextManager\WorldEventComment::consumableCategory($i['display_name']);
+        if ($cat!==null && !in_array($cat,$categories,true)) $categories[]=$cat;
+    }
     synth_protocol_persist_observation_history($db,$event,'player_consume',($player!==''?$player:'Player').' uses '.$used.'.',$people,
         strval($payload['world']['location']??''),['schema'=>'synth.player.consume.v1','batch_id'=>$batch['batch_id'],'items'=>$items,
-        'notable_consumables'=>$notable,'reactive_comment_eligible'=>$notable!==[],
+        'notable_consumables'=>$notable,'consumable_categories'=>$categories,
         'capture_age_ms'=>$batch['age_ms'],'snapshot_sequence'=>$payload['snapshot_sequence']],intval($payload['world']['game_time_ticks']));
     return $rest;
 }

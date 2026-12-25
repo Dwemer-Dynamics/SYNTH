@@ -63,6 +63,7 @@ final class WeatherNormalizer
         'dlc03_radfoglight' => 'Light radioactive Island Fog',
         'dlc03_radmist' => 'Radioactive Island mist',
         'dlc03_radmistweather' => 'Radioactive Island mist',
+        'dlc03_radmistweatherfast' => 'Radioactive Island mist',
         'dlc03_farharborradfog' => 'Radioactive Island Fog',
         'dlc03_foggy' => 'Thick coastal fog',
         'dlc03_foggyweather' => 'Thick coastal fog',
@@ -76,11 +77,17 @@ final class WeatherNormalizer
         'dlc03_overcastweather' => 'Overcast coastal skies',
         'dlc03_clear' => 'Clear coastal skies',
         'dlc03_clearweather' => 'Clear coastal skies',
+        'dlc03_clearweatherfast' => 'Clear coastal skies',
         'dlc03_partlycloudy' => 'Partly cloudy coastal skies',
         'dlc03_radstorm' => 'Radioactive storm (radstorm)',
         'dlc03atomm01_radstorm' => 'Radioactive storm (radstorm)',
 
-        // Nuka-World (DLCNukaWorld.esm / DLC04)
+        // Nuka-World (DLCNukaWorld.esm / DLC04 — canonical IDs omit underscore after DLC04)
+        'dlc04nukaworldclear' => 'Clear, dry desert skies',
+        'dlc04nukaworldcleardusty' => 'Clear, dusty desert skies',
+        'dlc04nukaworlddust' => 'Dry, dusty winds',
+        'dlc04nukaworldrain' => 'Desert rain',
+        'dlc04nukaworldendgamedark' => 'Dark, ominous desert skies',
         'dlc04_nukaworldclear' => 'Clear, dry desert skies',
         'dlc04_nukaworldclear2' => 'Clear, dry desert skies',
         'dlc04_nukaworldovercast' => 'Overcast, dusty skies',
@@ -116,7 +123,9 @@ final class WeatherNormalizer
         $cleaned = (string) preg_replace('/^(?:VRWorkshopShared_|WTHR_|FX_)/i', '', $cleaned);
         $cleaned = (string) preg_replace('/^(?:DLC\d+(?:[A-Za-z0-9]+)?_+|DLC\d+(?=[A-Z]))/i', '', $cleaned);
         $cleaned = (string) preg_replace('/^(?:Commonwealth|FarHarbor|NukaWorld|TrueStorms|Vivid|Calamity|PollutedClimate|NAC|TS)_?/i', '', $cleaned);
-        $cleaned = (string) preg_replace('/(?:Weather|FastTransition|Backup|Old|NoHazard)$/i', '', $cleaned);
+        $cleaned = (string) preg_replace('/(?:FastTransition|Fast|Backup|Old|NoHazard)$/i', '', $cleaned);
+        $cleaned = (string) preg_replace('/Weather$/i', '', $cleaned);
+        $cleaned = (string) preg_replace('/(?:FastTransition|Fast|Backup|Old|NoHazard)$/i', '', $cleaned);
         $cleaned = (string) preg_replace('/\d+$/', '', $cleaned);
         $cleaned = str_replace(['_', '-'], ' ', $cleaned);
         // Split CamelCase boundaries ("MistyRainy" -> "Misty Rainy", "GSRadstorm" -> "GS Radstorm").

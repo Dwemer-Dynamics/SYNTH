@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace Synth\Tests\Fallout4;
 
 use PHPUnit\Framework\TestCase;
-use Synth\Managers\ContextManager\EventCommentCatalog;
-use Synth\Managers\ContextManager\EventCommentSpeaker;
+use Synth\Core\TurnRequest;
+use Synth\Managers\ContextManager\ContextManager;
 use Synth\Managers\ContextManager\WorldEventComment;
 use Synth\Managers\LibraryManager\ItemInstanceDescriptions;
 use Synth\Managers\PromptManager\TurnPrompts;
+use Synth\Managers\SaveState\SaveState;
 use Synth\Managers\WorldManager\WeatherNormalizer;
 use Synth\Managers\WorldManager\WorldManager;
 
@@ -22,8 +23,6 @@ require_once dirname(__DIR__, 2) . '/managers/ContextManager/Native/data_world_s
  */
 final class FalloutQuickWinsTest extends TestCase
 {
-    private const NOW = 1_700_000_000.0;
-
     // -------------------------------------------------------------------------
     // 1. Wasteland Weather Normalizer + Far Harbor Radioactive Fog Cue
     // -------------------------------------------------------------------------
@@ -41,7 +40,14 @@ final class FalloutQuickWinsTest extends TestCase
             'CommonwealthGSOvercast' => 'Toxic, irradiated Glowing Sea haze',
             'CommonwealthGSRadstorm' => 'Radioactive storm (radstorm)',
             'DLC03_RadFogWeather' => 'Radioactive Island Fog',
+            'dlc03_radmistweatherFast' => 'Radioactive Island mist',
+            'DLC03_ClearWeatherFast' => 'Clear coastal skies',
             'DLC03_Foggy' => 'Thick coastal fog',
+            'DLC04NukaWorldClear' => 'Clear, dry desert skies',
+            'DLC04NukaWorldClearDusty' => 'Clear, dusty desert skies',
+            'DLC04NukaWorldDust' => 'Dry, dusty winds',
+            'DLC04NukaWorldRain' => 'Desert rain',
+            'DLC04NukaWorldEndGameDark' => 'Dark, ominous desert skies',
             'DLC04_NukaWorldClear' => 'Clear, dry desert skies',
             'VRWorkshopShared_CommonwealthGSRadstormNoHazard' => 'Stormy, eerie green skies',
         ];
@@ -73,6 +79,34 @@ final class FalloutQuickWinsTest extends TestCase
 
         $nukaStorm = WeatherNormalizer::normalize('DLC04_NukaWorldScorchingWindWeather');
         self::assertSame('Scorching wind', $nukaStorm);
+
+        $fastStorm = WeatherNormalizer::normalize('DLC03_CustomStormWeatherFast');
+        self::assertSame('Custom storm', $fastStorm);
+        self::assertStringNotContainsString('Weather', $fastStorm);
+        self::assertStringNotContainsString('Fast', $fastStorm);
+    }
+
+    public function testContextManagerSituationNormalizesWorldWeather(): void
+    {
+        $manager = new ContextManager($this->createStub(SaveState::class));
+        $request = new TurnRequest(
+            event: ['protocol_version' => 2, 'type' => 'input_text'],
+            context: [
+                'player' => ['display_name' => 'Nate', 'form_id' => '0x00000014', 'origin_plugin' => 'Fallout4.esm', 'playthrough_id' => 'save-fo8'],
+                'target' => ['display_name' => 'Piper', 'form_id' => '0x00002F1F', 'origin_plugin' => 'Fallout4.esm', 'playthrough_id' => 'save-fo8'],
+                'payload' => [
+                    'world' => [
+                        'location' => 'Acadia',
+                        'time' => '14:30',
+                        'weather' => 'DLC03_RadFogWeather',
+                    ],
+                    'audience' => [],
+                ],
+            ],
+        );
+
+        $situation = $manager->situation($request);
+        self::assertSame('Radioactive Island Fog', $situation['world']['weather'] ?? null);
     }
 
     public function testFarHarborRadFogGetsDistinctHazardCueAndGlowingSeaAndRadstormDedup(): void
@@ -204,7 +238,7 @@ final class FalloutQuickWinsTest extends TestCase
             self::assertFalse(WorldEventComment::isNotableConsumable($item), "Mundane item {$item} must not be notable");
         }
 
-        // Mixed batch extracts only noteworthy consumables and builds a grounded catalog fact.
+        // Mixed batch extracts only noteworthy consumables and builds a grounded fact.
         $comment = WorldEventComment::evaluateConsumableComment([
             ['display_name' => 'Purified Water', 'count' => 2],
             ['display_name' => 'Psycho-Jet', 'count' => 1],
@@ -212,9 +246,16 @@ final class FalloutQuickWinsTest extends TestCase
             ['display_name' => 'RadAway', 'count' => 1],
         ], 'Nate');
         self::assertNotNull($comment);
-        self::assertSame(EventCommentCatalog::PLAYER_CONSUMED, $comment['kind']);
+        self::assertSame('player_consumed', $comment['kind']);
         self::assertSame(['Psycho-Jet', 'RadAway'], $comment['items']);
         self::assertSame('You have just watched Nate use Psycho-Jet and RadAway.', $comment['text']);
+
+        // Category labels for live Protocol v2 player_consume history lines.
+        self::assertSame('chem', WorldEventComment::consumableCategoryLabel('Psycho-Jet'));
+        self::assertSame('anti-radiation aid', WorldEventComment::consumableCategoryLabel('RadAway'));
+        self::assertSame('medical aid', WorldEventComment::consumableCategoryLabel('Stimpak'));
+        self::assertSame('strong alcohol', WorldEventComment::consumableCategoryLabel('Whiskey'));
+        self::assertNull(WorldEventComment::consumableCategoryLabel('Purified Water'));
 
         // Purely mundane batch produces null (no companion spam).
         self::assertNull(WorldEventComment::evaluateConsumableComment([
@@ -222,8 +263,9 @@ final class FalloutQuickWinsTest extends TestCase
             ['display_name' => 'Mutfruit', 'count' => 2],
         ], 'Nate'));
 
-        // JSON payload extraction matches both items list and free-form text, ignoring mundane payloads.
+        // JSON payload extraction matches items list, scalar item, object item, and free-form text, ignoring mundane payloads.
         self::assertSame(['Jet'], WorldEventComment::notableConsumablesFromPayload('{"player":"Nora","items":[{"name":"Purified Water"},{"name":"Jet"}]}'));
+        self::assertSame(['Jet'], WorldEventComment::notableConsumablesFromPayload('{"player":"Nora","item":"Jet"}'));
         self::assertSame([], WorldEventComment::notableConsumablesFromPayload('{"player":"Nora","items":[{"name":"Purified Water"},{"name":"Cram"}]}'));
         self::assertSame(['Psycho-Jet', 'RadAway'], WorldEventComment::notableConsumablesFromPayload('{"text":"Nora consumed Psycho-Jet and RadAway"}'));
 
@@ -234,45 +276,30 @@ final class FalloutQuickWinsTest extends TestCase
         self::assertTrue($chemPrompt['extra']['disable_actions'] ?? false);
         self::assertSame(['You have just watched Nora use Jet and RadAway.'], $chemPrompt['player_request']);
 
+        $scalarChemPrompt = TurnPrompts::playerConsumedPrompt('{"player":"Nora","item":"Jet"}');
+        self::assertArrayNotHasKey('dontuse', $scalarChemPrompt['extra']);
+        self::assertSame(['You have just watched Nora use Jet.'], $scalarChemPrompt['player_request']);
+
         $waterPrompt = TurnPrompts::playerConsumedPrompt('{"player":"Nora","items":[{"name":"Purified Water"},{"name":"Mutfruit"}]}');
         self::assertTrue($waterPrompt['extra']['dontuse'] ?? false);
     }
 
-    public function testPlayerConsumedCatalogAliasAndCooldownEnforcement(): void
+    public function testMalformedPlayerConsumedPayloadsDoNotThrowOrWarn(): void
     {
-        self::assertTrue(EventCommentCatalog::has(EventCommentCatalog::PLAYER_CONSUMED));
-        self::assertSame(EventCommentCatalog::PLAYER_CONSUMED, EventCommentCatalog::canonical('player_consume'));
-        self::assertContains(EventCommentCatalog::PLAYER_CONSUMED, WorldEventComment::KINDS);
+        $malformed = [
+            '{"items":"not_array"}',
+            '{"player":["arr"],"items":[{"name":["arr"]}]}',
+            '{"player":["arr"],"item":["arr"],"text":["arr"]}',
+            '{"items":[123,null,{"display_name":["nested"],"count":"bad"}]}',
+            '{"item":"Purified Water"}',
+        ];
 
-        $row = EventCommentCatalog::row(EventCommentCatalog::PLAYER_CONSUMED);
-        self::assertSame(EventCommentCatalog::AUDIENCE_PARTY, $row['audience']);
-        self::assertGreaterThanOrEqual(300, $row['cooldown']);
-
-        // EventCommentSpeaker accepts the 'player_consume' alias, requires a follower, and enforces cooldown.
-        $speaker = new EventCommentSpeaker(static fn (string $key): array => ['player_consume']);
-        $companion = [['key' => 'PIPER', 'distance' => 200.0, 'follower' => true, 'sees_player' => true]];
-        $bystander = [['key' => 'GUARD', 'distance' => 150.0, 'follower' => false, 'sees_player' => true]];
-
-        self::assertSame(EventCommentSpeaker::DISABLED, $speaker->choose(EventCommentCatalog::PLAYER_CONSUMED, $bystander, [], self::NOW)['reason']);
-        self::assertSame(EventCommentSpeaker::CHOSEN, $speaker->choose(EventCommentCatalog::PLAYER_CONSUMED, $companion, [], self::NOW)['reason']);
-        self::assertSame(
-            EventCommentSpeaker::COOLDOWN,
-            $speaker->choose(
-                EventCommentCatalog::PLAYER_CONSUMED,
-                $companion,
-                [['event' => EventCommentCatalog::PLAYER_CONSUMED, 'speaker' => 'OTHER', 'at' => self::NOW - 120]],
-                self::NOW
-            )['reason']
-        );
-        self::assertSame(
-            EventCommentSpeaker::CHOSEN,
-            $speaker->choose(
-                EventCommentCatalog::PLAYER_CONSUMED,
-                $companion,
-                [['event' => EventCommentCatalog::PLAYER_CONSUMED, 'speaker' => 'OTHER', 'at' => self::NOW - ($row['cooldown'] + 30)]],
-                self::NOW
-            )['reason']
-        );
+        foreach ($malformed as $raw) {
+            self::assertSame([], WorldEventComment::notableConsumablesFromPayload($raw), "Unexpected notable hit for {$raw}");
+            $prompt = TurnPrompts::playerConsumedPrompt($raw);
+            self::assertTrue($prompt['extra']['dontuse'] ?? false, "Malformed mundane payload must stay suppressed: {$raw}");
+            self::assertIsString($prompt['player_request'][0] ?? null);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -291,6 +318,7 @@ final class FalloutQuickWinsTest extends TestCase
             'Railroad Armored Coat Mk IV' => 'Railroad armored coat',
             'Courser Uniform' => 'Institute Courser',
             'Institute Lab Coat' => 'Institute lab coat',
+            'Institute Jumper' => 'Institute jumpsuit',
             "Grognak's Costume" => 'Grognak',
             'Atom Cats Jacket and Jeans' => 'Atom Cats',
             "Robes of Atom's Devoted" => 'Children of Atom',
@@ -317,11 +345,13 @@ final class FalloutQuickWinsTest extends TestCase
         ]);
         self::assertCount(1, $shroudCues);
 
-        // Ordinary wasteland gear emits zero attire_note (no prompt bloat).
+        // Ordinary wasteland gear and ambiguous accessories emit zero attire_note (no prompt bloat / false positives).
         $ordinaryPrompt = $this->renderEquipmentPrompt([
             $this->wornItem('0x000787D8', 'Leather Chest Piece'),
             $this->wornItem('0x000AF0E4', 'Road Leathers'),
             $this->wornItem('0x0011E2C8', 'Flannel Shirt and Jeans'),
+            $this->wornItem('0x0011E2C9', "General's Hat"),
+            $this->wornItem('0x0011E2CA', 'Operators Goggles'),
         ]);
         self::assertStringNotContainsString('<attire_note>', $ordinaryPrompt);
     }
@@ -332,17 +362,19 @@ final class FalloutQuickWinsTest extends TestCase
 
     public function testNoteworthyWeaponModTagsFromModFormIdsAndDisplayNamesWithoutBloat(): void
     {
-        // Renamed weapon with no mod words in display_name still detects tactical OMODs via mod_form_ids.
+        // Renamed weapon with no mod words in display_name still detects tactical OMODs via Fallout4.esm concrete OMOD FormIDs.
         $renamedWeapon = $this->weaponItem('0x000DF42E', 'Wasteland Whisper', [
-            '0x00185BE0', // Combat Rifle Suppressor
-            '0x00185BF7', // Long Recon Scope
-            '0x00186C5A', // Bayonet
+            '0x001483F8', // mod_CombatRifle_Muzzle_Suppressor
+            '0x00148420', // mod_CombatRifle_Scope_ScopeLong_Recon
+            '0x001483F4', // mod_CombatRifle_Muzzle_BayonetLarge
         ]);
         self::assertSame(['suppressed', 'recon scope', 'bayonet'], ItemInstanceDescriptions::weaponModTags($renamedWeapon));
 
-        // MIRV Fat Man via OMOD FormID.
-        $mirv = $this->weaponItem('0x000BD56F', 'Big Boy', ['0x001C6BFA']);
+        // MIRV Fat Man & Plasma Flamer via Fallout4.esm concrete OMOD FormIDs.
+        $mirv = $this->weaponItem('0x000BD56F', 'Big Boy', ['0x001AC24C']);
         self::assertSame(['MIRV cluster launcher'], ItemInstanceDescriptions::weaponModTags($mirv));
+        $plasmaFlamer = $this->weaponItem('0x00100AE9', 'Green Burn', ['0x0005E6D2']);
+        self::assertSame(['plasma flamer barrel'], ItemInstanceDescriptions::weaponModTags($plasmaFlamer));
 
         // Display-name fallback covers Flat & VR (cryo/plasma/flamer barrels, automatic receiver, extended/drum mags).
         self::assertSame(['suppressed', 'sniper scope'], ItemInstanceDescriptions::weaponModTags($this->weaponItem('0x0004F46A', 'Suppressed Sniper Hunting Rifle')));
@@ -353,10 +385,10 @@ final class FalloutQuickWinsTest extends TestCase
 
         // Capped cleanly at 3 tags even when 5 attachments are present.
         $overloaded = $this->weaponItem('0x000DF42E', 'Suppressed Automatic Drum Combat Rifle', [
-            '0x00185BE0', // suppressor (deduped with name)
-            '0x00185BF7', // recon scope
-            '0x00186C5A', // bayonet
-            '0x00185BD9', // drum mag (deduped with name)
+            '0x001483F8', // suppressor (deduped with name)
+            '0x00148420', // recon scope
+            '0x001483F4', // bayonet
+            '0x001483D5', // drum mag (deduped with name)
         ]);
         self::assertCount(3, ItemInstanceDescriptions::weaponModTags($overloaded));
 

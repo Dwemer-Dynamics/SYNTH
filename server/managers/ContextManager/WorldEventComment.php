@@ -23,15 +23,22 @@ final class WorldEventComment
     public const KINDS = ['downed', 'fast_travel', 'container_exchange', 'item_picked_up', 'furniture_used', 'location_cleared',
         'terminal_hacked', 'lock_picked', 'items_crafted', 'settlement_built', 'items_harvested', 'player_addicted',
         'object_activated', 'player_perk_gained', 'player_illness', 'player_magazine_read', 'player_speech_challenge',
-        'weather_radstorm_started', EventCommentCatalog::PLAYER_CONSUMED];
+        'weather_radstorm_started'];
     public const FRESH_MS = 60000;
 
-    // High-interest Fallout 4 consumables that warrant a cooldown-gated companion reaction (excludes mundane water/food).
+    // High-interest Fallout 4 consumables that warrant companion awareness/reactions (excludes mundane water/food).
     private const CONSUMABLE_PATTERNS = [
         'chem' => '/\b(?:psycho(?:[- ]?jet|buff|tats)?|ultra\s+jet|jet\s+fuel|jet|buff(?:out|jet|tats)|med[- ]?x|(?:berry|grape|orange)?\s*mentats|overdrive|fury|calmex(?:\s+silk)?|day\s+tripper|daddy[- ]?o|x[- ]?cell|mysterious\s+serum|stealth\s+boy)\b/i',
         'rad_aid' => '/\b(?:rad[- ]?away|rad[- ]?x|addictol|fixer)\b/i',
         'medical' => '/\b(?:(?:super\s+)?stimpak|refreshing\s+beverage|antibiotics)\b/i',
         'alcohol' => '/\b(?:whiskey|vodka|bourbon|moonshine|bobrov(?:\'s)?\s+best(?:\s+moonshine)?|dirty\s+wastelander|rum|wine|scotch|gin|tequila|amontillado|firebelly|nuka[- ]?cola\s+dark)\b/i',
+    ];
+
+    private const CONSUMABLE_CATEGORY_LABELS = [
+        'chem' => 'chem',
+        'rad_aid' => 'anti-radiation aid',
+        'medical' => 'medical aid',
+        'alcohol' => 'strong alcohol',
     ];
 
     /**
@@ -63,9 +70,6 @@ final class WorldEventComment
         if (($party['schema'] ?? '') !== 'synth.world.event.v1' || ($party['player'] ?? null) != $identity || !is_array($input)
             || !is_string($kind) || !in_array($kind, self::KINDS, true) || !is_int($party['capture_age_ms'] ?? null)
             || $party['capture_age_ms'] + (float) $row['elapsed_ms'] > self::FRESH_MS || !self::playerCalm($context)) {
-            return null;
-        }
-        if ($kind === EventCommentCatalog::PLAYER_CONSUMED && self::notableConsumablesFromInput($input) === []) {
             return null;
         }
         $first = ProtocolEventDao::current($db)->firstReactionRequestId((string) $event['session_id'], (int) $event['generation'], $eventId, $playthrough);
@@ -105,6 +109,14 @@ final class WorldEventComment
         return self::consumableCategory($displayName) !== null;
     }
 
+    /** Human-readable category label for a noteworthy Fallout 4 consumable, or null for mundane food/water. */
+    public static function consumableCategoryLabel(string $displayName): ?string
+    {
+        $category = self::consumableCategory($displayName);
+
+        return $category !== null ? (self::CONSUMABLE_CATEGORY_LABELS[$category] ?? $category) : null;
+    }
+
     /**
      * Filters a list of consumed items (strings or arrays with 'display_name'/'name' and optional 'count') down to
      * high-interest Fallout 4 chems, RadAway/Rad-X, Addictol, Stimpaks, and strong alcohol.
@@ -121,8 +133,10 @@ final class WorldEventComment
                 $name = trim($item);
                 $count = 1;
             } elseif (is_array($item)) {
-                $name = trim((string) ($item['display_name'] ?? $item['name'] ?? ''));
-                $count = max(1, (int) ($item['count'] ?? 1));
+                $rawName = $item['display_name'] ?? $item['name'] ?? '';
+                $name = is_string($rawName) || is_int($rawName) || is_float($rawName) ? trim((string) $rawName) : '';
+                $rawCount = $item['count'] ?? 1;
+                $count = is_int($rawCount) || is_numeric($rawCount) ? max(1, (int) $rawCount) : 1;
             } else {
                 continue;
             }
@@ -157,13 +171,14 @@ final class WorldEventComment
             if (is_array($decoded['items'] ?? null)) {
                 $candidates = array_merge($candidates, $decoded['items']);
             }
-            if (is_array($decoded['item'] ?? null)) {
+            if (is_array($decoded['item'] ?? null) || is_string($decoded['item'] ?? null)) {
                 $candidates[] = $decoded['item'];
             }
             if ($candidates !== []) {
                 return self::notableConsumables($candidates);
             }
-            $text = trim((string) ($decoded['text'] ?? ''));
+            $rawText = $decoded['text'] ?? '';
+            $text = is_string($rawText) ? trim($rawText) : '';
 
             return $text !== '' ? self::extractNotableFromText($text) : [];
         }
@@ -198,7 +213,7 @@ final class WorldEventComment
 
     /**
      * Evaluates a consumed-item batch for a reactive companion comment without touching the database.
-     * Returns null when the batch contains only mundane food/water, or a bound comment array otherwise.
+     * Returns null when the batch contains only mundane food/water, or a structured summary otherwise.
      *
      * @param array<int, mixed> $items
      * @return array{kind: string, items: list<string>, text: string}|null
@@ -209,14 +224,16 @@ final class WorldEventComment
         if ($notable === []) {
             return null;
         }
+        $safePlayer = trim((string) preg_replace('/[\x00-\x1F\x7F{}|]+/u', ' ', $playerName));
+        if ($safePlayer === '') {
+            $safePlayer = 'the Sole Survivor';
+        }
+        $consumed = trim((string) preg_replace('/[\x00-\x1F\x7F{}|]+/u', ' ', self::formatConsumableList($notable)));
 
         return [
-            'kind' => EventCommentCatalog::PLAYER_CONSUMED,
+            'kind' => 'player_consumed',
             'items' => $notable,
-            'text' => EventCommentCatalog::fact(EventCommentCatalog::PLAYER_CONSUMED, [
-                'player' => $playerName,
-                'consumed' => self::formatConsumableList($notable),
-            ]),
+            'text' => 'You have just watched ' . mb_substr($safePlayer, 0, 80) . ' use ' . mb_substr($consumed, 0, 80) . '.',
         ];
     }
 
@@ -288,26 +305,8 @@ final class WorldEventComment
             'magazine' => $input['object']['display_name'] ?? '',
             'speech' => isset($input['actor'], $input['outcome'])
                 ? ($input['outcome'] === 'succeeded' ? 'persuade ' : 'fail to persuade ') . $input['actor']['display_name'] : '',
-            'consumed' => self::formatConsumableList(self::notableConsumablesFromInput($input)),
             'hours' => isset($input['game_hours']) ? self::hours((float) $input['game_hours']) : '',
         ];
-    }
-
-    /** @return list<string> */
-    private static function notableConsumablesFromInput(array $input): array
-    {
-        $items = [];
-        if (is_array($input['items'] ?? null)) {
-            $items = array_merge($items, $input['items']);
-        }
-        if (is_array($input['item'] ?? null)) {
-            $items[] = $input['item'];
-        }
-        if (is_array($input['object'] ?? null)) {
-            $items[] = $input['object'];
-        }
-
-        return self::notableConsumables($items);
     }
 
     /** @param list<string> $items */
