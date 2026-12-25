@@ -103,7 +103,7 @@ const synthSettingsLayout = (() => {
             ['Background', '⚙️', [['', '', ['CORE_CONNECTOR_SMALL', ['CORE_CONNECTOR_PLAYER', {under: 'CORE_CONNECTOR_SMALL'}],
                 ['CORE_CONNECTOR_AUTO_CHAT', {under: 'CORE_CONNECTOR_SMALL'}],
                 'CORE_CONNECTOR_LARGE', ...['CORE_CONNECTOR_MEDIUMTERM', 'CORE_CONNECTOR_PROFILES', 'BGL_LIFE_CONNECTOR', 'CORE_CONNECTOR_DIARY',
-                    'QUEST_DRAFTS_CONNECTOR', 'CORE_CONNECTOR_SUMMARY'].map(key => [key, {under: 'CORE_CONNECTOR_LARGE'}]),
+                    'CORE_CONNECTOR_SUMMARY'].map(key => [key, {under: 'CORE_CONNECTOR_LARGE'}]),
                 'CORE_CONNECTOR_DECISION', 'DECISIONS_ENABLED', ['CORE_CONNECTOR_TWO_STEP', {more: true}],
                 ['JEV_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750, under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
                 ['JEV_ACTION_MIN_CONFIDENCE', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}], ['TWO_STEP_ACTIONS_ENABLED', {under: 'CORE_CONNECTOR_TWO_STEP', more: true}],
@@ -271,14 +271,9 @@ const synthSettingsLayout = (() => {
                     ['BGL_COURIER_WAIT_SECONDS', {min: 30, max: 3600, unit: 'seconds', more: true, help: 'Real seconds the courier may take to reach you. After that your letter is sent anyway, free.'}]]],
                 ['NPC Plans', '', ['NPC_ROUTINES_IN_CONVERSATION',
                     ['NPC_ROUTINES_BACKGROUND', {help: 'NPCs set to Drive may change their own sleep and work hours while you are away. Uses the same model call.'}], 'NPC_ROUTINES_CHANGE_YOURS', ['NPC_ROUTINES_NOTICES', {help: 'Shows a notice in game when an NPC changes a routine. Flat only.'}], 'NPC_MEETINGS_ENABLED']]]],
-            // CHIM's Live mode and its three rows are left out: no safe way to run a game quest line in Fallout 4 is known.
-            ['Quests', '🗺️', [['', ['AI quests. The quests themselves are on the ', ['AI Quests', '/', {section: 'roleplay', tab: 'questgen'}], ' page.'], [
-                ['QUEST_AUTHORED_ENABLED', {help: 'Runs the AI quests you activated. Off pauses them; nothing is deleted.'}],
-                ['QUEST_AUTHORED_PROGRESSION_ENABLED', {help: 'Conversation moves an active AI quest to its next step. One decision call for each reply that could count.'}],
-                ['QUEST_AUTHORED_PLAYER_ONLY', {help: 'Only your lines can move a quest forward. Off lets an NPC deliver a quest step.'}],
-                ['QUEST_AUTHORED_REWARDS_ENABLED', {help: 'NPCs hand over the caps or item a finished step promises, from their own inventory.'}],
-                ['QUEST_AUTHORED_NOTICES', {help: 'Shows a notice in game when an AI quest starts, moves on or ends. Flat only.'}], 'QUEST_COMPANION_MEMORY',
-                ['QUEST_DRAFTS_ENABLED', {help: 'The AI drafts new quests for you to review. Uses your quest writing model, one call per click.'}],
+            // AI Quests are hidden from the web UI until complete; keep Fallout 4 quest memory and tracking settings.
+            ['Quests', '🗺️', [['', 'Fallout 4 quest memory and tracking.', [
+                'QUEST_COMPANION_MEMORY',
                 ['QUEST_SHADOW_DECIDE_ENABLED', {choices: ['Off', 'Watch only'], help: 'Watch only logs which game quest a conversation moved on. SYNTH never runs game quest lines. One decision call per answer.'}]]]]],
             ['Interact', '✋', [['Interact Option', '', ['INTERACT_ENABLED', 'INTERACT_FREETEXT',
                 ['INTERACT_MAX_RANGE', {min: 0, max: 8192, unit: 'game units', more: true, help: "How far away an NPC may be for Interact to work. 0 uses the dialogue wheel's own reach."}],

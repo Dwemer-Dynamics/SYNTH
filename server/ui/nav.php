@@ -118,9 +118,8 @@ $navigation['roleplay'] = [
         ['key' => 'bardsongs', 'icon' => '🎵', 'label' => 'Songs', 'href' => '/?section=roleplay&tab=bardsongs', 'route' => true],
         ['key' => 'pipvision', 'icon' => '🖼️', 'label' => 'PipVision', 'href' => '/?section=roleplay&tab=pipvision', 'route' => true],
     ]],
-    ['key' => 'world-quests', 'label' => 'World & Quests', 'aria' => 'World and quest pages', 'items' => [
+    ['key' => 'world-quests', 'label' => 'World', 'aria' => 'World pages', 'items' => [
         ['key' => 'backgroundlife', 'icon' => '🗺️', 'label' => 'Background Life', 'href' => '/?section=roleplay&tab=backgroundlife', 'route' => true],
-        ['key' => 'questgen', 'icon' => '🧭', 'label' => 'AI Quests', 'href' => '/?section=roleplay&tab=questgen', 'route' => true],
     ]],
 ];
 
@@ -150,7 +149,7 @@ $navigation['synth'] = [
     ['key' => 'playthrough', 'menu' => 'world', 'label' => 'Playthrough', 'items' => array_merge(
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
         $pick(['settings'], ['player']),
-        $pick(['roleplay'], ['events', 'responselog', 'memory', 'diaries', 'bardsongs', 'backgroundlife', 'pipvision', 'questgen'])
+        $pick(['roleplay'], ['events', 'responselog', 'memory', 'diaries', 'bardsongs', 'backgroundlife', 'pipvision'])
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => $pick(['settings', 'hub'],
         ['npc', 'narration', 'npcbio', 'factions'])],

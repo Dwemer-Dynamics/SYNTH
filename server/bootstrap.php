@@ -232,18 +232,27 @@ final class Bootstrap
         return RuntimeConfig::get('gameRequest');
     }
 
-    // conf.sample.php then conf.php in one isolated scope, without writing runtime globals. Only upper-case
-    // configuration names are kept, and anything the files print is discarded so it cannot corrupt a JSON answer.
+    // conf.sample.php, then optional config/config.inc.php (ConfigFile), then optional legacy conf.php in one
+    // isolated scope, without writing runtime globals. Only upper-case configuration names are kept, and anything the
+    // files print is discarded so it cannot corrupt a JSON answer.
     public static function readConfiguration(string $root): array
     {
-        $files = array_values(array_filter([$root.'/conf/conf.sample.php', $root.'/conf/conf.php'], 'is_file'));
+        $root = rtrim($root, '/' . DIRECTORY_SEPARATOR);
+        require_once __DIR__ . '/managers/ConfigManager/ConfigFile.php';
+        $fileVars = \Synth\Managers\ConfigManager\ConfigFile::legacyVariables($root);
+        $sample = $root . '/conf/conf.sample.php';
+        $legacy = $root . '/conf/conf.php';
         ob_start();
         try {
-            $config = (static function (array $__files): array {
-                foreach ($__files as $__file) require $__file;
-                unset($__files, $__file);
+            $config = (static function (string $__sample, array $__fileVars, string $__legacy): array {
+                if (is_file($__sample)) require $__sample;
+                foreach ($__fileVars as $__k => $__v) {
+                    $$__k = $__v;
+                }
+                if (is_file($__legacy)) require $__legacy;
+                unset($__sample, $__fileVars, $__legacy, $__k, $__v);
                 return get_defined_vars();
-            })($files);
+            })($sample, $fileVars, $legacy);
         } finally {
             ob_end_clean();
         }

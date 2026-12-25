@@ -211,8 +211,6 @@ $sectionPages = [
         'pipvision' => ['template' => 'roleplay-pipvision.twig', 'menu' => 'playthrough', 'tab' => 'pipvision', 'no_store' => true],
         // CHIM's Songs tab over the song repertoire (managers/DialogueManager/SongLibrary).
         'bardsongs' => ['template' => 'roleplay-bard-songs.twig', 'menu' => 'playthrough', 'tab' => 'bardsongs', 'no_store' => true],
-        // P23: the AI Quest Manager, over /api/v1/edit/quests (managers/QuestManager/AuthoredQuests).
-        'questgen' => ['template' => 'roleplay-quests.twig', 'menu' => 'playthrough', 'tab' => 'questgen', 'no_store' => true],
         // P28/P32: Background Life, one page as in CHIM: the map with the roster beside it, and History (bgl_tab=history).
         'backgroundlife' => ['template' => 'roleplay-bgl.twig', 'menu' => 'playthrough', 'tab' => 'backgroundlife', 'no_store' => true],
     ],
