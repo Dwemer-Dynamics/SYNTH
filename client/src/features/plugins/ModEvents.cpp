@@ -8,6 +8,18 @@
 
 namespace synth {
 
+    namespace {
+        // SYNTH itself emits SettingsChanged from PluginSync; external plugins may not spoof it.
+        bool isReservedModEventName(std::string_view argName) noexcept {
+            std::string folded;
+            folded.reserve(argName.size());
+            for (const char c : argName) {
+                folded.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c);
+            }
+            return folded == "settingschanged" || folded == "settings_changed";
+        }
+    }
+
     ModEvents& ModEvents::get() {
         static ModEvents instance;
         return instance;
@@ -17,6 +29,7 @@ namespace synth {
                                     core::SnapshotClock::time_point argNow) {
         // Same rules the encoder and the server apply, checked here so a caller hears about a bad event at once.
         if (!core::valid_mod_event_id(argSource) || !core::valid_mod_event_id(argName) ||
+            isReservedModEventName(argName) ||
             !core::valid_mod_event_text_bytes(argText) || !json::detail::valid_utf8(argText)) {
             return INVALID;
         }
