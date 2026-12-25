@@ -951,7 +951,7 @@ void pump_runtime_impl(bool& dub_checked) {
         }
     }
     const bool pause_for_prisma = (flat_menu::active() && !flat_menu::startup_active() && !flat_menu::interact_resuming()) ||
-        flat_plugins_view::active() || flat_server_page::active() || flat_confirmation_view::active();
+        flat_plugins_view::active() || flat_server_page::active() || flat_confirmation_view::pauses_game();
     synth::adapters::FlatMenuPause::sync(lifecycle.state() == synth::adapters::LifecycleState::ready &&
         (pause_for_prisma || synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open()));
     // Local options are readable even before a world/session is ready. No engine capture here.

@@ -1108,34 +1108,38 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 }
 
                 if (action_name == "hypnosis" || action_name == "hypnosisUndo" || action_name == "smartWait") {
-                    std::string wire_text;
-                    if (action_name == "hypnosisUndo") {
-                        wire_text = "/hypnosis undo";
-                    } else if (action_name == "hypnosis") {
-                        const auto* txt = parsed.find("text");
-                        if (txt && txt->is_string() && !txt->as_string().empty()) {
-                            wire_text = "/hypnosis " + txt->as_string();
-                        }
-                    } else {
-                        const auto* txt = parsed.find("text");
-                        if (txt && txt->is_string() && !txt->as_string().empty()) {
-                            wire_text = "/narrator wait " + txt->as_string();
-                        }
-                    }
                     bool accepted = false;
-                    if (!wire_text.empty() && client::PlayerDialogue::text_within_bounds(wire_text)) {
-                        auto draft = target;
-                        if (const auto* rid_field = parsed.find("rid");
-                            rid_field && std::holds_alternative<std::uint64_t>(rid_field->storage())) {
-                            const auto rid_idx = rid_field->as_uint64();
-                            if (rid_idx >= 1 && rid_idx <= rows.size()) {
-                                const auto form = rows[static_cast<std::size_t>(rid_idx - 1)].form;
-                                const auto found = std::ranges::find(frozen, form, &Target::form_id);
-                                if (found != frozen.end()) draft = *found;
+                    if (owner && scene) {
+                        const bool was_paused = owner->runtime_paused();
+                        const bool unpause_for_action = was_paused;
+                        if (unpause_for_action) owner->set_runtime_paused(false);
+                        if (action_name == "hypnosisUndo") {
+                            accepted = owner->hypnosis_undo(scene);
+                        } else if (action_name == "hypnosis") {
+                            const auto* txt = parsed.find("text");
+                            if (txt && txt->is_string() && !txt->as_string().empty() &&
+                                client::PlayerDialogue::text_within_bounds(txt->as_string())) {
+                                auto draft = target;
+                                if (const auto* rid_field = parsed.find("rid");
+                                    rid_field && std::holds_alternative<std::uint64_t>(rid_field->storage())) {
+                                    const auto rid_idx = rid_field->as_uint64();
+                                    if (rid_idx >= 1 && rid_idx <= rows.size()) {
+                                        const auto form = rows[static_cast<std::size_t>(rid_idx - 1)].form;
+                                        const auto found = std::ranges::find(frozen, form, &Target::form_id);
+                                        if (found != frozen.end()) draft = *found;
+                                    }
+                                }
+                                accepted = owner->hypnosis_apply(scene, txt->as_string(),
+                                    draft.form_id != 0 ? &draft : nullptr);
+                            }
+                        } else {
+                            const auto* txt = parsed.find("text");
+                            if (txt && txt->is_string() && !txt->as_string().empty() &&
+                                client::PlayerDialogue::text_within_bounds(txt->as_string())) {
+                                accepted = owner->smart_wait_hold(txt->as_string());
                             }
                         }
-                        draft.conversation_mode.clear();
-                        accepted = submit(scene, draft, std::move(wire_text), false);
+                        if (!accepted && unpause_for_action) owner->set_runtime_paused(true);
                     }
                     if (!view || epoch != serial) return true;
                     const auto reply = json::write(json::Value::Object{
