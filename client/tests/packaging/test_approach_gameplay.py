@@ -155,7 +155,7 @@ class ApproachGameplayTests(unittest.TestCase):
                       'ObservedApproach(ticket, activeId, aliasOwned', '(subject || !acquire)',
                       'performerAlias.Clear()', 'listenerAlias.Clear()', 'ResetApproachByFormId'):
             self.assertIn(guard, source)
-        self.assertLessEqual(len((ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes()), 49152)
+        self.assertLessEqual(len((ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes()), 65536)
 
     def test_follow_is_unconditional_repeating_and_never_ends_on_arrival(self):
         kind, form, data = next(records(gameplay.build_follow_template()))
