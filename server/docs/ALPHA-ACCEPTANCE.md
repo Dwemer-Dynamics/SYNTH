@@ -1258,7 +1258,7 @@ Check Hello, On my left, To my right and Behind me with and without punctuation.
       the article CSV remains byte-for-byte unchanged.
 - [ ] Manual lore review of the 193 NPC person articles (catalogue `content-v5-2026-12-11`):
       the per-topic `uncertainties` in `data/fallout_worldknowledge_sources.jsonl` list the open points.
-- [ ] In game, check the 221 subject-bound person articles (catalogue `content-v6-2026-12-20`): a named NPC
+- [ ] In game, check the 332 subject-bound person articles (catalogue `content-v8-2026-12-24`): a named NPC
       never receives its own article (`own_subject` in the World Knowledge trace) and reads its home and
       faction articles through its reader tags (`data/fallout_worldknowledge_subjects.csv`).
 - [ ] Equipment additions: review 201 importable physical descriptions and 43

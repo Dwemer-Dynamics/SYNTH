@@ -81,10 +81,10 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
         $versions = array_map(static fn (array $r): string => (string) $r['version'], is_array($migrations) ? $migrations : []);
         self::assertSame(['Synth\\Migrations\\Version00000000000001'], $versions);
 
-        // All 1,014 factory articles have deterministic 64-hex row_sha256 matching WorldKnowledgeImporter::rowSha256().
+        // All 1,125 factory articles have deterministic 64-hex row_sha256 matching WorldKnowledgeImporter::rowSha256().
         $factoryCount = (int) ($db->fetchOne("SELECT COUNT(*) AS c FROM public.core_worldknowledge_article WHERE source_kind = 'factory' AND is_active")['c'] ?? 0);
         $missingSha = (int) ($db->fetchOne("SELECT COUNT(*) AS c FROM public.core_worldknowledge_article WHERE source_kind = 'factory' AND is_active AND (row_sha256 = '' OR row_sha256 !~ '^[a-f0-9]{64}$')")['c'] ?? -1);
-        self::assertSame(1014, $factoryCount);
+        self::assertSame(1125, $factoryCount);
         self::assertSame(0, $missingSha);
 
         $sample = $db->fetchOne("SELECT canonical_topic, aliases, retrieval_phrases, topic_desc, knowledge_class, topic_desc_basic, knowledge_class_basic, tags, category, row_sha256 FROM public.core_worldknowledge_article WHERE source_kind = 'factory' AND canonical_topic = 'diamond_city' LIMIT 1");
@@ -102,22 +102,22 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
         ]);
         self::assertSame($expectedSha, (string) $sample['row_sha256']);
 
-        // K3 bindings from fallout_worldknowledge_subjects.csv (424 rows -> 423 unique base-record keys + 154 reader-tag topics).
+        // K3 and K14a bindings from fallout_worldknowledge_subjects.csv (535 rows -> 534 unique base-record keys + 155 reader-tag topics).
         $subjectCount = WorldKnowledgeSubjectDao::current($db)->count();
         $readerTagCount = WorldKnowledgeReaderTagsDao::current($db)->count();
-        self::assertSame(423, $subjectCount);
-        self::assertSame(154, $readerTagCount);
+        self::assertSame(534, $subjectCount);
+        self::assertSame(155, $readerTagCount);
 
         // Catalog state singleton records primary catalog and subjects supplement.
         $status = WorldKnowledgeCatalogState::status($db);
         self::assertSame('imported', $status['status']);
         self::assertSame('fallout-4-starter-official', $status['catalog_id']);
-        self::assertSame(1014, $status['package_row_count']);
-        self::assertSame(1014, $status['stored_articles']);
-        self::assertSame(423, $status['subject_bindings']);
-        self::assertSame(154, $status['reader_tag_topics']);
+        self::assertSame(1125, $status['package_row_count']);
+        self::assertSame(1125, $status['stored_articles']);
+        self::assertSame(534, $status['subject_bindings']);
+        self::assertSame(155, $status['reader_tag_topics']);
         self::assertArrayHasKey('subjects', $status['supplements']);
-        self::assertSame(424, $status['supplements']['subjects']['csv_row_count']);
+        self::assertSame(535, $status['supplements']['subjects']['csv_row_count']);
     }
 
     public function testBaselineSchemaInstallsWorldKnowledgeTablesEffectiveViewAndIdempotentMigrate(): void
@@ -703,10 +703,10 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
         self::assertIsArray($activeCatalog);
         self::assertSame('content-v7-probe-test', $activeCatalog['catalog_version']);
 
-        // All 1,014 articles remain 100% visible across effective view, dashboard count, search index, and targeted retrieval.
+        // All 1,125 articles remain 100% visible across effective view, dashboard count, search index, and targeted retrieval.
         $effectiveCount = (int) ($db->fetchOne("SELECT COUNT(*) AS c FROM synth.worldknowledge_effective WHERE source_kind = 'factory'")['c'] ?? 0);
-        self::assertSame(1014, $effectiveCount);
-        self::assertSame(1014, $articleDao->dashboardFactoryCount());
+        self::assertSame(1125, $effectiveCount);
+        self::assertSame(1125, $articleDao->dashboardFactoryCount());
 
         $index = \synthWorldKnowledgeFetchSearchIndex($db);
         $indexByTopic = array_column($index, null, 'canonical_topic');
@@ -776,10 +776,10 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
         self::assertSame('far_harbor-v1', $suppResult['catalog_version']);
         self::assertSame(2, $suppResult['inserted']);
 
-        // Primary (1,014) + supplement (2) = 1,016 articles all visible concurrently.
+        // Primary (1,125) + supplement (2) = 1,127 articles all visible concurrently.
         $effectiveWithSupp = (int) ($db->fetchOne("SELECT COUNT(*) AS c FROM synth.worldknowledge_effective WHERE source_kind = 'factory'")['c'] ?? 0);
-        self::assertSame(1016, $effectiveWithSupp);
-        self::assertSame(1016, $articleDao->dashboardFactoryCount());
+        self::assertSame(1127, $effectiveWithSupp);
+        self::assertSame(1127, $articleDao->dashboardFactoryCount());
 
         $indexWithSupp = array_column(\synthWorldKnowledgeFetchSearchIndex($db), null, 'canonical_topic');
         self::assertArrayHasKey('diamond_city', $indexWithSupp);
@@ -820,7 +820,7 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
         ], $now, 'far_harbor', $db);
         self::assertSame(1, $suppV2Result['updated']);
         self::assertSame(1, $suppV2Result['unchanged']);
-        self::assertSame(1016, $articleDao->dashboardFactoryCount());
+        self::assertSame(1127, $articleDao->dashboardFactoryCount());
     }
 
     /**
@@ -874,11 +874,11 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
         $serverRoot = dirname(__DIR__, 2);
         $syncReport = CatalogSync::sync($db, $serverRoot, false);
         self::assertTrue($syncReport['readiness']['ready']);
-        self::assertSame(423, $syncReport['readiness']['counts']['worldknowledge_subjects']);
-        self::assertSame(154, $syncReport['readiness']['counts']['worldknowledge_reader_tags']);
+        self::assertSame(534, $syncReport['readiness']['counts']['worldknowledge_subjects']);
+        self::assertSame(155, $syncReport['readiness']['counts']['worldknowledge_reader_tags']);
         $wkStatus = WorldKnowledgeCatalogState::status($db);
-        self::assertSame(423, $wkStatus['subject_bindings']);
-        self::assertSame(154, $wkStatus['reader_tag_topics']);
+        self::assertSame(534, $wkStatus['subject_bindings']);
+        self::assertSame(155, $wkStatus['reader_tag_topics']);
         self::assertArrayHasKey('subjects', $wkStatus['supplements']);
     }
 
