@@ -10,7 +10,8 @@ the stored readables, and companion reading aloud. Client side: the SYNTH reposi
 - `ReadingEvent::validate()` checks a `payload.reading_event` against the closed contract.
 - `ReadingEvent::isOffered()` and `isAllowedOn()` say whether an init or an event may use it (v2 with the capability listed,
   plus `context.vr_observations.v1` on VR 1.2.72 for magazine titles only).
-- `ReadingEvent::describe()` writes the prompt sentence, quoting the text as game content.
+- `ReadingEvent::describe()` writes the prompt sentence, quoting the text as game content. A holotape is "played",
+  with its transcript when the client found one, or its title alone.
 - `ReadingHistory::persist()` stores the text once in `core_readable` and writes one `reading_event` row in the
   existing observation timeline, naming the `readable_id`.
 - `RecentReads::knowledge()` and `legacyPrompt()` render the `<recent_reads>` block for a companion that was present
@@ -58,7 +59,7 @@ read, a note is a personal item.
 | `terminal` | yes | yes |
 | `note` | only through an explicit note share (readable-notes design) | yes, by the share's recipient |
 | `magazine` | yes | no: next to no text, so the NPC comments instead |
-| `holotape` | no: title-only history mention, it already speaks | no |
+| `holotape` | no: history mention only (title, plus the transcript its forms hold), it already speaks | no |
 | `book` | yes (mod content; vanilla Fallout 4 has almost none) | yes |
 
 ## Storage
@@ -125,8 +126,8 @@ Whisper, Close or Shout, with a Normal audience, outside Auto Chat.
   and no model call is made.
 
 Not done (chevo has them): an inventory check through the game and `/talk` native turns. Unlike chevo, the reading
-does not continue on its own after a remark. Capture of anything read from the Pip-Boy is a
-client gap (see the SYNTH repository's `docs/design/READING-EVENTS.md`).
+does not continue on its own after a remark. Holotapes played from the Pip-Boy arrive like terminal-launched ones;
+books read from the Pip-Boy depend on the flat BookMenu hook (see `client/docs/design/READING-EVENTS.md`).
 
 ## Notes
 

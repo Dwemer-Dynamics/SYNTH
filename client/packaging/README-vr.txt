@@ -205,8 +205,8 @@ None of this has been verified in a headset.
 
 [VRContext] (all off by default; the game addresses they need are checked at load, but
 none has been tried in a headset)
-  ReadingText   false. When you open a book in the world, NPCs learn its title and text,
-                as on flat. Needs VR Address Library v1.14.0 or newer and a server that
+  ReadingText   false. When you open a book in the world or play a holotape, NPCs learn
+                its title and text, as on flat. Needs VR Address Library v1.14.0 or newer and a server that
                 grants it. Paper notes stay private. Books read from the Pip-Boy are not
                 reported.
   SaveRollback  false. After you load a save that is older than your latest conversations,

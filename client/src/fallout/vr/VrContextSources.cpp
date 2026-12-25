@@ -1,5 +1,6 @@
 #include "fallout/vr/VrContextSources.h"
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/holotape_reading.hpp"
 #include "core/vr_native_context.hpp"
 
 #include <algorithm>
@@ -57,6 +58,7 @@ void VrBookReads::reset() {
     terminal_open_ = false;
     terminal_mode_ = -1;
     terminal_key_.clear();
+    holotapes_.reset();
 }
 
 std::string VrBookReads::text_of(const RE::BGSLocalizedString& value) {
@@ -148,12 +150,8 @@ std::optional<core::ReadingEvent> VrBookReads::poll_terminal(RE::UI& ui, Clock::
     if (is_holotape) {
         auto* note = chosen->selectionResult.holotape;
         if (!note) return std::nullopt;
-        std::string transcript;
-        if (note->type == RE::BGSNote::NOTE_TYPE::kTerminal) {
-            if (const auto* holo_terminal = note->GetNoteTerminal()) transcript = terminal_screen_text(*holo_terminal);
-        }
         return make_reading(core::ReadingKind::holotape, *note, RE::TESFullName::GetFullName(*note, true),
-                            transcript, argNow);
+                            holotape_reading::transcript(*note), argNow);
     }
 
     const auto* display = chosen->selectionResult.displayText;
@@ -185,7 +183,13 @@ std::optional<core::ReadingEvent> VrBookReads::poll(Clock::time_point argNow) {
                 return reading;
         }
     }
-    return poll_terminal(*ui, argNow);
+    auto reading = poll_terminal(*ui, argNow);
+    // Always polled so its state stays current; a start in the same pump as another reading is dropped.
+    auto* played = holotapes_.poll(ui->GetMenuOpen(RE::BSFixedString{"TerminalMenu"}));
+    if (!reading && played)
+        reading = make_reading(core::ReadingKind::holotape, *played, RE::TESFullName::GetFullName(*played, true),
+                               holotape_reading::transcript(*played), argNow);
+    return reading;
 }
 
 RE::BSEventNotifyControl VrBookReads::ProcessEvent(const RE::TESActivateEvent& argEvent,
