@@ -209,6 +209,7 @@ struct WorldState final {
     std::optional<SceneIdentity> scene;
     std::optional<LocationIdentity> location_ref;
     std::optional<LocationAncestry> location_ancestry;
+    bool radstorm{};  // Outdoors under one of the radstorm weathers in core/radstorm_weather.hpp.
 };
 
 struct LoadedPlugin final {

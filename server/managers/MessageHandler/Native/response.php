@@ -806,6 +806,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $speechEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isSpeechOffered($event);
     // A place the player discovered (location_discovered): only for a client that listed discovery.v1.
     $discoveryEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isDiscoveryOffered($event);
+    // A radstorm starting or ending, and world.radstorm: only for a flat client that listed radstorm.v1.
+    $radstormEvents=$worldEvents && \Synth\Managers\ContextManager\WorldEvent::isRadstormOffered($event);
     // Record Pickups Worth At Least: only for a client that listed context.pickup_minimum.v1.
     $pickupMinimum=$worldEvents ? \Synth\Managers\ContextManager\WorldEvent::pickupMinimumFor($event) : null;
     // Actions other mods registered with the client (PluginActions): any v2 lane that listed the capability.
@@ -974,6 +976,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($magazineEvents) $statusPayload['magazine_events'] = true;
     if ($speechEvents) $statusPayload['speech_events'] = true;
     if ($discoveryEvents) $statusPayload['discovery_events'] = true;
+    if ($radstormEvents) $statusPayload['radstorm_events'] = true;
     if ($pickupMinimum !== null) $statusPayload['pickup_min_caps'] = $pickupMinimum;
     if ($pluginActions) $statusPayload['plugin_actions'] = true;
     if ($actionBeforeReply) $statusPayload['action_before_reply'] = true;

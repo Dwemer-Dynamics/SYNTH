@@ -22,7 +22,8 @@ final class WorldEventComment
     // The world_events kinds that get a comment; each is a row of EventCommentCatalog.
     public const KINDS = ['downed', 'fast_travel', 'container_exchange', 'item_picked_up', 'furniture_used', 'location_cleared',
         'terminal_hacked', 'lock_picked', 'items_crafted', 'settlement_built', 'items_harvested', 'player_addicted',
-        'object_activated', 'player_perk_gained', 'player_illness', 'player_magazine_read', 'player_speech_challenge'];
+        'object_activated', 'player_perk_gained', 'player_illness', 'player_magazine_read', 'player_speech_challenge',
+        'weather_radstorm_started'];
     public const FRESH_MS = 60000;
 
     /**

@@ -3,6 +3,7 @@
 #include "fallout/detail/runtime_base.hpp"
 #include "core/actor_discovery_scan.hpp"
 #include "core/player_event_sampler.hpp"
+#include "core/radstorm_weather.hpp"
 
 #include <F4SE/F4SE.h>
 #include <RE/Fallout.h>
@@ -227,6 +228,15 @@ private:
     return result;
 }
 
+// Whether a weather is one of the listed radstorms, matched by its defining plugin and plugin-local FormID.
+[[nodiscard]] inline bool radstorm_weather(const RE::TESWeather& weather) {
+    const auto* file = weather.GetFile(0);
+    if (file == nullptr) return false;
+    const auto id = weather.GetFormID();
+    const auto local = (id >> 24) == 0xFEU ? id & 0x0FFFU : id & 0x00FFFFFFU;
+    return core::radstorm_weather(file->GetFilename(), local);
+}
+
 [[nodiscard]] inline std::optional<core::WorldState> world_state(
     RE::PlayerCharacter& player, std::uint64_t ticks, const std::vector<core::LoadedPlugin>& plugins) {
     auto* cell = player.GetParentCell();
@@ -245,9 +255,11 @@ private:
     if (cell_name.empty()) cell_name = form_fallback(*cell);
     if (location.empty()) location = !worldspace.empty() ? worldspace : cell_name;
     std::string weather;
+    bool radstorm = false;
     if (!interior) {
         if (const auto* sky = RE::Sky::GetSingleton(); sky != nullptr && sky->currentWeather != nullptr) {
             weather = form_fallback(*sky->currentWeather);
+            radstorm = radstorm_weather(*sky->currentWeather);
         }
     }
     const auto* cell_file = cell->GetFile(0);
@@ -267,7 +279,7 @@ private:
                             std::move(weather), interior, ticks,
                             scene.valid(interior) ? std::optional{std::move(scene)} : std::nullopt,
                             location_ref.valid() ? std::optional{std::move(location_ref)} : std::nullopt,
-                            std::move(ancestry)};
+                            std::move(ancestry), radstorm};
 }
 
 [[nodiscard]] inline std::vector<core::LoadedPlugin> loaded_plugins() {

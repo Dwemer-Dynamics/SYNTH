@@ -738,6 +738,12 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
   - `location_discovered`: `object` (the BGSLocation whose map marker the player can now travel to); no `actor`, `count` or
     `rank`. The flat client compares map markers every few seconds, so one place is one event; places already found when a
     save loads are not reported.
+- Radstorms (2026-12-24), flat only, with capability `context.world_events.radstorm.v1` (listed after discovery.v1, only
+  for a server that advertised 256 capabilities) and an init status carrying `radstorm_events: true`.
+  - `weather_radstorm_started` and `weather_radstorm_ended`: no fields beside `event_id`, `kind` and `age_ms`. One storm
+    is one start and one end; a save loaded mid-storm reports no start.
+  - `world.radstorm`: `true`, present only while the player stands outdoors (`interior: false`) under a listed radstorm
+    weather. Omitted otherwise.
 - Pickup minimum (2026-12-23), only with capability `context.pickup_minimum.v1` (listed last, only for a server that
   advertised 256 capabilities). An accepted init (`init_*_accepted`) then carries `pickup_min_caps` (0 to 100000), read
   once per init. The flat client leaves out an `item_picked_up` whose base value times count is lower; keys, notes and

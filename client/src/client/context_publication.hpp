@@ -593,6 +593,11 @@ public:
         if (variant == core::RuntimeVariant::flat && world_events_available && capabilities_max >= 256 &&
             result.size() + 2 <= capabilities_max)
             result.insert(result.end(), {"context.world_events.discovery.v1", "context.pickup_minimum.v1"});
+        // Radstorm start and end, and world.radstorm, after the server's radstorm_events grant. Same guarded tail; VR never
+        // lists it.
+        if (variant == core::RuntimeVariant::flat && world_events_available && capabilities_max >= 256 &&
+            result.size() < capabilities_max)
+            result.push_back("context.world_events.radstorm.v1");
         // VR 256-capability tail (A107-VR1 + A107-VR2): appended only once the server advertised capabilities_max >= 256
         // so a saturated 128-cap first-launch VR init never drops protocol.capabilities_max.v1, agents.deactivate.v1,
         // music.performance.v1 or context.actor_factions.
@@ -1139,7 +1144,8 @@ public:
                                                  snapshot.world()->interior,
                                                  snapshot.world()->game_time_ticks, snapshot.world()->scene,
                                                  snapshot.world()->location_ref,
-                                                 snapshot.world()->location_ancestry}}
+                                                 snapshot.world()->location_ancestry,
+                                                 snapshot.world()->radstorm && client_.radstorm_events_ready()}}
                                            : std::nullopt,
                                        active_quests, nearby_items, points_of_interest,
                                        {}, cancellation, checkpoint_.binding().loaded_context, snapshot.active_quests_observation(),

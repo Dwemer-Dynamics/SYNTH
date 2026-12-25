@@ -567,6 +567,10 @@ public:
     [[nodiscard]] bool discovery_events_ready() const noexcept {
         return discovery_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
     }
+    // Radstorm start and end (weather_radstorm_*) and world.radstorm: world events plus the radstorm_events grant.
+    [[nodiscard]] bool radstorm_events_ready() const noexcept {
+        return radstorm_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
+    }
     // The server's Record Pickups Worth At Least from this session's accepted init; 0 (every pickup) without one.
     [[nodiscard]] std::uint32_t pickup_min_caps() const noexcept { return pickup_min_caps_.load(std::memory_order_acquire); }
     // agents.deactivate.v1: flat and VR v2 sessions granted manual deactivation and playthrough sync.
@@ -845,6 +849,7 @@ public:
             magazine_events_negotiated_.store(false, std::memory_order_release);
             speech_events_negotiated_.store(false, std::memory_order_release);
             discovery_events_negotiated_.store(false, std::memory_order_release);
+            radstorm_events_negotiated_.store(false, std::memory_order_release);
             pickup_min_caps_.store(0, std::memory_order_release);
             plugin_actions_negotiated_.store(false, std::memory_order_release);
             action_before_reply_negotiated_.store(false, std::memory_order_release);
@@ -1134,6 +1139,9 @@ public:
             discovery_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->discovery_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.discovery.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
+            radstorm_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->radstorm_events &&
+                std::ranges::find(options_.capabilities,"context.world_events.radstorm.v1")!=options_.capabilities.end(),
+                std::memory_order_release);
             pickup_min_caps_.store(world_events_negotiated_.load(std::memory_order_acquire) &&
                 std::ranges::find(options_.capabilities,"context.pickup_minimum.v1")!=options_.capabilities.end()
                 ? status->pickup_min_caps.value_or(0) : 0U, std::memory_order_release);
@@ -1419,6 +1427,9 @@ public:
             if (!discovery_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
                     return core::world_event_discovery_kind(value.event.kind); }))
                 throw std::invalid_argument{"server did not acknowledge discovery world event support"};
+            if (!radstorm_events_ready() && std::ranges::any_of(world_events, [](const auto& value) {
+                    return core::world_event_radstorm_kind(value.event.kind); }))
+                throw std::invalid_argument{"server did not acknowledge radstorm world event support"};
             if (cancellation.generation().valid() && cancellation.generation().value() != generation_)
                 throw std::invalid_argument{"context owner belongs to another runtime generation"};
             if (sequence == 0) sequence = publication_sequence_ + 1;
@@ -3683,6 +3694,7 @@ private:
     std::atomic_bool magazine_events_negotiated_{};
     std::atomic_bool speech_events_negotiated_{};
     std::atomic_bool discovery_events_negotiated_{};
+    std::atomic_bool radstorm_events_negotiated_{};
     std::atomic<std::uint32_t> pickup_min_caps_{};
     std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool action_before_reply_negotiated_{};

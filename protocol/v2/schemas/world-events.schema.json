@@ -100,6 +100,8 @@
             "player_magazine_read",
             "player_speech_challenge",
             "location_discovered",
+            "weather_radstorm_started",
+            "weather_radstorm_ended",
             "items_transferred"
           ]
         },
@@ -537,6 +539,37 @@
           "else": {
             "properties": {
               "outcome": false
+            }
+          }
+        },
+        {
+          "$comment": "radstorm: a radstorm began or ended where the player stands outdoors; no fields beside event_id, kind and age_ms",
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "weather_radstorm_started",
+                  "weather_radstorm_ended"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "actor": false,
+              "object": false,
+              "count": false,
+              "rank": false,
+              "outcome": false,
+              "given": false,
+              "taken": false,
+              "items": false,
+              "truncated": false,
+              "crime": false,
+              "witnesses": false,
+              "game_hours": false,
+              "destination": false,
+              "trade": false
             }
           }
         },

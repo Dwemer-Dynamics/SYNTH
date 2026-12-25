@@ -38,6 +38,7 @@ schema `protocol/v2/schemas/world-events.schema.json`. Server: `server/docs/WORL
 
 | `player_speech_challenge` | sent after `speech_events` (same setting) | rides on `FlatVanillaDialogue`: each new eligible NPC line goes to `src/fallout/flat/flat_speech_challenge_events.hpp`, which reads that INFO's own condition list. Fallout4.esm keeps the challenge level (`INCC`) on the player's choice INFO and the result on the NPC's reply INFO as a `GetSpeechChallengeSuccessLevel` condition (== 1 success, == 0 failure, about 750 vanilla INFOs). One such AND condition with a literal value makes one event: `actor` is the speaker, `outcome` `succeeded` or `failed`. A reply with no conditions counts as `failed` only when it is its topic's lone fallback: every other INFO in the topic is a success reply, at most 16 INFOs, no shared response, and not one of five vanilla replies that also answer a non-challenge choice (170 Fallout4.esm topics). Needs the observed-dialogue sampler running (server `observed_dialogue` grant); the same 10-second load settle; once per INFO per game hour; every hit is logged. Not checked in game yet |
 | `location_discovered` | sent after `discovery_events` (same setting) | the game's discovery event has no pinned source, so `src/fallout/flat/flat_discovery_events.hpp` diffs map markers: 10 seconds after a load it lists every named plugin location's map marker (`MapMarkerRefType` special references, then `worldLocMarker`) and remembers which can be travelled to; every 3 seconds it reads the undiscovered ones again and sends one event per location whose marker turned. More than 8 at once (a console command) is taken as the new baseline and not told. A marker the game has not loaded cannot be read. Not checked in game yet |
+| `weather_radstorm_started`, `weather_radstorm_ended` | sent after `radstorm_events` (not behind `DetailEvents`) | no weather-change event exists, so `src/fallout/flat/flat_radstorm_events.hpp` reads `Sky::currentWeather` every 2 seconds outdoors and matches it against the explicit list in `src/core/radstorm_weather.hpp` (defining plugin + plugin-local FormID: Fallout4.esm 0x1C3D5E, 0x2392A3, 0x222394; DLCCoast.esm 0x0074C6, 0x0247B6; DLCworkshop02.esm 0x000A4F). WTHR records have no radstorm flag or keyword, so a new mod weather is ignored; an override of a listed record still counts. A change counts after two reads in a row agree; indoors the state is held; 10 seconds after a load the first read is only the baseline, so a save loaded mid-storm reports no start. No fields beside `event_id`. Not checked in game yet |
 
 The last eight live in `src/fallout/flat/flat_detail_events.hpp` and need capability `context.world_events.detail.v1` plus
 the server's `status.detail_events: true`, because an older server refuses the whole list over one unknown kind. They
@@ -55,6 +56,12 @@ server took 256 capabilities) and `status.speech_events: true`.
 `location_discovered` needs `context.world_events.discovery.v1` (listed last, only once the server took 256 capabilities)
 and `status.discovery_events: true`. `context.pickup_minimum.v1`, listed beside it, asks for the server's
 `status.pickup_min_caps`; the pickup observer uses the higher of that and `[RpgEvents] PickupMinValue`.
+
+`weather_radstorm_started` and `weather_radstorm_ended` need `context.world_events.radstorm.v1` (listed after
+discovery.v1, only once the server took 256 capabilities) and `status.radstorm_events: true`. The same grant lets the
+world snapshot carry `world.radstorm: true` while the player stands outdoors under a listed radstorm weather; the server
+then adds a radstorm line to the prompt's world block. VR never lists the capability: its world events are a closed
+subset, so radstorms are flat only.
 
 `current_package.procedure` is not added: see "Package procedure" below.
 
@@ -113,7 +120,7 @@ CommonLibF4, so the hooks forward `self/event/source` unchanged and only set a f
 ## Comments on world events
 
 With the flat-only `dialogue.event_comments` (init status `event_comments: true`), an acknowledged `downed`,
-`container_exchange`, `item_picked_up` or `furniture_used` may get one companion remark. After the server acknowledges a
+`container_exchange`, `item_picked_up`, `furniture_used` or `weather_radstorm_started` may get one companion remark. After the server acknowledges a
 batch, the client keeps its most important commentable event for 45 seconds and, on a quiet pump, sends a
 `world_reaction` trigger with that `world:<n>` ID and up to 8 idle NPCs nearby as `candidates` (the crosshair or nearest
 one first, the others nearest first). The server picks who speaks, or no one, under its unprompted-line pacing; the
