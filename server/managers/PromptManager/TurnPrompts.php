@@ -36,6 +36,76 @@ final class TurnPrompts
         ], "info");
     }
 
+    /**
+     * Builds the `player_consumed` prompt table entry: enables a reactive companion comment only when the payload
+     * contains a high-interest Fallout 4 consumable (chem, RadAway/Rad-X, Addictol, Stimpak, strong alcohol), and
+     * suppresses mundane food/water payloads with `dontuse => true`.
+     *
+     * @return array{cue: list<string>, player_request: list<string>, extra: array<string, bool>}
+     */
+    public static function playerConsumedPrompt(string $rawPayload): array
+    {
+        $notable = \Synth\Managers\ContextManager\WorldEventComment::notableConsumablesFromPayload($rawPayload);
+        $payload = json_decode($rawPayload, true);
+        $playerName = is_array($payload)
+            ? trim((string)($payload["player"] ?? (\Synth\Bootstrap::config("PLAYER_NAME") ?? "The Sole Survivor")))
+            : (string)(\Synth\Bootstrap::config("PLAYER_NAME") ?? "The Sole Survivor");
+        if ($playerName === "") {
+            $playerName = "The Sole Survivor";
+        }
+
+        if ($notable !== []) {
+            $comment = \Synth\Managers\ContextManager\WorldEventComment::evaluateConsumableComment($notable, $playerName);
+            $requestText = $comment['text'] ?? ($playerName . " used " . implode(", ", $notable));
+        } elseif (is_array($payload)) {
+            $text = trim((string)($payload["text"] ?? ""));
+            if ($text !== "") {
+                $requestText = $text;
+            } else {
+                $itemNames = [];
+                foreach (($payload["items"] ?? []) as $item) {
+                    if (is_array($item)) {
+                        $name = trim((string)($item["name"] ?? $item["display_name"] ?? ""));
+                        if ($name !== "") {
+                            $itemNames[] = $name;
+                        }
+                    }
+                }
+                if ($itemNames === [] && isset($payload["item"]) && is_array($payload["item"])) {
+                    $name = trim((string)($payload["item"]["name"] ?? $payload["item"]["display_name"] ?? ""));
+                    if ($name !== "") {
+                        $itemNames[] = $name;
+                    }
+                }
+                if ($itemNames === []) {
+                    $requestText = $rawPayload;
+                } elseif (count($itemNames) === 1) {
+                    $requestText = $playerName . " consumed " . $itemNames[0];
+                } elseif (count($itemNames) === 2) {
+                    $requestText = $playerName . " consumed " . $itemNames[0] . " and " . $itemNames[1];
+                } else {
+                    $last = array_pop($itemNames);
+                    $requestText = $playerName . " consumed " . implode(", ", $itemNames) . ", and " . $last;
+                }
+            }
+        } else {
+            $requestText = $rawPayload;
+        }
+
+        $npcName = (string)(\Synth\Bootstrap::config('SYNTH_NAME') ?? 'Companion');
+        $template = (string)(\Synth\Bootstrap::config('TEMPLATE_DIALOG') ?? '');
+
+        return [
+            "cue" => [
+                trim("(" . $npcName . " reacts naturally in character according to their personality to " . $playerName . " using that chem, RadAway, Stimpak, or strong drink. Keep it brief, grounded in Fallout 4 and the current scene. Output spoken dialogue only. No actions.) " . $template),
+            ],
+            "player_request" => [$requestText],
+            "extra" => $notable !== []
+                ? ["full_dialogue_prompt" => true, "disable_actions" => true]
+                : ["dontuse" => true],
+        ];
+    }
+
     // For pages and tools outside a dialogue turn, which required prompt.includes.php once per process: an empty
     // request and no NPC row.
     public static function loadOnce(): void
@@ -393,52 +463,8 @@ final class TurnPrompts
                 "player_request"=>[("(" . \Synth\Bootstrap::config('PLAYER_NAME') . " has picked a lock: {$gameRequest[3]})")],
                 "extra" => []
             ],
-            // Database Prompt (Player Consumed Aid)
-            "player_consumed"=>[
-                "cue"=>[
-                    ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " comments on " . \Synth\Bootstrap::config('PLAYER_NAME') . " consuming an aid, food, drink, chem, or magazine item. Keep it grounded in Fallout 4 and the current scene.) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))
-                ],
-                "player_request"=>[(static function () use ($gameRequest) {
-                    $rawPayload = (string)($gameRequest[3] ?? "");
-                    $payload = json_decode($rawPayload, true);
-                    if (!is_array($payload)) {
-                        return $rawPayload;
-                    }
-                    $text = trim((string)($payload["text"] ?? ""));
-                    if ($text !== "") {
-                        return $text;
-                    }
-                    $playerName = trim((string)($payload["player"] ?? (\Synth\Bootstrap::config("PLAYER_NAME") ?? "The Sole Survivor")));
-                    $itemNames = [];
-                    foreach (($payload["items"] ?? []) as $item) {
-                        if (is_array($item)) {
-                            $name = trim((string)($item["name"] ?? ""));
-                            if ($name !== "") {
-                                $itemNames[] = $name;
-                            }
-                        }
-                    }
-                    if (empty($itemNames) && isset($payload["item"]) && is_array($payload["item"])) {
-                        $name = trim((string)($payload["item"]["name"] ?? ""));
-                        if ($name !== "") {
-                            $itemNames[] = $name;
-                        }
-                    }
-                    if (empty($itemNames)) {
-                        return $rawPayload;
-                    }
-                    if (count($itemNames) === 1) {
-                        $itemText = $itemNames[0];
-                    } elseif (count($itemNames) === 2) {
-                        $itemText = $itemNames[0] . " and " . $itemNames[1];
-                    } else {
-                        $last = array_pop($itemNames);
-                        $itemText = implode(", ", $itemNames) . ", and " . $last;
-                    }
-                    return $playerName . " consumed " . $itemText;
-                })()],
-                "extra" => ["dontuse" => true]
-            ],
+            // Database Prompt (Player Consumed Aid — reactive only for high-interest Fallout 4 chems/RadAway/aid/strong alcohol)
+            "player_consumed"=>self::playerConsumedPrompt((string)($gameRequest[3] ?? "")),
             "location_changed"=>[
                 "cue"=>[("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " " . PromptDefaults::effective('npc_arrival_comment') . " " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))],
                 "player_request"=>[(static function () use ($gameRequest) {

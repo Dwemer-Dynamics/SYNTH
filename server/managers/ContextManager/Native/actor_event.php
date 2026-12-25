@@ -193,8 +193,10 @@ function synthPersistPlayerConsumption($db,array $event,array $batch,array $know
     } else {
         $used=implode(', ',array_map(static fn(array $i): string => $i['display_name'].($i['count']>1 ? ' x'.$i['count'] : ''),$items));
     }
+    $notable=\Synth\Managers\ContextManager\WorldEventComment::notableConsumables($items);
     synth_protocol_persist_observation_history($db,$event,'player_consume',($player!==''?$player:'Player').' uses '.$used.'.',$people,
         strval($payload['world']['location']??''),['schema'=>'synth.player.consume.v1','batch_id'=>$batch['batch_id'],'items'=>$items,
+        'notable_consumables'=>$notable,'reactive_comment_eligible'=>$notable!==[],
         'capture_age_ms'=>$batch['age_ms'],'snapshot_sequence'=>$payload['snapshot_sequence']],intval($payload['world']['game_time_ticks']));
     return $rest;
 }

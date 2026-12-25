@@ -1,5 +1,7 @@
 <?php declare(strict_types=1);
 
+require_once dirname(__DIR__, 2) . '/LibraryManager/ItemInstanceDescriptions.php';
+
 // This projection reads only the caller's owned immutable snapshot. The optional
 // catalog reader receives an item FormID/plugin pair, never an actor name.
 function synth_equipment_prompt_identity_key(array $identity): ?string
@@ -116,6 +118,7 @@ function synth_protocol_equipment_prompt(
                     if ($description !== '') $section .= '<description>' . $description . '</description>';
                 }
             }
+            $modTags = null;
             if ($instanceLookup !== null) {
                 try { $extra = $instanceLookup($item); } catch (Throwable) { $extra = []; }
                 foreach (['named_item' => 320, 'effect' => 200] as $tag => $bytes) {
@@ -123,8 +126,33 @@ function synth_protocol_equipment_prompt(
                     if ($text !== '') $section .= '<' . $tag . ' name="'
                         . synth_equipment_prompt_text((string)($extra[$tag]['name'] ?? ''), 120) . '">' . $text . '</' . $tag . '>';
                 }
+                if (is_array($extra['mod_tags'] ?? null)) {
+                    $modTags = $extra['mod_tags'];
+                }
+            }
+            if ($item['form_type'] === 43) {
+                $tags = $modTags ?? \Synth\Managers\LibraryManager\ItemInstanceDescriptions::weaponModTags($item);
+                $cleanTags = array_values(array_filter(array_map(
+                    static fn ($tag): string => is_string($tag) ? trim($tag) : '',
+                    $tags
+                ), static fn (string $tag): bool => $tag !== ''));
+                if ($cleanTags !== []) {
+                    $tagText = synth_equipment_prompt_text(implode(', ', array_slice($cleanTags, 0, 3)), 160);
+                    if ($tagText !== '') {
+                        $section .= '<mod_tags>' . $tagText . '</mod_tags>';
+                    }
+                }
             }
             $section .= '</' . $type . '>';
+        }
+        if ($role === 'player' && $items !== []) {
+            $attireCues = \Synth\Managers\LibraryManager\ItemInstanceDescriptions::iconicAttireCues($items);
+            if ($attireCues !== []) {
+                $attireText = synth_equipment_prompt_text('Wearing ' . implode('; ', $attireCues) . '.', 220);
+                if ($attireText !== '') {
+                    $section .= "\n<attire_note>" . $attireText . '</attire_note>';
+                }
+            }
         }
         if ($observation === 'unavailable') {
             $section .= "\n<coverage>Equipment was not observed; its identity is unknown.</coverage>";

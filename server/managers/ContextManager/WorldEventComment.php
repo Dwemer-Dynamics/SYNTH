@@ -23,8 +23,16 @@ final class WorldEventComment
     public const KINDS = ['downed', 'fast_travel', 'container_exchange', 'item_picked_up', 'furniture_used', 'location_cleared',
         'terminal_hacked', 'lock_picked', 'items_crafted', 'settlement_built', 'items_harvested', 'player_addicted',
         'object_activated', 'player_perk_gained', 'player_illness', 'player_magazine_read', 'player_speech_challenge',
-        'weather_radstorm_started'];
+        'weather_radstorm_started', EventCommentCatalog::PLAYER_CONSUMED];
     public const FRESH_MS = 60000;
+
+    // High-interest Fallout 4 consumables that warrant a cooldown-gated companion reaction (excludes mundane water/food).
+    private const CONSUMABLE_PATTERNS = [
+        'chem' => '/\b(?:psycho(?:[- ]?jet|buff|tats)?|ultra\s+jet|jet\s+fuel|jet|buff(?:out|jet|tats)|med[- ]?x|(?:berry|grape|orange)?\s*mentats|overdrive|fury|calmex(?:\s+silk)?|day\s+tripper|daddy[- ]?o|x[- ]?cell|mysterious\s+serum|stealth\s+boy)\b/i',
+        'rad_aid' => '/\b(?:rad[- ]?away|rad[- ]?x|addictol|fixer)\b/i',
+        'medical' => '/\b(?:(?:super\s+)?stimpak|refreshing\s+beverage|antibiotics)\b/i',
+        'alcohol' => '/\b(?:whiskey|vodka|bourbon|moonshine|bobrov(?:\'s)?\s+best(?:\s+moonshine)?|dirty\s+wastelander|rum|wine|scotch|gin|tequila|amontillado|firebelly|nuka[- ]?cola\s+dark)\b/i',
+    ];
 
     /**
      * The bound comment, or null when the event is unknown, stale, not commented on, already claimed, or the Sole
@@ -50,10 +58,14 @@ final class WorldEventComment
         }
         $party = json_decode((string) $row['party'], true, flags: JSON_THROW_ON_ERROR);
         $input = $party['input_event'] ?? null;
+        $kind = is_array($input) ? EventCommentCatalog::canonical($input['kind'] ?? null) : null;
         $identity = array_intersect_key($player, array_flip(['form_id', 'origin_plugin', 'playthrough_id']));
         if (($party['schema'] ?? '') !== 'synth.world.event.v1' || ($party['player'] ?? null) != $identity || !is_array($input)
-            || !in_array($input['kind'] ?? null, self::KINDS, true) || !is_int($party['capture_age_ms'] ?? null)
+            || !is_string($kind) || !in_array($kind, self::KINDS, true) || !is_int($party['capture_age_ms'] ?? null)
             || $party['capture_age_ms'] + (float) $row['elapsed_ms'] > self::FRESH_MS || !self::playerCalm($context)) {
+            return null;
+        }
+        if ($kind === EventCommentCatalog::PLAYER_CONSUMED && self::notableConsumablesFromInput($input) === []) {
             return null;
         }
         $first = ProtocolEventDao::current($db)->firstReactionRequestId((string) $event['session_id'], (int) $event['generation'], $eventId, $playthrough);
@@ -64,8 +76,148 @@ final class WorldEventComment
             return null;
         }
 
-        return ['event_id' => $eventId, 'kind' => $input['kind'], 'input_event' => $input,
-            'text' => EventCommentCatalog::fact($input['kind'], self::slots($input, (string) $player['display_name']))];
+        return ['event_id' => $eventId, 'kind' => $kind, 'input_event' => $input,
+            'text' => EventCommentCatalog::fact($kind, self::slots($input, (string) $player['display_name']))];
+    }
+
+    /**
+     * Classifies a Fallout 4 consumable display name into a reactive category ('chem', 'rad_aid', 'medical', 'alcohol'),
+     * or null for mundane food/water/other items that should not trigger companion remarks.
+     */
+    public static function consumableCategory(string $displayName): ?string
+    {
+        $clean = trim($displayName);
+        if ($clean === '') {
+            return null;
+        }
+        foreach (self::CONSUMABLE_PATTERNS as $category => $pattern) {
+            if (preg_match($pattern, $clean) === 1) {
+                return $category;
+            }
+        }
+
+        return null;
+    }
+
+    /** Whether a consumed Fallout 4 item is noteworthy enough for a reactive companion comment. */
+    public static function isNotableConsumable(string $displayName): bool
+    {
+        return self::consumableCategory($displayName) !== null;
+    }
+
+    /**
+     * Filters a list of consumed items (strings or arrays with 'display_name'/'name' and optional 'count') down to
+     * high-interest Fallout 4 chems, RadAway/Rad-X, Addictol, Stimpaks, and strong alcohol.
+     *
+     * @param array<int, mixed> $items
+     * @return list<string>
+     */
+    public static function notableConsumables(array $items): array
+    {
+        $notable = [];
+        $seen = [];
+        foreach ($items as $item) {
+            if (is_string($item)) {
+                $name = trim($item);
+                $count = 1;
+            } elseif (is_array($item)) {
+                $name = trim((string) ($item['display_name'] ?? $item['name'] ?? ''));
+                $count = max(1, (int) ($item['count'] ?? 1));
+            } else {
+                continue;
+            }
+            if ($name === '' || !self::isNotableConsumable($name)) {
+                continue;
+            }
+            $key = strtolower($name);
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $notable[] = $count > 1 ? $name . ' x' . $count : $name;
+        }
+
+        return $notable;
+    }
+
+    /**
+     * Extracts noteworthy consumables from a raw `player_consumed` payload (JSON with items/item/text or plain string).
+     *
+     * @return list<string>
+     */
+    public static function notableConsumablesFromPayload(string $rawPayload): array
+    {
+        $raw = trim($rawPayload);
+        if ($raw === '') {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+        if (is_array($decoded)) {
+            $candidates = [];
+            if (is_array($decoded['items'] ?? null)) {
+                $candidates = array_merge($candidates, $decoded['items']);
+            }
+            if (is_array($decoded['item'] ?? null)) {
+                $candidates[] = $decoded['item'];
+            }
+            if ($candidates !== []) {
+                return self::notableConsumables($candidates);
+            }
+            $text = trim((string) ($decoded['text'] ?? ''));
+
+            return $text !== '' ? self::extractNotableFromText($text) : [];
+        }
+
+        return self::extractNotableFromText($raw);
+    }
+
+    /**
+     * Extracts distinct noteworthy consumable names mentioned inside free-form payload text.
+     *
+     * @return list<string>
+     */
+    private static function extractNotableFromText(string $text): array
+    {
+        $found = [];
+        $seen = [];
+        foreach (self::CONSUMABLE_PATTERNS as $pattern) {
+            if (preg_match_all($pattern, $text, $matches) > 0) {
+                foreach ($matches[0] as $hit) {
+                    $name = trim((string) $hit);
+                    $key = strtolower($name);
+                    if ($name !== '' && !isset($seen[$key])) {
+                        $seen[$key] = true;
+                        $found[] = $name;
+                    }
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Evaluates a consumed-item batch for a reactive companion comment without touching the database.
+     * Returns null when the batch contains only mundane food/water, or a bound comment array otherwise.
+     *
+     * @param array<int, mixed> $items
+     * @return array{kind: string, items: list<string>, text: string}|null
+     */
+    public static function evaluateConsumableComment(array $items, string $playerName): ?array
+    {
+        $notable = self::notableConsumables($items);
+        if ($notable === []) {
+            return null;
+        }
+
+        return [
+            'kind' => EventCommentCatalog::PLAYER_CONSUMED,
+            'items' => $notable,
+            'text' => EventCommentCatalog::fact(EventCommentCatalog::PLAYER_CONSUMED, [
+                'player' => $playerName,
+                'consumed' => self::formatConsumableList($notable),
+            ]),
+        ];
     }
 
     /**
@@ -136,8 +288,43 @@ final class WorldEventComment
             'magazine' => $input['object']['display_name'] ?? '',
             'speech' => isset($input['actor'], $input['outcome'])
                 ? ($input['outcome'] === 'succeeded' ? 'persuade ' : 'fail to persuade ') . $input['actor']['display_name'] : '',
+            'consumed' => self::formatConsumableList(self::notableConsumablesFromInput($input)),
             'hours' => isset($input['game_hours']) ? self::hours((float) $input['game_hours']) : '',
         ];
+    }
+
+    /** @return list<string> */
+    private static function notableConsumablesFromInput(array $input): array
+    {
+        $items = [];
+        if (is_array($input['items'] ?? null)) {
+            $items = array_merge($items, $input['items']);
+        }
+        if (is_array($input['item'] ?? null)) {
+            $items[] = $input['item'];
+        }
+        if (is_array($input['object'] ?? null)) {
+            $items[] = $input['object'];
+        }
+
+        return self::notableConsumables($items);
+    }
+
+    /** @param list<string> $items */
+    private static function formatConsumableList(array $items): string
+    {
+        if ($items === []) {
+            return '';
+        }
+        if (count($items) === 1) {
+            return $items[0];
+        }
+        if (count($items) === 2) {
+            return $items[0] . ' and ' . $items[1];
+        }
+        $last = array_pop($items);
+
+        return implode(', ', $items) . ', and ' . $last;
     }
 
     // Travel time as words: "about 3.5 hours", or "less than an hour".

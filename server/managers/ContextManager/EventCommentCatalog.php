@@ -35,6 +35,7 @@ final class EventCommentCatalog
     public const QUEST_UPDATED = 'quest_updated';
     public const PARTY_CHANGED = 'party_changed';
     public const OVERHEARD = 'overheard_conversation';
+    public const PLAYER_CONSUMED = 'player_consumed';
 
     /** The events, most important first. rank orders events held at the same time (lower wins); cooldown is seconds per playthrough. */
     public const EVENTS = [
@@ -158,10 +159,21 @@ final class EventCommentCatalog
             'label' => 'A radstorm rolls in', 'rank' => 26, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'A radstorm has just rolled in over you and {player}: green lightning, and radiation for anyone caught outside.',
         ],
+        // High-interest chem, RadAway/Rad-X, Stimpak, Addictol or strong alcohol use (mundane water/food filtered out).
+        self::PLAYER_CONSUMED => [
+            'label' => 'Sole Survivor uses a chem, RadAway, Stimpak or strong alcohol', 'rank' => 27, 'cooldown' => 600,
+            'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} use {consumed}.',
+        ],
     ];
 
     // RPG_COMMENTS keys and the event each names.
-    public const ALIASES = ['levelup' => self::LEVEL_UP, 'sleep' => 'woke_up', 'location_changed' => 'location_entered'];
+    public const ALIASES = [
+        'levelup' => self::LEVEL_UP,
+        'sleep' => 'woke_up',
+        'location_changed' => 'location_entered',
+        'player_consume' => self::PLAYER_CONSUMED,
+    ];
 
     // The wording a slot takes when no value was given.
     private const FALLBACKS = [
@@ -192,6 +204,7 @@ final class EventCommentCatalog
         'illness' => 'an illness',
         'magazine' => 'a magazine',
         'speech' => 'try to talk someone round',
+        'consumed' => 'a chem or aid item',
     ];
 
     /** The event an old name now stands for, or the value unchanged. */
