@@ -35,6 +35,7 @@
 #include "fallout/flat/flat_speech_challenge_events.hpp"
 #include "fallout/flat/flat_location_catalog.hpp"
 #include "fallout/flat/flat_discovery_events.hpp"
+#include "fallout/flat/flat_radstorm_events.hpp"
 #include "fallout/commonlib_actions.hpp"
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/musician_performance.hpp"
@@ -1549,6 +1550,7 @@ void pump_runtime_impl(bool& dub_checked) {
             synth::adapters::FlatMagazineEvents::reset();
             synth::adapters::FlatSpeechChallengeEvents::reset();
             synth::adapters::FlatDiscoveryEvents::reset();
+            synth::adapters::FlatRadstormEvents::reset();
             synth::ModEvents::get().open(0);
             for (const auto& change : object_events.container_changes)
                 (void)session->on_object_npc_changed(change.reference_form_id, change.base_form_id);
@@ -1591,6 +1593,9 @@ void pump_runtime_impl(bool& dub_checked) {
             if (session->discovery_events_ready() && session->configuration().behavior.detail_events)
                 synth::adapters::FlatDiscoveryEvents::poll(now,polled.events);
             else synth::adapters::FlatDiscoveryEvents::reset();
+            // Radstorm start and end only after the server's radstorm_events grant.
+            if (session->radstorm_events_ready()) synth::adapters::FlatRadstormEvents::poll(now,polled.events);
+            else synth::adapters::FlatRadstormEvents::reset();
             // Other mods' context events ride in the same batch, after the game's own, within the batch limit.
             auto& mod_events=synth::ModEvents::get();
             mod_events.open(runtime->generation().value());

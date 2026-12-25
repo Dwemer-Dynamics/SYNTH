@@ -78,6 +78,7 @@ const synthSettingsLayout = (() => {
         [['player_perk_gained'], 'Perks You Take', 'NPCs know what you got better at.'],
         [['player_addicted'], 'Addictions', 'NPCs notice when you get hooked on something.'],
         [['player_illness'], 'Illnesses', 'NPCs notice when you fall ill.'],
+        [['weather_radstorm_started', 'weather_radstorm_ended'], 'Radstorms', 'NPCs notice when a radstorm starts and ends.'],
         [['mod_event'], 'Events From Other Mods', 'NPCs remember lines other mods report.'],
     ]};
     const PROFILE_TILES = {list: [
@@ -519,7 +520,8 @@ SynthUi.page('settings', ctx => {
         overheard_conversation: 'Overheard Conversation', location_cleared: 'Location Cleared', terminal_hacked: 'Hacking A Terminal',
         lock_picked: 'Picking A Lock', items_crafted: 'Crafting', settlement_built: 'Building In A Settlement', items_harvested: 'Harvesting Plants',
         player_addicted: 'Getting Addicted', object_activated: 'Using A Switch Or Lever', player_perk_gained: 'Taking A Perk',
-        player_illness: 'Falling Ill', player_magazine_read: 'Reading A Magazine', player_speech_challenge: 'Speech Challenge'};
+        player_illness: 'Falling Ill', player_magazine_read: 'Reading A Magazine', player_speech_challenge: 'Speech Challenge',
+        weather_radstorm_started: 'A Radstorm Rolls In'};
     const BUCKETS = {enabled_sections: 'Top-Level Sections', enabled_character_subsections: 'Character Subsections', enabled_appearance_subsections:
         'Appearance / State Subsections', enabled_general_subsections: 'General Instruction Subsections',
         enabled_world_details: 'World Details', enabled_extra_sections: 'Scene And Story Sections', enabled_added_sections: 'Observed Scene Sections',

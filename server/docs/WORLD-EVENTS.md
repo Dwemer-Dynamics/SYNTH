@@ -71,14 +71,20 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
     `failed`). Quickstart's Simple prompt size ticks it in `WORLD_EVENTS_IGNORED`.
   - A place the player discovered on the map, only from a client that listed `context.world_events.discovery.v1`
     (granted as `status.discovery_events: true`; otherwise refused with HTTP 422): `<Player> discovered <Location>.`
+  - A radstorm starting or ending where the player stands outdoors, only from a flat client that listed
+    `context.world_events.radstorm.v1` (granted as `status.radstorm_events: true`; otherwise refused with HTTP 422):
+    `A radstorm rolled in over <Player>.` or `The radstorm over <Player> passed.` The same grant admits
+    `world.radstorm: true` in the world snapshot; `WorldManager::promptBlock()` then adds
+    `<radstorm>A radstorm is under way.</radstorm>` to the `<world>` block.
 - `PICKUP_MIN_CAPS` (0 by default) goes to a flat client that listed `context.pickup_minimum.v1` as
   `status.pickup_min_caps` in the init acknowledgement. The client drops pickups whose stack is worth less, because the
   server never sees a price. Its own `[RpgEvents] PickupMinValue` still counts: the higher of the two wins.
 
 A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up`, `furniture_used`,
 `location_cleared`, `terminal_hacked`, `lock_picked`, `items_crafted`, `settlement_built`, `items_harvested`,
-`player_addicted`, `object_activated`, `player_perk_gained`, `player_illness`, `player_magazine_read` and
-`player_speech_challenge` (the last twelve only when ticked in `RPG_COMMENTS`; no default list has them) through a
+`player_addicted`, `object_activated`, `player_perk_gained`, `player_illness`, `player_magazine_read`,
+`player_speech_challenge` and `weather_radstorm_started` (the last thirteen only when ticked in `RPG_COMMENTS`; no default
+list has them) through a
 `world_reaction` trigger (`managers/ContextManager/WorldEventComment.php`; see `managers/ContextManager/README.md`).
 
 The flat client infers `fast_travel` from a game-time jump and a move to a far exterior cell (the client

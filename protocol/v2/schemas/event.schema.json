@@ -2142,6 +2142,84 @@
       }
     },
     {
+      "$comment": "radstorm-events: weather_radstorm_started and weather_radstorm_ended need context.world_events.radstorm.v1 on flat",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "world_events"
+            ],
+            "properties": {
+              "world_events": {
+                "contains": {
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "weather_radstorm_started",
+                        "weather_radstorm_ended"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "capabilities": {
+            "contains": {
+              "const": "context.world_events.radstorm.v1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "radstorm-world: world.radstorm needs context.world_events.radstorm.v1 on flat",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "world"
+            ],
+            "properties": {
+              "world": {
+                "required": [
+                  "radstorm"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "capabilities": {
+            "contains": {
+              "const": "context.world_events.radstorm.v1"
+            }
+          }
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "type": {

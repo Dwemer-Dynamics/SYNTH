@@ -42,6 +42,9 @@ enum class WorldEventKind : std::uint8_t {
     // A place whose map marker the player discovered (context.world_events.discovery.v1): sent only once the server
     // granted discovery_events.
     location_discovered,
+    // A radstorm began or ended where the player stands outdoors (context.world_events.radstorm.v1): sent only once the
+    // server granted radstorm_events. Flat only.
+    weather_radstorm_started, weather_radstorm_ended,
     // Direct item/caps transfer with an NPC or vendor (barter or confirmed purchase, optional trade: true).
     items_transferred
 };
@@ -71,6 +74,8 @@ enum class WorldSpeechOutcome : std::uint8_t { succeeded, failed };
         case WorldEventKind::player_magazine_read: return "player_magazine_read";
         case WorldEventKind::player_speech_challenge: return "player_speech_challenge";
         case WorldEventKind::location_discovered: return "location_discovered";
+        case WorldEventKind::weather_radstorm_started: return "weather_radstorm_started";
+        case WorldEventKind::weather_radstorm_ended: return "weather_radstorm_ended";
         case WorldEventKind::items_transferred: return "items_transferred";
     }
     return {};
@@ -124,6 +129,11 @@ enum class WorldSpeechOutcome : std::uint8_t { succeeded, failed };
 // The kinds listed only under context.world_events.discovery.v1 and its discovery_events grant.
 [[nodiscard]] constexpr bool world_event_discovery_kind(WorldEventKind kind) noexcept {
     return kind == WorldEventKind::location_discovered;
+}
+
+// The kinds listed only under context.world_events.radstorm.v1 and its radstorm_events grant.
+[[nodiscard]] constexpr bool world_event_radstorm_kind(WorldEventKind kind) noexcept {
+    return kind == WorldEventKind::weather_radstorm_started || kind == WorldEventKind::weather_radstorm_ended;
 }
 
 // The VR detail kinds listed under context.world_events.vr_detail.v1 and its vr_detail_events grant.
@@ -286,6 +296,9 @@ struct WorldEvent final {
                     witnesses.empty() && no_travel;
             case WorldEventKind::player_speech_challenge:
                 return actor && !object && count == 0 && no_items && !crime && witnesses.empty() && no_travel;
+            case WorldEventKind::weather_radstorm_started:
+            case WorldEventKind::weather_radstorm_ended:
+                return !actor && !object && count == 0 && no_items && !crime && witnesses.empty() && no_travel;
         }
         return false;
     }

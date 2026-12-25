@@ -10,7 +10,8 @@
  * context.world_events.activation.v1, a perk the player took (with its rank) under context.world_events.perk.v1, a
  * survival illness the player came down with under context.world_events.illness.v1, a perk magazine the player read
  * for the first time under context.world_events.magazine.v1, a Charisma speech challenge the player passed or failed
- * under context.world_events.speech.v1, and a place the player discovered under context.world_events.discovery.v1.
+ * under context.world_events.speech.v1, a place the player discovered under context.world_events.discovery.v1, and a
+ * radstorm starting or ending where the player stands outdoors under context.world_events.radstorm.v1.
  *
  * Names are copied game text. Nothing here interprets them; they are only checked against the closed contract and
  * quoted for the prompt.
@@ -26,7 +27,8 @@ final class WorldEvent
     // conf_schema.json WORLD_EVENTS_IGNORED.values must list every kind here, or players cannot switch a new kind off.
     public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed',
         'mod_event', ...self::DETAIL_KINDS, ...self::DETAIL_V2_KINDS, ...self::DETAIL_V3_KINDS, ...self::ACTIVATION_KINDS,
-        ...self::PERK_KINDS, ...self::ILLNESS_KINDS, ...self::MAGAZINE_KINDS, ...self::SPEECH_KINDS, ...self::DISCOVERY_KINDS];
+        ...self::PERK_KINDS, ...self::ILLNESS_KINDS, ...self::MAGAZINE_KINDS, ...self::SPEECH_KINDS, ...self::DISCOVERY_KINDS,
+        ...self::RADSTORM_KINDS];
     // Kinds only a client that listed DETAIL_CAPABILITY may send; the init grants them as detail_events.
     public const DETAIL_KINDS = ['lock_picked', 'terminal_hacked', 'items_crafted', 'location_cleared'];
     public const DETAIL_CAPABILITY = 'context.world_events.detail.v1';
@@ -60,6 +62,10 @@ final class WorldEvent
     // Kinds only a client that listed DISCOVERY_CAPABILITY may send; the init grants them as discovery_events.
     public const DISCOVERY_KINDS = ['location_discovered'];
     public const DISCOVERY_CAPABILITY = 'context.world_events.discovery.v1';
+    // Kinds only a flat client that listed RADSTORM_CAPABILITY may send; the init grants them, and world.radstorm, as
+    // radstorm_events.
+    public const RADSTORM_KINDS = ['weather_radstorm_started', 'weather_radstorm_ended'];
+    public const RADSTORM_CAPABILITY = 'context.world_events.radstorm.v1';
     // A client that listed this gets PICKUP_MIN_CAPS as pickup_min_caps in its init acknowledgement.
     public const PICKUP_MIN_CAPABILITY = 'context.pickup_minimum.v1';
     public const PICKUP_MIN_LIMIT = 100000;
@@ -99,6 +105,8 @@ final class WorldEvent
         'player_magazine_read' => [['object'], []],
         'player_speech_challenge' => [['actor', 'outcome'], []],
         'location_discovered' => [['object'], []],
+        'weather_radstorm_started' => [[], []],
+        'weather_radstorm_ended' => [[], []],
     ];
     private const MAX_WIRE_INTEGER = 9007199254740991;
 
@@ -461,6 +469,29 @@ final class WorldEvent
     }
 
     /**
+     * Tells whether an init asks for radstorm start and end on a flat lane that may have world events.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isRadstormOffered(array $event): bool
+    {
+        return ($event['runtime_variant'] ?? '') === 'flat' && self::isOffered($event)
+            && in_array(self::RADSTORM_CAPABILITY, $event['capabilities'] ?? [], true);
+    }
+
+    /**
+     * Tells whether a validated list carries a radstorm event its event did not list RADSTORM_CAPABILITY for on flat.
+     *
+     * @param list<array<string, mixed>> $events Validated world events.
+     * @param array<string, mixed> $event The decoded wire event that carries them.
+     */
+    public static function needsRadstorm(array $events, array $event): bool
+    {
+        return (($event['runtime_variant'] ?? '') !== 'flat' || !in_array(self::RADSTORM_CAPABILITY, $event['capabilities'] ?? [], true))
+            && array_intersect(array_column($events, 'kind'), self::RADSTORM_KINDS) !== [];
+    }
+
+    /**
      * PICKUP_MIN_CAPS for the client's pickup observer, or null when the init did not ask for it. The server never sees
      * an item's price, so the client does the filtering. An unreadable setting is 0 (every pickup).
      *
@@ -583,6 +614,10 @@ final class WorldEvent
                     . $name($event['actor']) . '.';
             case 'location_discovered':
                 return $playerName . ' discovered ' . $name($event['object']) . '.';
+            case 'weather_radstorm_started':
+                return 'A radstorm rolled in over ' . $playerName . '.';
+            case 'weather_radstorm_ended':
+                return 'The radstorm over ' . $playerName . ' passed.';
             default:
                 return $name($event['actor']) . ' falls to the ground, badly hurt.';
         }
@@ -647,6 +682,7 @@ final class WorldEvent
             'player_perk_gained' => self::validForm($event['object']) && is_int($event['rank']) && $event['rank'] >= 1
                 && $event['rank'] <= self::RANK_LIMIT,
             'player_speech_challenge' => self::validForm($event['actor']) && in_array($event['outcome'], self::SPEECH_OUTCOMES, true),
+            'weather_radstorm_started', 'weather_radstorm_ended' => true,
         };
         if (!$valid) {
             throw new DomainException('invalid_world_events');

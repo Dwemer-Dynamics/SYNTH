@@ -921,7 +921,7 @@ function synth_protocol_persist_world_context($db, array $event, array $world): 
     $playthroughId = strval($event['payload']['playthrough_id'] ?? '');
     $latestParty = \Synth\Core\DbManager\Dao\ContextEventDao::current($db)->latestWorldContextParty($playthroughId);
     $previous = json_decode(strval($latestParty ?? ''), true);
-    $keys = ['location', 'cell', 'worldspace', 'weather', 'interior'];
+    $keys = ['location', 'cell', 'worldspace', 'weather', 'interior', 'radstorm'];
     $unchanged = is_array($previous) &&
         hash_equals(strval($previous['playthrough_id'] ?? ''), $playthroughId)
         && ($previous['session_id'] ?? '') === $event['session_id']
@@ -947,6 +947,7 @@ function synth_protocol_persist_world_context($db, array $event, array $world): 
         $context .= ', Worldspace: ' . $worldspace;
     }
     if ($weather !== '') $context .= ', current weather: ' . $weather;
+    if (($world['radstorm'] ?? false) === true) $context .= ', a radstorm is under way';
     $context .= ')';
 
     $historyPayload = array_merge($world, [
