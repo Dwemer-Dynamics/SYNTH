@@ -87,14 +87,14 @@ public:
         try {
             const auto cfg = load();
             client::WinHttpTransport transport{cfg.server.base_url,
-                                               std::min<std::uint32_t>(cfg.server.connect_timeout_ms, 2000U)};
+                                               std::min<std::uint32_t>(cfg.server.connect_timeout_ms, 1500U)};
             client::HttpRequest req;
             req.method = client::HttpMethod::post;
             req.target = std::string{target};
             req.content_type = "application/json; charset=utf-8";
             req.accept = "application/json";
             req.body = std::string{body};
-            req.timeout_ms = 4000;
+            req.timeout_ms = 2800;
             req.maximum_response_bytes = 524288U;
             req.request_marker = "edit-api";
             req.send_server_origin = true;

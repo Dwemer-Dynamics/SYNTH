@@ -105,13 +105,47 @@ inline std::optional<std::string> take(Page page) {
     return std::exchange(reply, std::nullopt);
 }
 
+[[nodiscard]] inline bool is_server_proxy_command(std::string_view raw) noexcept {
+    try {
+        const auto parsed = json::parse(raw, {Bridge::maximum_command, 8, 16384, 256, 256});
+        const auto* op = parsed.is_object() ? parsed.find("op") : nullptr;
+        return op && op->is_string() && op->as_string() == "server";
+    } catch (...) {
+        return false;
+    }
+}
+
+struct SettingsThreadpoolState {
+    std::optional<Bridge> bridge;
+    std::optional<Page> current;
+    TP_CALLBACK_ENVIRON env{};
+    PTP_CLEANUP_GROUP cleanup_group{};
+
+    SettingsThreadpoolState() noexcept {
+        InitializeThreadpoolEnvironment(&env);
+        cleanup_group = CreateThreadpoolCleanupGroup();
+        if (cleanup_group) {
+            SetThreadpoolCallbackCleanupGroup(&env, cleanup_group, nullptr);
+        }
+    }
+
+    ~SettingsThreadpoolState() {
+        if (cleanup_group) {
+            CloseThreadpoolCleanupGroupMembers(cleanup_group, TRUE, nullptr);
+            CloseThreadpoolCleanupGroup(cleanup_group);
+            cleanup_group = nullptr;
+        }
+        DestroyThreadpoolEnvironment(&env);
+    }
+};
+
 // Never hold the mailbox lock during device discovery, registry calls, HTTP calls or persistence.
-// Server catalog proxy operations are offloaded to a Windows threadpool callback when running on
-// the render thread so network I/O never stalls rendering.
+// Server catalog proxy operations are offloaded to a Windows threadpool callback bound to a cleanup
+// group when running on the render thread so network I/O never stalls rendering and teardown drains
+// any in-flight callback before destroying bridge state.
 template<class Store>
 void dispatch() noexcept {
-    static std::optional<Bridge> bridge;
-    static std::optional<Page> current;
+    static SettingsThreadpoolState state;
     struct AsyncServerJob {
         std::string raw;
         std::chrono::steady_clock::time_point expires;
@@ -121,18 +155,18 @@ void dispatch() noexcept {
     std::unique_lock lock{mutex};
     if (busy) return;
     for (;;) {
-        if (current != focused) {
-            if (bridge) bridge->retire();
-            bridge.reset();
-            current = focused;
+        if (state.current != focused) {
+            if (state.bridge) state.bridge->retire();
+            state.bridge.reset();
+            state.current = focused;
         }
         if (!focused || !pending) {
             scheduled = false;
             return;
         }
-        if (!bridge) {
+        if (!state.bridge) {
             try {
-                bridge.emplace(*focused, pending_ready);
+                state.bridge.emplace(*focused, pending_ready);
             } catch (...) {
                 focused.reset();
                 pending.reset();
@@ -145,8 +179,8 @@ void dispatch() noexcept {
         auto raw = std::move(*pending);
         pending.reset();
         busy = true;
-        const bool is_server_op = raw.find(R"("op":"server")") != std::string::npos;
-        if (is_server_op && owner.load() == Owner::render) {
+        const bool is_server_op = is_server_proxy_command(raw);
+        if (is_server_op && owner.load() == Owner::render && state.cleanup_group) {
             auto* job = new (std::nothrow) AsyncServerJob{std::move(raw), expires, ready, registry_ready};
             if (!job) {
                 busy = false;
@@ -157,18 +191,18 @@ void dispatch() noexcept {
                 [](PTP_CALLBACK_INSTANCE, void* ctx) noexcept {
                     std::unique_ptr<AsyncServerJob> task{static_cast<AsyncServerJob*>(ctx)};
                     Store store{task->reg_ready};
-                    auto data = bridge->dispatch(task->raw, store, [expires = task->expires]() -> std::optional<Page> {
+                    auto data = state.bridge->dispatch(task->raw, store, [expires = task->expires]() -> std::optional<Page> {
                         const auto page = live();
                         return std::chrono::steady_clock::now() < expires ? page : std::nullopt;
                     }, task->ready);
                     std::scoped_lock done_lock{mutex};
                     busy = false;
-                    if (current == focused) {
-                        if (!bridge->active()) focused.reset();
+                    if (state.current == focused) {
+                        if (!state.bridge->active()) focused.reset();
                         else reply.emplace(std::move(data));
                     }
                 },
-                job, nullptr);
+                job, &state.env);
             if (!submitted) {
                 delete job;
                 busy = false;
@@ -179,14 +213,14 @@ void dispatch() noexcept {
         lock.unlock();
         Store store{registry_ready};
         // A delayed worker must recheck this command's original deadline before each mutation.
-        auto data = bridge->dispatch(raw, store, [expires]() -> std::optional<Page> {
+        auto data = state.bridge->dispatch(raw, store, [expires]() -> std::optional<Page> {
             const auto page = live();
             return std::chrono::steady_clock::now() < expires ? page : std::nullopt;
         }, ready);
         lock.lock();
         busy = false;
-        if (current == focused) {
-            if (!bridge->active()) focused.reset();
+        if (state.current == focused) {
+            if (!state.bridge->active()) focused.reset();
             else reply.emplace(std::move(data));
         }
         // A replacement during dispatch needs another pool pass. Render waits one frame.

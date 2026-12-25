@@ -283,7 +283,8 @@ final class NativeSettingsCatalog
                 continue;
             }
             $type = (string) ($def['type'] ?? 'string');
-            if (!in_array($type, ['boolean', 'integer', 'number', 'select', 'string'], true)) {
+            $connectorKind = self::GLOBAL_CONNECTOR_KINDS[$key] ?? null;
+            if ($connectorKind === null && !in_array($type, ['boolean', 'integer', 'number', 'select', 'string'], true)) {
                 continue;
             }
             try {
@@ -292,7 +293,6 @@ final class NativeSettingsCatalog
                 continue;
             }
             $group = self::groupOf((string) $key);
-            $connectorKind = self::GLOBAL_CONNECTOR_KINDS[$key] ?? null;
             $control = $connectorKind !== null ? 'connector' : match ($type) {
                 'boolean' => 'boolean',
                 'integer' => 'integer',

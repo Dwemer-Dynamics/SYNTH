@@ -1899,7 +1899,6 @@
                     resetBtn.disabled = disabled || alreadyDefault;
                     resetBtn.title = 'Reset ' + setting.label + ' to default (' + defaultText(setting.default) + ')';
                     resetBtn.onclick = () => {
-                        if (setting.default !== null && setting.default !== undefined && !setting.present) return;
                         setCatalogEdit(setting, { clear: true });
                     };
                     controls.append(resetBtn);
@@ -2738,24 +2737,25 @@
         updateNpcActions();
     }
 
+    function persistNpcVoiceFilter() {
+        if (!npcHasVoiceFilterEdit() || !npcEdit.snapshot) return Promise.resolve(false);
+        const nextFilter = npcEdit.voiceFilterDraft;
+        return serverRequest({ op: 'npc.save_extended', npc_id: npcEdit.snapshot.id, voicefilter: nextFilter }).then(res => {
+            if (res && res.ok === true) {
+                if (npcEdit.extended?.voiceFilter) npcEdit.extended.voiceFilter.value = nextFilter;
+                npcEdit.voiceFilterDraft = null;
+                return true;
+            }
+            throw new Error(res?.error || res?.message || 'Voice filter could not be saved.');
+        });
+    }
+
     function saveNpcEditor() {
         if (npcEditorSave.disabled) return;
-        const saveVoiceFilter = () => {
-            if (!npcHasVoiceFilterEdit() || !npcEdit.snapshot) return Promise.resolve(false);
-            const nextFilter = npcEdit.voiceFilterDraft;
-            return serverRequest({ op: 'npc.save_extended', npc_id: npcEdit.snapshot.id, voicefilter: nextFilter }).then(res => {
-                if (res && res.ok === true) {
-                    if (npcEdit.extended?.voiceFilter) npcEdit.extended.voiceFilter.value = nextFilter;
-                    npcEdit.voiceFilterDraft = null;
-                    return true;
-                }
-                throw new Error(res?.message || 'Voice filter could not be saved.');
-            });
-        };
         if (!npcEdit.draft.size && npcHasVoiceFilterEdit()) {
             npcStatus('Saving voice filter...');
             npcEditorSave.disabled = true;
-            saveVoiceFilter().then(() => {
+            persistNpcVoiceFilter().then(() => {
                 npcStatus('Saved voice filter.');
                 renderNpcEditor();
             }).catch(err => {
@@ -2765,10 +2765,9 @@
             return;
         }
         const columns = Object.fromEntries(npcEdit.draft);
+        const alsoVoiceFilter = npcHasVoiceFilterEdit();
         if (!sendNpcEditor('save', { base: npcEditRequest, columns })) return;
-        if (npcHasVoiceFilterEdit()) {
-            saveVoiceFilter().catch(() => {});
-        }
+        npcEdit.pendingVoiceFilter = alsoVoiceFilter;
         npcStatus('Saving...');
         updateNpcActions();
     }
@@ -2815,11 +2814,29 @@
         } else if (data.outcome === 'saved') {
             const saved = Object.keys(work.columns).length;
             for (const [column, value] of Object.entries(work.columns)) if (npcEdit.draft.get(column) === value) npcEdit.draft.delete(column);
+            const followUpVoiceFilter = !!npcEdit.pendingVoiceFilter && npcHasVoiceFilterEdit();
+            npcEdit.pendingVoiceFilter = false;
+            if (followUpVoiceFilter) {
+                npcStatus('Saving voice filter...');
+                renderNpcEditor();
+                npcEditorSave.disabled = true;
+                persistNpcVoiceFilter().then(() => {
+                    const total = saved + 1;
+                    npcStatus(total === 1 ? 'Saved 1 change.' : 'Saved ' + total + ' changes.');
+                    renderNpcEditor();
+                }).catch(err => {
+                    npcStatus('Saved text, but voice filter failed: ' + (err?.message || 'Try again.'), true);
+                    renderNpcEditor();
+                });
+                return;
+            }
             npcStatus(saved === 1 ? 'Saved 1 change.' : 'Saved ' + saved + ' changes.');
         } else if (data.outcome === 'conflict') {
+            npcEdit.pendingVoiceFilter = false;
             npcEdit.blocked = 'conflict';
             npcStatus('Not saved. It changed on the server meanwhile. Press Refresh, check the value and save again.', true);
         } else {
+            npcEdit.pendingVoiceFilter = false;
             npcStatus('Not saved. ' + data.message, true);
         }
         renderNpcEditor();
@@ -3040,8 +3057,15 @@
                 npcEdit.moveKind = 'ok';
             } else if (outcome === 'paused') {
                 // Fallback to closing Settings if the game refuses inline travel while paused.
-                npcEdit.moveNote = 'The game is paused. Close Settings or try again.';
-                npcEdit.moveKind = 'error';
+                if (npcHasAnyDraft()) {
+                    npcEdit.moveNote = 'Save or undo your edits first. Settings closes to move this NPC.';
+                    npcEdit.moveKind = 'error';
+                } else if (sendNpcEditor('move', { base: npcEditRequest, op })) {
+                    npcStatus('Closing Settings...');
+                } else {
+                    npcEdit.moveNote = 'The game is paused. Close Settings and try again.';
+                    npcEdit.moveKind = 'error';
+                }
             } else {
                 const reasons = {
                     blocked: 'No clear space was available for the move.',

@@ -222,7 +222,7 @@ private:
                     code = "unavailable";
                 } else {
                     try {
-                        serverData = json::parse(result.body, {524288, 12, 32768, 512, 512});
+                        serverData = json::parse(result.body, {524288, 12, 32768, 4096, 4096});
                         if (!serverData.is_object()) {
                             serverData = Value{nullptr};
                             code = "unavailable";
@@ -242,7 +242,7 @@ private:
             {"revision", std::to_string(++revision_)}, {"op", "server"},
             {"outcome", code.empty() ? "ok" : "error"}, {"code", code},
             {"httpStatus", httpStatus}, {"serverData", std::move(serverData)}};
-        return json::write(std::move(reply), {524288, 14, 32768, 512, 512});
+        return json::write(std::move(reply), {540672, 14, 32768, 4096, 4096});
     }
 
     template<class Store, class Live>

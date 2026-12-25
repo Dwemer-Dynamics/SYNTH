@@ -707,13 +707,16 @@
         } else if (message.type === 'callRoute') {
             var method = typeof message.method === 'string' ? message.method.toUpperCase() : 'GET';
             var path = typeof message.path === 'string' ? message.path : '';
-            if (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].indexOf(method) < 0 || !path || path.length > 256) {
+            var validPath = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,255}$/.test(path) && path.indexOf('..') < 0 && path.indexOf('//') < 0;
+            if (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].indexOf(method) < 0 || !validPath) {
                 reply({status: 0, body: null, error: 'Invalid plugin route call.'});
                 return;
             }
             var callId = String(++nextCall);
             var routeCmd = {plugin: current, call: callId, method: method, path: path};
-            if (typeof message.query === 'string' && message.query.length <= 1024) { routeCmd.query = message.query; }
+            if (typeof message.query === 'string' && message.query.length <= 1024 && !/[\r\n]/.test(message.query)) {
+                routeCmd.query = message.query;
+            }
             if (message.body !== undefined) { routeCmd.body = message.body; }
             if (!command('route', routeCmd)) {
                 reply({status: 0, body: null, error: 'Route call could not be sent.'});
@@ -723,6 +726,11 @@
                 delete routeCalls[callId];
                 reply(answer);
             };
+            window.clearTimeout(timer);
+            timer = window.setTimeout(function () {
+                delete routeCalls[callId];
+                reply({status: 0, body: null, error: 'Plugin route call timed out.'});
+            }, BRIDGE_TIMEOUT_MS);
         } else if (message.type === 'back') {
             reply(true);
             backToList();
