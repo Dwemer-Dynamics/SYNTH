@@ -39,17 +39,17 @@
         const ticket = ++request;
         command('bglRead', slot ? {direction, slot, roster} : {direction}, ticket);
         return ticket;
-    }, (home, fromWheel) => {
+    }, fromWheel => {
         if (fromWheel) {
             wheel.hidden = false;
             layoutWheel(false, 'npcBackgroundLife');
             return;
         }
         master.hidden = false;
-        byId(home ? 'browser-home-button' : 'open-life')?.focus();
+        byId('open-life')?.focus();
     }, close, action => {
         if (!session || session.type !== 'masterMenuSetState' || destination || pendingClose || disconnected) return;
-        if (action === 'browserHome' ? !can('browserHome') : !can('backgroundLife') || !can('lifeDashboard')) return;
+        if (!can('backgroundLife') || !can('lifeDashboard')) return;
         destination = action;
         life.clear();
         command(action);
@@ -1240,7 +1240,7 @@
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
                 master.hidden = true;
-                life.open(can('lifeDashboard'), undefined, false, undefined, wheelNpc?.name);
+                life.open(can('lifeDashboard'), false, undefined, wheelNpc?.name);
             };
             byId('shortcuts').append(button);
         }
@@ -1249,7 +1249,7 @@
                 'M12 22s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z'],
             ['voiceUtilities', 'utilities-button', 'Utilities', 'Import game voices or stop an import.',
                 'M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M8 15v6'],
-            ['browserHome', 'browser-home-button', 'Server Home', 'View the target and Background Life here, or open the full dashboard in your browser.',
+            ['browserHome', 'browser-home-button', 'Server Home', 'Open the SYNTH server home page.',
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
             ['serverPlayer', 'player-button', 'Player', 'Open your character, voice, dialogue and diary on the server page.',
                 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21a8 7 0 0 1 16 0'],
@@ -1275,13 +1275,6 @@
             }
             button.onclick = event => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose || !can(action)) return;
-                // Home stays inside the current master opening until an explicit handoff.
-                if (action === 'browserHome') {
-                    if (!chat.hidden || !dialog.hidden || !document.hasFocus()) return;
-                    master.hidden = true;
-                    life.open(true, {name: npc?.name || '', read: can('backgroundLife'), click: event});
-                    return;
-                }
                 if (action === 'voiceUtilities' || action === 'placeUtilities') {
                     if (!can('voiceUtilities')) return;
                     utilitiesClick = event.detail ? { x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
@@ -1911,7 +1904,7 @@
                 wheel.hidden = true;
                 const owner = session;
                 const profile = wheel.querySelector('[data-slot=profile]');
-                life.open(can('lifeDashboard'), undefined, true, !profile || profile.hidden || !can('chat') ? undefined : () => {
+                life.open(can('lifeDashboard'), true, !profile || profile.hidden || !can('chat') ? undefined : () => {
                     if (session !== owner || wheel.hidden || profile.hidden || destination || disconnected ||
                         pendingClose || !can('chat') || !can('profileRefresh')) return;
                     enterWheelSlot('lifeProfile');

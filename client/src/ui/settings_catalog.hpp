@@ -321,25 +321,25 @@ inline constexpr Setting behavior_page[] = {
      "RpgEvents", "CombatBarkPeriodSeconds", SettingKind::integer, 5, 120, 5},
     {"Companion Combat Comments", "After combat, let one following companion who fought nearby comment (flat).",
      "RpgEvents", "CompanionCombatComments", SettingKind::toggle},
-    {"Companion Orders", "Flat only. Let an NPC follow you, stop following or take a seat when it agrees in conversation. Not checked in game yet.",
+    {"Companion Orders", "Flat only. Let an NPC follow you, stop following or take a seat when it agrees in conversation.",
      "Actions", "CompanionOrders", SettingKind::toggle},
     {"NPC Uses PipVision", "Flat only. Let an NPC you ask what it sees take one PipVision picture and answer about it. "
-     "Each look is one extra vision model call. Not checked in game yet.",
+     "Each look is one extra vision model call.",
      "Actions", "UsePipVision", SettingKind::toggle},
     {"HUD", "", "", "", SettingKind::section},
     {"Show AI Subtitles", "Display passive Fallout-style subtitles while AI audio plays.",
      "Behavior", "ShowAISubtitles", SettingKind::toggle},
     {"Menu Scale (%)", "Enlarge the optional flat menu, wheel and chat where space allows. "
-     "Applies on settings reload. Set 100 to restore normal size.",
+     "Set 100 to restore normal size.",
      "Menu", "UiScale", SettingKind::integer, 100, 200, 10},
     {"Recent Context", "Flat only. Show the latest conversation lines in a corner while you play. "
-     "The SYNTH menu switches it too. Applies live.",
+     "The SYNTH menu switches it too.",
      "Menu", "RecentContext", SettingKind::toggle},
     {"Theme Colour", "Flat only. Colour of the SYNTH menus, chat, prompts and status HUD. Match Game HUD Colour "
      "reads your HUD colour from Fallout4Prefs.ini when a menu opens. A theme pack's override.css wins over this.",
      "Menu", "ThemeColour", SettingKind::choice, 0, 4, 1, theme_colours},
     {"Automatic NPC Portraits", "Flat only. Upload a game view to SYNTH for a missing portrait when aiming at an NPC. "
-     "Waits 15 seconds after registration and between portraits. Applies live. Manual refresh still works.",
+     "Waits 15 seconds after registration and between portraits. Manual refresh still works.",
      "PipVision", "AutoPortraits", SettingKind::toggle},
     {"Server Connection Notice",
      "Show a notice when the SYNTH server stops answering and another when it answers again.",
@@ -355,7 +355,7 @@ inline constexpr Setting auto_activate_page[] = {
      "Distance", "ActivatingNpcInterior", SettingKind::integer, 200, 4000, 100},
     {"Exterior Auto Activate Distance", "AI actors within this distance outside are auto activated.",
      "Distance", "ActivatingNpcExterior", SettingKind::integer, 200, 6000, 100},
-    {"Actor categories", "", "", "", SettingKind::section},
+    {"NPC Types", "", "", "", SettingKind::section},
     {"Add Hostile NPCs", "Allow hostile NPCs to be auto activated.",
      "AutoActivate", "AutoAddHostile", SettingKind::toggle},
     {"Include creatures in auto-activation", "Allow creatures as well as humanoid NPCs to be auto activated.",
@@ -399,8 +399,8 @@ inline constexpr std::array<Page, 6> pages{{
     {"Controls", detail::hotkeys_page, "NPC Controls"},
     {"Voice & Audio", detail::sound_page, "Voice & Face"},
     {"Dialogue & HUD", detail::behavior_page, "HUD"},
-    {"NPC Activation", detail::auto_activate_page, "Actor categories"},
     {"NPCs & World", detail::hearing_page, "Dynamic Profiles"},
+    {"NPC Activation", detail::auto_activate_page, "NPC Types"},
     {"Status", detail::tools_page},
 }};
 

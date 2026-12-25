@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/build_info.hpp"
+#include "fallout/adapter_descriptor.hpp"
 #include "protocol/json.hpp"
 #include "ui/settings_catalog.hpp"
 
@@ -121,13 +121,14 @@ public:
             Value::Array choices;
             for (auto& device : devices)
                 choices.emplace_back(Value::Object{{"id", device.id}, {"name", device.name}});
-            // The linked DLL supplies the build label. Keep missing or unsafe labels out of the view.
-            auto build = core::build_commit();
-            if (build.empty() || build.size() > 96 || std::ranges::any_of(build, [](unsigned char c) {
-                    return c < 33 || c > 126;
-                })) build = "unknown";
+            // Show the plain mod version ("1.0.0"), matching the menu footer and startup header.
+            // The git commit hash stays in startup diagnostics logs.
+            const auto build =
+                std::to_string(adapters::synth_plugin_version.major) + "." +
+                std::to_string(adapters::synth_plugin_version.minor) + "." +
+                std::to_string(adapters::synth_plugin_version.patch);
             Value::Object status{
-                {"asOf", refreshed_ ? "refresh" : "opening"}, {"build", std::string{build}},
+                {"asOf", refreshed_ ? "refresh" : "opening"}, {"build", build},
                 {"session", !ready_ ? "unknown" : *ready_ ? "ready" : "not_ready"},
                 {"server", current.server.base_url.size() <= 512 ? current.server.base_url : std::string{}}};
             Value::Object reply{

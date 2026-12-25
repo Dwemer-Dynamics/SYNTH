@@ -3199,18 +3199,28 @@ public:
 
     // The dashboard resolves the copied identity to its own numeric editor id. No name, URL or
     // navigation command comes from the renderer, an NPC or the server.
-    void open_npc_editor(const NpcEditorTarget& target, std::string_view playthrough) {
+    [[nodiscard]] std::string npc_editor_url(const NpcEditorTarget& target, std::string_view playthrough) const {
         const auto& actor = target.actor;
         if (terminal_.load(std::memory_order_acquire) || target.session.is_cancelled() || cancellation_.is_cancelled() ||
             target.session.generation() != cancellation_.token().generation() || actor.playthrough_id != playthrough ||
             !runtime::social_id(playthrough) || !protocol_native::narrator_wire_id(actor.form_id) ||
             (core::runtime_form_id(target.form) && (!core::parse_runtime_actor_id(actor.runtime_actor_id) ||
                 core::runtime_actor_store().id_for(target.form) != actor.runtime_actor_id))) {
+            return {};
+        }
+        return placed_editor_url(actor.form_id, actor.playthrough_id, actor.origin_plugin,
+                                 core::runtime_form_id(target.form) ? actor.runtime_actor_id : "");
+    }
+
+    void open_npc_editor(const NpcEditorTarget& target, std::string_view playthrough) {
+        const auto url = npc_editor_url(target, playthrough);
+        if (url.empty()) {
             push_notification("SYNTH NPC selection expired. Reopen SYNTH Control.");
             return;
         }
-        open_placed_editor(actor.form_id, actor.playthrough_id, actor.origin_plugin,
-                           core::runtime_form_id(target.form) ? actor.runtime_actor_id : "");
+        const auto result = reinterpret_cast<std::intptr_t>(
+            ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+        if (result <= 32) push_notification("SYNTH could not open the NPC editor");
     }
 
     // Settings retains only a native placement. Local IDs must never be treated as full load-order IDs.
