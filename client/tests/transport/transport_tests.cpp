@@ -1,6 +1,9 @@
 #include "fallout/fake_fallout_runtime.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
 #include "net/game_rpc_reads.hpp"
+#include "net/http.hpp"
+#include "net/fake_http.hpp"
+#include "features/plugins/PluginSettingsClient.h"
 #include "net/notify_wake.hpp"
 #include "net/transport_state.hpp"
 
@@ -1001,6 +1004,128 @@ void test_actor_perception_keeps_the_eye_cone_and_answers_flat_only() {
           std::string::npos);
 }
 
+void test_p2_c2_http_origin_patch_and_plugin_client() {
+    using namespace synth;
+    using namespace synth::client;
+
+    // 1. HttpMethod::patch and delete_ names + server_origin_from_base_url.
+    CHECK(http_method_name(HttpMethod::get) == "GET");
+    CHECK(http_method_name(HttpMethod::post) == "POST");
+    CHECK(http_method_name(HttpMethod::put) == "PUT");
+    CHECK(http_method_name(HttpMethod::patch) == "PATCH");
+    CHECK(http_method_name(HttpMethod::delete_) == "DELETE");
+
+    CHECK(server_origin_from_base_url("http://127.0.0.1:8087/synth/") == "http://127.0.0.1:8087");
+    CHECK(server_origin_from_base_url("http://example.com:80/synth/") == "http://example.com");
+    CHECK(server_origin_from_base_url("https://example.com:443/synth/") == "https://example.com");
+    CHECK(server_origin_from_base_url("https://SYNTH.Local:8443/synth/") == "https://synth.local:8443");
+    CHECK(server_origin_from_base_url("http://[::1]:8087/synth/") == "http://[::1]:8087");
+    CHECK(server_origin_from_base_url("https://[::1]:443/synth/") == "https://[::1]");
+    CHECK(server_origin_from_base_url("http://user:pass@127.0.0.1:8087/synth/").empty());
+    CHECK(server_origin_from_base_url("ftp://127.0.0.1:8087/synth/").empty());
+    CHECK(server_origin_from_base_url("http://127.0.0.1:0/synth/").empty());
+    CHECK(server_origin_from_base_url("http://127.0.0.1:70000/synth/").empty());
+
+    // 2. Wake topic extensions.settings_changed parse & WakeSignal counter.
+    {
+        const auto wake = transport::parse_notify_frame(
+            R"({"schema":"synth.notify.hint.v1","type":"wake","topic":"extensions.settings_changed"})");
+        CHECK(wake.has_value() && wake->kind == transport::HintKind::wake &&
+              wake->topic == transport::WakeTopic::extensions_settings_changed);
+        CHECK(!transport::parse_notify_frame(
+            R"({"schema":"synth.notify.hint.v1","type":"wake","topic":"extensions.settings_changed","extra":1})").has_value());
+        transport::WakeSignal signal;
+        CHECK(signal.plugin_settings_refresh_requests() == 0);
+        signal.request_plugin_settings_refresh();
+        CHECK(signal.plugin_settings_refresh_requests() == 1);
+    }
+
+    // 3. PluginSettingsClient strict id validation & endpoints via FakeHttpTransport.
+    CHECK(PluginSettingsClient::is_valid_plugin_id("a"));
+    CHECK(PluginSettingsClient::is_valid_plugin_id("my-plugin-2"));
+    CHECK(!PluginSettingsClient::is_valid_plugin_id(""));
+    CHECK(!PluginSettingsClient::is_valid_plugin_id("My-Plugin"));
+    CHECK(!PluginSettingsClient::is_valid_plugin_id("-bad"));
+    CHECK(!PluginSettingsClient::is_valid_plugin_id("bad-"));
+    CHECK(!PluginSettingsClient::is_valid_plugin_id("bad--id"));
+    CHECK(!PluginSettingsClient::is_valid_plugin_id("bad/id"));
+    CHECK(!PluginSettingsClient::is_valid_plugin_id("../escape"));
+    CHECK(!PluginSettingsClient::is_valid_plugin_id(std::string(65, 'a')));
+    CHECK(PluginSettingsClient::plugin_id_to_snake("my-cool-plugin") == "my_cool_plugin");
+
+    FakeHttpServer server;
+    FakeHttpTransport transport{server};
+
+    // Invalid id refused before sending.
+    CHECK(PluginSettingsClient::get_settings(transport, "../bad").invalid_argument);
+    CHECK(PluginSettingsClient::set_enabled(transport, "BAD", true).invalid_argument);
+    CHECK(PluginSettingsClient::patch_settings(transport, "bad..id", json::Value{json::Value::Object{}}).invalid_argument);
+    CHECK(server.requests().empty());
+
+    // GET summary
+    server.enqueue({FakeScenarioKind::respond, {200, "application/json", R"({"ok":true,"plugins":[]})"}});
+    const auto sum = PluginSettingsClient::get_summaries(transport);
+    CHECK(sum.ok());
+    CHECK(server.requests().back().method == HttpMethod::get);
+    CHECK(server.requests().back().target == "/api/v1/extensions?fields=summary");
+    CHECK(server.requests().back().request_marker == "plugins");
+    CHECK(server.requests().back().send_server_origin);
+    CHECK(!server.requests().back().secret_body);
+
+    // GET sync
+    server.enqueue({FakeScenarioKind::respond, {200, "application/json", R"({"ok":true,"plugins":[],"status":{},"settings":{}})"}});
+    CHECK(PluginSettingsClient::get_sync_snapshot(transport).ok());
+    CHECK(server.requests().back().target == "/api/v1/extensions?fields=sync");
+
+    // GET settings?for=game
+    server.enqueue({FakeScenarioKind::respond, {200, "application/json", R"({"ok":true,"plugin":{"id":"demo"},"sections":[],"connectors":{}})"}});
+    CHECK(PluginSettingsClient::get_settings(transport, "demo").ok());
+    CHECK(server.requests().back().target == "/api/v1/extensions/demo/settings?for=game");
+
+    // PATCH settings?for=game sets secret_body = true, method = patch, Origin & X-Synth-Request: plugins.
+    json::Value::Object patch;
+    patch.emplace_back("api_key", std::string{"super-secret"});
+    patch.emplace_back("limit", std::int64_t{42});
+    server.enqueue({FakeScenarioKind::respond, {200, "application/json", R"({"ok":true,"plugin":{"id":"demo"},"sections":[],"connectors":{},"changed":["api_key","limit"]})"}});
+    const auto patched = PluginSettingsClient::patch_settings(transport, "demo", json::Value{std::move(patch)});
+    CHECK(patched.ok() && patched.secret_body);
+    CHECK(server.requests().back().method == HttpMethod::patch);
+    CHECK(server.requests().back().target == "/api/v1/extensions/demo/settings?for=game");
+    CHECK(server.requests().back().content_type == "application/json");
+    CHECK(server.requests().back().request_marker == "plugins");
+    CHECK(server.requests().back().send_server_origin);
+    CHECK(server.requests().back().secret_body);
+
+    // Oversized PATCH (> 64 KiB) rejected locally without sending.
+    const auto count_before = server.requests().size();
+    json::Value::Object huge;
+    huge.emplace_back("blob", std::string(70000, 'x'));
+    const auto oversized_patch = PluginSettingsClient::patch_settings(transport, "demo", json::Value{std::move(huge)});
+    CHECK(oversized_patch.invalid_argument && oversized_patch.secret_body);
+    CHECK(server.requests().size() == count_before);
+
+    // POST enable / disable / scan
+    server.enqueue({FakeScenarioKind::respond, {200, "application/json", R"({"ok":true,"plugin":{"id":"demo","enabled":true,"state":"enabled"}})"}});
+    CHECK(PluginSettingsClient::set_enabled(transport, "demo", true).ok());
+    CHECK(server.requests().back().method == HttpMethod::post);
+    CHECK(server.requests().back().target == "/api/v1/extensions/demo/enable");
+    CHECK(server.requests().back().body == "{}");
+
+    server.enqueue({FakeScenarioKind::respond, {200, "application/json", R"({"ok":true,"plugin":{"id":"demo","enabled":false,"state":"disabled"}})"}});
+    CHECK(PluginSettingsClient::set_enabled(transport, "demo", false).ok());
+    CHECK(server.requests().back().target == "/api/v1/extensions/demo/disable");
+
+    server.enqueue({FakeScenarioKind::respond, {200, "application/json", R"({"ok":true,"scanned":{},"plugins":[]})"}});
+    CHECK(PluginSettingsClient::scan(transport).ok());
+    CHECK(server.requests().back().target == "/api/v1/extensions/scan");
+    CHECK(server.requests().back().body == "{}");
+
+    // Oversized response rejected by bounded response guard.
+    server.enqueue({FakeScenarioKind::oversized, {}, PluginSettingsClient::kMaxSummaryBytes + 1});
+    const auto too_big = PluginSettingsClient::get_summaries(transport);
+    CHECK(!too_big.ok() && too_big.transport_failure == TransportFailure::response_too_large);
+}
+
 }  // namespace
 
 int main() {
@@ -1032,6 +1157,7 @@ int main() {
         test_game_reads_wait_on_the_game_thread_at_most_the_deadline();
         test_game_state_answers_without_the_game_thread();
         test_a_slow_game_read_never_stops_wake_hints();
+        test_p2_c2_http_origin_patch_and_plugin_client();
         std::cout << "transport tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {
