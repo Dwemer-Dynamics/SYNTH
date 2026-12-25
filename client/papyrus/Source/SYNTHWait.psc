@@ -669,19 +669,19 @@ Function FinishedSettlementMove(String ticket, Int outcome) Global Native
 
 Function SendToSettlementByFormIds(String ticket, Int actorId, Int workbenchId) Global
     Actor subject = NpcActionSubject(ticket, actorId)
-    WorkshopParentScript parent = Game.GetFormFromFile(0x0002058E, "Fallout4.esm") as WorkshopParentScript
+    WorkshopParentScript workshopParent = Game.GetFormFromFile(0x0002058E, "Fallout4.esm") as WorkshopParentScript
     WorkshopScript workshop = Game.GetForm(workbenchId) as WorkshopScript
     WorkshopNPCScript settler = subject as WorkshopNPCScript
-    If !subject || !parent || subject.IsInCombat()
+    If !subject || !workshopParent || subject.IsInCombat()
         FinishedSettlementMove(ticket, 1)
     ElseIf !workshop || !workshop.OwnedByPlayer
         FinishedSettlementMove(ticket, 4)
     ElseIf !settler
         FinishedSettlementMove(ticket, 2)
-    ElseIf settler.GetWorkshopID() == workshop.GetWorkshopID() && subject.GetLinkedRef(parent.WorkshopItemKeyword) == workshop
+    ElseIf settler.GetWorkshopID() == workshop.GetWorkshopID() && subject.GetLinkedRef(workshopParent.WorkshopItemKeyword) == workshop
         FinishedSettlementMove(ticket, 5)
-    ElseIf subject.HasKeyword(parent.WorkshopAssignHomePermanentActor)
-        parent.AddPermanentActorToWorkshopPUBLIC(subject, workshop.GetWorkshopID(), True)
+    ElseIf subject.HasKeyword(workshopParent.WorkshopAssignHomePermanentActor)
+        workshopParent.AddPermanentActorToWorkshopPUBLIC(subject, workshop.GetWorkshopID(), True)
         FollowersScript followers = FollowersScript.GetScript()
         If followers && followers.IsCompanionAndFollowing(subject)
             followers.DismissCompanion(subject, False, True)
@@ -690,7 +690,7 @@ Function SendToSettlementByFormIds(String ticket, Int actorId, Int workbenchId) 
     ElseIf !settler.bAllowMove
         FinishedSettlementMove(ticket, 3)
     Else
-        parent.AddActorToWorkshopPUBLIC(settler, workshop, False)
+        workshopParent.AddActorToWorkshopPUBLIC(settler, workshop, False)
         FinishedSettlementMove(ticket, 0)
     EndIf
 EndFunction
