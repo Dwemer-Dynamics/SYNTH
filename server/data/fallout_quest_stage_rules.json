@@ -125,6 +125,11 @@
      "topic": "nick_valentine",
      "basic_text": "The detective Nick Valentine is missing, according to his secretary in Diamond City. He was last seen heading to Park Street Station while working a case.",
      "advanced_text": "Ellie Perkins has told a vault-suited stranger that Nick Valentine disappeared while on a case and was last seen near Park Street Station. She hopes the stranger will help find him."
+    },
+    {
+     "topic": "ellie_perkins",
+     "basic_text": "Ellie Perkins, secretary at the Valentine Detective Agency, told people that Nick Valentine went missing on a case and was last seen heading to Park Street Station.",
+     "advanced_text": "Ellie Perkins asked a stranger in a vault suit to help find Nick Valentine, who vanished while working a case near Park Street Station."
     }
    ],
    "sources": [
@@ -172,6 +177,11 @@
     {
      "topic": "nick_valentine",
      "advanced_text": "Valentine has concluded that Conrad Kellogg, a notorious mercenary once seen in Diamond City with a boy, is the likely kidnapper, and he wants Kellogg's house searched for proof."
+    },
+    {
+     "topic": "conrad_kellogg",
+     "basic_text": "Talk in Diamond City was that Nick Valentine began digging into Kellogg, a mercenary who used to live in the city with a young boy.",
+     "advanced_text": "Kellogg once lived in Diamond City with a boy of about ten before moving on, and Nick Valentine came to suspect him of kidnapping the child."
     }
    ],
    "sources": [
@@ -196,6 +206,11 @@
     {
      "topic": "nick_valentine",
      "advanced_text": "Valentine and {{player}} searched Kellogg's house, found his San Francisco Sunlights cigars, and set Dogmeat on the scent; Valentine has offered to accompany the hunt for Kellogg."
+    },
+    {
+     "topic": "dogmeat",
+     "basic_text": "A dog picked up the scent of Kellogg's San Francisco Sunlights cigars and took up the trail from his empty Diamond City house.",
+     "advanced_text": "Dogmeat was given the scent from the cigars found in Kellogg's house and set off on the hunt for Kellogg."
     }
    ],
    "sources": [
@@ -274,6 +289,16 @@
     {
      "topic": "nick_valentine",
      "advanced_text": "Nick Valentine served as the living conduit for Conrad Kellogg's extracted memories at the Memory Den, and fragments of Kellogg's recollections lingered in his mind afterward, unsettling him."
+    },
+    {
+     "topic": "conrad_kellogg",
+     "basic_text": "Doctor Amari drew the memories out of a dead mercenary's brain at the Memory Den in Goodneighbor.",
+     "advanced_text": "The cybernetic implant from Conrad Kellogg's brain let Doctor Amari pass his memories through Nick Valentine so {{player}} could see them."
+    },
+    {
+     "topic": "doctor_amari",
+     "basic_text": "Doctor Amari drew the memories out of a dead mercenary's brain at the Memory Den, working with {{player}} and Nick Valentine.",
+     "advanced_text": "Doctor Amari used the implant from Conrad Kellogg's brain to run his memories through Nick Valentine so {{player}} could witness them."
     }
    ],
    "sources": [
@@ -325,6 +350,11 @@
     {
      "topic": "gunners",
      "advanced_text": "Gunners at Greenetech Genetics engaged a Courser that cut through their ranks on the upper floors. The machine was eventually brought down by an outsider who entered the building during the fight."
+    },
+    {
+     "topic": "z2_47",
+     "basic_text": "A Courser was hunted down at Greenetech Genetics in Cambridge and destroyed after battling Gunners inside.",
+     "advanced_text": "Z2-47 was destroyed at Greenetech Genetics and his chip was removed from the body, so the Institute wrote the Courser off as lost."
     }
    ],
    "sources": [
@@ -363,6 +393,10 @@
     {
      "topic": "the_railroad",
      "advanced_text": "Railroad agents know Tinker Tom decoded the Courser chip for {{player}}, revealing the signal data needed to tap into the Institute's teleportation."
+    },
+    {
+     "topic": "tinker_tom",
+     "advanced_text": "Tinker Tom cracked the Courser chip for {{player}}, pulling out the signal data needed to piggyback on the Institute's teleportation."
     }
    ],
    "sources": [
@@ -424,6 +458,16 @@
     {
      "topic": "the_institute",
      "advanced_text": "An intruder reached the relay control room and loaded a targeting sequence that pulled a Minutemen force directly into the Institute."
+    },
+    {
+     "topic": "preston_garvey",
+     "basic_text": "Word was that Preston Garvey and his Minutemen were pulled straight into the Institute through a relay that had been turned against it.",
+     "advanced_text": "Preston Garvey, Sturges and a Minutemen assault force teleported inside the Institute after {{player}} reprogrammed the relay."
+    },
+    {
+     "topic": "sturges",
+     "basic_text": "Word spread that Sturges joined a Minutemen assault force that teleported inside the Institute.",
+     "advanced_text": "Sturges was part of the Minutemen force that {{player}} sent through the reprogrammed Institute relay, alongside Preston Garvey."
     }
    ],
    "sources": [
@@ -639,6 +683,11 @@
     {
      "topic": "the_minutemen",
      "advanced_text": "Preston Garvey credits {{player}} with breaking the raider siege of Concord and clearing the town. The last Minutemen owe their lives to that intervention."
+    },
+    {
+     "topic": "preston_garvey",
+     "basic_text": "The raider siege that trapped Preston Garvey's group in Concord was broken by a stranger in prewar power armor.",
+     "advanced_text": "Preston Garvey credited {{player}} with breaking the siege of Concord, and the last of his Minutemen owed their lives to it."
     }
    ],
    "sources": [
@@ -662,6 +711,11 @@
     {
      "topic": "the_minutemen",
      "advanced_text": "Preston Garvey and the people he was sheltering have settled in Sanctuary Hills with the help of {{player}}. It is the first real home the surviving Minutemen have had since Quincy."
+    },
+    {
+     "topic": "preston_garvey",
+     "basic_text": "Preston Garvey and the refugees he led settled in Sanctuary Hills north of Concord and began fixing up the ruined prewar houses.",
+     "advanced_text": "With help from {{player}}, Preston Garvey brought the people he protected to Sanctuary Hills, the first real home the surviving Minutemen had found since Quincy."
     }
    ],
    "sources": [
@@ -731,6 +785,11 @@
     {
      "topic": "the_minutemen",
      "advanced_text": "After {{player}} helped a settlement and returned with the news, Preston Garvey named {{player}} General of the Minutemen and began sending out calls for more settlements to join."
+    },
+    {
+     "topic": "preston_garvey",
+     "basic_text": "Preston Garvey's Minutemen gained a new General and began rebuilding the militia one settlement at a time.",
+     "advanced_text": "After {{player}} came back from helping a settlement, Preston Garvey made {{player}} General of the Minutemen and started calling on more settlements to join."
     }
    ],
    "sources": [
@@ -756,6 +815,11 @@
      "topic": "the_minutemen",
      "basic_text": "The Minutemen have retaken the Castle, their old headquarters, from the mirelurks that held it. Settlements allied with the militia take the news as a sign it is rising again.",
      "advanced_text": "With {{player}} at their side, the Minutemen have reclaimed the Castle as their headquarters, and Preston Garvey is setting up a garrison there."
+    },
+    {
+     "topic": "preston_garvey",
+     "basic_text": "Preston Garvey and the Minutemen took back the Castle from the mirelurks, with {{player}} fighting at their side.",
+     "advanced_text": "Preston Garvey moved a Minutemen garrison into the Castle after the mirelurks in its courtyard and walls were killed and their eggs smashed."
     }
    ],
    "sources": [
@@ -904,6 +968,11 @@
      "topic": "sanctuary_hills",
      "basic_text": "Settlers at Sanctuary Hills say {{player}} returned from a long trip with a holotape for Sturges, who has been busy studying it ever since.",
      "advanced_text": "Sturges is analyzing a network scanner holotape {{player}} ran on the Institute's computer network, looking for useful intelligence."
+    },
+    {
+     "topic": "sturges",
+     "basic_text": "Sturges was said to be studying a holotape {{player}} brought back, searching it for anything useful to the Minutemen.",
+     "advanced_text": "Sturges set to work on a network scanner holotape {{player}} had run on an Institute terminal, looking for intelligence the Minutemen could act on."
     }
    ],
    "sources": [
@@ -1055,6 +1124,10 @@
     {
      "topic": "brotherhood_of_steel",
      "advanced_text": "Paladin Danse was exposed as an Institute synth through data recovered from the Institute's network. On Elder Maxson's orders, {{player}} executed him at Listening Post Bravo and brought back his holotags as proof."
+    },
+    {
+     "topic": "paladin_danse",
+     "advanced_text": "Data pulled from the Institute's network showed Danse was an Institute synth. Elder Maxson ordered his death, and {{player}} carried it out at Listening Post Bravo, returning with his holotags."
     }
    ],
    "sources": [
@@ -1074,6 +1147,11 @@
     {
      "topic": "brotherhood_of_steel",
      "advanced_text": "Elder Maxson spared Paladin Danse after {{player}} spoke up for him, but Danse, revealed as a synth, has been cast out of the Brotherhood and is no longer welcome among its forces."
+    },
+    {
+     "topic": "paladin_danse",
+     "basic_text": "Word in the Brotherhood was that Paladin Danse had been thrown out of the order and was no longer welcome in its ranks.",
+     "advanced_text": "Elder Maxson spared Danse's life after {{player}} argued for him, but once Danse was exposed as a synth he was exiled from the Brotherhood."
     }
    ],
    "sources": [
@@ -1119,6 +1197,11 @@
      "topic": "brotherhood_of_steel",
      "basic_text": "Word spreads that Brotherhood soldiers holding a position in Cambridge came under attack by feral ghouls and held their ground.",
      "advanced_text": "Paladin Danse's recon team at Cambridge Police Station repelled a feral ghoul attack with help from an outsider, {{player}}."
+    },
+    {
+     "topic": "paladin_danse",
+     "basic_text": "Paladin Danse and his Brotherhood squad held their ground at the Cambridge Police Station when feral ghouls swarmed the building.",
+     "advanced_text": "Danse's recon team beat back a feral ghoul assault on the police station, and Danse credited {{player}}, a wanderer who joined the fight."
     }
    ],
    "sources": [
@@ -1144,6 +1227,21 @@
      "topic": "cambridge_police_station",
      "basic_text": "The soldiers at Cambridge Police Station have gained an extra hand, a wanderer who helped them against the ferals.",
      "advanced_text": "{{player}} has joined Paladin Danse's recon team at Cambridge Police Station, easing the burden on Scribe Haylen and Knight Rhys."
+    },
+    {
+     "topic": "knight_rhys",
+     "basic_text": "The Cambridge squad Knight Rhys served in took on a wanderer who had helped them fight off the ferals.",
+     "advanced_text": "Paladin Danse brought {{player}} into the recon team at Cambridge Police Station, giving Knight Rhys and Scribe Haylen another pair of hands."
+    },
+    {
+     "topic": "paladin_danse",
+     "basic_text": "Paladin Danse took on a wanderer who had fought beside his squad against the ferals in Cambridge.",
+     "advanced_text": "After the battle at Cambridge Police Station, Paladin Danse made {{player}} part of his recon team, serving with Scribe Haylen and Knight Rhys."
+    },
+    {
+     "topic": "scribe_haylen",
+     "basic_text": "The Cambridge squad Scribe Haylen served in took on a wanderer who had helped them fight off the ferals.",
+     "advanced_text": "Paladin Danse brought {{player}} into the recon team at Cambridge Police Station, lightening the load on Scribe Haylen and Knight Rhys."
     }
    ],
    "sources": [
@@ -1169,6 +1267,11 @@
      "topic": "the_institute",
      "basic_text": "Institute synths were reported operating inside the abandoned ArcJet Systems building, where a Brotherhood paladin and an outsider destroyed them.",
      "advanced_text": "The synth unit at ArcJet Systems was wiped out by Paladin Danse and an outsider, who escaped with the deep range transmitter the synths had been there to secure."
+    },
+    {
+     "topic": "paladin_danse",
+     "basic_text": "Paladin Danse and an outsider were said to have fought through synths at ArcJet Systems and brought back a transmitter for the Brotherhood.",
+     "advanced_text": "Danse took {{player}} into ArcJet Systems, where they destroyed the Institute synths and secured the deep range transmitter. Afterward Danse offered {{player}} a place in the Brotherhood, and {{player}} accepted."
     }
    ],
    "sources": [
@@ -1194,6 +1297,19 @@
      "topic": "cambridge_police_station",
      "basic_text": "The police station now counts one more soldier among the Brotherhood troops holding it, a newcomer who arrived with the recon team.",
      "advanced_text": "{{player}} has joined the Brotherhood and is working out of the Cambridge Police Station alongside Paladin Danse, Knight Rhys and Scribe Haylen."
+    },
+    {
+     "topic": "paladin_danse",
+     "basic_text": "Word at the Cambridge Police Station was that Paladin Danse took the outsider who helped his recon team into the Brotherhood of Steel.",
+     "advanced_text": "Danse accepted {{player}} into the Brotherhood as part of the Cambridge recon team and set the new initiate to work with Knight Rhys and Scribe Haylen."
+    },
+    {
+     "topic": "knight_rhys",
+     "advanced_text": "Knight Rhys gained a new teammate when Paladin Danse brought {{player}} into the Brotherhood and assigned the initiate to help Rhys and Scribe Haylen."
+    },
+    {
+     "topic": "scribe_haylen",
+     "advanced_text": "Scribe Haylen gained a new teammate when Paladin Danse brought {{player}} into the Brotherhood and assigned the initiate to help her and Knight Rhys."
     }
    ],
    "sources": [
@@ -1219,6 +1335,16 @@
      "topic": "cambridge_police_station",
      "basic_text": "The Brotherhood outpost reports that its newest member has carried out the tasks set by Knight Rhys and Scribe Haylen.",
      "advanced_text": "The assignments set for {{player}} by Knight Rhys and Scribe Haylen are done, and the recruit is now a trusted part of the station's operations."
+    },
+    {
+     "topic": "knight_rhys",
+     "basic_text": "The newest recruit at the Cambridge Police Station finished the jobs Knight Rhys handed out and earned a place on the recon team.",
+     "advanced_text": "{{player}} completed the assignments Knight Rhys set and became a useful part of the Cambridge recon team."
+    },
+    {
+     "topic": "scribe_haylen",
+     "basic_text": "The newest recruit at the Cambridge Police Station finished the tasks Scribe Haylen set and earned a place on the recon team.",
+     "advanced_text": "{{player}} completed the assignments Scribe Haylen gave, becoming a trusted part of the work at the Cambridge station."
     }
    ],
    "sources": [
@@ -1243,6 +1369,11 @@
     {
      "topic": "commonwealth",
      "basic_text": "Settlers and travelers report a massive airship crossing the sky, the largest sign of the Brotherhood of Steel yet seen in the region."
+    },
+    {
+     "topic": "paladin_danse",
+     "basic_text": "Paladin Danse's squad was joined by the Brotherhood's main force when a huge airship moored above the old Boston Airport.",
+     "advanced_text": "When the Prydwen arrived with the Brotherhood's main force, Paladin Danse took {{player}} aboard the flagship to make his report."
     }
    ],
    "sources": [
@@ -1335,6 +1466,11 @@
      "topic": "super_mutant",
      "basic_text": "Travelers along the harbor say the super mutants at Fort Strong have been wiped out, their behemoth included. The fort no longer echoes with their war cries.",
      "advanced_text": "The super mutant stronghold at Fort Strong fell to a Brotherhood assault. Its behemoth was slain and the rest of the garrison hunted down."
+    },
+    {
+     "topic": "paladin_danse",
+     "basic_text": "Paladin Danse took part in the Brotherhood strike on Fort Strong, where the super mutants dug into the old fort were wiped out.",
+     "advanced_text": "On Elder Maxson's orders, Paladin Danse and {{player}} flew to Fort Strong by vertibird, cleared out its super mutants and secured the armory."
     }
    ],
    "sources": [
@@ -1418,6 +1554,10 @@
     {
      "topic": "brotherhood_of_steel",
      "advanced_text": "Lancer Captain Kells has ordered {{player}} to breach the Old North Church and eliminate Doctor Carrington, Glory, Deacon, Tinker Tom and Desdemona."
+    },
+    {
+     "topic": "lancer_captain_kells",
+     "advanced_text": "Lancer Captain Kells sent {{player}} to storm the Old North Church and kill the Railroad's leaders: Desdemona, Doctor Carrington, Glory, Deacon and Tinker Tom."
     }
    ],
    "sources": [
@@ -1447,6 +1587,11 @@
     {
      "topic": "commonwealth",
      "basic_text": "Travelers speak of a Brotherhood assault that ended the Railroad, leaving its hidden headquarters smashed and silent."
+    },
+    {
+     "topic": "desdemona",
+     "basic_text": "Desdemona, the leader of the Railroad, was killed when the Brotherhood of Steel destroyed the organization and its hidden headquarters.",
+     "advanced_text": "Desdemona died when the Brotherhood stormed the Railroad's headquarters beneath the Old North Church, and the Railroad's work in the Commonwealth came to an end."
     }
    ],
    "sources": [
@@ -1466,6 +1611,10 @@
     {
      "topic": "brotherhood_of_steel",
      "advanced_text": "Lancer Captain Kells considers the matter of Virgil, the super mutant once tied to the Institute, closed after {{player}} reported that he is no longer a threat to the Brotherhood."
+    },
+    {
+     "topic": "lancer_captain_kells",
+     "advanced_text": "Kells closed the file on Virgil, the super mutant with past ties to the Institute, once {{player}} reported that Virgil no longer posed a threat to the Brotherhood."
     }
    ],
    "sources": [
@@ -1496,6 +1645,11 @@
      "topic": "commonwealth",
      "basic_text": "Travelers near the old Mass Fusion building speak of a vertibird assault, a firefight with synths, and Brotherhood soldiers hauling machinery out of the ruins.",
      "advanced_text": "The Brotherhood of Steel recovered a beryllium agitator from Mass Fusion's reactor level, beating off Institute synths sent to stop them."
+    },
+    {
+     "topic": "proctor_ingram",
+     "basic_text": "Word aboard the Prydwen was that Proctor Ingram directed a raid on the Mass Fusion building, where Brotherhood troops fought off synths and carried out prewar machinery.",
+     "advanced_text": "Ingram ran the operation that pulled the beryllium agitator out of the Mass Fusion reactor level, with {{player}} fighting through synths to get it. The device went to Boston Airport for later use."
     }
    ],
    "sources": [
@@ -1520,6 +1674,16 @@
     {
      "topic": "commonwealth",
      "basic_text": "A towering mechanical figure has been seen striding through the ruins, drawing fire from raiders and worse. Brotherhood soldiers are moving with it in force."
+    },
+    {
+     "topic": "liberty_prime",
+     "basic_text": "A giant prewar robot was seen marching through Boston with Brotherhood troops and a Vertibird, heading for the old university district.",
+     "advanced_text": "Liberty Prime was brought back online at the airport gantry once its beryllium agitator was fitted, and it set off toward the C.I.T. ruins under Brotherhood escort."
+    },
+    {
+     "topic": "proctor_ingram",
+     "basic_text": "Word on the Prydwen was that Proctor Ingram got the giant prewar robot running, and it was seen marching through Boston with Brotherhood troops.",
+     "advanced_text": "Ingram supervised fitting the beryllium agitator and starting the reactor at the airport gantry, and Liberty Prime then marched for the C.I.T. ruins with a Brotherhood escort."
     }
    ],
    "sources": [
@@ -1544,6 +1708,11 @@
     {
      "topic": "synths",
      "basic_text": "Reports describe synthetic fighters appearing suddenly at the old university ruins to fight a giant Brotherhood machine."
+    },
+    {
+     "topic": "liberty_prime",
+     "basic_text": "Synths kept appearing in flashes of light to attack Liberty Prime at the C.I.T. ruins while Brotherhood troops held the line around it.",
+     "advanced_text": "The Institute sent wave after wave of synths at Liberty Prime, which fought back with its eye laser and Mark 28 bombs as knights covered its flanks."
     }
    ],
    "sources": [
@@ -1572,6 +1741,11 @@
     {
      "topic": "commonwealth",
      "basic_text": "A great explosion and gunfire have been heard from the ruins of the old university. Brotherhood soldiers are reported to be entering the ground there in numbers."
+    },
+    {
+     "topic": "liberty_prime",
+     "basic_text": "Liberty Prime blew a hole in the ground at the old C.I.T. ruins, opening the way for Brotherhood troops to pour in.",
+     "advanced_text": "Liberty Prime broke through the Institute's defences under the C.I.T. ruins, letting the Brotherhood push into the underground complex for the final assault."
     }
    ],
    "sources": [
@@ -1619,6 +1793,11 @@
     {
      "topic": "brotherhood_of_steel",
      "advanced_text": "Lancer Captain Kells arranged for {{player}} to take a squire into the field as part of his training. The squire returned unscathed, and the pair are expected to report the mission's success to Kells aboard the Prydwen."
+    },
+    {
+     "topic": "lancer_captain_kells",
+     "basic_text": "Lancer Captain Kells sent a squire into the field with {{player}} for training, and the youngster came back without a scratch.",
+     "advanced_text": "The training run Lancer Captain Kells set up went well, and {{player}} and the squire were due to report the success to him aboard the Prydwen."
     }
    ],
    "sources": [
@@ -1638,6 +1817,11 @@
     {
      "topic": "the_institute",
      "advanced_text": "Father has died of his illness, and {{player}} has taken his place as Director of the Institute."
+    },
+    {
+     "topic": "father",
+     "basic_text": "Word spread through the Institute that Father died of his illness and that {{player}} took his place as Director.",
+     "advanced_text": "Father died of his illness, and {{player}} assumed his role as Director of the Institute."
     }
    ],
    "sources": [
@@ -1662,6 +1846,10 @@
      "topic": "commonwealth",
      "basic_text": "Travelers along the coast report heavy fighting at Libertalia, the cluster of wrecked ships a raider crew had turned into a stronghold.",
      "advanced_text": "The raider crew at Libertalia was broken by a pair of heavily armed outsiders who fought their way up through the wrecked ships to the gang's leader."
+    },
+    {
+     "topic": "x6_88",
+     "advanced_text": "X6-88 and {{player}} fought their way up through the wrecked ships at Libertalia to reach Gabriel, the rogue synth leading the raiders there."
     }
    ],
    "sources": [
@@ -1700,6 +1888,10 @@
     {
      "topic": "the_institute",
      "advanced_text": "After the Libertalia operation ended, Father directed {{player}} to personal quarters he had prepared inside the Institute, stocked with supplies for the newcomer."
+    },
+    {
+     "topic": "father",
+     "advanced_text": "Once the Libertalia operation was over, Father sent {{player}} to private quarters he had readied inside the Institute and stocked with supplies."
     }
    ],
    "sources": [
@@ -1728,6 +1920,15 @@
     {
      "topic": "commonwealth_farming",
      "basic_text": "Farmers near the southeastern coast say the Warwick homestead has new seed stock in the ground, though nobody there will say where it came from."
+    },
+    {
+     "topic": "isaac_karlin",
+     "advanced_text": "The synth standing in for Roger Warwick received Isaac Karlin's modified seeds, letting his surface farming experiment go ahead."
+    },
+    {
+     "topic": "roger_warwick",
+     "basic_text": "The trouble with the Warwick homestead's foreman settled down, and Roger Warwick's family went back to working its fields.",
+     "advanced_text": "Bill Sutton's plot to have mercenaries kill Roger Warwick fell apart, and Roger kept running the homestead with new seed in the ground."
     }
    ],
    "sources": [
@@ -1747,6 +1948,18 @@
     {
      "topic": "the_institute",
      "advanced_text": "Doctor Justin Ayo's investigation into the synth escapes concluded with {{player}} naming Liam Binet as the culprit, clearing Doctor Alan Binet of suspicion. Liam is expected to answer for his actions before the Institute."
+    },
+    {
+     "topic": "alan_binet",
+     "advanced_text": "Justin Ayo's inquiry into the synth escapes ended when {{player}} named Liam Binet as the one responsible, which cleared his father, Alan Binet, of suspicion."
+    },
+    {
+     "topic": "justin_ayo",
+     "advanced_text": "Justin Ayo's investigation into the synth escapes closed after {{player}} identified Liam Binet as the culprit, clearing Alan Binet. Liam was left to answer to the Institute."
+    },
+    {
+     "topic": "liam_binet",
+     "advanced_text": "Liam Binet was named by {{player}} as the one behind the synth escapes, ending Justin Ayo's investigation and clearing his father. Liam was expected to answer for it."
     }
    ],
    "sources": [
@@ -1766,6 +1979,11 @@
     {
      "topic": "the_institute",
      "advanced_text": "Lawrence Higgs and Max Loken have seized BioScience with synths under their control, cutting off the Institute's food production in protest at Father's choice of successor. Newton Oberly gave {{player}} a holotape to override security there if needed."
+    },
+    {
+     "topic": "max_loken",
+     "basic_text": "Max Loken and Lawrence Higgs took over BioScience with synths under their control, halting the Institute's food supply in protest.",
+     "advanced_text": "Max Loken and Lawrence Higgs seized BioScience and shut down food production, angry at who Father had picked to succeed him. Newton Oberly handed {{player}} a holotape to override its security."
     }
    ],
    "sources": [
@@ -1785,6 +2003,10 @@
     {
      "topic": "the_institute",
      "advanced_text": "The BioScience takeover by Lawrence Higgs and Max Loken is over, and {{player}} decided what became of the two scientists."
+    },
+    {
+     "topic": "max_loken",
+     "advanced_text": "Max Loken and Lawrence Higgs ended their takeover of BioScience, and {{player}} was the one who decided what happened to the two scientists."
     }
    ],
    "sources": [
@@ -1930,6 +2152,15 @@
     {
      "topic": "the_institute",
      "advanced_text": "Father ordered {{player}} to eliminate the Railroad's leadership, and the mission succeeded. The Institute now turns its attention to driving the Brotherhood of Steel from the Commonwealth."
+    },
+    {
+     "topic": "desdemona",
+     "basic_text": "Word went around that the Railroad fell silent after a brutal strike on its leaders, with its agents killed or scattered.",
+     "advanced_text": "Desdemona and the other Railroad leaders were killed when the Institute sent {{player}} into their headquarters, and the survivors fled or went into hiding."
+    },
+    {
+     "topic": "father",
+     "advanced_text": "Father sent {{player}} to wipe out the Railroad's leadership, and with that done he turned the Institute's focus to driving the Brotherhood of Steel out of the Commonwealth."
     }
    ],
    "sources": [
@@ -1960,6 +2191,11 @@
      "topic": "commonwealth",
      "basic_text": "The Brotherhood of Steel's airship has fallen at Boston Airport after a battle there. The region's largest armed force is gone, leaving the Commonwealth to wonder who will fill the void.",
      "advanced_text": "The Institute used Liberty Prime to destroy the Prydwen and crush the Brotherhood garrison at the airport. The victory leaves the Institute dominant in the Commonwealth."
+    },
+    {
+     "topic": "liberty_prime",
+     "basic_text": "A giant robot was seen fighting at Boston Airport when the Brotherhood airship fell, and some said it was Liberty Prime.",
+     "advanced_text": "The Institute reprogrammed Liberty Prime and turned it on the Brotherhood at the airport, the same machine that had once fought for them in the Capital Wasteland."
     }
    ],
    "sources": [
@@ -1979,6 +2215,14 @@
     {
      "topic": "the_railroad",
      "advanced_text": "{{player}} solved the trail cipher, entered the Old North Church catacombs, and spoke the passphrase at the marker to open the hidden door. Desdemona and her agents confronted the newcomer, and Deacon vouched for them."
+    },
+    {
+     "topic": "deacon",
+     "advanced_text": "Deacon vouched for the newcomer who solved the trail cipher and opened the hidden door in the Old North Church catacombs."
+    },
+    {
+     "topic": "desdemona",
+     "advanced_text": "Desdemona and her agents confronted a newcomer who had followed the trail cipher to the Railroad's hidden door, and Deacon vouched for them."
     }
    ],
    "sources": [
@@ -1998,6 +2242,16 @@
     {
      "topic": "the_railroad",
      "advanced_text": "{{player}} and Deacon recovered Doctor Carrington's prototype from the Switchboard, the Railroad's former base, fighting through Gen 1 and Gen 2 synths to reach it. Desdemona was impressed enough to invite {{player}} into the Railroad."
+    },
+    {
+     "topic": "deacon",
+     "basic_text": "Word was that Deacon and a newcomer fought through synths at the Switchboard, the Railroad's old base, and came back with Doctor Carrington's prototype.",
+     "advanced_text": "Deacon took {{player}} into the Switchboard, the old Railroad base, where they fought past Gen 1 and Gen 2 synths to recover Carrington's prototype, earning {{player}} an invitation to join."
+    },
+    {
+     "topic": "desdemona",
+     "basic_text": "Word was that Desdemona was impressed enough by a recovered prototype that she invited a newcomer into the Railroad.",
+     "advanced_text": "Desdemona was impressed enough by the recovery of Doctor Carrington's prototype from the Switchboard that she invited {{player}} into the Railroad."
     }
    ],
    "sources": [
@@ -2017,6 +2271,10 @@
     {
      "topic": "the_railroad",
      "advanced_text": "The Railroad's anonymous contact inside the Institute, known only as Patriot, has been identified as Liam Binet, a scientist there. {{player}} met him in a maintenance room and learned he has been quietly helping synths escape for some time."
+    },
+    {
+     "topic": "liam_binet",
+     "advanced_text": "Liam Binet turned out to be Patriot, the Railroad's anonymous contact in the Institute. He met {{player}} in a maintenance room and admitted he had been helping synths escape for some time."
     }
    ],
    "sources": [
@@ -2036,6 +2294,10 @@
     {
      "topic": "the_railroad",
      "advanced_text": "Desdemona has rejected a rescue of only thirteen synths and wants every synth in the Institute freed. Patriot still gets his Code Defender credentials, while the Railroad sounds out Z1-14 about leading an uprising."
+    },
+    {
+     "topic": "desdemona",
+     "advanced_text": "Desdemona refused a rescue of just thirteen synths and demanded that every synth in the Institute be freed, so the Railroad began sounding out Z1-14 about an uprising."
     }
    ],
    "sources": [
@@ -2074,6 +2336,14 @@
     {
      "topic": "the_railroad",
      "advanced_text": "High Rise escorted H2-22 to Ticonderoga Safehouse after {{player}} cleared raiders from the rendezvous where Old Man Stockton handed the synth over."
+    },
+    {
+     "topic": "h2_22",
+     "advanced_text": "H2-22 reached Ticonderoga Safehouse under High Rise's escort after {{player}} cleared raiders from the spot where Old Man Stockton handed him over."
+    },
+    {
+     "topic": "high_rise",
+     "advanced_text": "High Rise escorted H2-22 to Ticonderoga Safehouse once {{player}} cleared raiders from the meeting point where Old Man Stockton passed the synth on."
     }
    ],
    "sources": [
@@ -2097,6 +2367,14 @@
     {
      "topic": "commonwealth",
      "basic_text": "Travelers near Malden report the station is no longer crawling with synths, though the surrounding ruins remain dangerous."
+    },
+    {
+     "topic": "glory",
+     "advanced_text": "Glory and {{player}} wrecked the Gen 1 synths holding Malden Center, opening the route Railroad runners needed to move H2-22 out of the Memory Den."
+    },
+    {
+     "topic": "h2_22",
+     "advanced_text": "The Gen 1 synths at Malden Center were destroyed by Glory and {{player}}, clearing the way for Railroad runners to move H2-22 out of the Memory Den."
     }
    ],
    "sources": [
@@ -2120,6 +2398,15 @@
     {
      "topic": "goodneighbor",
      "basic_text": "Regulars at the Memory Den say a nervous patron who had been hiding out there has quietly moved on."
+    },
+    {
+     "topic": "doctor_amari",
+     "advanced_text": "Once Railroad runners moved H2-22 out of the Memory Den, Doctor Amari's secret work there was no longer at risk of exposure."
+    },
+    {
+     "topic": "h2_22",
+     "basic_text": "Regulars at the Memory Den said a nervous patron who had been hiding out there quietly moved on.",
+     "advanced_text": "H2-22 was taken out of the Memory Den by Railroad runners and sent onward to freedom."
     }
    ],
    "sources": [
@@ -2139,6 +2426,10 @@
     {
      "topic": "the_railroad",
      "advanced_text": "Coursers wiped out Ticonderoga Safehouse, killing every Railroad agent there including High Rise, and {{player}} has since killed the Coursers who remained."
+    },
+    {
+     "topic": "high_rise",
+     "advanced_text": "High Rise was killed with every other agent when Coursers wiped out Ticonderoga Safehouse, and {{player}} later killed the Coursers who stayed behind."
     }
    ],
    "sources": [
@@ -2158,6 +2449,16 @@
     {
      "topic": "the_railroad",
      "advanced_text": "Desdemona has been told that Ticonderoga Safehouse and High Rise are gone, and that {{player}} cleared out the Coursers who remained. The Railroad now sees itself in a race to free Synths before the Institute wipes it out."
+    },
+    {
+     "topic": "desdemona",
+     "basic_text": "Word in the Railroad was that Ticonderoga Safehouse and High Rise were lost, and Desdemona saw a race to free synths before the Institute destroyed them all.",
+     "advanced_text": "Desdemona learned that Ticonderoga and High Rise were gone and that {{player}} had cleared out the Coursers left behind. She came to see the Railroad as racing the Institute to free synths."
+    },
+    {
+     "topic": "high_rise",
+     "basic_text": "Word reached the Railroad that High Rise was lost when the Institute struck Ticonderoga Safehouse.",
+     "advanced_text": "High Rise was lost along with Ticonderoga Safehouse, and {{player}} cleared out the Coursers who remained there. His loss pushed the Railroad into a race against the Institute."
     }
    ],
    "sources": [
@@ -2181,6 +2482,10 @@
     {
      "topic": "brotherhood_of_steel",
      "advanced_text": "The Brotherhood force sent against the Railroad headquarters beneath the Old North Church failed to destroy it, and the Railroad survived the assault."
+    },
+    {
+     "topic": "desdemona",
+     "advanced_text": "Desdemona's Railroad beat back the Brotherhood attack on its headquarters. She then set out to destroy the Prydwen, beginning with seizing a Brotherhood vertibird at the Cambridge Police Station."
     }
    ],
    "sources": [
@@ -2205,6 +2510,14 @@
     {
      "topic": "the_railroad",
      "advanced_text": "With the Cambridge Police Station taken, Tinker Tom is working to make the captured vertibird flight worthy while Deacon and {{player}} guard him."
+    },
+    {
+     "topic": "deacon",
+     "advanced_text": "Deacon and {{player}} stood guard at the captured Cambridge Police Station while Tinker Tom got the vertibird there ready to fly."
+    },
+    {
+     "topic": "tinker_tom",
+     "advanced_text": "Tinker Tom worked to make the vertibird captured at the Cambridge Police Station flight worthy while Deacon and {{player}} guarded him."
     }
    ],
    "sources": [
@@ -2234,6 +2547,16 @@
     {
      "topic": "commonwealth",
      "basic_text": "The Brotherhood airship that dominated the skies over Boston has been destroyed, its wreckage scattered across the ruins. People across the Commonwealth are talking about who could have brought it down."
+    },
+    {
+     "topic": "desdemona",
+     "basic_text": "Word spread that the Brotherhood airship was destroyed over Boston Airport, and Desdemona's people were said to be waiting on a report from the agent who did it.",
+     "advanced_text": "Desdemona's plan worked: {{player}} rigged the Prydwen's gas bags and got away by vertibird before Tinker Tom set off the charges. With the airship gone, she waited for {{player}} to report."
+    },
+    {
+     "topic": "tinker_tom",
+     "basic_text": "Word around the Railroad was that Tinker Tom set off the charges that brought down the Brotherhood airship over Boston Airport.",
+     "advanced_text": "Tinker Tom detonated the explosives {{player}} planted on the Prydwen's gas bags once {{player}} was clear on a vertibird, destroying the airship and breaking the Brotherhood's hold."
     }
    ],
    "sources": [
@@ -2257,6 +2580,10 @@
     {
      "topic": "the_institute",
      "advanced_text": "{{player}} is now treated as an enemy of the Institute and has been cut off from the facility."
+    },
+    {
+     "topic": "desdemona",
+     "advanced_text": "Desdemona told {{player}} that with the Railroad cut off from the Institute, the Minutemen were now its best hope of stopping them."
     }
    ],
    "sources": [
@@ -2276,6 +2603,10 @@
     {
      "topic": "the_minutemen",
      "advanced_text": "{{player}} has come to Preston Garvey seeking the Minutemen's help against the Institute, and Preston has agreed to take up that fight."
+    },
+    {
+     "topic": "preston_garvey",
+     "advanced_text": "{{player}} asked Preston Garvey for the Minutemen's help against the Institute, and Preston agreed to take on the fight."
     }
    ],
    "sources": [
@@ -2422,6 +2753,16 @@
      "topic": "kenji_nakano",
      "basic_text": "Kenji and Rei Nakano remain at their coastal home, having handed their boat to {{player}} for the crossing to Far Harbor in search of their missing daughter Kasumi.",
      "advanced_text": "The Nakanos know {{player}} left aboard their boat for Far Harbor after learning Kasumi ran away to join a colony of free synths, and they wait for word of her."
+    },
+    {
+     "topic": "kasumi_nakano",
+     "basic_text": "Word along the northern coast was that someone took the Nakano boat to Far Harbor to look for Kasumi Nakano, who had run away from home.",
+     "advanced_text": "Kasumi Nakano had run off to find a colony of free synths, and {{player}} sailed to Far Harbor in her family's boat to look for her."
+    },
+    {
+     "topic": "rei_nakano",
+     "basic_text": "Rei Nakano stayed at the family home while {{player}} sailed the Nakano boat to Far Harbor in search of her runaway daughter Kasumi.",
+     "advanced_text": "Rei Nakano watched {{player}} leave on the family boat for Far Harbor after learning Kasumi had run off to join free synths, and waited for news of her."
     }
    ],
    "sources": [
@@ -2442,6 +2783,16 @@
      "topic": "far_harbor",
      "basic_text": "Word spreads through Far Harbor that the Hull held against creatures from the Fog, and that a newcomer fought beside the defenders before seeking out Captain Avery.",
      "advanced_text": "After the Hull held, Captain Avery and Allen Lee spoke with the newcomer about the Fog and Allen's distrust of the Children of Atom. Avery named Acadia as the synth refuge Kasumi Nakano sought and sent the newcomer to Old Longfellow."
+    },
+    {
+     "topic": "allen_lee",
+     "basic_text": "Allen Lee was among the Far Harbor defenders when the Hull held against creatures from the Fog, with a newcomer fighting beside them.",
+     "advanced_text": "After the Hull held, Allen Lee and Captain Avery talked with the newcomer about the Fog, and Allen made clear how little he trusted the Children of Atom."
+    },
+    {
+     "topic": "captain_avery",
+     "basic_text": "Captain Avery met with a newcomer who had fought beside Far Harbor's defenders when the Hull held against creatures from the Fog.",
+     "advanced_text": "After the fight at the Hull, Avery told the newcomer that Kasumi Nakano had likely gone to Acadia, the synth refuge, and pointed the newcomer to Old Longfellow."
     }
    ],
    "sources": [
@@ -2462,6 +2813,11 @@
      "topic": "far_harbor",
      "basic_text": "Old Longfellow has agreed to guide a newcomer through the Fog toward Acadia, paid with a bottle of whiskey from the Last Plank. Harbor folk note the old hunter is back on the trail.",
      "advanced_text": "Longfellow took the job for whiskey and is leading the newcomer inland through the radioactive Fog to Acadia, where the runaway Kasumi Nakano was headed."
+    },
+    {
+     "topic": "old_longfellow",
+     "basic_text": "Old Longfellow agreed to lead a newcomer through the Fog toward Acadia for a bottle of whiskey from the Last Plank, putting the old hunter back on the trail.",
+     "advanced_text": "Longfellow took the job for whiskey and guided the newcomer through the radioactive Fog to Acadia, where the runaway Kasumi Nakano had gone."
     }
    ],
    "sources": [
@@ -2482,6 +2838,11 @@
      "topic": "acadia",
      "basic_text": "A traveler guided by Old Longfellow has come up the mountain to Acadia, seeking a young woman from the mainland.",
      "advanced_text": "The newcomer arrived at the synth settlement with Longfellow as guide, following the trail of Kasumi Nakano. Longfellow has offered the use of his cabin and his services going forward."
+    },
+    {
+     "topic": "old_longfellow",
+     "basic_text": "Old Longfellow led a traveler through the Fog to Acadia, someone searching for a young woman from the mainland.",
+     "advanced_text": "Longfellow brought the newcomer to the synth settlement and offered the use of his cabin and his services going forward."
     }
    ],
    "sources": [
@@ -2502,6 +2863,10 @@
      "topic": "acadia",
      "basic_text": "Travelers on the island speak of Acadia, a hilltop refuge where synths are said to live in peace under the leadership of an old synth named DiMA.",
      "advanced_text": "DiMA, aided by Faraday and Chase, runs the refuge, and he has opened the compound to {{player}} and allowed visits with Kasumi Nakano."
+    },
+    {
+     "topic": "kasumi_nakano",
+     "advanced_text": "Kasumi Nakano was found living at Acadia, and DiMA let {{player}} visit her inside the synth refuge."
     }
    ],
    "sources": [
@@ -2560,6 +2925,10 @@
     {
      "topic": "acadia",
      "advanced_text": "Using the program from Faraday's terminal, {{player}} broke into the memory files DiMA hid in the Nucleus command center and recovered the first of them."
+    },
+    {
+     "topic": "faraday",
+     "advanced_text": "A program from Faraday's terminal was used to crack the memory files DiMA had hidden in the Nucleus command center, and the first of them was recovered."
     }
    ],
    "sources": [
@@ -2637,6 +3006,10 @@
      "topic": "acadia",
      "basic_text": "Acadia's synths hear that tensions between the Nucleus and Far Harbor have cooled.",
      "advanced_text": "DiMA's plan succeeded: the old High Confessor is gone and a synth wearing Tektus's face now leads the Nucleus, keeping the peace DiMA wanted."
+    },
+    {
+     "topic": "high_confessor_tektus",
+     "basic_text": "High Confessor Tektus surprised the faithful at the Nucleus by preaching that Atom wished for peace with Far Harbor."
     }
    ],
    "sources": [
@@ -2662,6 +3035,16 @@
      "topic": "acadia",
      "basic_text": "Word reaches Acadia that the parents of Kasumi Nakano, the young woman from the mainland, have finally heard what became of her.",
      "advanced_text": "{{player}} carried word of Kasumi Nakano's fate back to her parents on the mainland, closing the case that first brought {{player}} to Acadia."
+    },
+    {
+     "topic": "kasumi_nakano",
+     "basic_text": "Word around Far Harbor was that Kasumi Nakano's parents finally learned what became of her, closing the family's search.",
+     "advanced_text": "Kenji and Rei Nakano stopped searching for their daughter Kasumi after {{player}} brought them news of her."
+    },
+    {
+     "topic": "rei_nakano",
+     "basic_text": "Word around the Nakano home was that Rei Nakano and her husband Kenji finally learned what became of their daughter Kasumi.",
+     "advanced_text": "Rei Nakano and her husband Kenji heard from {{player}} what became of their daughter Kasumi, which ended their long search."
     }
    ],
    "sources": [
@@ -2692,6 +3075,11 @@
      "topic": "island_trappers",
      "basic_text": "Trappers south of Far Harbor are said to have taken another traveler off the road, a synth headed for Acadia.",
      "advanced_text": "A Trapper band in a ruined house south of Far Harbor ambushed a wounded synth on the road and killed it. The southern road remains their hunting ground."
+    },
+    {
+     "topic": "chase",
+     "basic_text": "Word around Acadia was that a runaway synth bound for the refuge never arrived. The synth was found dead south of Far Harbor, killed by Trappers.",
+     "advanced_text": "Chase sent {{player}} looking for the runaway, and the trail led to a Trapper hideout where the synth had been taken and killed. The southern road was no longer safe for refugees."
     }
    ],
    "sources": [
@@ -2712,6 +3100,10 @@
      "topic": "acadia",
      "basic_text": "Word around Acadia is that a hunter from the Commonwealth was dealt with before finding the settlement. Residents are breathing easier, though nobody says much about who did it.",
      "advanced_text": "Dejen asked {{player}} to hunt down an Institute Courser who was close to finding Acadia. The Courser is dead, and the refuge's location stays hidden for now."
+    },
+    {
+     "topic": "dejen",
+     "advanced_text": "Dejen sent {{player}} after an Institute Courser who was close to finding Acadia, and with the Courser dead the refuge stayed hidden."
     }
    ],
    "sources": [
@@ -2828,6 +3220,11 @@
     {
      "topic": "far_harbor",
      "basic_text": "Travelers on the island say the Children of Atom have taken in a newcomer who passed their ritual and now moves freely among them."
+    },
+    {
+     "topic": "grand_zealot_richter",
+     "basic_text": "Grand Zealot Richter accepted {{player}} into the Children of Atom, opening the gates of the Nucleus to the newcomer.",
+     "advanced_text": "Richter took the Mother of the Fog as a messenger from Atom, and on that sign he let {{player}} into the Nucleus as a full member of the Children."
     }
    ],
    "sources": [
@@ -2848,6 +3245,16 @@
      "topic": "the_nucleus",
      "basic_text": "Word among the Children of Atom holds that the heretic who defaced their shrines has been slain, and that Atom's justice is done.",
      "advanced_text": "Grand Zealot Richter's hunt for Sister Gwyneth ended when {{player}} killed the former sister at the ruined church east of Kawaketak Station. The Children regard the killing as Atom's justice for her vandalism of their altars."
+    },
+    {
+     "topic": "grand_zealot_richter",
+     "basic_text": "Grand Zealot Richter saw the heretic who defaced the Children's shrines put to death, and the faithful called it Atom's justice.",
+     "advanced_text": "{{player}} killed Sister Gwyneth at the ruined church east of Kawaketak Station, ending the hunt Grand Zealot Richter had ordered for her vandalism."
+    },
+    {
+     "topic": "sister_gwyneth",
+     "basic_text": "Sister Gwyneth, the former sister blamed for defacing Atom's shrines, was slain, and the faithful called it Atom's justice.",
+     "advanced_text": "{{player}} killed Sister Gwyneth at the ruined church east of Kawaketak Station, ending Grand Zealot Richter's hunt for her over the vandalized altars."
     }
    ],
    "sources": [
@@ -2868,6 +3275,16 @@
      "topic": "the_nucleus",
      "basic_text": "The Children of Atom say the heretic who vandalized their holy sites has been dealt with, and the matter is closed.",
      "advanced_text": "Grand Zealot Richter's order to track down Sister Gwyneth has been carried out by {{player}}, and Richter now considers the matter of the heretic closed."
+    },
+    {
+     "topic": "grand_zealot_richter",
+     "basic_text": "Grand Zealot Richter declared that the heretic who defaced the Children's holy sites had been dealt with.",
+     "advanced_text": "Richter sent {{player}} to hunt down Sister Gwyneth, and once {{player}} reported back he declared the heretic's case closed."
+    },
+    {
+     "topic": "sister_gwyneth",
+     "basic_text": "The Children of Atom claimed that Sister Gwyneth, the heretic blamed for defacing their holy sites, had been dealt with.",
+     "advanced_text": "Grand Zealot Richter sent {{player}} after Sister Gwyneth, and after {{player}} reported back Richter treated her case as closed."
     }
    ],
    "sources": [
@@ -2893,6 +3310,11 @@
      "topic": "the_nucleus",
      "basic_text": "Word among the Children of Atom is that Brother Devin has stopped his fast and will live. The faithful credit a sign from Atom for ending his trial.",
      "advanced_text": "Zealot Ware, who feared the fast would kill Brother Devin, is grateful to {{player}} for ending it and has promised {{player}} more of his brew."
+    },
+    {
+     "topic": "zealot_ware",
+     "basic_text": "Zealot Ware was relieved when Brother Devin gave up a fast that Ware feared would kill him.",
+     "advanced_text": "Zealot Ware thanked {{player}} for ending Brother Devin's dangerous fast and promised {{player}} more of his brew."
     }
    ],
    "sources": [
@@ -2913,6 +3335,10 @@
      "topic": "far_harbor",
      "basic_text": "Word has spread through Far Harbor that {{player}} performed the Captain's Dance at Emmet's Causeway, chumming the water and killing the mirelurks and the mirelurk queen that answered.",
      "advanced_text": "The Captain's Dance, an old harbor test of nerve, has been completed by an outsider, {{player}}. Teddy Wright's scheme worked, and the harbormen now count {{player}} among those who have earned their respect."
+    },
+    {
+     "topic": "teddy_wright",
+     "advanced_text": "Teddy Wright's plan for {{player}} to perform the Captain's Dance paid off, and the harbormen came to respect {{player}} for it."
     }
    ],
    "sources": [
@@ -2938,6 +3364,11 @@
      "topic": "uncle_ken",
      "basic_text": "Uncle Ken, the lone holdout at the National Park visitor's center, came under trapper attack and lived through it.",
      "advanced_text": "Ken was located by {{player}} moments before trappers struck his farm at the visitor's center. The attack failed and Ken remains at his post."
+    },
+    {
+     "topic": "mitch",
+     "basic_text": "Word around the docks was that Mitch's uncle Ken, the hermit out at the National Park visitor's center, survived a trapper attack.",
+     "advanced_text": "Mitch's missing uncle was found at the visitor's center just as trappers attacked, and the old man lived through it."
     }
    ],
    "sources": [
@@ -2963,6 +3394,11 @@
      "topic": "mitch",
      "basic_text": "Mitch, who tends bar at the Last Plank, has stopped asking after his uncle. Word is the old man is alive out at the visitor's center.",
      "advanced_text": "Mitch's hired search for his uncle ended successfully. Ken survived the trapper attack, and Mitch has settled his debt over the matter."
+    },
+    {
+     "topic": "uncle_ken",
+     "basic_text": "Uncle Ken, the stubborn homesteader who would not leave his land, was found alive at the National Park visitor's center.",
+     "advanced_text": "Ken came through a trapper attack and was found once the visitor's center was secured, closing Mitch's paid search for him."
     }
    ],
    "sources": [
@@ -2983,6 +3419,11 @@
      "topic": "far_harbor",
      "basic_text": "Word from Far Harbor says the old Echo Lake Lumber Mill has been cleared of the feral ghouls that had taken it over. Small Bertha hopes to settle some of the harbor's homeless there.",
      "advanced_text": "Small Bertha's plan to resettle Far Harbor's derelicts at Echo Lake Lumber Mill has taken its first step: {{player}} cleared the ghouls from the site, including a glowing one, and reported the mill ready for settlers."
+    },
+    {
+     "topic": "small_bertha",
+     "basic_text": "The feral ghouls were cleared out of the Echo Lake Lumber Mill, and Small Bertha hoped to settle some of Far Harbor's homeless there.",
+     "advanced_text": "{{player}} cleared the ghouls from Echo Lake Lumber Mill, a glowing one among them, giving Small Bertha's plan to resettle the harbor's derelicts its first step."
     }
    ],
    "sources": [
@@ -3003,6 +3444,16 @@
      "topic": "far_harbor",
      "basic_text": "Captain Avery has agreed to release fog condensers so that some of Far Harbor's homeless can settle at Echo Lake Lumber Mill. Small Bertha's plan to move people inland is going ahead.",
      "advanced_text": "After {{player}} helped Small Bertha make her case, Captain Avery approved fog condensers for Echo Lake Lumber Mill. With the equipment secured, some of Far Harbor's derelicts can now settle at the mill."
+    },
+    {
+     "topic": "captain_avery",
+     "basic_text": "Captain Avery agreed to hand over fog condensers so some of Far Harbor's homeless could move to Echo Lake Lumber Mill.",
+     "advanced_text": "Once {{player}} helped Small Bertha argue her case, Avery approved the fog condensers, clearing the way for some of the town's derelicts to settle at the lumber mill."
+    },
+    {
+     "topic": "small_bertha",
+     "basic_text": "Small Bertha's plan to move homeless Harbormen inland went ahead after Captain Avery agreed to release fog condensers for Echo Lake Lumber Mill.",
+     "advanced_text": "With help from {{player}}, Small Bertha won Captain Avery over, and the fog condensers she needed let some of Far Harbor's derelicts settle at Echo Lake Lumber Mill."
     }
    ],
    "sources": [
@@ -3046,6 +3497,11 @@
      "topic": "far_harbor",
      "basic_text": "Word along the docks holds that {{player}} earned Captain Avery's trust by aiding Far Harbor's people, and the town speaks well of the newcomer now.",
      "advanced_text": "Captain Avery counted the harbor's debts settled once {{player}} finished helping its folk, and she saw to it the newcomer was rewarded for the trouble."
+    },
+    {
+     "topic": "captain_avery",
+     "basic_text": "Talk on the docks was that Captain Avery came to trust {{player}} after the newcomer helped Far Harbor's people.",
+     "advanced_text": "Avery considered the town's debts to {{player}} settled once the newcomer finished helping its residents, and she made sure {{player}} was rewarded."
     }
    ],
    "sources": [
@@ -3066,6 +3522,11 @@
      "topic": "far_harbor",
      "basic_text": "Word along the Far Harbor docks holds that the feral ghouls haunting the National Park campground have been put down, settling a debt for the Dalton family.",
      "advanced_text": "Cassie Dalton's hired hand cleared the feral ghouls from the National Park campground, avenging the death of her cousin."
+    },
+    {
+     "topic": "cassie_dalton",
+     "basic_text": "Cassie Dalton's old debt was settled when the feral ghouls at the National Park campground were put down.",
+     "advanced_text": "The hand Cassie Dalton hired cleared the ghouls out of the National Park campground, avenging her cousin's death."
     }
    ],
    "sources": [
@@ -3086,6 +3547,11 @@
      "topic": "far_harbor",
      "basic_text": "Islanders say the great fog crawler that prowled the old Dalton farm has been killed, and the ruined homestead is quiet again.",
      "advanced_text": "The fog crawler at Dalton Farm was slain on Cassie Dalton's behalf, settling the death of her grandfather George Dalton."
+    },
+    {
+     "topic": "cassie_dalton",
+     "basic_text": "Islanders said the huge fog crawler haunting the old Dalton farm was killed, and the Dalton family homestead fell quiet again.",
+     "advanced_text": "The fog crawler at Dalton Farm was killed for Cassie Dalton, avenging the death of her grandfather George Dalton."
     }
    ],
    "sources": [
@@ -3106,6 +3572,10 @@
      "topic": "far_harbor",
      "basic_text": "Travelers report that the trapper band at Brooke's Head Lighthouse has lost its leader.",
      "advanced_text": "The trapper leader at Brooke's Head Lighthouse is dead, avenging Daniel, the murdered husband of Cassie Dalton."
+    },
+    {
+     "topic": "cassie_dalton",
+     "advanced_text": "Cassie Dalton's murdered husband Daniel was avenged when the trapper leader at Brooke's Head Lighthouse was killed."
     }
    ],
    "sources": [
@@ -3126,6 +3596,11 @@
      "topic": "far_harbor",
      "basic_text": "Word has spread that a murder occurred inside Vault 118 beneath the Cliff's Edge Hotel. The victim is said to be Ezra Parker, the hotel's owner.",
      "advanced_text": "The robobrain residents of Vault 118 have asked {{player}} to investigate the murder of Ezra Parker and question the suspects among them."
+    },
+    {
+     "topic": "ezra_parker",
+     "basic_text": "Ezra Parker, owner of the Cliff's Edge Hotel, was said to have been murdered in Vault 118 beneath his hotel.",
+     "advanced_text": "The robobrains of Vault 118 asked {{player}} to look into Ezra Parker's murder and question the suspects living among them."
     }
    ],
    "sources": [
@@ -3206,6 +3681,16 @@
      "topic": "nuka_world_pack",
      "basic_text": "The Pack hears that the Gauntlet has been beaten and Overboss Colter is dead.",
      "advanced_text": "Mason and the Pack know a challenger killed Colter in the Cola-Cars Arena with a Thirst Zapper that Gage provided. The Pack waits to see who takes control of Nuka-Town USA."
+    },
+    {
+     "topic": "overboss_colter",
+     "basic_text": "Overboss Colter was killed in the Cola-Cars Arena by a newcomer who survived the Gauntlet, and Porter Gage was said to have backed the challenger.",
+     "advanced_text": "Colter fell in the arena once a Thirst Zapper from Gage overloaded the electrified Power Armor he fought in, leaving him open to the challenger."
+    },
+    {
+     "topic": "porter_gage",
+     "basic_text": "Word in Nuka-World was that Porter Gage backed the newcomer who beat the Gauntlet and killed Overboss Colter in the arena.",
+     "advanced_text": "Gage set up Colter's fall by slipping the challenger a Thirst Zapper to knock out the Overboss's electrified armor, and he then pushed the winner to take the Overboss seat."
     }
    ],
    "sources": [
@@ -3241,6 +3726,16 @@
      "topic": "nuka_world_disciples",
      "basic_text": "The Disciples have joined the other two gangs in backing Nuka-World's new Overboss.",
      "advanced_text": "Nisha and the Disciples have accepted {{player}} as Overboss, matching the Operators and the Pack."
+    },
+    {
+     "topic": "mason",
+     "basic_text": "Mason brought the Pack in behind Nuka-World's new Overboss, alongside the other two gangs.",
+     "advanced_text": "Mason pledged the Pack to {{player}} as Overboss, following the Disciples and the Operators."
+    },
+    {
+     "topic": "nisha",
+     "basic_text": "Nisha brought the Disciples in behind Nuka-World's new Overboss, alongside the other two gangs.",
+     "advanced_text": "Nisha and the Disciples accepted {{player}} as Overboss, as the Operators and the Pack had done."
     }
    ],
    "sources": [
@@ -3299,6 +3794,16 @@
      "topic": "nuka_world",
      "basic_text": "Raiders at Nuka-World have begun pushing out into the Commonwealth, claiming settlements and flying gang colors over them. Word in Nuka-Town is that the expansion is only getting started.",
      "advanced_text": "Shank directed the takeover from Nuka-Town USA, handing outposts and tribute from cowed settlements to the Overboss's gangs. With the first outposts secured and Sinner's challenge crushed, the gangs are preparing to claim more ground."
+    },
+    {
+     "topic": "shank",
+     "basic_text": "Word around Nuka-Town was that Shank sent the gangs out into the Commonwealth, where they raised their colors over settlements and squeezed nearby farms for supplies.",
+     "advanced_text": "Shank ran the takeover from Nuka-Town USA, steering outposts and tribute to the Overboss's gangs. With the first outposts held and Sinner's challenge crushed, he started lining up more targets."
+    },
+    {
+     "topic": "sinner",
+     "basic_text": "Word went around that Sinner and his crew moved against the newcomers from Nuka-World and came off worse, leaving the outsiders holding the ground.",
+     "advanced_text": "Sinner tried to drive off the Nuka-World gangs who had seized settlements, and he and his crew were wiped out, making other raider bosses wary of the newcomers."
     }
    ],
    "sources": [
@@ -3419,6 +3924,11 @@
      "topic": "nuka_world",
      "basic_text": "Word around Nuka-World says {{player}} and Sierra Petrovita cracked the old Hidden Cappy contest, the promotion that promised a look inside John-Caleb Bradberton's private office.",
      "advanced_text": "Sierra Petrovita and {{player}} tracked down the hidden Cappy figures scattered through the park and pieced together the clues that lead to John-Caleb Bradberton's office."
+    },
+    {
+     "topic": "sierra_petrovita",
+     "basic_text": "Talk around Nuka-World was that Sierra Petrovita and {{player}} solved the old Hidden Cappy contest, which promised a look inside Bradberton's private office.",
+     "advanced_text": "Sierra Petrovita and {{player}} found the hidden Cappy figures around the park and worked out the clues pointing to John-Caleb Bradberton's office."
     }
    ],
    "sources": [
@@ -3439,6 +3949,16 @@
      "topic": "nuka_world",
      "basic_text": "Word around Nuka-World says Sierra Petrovita and {{player}} reached John-Caleb Bradberton's private office and found that the Nuka-Cola inventor's head had been kept alive by machinery.",
      "advanced_text": "Behind the Hidden Cappy contest lay Bradberton's office, where his head had survived on life support since before the war. Sierra Petrovita went in hoping to find the original Nuka-Cola formula."
+    },
+    {
+     "topic": "john_caleb_bradberton",
+     "basic_text": "John-Caleb Bradberton's head was found in his private Nuka-World office, still kept alive by machines.",
+     "advanced_text": "Bradberton's head had lasted on life support since before the war in an office hidden behind the Hidden Cappy contest, until Sierra Petrovita and {{player}} reached it."
+    },
+    {
+     "topic": "sierra_petrovita",
+     "basic_text": "Sierra Petrovita and {{player}} reached John-Caleb Bradberton's private office and found the Nuka-Cola inventor's head still alive on machines.",
+     "advanced_text": "Sierra Petrovita went into Bradberton's office hoping to find the original Nuka-Cola formula, and instead found his head alive on life support."
     }
    ],
    "sources": [
@@ -3479,6 +3999,11 @@
      "topic": "nuka_world",
      "basic_text": "The Hubologists have powered up the old spaceship ride at the junkyard, and their leader claims the vessel is now ready to carry them away from the park.",
      "advanced_text": "{{player}} installed fusion cores to restart the ride's systems at Dara Hubbell's request. The Hubologists believe the attraction will genuinely lift off, though it remains a carnival ride."
+    },
+    {
+     "topic": "dara_hubbell",
+     "basic_text": "The Hubologists got the old spaceship ride at the junkyard running, and Dara Hubbell claimed it was ready to carry them away.",
+     "advanced_text": "At Dara Hubbell's request, {{player}} fitted fusion cores to restart the ride. She believed it would truly lift off, though it was only a carnival ride."
     }
    ],
    "sources": [
@@ -3559,6 +4084,11 @@
      "topic": "nuka_world",
      "basic_text": "Word spreads through Nuka-World that the radioactive mist choking Kiddie Kingdom has been shut down, and that a magician called Oswald the Outrageous has been taunting intruders from the park speakers.",
      "advanced_text": "The mist sprayers in Kiddie Kingdom were shut off by {{player}}, and the voice on the park announcement system belongs to Oswald the Outrageous, a ghoul magician who has taunted intruders all along the way."
+    },
+    {
+     "topic": "oswald_the_outrageous",
+     "basic_text": "The radioactive mist in Kiddie Kingdom was shut off, and the magician Oswald the Outrageous had taunted the intruders over the park speakers.",
+     "advanced_text": "{{player}} shut off the mist sprayers in Kiddie Kingdom while Oswald the Outrageous, the ghoul magician behind the park announcements, mocked every step."
     }
    ],
    "sources": [
@@ -3679,6 +4209,10 @@
      "topic": "curie",
      "basic_text": "The Miss Nanny robot that once traveled with {{player}} has not been seen lately, and a curious woman with a French accent now keeps {{player}} company instead.",
      "advanced_text": "Curie's personality and memories now reside in a generation three synth body, and her old Miss Nanny chassis sits empty. Doctor Amari performed the transfer in the Memory Den, using a vegetative synth as the host."
+    },
+    {
+     "topic": "doctor_amari",
+     "advanced_text": "Doctor Amari moved Curie's personality and memories out of her Miss Nanny chassis and into a vegetative generation three synth body at the Memory Den."
     }
    ],
    "sources": [
@@ -3724,6 +4258,16 @@
      "topic": "goodneighbor",
      "basic_text": "A hired gun who had been threatened by two Gunners in Goodneighbor is said to be free of them now; the pair were killed out at the Mass Pike Interchange.",
      "advanced_text": "Locals who knew of the threats against MacCready hear that Winlock and Barnes are dead and the matter is settled."
+    },
+    {
+     "topic": "barnes",
+     "basic_text": "Barnes, a Gunner who had been pressuring a hired gun in Goodneighbor, died at the Mass Pike Interchange.",
+     "advanced_text": "Barnes and his partner Winlock, who ran the shakedown on MacCready, were killed at their own post at the interchange, ending the pressure on MacCready."
+    },
+    {
+     "topic": "winlock",
+     "basic_text": "Winlock, a Gunner known at the Third Rail, was killed at the Mass Pike Interchange along with his partner Barnes.",
+     "advanced_text": "Winlock, who spoke for the pair that leaned on MacCready, died with Barnes at the Gunners' own post at the interchange, and their threats against MacCready died with them."
     }
    ],
    "sources": [
@@ -3749,6 +4293,11 @@
      "topic": "robert_maccready",
      "basic_text": "MacCready, the hired gun who travels with {{player}}, has seemed in unusually good spirits since a trip to Med-Tek Research.",
      "advanced_text": "MacCready and {{player}} recovered the cure for his son Duncan's illness from Med-Tek Research, and Daisy in Goodneighbor is seeing it delivered to the boy without delay."
+    },
+    {
+     "topic": "daisy",
+     "basic_text": "Daisy took charge of a medical shipment brought back from Med-Tek Research and promised it would be delivered quickly.",
+     "advanced_text": "Daisy agreed to see the Med-Tek cure sent on its way, knowing it was meant for a sick child."
     }
    ],
    "sources": [
@@ -3768,6 +4317,10 @@
     {
      "topic": "nick_valentine",
      "advanced_text": "Nick Valentine and {{player}} tracked Eddie Winter to a bunker beneath Andrew Station and killed him there. Nick carried the old prewar case against the ghoul gangster in his memories, and it is finally closed."
+    },
+    {
+     "topic": "eddie_winter",
+     "advanced_text": "Nick Valentine and {{player}} found Eddie Winter hiding in a bunker beneath Andrew Station and killed him, finally closing the old prewar case against the ghoul gangster."
     }
    ],
    "sources": [
@@ -3788,6 +4341,10 @@
      "topic": "nick_valentine",
      "basic_text": "Folks who know Nick Valentine say the old detective seems lighter lately, as though he finally closed a long-running chapter from his past.",
      "advanced_text": "With Eddie Winter dead, Nick Valentine paid his respects to the memory of Jenny Lands, the fiancee the original Nick lost to Winter's gang, and has made his peace with that past."
+    },
+    {
+     "topic": "eddie_winter",
+     "advanced_text": "Eddie Winter was dead at last, and with him gone Nick Valentine made peace with the loss of Jenny Lands to Winter's gang."
     }
    ],
    "sources": [
@@ -3853,6 +4410,11 @@
      "topic": "goodneighbor",
      "basic_text": "A new radio station has started broadcasting in Goodneighbor, announcing that the Silver Shroud is back to fight crime in the streets.",
      "advanced_text": "Kent Connolly of the Memory Den runs the Silver Shroud station, using it like a police scanner to point a costumed vigilante at Goodneighbor's criminals."
+    },
+    {
+     "topic": "kent_connolly",
+     "basic_text": "Kent Connolly put a new station on the air in Goodneighbor, announcing that the Silver Shroud was back to fight crime.",
+     "advanced_text": "Kent Connolly ran Silver Shroud Radio from the Memory Den like a police scanner, steering a costumed vigilante toward Goodneighbor's criminals."
     }
    ],
    "sources": [
@@ -3893,6 +4455,10 @@
      "topic": "goodneighbor",
      "basic_text": "Word around Goodneighbor says the raider Sinjin and his gang have been dealt with, and the masked Silver Shroud is credited with ending the threat.",
      "advanced_text": "Sinjin kidnapped Kent Connolly and held him at Milton General Hospital as bait for the Silver Shroud. Sinjin is dead, but Kent did not survive, and Hancock has paid the Shroud for the job."
+    },
+    {
+     "topic": "kent_connolly",
+     "advanced_text": "Sinjin took Kent Connolly to Milton General Hospital to lure out the Silver Shroud. The Shroud killed Sinjin, but Kent died before he could be saved."
     }
    ],
    "sources": [
@@ -4117,6 +4683,11 @@
      "topic": "goodneighbor",
      "basic_text": "Word around Goodneighbor says a tunnel crew led by Bobbi No-Nose broke into Mayor Hancock's private strongroom and made off with his stash.",
      "advanced_text": "Hancock's bodyguard Fahrenheit was killed defending the strongroom, and Bobbi No-Nose paid {{player}} for the job once the stash was found. Hancock's people know who sided with the thieves."
+    },
+    {
+     "topic": "bobbi_no_nose",
+     "basic_text": "Talk in Goodneighbor was that Bobbi No-Nose led a tunnel crew into Mayor Hancock's private strongroom and walked off with his stash.",
+     "advanced_text": "Bobbi No-Nose paid {{player}} once the stash was found, and Hancock's people knew who had helped the thieves."
     }
    ],
    "sources": [
@@ -4137,6 +4708,15 @@
      "topic": "goodneighbor",
      "basic_text": "Word in Goodneighbor is that a crew tried to tunnel into Mayor Hancock's private strongroom and an outsider turned against the thieves. Hancock's bodyguard Fahrenheit is said to speak well of them.",
      "advanced_text": "Fahrenheit credits {{player}} with stopping Bobbi No-Nose from robbing Hancock's strongroom and has asked that {{player}} see Hancock in person."
+    },
+    {
+     "topic": "bobbi_no_nose",
+     "advanced_text": "Bobbi No-Nose's attempt to tunnel into Hancock's strongroom was stopped when {{player}} turned against her crew."
+    },
+    {
+     "topic": "fahrenheit",
+     "basic_text": "Fahrenheit spoke well of the outsider who turned on the crew trying to tunnel into Mayor Hancock's strongroom.",
+     "advanced_text": "Fahrenheit thanked {{player}} for stopping Bobbi No-Nose's raid on Hancock's strongroom and asked {{player}} to see Hancock in person."
     }
    ],
    "sources": [
@@ -4157,6 +4737,15 @@
      "topic": "goodneighbor",
      "basic_text": "Hancock's bodyguard Fahrenheit was killed during a break-in at his private strongroom. The mayor's people are said to be furious about it.",
      "advanced_text": "Fahrenheit and her men confronted Bobbi No-Nose's tunnel crew inside Hancock's strongroom and were killed in the fight, and Hancock's people know {{player}} sided with the thieves."
+    },
+    {
+     "topic": "bobbi_no_nose",
+     "advanced_text": "Fahrenheit and her men caught Bobbi No-Nose's tunnel crew inside Hancock's strongroom and died in the fight, with {{player}} on Bobbi's side."
+    },
+    {
+     "topic": "fahrenheit",
+     "basic_text": "Fahrenheit was killed during a break-in at Hancock's private strongroom, and the mayor's people were said to be furious.",
+     "advanced_text": "Fahrenheit and her men confronted Bobbi No-Nose's tunnel crew in Hancock's strongroom and were killed. Hancock's people knew {{player}} had sided with the thieves."
     }
    ],
    "sources": [
@@ -4177,6 +4766,11 @@
      "topic": "commonwealth",
      "basic_text": "Word has spread that the walled settlement of Covenant was secretly abducting travelers to test them for synth imposters, and that its hidden Compound was broken open by {{player}} and the hired investigator Honest Dan.",
      "advanced_text": "Covenant's residents ran a covert synth-detection program from a hidden Compound nearby, kidnapping caravan survivors such as Amelia Stockton to test them. After {{player}} and Honest Dan exposed and raided the site, the settlement's welcome for outsiders has turned cold."
+    },
+    {
+     "topic": "amelia_stockton",
+     "basic_text": "Word spread that Amelia Stockton had been snatched by Covenant and held at a hidden Compound to be tested as a possible synth, until {{player}} and Honest Dan broke it open.",
+     "advanced_text": "Amelia Stockton survived an attack on her caravan only to be kidnapped by Covenant and tested at its secret Compound. {{player}} and Honest Dan exposed and raided the site."
     }
    ],
    "sources": [
@@ -4197,6 +4791,10 @@
      "topic": "commonwealth",
      "basic_text": "The missing caravan case ended quietly, and Covenant's gates remain open to those who pass its entry test.",
      "advanced_text": "Doctor Chambers paid {{player}} to leave the Compound's synth-detection work alone, and Amelia Stockton was executed rather than freed. The program continues behind Covenant's walls."
+    },
+    {
+     "topic": "amelia_stockton",
+     "advanced_text": "Amelia Stockton was executed at the Compound instead of being freed, after Doctor Chambers paid {{player}} to leave its synth-detection work alone."
     }
    ],
    "sources": [
@@ -4217,6 +4815,11 @@
      "topic": "vault_81",
      "basic_text": "Word from Vault 81 is that Austin Engill, a boy who fell gravely ill after a mole rat bite, has recovered thanks to a cure {{player}} brought back.",
      "advanced_text": "Austin Engill's cure came from a sealed research wing hidden inside Vault 81, where Vault-Tec meant to study disease on the residents. Doctor Forsythe confirms the boy is recovering."
+    },
+    {
+     "topic": "austin_engill",
+     "basic_text": "Austin Engill, the Vault 81 boy who fell gravely ill after a mole rat bite, recovered thanks to a cure {{player}} brought back.",
+     "advanced_text": "The cure for Austin Engill came from a sealed Vault-Tec research wing inside Vault 81, and Doctor Forsythe confirmed the boy was recovering."
     }
    ],
    "sources": [
@@ -4237,6 +4840,11 @@
      "topic": "curie",
      "basic_text": "Vault 81 residents speak of a robot scientist named Curie who helped them cure a sick boy.",
      "advanced_text": "Curie, a Miss Nanny robot left behind in Vault 81's hidden research wing, made the cure for Austin Engill and now longs to take her science to the surface."
+    },
+    {
+     "topic": "austin_engill",
+     "basic_text": "Vault 81 residents said a robot scientist named Curie helped cure a sick boy, Austin Engill.",
+     "advanced_text": "Austin Engill was cured by Curie, a Miss Nanny robot from Vault 81's hidden research wing."
     }
    ],
    "sources": [
@@ -4262,6 +4870,11 @@
      "topic": "commonwealth",
      "basic_text": "Word is spreading that Vault 81, a sealed vault still run by its Overseer, has let a surface dweller inside.",
      "advanced_text": "Caravans and settlers near Vault 81 say {{player}} won entry from Overseer McNamara, though the vault door stays closed to most outsiders."
+    },
+    {
+     "topic": "gwen_mcnamara",
+     "basic_text": "Overseer Gwen McNamara opened Vault 81's door to a visitor from the surface, letting residents trade and talk with the newcomer.",
+     "advanced_text": "McNamara made a rare exception and let {{player}} inside Vault 81, though she keeps most outsiders waiting at the door."
     }
    ],
    "sources": [
@@ -4333,6 +4946,11 @@
      "topic": "commonwealth_raiders",
      "basic_text": "Travelers on the northern roads say the Forged gang at Saugus Ironworks took heavy losses when an intruder fought through the old plant.",
      "advanced_text": "Raider crews hear that {{player}} fought through the Forged at Saugus Ironworks and walked out with the Shishkebab the gang had taken."
+    },
+    {
+     "topic": "abraham_finch",
+     "basic_text": "Word in the northeast settlements was that someone fought through the Forged at Saugus Ironworks to recover the Finch family's heirloom sword.",
+     "advanced_text": "The Shishkebab once carried by Abraham Finch's grandfather was taken back from the Forged by {{player}}, and the Finch family waited for its return."
     }
    ],
    "sources": [
@@ -4352,6 +4970,10 @@
     {
      "topic": "commonwealth_caravan_trade",
      "advanced_text": "Longneck Lukowski's canned meat has been cut with ghoul meat, a practice the cannery owner, Theodore Collins, kept hidden until {{player}} found the evidence in the basement."
+    },
+    {
+     "topic": "theodore_collins",
+     "advanced_text": "Theo Collins ran Longneck Lukowski's Cannery and secretly stretched his potted meat with ghoul meat until {{player}} found the evidence in the basement."
     }
    ],
    "sources": [
@@ -4375,6 +4997,11 @@
     {
      "topic": "commonwealth_caravan_trade",
      "advanced_text": "Theodore Collins still runs the cannery and still puts ghoul meat in the cans, and {{player}} has agreed to take a share of the profits and say nothing about it."
+    },
+    {
+     "topic": "theodore_collins",
+     "basic_text": "Theodore Collins kept Longneck Lukowski's Cannery open and its shelves stocked, and talk of trouble with his product died down.",
+     "advanced_text": "Theodore Collins kept putting ghoul meat in his cans, and {{player}} agreed to stay quiet in exchange for a cut of the profits."
     }
    ],
    "sources": [
@@ -4460,6 +5087,11 @@
      "topic": "diamond_city",
      "basic_text": "Word around Diamond City says missing Dugout Inn bartender Earl Sterling died during a botched surgery by Doc Crocker at the Mega Surgery Center. Ellie Perkins of the Valentine Detective Agency is breaking the news to the regulars.",
      "advanced_text": "Ellie Perkins knows the full story: Doc Crocker killed Earl Sterling in a botched surgery and is now out of the picture, and the Valentine Detective Agency considers the case closed."
+    },
+    {
+     "topic": "ellie_perkins",
+     "basic_text": "Ellie Perkins broke the news that missing Dugout Inn bartender Earl Sterling had died in a botched surgery by Doc Crocker.",
+     "advanced_text": "Ellie Perkins learned the whole story of Earl Sterling's death at Doc Crocker's hands, and with Crocker gone she closed the agency's case."
     }
    ],
    "sources": [
