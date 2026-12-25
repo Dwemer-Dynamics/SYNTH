@@ -71,9 +71,9 @@ final class BglPageMap
                     'placeId' => $marker['place_id'], 'dead' => $marker['dead'] === true];
                 if (is_array($marker['route'] ?? null) && count($marker['route']) >= 2) {
                     $route = [];
-                    foreach (array_slice($marker['route'], 0, 64) as $pt) {
-                        if (is_array($pt) && count($pt) === 2 && $inside((float) $pt[0]) && $inside((float) $pt[1])) {
-                            $route[] = [(int) round((float) $pt[0]), (int) round((float) $pt[1])];
+                    foreach (array_slice($marker['route'], 0, 64) as $routePoint) {
+                        if (is_array($routePoint) && count($routePoint) === 2 && $inside((float) $routePoint[0]) && $inside((float) $routePoint[1])) {
+                            $route[] = [(int) round((float) $routePoint[0]), (int) round((float) $routePoint[1])];
                         }
                     }
                     if (count($route) >= 2) {

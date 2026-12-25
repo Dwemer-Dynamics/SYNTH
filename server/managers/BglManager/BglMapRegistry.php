@@ -506,7 +506,8 @@ final class BglMapRegistry
      */
     private static function gridOf(?array $lod): array
     {
-        if ($lod !== null && is_int($lod['x0'] ?? null) && is_int($lod['y0'] ?? null)) {
+        if ($lod !== null && is_int($lod['x0'] ?? null) && is_int($lod['y0'] ?? null)
+            && abs($lod['x0']) <= BglMapTiles::MAX_CELL && abs($lod['y0']) <= BglMapTiles::MAX_CELL) {
             return ['x0' => $lod['x0'], 'y0' => $lod['y0']];
         }
 

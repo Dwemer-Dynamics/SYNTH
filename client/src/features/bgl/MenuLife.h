@@ -125,15 +125,9 @@ public:
     bool startMap(Owner& argOwner, const MapAction& argAction, const core::CancellationToken& argSession, std::uint64_t argOpening) {
         if (!receipt || argSession.is_cancelled() || !argOwner.background_life_allowed() ||
             argOwner.diary_receipt(argSession) != receipt) return false;
-        // First map open starts fast coarse build (32/16/8); explicit rebuild/refresh in same opening triggers full build (incl. level 4).
-        auto& tileService = features::bgl::BglMapTileService::instance();
-        if (mapOpening != argOpening) mapReadCount_ = 0;
-        ++mapReadCount_;
-        if (mapReadCount_ == 1U) {
-            tileService.start_auto_background();
-        } else if (!tileService.progress().running) {
-            tileService.start_build({}, true, {});
-        }
+        // First map open kicks off the once-per-process background terrain tile build (32 -> 16 -> 8 -> 4).
+        // Periodic map/status polls never restart a completed build.
+        features::bgl::BglMapTileService::instance().start_auto_background();
         cancelMap();
         mapChild = std::make_unique<core::CancellationSource>(argSession);
         mapping = std::make_shared<MapResult>();
@@ -182,8 +176,9 @@ public:
                 obj.emplace_back("tileBase", "cache/terrain/" + mapId + "/");
                 obj.emplace_back("tileIndex", "cache/terrain/" + mapId + "/index.json");
                 obj.emplace_back("tileScript", "cache/terrain/" + mapId + "/index.js");
-                // Include up to 120 coarsest cached tiles inline so level 32/16 paint immediately even before index.js loads.
-                const auto coarseTiles = tileService.list_cached_tiles(mapId, 120U);
+                // Include up to 64 coarsest cached tiles inline so level 32/16 paint immediately before index.js loads,
+                // staying comfortably within MenuBridgeCodec::life_map's JSON ceiling.
+                const auto coarseTiles = tileService.list_cached_tiles(mapId, 64U);
                 if (!coarseTiles.empty()) {
                     json::Value::Array inlineTiles;
                     inlineTiles.reserve(coarseTiles.size());

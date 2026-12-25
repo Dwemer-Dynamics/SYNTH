@@ -78,6 +78,57 @@ final class LocalAccess
     }
 
     /**
+     * Returns whether an address is loopback or a private/link-local LAN address (RFC 1918, RFC 3927, ULA fc00::/7,
+     * link-local fe80::/10, or IPv4-mapped IPv6 equivalents).
+     */
+    public static function isPrivateOrLoopbackAddress(mixed $address): bool
+    {
+        if (!is_string($address)) {
+            return false;
+        }
+        $packed = @inet_pton($address);
+        if ($packed === false) {
+            return false;
+        }
+        if (strlen($packed) === 16 && str_starts_with($packed, str_repeat("\0", 10) . "\xff\xff")) {
+            $packed = substr($packed, 12);
+        }
+        if (strlen($packed) === 4) {
+            $a = ord($packed[0]);
+            $b = ord($packed[1]);
+
+            return $a === 127
+                || $a === 10
+                || ($a === 172 && $b >= 16 && $b <= 31)
+                || ($a === 192 && $b === 168)
+                || ($a === 169 && $b === 254);
+        }
+        if ($packed === str_repeat("\0", 15) . "\x01") {
+            return true;
+        }
+        $b0 = ord($packed[0]);
+        $b1 = ord($packed[1]);
+
+        return ($b0 & 0xFE) === 0xFC || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80);
+    }
+
+    /**
+     * Returns whether the connection comes directly (no forwarding headers) from loopback or a private LAN peer.
+     *
+     * @param array<string, mixed> $server The request's $_SERVER values.
+     */
+    public static function isDirectPrivateOrLoopbackClient(array $server): bool
+    {
+        foreach (self::FORWARDING_HEADERS as $header) {
+            if (array_key_exists($header, $server)) {
+                return false;
+            }
+        }
+
+        return self::isPrivateOrLoopbackAddress($server['REMOTE_ADDR'] ?? null);
+    }
+
+    /**
      * Splits a Host or Origin authority into a lowercase host, or returns null for anything that is not a plain
      * hostname, IPv4 literal or bracketed IPv6 literal with an optional port. IPv6 keeps its brackets and a
      * trailing dot is removed.

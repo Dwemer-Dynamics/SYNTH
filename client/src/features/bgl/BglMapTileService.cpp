@@ -395,36 +395,106 @@ std::filesystem::path default_terrain_cache_root(const std::filesystem::path& da
     return f4_views / "cache" / "terrain";
 }
 
+namespace {
+std::mutex g_lod_cache_mutex;
+std::unordered_map<std::string, WorldLodSettings> g_lod_cache;
+
+void cache_world_lods(const std::vector<std::pair<std::string, WorldLodSettings>>& lods) {
+    std::scoped_lock lock{g_lod_cache_mutex};
+    for (const auto& [name, lod] : lods) {
+        g_lod_cache[lower_ascii(name)] = lod;
+    }
+}
+
+[[nodiscard]] bool is_loopback_base_url(std::string_view url) {
+    const auto scheme_end = url.find("://");
+    if (scheme_end == std::string_view::npos) return false;
+    auto rest = url.substr(scheme_end + 3U);
+    const auto slash = rest.find('/');
+    if (slash != std::string_view::npos) rest = rest.substr(0, slash);
+    if (rest.empty()) return false;
+    if (rest.front() == '[') {
+        const auto close = rest.find(']');
+        if (close == std::string_view::npos) return false;
+        return lower_ascii(rest.substr(1, close - 1)) == "::1";
+    }
+    const auto colon = rest.find(':');
+    const auto host = lower_ascii(colon == std::string_view::npos ? rest : rest.substr(0, colon));
+    return host == "localhost" || host == "127.0.0.1" || host.starts_with("127.");
+}
+
+void read_server_ini_file(const std::filesystem::path& ini_path,
+                          std::string& base_url,
+                          bool& allow_remote) {
+    std::ifstream in(ini_path);
+    if (!in) return;
+    bool in_server = false;
+    std::string line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
+        const std::size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] == ';' || line[first] == '#') continue;
+        const std::string_view sv = std::string_view{line}.substr(first);
+        if (sv.front() == '[' && sv.back() == ']') {
+            in_server = (lower_ascii(sv.substr(1, sv.size() - 2)) == "server");
+            continue;
+        }
+        if (!in_server) continue;
+        const std::size_t eq = sv.find('=');
+        if (eq == std::string_view::npos) continue;
+        std::string_view key = sv.substr(0, eq);
+        while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.remove_suffix(1);
+        std::string_view val = sv.substr(eq + 1);
+        while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) val.remove_prefix(1);
+        const auto k = lower_ascii(key);
+        if (k == "baseurl" && !val.empty()) {
+            base_url.assign(val);
+        } else if (k == "allowremote") {
+            const auto v = lower_ascii(val);
+            allow_remote = (v == "true" || v == "1" || v == "yes" || v == "on");
+        }
+    }
+}
+}  // namespace
+
 std::optional<WorldLodSettings> read_world_lod_cached(std::string_view editor_id,
                                                       const std::filesystem::path& data_dir) {
     if (editor_id.empty()) return std::nullopt;
-    static std::mutex lod_mutex;
-    static std::filesystem::path indexed_dir;
-    static std::unordered_map<std::string, WorldLodSettings> lod_cache;
-
-    const auto effective_dir = data_dir.empty() ? default_data_directory() : data_dir;
     const auto key = lower_ascii(editor_id);
 
-    std::scoped_lock lock{lod_mutex};
-    if (indexed_dir != effective_dir) {
-        lod_cache.clear();
-        indexed_dir = effective_dir;
-        DataArchiveIndex idx;
-        if (idx.scan(effective_dir)) {
-            for (const auto& [name, lod] : idx.list_lods()) {
-                lod_cache[lower_ascii(name)] = lod;
+    // Never scan BA2 archives synchronously on the game thread: consult the async cache populated by the
+    // background tile worker, then a direct O(1) loose LODSettings\<editor_id>.LOD file, then known FO4 defaults.
+    {
+        std::scoped_lock lock{g_lod_cache_mutex};
+        if (const auto it = g_lod_cache.find(key); it != g_lod_cache.end()) {
+            return it->second;
+        }
+    }
+
+    const auto effective_dir = data_dir.empty() ? default_data_directory() : data_dir;
+    std::error_code ec;
+    const auto loose_lod = effective_dir / "LODSettings" / (std::string{editor_id} + ".LOD");
+    if (std::filesystem::is_regular_file(loose_lod, ec)) {
+        std::ifstream in(loose_lod, std::ios::binary);
+        if (in) {
+            std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (const auto parsed = parse_world_lod(bytes)) {
+                std::scoped_lock lock{g_lod_cache_mutex};
+                g_lod_cache[key] = *parsed;
+                return *parsed;
             }
         }
     }
-    if (const auto it = lod_cache.find(key); it != lod_cache.end()) {
-        return it->second;
-    }
+
+    if (key == "commonwealth") return WorldLodSettings{-96, -96, 256, 4, 32};
+    if (key == "dlc03farharbor") return WorldLodSettings{-73, -59, 256, 4, 32};
+    if (key == "nukaworld") return WorldLodSettings{-32, -32, 64, 4, 32};
     return std::nullopt;
 }
 
 BglMapTileService& BglMapTileService::instance() {
-    static BglMapTileService* service = new BglMapTileService();
-    return *service;
+    static BglMapTileService service;
+    return service;
 }
 
 BglMapTileService::~BglMapTileService() {
@@ -436,17 +506,22 @@ void BglMapTileService::start_auto_background() {
     if (!auto_started_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
         return;
     }
-    start_build({}, false, {});
+    start_build({}, true, {});
 }
 
 void BglMapTileService::start_build(std::string map_id, bool include_level4, std::string server_base_url) {
     std::unique_lock lock{mutex_};
     if (progress_.running) return;
+    std::thread prev;
     if (worker_.joinable()) {
+        prev = std::move(worker_);
+    }
+    if (prev.joinable()) {
         lock.unlock();
-        worker_.join();
+        prev.join();
         lock.lock();
     }
+    if (progress_.running || worker_.joinable()) return;
     stop_requested_.store(false, std::memory_order_release);
     progress_ = {};
     progress_.running = true;
@@ -488,34 +563,17 @@ void BglMapTileService::update_progress(const MapTileBuildProgress& next) {
 std::string BglMapTileService::resolve_server_base_url(const std::filesystem::path& data_dir,
                                                        const std::string& explicit_url) const {
     if (!explicit_url.empty()) return explicit_url;
+    std::string base_url = "http://127.0.0.1:8110/synth/";
+    bool allow_remote = false;
     try {
-        const auto ini_path = data_dir / "F4SE" / "Plugins" / "SYNTH.ini";
-        std::ifstream in(ini_path);
-        if (in) {
-            bool in_server = false;
-            std::string line;
-            while (std::getline(in, line)) {
-                while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
-                const std::size_t first = line.find_first_not_of(" \t");
-                if (first == std::string::npos || line[first] == ';' || line[first] == '#') continue;
-                const std::string_view sv = std::string_view{line}.substr(first);
-                if (sv.front() == '[' && sv.back() == ']') {
-                    in_server = (lower_ascii(sv.substr(1, sv.size() - 2)) == "server");
-                    continue;
-                }
-                if (!in_server) continue;
-                const std::size_t eq = sv.find('=');
-                if (eq == std::string_view::npos) continue;
-                std::string_view key = sv.substr(0, eq);
-                while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.remove_suffix(1);
-                if (lower_ascii(key) != "baseurl") continue;
-                std::string_view val = sv.substr(eq + 1);
-                while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) val.remove_prefix(1);
-                if (!val.empty()) return std::string{val};
-            }
-        }
+        const auto plugins_dir = data_dir / "F4SE" / "Plugins";
+        read_server_ini_file(plugins_dir / "SYNTH.ini", base_url, allow_remote);
+        read_server_ini_file(plugins_dir / "SYNTH_custom.ini", base_url, allow_remote);
     } catch (...) {}
-    return "http://127.0.0.1:8110/synth/";
+    if (!allow_remote && !is_loopback_base_url(base_url)) {
+        return {};
+    }
+    return base_url;
 }
 
 void BglMapTileService::worker_main(std::string map_id, bool include_level4, std::string server_base_url) {
@@ -535,6 +593,7 @@ void BglMapTileService::worker_main(std::string map_id, bool include_level4, std
         update_progress(st);
         return;
     }
+    cache_world_lods(index.list_lods());
 
     std::vector<MapIdentity> worlds;
     if (!map_id.empty()) {
@@ -574,7 +633,9 @@ void BglMapTileService::worker_main(std::string map_id, bool include_level4, std
 #if defined(_WIN32)
     try {
         const auto base_url = resolve_server_base_url(data_dir, server_base_url);
-        transport = std::make_unique<client::WinHttpTransport>(base_url, 3000U);
+        if (!base_url.empty()) {
+            transport = std::make_unique<client::WinHttpTransport>(base_url, 3000U);
+        }
     } catch (...) {
         transport.reset();
     }

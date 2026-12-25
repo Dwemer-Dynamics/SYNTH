@@ -1227,7 +1227,7 @@ public:
     // One map answer for the Map tab, or ok false with nothing to draw. Its places reach the decoder's 1500 limit.
     std::string life_map(const BglMapAction& action, bool ok, Array maps, Array places, Array npcs) const {
         return message("bglMap", {{"request", action.request}, {"ok", ok}, {"maps", std::move(maps)},
-            {"places", std::move(places)}, {"npcs", std::move(npcs)}}, 262144 + 4096, 1600);
+            {"places", std::move(places)}, {"npcs", std::move(npcs)}}, 262144 + 65536, 1600);
     }
 
     // The outcome token of one row action; empty when the answer is unknown or nothing was sent.

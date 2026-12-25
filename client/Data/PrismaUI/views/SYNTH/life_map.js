@@ -337,10 +337,14 @@
             return added;
         }
 
+        const SAFE_TILE_BASE_RE = /^cache\/terrain\/[a-z0-9-]{1,64}\/$/;
+        const SAFE_TILE_SCRIPT_RE = /^cache\/terrain\/[a-z0-9-]{1,64}\/index\.js$/;
+
         function loadTerrainIndexScript(mapEntry) {
-            if (!mapEntry || !mapEntry.id) return;
-            const tileBase = typeof mapEntry.tileBase === 'string' && mapEntry.tileBase ? mapEntry.tileBase : ('cache/terrain/' + mapEntry.id + '/');
-            const scriptUrl = typeof mapEntry.tileScript === 'string' && mapEntry.tileScript ? mapEntry.tileScript : (tileBase + 'index.js');
+            if (!mapEntry || !mapEntry.id || !/^[a-z0-9-]{1,64}$/.test(mapEntry.id)) return;
+            const defaultBase = 'cache/terrain/' + mapEntry.id + '/';
+            const tileBase = typeof mapEntry.tileBase === 'string' && SAFE_TILE_BASE_RE.test(mapEntry.tileBase) ? mapEntry.tileBase : defaultBase;
+            const scriptUrl = typeof mapEntry.tileScript === 'string' && SAFE_TILE_SCRIPT_RE.test(mapEntry.tileScript) ? mapEntry.tileScript : (tileBase + 'index.js');
             const targetId = mapEntry.id;
             const el = document.createElement('script');
             el.async = true;

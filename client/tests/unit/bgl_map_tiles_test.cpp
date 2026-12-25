@@ -279,11 +279,21 @@ void test_ba2_v1_v7_v8_and_hillshade_and_jpeg() {
                   && mip.width == 16 && mip.height == 16 && mip.dxgi_format == (use_bc3 ? 77U : 71U),
               "Extract DX10 mip 0");
 
-        std::vector<std::uint8_t> jpeg;
-        std::uint64_t sig{};
+        std::vector<std::uint8_t> rgba;
         std::string err;
-        check(build_tile_jpeg(mip, std::nullopt, jpeg, sig, err), "Build JPEG from BC1/BC3 mip 0");
+        check(decode_mip0_rgba(mip, rgba, err) && rgba.size() == 16U * 16U * 4U, "Decode BC1/BC3 mip 0 to RGBA");
+        const auto sig = tile_signature(mip, std::nullopt);
+        check(sig != 0U, "Compute tile signature from mip 0");
+
+        std::vector<std::uint8_t> jpeg;
+        std::uint64_t jpeg_sig{};
+#if defined(_WIN32)
+        check(build_tile_jpeg(mip, std::nullopt, jpeg, jpeg_sig, err), "Build JPEG from BC1/BC3 mip 0");
         check(jpeg.size() > 100 && jpeg[0] == 0xFFU && jpeg[1] == 0xD8U && jpeg[2] == 0xFFU, "Valid JPEG SOI");
+#else
+        check(!build_tile_jpeg(mip, std::nullopt, jpeg, jpeg_sig, err) && err == "wic_windows_only",
+              "Non-Windows WIC JPEG returns wic_windows_only");
+#endif
     }
 
     // Verify NW hill-shading brightens NW-facing slopes relative to SE-facing slopes.

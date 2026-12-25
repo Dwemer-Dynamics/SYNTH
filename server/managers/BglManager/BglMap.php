@@ -133,6 +133,9 @@ final class BglMap
             if (!is_array($fromPos) || !is_array($toPos) || ($fromPos['map'] ?? null) !== ($toPos['map'] ?? null)) {
                 return null;
             }
+            if ($navGraph === null) {
+                return [[(float) $fromPos['x'], (float) $fromPos['y']], [(float) $toPos['x'], (float) $toPos['y']]];
+            }
             $mapMeta = $mapsById[$fromPos['map']] ?? null;
             $plugin = is_string($mapMeta['plugin'] ?? null) ? $mapMeta['plugin'] : null;
             $baseid = is_string($mapMeta['baseid'] ?? null) ? ('0x' . strtoupper($mapMeta['baseid'])) : null;
