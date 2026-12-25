@@ -153,7 +153,7 @@ struct ReadingEvent final {
     std::uint32_t form_id{};
     std::string origin_plugin;
     std::string title;
-    std::string text;  // Empty for audio holotapes and anything whose text could not be read.
+    std::string text;  // Empty for sound-only or program holotapes and anything whose text could not be read.
     bool text_truncated{};
     SnapshotClock::time_point observed_at{};
 

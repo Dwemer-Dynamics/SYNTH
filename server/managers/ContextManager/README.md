@@ -39,6 +39,14 @@ Rules: rows match by exact form, origin plugin and playthrough, never a name; na
 and there are no tables. The general setting `CONDITION_CONTEXT_ENABLED` (default on) removes the line.
 See `protocol/v2/README.md` for the wire shape.
 
+## Player faction standing
+
+`PlayerStanding` validates the optional v2 `player_standing` context object (capability `context.player_standing.v1`,
+acknowledged by init status `player_standing: true`; VR never reports membership) and renders it as the
+`<player_faction_standing>` block for NPC answers and the narrator (`TurnPromptBuilder`) and as the native turn's
+`faction_standing` line. It reads only the turn's own context snapshot. Without a live reading there is no block and
+the quest-milestone knowledge works as before. Nothing is stored. See `protocol/v2/README.md` for the wire shape.
+
 ## WorldEvent and WorldEventHistory
 
 `WorldEvent` validates the optional v2 `context.world_events` list (capability `context.world_events`, acknowledged by

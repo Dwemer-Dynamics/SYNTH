@@ -4,13 +4,14 @@
 // checked in the loaded VR Address Library at plugin load, and core::vr_native_context only reports what passed.
 // None of it has run in a headset, so every switch defaults off.
 //
-// - Reading text (book, magazine, terminal & terminal holotape): TESActivateEvent source (166230),
+// - Reading text (book, magazine, terminal & holotape): TESActivateEvent source (166230),
 //   TESDescription::GetDescription (523613), UI singleton & menu map lock (548587, 578487), form map & lock (422985,
 //   691815, 1573164), player (303410), plugin getter (1376557), string pool (1204430, 1390486, 507142, 345043),
 //   memory manager (343176, 652767, 1582181), TESFullName sparse map (226372) and terminal/UI helper (1372435).
 // - Message box: MessageMenuManager singleton (959572) and Create (89563), both in v1.13.1 and v1.14.0.
 
 #include "core/reading_event.hpp"
+#include "fallout/holotape_reading.hpp"
 #include <RE/Fallout.h>
 #include <optional>
 #include <string>
@@ -21,8 +22,9 @@ namespace synth::adapters {
 // Plugin load, once. Publishes the message box result; reading text is published by VrBookReads::install().
 void checkVrContextSources();
 
-// Books/magazines opened in the world plus opened TerminalMenu text entries, terminal screens and terminal-launched
-// holotapes, read from verified CommonLibF4VR forms/menus. Pip-Boy book reads and paper notes stay excluded.
+// Books/magazines opened in the world plus opened TerminalMenu text entries, terminal screens, terminal-launched
+// holotapes and holotapes the player starts (the player's current holotape changing), read from verified CommonLibF4VR
+// forms/menus. Pip-Boy book reads and paper notes stay excluded.
 class VrBookReads final : public RE::BSTEventSink<RE::TESActivateEvent> {
     using Clock = core::SnapshotClock;
 
@@ -53,6 +55,7 @@ private:
     std::string terminal_key_;
     std::uint32_t candidate_{};
     Clock::time_point candidateAt_{};
+    holotape_reading::PlayWatch holotapes_;
 };
 
 }  // namespace synth::adapters

@@ -2343,3 +2343,10 @@ All fields below are strictly optional and backward compatible with existing fla
 - **Background Life combat encounters & loot (`rpc-frame.schema.json`)**: Adds flat-only game RPC methods
   `bgl.encounter.observe`, `bgl.encounter.apply`, and `bgl.encounter.loot` (VR returns `method_unavailable`) with bounded
   actor/item identities, UUID request/operation/observation IDs, consent `allowed` booleans, and idempotent receipts.
+- **Player faction standing (`context.schema.json`, `event.schema.json`, `status.schema.json`)**: Adds optional
+  top-level `player_standing` on v2 flat and VR contexts, only with capability `context.player_standing.v1` (listed last,
+  so a full manifest drops it) and an init status carrying `player_standing: true`. It holds `observation` (`complete` or
+  `partial`) and one to four `factions` rows: `faction` (`brotherhood_of_steel`, `institute`, `railroad`, `minutemen`),
+  `hostile` (the faction's player-enemy flag, or an enemy reaction either way with PlayerFaction), optional `member`
+  (flat only, effective rank 0 or more) and optional `rank` (Brotherhood only, the BoSPlayerRank global, 0 to 15).
+  `complete` needs all four rows with `member`, so VR is always `partial`. Each faction appears once.

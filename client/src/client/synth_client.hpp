@@ -541,6 +541,10 @@ public:
     [[nodiscard]] bool perk_events_ready() const noexcept {
         return perk_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
     }
+    // The player's live faction standing (context.player_standing.v1): flat or VR 1.2.72 with the player_standing grant.
+    [[nodiscard]] bool player_standing_ready() const noexcept {
+        return player_standing_negotiated_.load(std::memory_order_acquire);
+    }
     // Survival illnesses (player_illness): world events plus the illness_events grant.
     [[nodiscard]] bool illness_events_ready() const noexcept {
         return illness_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
@@ -846,6 +850,7 @@ public:
             detail_events_v3_negotiated_.store(false, std::memory_order_release);
             activation_events_negotiated_.store(false, std::memory_order_release);
             perk_events_negotiated_.store(false, std::memory_order_release);
+            player_standing_negotiated_.store(false, std::memory_order_release);
             illness_events_negotiated_.store(false, std::memory_order_release);
             magazine_events_negotiated_.store(false, std::memory_order_release);
             speech_events_negotiated_.store(false, std::memory_order_release);
@@ -1129,6 +1134,10 @@ public:
                 std::memory_order_release);
             perk_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->perk_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.perk.v1")!=options_.capabilities.end(),
+                std::memory_order_release);
+            player_standing_negotiated_.store((supported_init || vr_runtime) && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->player_standing &&
+                std::ranges::find(options_.capabilities,"context.player_standing.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
             illness_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->illness_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.illness.v1")!=options_.capabilities.end(),
@@ -1480,6 +1489,7 @@ public:
         if (!tracking_supported) for (auto& quest : negotiated_quests) quest.tracked.reset();
         auto negotiated_world = world;
         if (negotiated_world && !location_ancestry_supported) negotiated_world->location_ancestry.reset();
+        if (negotiated_world && !player_standing_ready()) negotiated_world->player_standing.clear();
         auto negotiated_states = actor_states;
         const std::size_t inventory_limit = inventory_supported ? 512 : 32;
         for (auto& state : negotiated_states) {
@@ -3690,6 +3700,7 @@ private:
     std::atomic_bool detail_events_v3_negotiated_{};
     std::atomic_bool activation_events_negotiated_{};
     std::atomic_bool perk_events_negotiated_{};
+    std::atomic_bool player_standing_negotiated_{};
     std::atomic_bool illness_events_negotiated_{};
     std::atomic_bool magazine_events_negotiated_{};
     std::atomic_bool speech_events_negotiated_{};
