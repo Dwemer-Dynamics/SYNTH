@@ -1,6 +1,8 @@
 #pragma once
 
 #include "client/menu_panels.hpp"
+#include "features/plugins/PluginSettingsClient.h"
+#include "features/plugins/PluginSync.h"
 #include "features/speech/AuthoredDubs.h"
 #include "features/bgl/BglPage.h"
 #include "features/narrator/MenuNarrator.h"
@@ -1913,6 +1915,66 @@ public:
             }
             object_npcs_.pump(playthrough_id);
         } catch (...) {}
+    }
+
+    // Plugin settings sync (PLG-B), game thread: fetches GET /api/v1/extensions?fields=sync once when the
+    // session connects, again whenever wake topic extensions.settings_changed arrives or an in-game change asks
+    // for a refresh, and drains any resulting SettingsChanged notifications on the game thread.
+    void request_plugin_sync_refresh() noexcept {
+        plugin_sync_dirty_.store(true, std::memory_order_release);
+    }
+
+    void pump_plugin_sync(std::function<void(const PluginSync::SettingsChangedNotification&)> on_changed = {}) noexcept {
+        try {
+            if (terminal_.load(std::memory_order_acquire) || cancellation_.is_cancelled()) return;
+            if (const auto wakes = client_.wake_signal().plugin_settings_refresh_requests();
+                wakes != plugin_sync_wakes_seen_) {
+                plugin_sync_wakes_seen_ = wakes;
+                plugin_sync_dirty_.store(true, std::memory_order_release);
+            }
+            if (client_.ready() && !plugin_sync_started_) {
+                plugin_sync_started_ = true;
+                plugin_sync_dirty_.store(true, std::memory_order_release);
+            }
+            if (client_.ready() &&
+                plugin_sync_dirty_.load(std::memory_order_acquire) &&
+                !plugin_sync_in_flight_.exchange(true, std::memory_order_acq_rel)) {
+                plugin_sync_dirty_.store(false, std::memory_order_release);
+                struct ClearFlag final {
+                    std::atomic_bool& flag;
+                    ~ClearFlag() { flag.store(false, std::memory_order_release); }
+                };
+                const auto submitted = network_.try_submit("network", tasks::TaskClass::background,
+                    tasks::TaskLanes::Clock::now() + std::chrono::seconds{30}, cancellation_.token(),
+                    [this, clear = std::make_shared<ClearFlag>(plugin_sync_in_flight_)](const core::CancellationToken& token) {
+                        if (token.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                        const Cancelled cancelled = [this, token] {
+                            return token.is_cancelled() || terminal_.load(std::memory_order_acquire);
+                        };
+                        const auto response = PluginSettingsClient::get_sync_snapshot(transport_, cancelled);
+                        if (response.ok() && !cancelled()) {
+                            (void)PluginSync::get().apply_sync_snapshot(*response.body);
+                        }
+                    });
+                if (submitted != tasks::SubmitResult::accepted) {
+                    plugin_sync_dirty_.store(true, std::memory_order_release);
+                }
+            }
+            const auto notifications = PluginSync::get().take_pending_notifications();
+            for (const auto& note : notifications) {
+                if (on_changed) on_changed(note);
+                else PluginSync::get().dispatch_listeners(note);
+            }
+        } catch (...) {}
+    }
+
+    [[nodiscard]] const std::string& server_base_url() const noexcept { return configuration_.server.base_url; }
+    [[nodiscard]] std::uint32_t server_connect_timeout_ms() const noexcept { return configuration_.server.connect_timeout_ms; }
+
+    // Builds an embeddable plugin web page URL from a validated page.path returned by /api/v1/extensions.
+    [[nodiscard]] std::string plugin_page_url(std::string_view page_path) const {
+        if (!PluginSettingsClient::is_safe_plugin_web_page_path(page_path)) return {};
+        return configuration_.server.base_url + "ui/" + std::string{page_path} + "?synth_embed=1";
     }
 
     [[nodiscard]] bool object_npcs_ready() const noexcept { return client_.object_npcs_ready(); }
@@ -3950,6 +4012,8 @@ private:
     std::optional<NpcEditorTarget> last_addressed_;
     std::atomic_size_t profileWrites_{};
     std::atomic_size_t globalsWrites_{}; // Must outlive network_ and its task captures.
+    std::atomic_bool plugin_sync_in_flight_{false};
+    std::atomic_bool plugin_sync_dirty_{false};
 #if !defined(SYNTH_WITH_F4SEVR)
     std::shared_ptr<CommonEditor> commonEditor_;
 #endif
@@ -4078,6 +4142,8 @@ private:
     std::uint64_t narrator_wakes_seen_{};
     std::uint64_t profile_wakes_seen_{};
     std::uint64_t object_npc_wakes_seen_{};
+    std::uint64_t plugin_sync_wakes_seen_{};
+    bool plugin_sync_started_{false};
     // Borrows client, network lane, context publication and the terminal/pause flags declared above. Its network tasks
     // capture it and its callbacks capture this session; ~PluginSession joins the network lane first.
     ReadableNotes notes_{{client_, network_, terminal_, runtime_paused_, cancellation_.token(),

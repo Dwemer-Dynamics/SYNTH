@@ -33,6 +33,7 @@
 #include "features/speech/LineTiming.h"
 #include "integration/native_api.hpp"
 #include "net/game_rpc_reads.hpp"
+#include "ui/server_page_url.hpp"
 #include "net/notify_wake.hpp"
 #include "presentation/dialogue_presentation.hpp"
 #include "presentation/scene_admission.hpp"
@@ -1922,7 +1923,7 @@ void test_a107_5_parity_pack() {
         CHECK(v2 && v2->version == 2 && v2->size == sizeof(SynthExternalAPIV2));
         CHECK(v3 && v3->version == 3 && v3->size == sizeof(SynthExternalAPIV3));
         CHECK(v4_raw && v4_raw->version == 4 && v4_raw->size == sizeof(SynthExternalAPIV4));
-        CHECK(SYNTH_GetExternalAPI(0) == nullptr && SYNTH_GetExternalAPI(5) == nullptr);
+        CHECK(SYNTH_GetExternalAPI(0) == nullptr && SYNTH_GetExternalAPI(6) == nullptr);
         const auto* v4 = reinterpret_cast<const SynthExternalAPIV4*>(v4_raw);
         CHECK(v4->get_epoch == v1->get_epoch && v4->submit == v1->submit);
 
@@ -2801,6 +2802,183 @@ void test_p2_c1_prisma_settings_version_and_catalog_order() {
     CHECK(saw_npc_types_section);
 }
 
+void test_p2_c2_plugin_sync_external_api_v5_and_allowlist() {
+    using namespace synth;
+
+    // 1. PluginSync snapshot caching, diffing, 4 KiB key-boundary cap, and typed readers.
+    auto& sync = PluginSync::get();
+    sync.reset_for_test();
+
+    const auto baseline = json::parse(R"({
+        "ok": true,
+        "status": {
+            "sample-mod": {"enabled": true, "state": "enabled", "version": "1.2.0"},
+            "off-mod": {"enabled": false, "state": "disabled", "version": "0.9.0"}
+        },
+        "settings": {
+            "sample-mod": {
+                "greeting": "Howdy",
+                "max_lines": 5,
+                "chance": 0.75,
+                "active": true,
+                "str_bool": "true"
+            },
+            "off-mod": {
+                "mode": "quiet"
+            }
+        }
+    })");
+    // Baseline snapshot establishes cache without firing spurious SettingsChanged events.
+    CHECK(sync.apply_sync_snapshot(baseline).empty());
+    CHECK(sync.has_snapshot());
+    CHECK(sync.plugin_version("sample-mod") == "1.2.0");
+    CHECK(sync.plugin_version("SAMPLE-MOD") == "1.2.0");
+    CHECK(sync.is_plugin_enabled("sample-mod"));
+    CHECK(sync.is_plugin_enabled("sample-mod", "1.2.0"));
+    CHECK(sync.is_plugin_enabled("sample-mod", "1.1.9"));
+    CHECK(!sync.is_plugin_enabled("sample-mod", "1.3.0"));
+    CHECK(!sync.is_plugin_enabled("off-mod"));
+    CHECK(sync.plugin_setting("sample-mod", "greeting") == "Howdy");
+    CHECK(sync.plugin_setting("sample-mod", "MAX_LINES") == "5");
+    CHECK(sync.plugin_setting("sample-mod", "active") == "true");
+    CHECK(sync.plugin_setting("sample-mod", "secret_key").empty());
+    CHECK(sync.plugin_setting_int("sample-mod", "max_lines", -1) == 5);
+    CHECK(sync.plugin_setting_int("sample-mod", "chance", -1) == -1);
+    CHECK(sync.plugin_setting_int("sample-mod", "missing", 99) == 99);
+    CHECK(sync.plugin_setting_float("sample-mod", "chance", 0.0f) == 0.75f);
+    CHECK(sync.plugin_setting_float("sample-mod", "max_lines", 0.0f) == 5.0f);
+    CHECK(sync.plugin_setting_float("sample-mod", "greeting", 1.5f) == 1.5f);
+    CHECK(sync.plugin_setting_bool("sample-mod", "active", false) == true);
+    CHECK(sync.plugin_setting_bool("sample-mod", "str_bool", false) == false);
+    CHECK(sync.plugin_setting_bool("sample-mod", "max_lines", false) == false);
+
+    // Second snapshot changes enabled plugin's settings AND disabled plugin's settings:
+    // only the enabled plugin produces a SettingsChanged notification.
+    const auto updated = json::parse(R"({
+        "ok": true,
+        "status": {
+            "sample-mod": {"enabled": true, "state": "enabled", "version": "1.2.0"},
+            "off-mod": {"enabled": false, "state": "disabled", "version": "0.9.0"}
+        },
+        "settings": {
+            "sample-mod": {
+                "greeting": "Hello",
+                "max_lines": 8,
+                "chance": 0.75,
+                "active": false,
+                "str_bool": "true"
+            },
+            "off-mod": {
+                "mode": "loud"
+            }
+        }
+    })");
+    const auto notes = sync.apply_sync_snapshot(updated);
+    CHECK(notes.size() == 1);
+    CHECK(notes[0].plugin_id == "sample-mod");
+    CHECK(notes[0].snake_id == "sample_mod");
+    CHECK(notes[0].event_name == "SYNTH_Plugin_sample_mod_SettingsChanged");
+    CHECK(notes[0].changed_count == 3);
+    CHECK(notes[0].changed_csv == "active,greeting,max_lines");
+
+    // 4 KiB comma-joined key boundary truncation check.
+    {
+        json::Value::Object many_settings;
+        for (int i = 0; i < 120; ++i) {
+            std::string key = "setting_key_with_long_name_for_cap_test_" + std::to_string(1000 + i);
+            many_settings.emplace_back(std::move(key), std::int64_t{i});
+        }
+        json::Value::Object st_obj;
+        json::Value::Object entry;
+        entry.emplace_back("enabled", true);
+        entry.emplace_back("state", std::string{"enabled"});
+        entry.emplace_back("version", std::string{"1.2.0"});
+        st_obj.emplace_back("sample-mod", json::Value{std::move(entry)});
+        json::Value::Object settings_root;
+        settings_root.emplace_back("sample-mod", json::Value{std::move(many_settings)});
+        json::Value::Object snap;
+        snap.emplace_back("status", json::Value{std::move(st_obj)});
+        snap.emplace_back("settings", json::Value{std::move(settings_root)});
+        const auto capped = sync.apply_sync_snapshot(json::Value{std::move(snap)});
+        CHECK(capped.size() == 1);
+        CHECK(capped[0].changed_count >= 120);
+        CHECK(capped[0].changed_csv.size() <= PluginSync::kMaxSettingsChangedBytes);
+        CHECK(!capped[0].changed_csv.empty() && capped[0].changed_csv.back() != ',');
+    }
+
+    // Restore clean baseline state for V5 API tests.
+    sync.reset_for_test();
+    CHECK(sync.apply_sync_snapshot(baseline).empty());
+
+    // 2. SynthExternalAPIV5 ABI, getters, and listener registration/dispatch.
+    const auto* v1 = SYNTH_GetExternalAPI(SYNTH_EXTERNAL_API_VERSION_1);
+    const auto* v4 = reinterpret_cast<const SynthExternalAPIV4*>(SYNTH_GetExternalAPI(SYNTH_EXTERNAL_API_VERSION_4));
+    const auto* v5_raw = SYNTH_GetExternalAPI(SYNTH_EXTERNAL_API_VERSION_5);
+    CHECK(v5_raw && v5_raw->version == SYNTH_EXTERNAL_API_VERSION_5 && v5_raw->size == sizeof(SynthExternalAPIV5));
+    const auto* v5 = reinterpret_cast<const SynthExternalAPIV5*>(v5_raw);
+    CHECK(v5->get_epoch == v1->get_epoch && v5->submit == v1->submit);
+    CHECK(v5->set_locked == v4->set_locked && v5->is_locked == v4->is_locked);
+
+    char buf[64]{};
+    CHECK(v5->get_plugin_version("sample-mod", buf, sizeof(buf)) == 5 && std::string_view{buf} == "1.2.0");
+    CHECK(v5->get_plugin_version("sample-mod", buf, 3) == 0);
+    CHECK(v5->is_plugin_enabled("sample-mod", "1.2.0") == 1u);
+    CHECK(v5->is_plugin_enabled("sample-mod", "2.0.0") == 0u);
+    CHECK(v5->is_plugin_enabled("off-mod", nullptr) == 0u);
+    CHECK(v5->get_plugin_setting("sample-mod", "greeting", buf, sizeof(buf)) == 5 && std::string_view{buf} == "Howdy");
+    CHECK(v5->get_plugin_setting_int("sample-mod", "max_lines", -1) == 5);
+    CHECK(v5->get_plugin_setting_float("sample-mod", "chance", 0.0f) == 0.75f);
+    CHECK(v5->get_plugin_setting_bool("sample-mod", "active", 0u) == 1u);
+    CHECK(v5->get_plugin_setting_bool("sample-mod", "str_bool", 0u) == 0u);
+
+    struct ListenerCapture {
+        int calls{0};
+        std::string last_event;
+        std::string last_csv;
+        std::uint32_t last_count{0};
+    } capture;
+    auto cb = [](const SynthPluginSettingsChangedV5* ev, void* ctx) {
+        auto* cap = static_cast<ListenerCapture*>(ctx);
+        if (!ev || ev->size != sizeof(SynthPluginSettingsChangedV5)) return;
+        ++cap->calls;
+        cap->last_event = ev->event_name ? ev->event_name : "";
+        cap->last_csv = ev->changed_csv ? ev->changed_csv : "";
+        cap->last_count = ev->changed_count;
+    };
+    CHECK(v5->register_settings_listener("BAD ID", cb, &capture) == SYNTH_EXTERNAL_INVALID);
+    CHECK(v5->register_settings_listener("sample-mod", cb, &capture) == SYNTH_EXTERNAL_ACCEPTED);
+    CHECK(v5->register_settings_listener("sample-mod", cb, &capture) == SYNTH_EXTERNAL_INVALID);
+    (void)sync.apply_sync_snapshot(updated);
+    for (const auto& note : sync.take_pending_notifications()) sync.dispatch_listeners(note);
+    CHECK(capture.calls == 1);
+    CHECK(capture.last_event == "SYNTH_Plugin_sample_mod_SettingsChanged");
+    CHECK(capture.last_csv == "active,greeting,max_lines");
+    CHECK(capture.last_count == 3);
+    CHECK(v5->unregister_settings_listener(cb, &capture) == SYNTH_EXTERNAL_ACCEPTED);
+    CHECK(v5->unregister_settings_listener(cb, &capture) == SYNTH_EXTERNAL_INVALID);
+    sync.reset_for_test();
+
+    // 3. ModEvents anti-spoofing: SettingsChanged / settings_changed / settingschanged are rejected.
+    auto& mod_events = ModEvents::get();
+    mod_events.resetForTest();
+    mod_events.open(1);
+    CHECK(mod_events.submit("mymod", "SettingsChanged", "spoofed") == ModEvents::INVALID);
+    CHECK(mod_events.submit("mymod", "settingschanged", "spoofed") == ModEvents::INVALID);
+    CHECK(mod_events.submit("mymod", "settings_changed", "spoofed") == ModEvents::INVALID);
+    CHECK(mod_events.submit("mymod", "normal_event", "valid context line") == ModEvents::ACCEPTED);
+    mod_events.resetForTest();
+
+    // 4. Flat server page URL allowlist: serverplugins removed, plugin web pages allowed, traversal rejected.
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/"));
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/configuration?tab=settings"));
+    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/configuration?tab=serverplugins"));
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/plugin/my-mod/web/index.php?synth_embed=1"));
+    CHECK(ui::is_frameable_server_page_url("https://synth.local:8443/synth/ui/extensions/my-mod/web/sub/page.html?synth_embed=1"));
+    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/plugin/my-mod/web/index.php"));
+    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/plugin/my-mod/web/../secret.php?synth_embed=1"));
+    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/plugin/BAD/web/index.php?synth_embed=1"));
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -2824,6 +3002,7 @@ int main() {
         test_a107_5_parity_pack();
         test_a108_4_vr_talking_objects_and_diary_audio();
         test_p2_c1_prisma_settings_version_and_catalog_order();
+        test_p2_c2_plugin_sync_external_api_v5_and_allowlist();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

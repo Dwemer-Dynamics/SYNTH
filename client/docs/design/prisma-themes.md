@@ -67,6 +67,7 @@ another page.
 | --- | --- |
 | SYNTH menu, wheel and chat (`index.html`) | `#master-modal` (SYNTH menu), `#npc-wheel` (NPC wheel), `#focus-chatbox-modal` (SYNTH Chat), `#utilities` (Utilities and Custom Location), `#synth-diaries-panel` (Diaries), `#life-panel` (Background Life; its map tab is `#life-map`), `#interact-dialog` (Interact), `#exchange-dialog` (give or trade), `#discard-chat` (discard question), `#profile-dialog` (dimmed layer behind the profile panel `#profile-panel`), `#status` (status line) |
 | SYNTH Settings (`config_manager.html`) | `#settings-shell` (the window, all tabs), `#known-dialog` (known NPC details), `#global-review` (review before saving globals), `#mcm-help-tip` (help tip) |
+| Plugins (`plugins.html`) | `#plugins-shell` (the Plugins window, list, dynamic settings form, and unsaved-changes dialog) |
 | Connection (`startup.html`) | `#startup` |
 
 ## Tokens

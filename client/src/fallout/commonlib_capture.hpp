@@ -2469,11 +2469,20 @@ inline void reset_flat_capture_cache() noexcept {
 
     if (dialogue) REX::INFO("SYNTH capture: dialogue references returned; beginning player/world");
 
+    // Only the audited inventory collector is enabled, never deep faction/package reads.
+    // No cross-frame inventory cache: every dialogue owns a fresh observation or explicit unavailability.
+    auto player_state = actor_snapshot(*player, playthrough, player, (dialogue || player_inventory) && !menu_mode_active(), false);
+    // Dialogue only: the player's condition, the same bounded read the responder gets. Faction, combat, awareness
+    // and package reads stay off for the player.
+    if (dialogue) {
+        auto condition = actor_condition_snapshot(*player, RE::ActorValue::GetSingleton());
+        if (!condition.valid()) condition = core::ActorCondition{};
+        player_state = std::move(player_state).with_actor_condition(std::move(condition));
+    }
+
     auto values = detail::CapturedRuntimeValues{
         camera_pose, std::nullopt, std::nullopt, std::nullopt,
-        // Only the audited inventory collector is enabled, never deep faction/package reads.
-        // No cross-frame inventory cache: every dialogue owns a fresh observation or explicit unavailability.
-        actor_snapshot(*player, playthrough, player, (dialogue || player_inventory) && !menu_mode_active(), false),
+        std::move(player_state),
         std::move(actors.actors), ticks, world_state(*player, ticks, flat_capture_cache.loaded_plugins),
         flat_capture_cache.loaded_plugins, flat_capture_cache.active_quests.quests,
         flat_capture_cache.nearby_references.items,
