@@ -13,7 +13,7 @@ resembles a target component.
 | `Dwemer-Dynamics/DialecticServer` | `f447a9c6b59bfc689c788fb0139a0d13c6c6dc51` | Primary MIT source and current Fallout NV server feature baseline. |
 | `Dwemer-Dynamics/Dialectic` | `eddbdc77a8347128b5cf5bcd68df0c2404fbf074` | Client event/action/context vocabulary and integration behavior. |
 | `abeiro/HerikaServer` | `0dbfa3eb4d3197d8159b5ff2c77bfdb5bf98b4d0` | Original PHP lineage and comparison reference. |
-| `Dwemer-Dynamics/CHIM` | `77c73ffb6bb32c226340bbda93b3aac5a7ad49f8` | Mature Skyrim client/server design reference; not the code baseline. |
+| `Dwemer-Dynamics/CHIM-Legacy` | `77c73ffb6bb32c226340bbda93b3aac5a7ad49f8` | Mature Skyrim client/server design reference; not the code baseline. |
 
 Before copying, re-check the exact license files at the pinned commits. Preserve the MIT license,
 copyright notices, attribution, and material third-party notices. Keep an import ledger mapping
