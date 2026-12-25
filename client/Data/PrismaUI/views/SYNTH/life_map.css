@@ -15,6 +15,10 @@
 .life-map-main { display: flex; flex-direction: column; min-width: 0; flex: auto; }
 .life-map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 8px; }
 .life-map-toolbar > button { min-width: 30px; padding: 0 10px; }
+.life-map-build-btn { font-size: 12px; white-space: nowrap; }
+.life-map-build-btn[hidden] { display: none; }
+.life-map-tile-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.life-map-tile-status:empty { display: none; }
 .life-map-crumb { display: flex; align-items: center; gap: 6px; flex: auto; min-width: 0; font-size: 14px; }
 .life-map-crumb-world { font-weight: 600; }
 .life-map-crumb-world:disabled { opacity: 1; border-color: transparent; background: none; color: var(--text); cursor: default; }

@@ -44,8 +44,10 @@
         const icons = window.SynthPlaceIcons;
         const onSelect = typeof options.onSelect === 'function' ? options.onSelect : () => {};
         const readOnly = options.readOnly === true;
-        const map = options.map || {id: 'commonwealth', name: 'Commonwealth', cells: DEFAULT_CELLS, levels: TERRAIN.levels, regions: 'regions'};
+        const map = options.map || {id: 'commonwealth', name: 'Commonwealth', cells: DEFAULT_CELLS, grid: {x0: -96, y0: -96}, levels: TERRAIN.levels, regions: 'regions'};
         const cells = map.cells || DEFAULT_CELLS;
+        const gridX = Number.isInteger(map.grid?.x0) ? map.grid.x0 : 0;
+        const gridY = Number.isInteger(map.grid?.y0) ? map.grid.y0 : 0;
         const withRegions = map.regions === 'regions';
         const levels = TERRAIN.levels.filter(level => !Array.isArray(map.levels) || !map.levels.length || map.levels.includes(level));
         const maps = Array.isArray(options.maps) ? options.maps.filter(m => m && typeof m.id === 'string') : [];
@@ -444,30 +446,38 @@
             tile.img.src = options.tileUrl(tile.name);
         };
         const tilesInView = level => {
-            const size = level * TERRAIN.cell;
             const [wx0, wy1] = toWorld(0, 0);
             const [wx1, wy0] = toWorld(width, height);
             const list = [];
             const index = tileIndex.get(level);
-            if (!index) return null;
-            for (let x = Math.floor(wx0 / size) * level; x * TERRAIN.cell <= wx1; x += level) {
-                for (let y = Math.floor(wy0 / size) * level; y * TERRAIN.cell <= wy1; y += level) {
+            if (!index || !index.size) return list;
+            const snapX = cell => Math.floor((cell - gridX) / level) * level + gridX;
+            const snapY = cell => Math.floor((cell - gridY) / level) * level + gridY;
+            const startX = snapX(wx0 / TERRAIN.cell);
+            const startY = snapY(wy0 / TERRAIN.cell);
+            for (let x = startX; x * TERRAIN.cell <= wx1; x += level) {
+                for (let y = startY; y * TERRAIN.cell <= wy1; y += level) {
                     if (x + level <= cells.x0 || y + level <= cells.y0 || x > cells.x1 || y > cells.y1) continue;
                     const tile = index.get(x + ',' + y);
-                    if (!tile) return null;
-                    list.push(tile);
+                    if (tile) list.push(tile);
                 }
             }
             return list;
         };
         const drawTiles = (level, list) => {
             const size = level * TERRAIN.cell;
+            ctx.save();
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
             for (const tile of list) {
                 if (tile.state !== 'ready' || !tile.img) continue;
                 const [x0, y0] = toScreen(tile.x * TERRAIN.cell, tile.y * TERRAIN.cell + size);
                 const [x1, y1] = toScreen(tile.x * TERRAIN.cell + size, tile.y * TERRAIN.cell);
-                ctx.drawImage(tile.img, x0, y0, x1 - x0 + 0.5, y1 - y0 + 0.5);
+                const left = Math.floor(x0);
+                const top = Math.floor(y0);
+                ctx.drawImage(tile.img, left, top, Math.ceil(x1) - left + 1, Math.ceil(y1) - top + 1);
             }
+            ctx.restore();
         };
 
         const drawGrid = () => {
@@ -501,10 +511,19 @@
             ctx.setLineDash([6, 4]);
             for (const n of items) {
                 if (Array.isArray(n.route) && n.route.length >= 2) {
-                    ctx.beginPath();
-                    ctx.moveTo(...toScreen(n.x, n.y));
-                    for (const [rx, ry] of n.route) ctx.lineTo(...toScreen(rx, ry));
-                    ctx.stroke();
+                    let nearest = 0;
+                    let bestD = Infinity;
+                    for (let i = 0; i < n.route.length; i++) {
+                        const d = Math.hypot(n.route[i][0] - n.x, n.route[i][1] - n.y);
+                        if (d < bestD) { bestD = d; nearest = i; }
+                    }
+                    const rest = n.route.slice(nearest + 1);
+                    if (rest.length) {
+                        ctx.beginPath();
+                        ctx.moveTo(...toScreen(n.x, n.y));
+                        for (const [rx, ry] of rest) ctx.lineTo(...toScreen(rx, ry));
+                        ctx.stroke();
+                    }
                 } else if (n.tripTo && Number.isFinite(n.tripTo.x) && Number.isFinite(n.tripTo.y)) {
                     ctx.beginPath();
                     ctx.moveTo(...toScreen(n.x, n.y));
@@ -521,12 +540,21 @@
             for (const t of trips) {
                 if (!t.to || !Number.isFinite(t.to.x) || !Number.isFinite(t.to.y)) continue;
                 const chosen = Boolean(selected && selected.kind === 'trip' && selected.id === t.id);
-                const path = Array.isArray(t.route) && t.route.length >= 2
+                let path = Array.isArray(t.route) && t.route.length >= 2
                     ? t.route
                     : t.from && Number.isFinite(t.from.x) && Number.isFinite(t.from.y)
                         ? [[t.from.x, t.from.y], [t.to.x, t.to.y]]
                         : null;
                 if (path && t.phase !== 'activity') {
+                    if (t.phase === 'travel' && t.at && Number.isFinite(t.at.x) && Number.isFinite(t.at.y)) {
+                        let nearest = 0;
+                        let bestD = Infinity;
+                        for (let i = 0; i < path.length; i++) {
+                            const d = Math.hypot(path[i][0] - t.at.x, path[i][1] - t.at.y);
+                            if (d < bestD) { bestD = d; nearest = i; }
+                        }
+                        path = [[t.at.x, t.at.y], ...path.slice(nearest + 1)];
+                    }
                     ctx.globalAlpha = t.phase === 'upcoming' ? 0.55 : 0.92;
                     ctx.lineWidth = chosen ? 3.5 : 2;
                     ctx.setLineDash(t.phase === 'upcoming' ? [2, 5] : [6, 4]);
@@ -664,16 +692,16 @@
             ctx.fillStyle = '#121512';
             ctx.fillRect(0, 0, width, height);
 
-            // 1. Background layer: terrain tiles -> user map image -> procedural land hull + Fallout cell grid
+            // 1. Background layer: terrain tiles (coarse 32 -> 16 -> 8 -> 4) -> user map image -> procedural land hull + Fallout cell grid
             let drewTerrain = false;
             if (hasTerrain) {
                 const wanted = terrainLevel();
-                const coarse = [...levels].reverse();
-                for (const level of coarse) {
-                    if (level < wanted) continue;
+                const coarsestAvailable = levels.find(level => (tiles.get(level) || []).length > 0);
+                for (const level of levels) {
+                    if (level < wanted) break;
                     const list = tilesInView(level);
-                    if (!list) continue;
-                    if (level === wanted || level === coarse[0]) {
+                    if (!list.length) continue;
+                    if (level === wanted || level === coarsestAvailable || level > wanted) {
                         for (const tile of list) if (tile.state === 'idle') loadTile(tile);
                     }
                     if (list.some(t => t.state === 'ready')) {
@@ -686,16 +714,20 @@
                 const [x0, y0] = toScreen(userImage.nw[0], userImage.nw[1]);
                 const [x1, y1] = toScreen(userImage.se[0], userImage.se[1]);
                 ctx.drawImage(userImage.img, x0, y0, x1 - x0, y1 - y0);
-            } else {
+            } else if (!drewTerrain) {
                 drawGrid();
                 if (land.canvas) {
                     const [x0, y0] = toScreen(B.x0, B.y1);
                     const [x1, y1] = toScreen(B.x1, B.y0);
-                    ctx.save();
-                    if (drewTerrain) ctx.globalAlpha = 0.22;
                     ctx.drawImage(land.canvas, x0, y0, x1 - x0, y1 - y0);
-                    ctx.restore();
                 }
+            } else if (land.canvas && withRegions) {
+                const [x0, y0] = toScreen(B.x0, B.y1);
+                const [x1, y1] = toScreen(B.x1, B.y0);
+                ctx.save();
+                ctx.globalAlpha = 0.16;
+                ctx.drawImage(land.canvas, x0, y0, x1 - x0, y1 - y0);
+                ctx.restore();
             }
 
             const z = zoomLevel();

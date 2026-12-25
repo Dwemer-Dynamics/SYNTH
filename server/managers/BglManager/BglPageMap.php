@@ -54,8 +54,10 @@ final class BglPageMap
             foreach ($view['maps'] as $map) {
                 $bounds = $map['bounds'];
                 $name = trim(mb_strcut($map['name'], 0, 128, 'UTF-8'));
+                $grid = is_array($map['grid'] ?? null) ? $map['grid'] : ['x0' => 0, 'y0' => 0];
                 $maps[] = ['id' => $map['id'], 'name' => $name === '' ? $map['id'] : $name, 'x0' => $clamp(floor($bounds['x0'])),
-                    'y0' => $clamp(floor($bounds['y0'])), 'x1' => $clamp(ceil($bounds['x1'])), 'y1' => $clamp(ceil($bounds['y1']))];
+                    'y0' => $clamp(floor($bounds['y0'])), 'x1' => $clamp(ceil($bounds['x1'])), 'y1' => $clamp(ceil($bounds['y1'])),
+                    'gridX' => (int) ($grid['x0'] ?? 0), 'gridY' => (int) ($grid['y0'] ?? 0)];
             }
             $npcs = [];
             foreach ($view['markers'] as $marker) {
@@ -64,9 +66,33 @@ final class BglPageMap
                     continue;
                 }
                 $place = is_string($point['place'] ?? null) ? trim($point['place']) : '';
-                $npcs[] = ['form' => $marker['form_id'], 'map' => $point['map'], 'x' => (int) round($point['x']), 'y' => (int) round($point['y']),
+                $entry = ['form' => $marker['form_id'], 'map' => $point['map'], 'x' => (int) round($point['x']), 'y' => (int) round($point['y']),
                     'exact' => $point['precision'] === 'exact', 'place' => $place === '' ? null : mb_strcut($place, 0, 128, 'UTF-8'),
                     'placeId' => $marker['place_id'], 'dead' => $marker['dead'] === true];
+                if (is_array($marker['route'] ?? null) && count($marker['route']) >= 2) {
+                    $route = [];
+                    foreach (array_slice($marker['route'], 0, 64) as $routePoint) {
+                        if (is_array($routePoint) && count($routePoint) === 2 && $inside((float) $routePoint[0]) && $inside((float) $routePoint[1])) {
+                            $route[] = [(int) round((float) $routePoint[0]), (int) round((float) $routePoint[1])];
+                        }
+                    }
+                    if (count($route) >= 2) {
+                        $entry['route'] = $route;
+                    }
+                }
+                $npcs[] = $entry;
+            }
+            $playerInfo = BglMap::player($pt);
+            $playerPos = is_array($playerInfo['position'] ?? null) ? $playerInfo['position'] : null;
+            if ($playerPos !== null && $inside((float) $playerPos['x']) && $inside((float) $playerPos['y'])) {
+                foreach ($maps as &$m) {
+                    if ($m['id'] === $playerPos['map']) {
+                        $m['playerX'] = (int) round((float) $playerPos['x']);
+                        $m['playerY'] = (int) round((float) $playerPos['y']);
+                        break;
+                    }
+                }
+                unset($m);
             }
             $places = [];
             foreach ($view['places'] as $place) {

@@ -12,6 +12,7 @@ SynthUi.page('bgl', ctx => {
     const base = () => url.root('/edit/bgl/' + encodeURIComponent(state.body?.playthrough_id || pt));
     const LIMIT = 100;
     const INCEPTION_MAX = 500;
+    const PLAYER_POLL_MS = 30000;
     const KINDS = {
         thought: 'Thought', diary: 'Diary', letter: 'Letter', deal: 'Deal', move: 'Move',
         conversation: 'Conversation', encounter: 'Encounter', meeting: 'Meeting',
@@ -366,20 +367,27 @@ SynthUi.page('bgl', ctx => {
             y: pos ? pos.y : null,
             locationId: pos && Number.isInteger(marker?.place_id) ? marker.place_id : null,
             tripTo: tripTo ? {x: tripTo.x, y: tripTo.y} : null,
+            route: Array.isArray(marker?.route) && marker.route.length >= 2 ? marker.route : null,
         };
     });
 
     const tripsForMap = () => state.trips
         .filter(trip => trip.to_position?.map === state.mapId)
-        .map(trip => ({
-            id: trip.id,
-            name: trip.name,
-            label: tripText(trip),
-            phase: trip.phase,
-            toId: trip.to_place_id,
-            from: trip.from_position?.map === state.mapId ? {x: trip.from_position.x, y: trip.from_position.y} : null,
-            to: {x: trip.to_position.x, y: trip.to_position.y},
-        }));
+        .map(trip => {
+            const marker = markerOf(trip.form_id);
+            const atPos = marker?.position?.map === state.mapId ? {x: marker.position.x, y: marker.position.y} : null;
+            return {
+                id: trip.id,
+                name: trip.name,
+                label: tripText(trip),
+                phase: trip.phase,
+                toId: trip.to_place_id,
+                from: trip.from_position?.map === state.mapId ? {x: trip.from_position.x, y: trip.from_position.y} : null,
+                to: {x: trip.to_position.x, y: trip.to_position.y},
+                at: atPos,
+                route: Array.isArray(trip.route) && trip.route.length >= 2 ? trip.route : null,
+            };
+        });
 
     const syncMapEntities = () => {
         if (!state.map) return;
@@ -591,6 +599,32 @@ SynthUi.page('bgl', ctx => {
         state.player = playerRes?.player || null;
     };
 
+    let playerPollTimer = 0;
+    let playerPollBusy = false;
+    const pollPlayer = async () => {
+        if (signal.aborted || document.hidden || playerPollBusy || !state.map) return;
+        playerPollBusy = true;
+        try {
+            const res = await api.json(url.root('/edit/bgl/' + encodeURIComponent(state.body?.playthrough_id || pt) + '/player'), {signal});
+            state.player = res?.player || null;
+            if (state.map) {
+                const pPos = state.player?.position?.map === state.mapId ? state.player.position : null;
+                state.map.setPlayer(pPos ? {x: pPos.x, y: pPos.y} : null);
+            }
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+        } finally {
+            playerPollBusy = false;
+        }
+    };
+    const startPlayerPolling = () => {
+        if (playerPollTimer) clearInterval(playerPollTimer);
+        playerPollTimer = window.setInterval(pollPlayer, PLAYER_POLL_MS);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) pollPlayer();
+        }, {signal});
+    };
+
     const renderMap = async () => {
         await read();
         const counts = {};
@@ -603,6 +637,7 @@ SynthUi.page('bgl', ctx => {
         mountMap(first?.id || 'commonwealth');
         renderSummary();
         renderPanel();
+        startPlayerPolling();
     };
 
     const refresh = async () => {
@@ -626,7 +661,10 @@ SynthUi.page('bgl', ctx => {
         }
     };
 
-    signal.addEventListener('abort', () => { state.map?.destroy(); });
+    signal.addEventListener('abort', () => {
+        if (playerPollTimer) { clearInterval(playerPollTimer); playerPollTimer = 0; }
+        state.map?.destroy();
+    });
 
     const history = params.get('bgl_tab') === 'history' || params.has('npc') || params.has('kind') || params.has('q');
     if (!history) $('[data-refresh]').addEventListener('click', refresh, {signal});

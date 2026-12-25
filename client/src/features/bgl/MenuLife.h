@@ -3,6 +3,7 @@
 
 #include "client/menu_panels.hpp"
 #include "integration/prompt_target.hpp"
+#include "features/bgl/BglMapTileService.h"
 #include "features/bgl/BglPage.h"
 
 #include <atomic>
@@ -36,6 +37,7 @@ class MenuLife final {
     Clock::time_point mapDeadline{};
     MapAction currentMap;
     std::uint64_t mapOpening{};
+    std::uint64_t mapReadCount_{};
     // One row action at a time. It survives roster refreshes so its outcome still reaches the page.
     std::shared_ptr<WriteResult> writing;
     std::unique_ptr<core::CancellationSource> writeChild;
@@ -123,6 +125,9 @@ public:
     bool startMap(Owner& argOwner, const MapAction& argAction, const core::CancellationToken& argSession, std::uint64_t argOpening) {
         if (!receipt || argSession.is_cancelled() || !argOwner.background_life_allowed() ||
             argOwner.diary_receipt(argSession) != receipt) return false;
+        // First map open kicks off the once-per-process background terrain tile build (32 -> 16 -> 8 -> 4).
+        // Periodic map/status polls never restart a completed build.
+        features::bgl::BglMapTileService::instance().start_auto_background();
         cancelMap();
         mapChild = std::make_unique<core::CancellationSource>(argSession);
         mapping = std::make_shared<MapResult>();
@@ -153,8 +158,52 @@ public:
         auto answer = !expired && current && *current == receipt ? std::move(mapping->answer) : std::nullopt;
         const auto action = currentMap;
         cancelMap();
-        if (answer)
+        if (answer) {
+            // Enrich each map entry with local PrismaUI terrain cache metadata, LOD grid origin, and build progress.
+            auto& tileService = features::bgl::BglMapTileService::instance();
+            const auto prog = tileService.progress();
+            for (auto& mapVal : answer->maps) {
+                if (!mapVal.is_object()) continue;
+                const auto* idVal = mapVal.find("id");
+                if (!idVal || !idVal->is_string()) continue;
+                const auto mapId = idVal->as_string();
+                auto obj = mapVal.as_object();
+                if (!mapVal.find("gridX") || !mapVal.find("gridY")) {
+                    const auto [gx, gy] = features::bgl::default_grid_origin(mapId);
+                    obj.emplace_back("gridX", static_cast<std::int64_t>(gx));
+                    obj.emplace_back("gridY", static_cast<std::int64_t>(gy));
+                }
+                obj.emplace_back("tileBase", "cache/terrain/" + mapId + "/");
+                obj.emplace_back("tileIndex", "cache/terrain/" + mapId + "/index.json");
+                obj.emplace_back("tileScript", "cache/terrain/" + mapId + "/index.js");
+                // Include up to 64 coarsest cached tiles inline so level 32/16 paint immediately before index.js loads,
+                // staying comfortably within MenuBridgeCodec::life_map's JSON ceiling.
+                const auto coarseTiles = tileService.list_cached_tiles(mapId, 64U);
+                if (!coarseTiles.empty()) {
+                    json::Value::Array inlineTiles;
+                    inlineTiles.reserve(coarseTiles.size());
+                    for (const auto& ct : coarseTiles) {
+                        inlineTiles.emplace_back(json::Value::Array{
+                            static_cast<std::int64_t>(ct.level),
+                            static_cast<std::int64_t>(ct.x),
+                            static_cast<std::int64_t>(ct.y),
+                            ct.filename,
+                        });
+                    }
+                    obj.emplace_back("tiles", std::move(inlineTiles));
+                }
+                obj.emplace_back("buildProgress", json::Value::Object{
+                    {"running", prog.running},
+                    {"total", static_cast<std::uint64_t>(prog.total)},
+                    {"done", static_cast<std::uint64_t>(prog.done)},
+                    {"ready", static_cast<std::uint64_t>(prog.ready)},
+                    {"uploaded", static_cast<std::uint64_t>(prog.uploaded)},
+                    {"message", prog.message},
+                });
+                mapVal = json::Value{std::move(obj)};
+            }
             argReply = argCodec.life_map(action, true, std::move(answer->maps), std::move(answer->places), std::move(answer->npcs));
+        }
         if (argReply.empty()) argReply = argCodec.life_map(action, false, {}, {}, {});
         return !argReply.empty();
     }

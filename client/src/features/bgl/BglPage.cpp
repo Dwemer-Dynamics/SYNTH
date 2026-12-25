@@ -123,7 +123,7 @@ BglPage BglPage::decode(std::string_view argBody, const json::Value& argExpected
 // Accept only an echo of this exact map read, then keep only the fields the Map tab draws, each checked. Coordinates are
 // whole game units inside the range of any Fallout 4 worldspace; an NPC or place must name one of the answer's maps.
 BglMapAnswer BglMapAnswer::decode(std::string_view argBody, const json::Value& argExpected) {
-    const auto reply = json::parse(argBody, {262144, 4, 192, 1600, 10});
+    const auto reply = json::parse(argBody, {262144, 6, 192, 1600, 12});
     const auto field = [](const json::Value& argObj, std::string_view argKey) -> const json::Value& {
         const auto* value = argObj.find(argKey);
         if (!value) throw std::invalid_argument{"missing Background Life map field"};
@@ -162,11 +162,21 @@ BglMapAnswer BglMapAnswer::decode(std::string_view argBody, const json::Value& a
     for (const auto& row : mapRows) {
         const auto& key = text(row, "id", 64);
         const auto x0 = unit(row, "x0"), y0 = unit(row, "y0"), x1 = unit(row, "x1"), y1 = unit(row, "y1");
-        if (row.as_object().size() != 6 || key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos ||
+        const auto rowSize = row.as_object().size();
+        if (rowSize < 6 || rowSize > 10 || key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos ||
             x1 <= x0 || y1 <= y0 || !maps.insert(key).second)
             throw std::invalid_argument{"invalid Background Life map"};
-        result.maps.emplace_back(json::Value::Object{{"id", key}, {"name", text(row, "name", 128)},
-            {"x0", x0}, {"y0", y0}, {"x1", x1}, {"y1", y1}});
+        json::Value::Object mapObj{{"id", key}, {"name", text(row, "name", 128)},
+            {"x0", x0}, {"y0", y0}, {"x1", x1}, {"y1", y1}};
+        if (row.find("gridX") && row.find("gridY")) {
+            mapObj.emplace_back("gridX", unit(row, "gridX"));
+            mapObj.emplace_back("gridY", unit(row, "gridY"));
+        }
+        if (row.find("playerX") && row.find("playerY")) {
+            mapObj.emplace_back("playerX", unit(row, "playerX"));
+            mapObj.emplace_back("playerY", unit(row, "playerY"));
+        }
+        result.maps.emplace_back(std::move(mapObj));
     }
     static const std::set<std::string> kinds{"city", "vault", "workshop", "settlement", "military", "raider", "inn", "shop", "dungeon", "place"};
     std::set<std::int64_t> places;
@@ -191,12 +201,31 @@ BglMapAnswer BglMapAnswer::decode(std::string_view argBody, const json::Value& a
         const auto& map = text(row, "map", 64);
         const auto& place = field(row, "place");
         const auto& placeId = field(row, "placeId");
-        if (row.as_object().size() != 8 || !form.starts_with("0x") || form.size() != 10 || form == "0x00000000" ||
+        const auto rowSize = row.as_object().size();
+        if ((rowSize != 8 && rowSize != 9) || !form.starts_with("0x") || form.size() != 10 || form == "0x00000000" ||
             form.find_first_not_of("0123456789ABCDEF", 2) != std::string::npos || !forms.insert(form).second || !maps.contains(map))
             throw std::invalid_argument{"invalid Background Life map NPC"};
-        result.npcs.emplace_back(json::Value::Object{{"form", form}, {"map", map}, {"x", unit(row, "x")}, {"y", unit(row, "y")},
+        json::Value::Object npcObj{{"form", form}, {"map", map}, {"x", unit(row, "x")}, {"y", unit(row, "y")},
             {"exact", field(row, "exact").as_bool()}, {"place", place.is_null() ? json::Value{} : json::Value{text(row, "place", 128)}},
-            {"placeId", placeId.is_null() ? json::Value{} : json::Value{id(placeId)}}, {"dead", field(row, "dead").as_bool()}});
+            {"placeId", placeId.is_null() ? json::Value{} : json::Value{id(placeId)}}, {"dead", field(row, "dead").as_bool()}};
+        if (const auto* routeVal = row.find("route"); routeVal && routeVal->is_array()) {
+            json::Value::Array cleanRoute;
+            const auto& pts = routeVal->as_array();
+            const std::size_t limit = pts.size() < 64U ? pts.size() : 64U;
+            for (std::size_t i = 0; i < limit; ++i) {
+                if (!pts[i].is_array() || pts[i].as_array().size() != 2) continue;
+                const auto& rx = pts[i].as_array()[0];
+                const auto& ry = pts[i].as_array()[1];
+                if (!rx.is_number() || !ry.is_number()) continue;
+                const double dx = rx.as_double(), dy = ry.as_double();
+                if (dx < -1'000'000.0 || dx > 1'000'000.0 || dy < -1'000'000.0 || dy > 1'000'000.0) continue;
+                cleanRoute.emplace_back(json::Value::Array{
+                    static_cast<std::int64_t>(std::llround(dx)),
+                    static_cast<std::int64_t>(std::llround(dy))});
+            }
+            if (cleanRoute.size() >= 2U) npcObj.emplace_back("route", std::move(cleanRoute));
+        }
+        result.npcs.emplace_back(std::move(npcObj));
     }
     return result;
 }

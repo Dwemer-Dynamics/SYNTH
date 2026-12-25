@@ -30,12 +30,12 @@ if (!isset($route, $method)) {
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
     }
-    if (PHP_SAPI !== 'cli') {
-        if (!LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
-            || synthManagementRequestRefusal($_SERVER, 'browser', true) !== null) {
-            synthApiRefuse(403, 'Request not allowed', 'forbidden');
-            return;
-        }
+    $allowedHosts = synthManagementConfiguredHosts();
+    $peerAllowed = LocalAccess::allows($_SERVER, $allowedHosts)
+        || (LocalAccess::isDirectPrivateOrLoopbackClient($_SERVER) && LocalAccess::hostAllowed($_SERVER, $allowedHosts));
+    if (PHP_SAPI !== 'cli' && (synthManagementRequestRefusal($_SERVER, 'browser', true) !== null || !$peerAllowed)) {
+        synthApiRefuse(403, 'Request not allowed', 'forbidden');
+        return;
     }
     if ($_GET !== []) {
         synthApiRefuse(400, 'This route takes no parameters.', 'unknown_parameter');

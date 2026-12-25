@@ -48,6 +48,9 @@ final class BglRoutes
         return ['status' => 'ok', 'report' => $read['report'], 'signature' => $signature, 'stored' => $store];
     }
 
+    // Maximum number of polyline vertices returned for one map route.
+    private const MAX_POLYLINE_POINTS = 256;
+
     /**
      * Game hours of walking from one position sample to another on the newest stored graph, or null when it does not cover
      * both: no graph, an end in a worldspace or interior cell the graph lacks or farther than MAX_SNAP from its nodes, or
@@ -59,13 +62,66 @@ final class BglRoutes
      */
     public static function hours(array $from, array $to): ?float
     {
+        $route = self::route($from, $to);
+
+        return $route === null ? null : $route['hours'];
+    }
+
+    /**
+     * Walking route from one position sample to another on the newest stored graph: length in game units, walking hours,
+     * and exterior polyline waypoints [[x, y], ...]. Null when no stored graph joins them.
+     *
+     * @param array{interior: bool, x: float, y: float, z: float, cell_form_id: ?string, cell_plugin: ?string, worldspace_form_id: ?string, worldspace_plugin: ?string} $from
+     * @param array{interior: bool, x: float, y: float, z: float, cell_form_id: ?string, cell_plugin: ?string, worldspace_form_id: ?string, worldspace_plugin: ?string} $to
+     * @return array{length: float, hours: float, points: list<array{0: int, 1: int}>}|null
+     */
+    public static function route(array $from, array $to): ?array
+    {
         $stored = BglNavGraph::newest(null);
         if ($stored === null) {
             return null;
         }
+
+        return self::routeOnGraph($stored, $from, $to);
+    }
+
+    /**
+     * Returns navmesh polyline waypoints [[x, y], ...] between two position samples when the newest stored graph joins them,
+     * or falls back to a two-point straight line [[fromX, fromY], [toX, toY]].
+     *
+     * @param array{interior: bool, x: float, y: float, z: float, cell_form_id: ?string, cell_plugin: ?string, worldspace_form_id: ?string, worldspace_plugin: ?string} $from
+     * @param array{interior: bool, x: float, y: float, z: float, cell_form_id: ?string, cell_plugin: ?string, worldspace_form_id: ?string, worldspace_plugin: ?string} $to
+     * @param array<string, mixed>|null $storedGraph Optional pre-fetched navmesh graph row (used in tests and batch map views).
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function polyline(array $from, array $to, ?array $storedGraph = null): array
+    {
+        $route = $storedGraph !== null ? self::routeOnGraph($storedGraph, $from, $to) : self::route($from, $to);
+        if ($route !== null && count($route['points']) >= 2) {
+            return $route['points'];
+        }
+
+        return [
+            [(int) round($from['x']), (int) round($from['y'])],
+            [(int) round($to['x']), (int) round($to['y'])],
+        ];
+    }
+
+    /**
+     * Computes a walking route and polyline on an already-loaded stored graph row.
+     *
+     * @param array{frames: list<array{0: bool, 1: string, 2: int}>, graph: string} $stored
+     * @param array{interior: bool, x: float, y: float, z: float, cell_form_id: ?string, cell_plugin: ?string, worldspace_form_id: ?string, worldspace_plugin: ?string} $from
+     * @param array{interior: bool, x: float, y: float, z: float, cell_form_id: ?string, cell_plugin: ?string, worldspace_form_id: ?string, worldspace_plugin: ?string} $to
+     * @return array{length: float, hours: float, points: list<array{0: int, 1: int}>}|null
+     */
+    public static function routeOnGraph(array $stored, array $from, array $to): ?array
+    {
         $frames = [];
+        $frameExterior = [];
         foreach ($stored['frames'] as $index => [$exterior, $plugin, $local]) {
-            $frames[($exterior ? 'w|' : 'c|') . $plugin . ':' . $local] = $index;
+            $frames[($exterior ? 'w|' : 'c|') . strtolower((string) $plugin) . ':' . (int) $local] = $index;
+            $frameExterior[$index] = (bool) $exterior;
         }
         $graph = json_decode($stored['graph'], true, 4, JSON_THROW_ON_ERROR);
         $starts = self::snap($from, $frames, $graph['nodes']);
@@ -73,9 +129,17 @@ final class BglRoutes
         if ($starts === [] || $ends === []) {
             return null;
         }
-        $length = self::shortest($graph, $starts, $ends);
+        $solved = self::shortestPath($graph, $starts, $ends);
+        if ($solved === null) {
+            return null;
+        }
+        $points = self::buildPolyline($graph['nodes'], $frameExterior, $solved['path'], $from, $to);
 
-        return $length === null ? null : $length / self::UNITS_PER_HOUR;
+        return [
+            'length' => $solved['length'],
+            'hours' => $solved['length'] / self::UNITS_PER_HOUR,
+            'points' => $points,
+        ];
     }
 
     /**
@@ -90,7 +154,7 @@ final class BglRoutes
     {
         [$formId, $plugin] = $sample['interior'] ? [$sample['cell_form_id'], $sample['cell_plugin']]
             : [$sample['worldspace_form_id'], $sample['worldspace_plugin']];
-        if (!is_string($formId) || !is_string($plugin) || preg_match('/^0x[0-9A-F]{8}$/D', $formId) !== 1) {
+        if (!is_string($formId) || !is_string($plugin) || preg_match('/^0x[0-9A-F]{8}$/Di', $formId) !== 1) {
             return [];
         }
         $id = hexdec(substr($formId, 2));
@@ -116,14 +180,16 @@ final class BglRoutes
     }
 
     /**
-     * The shortest route length from any start to any end, each start and end charged its snap distance: Dijkstra over the
-     * links (centre to centre within a frame, DOOR_COST across frames) and the doors (DOOR_COST). Null when none joins them.
+     * The shortest route length and node sequence from any start to any end, each start and end charged its snap distance:
+     * Dijkstra over the links (centre to centre within a frame, DOOR_COST across frames) and the doors (DOOR_COST).
+     * Null when none joins them.
      *
      * @param array{nodes: list<int>, links: list<int>, doors: list<int>} $graph
      * @param array<int, float> $starts
      * @param array<int, float> $ends
+     * @return array{length: float, path: list<int>}|null
      */
-    private static function shortest(array $graph, array $starts, array $ends): ?float
+    private static function shortestPath(array $graph, array $starts, array $ends): ?array
     {
         $nodes = $graph['nodes'];
         $next = [];
@@ -137,28 +203,92 @@ final class BglRoutes
             }
         }
         $distance = $starts;
+        $prev = [];
         $queue = new \SplPriorityQueue();
         foreach ($starts as $node => $cost) {
             $queue->insert([$node, $cost], -$cost);
         }
         $best = INF;
+        $bestEnd = null;
         while (!$queue->isEmpty()) {
             [$node, $cost] = $queue->extract();
             if ($cost > $distance[$node] || $cost >= $best) {
                 continue;
             }
-            if (isset($ends[$node])) {
-                $best = min($best, $cost + $ends[$node]);
+            if (isset($ends[$node]) && $cost + $ends[$node] < $best) {
+                $best = $cost + $ends[$node];
+                $bestEnd = $node;
             }
             foreach ($next[$node] ?? [] as $neighbour => $step) {
                 $total = $cost + $step;
                 if ($total < ($distance[$neighbour] ?? INF)) {
                     $distance[$neighbour] = $total;
+                    $prev[$neighbour] = $node;
                     $queue->insert([$neighbour, $total], -$total);
                 }
             }
         }
+        if (!is_finite($best) || $bestEnd === null) {
+            return null;
+        }
+        $path = [];
+        for ($cursor = $bestEnd; $cursor !== null; $cursor = $prev[$cursor] ?? null) {
+            $path[] = $cursor;
+        }
 
-        return is_finite($best) ? $best : null;
+        return ['length' => $best, 'path' => array_reverse($path)];
+    }
+
+    /**
+     * Converts a solved node path into a compact exterior [[x, y], ...] polyline including start and destination endpoints.
+     *
+     * @param list<int> $nodes
+     * @param array<int, bool> $frameExterior
+     * @param list<int> $path
+     * @param array{interior: bool, x: float, y: float} $from
+     * @param array{interior: bool, x: float, y: float} $to
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function buildPolyline(array $nodes, array $frameExterior, array $path, array $from, array $to): array
+    {
+        $points = [];
+        $append = static function (int $x, int $y) use (&$points): void {
+            $last = $points === [] ? null : $points[count($points) - 1];
+            if ($last !== null && $last[0] === $x && $last[1] === $y) {
+                return;
+            }
+            $points[] = [$x, $y];
+        };
+
+        if (!$from['interior']) {
+            $append((int) round($from['x']), (int) round($from['y']));
+        }
+        foreach ($path as $node) {
+            $frame = $nodes[4 * $node];
+            if (!($frameExterior[$frame] ?? false)) {
+                continue;
+            }
+            $append((int) $nodes[4 * $node + 1], (int) $nodes[4 * $node + 2]);
+        }
+        if (!$to['interior']) {
+            $append((int) round($to['x']), (int) round($to['y']));
+        }
+        if (count($points) <= 1) {
+            return [
+                [(int) round($from['x']), (int) round($from['y'])],
+                [(int) round($to['x']), (int) round($to['y'])],
+            ];
+        }
+        if (count($points) > self::MAX_POLYLINE_POINTS) {
+            $step = (count($points) - 1) / (self::MAX_POLYLINE_POINTS - 1);
+            $sampled = [];
+            for ($i = 0; $i < self::MAX_POLYLINE_POINTS - 1; $i++) {
+                $sampled[] = $points[(int) round($i * $step)];
+            }
+            $sampled[] = $points[count($points) - 1];
+            $points = $sampled;
+        }
+
+        return $points;
     }
 }
