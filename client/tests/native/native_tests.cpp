@@ -3567,18 +3567,28 @@ void test_p5_saves_popups_rollback_uuid_and_confirmation() {
     CHECK(!synth::adapters::flat_confirmation_view::pauses_game(Kind::rollback));
     CHECK(!synth::adapters::flat_confirmation_view::pauses_game(Kind::rollback_delete));
 
-    // 2. Deterministic legacy save UUID from filename ("synth-save:" + filename) for unstamped saves.
+    // 2. Deterministic legacy save UUID from normalized basename ("synth-save:" + basename) for unstamped saves.
     {
         const auto a1 = deterministic_legacy_save_uuid("Save1_A1B2C3_Sanctuary.fos");
-        const auto a2 = deterministic_legacy_save_uuid("Save1_A1B2C3_Sanctuary.fos");
+        const auto a2 = deterministic_legacy_save_uuid("save1_a1b2c3_sanctuary.fos");
+        const auto a3 = deterministic_legacy_save_uuid(R"(C:\Users\Player\Documents\My Games\Fallout4\Saves\Save1_A1B2C3_Sanctuary.fos)");
+        const auto a4 = deterministic_legacy_save_uuid("Saves/Save1_A1B2C3_Sanctuary.fos");
         const auto b1 = deterministic_legacy_save_uuid("Save2_A1B2C3_Concord.fos");
         CHECK(valid_uuid_v4(a1));
         CHECK(valid_uuid_v4(b1));
         CHECK(a1 == a2);
+        CHECK(a1 == a3);
+        CHECK(a1 == a4);
         CHECK(a1 != b1);
-        const char raw_name[] = "Save3_Test.fos\0garbage";
-        CHECK(extract_save_filename(raw_name, sizeof(raw_name)) == "Save3_Test.fos");
+        const char raw_name[] = "C:\\VeryLongDir\\Saves\\Save3_Test.fos\0garbage";
+        CHECK(extract_save_filename(raw_name, sizeof(raw_name)) == "save3_test.fos");
+        // Long path (>256 bytes) still extracts the final basename cleanly before bounding.
+        const std::string deep_path = std::string(300, 'x') + "\\Save4_Deep.fos";
+        CHECK(extract_save_filename(deep_path.data(), static_cast<std::uint32_t>(deep_path.size())) == "save4_deep.fos");
         CHECK(extract_save_filename(nullptr, 10).empty());
+        CHECK(normalize_save_filename("Saves\\").empty());
+        CHECK(normalize_save_filename("/").empty());
+        CHECK(normalize_save_filename("   \t ").empty());
 
         SaveContextStore store1{RuntimeVariant::flat};
         SaveContextStore store2{RuntimeVariant::flat};
@@ -3589,22 +3599,30 @@ void test_p5_saves_popups_rollback_uuid_and_confirmation() {
             out[0] = static_cast<std::uint8_t>(random_calls);
             return out;
         };
-        store1.begin_load("Save1_Unstamped.fos");
+        store1.begin_load(R"(C:\Users\Player\Saves\Save1_Unstamped.fos)");
         const auto res1 = store1.finish_load(true, rng);
         CHECK(res1.resolution == IdentityResolution::separated && res1.cause == LoadedIdentity::missing);
         CHECK(random_calls == 0);
-        store2.begin_load("Save1_Unstamped.fos");
+        store2.begin_load("saves/save1_unstamped.fos");
         const auto res2 = store2.finish_load(true, rng);
         CHECK(res2.resolution == IdentityResolution::separated && res2.cause == LoadedIdentity::missing);
         CHECK(random_calls == 0);
         CHECK(store1.playthrough_id() == store2.playthrough_id());
         CHECK(store1.playthrough_id() == uuid_text(deterministic_legacy_save_uuid("Save1_Unstamped.fos")));
 
-        // Without filename, falls back to random UUID as before.
+        // Without filename or with empty basename (trailing separator / whitespace), falls back to random UUID.
         store2.begin_load();
         const auto res3 = store2.finish_load(true, rng);
         CHECK(res3.resolution == IdentityResolution::separated && res3.cause == LoadedIdentity::missing);
         CHECK(random_calls == 1);
+        store2.begin_load("Saves\\");
+        const auto res4 = store2.finish_load(true, rng);
+        CHECK(res4.resolution == IdentityResolution::separated && res4.cause == LoadedIdentity::missing);
+        CHECK(random_calls == 2);
+        store2.begin_load("   ");
+        const auto res5 = store2.finish_load(true, rng);
+        CHECK(res5.resolution == IdentityResolution::separated && res5.cause == LoadedIdentity::missing);
+        CHECK(random_calls == 3);
     }
 
     // 3. save_rollback_offer parses days + memories alongside events + through (and remains backwards-compatible).

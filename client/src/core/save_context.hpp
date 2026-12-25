@@ -127,22 +127,45 @@ using PlaythroughOwner = std::array<std::uint8_t, 129>;
     return uuid_v4(bytes);
 }
 
-// Deterministic ID for pre-SYNTH unstamped saves when the save filename is known ("synth-save:" + filename).
+// Normalizes a save path/filename to a bounded lowercase basename (stripping any directory prefix across
+// '\\' or '/' and trimming surrounding ASCII whitespace). Returns empty when no basename remains.
+[[nodiscard]] inline std::string normalize_save_filename(std::string_view raw) {
+    constexpr std::size_t max_scan = 4096;
+    constexpr std::size_t max_bytes = 256;
+    if (raw.size() > max_scan) raw = raw.substr(0, max_scan);
+    if (const auto nul = raw.find('\0'); nul != std::string_view::npos) raw = raw.substr(0, nul);
+    const auto sep = raw.find_last_of("\\/");
+    if (sep != std::string_view::npos) raw = raw.substr(sep + 1);
+    while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t' || raw.front() == '\r' || raw.front() == '\n'))
+        raw.remove_prefix(1);
+    while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\t' || raw.back() == '\r' || raw.back() == '\n'))
+        raw.remove_suffix(1);
+    if (raw.empty()) return {};
+    if (raw.size() > max_bytes) raw = raw.substr(0, max_bytes);
+    std::string out;
+    out.reserve(raw.size());
+    for (const unsigned char ch : raw) {
+        out.push_back((ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : static_cast<char>(ch));
+    }
+    return out;
+}
+
+// Deterministic ID for pre-SYNTH unstamped saves when the save filename is known ("synth-save:" + normalized basename).
 [[nodiscard]] inline PlaythroughUuid deterministic_legacy_save_uuid(std::string_view filename) {
+    const auto normalized = normalize_save_filename(filename);
     std::string key;
-    key.reserve(11 + filename.size());
+    key.reserve(11 + normalized.size());
     key.append("synth-save:");
-    key.append(filename);
+    key.append(normalized);
     return uuid_from_name(key);
 }
 
-// Extracts the bounded save filename carried by F4SE kPreLoadGame (cut at the first NUL, at most 256 bytes).
+// Extracts and normalizes the save filename carried by F4SE kPreLoadGame (scans up to 4096 bytes to first NUL,
+// then takes the lowercase basename bounded to 256 bytes).
 [[nodiscard]] inline std::string extract_save_filename(const void* data, std::uint32_t length) {
     if (!data || length == 0) return {};
-    constexpr std::size_t max_bytes = 256;
-    std::string_view raw{static_cast<const char*>(data), std::min<std::size_t>(length, max_bytes)};
-    if (const auto nul = raw.find('\0'); nul != std::string_view::npos) raw = raw.substr(0, nul);
-    return std::string{raw};
+    constexpr std::size_t max_scan = 4096;
+    return normalize_save_filename(std::string_view{static_cast<const char*>(data), std::min<std::size_t>(length, max_scan)});
 }
 
 // Optional flat co-save record, independent of the SCTX wire format.
@@ -278,10 +301,7 @@ public:
         revoke_locked();
         transaction_ = Transaction::loading;
         ticket_ = ++tickets_;
-        constexpr std::size_t max_bytes = 256;
-        const auto nul = save_file.find('\0');
-        const auto bounded = (nul == std::string_view::npos ? save_file : save_file.substr(0, nul)).substr(0, max_bytes);
-        loading_save_file_.assign(bounded);
+        loading_save_file_ = normalize_save_filename(save_file);
     }
 
     // Load callback entry, before any record is read. A second entry in one load is a duplicate block.

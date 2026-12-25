@@ -2,8 +2,9 @@
 
 /**
  * POST /api/v1/control/playthrough-delete: deletes the AI data of one inactive runtime playthrough (Control Panel >
- * Playthroughs). Body {csrf_token, id, confirm: "DELETE <first 8 characters of id>", expected_counts_digest} where the
- * digest is the one GET control/playthrough-impact?id=<id> returned.
+ * Playthroughs). Body {csrf_token, id, confirm, expected_counts_digest} where confirm matches the save's friendly name,
+ * character name, short ID, full ID, or legacy "DELETE <first 8 characters of id>", and expected_counts_digest is the
+ * digest GET control/playthrough-impact?id=<id> returned.
  *
  * Order: gates, then a check without a lock (active, gone or changed counts are refused before any backup), then a
  * verified safety backup (pre-delete; nothing is deleted when it fails), then the delete, which checks again under its
@@ -97,10 +98,11 @@ require_once dirname(__DIR__, 3) . '/lib/db_connection_settings.php';
                 $accepted[] = trim($meta['character_name']);
             }
         }
-        $lowerConfirm = strtolower($confirmText);
+        $fold = static fn (string $v): string => function_exists('mb_strtolower') ? mb_strtolower($v, 'UTF-8') : strtolower($v);
+        $lowerConfirm = $fold($confirmText);
         $matched = false;
         foreach ($accepted as $candidate) {
-            if ($candidate !== '' && strtolower($candidate) === $lowerConfirm) {
+            if ($candidate !== '' && $fold($candidate) === $lowerConfirm) {
                 $matched = true;
                 break;
             }
