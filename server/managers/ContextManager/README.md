@@ -55,6 +55,17 @@ matching merchant NPC (canonical `form_id`, `origin_plugin`, `playthrough_id`) o
 narrator (`TurnPromptBuilder`), and as `$situation['merchant_stock']` in `ContextManager`. Companions and bystanders
 never receive another NPC's stock as their own. Nothing is stored in the database. See `protocol/v2/README.md`.
 
+## Power Armor detail & career stats
+
+- `PowerArmorDetail` validates the optional v2 `power_armor_detail` context object (capability
+  `context.power_armor_detail.v1`, acknowledged by init status `power_armor_detail: true` on flat and VR) and renders
+  `<power_armor_status>` ONLY while the player is wearing Power Armor (`TurnPromptBuilder` and `$situation['power_armor_status']`).
+  Nothing is stored in the database.
+- `PlayerCareerStats` validates the optional v2 `player_stats` context object (capability `context.player_stats.v1`,
+  acknowledged by init status `player_stats: true`; flat client live reader, VR gated off) and renders a concise
+  `<player_career_stats>` milestone summary (at most 8 salient non-zero cues) in `TurnPromptBuilder` and
+  `$situation['player_career_stats']`. Nothing is stored in the database.
+
 ## WorldEvent and WorldEventHistory
 
 `WorldEvent` validates the optional v2 `context.world_events` list (capability `context.world_events`, acknowledged by

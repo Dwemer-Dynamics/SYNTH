@@ -3316,6 +3316,239 @@ void test_fo11_merchant_stock() {
     }
 }
 
+void test_fo12_power_armor_detail_and_player_stats() {
+    using namespace synth;
+
+    // 1. Capability advertisement gating: both in 256 tail; power_armor_detail on Flat+VR, player_stats Flat-only.
+#if defined(_WIN32)
+    {
+        const auto flat_128 = client::ContextPublication::capabilities(
+            core::RuntimeVariant::flat, false, false, false, false, false, false, false, false, false,
+            false, false, false, false, false, false, false, false, false, false, false, false, false, false, 128);
+        const auto vr_128 = client::ContextPublication::capabilities(
+            core::RuntimeVariant::vr, false, false, false, false, false, false, false, false, false,
+            false, false, false, false, false, false, false, false, false, false, false, false, false, false, 128);
+        CHECK(std::ranges::find(flat_128, "context.power_armor_detail.v1") == flat_128.end());
+        CHECK(std::ranges::find(vr_128, "context.power_armor_detail.v1") == vr_128.end());
+        CHECK(std::ranges::find(flat_128, "context.player_stats.v1") == flat_128.end());
+        CHECK(std::ranges::find(vr_128, "context.player_stats.v1") == vr_128.end());
+
+        const auto flat_256 = client::ContextPublication::capabilities(
+            core::RuntimeVariant::flat, false, false, false, false, false, false, false, false, false,
+            false, false, false, false, false, false, false, false, false, false, false, false, false, false, 256);
+        const auto vr_256 = client::ContextPublication::capabilities(
+            core::RuntimeVariant::vr, false, false, false, false, false, false, false, false, false,
+            false, false, false, false, false, false, false, false, false, false, false, false, false, false, 256);
+        CHECK(std::ranges::find(flat_256, "context.power_armor_detail.v1") != flat_256.end());
+        CHECK(std::ranges::find(vr_256, "context.power_armor_detail.v1") != vr_256.end());
+        CHECK(std::ranges::find(flat_256, "context.player_stats.v1") != flat_256.end());
+        // VR cleanly gates off context.player_stats.v1 until MiscStatManager/PipboyDataManager ABI is verified.
+        CHECK(std::ranges::find(vr_256, "context.player_stats.v1") == vr_256.end());
+    }
+#endif
+
+    // 2. Power Armor normalizer: full T-60 BoS suit with 1 broken, 1 damaged, low core, and frame exclusion.
+    {
+        std::vector<core::RawPowerArmorPiece> pieces{
+            {0x0003E577U, (1U << 3), "Power Armor Frame", "Armor_Power_Frame", std::nullopt, {}},
+            {0x00140C4AU, (1U << 0), "T-60b Helm", "PA_T60_Helm", 1.0F, {"mod_PA_Material_BoS_Paladin"}},
+            {0x00140C42U, (1U << 11), "T-60b Torso", "PA_T60_Torso", 0.35F, {"Brotherhood of Steel Paladin Paint"}},
+            {0x00140C3DU, (1U << 12), "T-60b Left Arm", "PA_T60_ArmLeft", std::nullopt, {"Brotherhood of Steel Paladin Paint"}},
+            {0x00140C45U, (1U << 13), "T-60b Right Arm", "PA_T60_ArmRight", 0.9F, {}},
+            {0x00140C49U, (1U << 14), "T-60b Left Leg", "PA_T60_LegLeft", 0.0F, {}},
+            {0x00140C3FU, (1U << 15), "T-60b Right Leg", "PA_T60_LegRight", 0.75F, {}},
+        };
+        const auto pa = core::build_power_armor_detail("save-a", pieces, 14.2, 3U, false);
+        CHECK(pa.observation == "complete");
+        CHECK(pa.suit_model == std::optional<std::string>{"T-60"});
+        CHECK(pa.paint == std::optional<std::string>{"Brotherhood of Steel"});
+        CHECK(pa.fusion_core_percent == std::optional<std::uint8_t>{14});
+        CHECK(pa.fusion_cores_carried == std::optional<std::uint16_t>{3});
+        CHECK(pa.equipped_pieces == 5U);
+        CHECK(pa.broken_pieces == (std::vector<std::string>{"left_leg"}));
+        CHECK(pa.damaged_pieces == (std::vector<std::string>{"torso"}));
+    }
+
+    // 3. Power Armor bare frame, mixed models, partial degradation, and cache isolation.
+    {
+        const auto bare = core::build_power_armor_detail("save-a", {}, std::nullopt, std::nullopt, false);
+        CHECK(bare.observation == "partial");
+        CHECK(bare.suit_model == std::optional<std::string>{"Power Armor Frame"});
+        CHECK(!bare.paint.has_value());
+        CHECK(!bare.fusion_core_percent.has_value());
+        CHECK(!bare.fusion_cores_carried.has_value());
+        CHECK(bare.equipped_pieces == 0U);
+
+        std::vector<core::RawPowerArmorPiece> mixed{
+            {0x00140C42U, (1U << 11), "T-60 Torso", "PA_T60_Torso", 1.0F, {"Atom Cats Paint"}},
+            {0x00140C3DU, (1U << 12), "T-60 Left Arm", "PA_T60_ArmLeft", 1.0F, {}},
+            {0x00154AC5U, (1U << 14), "X-01 Left Leg", "PA_X01_LegLeft", 0.25F, {}},
+        };
+        const auto mix = core::build_power_armor_detail("save-a", mixed, 120.0, 50000U, false);
+        CHECK(mix.suit_model == std::optional<std::string>{"T-60 (mixed)"});
+        CHECK(mix.paint == std::optional<std::string>{"Atom Cats"});
+        CHECK(mix.fusion_core_percent == std::optional<std::uint8_t>{100});
+        CHECK(mix.fusion_cores_carried == std::optional<std::uint16_t>{9999});
+        CHECK(mix.equipped_pieces == 3U);
+        CHECK(mix.damaged_pieces == (std::vector<std::string>{"left_leg"}));
+
+        core::PowerArmorDetailCache<> cache;
+        const auto t0 = std::chrono::steady_clock::now();
+        cache.store(mix, 1ULL, t0);
+        CHECK(cache.is_fresh("save-a", 1ULL, t0 + std::chrono::seconds{1}));
+        CHECK(!cache.is_fresh("save-a", 1ULL, t0 + std::chrono::seconds{4}));
+        CHECK(!cache.get_for_playthrough("save-b", 1ULL).has_value());
+        CHECK(!cache.get_for_playthrough("save-a", 2ULL).has_value());
+        cache.clear();
+        CHECK(!cache.get_for_playthrough("save-a", 1ULL).has_value());
+    }
+
+    // 4. Player Career Misc Stats normalizer, bounds, unknown/negative filtering, and 30s TTL cache.
+    {
+        std::vector<std::pair<std::string, std::int64_t>> raw{
+            {"Locations Discovered", 142},
+            {"Quests Completed", 28},
+            {"Caravan Games Won", 99},          // dead FNV stat ignored
+            {"Locks Picked", -5},               // negative rejected, marks partial
+            {"Caps Found", 500'000'000LL},      // clamped to 100M
+            {"RadAway Taken", 17},
+        };
+        const auto built = core::build_player_stats("save-a", raw, false);
+        CHECK(built.has_value());
+        CHECK(built->observation == "partial");
+        CHECK(built->counters.size() == 4U);
+        CHECK(built->counters[0] == (std::pair<std::string, std::uint32_t>{"locations_discovered", 142U}));
+        CHECK(built->counters[1] == (std::pair<std::string, std::uint32_t>{"quests_completed", 28U}));
+        CHECK(built->counters[2] == (std::pair<std::string, std::uint32_t>{"radaway_taken", 17U}));
+        CHECK(built->counters[3] == (std::pair<std::string, std::uint32_t>{"caps_found", 100'000'000U}));
+
+        // Empty / all-unknown returns nullopt.
+        CHECK(!core::build_player_stats("save-a", {{"Caravan Games Won", 3}}, false).has_value());
+
+        // Complete when all 23 canonical FO4 stats are supplied.
+        std::vector<std::pair<std::string, std::int64_t>> all23;
+        for (std::size_t i = 0; i < core::player_stat_descriptors.size(); ++i) {
+            all23.emplace_back(std::string{core::player_stat_descriptors[i].fo4_name}, static_cast<std::int64_t>(i + 1));
+        }
+        const auto complete = core::build_player_stats("save-a", all23, false);
+        CHECK(complete.has_value());
+        CHECK(complete->observation == "complete");
+        CHECK(complete->counters.size() == 23U);
+
+        core::PlayerStatsCache<> cache;
+        const auto t0 = std::chrono::steady_clock::now();
+        cache.store(*complete, 1ULL, t0);
+        CHECK(cache.is_fresh("save-a", 1ULL, t0 + std::chrono::seconds{15}));
+        CHECK(!cache.is_fresh("save-a", 1ULL, t0 + std::chrono::seconds{31}));
+        CHECK(!cache.get_for_playthrough("save-b", 1ULL).has_value());
+        CHECK(!cache.get_for_playthrough("save-a", 2ULL).has_value());
+        cache.clear();
+        CHECK(!cache.get_for_playthrough("save-a", 1ULL).has_value());
+    }
+
+    // 5. Codec round-trip and strict rejection cases for power_armor_detail & player_stats.
+    {
+        const protocol_native::EventContext ctx{
+            "session-fo12-1", "req-fo12-1", "turn-fo12-1", "flat", "0.1.0", "1.11.240", 1,
+            {"context.actor_identity", "context.power_armor_detail.v1", "context.player_stats.v1"}, 2, 0};
+        const protocol_native::Identity player{"0x00000014", "Fallout4.esm", "save-001", "Sole Survivor"};
+        protocol_native::PowerArmorDetail pa;
+        pa.observation = "complete";
+        pa.suit_model = "T-60";
+        pa.paint = "Brotherhood of Steel";
+        pa.fusion_core_percent = 14;
+        pa.fusion_cores_carried = 3;
+        pa.equipped_pieces = 5;
+        pa.broken_pieces = {"left_leg"};
+        pa.damaged_pieces = {"torso"};
+
+        protocol_native::PlayerStats ps;
+        ps.observation = "partial";
+        ps.counters = {{"locations_discovered", 142U}, {"quests_completed", 28U}};
+
+        const auto wire = protocol_native::encode_context(
+            ctx, "save-001", 1, player, std::nullopt, {}, {}, std::nullopt, {}, {}, {}, std::nullopt,
+            {}, {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, {},
+            std::nullopt, {}, std::nullopt, std::nullopt, std::nullopt, {}, pa, ps);
+        const auto parsed = json::parse(wire);
+        const auto& payload = protocol_native::required(parsed, "payload");
+        const auto& pa_json = protocol_native::required(payload, "power_armor_detail");
+        CHECK(protocol_native::text(pa_json, "suit_model") == "T-60");
+        CHECK(protocol_native::integer(pa_json, "fusion_core_percent") == 14ULL);
+        const auto& ps_json = protocol_native::required(payload, "player_stats");
+        CHECK(protocol_native::integer(protocol_native::required(ps_json, "counters"), "locations_discovered") == 142ULL);
+
+        // Reject broken/damaged overlap.
+        auto overlap = pa;
+        overlap.damaged_pieces = {"left_leg"};
+        bool threw = false;
+        try {
+            (void)protocol_native::encode_context(
+                ctx, "save-001", 1, player, std::nullopt, {}, {}, std::nullopt, {}, {}, {}, std::nullopt,
+                {}, {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, {},
+                std::nullopt, {}, std::nullopt, std::nullopt, std::nullopt, {}, overlap, std::nullopt);
+        } catch (const std::invalid_argument&) { threw = true; }
+        CHECK(threw);
+
+        // Reject unknown player_stats counter.
+        protocol_native::PlayerStats bad_ps;
+        bad_ps.observation = "partial";
+        bad_ps.counters = {{"caravan_games_won", 5U}};
+        threw = false;
+        try {
+            (void)protocol_native::encode_context(
+                ctx, "save-001", 1, player, std::nullopt, {}, {}, std::nullopt, {}, {}, {}, std::nullopt,
+                {}, {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, {},
+                std::nullopt, {}, std::nullopt, std::nullopt, std::nullopt, {}, std::nullopt, bad_ps);
+        } catch (const std::invalid_argument&) { threw = true; }
+        CHECK(threw);
+    }
+
+    // 6. SynthClient init grant negotiation: power_armor_detail on Flat+VR, player_stats on Flat only.
+    for (const auto& [variant, rt_ver] : {std::pair{"flat", "1.11.240"}, std::pair{"vr", "1.2.72"}}) {
+        struct Fo12Wire final : client::IHttpTransport {
+            std::string variant;
+            Fo12Wire(std::string v) : variant{std::move(v)} {}
+            client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+                const auto req = json::parse(request.body);
+                const auto req_id = protocol_native::text(req, "request_id");
+                const auto turn_id = protocol_native::text(req, "turn_id");
+                const auto g = protocol_native::integer(req, "generation");
+                auto mk = [&](std::string type, std::string id, json::Value payload) {
+                    return json::write(json::Value{protocol_native::object({
+                        {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                        {"type", std::move(type)}, {"line_id", std::move(id)},
+                        {"request_id", req_id}, {"turn_id", turn_id},
+                        {"generation", g}, {"game", "fo4"}, {"runtime_variant", variant},
+                        {"payload", std::move(payload)}, {"context_sequence", std::uint64_t{0}}
+                    })}) + "\n";
+                };
+                auto status = protocol_native::object({
+                    {"code", "init_accepted"},
+                    {"power_armor_detail", true},
+                    {"player_stats", true}});
+                std::string resp = mk("response_start", req_id + ":s",
+                    json::Value{protocol_native::object({{"server_version", "0.1.0"}})});
+                resp += mk("status", req_id + ":st", json::Value{std::move(status)});
+                resp += mk("response_end", req_id + ":e", json::Value{protocol_native::object({{"status", "complete"}})});
+                return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(resp)}};
+            }
+            void cancel_all() noexcept override {}
+        };
+        Fo12Wire wire{variant};
+        client::SynthClient cli{wire, client::SessionOptions{
+            .runtime_session_id = "session:fo12:grant",
+            .runtime_variant = variant,
+            .client_version = "0.1.0",
+            .runtime_version = rt_ver,
+            .capabilities = {"dialogue.text", "context.power_armor_detail.v1", "context.player_stats.v1"},
+            .protocol_version = 2}};
+        CHECK(cli.initialize(1, false).status == client::RequestStatus::complete);
+        CHECK(cli.power_armor_detail_ready());
+        CHECK(cli.player_stats_ready() == (std::string_view{variant} == "flat"));
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -3342,6 +3575,7 @@ int main() {
         test_p2_c2_plugin_sync_external_api_v5_and_allowlist();
         test_p3_c1_client_polish_and_lifecycle();
         test_fo11_merchant_stock();
+        test_fo12_power_armor_detail_and_player_stats();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

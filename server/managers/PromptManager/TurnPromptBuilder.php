@@ -176,6 +176,13 @@ final class TurnPromptBuilder
                 ? null : $targetIdentity;
             $nearbySections .= \Synth\Managers\ContextManager\MerchantStock::promptSection($audienceSnapshot, $merchantResponder);
         }
+        // Detailed player Power Armor telemetry (context.power_armor_detail.v1): emitted only while the player wears Power Armor.
+        if (!$spectating) {
+            $paPlayerName = trim(strval($playerIdentity['display_name'] ?? '')) ?: 'The player';
+            $nearbySections .= \Synth\Managers\ContextManager\PowerArmorDetail::promptSection($audienceSnapshot, $paPlayerName);
+            // Real Fallout 4 career Pip-Boy misc stats (context.player_stats.v1): concise milestone summary when non-zero.
+            $nearbySections .= \Synth\Managers\ContextManager\PlayerCareerStats::promptSection($audienceSnapshot, $paPlayerName);
+        }
         // What really happened to this NPC's recent actions (receipts and refusals), so it never claims one that did not.
         $nearbySections .= \Synth\Managers\ContextManager\NpcActionOutcomes::forCurrentRequest();
         // What the responding NPC can see from where it stands (game RPC actor.perception, flat only).

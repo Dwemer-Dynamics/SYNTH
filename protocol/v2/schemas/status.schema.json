@@ -749,6 +749,14 @@
       "$comment": "context.merchant_stock.v1 (flat and VR): live vendor-chest caps and stock for a present merchant on context",
       "type": "boolean"
     },
+    "power_armor_detail": {
+      "$comment": "context.power_armor_detail.v1 (flat and VR): detailed player Power Armor telemetry on context",
+      "type": "boolean"
+    },
+    "player_stats": {
+      "$comment": "context.player_stats.v1 (flat; VR gated until MiscStatManager/PipboyDataManager ABI is verified): real Fallout 4 career Pip-Boy misc stats on context",
+      "type": "boolean"
+    },
     "illness_events": {
       "$comment": "context.world_events.illness.v1 (flat): player_illness world events",
       "type": "boolean"
