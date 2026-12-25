@@ -14,7 +14,7 @@ is behavioral parity with a cleaner Fallout 4 boundary, not a line-for-line port
 
 | Role | Repository and inspected commit | What it contains |
 | --- | --- | --- |
-| Skyrim client | `Dwemer-Dynamics/CHIM@77c73ffb6bb32c226340bbda93b3aac5a7ad49f8` | `AIAgent/` game assets, ESP, Papyrus, PrismaUI and `Plugin/` native SKSE source for `AIAgent.dll`. |
+| Skyrim client | `Dwemer-Dynamics/CHIM-Legacy@77c73ffb6bb32c226340bbda93b3aac5a7ad49f8` | `AIAgent/` game assets, ESP, Papyrus, PrismaUI and `Plugin/` native SKSE source for `AIAgent.dll`. |
 | Skyrim character package | `Dwemer-Dynamics/CHIM-Herika@8be628413ecb2cf05ea0d918c3a48e6717e3d171` | Deployable Herika ESP and compiled Papyrus content. It is content layered on the client, not the AI server. |
 | Skyrim server lineage | `abeiro/HerikaServer@0dbfa3eb4d3197d8159b5ff2c77bfdb5bf98b4d0` | Apache/PHP/PostgreSQL bridge, prompt pipeline, providers, memory, media and configuration UI. |
 | Fallout NV client | `Dwemer-Dynamics/Dialectic@eddbdc77a8347128b5cf5bcd68df0c2404fbf074` | Native xNVSE client plus ESP, MCM, JIP bridge scripts, UI and deployable data. |

@@ -11,7 +11,7 @@ The exact Dialectic history is attached for reviewable provenance. Fallout: New 
 
 ## CHIM
 
-- Repository: `https://github.com/Dwemer-Dynamics/CHIM.git`
+- Repository: `https://github.com/Dwemer-Dynamics/CHIM-Legacy.git`
 - Pinned commit: `77c73ffb6bb32c226340bbda93b3aac5a7ad49f8`
 - Local Git reference: `refs/claudex/reference/chim`
 
