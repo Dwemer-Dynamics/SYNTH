@@ -188,17 +188,24 @@ INSERT INTO public.core_action (
     ('UnequipItem', 'Unequip_Item', '#SYNTH_NAME# removes a currently equipped weapon or wearable item.', '#SYNTH_NAME# removes #ITEM#.', TRUE, TRUE, FALSE, TRUE, '{"type":"object","required":["item"],"properties":{"item":{"type":"string","description":"Exact currently equipped weapon or wearable item name from inventory."}}}'::jsonb, '{"source":"functions.php","status":"active","builtin":true,"dispatch":"plugin_command"}'::jsonb, TRUE, 0, NULL),
     ('WaitHere', 'Wait_Here', '#SYNTH_NAME# waits at the current location.', '#SYNTH_NAME# waits and stands at the place.', TRUE, TRUE, FALSE, TRUE, '{"type":"object","required":[],"properties":{"target":{"type":"string","description":"Keep blank."}}}'::jsonb, '{"source":"functions.php","status":"active","builtin":true,"dispatch":"plugin_command","cooldown_seconds":30}'::jsonb, TRUE, 0, NULL),
     ('PerformSong', 'PerformSong', 'Perform a sung song now when asked for a song. Introduce its subject in one short spoken sentence using relevant public details you know. Do not write the lyrics, just indicate your intention to sing. Never select this for talk about music or a future performance.', '#SYNTH_NAME# performs a song.', TRUE, TRUE, FALSE, TRUE, '{"type":"object","required":[],"properties":{},"additionalProperties":false}'::jsonb, '{"source":"functions.php","status":"active","builtin":true,"dispatch":"server_action"}'::jsonb, FALSE, 0, NULL)
+-- Runs on every bootstrap (managers/ActionsManager/ActionSeedSync.php). A missing built-in is inserted whole. An existing
+-- one gets the shipped text, parameters and metadata, but never its activation or offers, and not at all while it has an
+-- Action Editor row: the editor tells an edit apart from copied text by comparing with this row.
 ON CONFLICT (code_name) DO UPDATE SET
     action_name = EXCLUDED.action_name,
     description = EXCLUDED.description,
     return_message = EXCLUDED.return_message,
-    available_to_npc = EXCLUDED.available_to_npc,
-    available_to_followers = EXCLUDED.available_to_followers,
-    available_to_narrator = EXCLUDED.available_to_narrator,
-    is_activated = EXCLUDED.is_activated,
     parameters_json = EXCLUDED.parameters_json,
     metadata = EXCLUDED.metadata,
     game_function = EXCLUDED.game_function,
     import_version = EXCLUDED.import_version,
     script_proxy_program = EXCLUDED.script_proxy_program,
-    updated_at = NOW();
+    updated_at = NOW()
+WHERE NOT EXISTS (
+        SELECT 1 FROM public.core_action_custom c WHERE LOWER(c.code_name) = LOWER(core_action.code_name)
+    )
+  AND (core_action.action_name, core_action.description, core_action.return_message, core_action.parameters_json,
+       core_action.metadata, core_action.game_function, core_action.import_version, core_action.script_proxy_program)
+      IS DISTINCT FROM
+      (EXCLUDED.action_name, EXCLUDED.description, EXCLUDED.return_message, EXCLUDED.parameters_json,
+       EXCLUDED.metadata, EXCLUDED.game_function, EXCLUDED.import_version, EXCLUDED.script_proxy_program);

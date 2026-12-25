@@ -192,6 +192,21 @@ reply then. It reads stored settings and connector rows only; no connector is ca
 - `core_action_metadata` (chevo's shape) exists but nothing reads or writes it: action policy is code-owned.
 - There are no unfulfilled-intent rows: an action the model only promised in text gets no receipt.
 
+## Built-in action rows
+
+`data/core_action_seed.sql` is the shipped list of built-in `core_action` rows. The baseline migration and the first
+request (`synthEnsureActionCatalogBaseRowsSeeded`, empty table only) seed it once. `ActionSeedSync` runs it again on every
+`tools/bootstrap-database.php` run (install, deploy, restore), in one transaction, and the bootstrap prints the base
+rows added, updated and removed.
+
+- A missing built-in is inserted with its shipped activation and offers.
+- An existing built-in gets the shipped text, parameters, metadata and dispatch columns. Its `is_activated` and
+  `available_to_*` columns are never changed.
+- A built-in with an Action Editor row (`core_action_custom`) is not updated at all, because the editor tells an edit
+  from copied text by comparing with the base row. The editor row itself is never written.
+- A retired built-in (`metadata.builtin`, not in the list) is deleted with its editor row, as before. Custom actions
+  are never touched.
+
 ## Social task events
 
 `SocialTaskEvents::handle()` answers the v2 `social_task_request` and `social_task_progress` events (capability
