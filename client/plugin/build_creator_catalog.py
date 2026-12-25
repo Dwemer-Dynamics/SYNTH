@@ -6,6 +6,7 @@ Reads only Fallout4.esm and its English string table; never writes to the game f
 - outfits: vanilla OTFT presets whose every piece resolves to one playable, named, non-power-armor ARMO with
   non-overlapping slots, [label, [piece ids]]. A leveled entry is represented by its first listed armor.
 - items: playable, named, script-free ARMO/WEAP/ALCH/AMMO/MISC records, [name, category, slot mask, weight, value].
+  Misc records are junk with scrap components, or everyday loot that has none (EVERYDAY_MISC).
 """
 from pathlib import Path
 import argparse
@@ -26,7 +27,11 @@ SKIPPED_PREFIXES = ('miscmod_', 'shipment_', 'companionammo', 'vrworkshop', 'cc_
 SKIPPED_TERMS = ('obsolete', '_fake', 'mq102pipboy')
 # Apparel a human cannot wear: creature-only pieces and Dogmeat's gear.
 UNWEARABLE_KEYWORDS = ('playerCannotEquip', 'ClothingDogmeat')
-TECHNICAL_WEAPONS = ('dummy', 'unarmed', 'mortar', 'beacon', 'signal', 'relay', 'artillery', 'nuke', 'test', 'debug')
+TECHNICAL_WEAPONS = ('dummy', 'unarmed', 'mortar', 'beacon', 'signal', 'relay', 'artillery', 'nukemissile', 'fatmanbomb',
+                     'test', 'debug')
+# Everyday loot with no scrap components; the other component-free misc records are quest or puzzle items.
+EVERYDAY_MISC = ('bobbypin', 'napkinclean', 'subwayticket', 'stingwingbarb', 'overduebook', 'comicburnt', 'bookburnt',
+                 'magazineburnt', 'folderpapers01', 'lunchboxkids01', 'botmodel')
 
 
 def fields(data):
@@ -134,7 +139,8 @@ def build(data_dir):
                 or (tag in (b'ARMO', b'WEAP', b'AMMO') and flags & NON_PLAYABLE)
                 or (tag == b'ARMO' and (not slot_mask(body) or has_keyword(body, 'ArmorTypePower') or worn_by_creature(body)
                                         or any(has_keyword(body, word) for word in UNWEARABLE_KEYWORDS)))
-                or (tag == b'MISC' and form != CAPS and get(body, b'CVPA') is None and 'junk' not in edid)):
+                or (tag == b'MISC' and form != CAPS and get(body, b'CVPA') is None and 'junk' not in edid
+                    and not edid.startswith(EVERYDAY_MISC))):
             continue
         if tag == b'MISC' and form == CAPS:
             label = 'Bottle Caps'
@@ -221,7 +227,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data', type=Path, required=True, help='Fallout 4 Data folder (read only)')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--check', action='store_true', help='Fail if --output differs from a fresh build; write nothing')
     args = parser.parse_args()
     catalog = build(args.data)
-    args.output.write_text(json.dumps(catalog, separators=(',', ':'), ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
+    text = json.dumps(catalog, separators=(',', ':'), ensure_ascii=False) + '\n'
+    if args.check:
+        if args.output.read_text(encoding='utf-8') != text:
+            raise SystemExit(f'{args.output} is out of date; run without --check')
+    else:
+        args.output.write_text(text, encoding='utf-8', newline='\n')
     print(f"faces={len(catalog['faces'])} outfits={len(catalog['outfits'])} items={len(catalog['items'])}")
