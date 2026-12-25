@@ -2,11 +2,13 @@
 """Dump catalog facts from the seven official Fallout 4 masters into a private cache. Never modifies game files.
 
 Reads NPC_ (with placements through ACHR and CELL), WEAP, ARMO, ALCH, MISC, BOOK, NOTE, TERM, QUST, FACT, LCTN,
-map-marker REFR, PERK, OMOD and MGEF records, plus the KYWD, RACE, VTYP, CLAS and WRLD names they point to. Identity
-is the owning plugin plus the 8-hex local FormID; the last official master in load order wins an override.
+map-marker REFR, PERK, OMOD, MGEF, IDLE and RELA records, DIAL/INFO speaker metadata, plus the KYWD, RACE, VTYP,
+CLAS, WRLD and ASTP names they point to. Identity is the owning plugin plus the 8-hex local FormID; the last official
+master in load order wins an override.
 
-Only titles, names, identifiers and a few short perk/effect descriptions are kept. The cache is for candidate
-building and the copy guard only; nothing from it is shipped.
+Only titles, names, identifiers and a few short perk/effect descriptions are kept. DIAL and INFO keep FormIDs,
+quest, speaker and conditions only, never prompt or response text. The cache is for candidate building and the copy
+guard only; nothing from it is shipped.
 """
 import argparse
 import json
@@ -20,9 +22,21 @@ from catalog_lib import outside_checkout, tool_module, write_jsonl  # noqa: E402
 
 esm = tool_module('export-fallout-actors.py')
 NAMED = ['WEAP', 'ARMO', 'ALCH', 'MISC', 'BOOK', 'NOTE', 'TERM', 'FACT', 'LCTN', 'PERK', 'OMOD', 'MGEF',
-         'KYWD', 'RACE', 'VTYP', 'CLAS', 'WRLD', 'QUST', 'NPC_', 'CELL']
+         'KYWD', 'RACE', 'VTYP', 'CLAS', 'WRLD', 'QUST', 'NPC_', 'CELL', 'IDLE', 'RELA', 'ASTP', 'DIAL', 'INFO']
 WANTED = {sig.encode() for sig in NAMED} | {b'TES4', b'ACHR', b'REFR'}
 CELL_GROUPS = (6, 8, 9)
+TOPIC_GROUP = 7
+# Condition functions worth naming; the ones in FORM_PARAM take a form as their first parameter.
+FUNCTIONS = {56: 'GetQuestRunning', 58: 'GetStage', 59: 'GetStageDone', 67: 'GetInCell', 68: 'GetIsClass',
+             69: 'GetIsRace', 70: 'GetIsSex', 71: 'GetInFaction', 72: 'GetIsID', 73: 'GetFactionRank',
+             74: 'GetGlobalValue', 136: 'GetIsReference', 161: 'GetIsCurrentPackage', 426: 'GetIsVoiceType',
+             543: 'GetQuestCompleted', 560: 'HasKeyword', 566: 'GetIsAliasRef'}
+FORM_PARAM = {56, 58, 59, 67, 68, 69, 71, 72, 73, 136, 161, 426, 543, 560}
+# INFO keeps only the conditions that say who speaks or when.
+SPEAKER_FUNCTIONS = {58, 59, 68, 69, 70, 71, 72, 136, 426, 560, 566}
+OPERATORS = ['==', '!=', '>', '>=', '<', '<=']
+RUN_ON = ['subject', 'target', 'reference', 'combat_target', 'linked_ref', 'alias', 'package_data', 'event_data']
+RELATIONSHIP_RANKS = ['lover', 'ally', 'confidant', 'friend', 'acquaintance', 'rival', 'foe', 'enemy', 'archnemesis']
 
 
 def zstring(value):
@@ -60,6 +74,30 @@ def dump_plugin(root, plugin):
 
     def ref(value):
         return key(struct.unpack('<I', value[:4])[0]) if len(value) >= 4 else None
+
+    def conditions(parts, keep=None):
+        # Compact CTDA summary: function, operator, value, first parameter (a form key when it is one), run-on.
+        result = []
+        for k, v in parts:
+            if k != b'CTDA' or len(v) < 32:
+                continue
+            kind, value, function, param1, param2, run_on, reference, param3 = struct.unpack_from('<B3x4sH2xIIIIi', v)
+            if keep is not None and function not in keep:
+                continue
+            row = {'fn': FUNCTIONS.get(function, function), 'op': OPERATORS[kind >> 5] if kind >> 5 < 6 else kind >> 5,
+                   'value': ref(value) if kind & 0x4 else round(struct.unpack('<f', value)[0], 4),
+                   'param': key(param1) if function in FORM_PARAM else param1,
+                   'run_on': RUN_ON[run_on] if run_on < len(RUN_ON) else run_on}
+            if function == 59:
+                row['stage'] = param2
+            if kind & 0x1:
+                row['or'] = True
+            if run_on == 2:
+                row['reference'] = key(reference)
+            if run_on == 5:
+                row['alias'] = param3
+            result.append(row)
+        return result
 
     for offset, sig, flags, form, body, groups in esm.records(data, plugin, WANTED):
         if sig == b'REFR' and b'XMRK' not in body:
@@ -126,6 +164,34 @@ def dump_plugin(root, plugin):
         elif name == 'MGEF':
             row.update({'description': text(values.get(b'DNAM', b'')),
                         'legendary': 'legendary' in row['editor_id'].lower()})
+        elif name == 'IDLE':
+            related = values.get(b'ANAM', b'')
+            row.update({'behavior': zstring(values.get(b'DNAM', b'')), 'event': zstring(values.get(b'ENAM', b'')),
+                        'file': zstring(values.get(b'GNAM', b'')), 'parent': ref(related),
+                        'previous': ref(related[4:]), 'conditions': conditions(parts)})
+        elif name == 'RELA':
+            rela = values.get(b'DATA', b'')
+            rank = struct.unpack_from('<H', rela, 8)[0] if len(rela) >= 10 else None
+            row.update({'parent': ref(rela), 'child': ref(rela[4:]), 'rank': rank,
+                        'rank_name': RELATIONSHIP_RANKS[rank] if rank is not None and rank < 9 else None,
+                        'secret': bool(rela[11] & 0x80) if len(rela) >= 12 else False,
+                        'association': ref(rela[12:])})
+        elif name == 'DIAL':
+            dial = values.get(b'DATA', b'')
+            del row['name']
+            row.update({'quest': ref(values.get(b'QNAM', b'')), 'branch': ref(values.get(b'BNAM', b'')),
+                        'keyword': ref(values.get(b'KNAM', b'')), 'category': dial[1] if len(dial) > 1 else None,
+                        'subtype': struct.unpack_from('<H', dial, 2)[0] if len(dial) >= 4 else None,
+                        'subtype_name': zstring(values.get(b'SNAM', b''))})
+        elif name == 'INFO':
+            topic = next((label for kind, label in reversed(groups) if kind == TOPIC_GROUP), None)
+            del row['name']
+            row.update({'topic': key(topic) if topic else None, 'speaker': ref(values.get(b'ANAM', b'')),
+                        'shared': ref(values.get(b'DNAM', b'')), 'speaker_idle': ref(values.get(b'SNAM', b'')),
+                        'listener_idle': ref(values.get(b'LNAM', b'')),
+                        'responses': sum(1 for k, _ in parts if k == b'TRDA'),
+                        'condition_count': sum(1 for k, _ in parts if k == b'CTDA'),
+                        'conditions': conditions(parts, SPEAKER_FUNCTIONS)})
         out[name].append(row)
     return {'plugin': plugin, 'sha256': esm.digest(path), 'masters': owners[:-1], 'localized': localized,
             'strings_sources': sources, 'records': out}
@@ -144,8 +210,14 @@ def merge(parts_dir, dump_dir):
                 elif row['key']:
                     winners.setdefault(sig, {})[row['key']] = row
     cells = winners.get('CELL', {})
-    names = {k: r['name'] or r['editor_id'] for sig in ('LCTN', 'WRLD', 'FACT', 'RACE', 'VTYP', 'CLAS', 'KYWD')
+    names = {k: r['name'] or r['editor_id'] for sig in ('LCTN', 'WRLD', 'FACT', 'RACE', 'VTYP', 'CLAS', 'KYWD', 'ASTP')
              for k, r in winners.get(sig, {}).items()}
+    actors, idles, topics = winners.get('NPC_', {}), winners.get('IDLE', {}), winners.get('DIAL', {})
+
+    def actor_name(form):
+        actor = actors.get(form or '', {})
+        return actor.get('name') or actor.get('editor_id', '')
+
     by_base = {}
     for achr in placements.values():
         if achr['deleted'] or not achr['base']:
@@ -169,6 +241,16 @@ def merge(parts_dir, dump_dir):
                 row = {**row, 'keyword_ids': [names.get(k or '', '') for k in row['keywords']]}
             if sig in ('LCTN', 'CELL'):
                 row = {**row, 'parent_name': names.get(row.get('parent') or row.get('location') or '', '')}
+            elif sig == 'IDLE':
+                row = {**row, 'parent_editor_id': idles.get(row['parent'] or '', {}).get('editor_id', '')}
+            elif sig == 'RELA':
+                row = {**row, 'parent_name': actor_name(row['parent']), 'child_name': actor_name(row['child']),
+                       'association_editor_id': names.get(row['association'] or '', '')}
+            elif sig == 'INFO':
+                speakers = [c['param'] for c in row['conditions'] if c['fn'] == 'GetIsID' and c['op'] == '==']
+                row = {**row, 'quest': topics.get(row['topic'] or '', {}).get('quest'),
+                       'speaker_name': actor_name(row['speaker']),
+                       'speaker_ids': [{'key': k, 'name': actor_name(k)} for k in speakers]}
             out.append(row)
         out.sort(key=lambda r: r['key'])
         write_jsonl(dump_dir / (sig + '.jsonl'), out)
