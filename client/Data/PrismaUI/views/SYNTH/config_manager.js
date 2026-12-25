@@ -10,7 +10,7 @@
                     ["Hotkeys.TalkToNPC", "Chat & Menu", "keybind", "Opens the NPC wheel when aiming at an NPC, or the SYNTH menu.", 0.0, 255.0, 1.0],
                     ["Hotkeys.ToggleVoice", "Push-To-Talk", "keybind", "Hold and speak to talk to the NPC you look at, or the nearest one.", 0.0, 255.0, 1.0],
                     ["Hotkeys.StopTalking", "Halt AI Actions", "keybind", "Stops active AI speech, replies, and companion orders at once.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.SYNTHControl", "SYNTH Control", "keybind", "Opens the SYNTH Control menu.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.SYNTHControl", "SYNTH Control", "keybind", "Opens the SYNTH PrismaUI menu (falls back to F4SE Menu Framework if PrismaUI is not installed).", 0.0, 255.0, 1.0],
                     ["Hotkeys.OpenMicMute", "Open Mic Mute", "keybind", "Mutes or unmutes Open Mic until you quit.", 0.0, 255.0, 1.0]
                 ]
             },

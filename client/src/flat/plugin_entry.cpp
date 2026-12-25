@@ -1882,15 +1882,16 @@ void pump_runtime_impl(bool& dub_checked) {
         const auto menu_owner = session.get();
         const auto menu_generation = runtime->generation();
         const bool was_open = flat_menu::active();
+        const bool everyone_audience = controls.everyone || controls.pending_audience == "everyone";
         // Only the dedicated picker may process input during its own pause. Preserve all unrelated blockers.
         const bool interacting = flat_menu::pumpInteract(*session, *runtime,
             player_in_combat || synth::ui::MenuFramework::input_captured() || synth::ui::Chatbox::is_open() ||
-            synth::ui::ControlMenu::is_open() || controls.everyone || controls.pending_audience == "everyone" ||
+            synth::ui::ControlMenu::is_open() || everyone_audience ||
             !session->connection_ready() || (!menu_mode && regular_dialogue_blocked));
         auto fallback = interacting ? std::optional<flat_menu::Fallback>{} : flat_menu::pump(*session, menu_generation,
             menu_mode || regular_dialogue_blocked || synth::ui::MenuFramework::input_captured() ||
             synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open() ||
-            controls.everyone || controls.pending_audience == "everyone" || !session->connection_ready(),
+            (everyone_audience && flat_menu::targeted()) || !session->connection_ready(),
             // Form zero is the menu opened with no NPC: it needs only the scene and save.
             [](std::uint32_t form) {
                 return form ? runtime->capture_actor_snapshot(synth::core::SnapshotClock::now(), form)
@@ -2266,15 +2267,39 @@ void pump_runtime_impl(bool& dub_checked) {
             const auto generation = runtime->generation();
             const auto snapshot = runtime->capture_snapshot(now);
             if (session.get() != owner || runtime->generation() != generation || !desktop_input.current()) return;
-            control_target = session->prepare_control_target(snapshot);
-            auto editor = session->prepare_editor_target(snapshot);
-            if (synth::ui::ControlMenu::request_open(generation.value(),
-                    control_target ? control_target->display_name : "", controls.selection.mode, model, audience,
-                    session->diary_opening(), editor ? editor->actor.display_name : "")) {
-                control_editor_target = std::move(editor);
-                hand_input_to_menu();
-                (void)session->request_control();
-            } else present_notification("SYNTH control menu unavailable; check F4SE Menu Framework");
+            if (flat_menu::available()) {
+                if (flat_menu::captures_input() || synth::ui::ControlMenu::is_open() || synth::ui::Chatbox::is_open()) return;
+                if (!session->connection_ready()) {
+                    present_notification("SYNTH menu is waiting for the server connection");
+                } else if (regular_dialogue_blocked) {
+                    present_notification("SYNTH menu is unavailable right now");
+                } else {
+                    const auto untargeted = controls.selection.mode == "NARRATOR" || controls.selection.mode == "INJECTION_LOG";
+                    const auto target = !untargeted && !everyone_audience ? session->prepare_chat_target(snapshot) : std::nullopt;
+                    bool opened = false;
+                    if (snapshot && target) {
+                        auto nearby = session->prepare_chat_targets(snapshot);
+                        opened = flat_menu::open(*snapshot, *target, nearby,
+                                                 configuration.behavior.companion_orders && runtime->orders_ready());
+                    }
+                    if (!opened) {
+                        if (const auto menu_session = session->menu_session(); snapshot && menu_session)
+                            opened = flat_menu::open_untargeted(*snapshot, *menu_session);
+                    }
+                    if (opened) hand_input_to_menu();
+                    else present_notification("SYNTH menu is unavailable right now");
+                }
+            } else {
+                control_target = session->prepare_control_target(snapshot);
+                auto editor = session->prepare_editor_target(snapshot);
+                if (synth::ui::ControlMenu::request_open(generation.value(),
+                        control_target ? control_target->display_name : "", controls.selection.mode, model, audience,
+                        session->diary_opening(), editor ? editor->actor.display_name : "")) {
+                    control_editor_target = std::move(editor);
+                    hand_input_to_menu();
+                    (void)session->request_control();
+                } else present_notification("SYNTH control menu unavailable; check PrismaUI or F4SE Menu Framework");
+            }
         }
         // In-game chat panel (P48): ask the pointed NPC, or the flat menu's recipient, to keep talking; hide or show the status HUD.
         const auto menu_continue = menu_kind(MenuKind::continue_speaking);

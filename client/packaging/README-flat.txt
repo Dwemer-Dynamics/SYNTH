@@ -43,16 +43,17 @@ release archives.
 
 Optional in-game UI integrations
 
-- F4SE Menu Framework (optional): when installed, SYNTH registers its own native Hotkeys,
-  NPC Activation, Hearing & Awareness, Behavior, Sound, and Tools pages, the native chatbox
-  with its To: NPC picker, and the SYNTH Control menu. SYNTH ships no MCM config on Flat
-  and never appears under "MCM Mod Configs (Legacy)". Without the framework, every setting
-  and hotkey remains available through SYNTH_custom.ini, the Chat key sends clipboard text
-  instead of opening a window, and the SYNTH Control menu is unavailable.
 - PrismaUI for Fallout 4 (optional): hosts SYNTH's in-game overlay views under
-  Data/PrismaUI_F4/views/SYNTH/ (including the in-game Plugins window, server page, diaries,
-  recent dialogue and config views). Without PrismaUI, SYNTH opens server pages (including
-  Server Plugins) in your desktop web browser.
+  Data/PrismaUI_F4/views/SYNTH/ (the SYNTH menu and NPC wheel opened by SYNTHControl or
+  TalkToNPC, plus the in-game Plugins window, server page, diaries, Background Life, recent
+  dialogue and settings views). Without PrismaUI, SYNTHControl falls back to the legacy F4SE
+  Menu Framework control menu and server pages open in your desktop web browser.
+- F4SE Menu Framework (optional): when installed, SYNTH registers its own native Controls,
+  Voice & Audio, Dialogue & HUD, NPCs & World, NPC Activation, and Status pages, plus the
+  fallback chatbox and legacy SYNTH Control menu used when PrismaUI is not installed. SYNTH
+  ships no MCM config on Flat and never appears under "MCM Mod Configs (Legacy)". Without
+  either UI integration, every setting and hotkey remains available through SYNTH_custom.ini
+  and the Chat key sends clipboard text instead of opening a window.
 
 Hotkeys
 
@@ -66,7 +67,7 @@ by the game or other mods, may not be detected.
   TalkToNPC       Chat: framework window, or clipboard text without the framework
   ToggleVoice     Push-To-Talk; also needs [Input] PushToTalkEnabled=true
   StopTalking     Halt AI Actions
-  SYNTHControl    SYNTH Control menu; requires F4SE Menu Framework
+  SYNTHControl    Open the SYNTH PrismaUI menu (falls back to F4SE Menu Framework if PrismaUI is not installed)
   OpenMicMute     Open mic mute for this session only; [OpenMic] Muted is the saved value
   ManualActivate  Activate NPC for the targeted NPC
   PipVision       Tap, double-tap or hold PipVision gesture
