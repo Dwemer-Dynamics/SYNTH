@@ -1,6 +1,6 @@
 {
   "schema": "synth.quest.rules.v1",
-  "content_version": "2026-10-10-participant-background-1",
+  "content_version": "2026-12-24-k15-participants-1",
   "content_license": "CC-BY-SA-4.0",
   "attribution": "Original concise role guidance and paraphrases informed by Fallout Wiki / Nukapedia contributors. Source pages use the Fandom licensing policy; the precise page revision and license revision were not independently verified. Game master records were read only to verify identifiers. No game assets or dialogue paragraphs are included.",
   "source_license_url": "https://www.fandom.com/licensing",
@@ -367,6 +367,597 @@
         "quest_record_verified": true,
         "actor_records_verified": true,
         "method": "QUST and ACHR identity metadata checked against installed official masters; no game assets redistributed. Participant roles and personal knowledge are authored from the cited lore references, not inferred from native alias or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|000229F6",
+      "quest_name": "Kid in a Fridge",
+      "safe_basic": "An old refrigerator by the road south of Boston is said to have a voice inside it.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|00028653",
+          "actor_name": "Billy",
+          "role": "ghoul_child",
+          "facts": [
+            "Billy Peabody hid in a refrigerator when the bombs fell and could not open it from inside again.",
+            "He turned into a ghoul during the two centuries he spent trapped there.",
+            "His home was a house in Quincy, where he lived with his parents Matt and Carol."
+          ]
+        },
+        {
+          "actor_key": "fallout4.esm|0002A883",
+          "actor_name": "Matt Peabody",
+          "role": "parent",
+          "facts": [
+            "Matt Peabody became a ghoul with his wife Carol when they failed to reach shelter in time on the day of the war.",
+            "They lost sight of their son Billy in the chaos and have heard nothing of him since."
+          ]
+        },
+        {
+          "actor_key": "fallout4.esm|0002A884",
+          "actor_name": "Carol Peabody",
+          "role": "parent",
+          "facts": [
+            "Carol Peabody became a ghoul with her husband Matt when they failed to reach shelter in time on the day of the war.",
+            "She still lives in the family house in the Quincy ruins, hoping for word of their son Billy."
+          ]
+        },
+        {
+          "actor_key": "fallout4.esm|00028DB8",
+          "actor_name": "Bullet",
+          "role": "gunner_buyer",
+          "facts": [
+            "Bullet leads a small Gunner crew working out of Quincy.",
+            "He has no qualms about buying people, even ghoul children, from strangers on the road."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Kid_in_a_Fridge?oldid=4743376",
+        "https://fallout.fandom.com/wiki/Billy_Peabody?oldid=4659977",
+        "https://fallout.fandom.com/wiki/Matt_Peabody?oldid=4661814",
+        "https://fallout.fandom.com/wiki/Carol_Peabody?oldid=4661815",
+        "https://fallout.fandom.com/wiki/Bullet?oldid=4723780"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "MS01",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|00033527",
+      "quest_name": "Dependency",
+      "safe_basic": "Some Vault 81 residents worry that one of the De Luca twins has a chem problem.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|0002A82B",
+          "actor_name": "Bobby De Luca",
+          "role": "addicted_resident",
+          "facts": [
+            "Bobby De Luca works the Vault 81 reactor room with Old Rusty but leaves most of the work undone.",
+            "He is hooked on Jet and hides his stash behind a false panel in the vault."
+          ]
+        },
+        {
+          "actor_key": "fallout4.esm|0002A82C",
+          "actor_name": "Tina De Luca",
+          "role": "worried_sister",
+          "facts": [
+            "Tina De Luca is Bobby's twin and supplied the Jet that got him hooked.",
+            "She blames herself for his addiction and now wants him clean."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Dependency?oldid=4721540",
+        "https://fallout.fandom.com/wiki/Bobby_De_Luca?oldid=4659315",
+        "https://fallout.fandom.com/wiki/Tina_De_Luca?oldid=4659503"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "V81_03",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|00033520",
+      "quest_name": "Here Kitty, Kitty",
+      "safe_basic": "A child in Vault 81 has lost a pet cat named Ashes.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|0002A832",
+          "actor_name": "Erin Combes",
+          "role": "pet_owner",
+          "facts": [
+            "Erin Combes is a Vault 81 child, the daughter of Alexis and Holt Combes.",
+            "Her cat Ashes is her pet, and her best friend is Austin Engill."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Here_Kitty,_Kitty?oldid=4370332",
+        "https://fallout.fandom.com/wiki/Erin_Combes?oldid=4661234"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "V81_01",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|001069A9",
+      "quest_name": "Order Up",
+      "safe_basic": "A chem dealer and the owner of the Drumlin Diner are locked in a tense standoff outside her trading post.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|00106A07",
+          "actor_name": "Wolfgang",
+          "role": "chem_dealer",
+          "facts": [
+            "Wolfgang is a small-time chem dealer who travels with his bodyguard Simone.",
+            "Trudy's son Patrick owes him for Jet, and Wolfgang has come to the diner to make his mother pay."
+          ]
+        },
+        {
+          "actor_key": "fallout4.esm|00106A00",
+          "actor_name": "Trudy",
+          "role": "diner_owner",
+          "facts": [
+            "Trudy runs a trading post at the Drumlin Diner with her son Patrick.",
+            "She refuses to pay Wolfgang for the Jet her son bought from him."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Order_Up?oldid=4743405",
+        "https://fallout.fandom.com/wiki/Wolfgang?oldid=4659782"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "DialogueDrumlinDiner",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|00106F05",
+      "quest_name": "Returning the Favor",
+      "safe_basic": "The Abernathy family is still grieving a daughter killed in a recent raider attack on their farm.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|0006D3A2",
+          "actor_name": "Blake Abernathy",
+          "role": "grieving_father",
+          "facts": [
+            "Blake Abernathy works the farm his father left him, with his wife Connie and daughter Lucy.",
+            "Raiders killed his eldest daughter Mary in their last attack, and he still mourns her."
+          ]
+        },
+        {
+          "actor_key": "fallout4.esm|0006D3A4",
+          "actor_name": "Lucy Abernathy",
+          "role": "farm_daughter",
+          "facts": [
+            "Lucy Abernathy works the family farm and lost her sister Mary to raiders.",
+            "She would like to join the Minutemen."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Returning_the_Favor?oldid=4749246",
+        "https://fallout.fandom.com/wiki/Blake_Abernathy?oldid=4679402",
+        "https://fallout.fandom.com/wiki/Lucy_Abernathy?oldid=4659789"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "MinRecruit03",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|000503B9",
+      "quest_name": "Emogene Takes a Lover",
+      "safe_basic": "Emogene Cabot is known for wandering off from Cabot House after new admirers.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|00047EC4",
+          "actor_name": "Emogene Cabot",
+          "role": "missing_cabot",
+          "facts": [
+            "Emogene Cabot is the youngest Cabot and has a long history of lovers.",
+            "She was a celebrated beauty in Boston before the war."
+          ]
+        },
+        {
+          "actor_key": "fallout4.esm|00047EC1",
+          "actor_name": "Edward Deegan",
+          "role": "family_bodyguard",
+          "facts": [
+            "Edward Deegan is a ghoul who has served the Cabot family since before the war.",
+            "He is their bodyguard, messenger and head of security."
+          ]
+        },
+        {
+          "actor_key": "fallout4.esm|000BE957",
+          "actor_name": "Brother Thomas",
+          "role": "cult_leader",
+          "facts": [
+            "Brother Thomas leads the Pillars of the Community from the Charles View Amphitheater.",
+            "He preaches a return to prewar glory while asking new members to hand over everything they own."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Emogene_Takes_a_Lover?oldid=4743408",
+        "https://fallout.fandom.com/wiki/Edward_Deegan?oldid=4660694",
+        "https://fallout.fandom.com/wiki/Brother_Thomas?oldid=4741536"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "MS09Mission02",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|00146C84",
+      "quest_name": "Curtain Call",
+      "safe_basic": "A radio broadcast begs for rescue from the top of Trinity Tower.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|0003F2E5",
+          "actor_name": "Rex Goodman",
+          "role": "captive_radio_actor",
+          "facts": [
+            "Rex Goodman is a radio actor who broadcast classic stories as part of the Charles River Trio.",
+            "Super mutants hold him prisoner at the top of Trinity Tower."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Curtain_Call?oldid=4743378",
+        "https://fallout.fandom.com/wiki/Rex_Goodman?oldid=4713183"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "MS10b",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|001073CE",
+      "quest_name": "Pull the Plug",
+      "safe_basic": "A man at Thicket Excavations wants the flooded quarry pumped dry.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|001073F1",
+          "actor_name": "Sully Mathis",
+          "role": "disguised_raider_scout",
+          "facts": [
+            "Sully Mathis is a raider scouting for a stronghold his gang can claim, though he hides it.",
+            "He wants the flooded Thicket Excavations quarry drained so his gang can take it over."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Pull_the_Plug?oldid=4651219",
+        "https://fallout.fandom.com/wiki/Sully_Mathis?oldid=4656843"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "DN138",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "dlcworkshop03.esm|000043E5",
+      "quest_name": "Vault-Tec Calling",
+      "safe_basic": "An emergency broadcast has been heard from somewhere near Quincy Quarries.",
+      "participants": [
+        {
+          "actor_key": "dlcworkshop03.esm|000042B5",
+          "actor_name": "Overseer Barstow",
+          "role": "vault_overseer",
+          "facts": [
+            "Valery Barstow is the ghoul overseer of Vault 88 and has been trapped inside it since the war.",
+            "Vault-Tec put her in charge of testing experimental equipment for other vaults, work she still believes in."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Vault-Tec_Calling?oldid=4743389",
+        "https://fallout.fandom.com/wiki/Valery_Barstow?oldid=4760265"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "DLC06MQ01",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "dlccoast.esm|0000A990",
+      "quest_name": "Hull Breach",
+      "safe_basic": "Far Harbor is always looking for ways to keep its wall, the Hull, strong against the Fog.",
+      "participants": [
+        {
+          "actor_key": "dlccoast.esm|00005C92",
+          "actor_name": "The Mariner",
+          "role": "harbor_founder",
+          "facts": [
+            "The Mariner owns the pier that became Far Harbor after she took in islanders driven out by the Fog.",
+            "She looks after the Hull, the wall that keeps the Fog and its creatures out."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Hull_Breach?oldid=4744814",
+        "https://fallout.fandom.com/wiki/The_Mariner?oldid=4748670"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "DLC03FarHarborFF03a",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "dlccoast.esm|0004E77A",
+      "quest_name": "Living on the Edge",
+      "safe_basic": "Far Harbor folk are wary of strangers from the mainland.",
+      "participants": [
+        {
+          "actor_key": "dlccoast.esm|00005C98",
+          "actor_name": "Teddy Wright",
+          "role": "town_doctor",
+          "facts": [
+            "Teddy Wright is the town doctor of Far Harbor and is worn out by constant injuries and Fog sickness.",
+            "He expects the town to run out of medical supplies soon."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Living_on_the_Edge?oldid=4029516",
+        "https://fallout.fandom.com/wiki/Teddy_Wright?oldid=4757291"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "DLC03FarHarborM02",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "dlccoast.esm|0004B1F6",
+      "quest_name": "Data Recovery",
+      "safe_basic": "Acadia is waiting on a delivery of salvaged storage drives that never arrived.",
+      "participants": [
+        {
+          "actor_key": "dlccoast.esm|0000542A",
+          "actor_name": "Faraday",
+          "role": "acadia_cofounder",
+          "facts": [
+            "Faraday is a synth who escaped the Institute, refused a mind wipe and helped DiMA found Acadia.",
+            "He has stayed at DiMA's side ever since and handles much of Acadia's research."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Data_Recovery?oldid=4235177",
+        "https://fallout.fandom.com/wiki/Faraday?oldid=4678392"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "DLC03AcadiaM03",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "dlcnukaworld.esm|000260E2",
+      "quest_name": "Safari Adventure",
+      "safe_basic": "Safari Adventure in Nuka-World is overrun by Gatorclaws.",
+      "participants": [
+        {
+          "actor_key": "dlcnukaworld.esm|000260E6",
+          "actor_name": "Cito",
+          "role": "feral_ward",
+          "facts": [
+            "Cito was a scavengers' son, orphaned when super mutants attacked his settlement.",
+            "He wandered into Safari Adventure as a youth and was taken in by a troop of ghoulified gorillas, his family now."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Safari_Adventure_(quest)?oldid=4635250",
+        "https://fallout.fandom.com/wiki/Cito?oldid=4665245"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "DLC04SafariAdventureQuest",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|000AA778",
+      "quest_name": "Old Guns",
+      "safe_basic": "The Minutemen want their old artillery back in working order at the Castle.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|00055EC9",
+          "actor_name": "Ronnie Shaw",
+          "role": "veteran_minuteman",
+          "facts": [
+            "Ronnie Shaw served with the Minutemen long before Preston Garvey, back when General McGann still held the Castle.",
+            "She is one of the few veterans who still count themselves as Minutemen."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Old_Guns?oldid=4754016",
+        "https://fallout.fandom.com/wiki/Ronnie_Shaw?oldid=4694391"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "Min03",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|0004AD05",
+      "quest_name": "Pickman's Gift",
+      "safe_basic": "Raiders have cornered someone inside the Pickman Gallery in the North End.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|0004AD4E",
+          "actor_name": "Pickman",
+          "role": "cornered_artist",
+          "facts": [
+            "Pickman owns the Pickman Gallery in the North End and paints with the remains of raiders he kills.",
+            "Slab's gang has him cornered in his gallery for revenge."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/Pickman's_Gift?oldid=4627272",
+        "https://fallout.fandom.com/wiki/Pickman?oldid=4737745"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "DN101",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
+        "lore_review": "secondary_source_paraphrase"
+      }
+    },
+    {
+      "quest_key": "fallout4.esm|00027556",
+      "quest_name": "The Silver Shroud",
+      "safe_basic": "Goodneighbor locals tell stories about the prewar radio hero, the Silver Shroud.",
+      "participants": [
+        {
+          "actor_key": "fallout4.esm|000228AC",
+          "actor_name": "Kent Connolly",
+          "role": "superfan",
+          "facts": [
+            "Kent Connolly is a ghoul radio operator who lives in the Memory Den in Goodneighbor.",
+            "He has heard every episode of the Silver Shroud and knows the show in detail."
+          ]
+        }
+      ],
+      "sources": [
+        "https://fallout.fandom.com/wiki/The_Silver_Shroud?oldid=4743377",
+        "https://fallout.fandom.com/wiki/Kent_Connolly?oldid=4728195"
+      ],
+      "verification": {
+        "checked_date": "2026-12-24",
+        "quest_record_type": "QUST",
+        "quest_editor_id": "MS04",
+        "actor_record_type": "ACHR",
+        "lore_access": "fandom_api_revision",
+        "lore_revision_verified": true,
+        "quest_record_verified": true,
+        "actor_records_verified": true,
+        "method": "Quest and ACHR placement identities read from a read-only dump of the installed official masters (plugin and local FormID). Participant roles and personal knowledge are written in our own words from the cited Fallout Wiki revisions, not inferred from aliases or stage membership.",
         "lore_review": "secondary_source_paraphrase"
       }
     }
