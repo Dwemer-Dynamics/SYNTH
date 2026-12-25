@@ -68,14 +68,21 @@ if (!isset($route, $method)) {
         $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 3) : null;
         $allowed = match (true) {
             $localAction !== null => ['csrf_token', 'server_type', 'url', 'model', 'api_key', 'clear_api_key', 'timeout', 'scope', 'disable_streaming', 'single_model'],
-            $route === 'setup/quickstart' => ['csrf_token', 'openrouter_api_key', 'nanogpt_api_key', 'deepgram_api_key', 'player2_force_all_llm', 'tts', 'stt', 'use_openrouter', 'single_model'],
+            $route === 'setup/quickstart' => [
+                'csrf_token',
+                // Unified 3-step Quickstart actions (status, speech, plan, models, test, apply, skip)
+                'action', 'provider', 'model', 'source', 'secret', 'speech', 'size', 'single_model',
+                'revision', 'strict_json', 'keep', 'context', 'routerSource', 'routerUse', 'routerSecret',
+                // Legacy Quickstart fields kept for backward compatibility
+                'openrouter_api_key', 'nanogpt_api_key', 'deepgram_api_key', 'player2_force_all_llm', 'tts', 'stt', 'use_openrouter',
+            ],
             $sizeAction === 'plan' => ['csrf_token', 'size'],
             $sizeAction === 'apply' => ['csrf_token', 'size', 'revision', 'keep'],
             default => ['csrf_token'],
         };
         if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []
             || array_filter($body, static fn (mixed $value, int|string $field): bool => !is_scalar($value) && $value !== null
-                && !($field === 'keep' && is_array($value) && array_is_list($value) && count($value) <= 8
+                && !($field === 'keep' && is_array($value) && array_is_list($value) && count($value) <= 16
                     && array_filter($value, 'is_string') === $value), ARRAY_FILTER_USE_BOTH) !== []) {
             synthApiRefuse(400, 'Send a JSON object with ' . implode(', ', $allowed) . '.', 'bad_body');
             return;
@@ -104,8 +111,10 @@ if (!isset($route, $method)) {
     }
     $notReady = 'The SYNTH database is unreachable, does not use UTF8, or its schema migrations are not applied. '
         . 'Open health.php and follow its error, then reload this page. Nothing was saved.';
+    $readOnlyAction = $route === 'setup/quickstart' && $write
+        && in_array($body['action'] ?? null, ['status', 'speech', 'plan', 'models', 'test'], true);
     try {
-        if ($route === 'setup/quickstart' && $write) {
+        if ($route === 'setup/quickstart' && $write && !$readOnlyAction) {
             synthRuntimeConnectDatabase($root);
             $ready = synthRuntimeDatabaseEncodingIsSupported();
             if ($ready) {
@@ -156,9 +165,19 @@ if (!isset($route, $method)) {
             }
             return;
         }
+        if ($route === 'setup/quickstart' && $write && is_string($body['action'] ?? null)) {
+            try {
+                synthApiSend(200, $quickstart->run($body));
+            } catch (\DomainException $refused) {
+                $code = in_array($refused->getCode(), [409, 422, 428, 503], true) ? $refused->getCode() : 409;
+                synthApiRefuse($code, $refused->getMessage(), $code === 409 ? 'conflict' : 'refused');
+            }
+            return;
+        }
         synthApiSend(200, ['ok' => true] + $quickstart->save($body));
     } catch (\InvalidArgumentException $invalid) {
-        synthApiRefuse(400, ($localAction !== null ? '' : 'Nothing was saved: ') . $invalid->getMessage(), 'invalid');
+        $isUnified = $route === 'setup/quickstart' && is_string($body['action'] ?? null);
+        synthApiRefuse(400, ($localAction !== null || $isUnified ? '' : 'Nothing was saved: ') . $invalid->getMessage(), 'invalid');
     } catch (\Throwable $error) {
         // Provider answers, submitted keys and SQL never reach the answer or the log.
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'quickstart', $route . ' failed: ' . get_class($error));

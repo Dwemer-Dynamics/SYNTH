@@ -1474,6 +1474,7 @@ SynthUi.page('profiles', ctx => {
         const nested = [...query.keys()].some(key => key.startsWith('profile['));
         if (!ids.length && !nested) {
             open((profiles.find(isNpcDefaults) || profiles[0])?.id);
+            if (query.get('starters') === '1') $('[data-pf-starters]')?.click();
             return;
         }
         const id = Number(ids[0]);

@@ -485,6 +485,25 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
         }
         $where = is_string($section) && isset($sectionPages[$section]) ? $section : 'home';
         $pages = $sectionPages[$where];
+        // Support CHIM 4's /?section=home&quickstart=1 route, plus bare /ui/ 302-redirect when Quickstart is pending.
+        if ($where === 'home' && $tab === null) {
+            if (($query['quickstart'] ?? null) === '1') {
+                return $renderPage($request, $response, ['template' => 'quickstart.twig', 'menu' => 'settings', 'no_store' => true]);
+            }
+            if ($query === []) {
+                $pending = false;
+                try {
+                    $db = Bootstrap::boot(dirname(__DIR__, 2))->db;
+                    \Synth\Core\DbManager\Database::boot($db);
+                    $pending = \Synth\Managers\Setup\Quickstart::isPending($db);
+                } catch (\Throwable) {
+                    $pending = false;
+                }
+                if ($pending) {
+                    return $redirect($response, $synthUiBasePath . '/?section=home&quickstart=1');
+                }
+            }
+        }
         // The Adventure journal is the Adventure subtab of Events (CHIM 4): ?tab=events&view=adventure, with Events
         // marked in the nav. The old ?tab=adventure address redirects there, keeping its day.
         if ($where === 'roleplay' && $tab === 'adventure') {
