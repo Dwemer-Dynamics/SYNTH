@@ -37,9 +37,11 @@ CATEGORIES = {
                    'Fallout 4 super mutant characters', 'Fallout 4 robots and computers', 'Fallout 4 companions',
                    'Fallout 4 animal characters', 'Far Harbor human characters', 'Far Harbor synth characters',
                    'Far Harbor Children of Atom characters', 'Far Harbor robots and computers',
-                   'Nuka-World human characters', 'Nuka-World robots and computers', 'Automatron robots and computers'],
+                   'Nuka-World human characters', 'Nuka-World robots and computers', 'Automatron robots and computers',
+                   'Automatron characters', 'Vault-Tec Workshop characters'],
     'locations': ['Fallout 4 locations', 'Fallout 4 settlements', 'Fallout 4 unmarked locations',
-                  'Far Harbor locations', 'Nuka-World locations', 'Nuka-World rides'],
+                  'Far Harbor locations', 'Nuka-World locations', 'Nuka-World rides', 'Automatron locations',
+                  'Vault-Tec Workshop locations'],
     'creatures': ['Fallout 4 creatures', 'Far Harbor creatures', 'Nuka-World creatures'],
     'items': ['Fallout 4 weapons', 'Fallout 4 unique weapons', 'Fallout 4 armor and clothing',
               'Fallout 4 unique armor and clothing', 'Fallout 4 consumables', 'Fallout 4 junk items',
@@ -47,8 +49,9 @@ CATEGORIES = {
               'Far Harbor unique weapons', 'Nuka-World consumables', 'Nuka-World armor and clothing',
               'Nuka-World junk items'],
     'quests': ['Fallout 4 quests', 'Fallout 4 side quests', 'Fallout 4 miscellaneous quests',
-               'Far Harbor quests', 'Nuka-World quests'],
-    'perks': ['Fallout 4 perks'],
+               'Far Harbor quests', 'Nuka-World quests', 'Automatron quests', 'Vault-Tec Workshop quests'],
+    'perks': ['Fallout 4 perks', 'Far Harbor perks', 'Nuka-World perks'],
+    'factions': ['Fallout 4 factions', 'Far Harbor factions', 'Nuka-World factions', 'Automatron factions'],
 }
 # Subcategories that hold meta pages, files or people outside the game world.
 SKIP_SUBCATEGORY = re.compile(r'dialogue|script|mentioned|cut |cut$|voice|image|artist|designer|programmer|quality|'

@@ -2,7 +2,8 @@
 """Join the private game dump and wiki cache into per-entity candidates and a gap report against shipped data.
 
 Categories: bios (named cast), creature_bios, npc_lore (person articles), topic_lore (locations and creatures),
-items (weapons, armour, consumables, misc, magazines, legendary effects), quests and factions. An entity that
+items (weapons, armour, consumables, misc, magazines, legendary effects), quests, factions, perks, gestures (idles
+that dialogue plays on the speaker) and ties (RELA relationships). An entity that
 SYNTH already ships (by plugin + local FormID, or by World Knowledge topic/alias) is counted as covered and gets
 no candidate. Wiki pages are joined by editor ID or FormID from the infobox first, then by a unique name match.
 
@@ -134,11 +135,17 @@ def shipped(root):
             topics.setdefault(comparable(name), row)
     rules = json.loads((root / 'fallout_quest_knowledge_rules.json').read_text(encoding='utf-8'))
     sql = (root / 'fallout4_creature_bio_templates.sql').read_text(encoding='utf-8')
+    gestures = (root.parent / 'managers' / 'DialogueManager' / 'GestureCatalog.php').read_text(encoding='utf-8')
+    gesture_keys = {'Fallout4.esm|%08X' % int(form, 16) for form in re.findall(r"'0x([0-9A-Fa-f]{6})'", gestures)}
+    for path in sorted((root.parent / 'resources' / 'gestures').glob('*.csv')):
+        with path.open(encoding='utf-8', newline='') as stream:
+            gesture_keys |= {'%s|%s' % (row['mod'], row['animation'].upper()) for row in csv.DictReader(stream)}
     return {'npc_keys': npc_keys, 'npc_names': npc_names, 'article_excluded': article_excluded, 'topics': topics,
             'creature_keys': creature_keys,
             'item_keys': {'%s|%s' % (i['plugin'], i['baseid']) for i in pack['items']},
             'quest_keys': {q['quest_key'].lower() for q in rules['quests']},
-            'creature_races': set(re.findall(r"'([A-Za-z0-9_]+Race)', NULL\)", sql))}
+            'creature_races': set(re.findall(r"'([A-Za-z0-9_]+Race)', NULL\)", sql)),
+            'gesture_keys': gesture_keys}
 
 
 def usable(row):
@@ -153,9 +160,18 @@ def main():
     cache = outside_checkout(args.cache, parser)
     out = outside_checkout(args.out or cache / 'candidates-run', parser)
     dump = {sig: read_jsonl(cache / 'dump' / (sig + '.jsonl')) for sig in
-            ('NPC_', 'WEAP', 'ARMO', 'ALCH', 'MISC', 'BOOK', 'OMOD', 'QUST', 'FACT', 'LCTN', 'MARKER', 'RACE')}
+            ('NPC_', 'WEAP', 'ARMO', 'ALCH', 'MISC', 'BOOK', 'OMOD', 'QUST', 'FACT', 'LCTN', 'MARKER', 'RACE', 'PERK',
+             'IDLE', 'RELA', 'INFO')}
     if not dump['NPC_']:
         raise SystemExit('No dump found under %s/dump; run dump_records.py first' % cache)
+    # Dialogue lines per actor (INFO speaker or GetIsID condition) and per speaker idle.
+    lines, idle_uses = Counter(), Counter()
+    for info in dump['INFO']:
+        for actor in {info['speaker']} | {s['key'] for s in info['speaker_ids']}:
+            if actor:
+                lines[actor] += 1
+        if info['speaker_idle']:
+            idle_uses[info['speaker_idle']] += 1
     index = wiki_index(cache / 'wiki')
     have = shipped(DATA)
     candidates = defaultdict(list)
@@ -193,7 +209,7 @@ def main():
                  'voice_type': lead['voice_name'], 'class': lead['class_name'], 'essential': lead['essential'],
                  'factions': sorted({f['name'] for f in lead['factions'] if f['name']}),
                  'placements': [{k: p[k] for k in ('cell', 'location', 'world')} for p in placements][:6],
-                 'starts_dead': state == 'dead',
+                 'starts_dead': state == 'dead', 'dialogue_lines': sum(lines[k] for k in keys),
                  'era_hint': 'prewar' if re.search(r'prewar|pre_war|mq101', ' '.join(f['editor_id'] for f in forms), re.I)
                  else 'postwar'}
         row = {'key': lead['key'], 'keys': keys, 'references': refs[:12], 'display_name': name,
@@ -283,13 +299,45 @@ def main():
                'facts': {}, 'wiki': wiki_ref(page, how)}
         tally('factions', 'named', comparable(faction['name']) in have['topics'], row)
 
+    for perk in dump['PERK']:
+        if not usable(perk) or not perk['playable']:
+            continue
+        page, how = match(index, [perk['editor_id']], [perk['key'].split('|')[1]], perk['name'], 'perks')
+        row = {'key': perk['key'], 'display_name': perk['name'], 'editor_ids': [perk['editor_id']],
+               'facts': {'level': perk['level'], 'ranks': perk['ranks'], 'effect_summary': perk['description']},
+               'wiki': wiki_ref(page, how)}
+        tally('perks', perk['key'].split('|')[0], comparable(perk['name']) in have['topics'], row)
+
+    # Gestures: idles that official dialogue plays on the speaker; covered when GestureCatalog.php cues them.
+    idles = {i['key']: i for i in dump['IDLE']}
+    for key, uses in sorted(idle_uses.items()):
+        idle = idles.get(key, {})
+        row = {'key': key, 'display_name': idle.get('editor_id', ''), 'editor_ids': [idle.get('editor_id', '')],
+               'facts': {k: idle.get(k) for k in ('event', 'file', 'behavior', 'parent_editor_id')} | {
+                   'dialogue_uses': uses}, 'wiki': None}
+        tally('gestures', key.split('|')[0], key in have['gesture_keys'], row)
+
+    # Ties: relationship records between actors; none ship yet.
+    for rela in dump['RELA']:
+        if rela['deleted'] or not rela['parent'] or not rela['child']:
+            continue
+        row = {'key': rela['key'], 'display_name': '%s / %s' % (rela['parent_name'], rela['child_name']),
+               'editor_ids': [rela['editor_id']],
+               'facts': {k: rela[k] for k in ('parent', 'child', 'rank_name', 'secret', 'association_editor_id')} | {
+                   'both_have_bio': rela['parent'] in have['npc_keys'] and rela['child'] in have['npc_keys']},
+               'wiki': None}
+        tally('ties', rela['association_editor_id'] or 'unknown', False, row)
+
     for category, rows in candidates.items():
         write_jsonl(out / 'candidates' / (category + '.jsonl'), rows)
+        if category in ('gestures', 'ties'):
+            continue
         wanted = sorted({r['display_name'] for r in rows if not r.get('wiki')})
         (out / 'wanted_titles').mkdir(parents=True, exist_ok=True)
         (out / 'wanted_titles' / (category + '.txt')).write_text('\n'.join(wanted) + '\n', encoding='utf-8')
     for entry in report.values():
         entry['by_subcategory'] = {k: dict(v) for k, v in sorted(entry['by_subcategory'].items())}
+    report['bios']['missing_speaking'] = sum(1 for r in candidates['bios'] if r['facts']['dialogue_lines'])
     (out / 'gap_report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({k: {f: v[f] for f in ('total', 'covered', 'missing', 'missing_with_wiki')}
                       for k, v in report.items()}, indent=1))
