@@ -2,6 +2,8 @@
   "id": "far-harbor",
   "name": "Far Harbor",
   "order": 20,
-  "worldspace": {"plugin": "DLCCoast.esm", "editor_id": "DLC03FarHarbor"},
-  "cells": {"x0": -48, "y0": -48, "x1": 47, "y1": 47}
+  "worldspace": {"plugin": "DLCCoast.esm", "baseid": "00000B0F", "editor_id": "DLC03FarHarbor"},
+  "cells": {"x0": -48, "y0": -48, "x1": 47, "y1": 47},
+  "levels": [32, 16, 8, 4],
+  "regions": "regions"
 }

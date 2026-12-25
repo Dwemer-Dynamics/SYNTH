@@ -1,26 +1,30 @@
 {#
-  Home (/ui/?section=home), SYNTH's roleplay Home: the active playthrough and one overall status, anything that needs
-  fixing, service status as one ribbon, the Chronicle of counts, active quests, then Fallout stats beside the most used
-  words. ui/assets/home.js fills it from /api/v1/home/summary, /api/v1/health (server, database, schema, worker,
-  catalog and key store, formerly System Health), /api/v1/init-status, the Background Life read and the read-only edit
-  API (playthroughs, connectors). Loading it reads saved data and cheap checks only: it never calls an AI provider or
-  the game. Word counts come separately from /api/v1/home/dialogue-words. Test Reply Models sends one short request to
-  the default NPC profile's Standard LLM, only when pressed. Home keeps its own hero instead of the page header bar
-  (docs/UI-PAGE-SHELL.md). The classic Home (ui/home.php) answers 302 here since R13d.
+  Home (/ui/?section=home), SYNTH's roleplay Home: the active playthrough hero with player portrait and overall status,
+  actionable alerts, service status ribbon, Chronicle with Event Types drill-down and up to 11 dynamic playthrough
+  tiles, interactive Background Life Canvas 2D board, 3-column Story Row (The Tale So Far, NPC Diaries, Latest Player
+  Diary), World Cards Grid (Rumors, Commonwealth State, Letter, PipVision, Last Song, Active Quests), and Fallout Stats
+  beside Most Used Words. Only Test Reply Models calls a provider, on demand.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'home', class: 'home-page', title: 'Home'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css?v=1.0.0">{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-bgl.css?v=u2-1">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css?v=u2-1">
+{% endblock %}
 {% block page_head %}<h1 class="visually-hidden">SYNTH Home</h1>{% endblock %}
 {% block page_body %}
-{# Hero: who you are playing, when, and whether everything works. Saves lists saved playthroughs read-only; the game
-   sets the active one. Elements marked data-home-scoped show only while a playthrough is active. #}
+{# Hero: who you are playing, when, and whether everything works. #}
 <section class="hd-hero" aria-labelledby="home-playthrough-title">
     <div class="hd-hero-main">
-        <p class="hd-eyebrow" id="home-playthrough-title">Active playthrough <span class="hd-playthrough-state" data-home-status role="status">Loading…</span></p>
-        <p class="hd-name" data-home-character hidden>…</p>
-        <p class="hd-welcome" data-home-welcome hidden>Load a save in Fallout 4 to begin.</p>
-        <p class="hd-meta" data-home-scoped hidden><span data-home-gametime></span><span data-home-location></span><span class="hd-activity" data-home-activity></span></p>
+        <div class="hd-hero-identity">
+            <img class="hd-hero-portrait" data-home-portrait width="42" height="56" alt="" hidden>
+            <div class="hd-hero-copy">
+                <p class="hd-eyebrow" id="home-playthrough-title">Active playthrough <span class="hd-playthrough-state" data-home-status role="status">Loading…</span><span class="hd-hero-detail" data-home-hero-detail></span></p>
+                <p class="hd-name" data-home-character hidden>…</p>
+                <p class="hd-welcome" data-home-welcome hidden>Load a save in Fallout 4 to begin.</p>
+                <p class="hd-meta" data-home-scoped hidden><span data-home-gametime></span><span data-home-location></span><span class="hd-activity" data-home-activity></span></p>
+            </div>
+        </div>
         <nav class="hd-actions" aria-label="Playthrough links">
             <a class="hd-btn" data-home-scoped hidden href="{{ ui_base_path }}/?section=roleplay&amp;tab=events">Events</a>
             <a class="hd-btn" href="{{ ui_base_path }}/quickstart">Quickstart</a>
@@ -34,16 +38,28 @@
     <div class="hd-hero-side">
         <p class="hd-overall" data-home-overall data-state="pending"><span class="hd-dot" aria-hidden="true"></span><span data-overall-text>Checking…</span></p>
         <div class="hd-test">
-            <span class="hd-test-result" data-test-result role="status"></span>
-            <button type="button" class="hd-btn hd-btn-small" id="test-dialogue" data-test-llm title="Sends one short request to the default NPC profile's Standard LLM. Provider charges may apply.">Test Reply Models</button>
+            <button type="button" class="hd-btn hd-btn-small home-test-result" data-health-test-result aria-haspopup="dialog" hidden></button>
+            <button type="button" class="hd-btn hd-btn-small" id="test-dialogue" data-health-test aria-haspopup="dialog" title="Send one short request per active reply connector. Provider charges may apply.">Test Reply Models</button>
             <a class="hd-link hd-refresh" href="{{ ui_base_path }}/?section=home"><span aria-hidden="true">↻</span>&nbsp;Refresh</a>
         </div>
-        {# Server and plugin versions; the plugin version comes from the latest game session handshake. #}
         <p class="hd-version"><span>Server: {{ server_version|e }} ({{ server_release_date|e }})</span><span>Plugin: {{ plugin_version|default('N/A')|e }}</span></p>
     </div>
 </section>
 
-{# Only problems and setup gaps appear here, most urgent first; the list is hidden when all is well. #}
+<dialog class="hd-catalog home-models" aria-labelledby="home-models-title">
+    <div class="synth-dialog-head">
+        <h2 id="home-models-title">NPC Reply Models</h2>
+        <form method="dialog"><button class="synth-dialog-close" aria-label="Close" autofocus>×</button></form>
+    </div>
+    <p role="status" class="synth-status"></p>
+    <ul></ul>
+    <form method="dialog" class="synth-dialog-foot">
+        <a class="hd-link" href="{{ ui_base_path }}/configuration?tab=settings&amp;settings_tab=global-connectors">AI Models</a>
+        <button class="hd-btn hd-btn-small">Close</button>
+    </form>
+</dialog>
+
+{# Only problems and setup gaps appear here, most urgent first; hidden when all is well. #}
 <ul class="hd-alerts" data-home-alerts aria-live="polite" hidden></ul>
 
 {# Service status as one ribbon. Each item opens the page that changes it. #}
@@ -52,7 +68,7 @@
         {% set tiles = [
             {key: 'server', icon: '🖥️', name: 'Server', href: '/?section=control&tab=srvlogs'},
             {key: 'game', icon: '🎮', name: 'Game', href: '/?section=roleplay&tab=events'},
-            {key: 'llm', icon: '🧠', name: 'AI model', href: '/configuration?tab=llm'},
+            {key: 'llm', icon: '🧠', name: 'AI model', href: '/configuration?tab=settings&settings_tab=global-connectors'},
             {key: 'tts', icon: '🔊', name: 'Voices', href: '/configuration?tab=ttscfg'},
             {key: 'stt', icon: '🎤', name: 'Microphone', href: '/configuration?tab=sttcfg'},
             {key: 'bgl', icon: '🗺️', name: 'Background Life', href: '/?section=roleplay&tab=backgroundlife'},
@@ -63,8 +79,8 @@
     </ul>
 </section>
 
-{# Chronicle: this playthrough in numbers. Each tile opens its page or detail. #}
-<section class="hd-card" aria-labelledby="home-numbers-heading">
+{# Chronicle: this playthrough in numbers. Four detail counts first, then up to 11 clickable playthrough count tiles. #}
+<section class="hd-card" data-home-chronicle aria-labelledby="home-numbers-heading">
     <div class="hd-card-head"><h2 id="home-numbers-heading">Chronicle</h2>
         <span class="hd-card-tools">
             <a class="hd-link" href="{{ ui_base_path }}/?section=control&amp;tab=responses">Response Queue</a>
@@ -72,8 +88,8 @@
         </span>
     </div>
     <div class="hd-card-body">
-        <div class="hd-numbers hd-chronicle">
-            <a class="hd-number" data-home-scoped hidden href="{{ ui_base_path }}/?section=roleplay&amp;tab=events"><span class="hd-number-value" data-count="events">–</span><span class="hd-number-label">Events</span></a>
+        <div class="hd-numbers hd-chronicle" data-chronicle>
+            <button type="button" class="hd-number" data-home-scoped data-home-event-types aria-haspopup="dialog" hidden><span class="hd-number-value" data-count="events">–</span><span class="hd-number-label">Events</span></button>
             <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>Requests Completed (24h)</span><span class="hd-number-note" data-llm-note>Loading…</span></button>
             <button type="button" class="hd-number" data-home-locations aria-haspopup="dialog"><span class="hd-number-value" data-count="locations">–</span><span class="hd-number-label">Locations</span></button>
             <button type="button" class="hd-number" data-home-mods aria-haspopup="dialog"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span></button>
@@ -84,8 +100,53 @@
     </div>
 </section>
 
-{# The world as NPCs know it. The quests the loaded save tracks; the full list is on the Player page. #}
+{# Interactive Background Life Board Card (Canvas 2D map + clickable Roster + Recent entries). #}
+<section class="hd-card hd-bgl" data-home-scoped data-home-bgl aria-labelledby="home-bgl-heading" hidden>
+    <div class="hd-card-head"><h2 id="home-bgl-heading">Background Life</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=backgroundlife">Open Background Life</a></div>
+    <div class="hd-card-body" data-body></div>
+</section>
+
+{# 3-Column Story Row: The Tale So Far, NPC Diaries, Latest Player Diary Entry. Auto-hides empty cards. #}
+<div class="hd-world hd-story">
+    <section class="hd-card" data-home-scoped data-home-tale aria-labelledby="home-tale-heading" hidden>
+        <div class="hd-card-head"><h2 id="home-tale-heading">The tale so far</h2><a class="hd-link" data-tale-link href="{{ ui_base_path }}/?section=roleplay&amp;tab=events&amp;view=adventure">Adventure log</a></div>
+        <div class="hd-card-body" data-body></div>
+    </section>
+    <section class="hd-card" data-home-scoped data-home-npc-diary aria-labelledby="home-npc-diary-heading" hidden>
+        <div class="hd-card-head"><h2 id="home-npc-diary-heading">NPC diaries</h2><a class="hd-link" data-npc-diary-link href="{{ ui_base_path }}/?section=roleplay&amp;tab=diaries">Read the diary</a></div>
+        <div class="hd-card-body" data-body></div>
+    </section>
+    <section class="hd-card" data-home-scoped data-home-diary aria-labelledby="home-diary-heading" hidden>
+        <div class="hd-card-head"><h2 id="home-diary-heading">Latest player diary entry</h2><a class="hd-link" href="{{ ui_base_path }}/configuration?tab=player">Open player diary</a></div>
+        <div class="hd-card-body">
+            <p class="synth-muted" data-home-diary-date></p>
+            <p class="hd-player-diary-text" data-home-diary-text></p>
+        </div>
+    </section>
+</div>
+
+{# World Cards Grid: Rumors, Commonwealth State, Letter, PipVision, Last Song, Active Quests. Auto-hides empty cards. #}
 <div class="hd-world">
+    <section class="hd-card" data-home-scoped data-home-rumors aria-labelledby="home-rumors-heading" hidden>
+        <div class="hd-card-head"><h2 id="home-rumors-heading">Whispers in the Commonwealth</h2><a class="hd-link" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=gameplay&amp;list=rumors">Rumors</a></div>
+        <div class="hd-card-body" data-body></div>
+    </section>
+    <section class="hd-card" data-home-scoped data-home-state aria-labelledby="home-state-heading" hidden>
+        <div class="hd-card-head"><h2 id="home-state-heading">Commonwealth state</h2><a class="hd-link" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=dynamic">World state</a></div>
+        <div class="hd-card-body" data-body></div>
+    </section>
+    <section class="hd-card" data-home-scoped data-home-letter aria-labelledby="home-letter-heading" hidden>
+        <div class="hd-card-head"><h2 id="home-letter-heading">A letter came</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=backgroundlife&amp;bgl_tab=history&amp;kind=letter">All letters</a></div>
+        <div class="hd-card-body" data-body></div>
+    </section>
+    <section class="hd-card" data-home-scoped data-home-pipvision aria-labelledby="home-pipvision-heading" hidden>
+        <div class="hd-card-head"><h2 id="home-pipvision-heading">PipVision</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=pipvision">Gallery</a></div>
+        <div class="hd-card-body" data-body></div>
+    </section>
+    <section class="hd-card" data-home-scoped data-home-song aria-labelledby="home-song-heading" hidden>
+        <div class="hd-card-head"><h2 id="home-song-heading">Last song</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=bardsongs">Songs</a></div>
+        <div class="hd-card-body" data-body></div>
+    </section>
     <section class="hd-card" data-home-scoped hidden aria-labelledby="home-quests-heading">
         <div class="hd-card-head"><h2 id="home-quests-heading">Active quests</h2><a class="hd-link" href="{{ ui_base_path }}/configuration?tab=player#active-quests">All quests</a></div>
         <div class="hd-card-body" data-home-quests><p class="synth-muted">Reading the quest log…</p></div>
@@ -102,6 +163,7 @@
             </span>
         </div>
         <div class="hd-card-body">
+            <p class="hd-fo-captured" data-stats-captured hidden></p>
             <p class="synth-status" data-stats-status role="status">Reload Home to read shared stats.</p>
             <div id="home-stats" data-home-stats hidden></div>
         </div>
@@ -113,7 +175,6 @@
         </div>
         <div class="hd-card-body">
             <p class="synth-status" data-words-status role="status">Reload Home to read word counts.</p>
-            {# Older scripts write the unrelated summary cloud here. Keep that sample hidden. #}
             <div data-home-words hidden></div>
             <div class="home-cloud-box" hidden>
                 <p class="home-cloud-readout" data-word-count aria-hidden="true"></p>
@@ -132,9 +193,8 @@
     </section>
 </div>
 
-{# Footer: channels. The SYNTH Wiki link is in the hero's actions. #}
+{# Footer: channels. #}
 <footer class="hd-footer">
-    {# A near-invisible line that surfaces on hover. #}
     <a class="hd-egg" href="https://c0da.es/" target="_blank" rel="noopener noreferrer">"world without wheel, charting zero deaths and echoes singing"</a>
     <nav class="home-social" aria-label="Dwemer Dynamics channels">
         <a href="https://www.youtube.com/@DwemerDynamics" target="_blank" rel="noopener noreferrer" title="Check out our YouTube channel"><span class="home-social-icon home-social-youtube" aria-hidden="true"></span><span class="visually-hidden">YouTube (opens in new tab)</span></a>
@@ -148,9 +208,9 @@
 {% set title = mods ? 'Recorded Mods' : 'Recorded Locations' %}
 {% set label = mods ? 'Shared Plugin Records' : 'Shared Legacy Locations' %}
 {% set note = mods
-    ? 'Plugin records are shared across all saves and may be out of date. They do not show which mods are active. Indices are decimal.'
+    ? 'Plugin records are shared across all saves and may be out of date. Load order indices are shown in hex (00–FD full, FE:000 light).'
     : 'Legacy records shared across all saves. This list does not track visits. Form IDs are raw decimal values.' %}
-{% set columns = mods ? ['Index', 'Plugin', 'Form ID prefix', 'Type'] : ['Name', 'Worldspace', 'Form ID'] %}
+{% set columns = mods ? ['Load Order', 'Plugin', 'Form ID prefix', 'Type'] : ['Name', 'Worldspace', 'Form ID'] %}
 <dialog class="hd-catalog" data-{{ key }}-dialog aria-labelledby="{{ key }}-title" aria-describedby="{{ key }}-scope">
     <div class="synth-dialog-head">
         <h2 id="{{ key }}-title">{{ title }}</h2>
@@ -177,8 +237,11 @@
 {# Browse saves: the saved playthroughs, read-only. #}
 <dialog class="hd-saves" data-saves-dialog aria-labelledby="home-saves-heading">
     <div class="synth-dialog-head"><h2 id="home-saves-heading">Saved Playthroughs</h2><button type="button" class="synth-dialog-close" data-saves-close aria-label="Close">×</button></div>
-    <p class="synth-muted">The game picks the active playthrough when a save loads. Manage saves lists them; saving and restoring snapshots are paused.</p>
-    <p class="synth-status" data-saves-status role="status"></p>
+    <p class="synth-muted">The game picks the active playthrough when a save loads. Select Open In Player or Events to inspect a save.</p>
+    <div class="hd-saves-tools">
+        <p class="synth-status" data-saves-status role="status"></p>
+        <label class="hd-saves-filter"><input type="checkbox" data-saves-hide-empty> Hide empty saves</label>
+    </div>
     <div class="hd-actions" role="group" aria-label="Saved playthrough pages">
         <button type="button" class="btn-sm" data-saves-prev>Previous</button>
         <button type="button" class="btn-sm" data-saves-next>Next</button>
@@ -187,7 +250,7 @@
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saved playthroughs" data-saves-region hidden>
         <table class="synth-table">
             <caption class="visually-hidden">Saved Playthroughs</caption>
-            <thead><tr><th scope="col">Name</th><th scope="col">Player</th><th scope="col">Events</th><th scope="col">Created</th><th scope="col">State</th></tr></thead>
+            <thead><tr><th scope="col">Name</th><th scope="col">Player</th><th scope="col">Events</th><th scope="col">Updated</th><th scope="col">State</th></tr></thead>
             <tbody data-saves-rows></tbody>
         </table>
     </div>
@@ -196,4 +259,10 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ ui_base_path }}/assets/save-pages.js?v=saves-1" defer></script>
-<script src="{{ ui_base_path }}/assets/home.js?v=wp14" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/place-icons.js?v=u2-1" defer></script>
+<script src="{{ ui_base_path }}/assets/roleplay-bgl-map.js?v=u2-1" defer></script>
+<script src="{{ ui_base_path }}/assets/home-event-types.js?v=u2-1" defer></script>
+<script src="{{ ui_base_path }}/assets/home-health.js?v=u2-1" defer></script>
+<script src="{{ ui_base_path }}/assets/home-world.js?v=u2-1" defer></script>
+<script src="{{ ui_base_path }}/assets/home.js?v=u2-1" defer></script>
+{% endblock %}

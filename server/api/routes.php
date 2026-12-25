@@ -18,7 +18,7 @@ $synthApiRoutes = [
     'health/db' => [['GET', 'HEAD'], 'health.php'],
     'health/api-keys-configured' => [['GET', 'HEAD'], 'health.php'],
     'health/npcs-available' => [['GET', 'HEAD'], 'health.php'],
-    'health/llm' => [['GET', 'HEAD'], 'health.php'],
+    'health/llm' => [['GET', 'HEAD', 'POST'], 'health.php'],
     'init-status' => [['GET', 'HEAD'], 'init-status.php'],
     'context/preview' => [['GET'], 'context/preview.php'],
     'context/event' => [['POST'], 'context/event.php'],
@@ -49,6 +49,8 @@ $synthApiRoutes = [
     'bgl/page' => [['POST'], 'bgl/page.php'],
     'bgl/action' => [['POST'], 'bgl/action.php'],
     'bgl/map' => [['POST'], 'bgl/map.php'],
+    'bgl/maps' => [['GET', 'HEAD'], 'bgl/maps.php'],
+    'bgl/map-tiles' => [['POST'], 'bgl/map-tiles.php'],
     'dialogue/profile' => [['POST'], 'dialogue/profile.php'],
     'user/input' => [['POST'], 'user/input.php'],
     'save/created' => [['POST'], 'save/created.php'],
@@ -115,6 +117,7 @@ $synthApiRoutes = [
     // Home and the Player page (P40): their reads, and the player background save.
     'home/locations' => [['GET', 'HEAD'], 'home/locations.php'],
     'home/mods' => [['GET', 'HEAD'], 'home/locations.php'],
+    'home/event-types' => [['GET', 'HEAD'], 'home/event-types.php'],
     'home/dialogue-words' => [['GET', 'HEAD'], 'home/dialogue-words.php'],
     'home/stats' => [['GET', 'HEAD'], 'home/summary.php'],
     'home/summary' => [['GET', 'HEAD'], 'home/summary.php'],
@@ -146,6 +149,10 @@ $synthApiRoutes = [
     'roleplay/adventure.csv' => [['GET'], 'roleplay/exports.php'],
     'roleplay/diaries.csv' => [['GET'], 'roleplay/exports.php'],
 ];
+
+if (preg_match('#^bgl/map-tile/.+$#D', $route) === 1) {
+    $synthApiRoutes[$route] = [['GET', 'HEAD'], 'bgl/map-tile.php'];
+}
 
 if (preg_match('#^locations/catalog/[^/]+$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['GET', 'HEAD'], 'locations/catalog.php'];
@@ -385,6 +392,11 @@ if ($route === 'extensions' || str_starts_with($route, 'extensions/')) {
 // management routes, not game endpoints); they run behind the body limits set in `index.php`.
 if ($route === 'voice/preview.php' || $route === 'voice/samples.php') {
     require __DIR__ . '/v1/' . $route;
+    return;
+}
+
+if ($route === 'health/llm' && $method === 'POST') {
+    require __DIR__ . '/v1/reply-models.php';
     return;
 }
 

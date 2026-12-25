@@ -53,11 +53,13 @@ use Synth\Managers\BglManager\BglConversation;
 use Synth\Managers\BglManager\BglDrive;
 use Synth\Managers\BglManager\BglEconomy;
 use Synth\Managers\BglManager\BglEncounters;
+use Synth\Managers\BglManager\BglInception;
 use Synth\Managers\BglManager\BglInnerLife;
 use Synth\Managers\BglManager\BglJournal;
 use Synth\Managers\BglManager\BglLetters;
 use Synth\Managers\BglManager\BglMap;
 use Synth\Managers\BglManager\BglRoster;
+use Synth\Managers\BglManager\BglScheduledTrips;
 use Synth\Managers\BglManager\BglTracker;
 use Synth\Managers\GameRpc\GameRpcException;
 use Synth\Managers\GameRpc\GameRpcMethods;
@@ -84,9 +86,9 @@ if (!isset($route, $method)) {
     $count = count($parts);
     $pt = $parts[2] ?? '';
     $image = $count === 4 && $pt === 'map-image' ? $parts[3] : null;
-    $view = $image === null && $count === 4 && in_array($parts[3], ['map', 'player', 'history'], true) ? $parts[3] : null;
+    $view = $image === null && $count === 4 && in_array($parts[3], ['map', 'player', 'history', 'trips'], true) ? $parts[3] : null;
     $read = $count === 3 || $view !== null || $image !== null;
-    $operation = $image === null && $view === null && $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter', 'rules', 'run', 'refresh'], true)
+    $operation = $image === null && $view === null && $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter', 'rules', 'run', 'refresh', 'inception', 'drive'], true)
         ? $parts[3] : null;
     if ((!$read && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1
         || ($image !== null && preg_match(BglMap::ID, $image) !== 1)) {
@@ -118,7 +120,11 @@ if (!isset($route, $method)) {
             synthApiRefuse(403, 'Request not allowed', 'forbidden');
             return;
         }
-        $limit = $operation === 'letter' ? 16384 : 1024;
+        $limit = match ($operation) {
+            'letter' => 16384,
+            'inception' => 4096,
+            default => 1024,
+        };
         $status = \Synth\Lib\RequestBody::refusalStatus($_SERVER, $limit);
         if ($status !== null) {
             synthApiRefuse($status, $status === 411 ? 'Content-Length is required' : 'The request body is too large',
@@ -146,6 +152,8 @@ if (!isset($route, $method)) {
                 && is_string($body['merchant'] ?? null),
             'run' => count($body) === 1 && $formId,
             'refresh' => $body === [],
+            'inception' => count($body) === 2 && $formId && is_string($body['thought'] ?? null),
+            'drive' => count($body) === 2 && $formId && in_array($body['operation'] ?? null, ['resend', 'release'], true),
         };
         if (!$valid) {
             synthApiRefuse(400, match ($operation) {
@@ -155,6 +163,8 @@ if (!isset($route, $method)) {
                 'rules' => 'The body must be {"form_id": "0x........", "drive": "...", "job": "...", "merchant": "..."}.',
                 'run' => 'The body must be {"form_id": "0x........"}.',
                 'refresh' => 'The body must be {}.',
+                'inception' => 'The body must be {"form_id": "0x........", "thought": "..."}.',
+                'drive' => 'The body must be {"form_id": "0x........", "operation": "resend"|"release"}.',
             }, 'bad_body');
             return;
         }
@@ -200,6 +210,17 @@ if (!isset($route, $method)) {
                     'loaded_playthrough_id' => $loaded, 'playthrough_id' => $chosen] + $history);
                 return;
             }
+            if ($view === 'trips') {
+                $roster = $chosen === null ? null : BglRoster::overview($chosen, false, false);
+                $mapView = $roster === null ? null : BglMap::view($chosen, $roster);
+                synthApiSend(200, [
+                    'ok' => true,
+                    'playthrough_id' => $chosen,
+                    'as_of' => $mapView['trips_as_of'] ?? null,
+                    'trips' => $mapView['trips'] ?? [],
+                ]);
+                return;
+            }
             if ($view === 'map') {
                 $roster = $chosen === null ? null : BglRoster::overview($chosen, false);
                 synthApiSend(200, ['ok' => true, 'playthroughs' => $playthroughs, 'loaded_playthrough_id' => $loaded,
@@ -222,11 +243,67 @@ if (!isset($route, $method)) {
             return;
         }
         if (!in_array($pt, $known, true)) {
-            if ($operation === 'run') {
+            if ($operation === 'inception') {
+            $outcome = BglInception::plant($pt, $body['form_id'], $body['thought']);
+            if (is_string($outcome)) {
+                synthApiRefuse($outcome === 'bad_thought' ? 400 : 409, match ($outcome) {
+                    'bad_thought' => 'A thought must be 1 to ' . BglInception::MAX_LENGTH . ' characters.',
+                    'not_on_roster' => 'That NPC is not on the roster.',
+                    'no_game_time' => 'The playthrough has no game time yet. Play a little first.',
+                    default => 'Background Life inner life is off (Settings › World & Lore).',
+                }, $outcome);
+                return;
+            }
+            synthApiSend(202, ['ok' => true, 'thought' => $outcome['thought'], 'queued' => $outcome['request_id'], 'created' => $outcome['created']]);
+            return;
+        }
+        if ($operation === 'drive') {
+            $outcome = BglDrive::command($pt, $body['form_id'], $body['operation']);
+            if (is_string($outcome)) {
+                synthApiRefuse($outcome === 'bad_operation' ? 400 : 409, match ($outcome) {
+                    'not_on_roster' => 'That NPC is not on the roster.',
+                    'no_game_time' => 'The playthrough has no game time yet. Play a little first.',
+                    'not_driven' => 'This NPC has no active travel or stay to resend or release.',
+                    default => 'The drive command could not run.',
+                }, $outcome);
+                return;
+            }
+            synthApiSend(200, ['ok' => true] + $outcome);
+            return;
+        }
+        if ($operation === 'run') {
                 synthApiRefuse(409, 'The playthrough was not found.', 'no_playthrough');
                 return;
             }
             synthApiRefuse(404, 'The playthrough was not found.', 'unknown_playthrough');
+            return;
+        }
+        if ($operation === 'inception') {
+            $outcome = BglInception::plant($pt, $body['form_id'], $body['thought']);
+            if (is_string($outcome)) {
+                synthApiRefuse($outcome === 'bad_thought' ? 400 : 409, match ($outcome) {
+                    'bad_thought' => 'A thought must be 1 to ' . BglInception::MAX_LENGTH . ' characters.',
+                    'not_on_roster' => 'That NPC is not on the roster.',
+                    'no_game_time' => 'The playthrough has no game time yet. Play a little first.',
+                    default => 'Background Life inner life is off (Settings › World & Lore).',
+                }, $outcome);
+                return;
+            }
+            synthApiSend(202, ['ok' => true, 'thought' => $outcome['thought'], 'queued' => $outcome['request_id'], 'created' => $outcome['created']]);
+            return;
+        }
+        if ($operation === 'drive') {
+            $outcome = BglDrive::command($pt, $body['form_id'], $body['operation']);
+            if (is_string($outcome)) {
+                synthApiRefuse($outcome === 'bad_operation' ? 400 : 409, match ($outcome) {
+                    'not_on_roster' => 'That NPC is not on the roster.',
+                    'no_game_time' => 'The playthrough has no game time yet. Play a little first.',
+                    'not_driven' => 'This NPC has no active travel or stay to resend or release.',
+                    default => 'The drive command could not run.',
+                }, $outcome);
+                return;
+            }
+            synthApiSend(200, ['ok' => true] + $outcome);
             return;
         }
         if ($operation === 'run') {

@@ -74,14 +74,26 @@ final class BglMap
             }
         }
         $places = [];
+        $placesById = [];
         $visible = [];
         $visibleNames = [];
         foreach (Location::mapPlaces(null, array_keys($byWorldspace), $playthroughId, self::MAX_PLACES, $visits, $reveal) as $place) {
             $visible[strtolower($place['plugin'])][$place['baseid']] = $place['location_id'];
             $visibleNames[mb_strtolower($place['name'], 'UTF-8')] ??= $place;
-            $places[] = ['id' => $place['location_id'], 'map' => $byWorldspace[$place['map_worldspace_id']], 'name' => $place['name'], 'x' => $place['x'],
-                'y' => $place['y'], 'tags' => $place['tags'], 'discovered' => $place['discovered'], 'parent' => $place['parent_id'],
-                'own' => $place['own_point']];
+            $entry = [
+                'id' => $place['location_id'],
+                'map' => $byWorldspace[$place['map_worldspace_id']],
+                'name' => $place['name'],
+                'x' => $place['x'],
+                'y' => $place['y'],
+                'tags' => $place['tags'],
+                'discovered' => $place['discovered'],
+                'parent' => $place['parent_id'],
+                'region' => $place['region_id'] ?? null,
+                'own' => $place['own_point'],
+            ];
+            $places[] = $entry;
+            $placesById[$place['location_id']] = $entry;
         }
 
         // Only link to a visible dot by exact identity. A nickname never establishes a map or a position.
@@ -137,7 +149,28 @@ final class BglMap
                     'position' => $tripPoint === null ? null : ['map' => $tripPoint['map'], 'x' => $tripPoint['x'], 'y' => $tripPoint['y']]]];
         }
 
-        return ['maps' => $maps, 'places' => $places, 'markers' => $markers, 'reveal_all' => $reveal];
+        $markersByForm = [];
+        foreach ($markers as $m) {
+            $markersByForm[$m['form_id']] = $m;
+        }
+        $terrain = [];
+        foreach ($maps as &$map) {
+            $tiles = BglMapTiles::list($map['id']);
+            $terrain[$map['id']] = $tiles;
+            $map['tiles'] = count($tiles);
+        }
+        unset($map);
+        $scheduled = BglScheduledTrips::forPlaythrough($playthroughId, $byWorldspace, $markersByForm, $placesById, $reveal);
+
+        return [
+            'maps' => $maps,
+            'places' => $places,
+            'markers' => $markers,
+            'terrain' => $terrain,
+            'trips' => $scheduled['trips'],
+            'trips_as_of' => $scheduled['as_of'],
+            'reveal_all' => $reveal,
+        ];
     }
 
     /**
@@ -209,9 +242,54 @@ final class BglMap
                     'y1' => ($cells['y1'] + 1) * self::CELL]
                 : ['x0' => $row['min_x'] - $margin, 'y0' => $row['min_y'] - $margin, 'x1' => $row['max_x'] + $margin,
                     'y1' => $row['max_y'] + $margin];
-            $maps[] = ['id' => $id, 'name' => $manifest['name'], 'order' => $manifest['order'], 'plugin' => $plugin,
-                'worldspace_id' => $row['worldspace_id'] ?? null, 'places' => $row['places'] ?? 0, 'bounds' => $bounds,
-                'image' => self::image($id, $user)];
+            $maps[] = [
+                'id' => $id,
+                'name' => $manifest['name'],
+                'order' => $manifest['order'],
+                'plugin' => $plugin,
+                'worldspace_id' => $row['worldspace_id'] ?? null,
+                'places' => $row['places'] ?? 0,
+                'cells' => $cells,
+                'levels' => $manifest['levels'] ?? BglMapRegistry::LEVELS,
+                'regions' => $manifest['regions'] ?? 'regions',
+                'bounds' => $bounds,
+                'image' => self::image($id, $user),
+            ];
+        }
+        if (!$recordedPlace) {
+            $knownIds = array_column($maps, 'id');
+            $knownWorldspaces = array_values(array_filter(array_column($maps, 'worldspace_id'), 'is_int'));
+            try {
+                foreach ((new BglMapRegistry())->maps() as $regMap) {
+                    if ($regMap['source'] === 'shipped' || in_array($regMap['id'], $knownIds, true)) {
+                        continue;
+                    }
+                    if ($regMap['worldspace_id'] !== null && in_array($regMap['worldspace_id'], $knownWorldspaces, true)) {
+                        continue;
+                    }
+                    $c = $regMap['cells'];
+                    $maps[] = [
+                        'id' => $regMap['id'],
+                        'name' => $regMap['name'],
+                        'order' => $regMap['order'],
+                        'plugin' => $regMap['worldspace']['plugin'],
+                        'worldspace_id' => $regMap['worldspace_id'],
+                        'places' => $regMap['places'],
+                        'cells' => $c,
+                        'levels' => $regMap['levels'],
+                        'regions' => $regMap['regions'],
+                        'bounds' => [
+                            'x0' => $c['x0'] * self::CELL,
+                            'y0' => $c['y0'] * self::CELL,
+                            'x1' => ($c['x1'] + 1) * self::CELL,
+                            'y1' => ($c['y1'] + 1) * self::CELL,
+                        ],
+                        'image' => self::image($regMap['id'], $users[$regMap['id']] ?? []),
+                    ];
+                }
+            } catch (\Throwable) {
+                // Keep shipped maps if catalog worldspaces cannot be scanned.
+            }
         }
         usort($maps, static fn (array $left, array $right): int => [$left['order'], $left['id']] <=> [$right['order'], $right['id']]);
 

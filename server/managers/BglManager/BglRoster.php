@@ -137,6 +137,9 @@ final class BglRoster
         $load = BglLife::load(null, null, $playthroughId);
         $journal = new AdventureJournal();
         $rules = BglDrive::rules(null, $playthroughId);
+        $lastRuns = $load !== null ? BglLife::lastRuns(null, $playthroughId, $load) : [];
+        $pendingRuns = array_fill_keys(BglLife::waitingRunRequests(null, $playthroughId), true);
+        $inceptions = BglInception::pendingByPlaythrough($playthroughId);
         $npcs = [];
         foreach (BglEnrollment::roster(null, $playthroughId, $withRemoved, self::MAX_LISTED) as $row) {
             $seen = $row['seen_at'] === null ? null : [
@@ -150,13 +153,15 @@ final class BglRoster
                 'worldspace' => self::form($row, 'worldspace'),
                 'location' => self::form($row, 'location'),
             ];
-            $routine = $minute === null ? null : self::runningRoutine($playthroughId, (string) $row['npc_form_id'],
+            $formId = (string) $row['npc_form_id'];
+            $routine = $minute === null ? null : self::runningRoutine($playthroughId, $formId,
                 (string) $row['npc_plugin'], $minute);
-            $rule = BglDrive::ruleOf($rules, (string) $row['npc_form_id']);
+            $rule = BglDrive::ruleOf($rules, $formId);
             $live = $load !== null && $row['state'] === 'enrolled';
             $entries = $lifeEntries && $live;
+            $lastRun = $lastRuns[$formId] ?? null;
             $npcs[] = [
-                'form_id' => (string) $row['npc_form_id'],
+                'form_id' => $formId,
                 'plugin' => (string) $row['npc_plugin'],
                 'name' => (string) $row['npc_name'],
                 'state' => (string) $row['state'],
@@ -164,20 +169,28 @@ final class BglRoster
                 'track_misses' => (int) $row['track_misses'],
                 'seen' => $seen,
                 'routine' => $routine,
-                'life' => !$entries ? [] : self::life($playthroughId, (string) $row['npc_form_id'],
+                'last_run' => $lastRun === null ? null : [
+                    'status' => $lastRun['status'],
+                    'error' => $lastRun['error'] ?? null,
+                    'manual' => $lastRun['manual'],
+                    'date' => $journal->dateTimeOf($lastRun['gamets']) ?? '',
+                ],
+                'run_pending' => isset($pendingRuns[$formId]),
+                'inception' => $inceptions[$formId] ?? null,
+                'life' => !$entries ? [] : self::life($playthroughId, $formId,
                     $load, $journal),
                 'player_letters' => !$entries ? [] : array_map(static fn (array $letter): array => [
                     'id' => $letter['id'], 'date' => $journal->dateTimeOf($letter['gamets']),
                     'state' => BglLetters::sentStatus($letter['postage'], $letter['read'], $load['gamets'] >= $letter['arrives_gamets']),
                     'text' => mb_substr($letter['body'], 0, self::LIFE_TEXT, 'UTF-8'),
-                ], BglLife::playerLetters(null, $playthroughId, (string) $row['npc_form_id'], $load, self::LIFE_LISTED)),
+                ], BglLife::playerLetters(null, $playthroughId, $formId, $load, self::LIFE_LISTED)),
                 'encounters' => !$entries ? [] : array_map(static fn (array $met): array => [
                     'with' => $met['with_form_id'] === null ? null : $met['with'], 'date' => $journal->dateTimeOf($met['gamets']),
                     'place' => $met['place_name'], 'conversation' => $met['conversation'], 'summary' => $met['summary'],
                     'lines' => $met['lines'],
-                ], BglEncounter::forNpc(null, $playthroughId, (string) $row['npc_form_id'], $load, 0, self::LIFE_LISTED)),
+                ], BglEncounter::forNpc(null, $playthroughId, $formId, $load, 0, self::LIFE_LISTED)),
                 'rules' => $rule,
-            ] + self::drive($playthroughId, (string) $row['npc_form_id'], $rule, $live ? $load : null, $journal) + [
+            ] + self::drive($playthroughId, $formId, $rule, $live ? $load : null, $journal) + [
                 'where' => match (true) {
                     $seen !== null && $seen['loaded'] => 'seen',
                     $routine !== null => 'routine',

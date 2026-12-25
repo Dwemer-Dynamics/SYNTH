@@ -82,4 +82,26 @@ final class WorldspaceDao
 
         return $value === false || $value === null ? null : (int) $value;
     }
+
+    /**
+     * Every catalog worldspace row for map registry discovery.
+     *
+     * @return list<array{worldspace_id: int, plugin: string, baseid: int, editor_id: ?string, name: ?string,
+     *     parent_worldspace_id: ?int, map_worldspace_id: ?int}>
+     */
+    public function allRows(): array
+    {
+        return array_map(static fn (array $row): array => [
+            'worldspace_id' => (int) $row['worldspace_id'],
+            'plugin' => (string) $row['plugin'],
+            'baseid' => (int) $row['baseid'],
+            'editor_id' => $row['editor_id'] === null ? null : (string) $row['editor_id'],
+            'name' => $row['name'] === null ? null : (string) $row['name'],
+            'parent_worldspace_id' => $row['parent_worldspace_id'] === null ? null : (int) $row['parent_worldspace_id'],
+            'map_worldspace_id' => $row['map_worldspace_id'] === null ? null : (int) $row['map_worldspace_id'],
+        ], $this->connection()->fetchAllAssociative(
+            'SELECT worldspace_id, plugin, baseid, editor_id, name, parent_worldspace_id, map_worldspace_id
+               FROM public.core_worldspace ORDER BY worldspace_id'
+        ));
+    }
 }

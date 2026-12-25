@@ -60,7 +60,7 @@
 
 {% macro section_tabs(groups, current, opts) %}
 {% import _self as self %}
-{% set o = {base: '', label: '', class: ''}|merge(opts|default({})) %}
+{% set o = {base: '', label: '', class: '', suffix: '', suffix_scoped: false}|merge(opts|default({})) %}
 {% set count = groups|length %}
 <div class="config-navigation{{ o.class ? ' ' ~ o.class : '' }}" role="navigation" aria-label="{{ o.label }}">
     <div class="tab-groups{{ count == 1 ? ' one-group' : (count == 2 ? ' two-groups' : '') }}">
@@ -69,7 +69,7 @@
             <div class="tab-group-label">{{ group.label }}</div>
             <div class="tab-buttons">
 {% for item in group.items %}
-                {{ self.hub_link(item, current, {base: o.base}) }}
+                {{ self.hub_link(item, current, {base: o.base, suffix: o.suffix, suffix_scoped: o.suffix_scoped}) }}
 {% endfor %}
             </div>
         </section>
@@ -79,11 +79,12 @@
 {% endmacro %}
 
 {% macro hub_link(item, current, opts) %}
-{%- set o = {base: '', link_attrs: ['href', 'tab', 'current'], suffix: '', label_class: 'tab-label', class: ''}|merge(opts|default({})) -%}
+{%- set o = {base: '', link_attrs: ['href', 'tab', 'current'], suffix: '', suffix_scoped: false, label_class: 'tab-label', class: ''}|merge(opts|default({})) -%}
 {%- set on = current is not null and item.key == current -%}
+{%- set href_suffix = o.suffix_scoped and not item.scoped|default(false) ? '' : o.suffix -%}
 <a class="tab-button{{ on ? ' active' : '' }}{{ o.class ? ' ' ~ o.class : '' }}"
     {%- for attr in o.link_attrs -%}
-        {%- if attr == 'href' %} href="{{ o.base ~ item.href ~ o.suffix }}"
+        {%- if attr == 'href' %} href="{{ o.base ~ item.href ~ href_suffix }}"
         {%- elseif attr == 'tab' %} data-tab="{{ item.key }}"
         {%- elseif attr == 'current' and on %} aria-current="page"
         {%- endif -%}

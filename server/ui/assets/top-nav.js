@@ -115,14 +115,19 @@
         if (event.key !== 'Escape') {
             return;
         }
+        var closed = false;
         menus().forEach(function (menu) {
             if (menu.open) {
                 menu.open = false;
+                closed = true;
                 var summary = menu.querySelector('summary');
                 if (summary && menu.contains(document.activeElement)) {
                     summary.focus();
                 }
             }
         });
+        if (closed) {
+            event.stopPropagation();
+        }
     });
 }());

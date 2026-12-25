@@ -103,6 +103,7 @@
 .synth-top-menus > li { display: flex; }
 
 .synth-top-menu { position: relative; display: flex; }
+.synth-top-menu:not([open]) > .synth-top-panel { display: none; }
 .synth-top-link {
     display: flex;
     align-items: center;

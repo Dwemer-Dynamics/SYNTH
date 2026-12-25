@@ -2,6 +2,8 @@
   "id": "commonwealth",
   "name": "Commonwealth",
   "order": 10,
-  "worldspace": {"plugin": "Fallout4.esm", "editor_id": "Commonwealth"},
-  "cells": {"x0": -64, "y0": -64, "x1": 63, "y1": 63}
+  "worldspace": {"plugin": "Fallout4.esm", "baseid": "0000003C", "editor_id": "Commonwealth"},
+  "cells": {"x0": -64, "y0": -64, "x1": 63, "y1": 63},
+  "levels": [32, 16, 8, 4],
+  "regions": "regions"
 }

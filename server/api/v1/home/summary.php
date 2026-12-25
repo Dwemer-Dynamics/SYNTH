@@ -87,6 +87,82 @@ if (!isset($route, $method)) {
             }
             $answer['fallout_stats'] = $stats === [] ? new \stdClass() : $stats;
             $answer['fallout_stats_stored'] = $stored;
+
+            // Enriched Home dashboard metadata: Chronicle counts, active STT/mode summary, Hero details, latest player diary, and stats capture time.
+            $conn = \Synth\Core\DbManager\Database::getEntityManager()->getConnection();
+            try {
+                $statNames = synthFalloutStatNames();
+                $capturedAt = $statNames === [] ? null : $conn->fetchOne(
+                    "SELECT MAX(updated_at)::text FROM public.core_config_setting WHERE scope = 'conf' AND config_key = ANY(CAST(? AS text[]))",
+                    ['{' . implode(',', array_map(static fn (string $k): string => '"' . str_replace('"', '\"', $k) . '"', $statNames)) . '}']
+                );
+                $answer['fallout_stats_captured_at'] = is_string($capturedAt) && trim($capturedAt) !== '' ? trim($capturedAt) : null;
+            } catch (\Throwable) {
+                $answer['fallout_stats_captured_at'] = null;
+            }
+
+            try {
+                $typeMap = [];
+                foreach (ContextEvent::typeCounts() as $tRow) {
+                    $typeMap[$tRow['type']] = (int) $tRow['total'];
+                }
+                $daysCount = count(ContextEvent::adventureGameDays());
+                $npcCount = (int) $conn->fetchOne('SELECT COUNT(*) FROM public.core_npc');
+                $memCount = (int) $conn->fetchOne('SELECT COUNT(*) FROM public.core_memory');
+                $playerDiary = DiaryResult::playerEntries(1);
+                $playerDiaryCount = (int) $conn->fetchOne("SELECT COUNT(*) FROM public.core_diary_result WHERE lower(COALESCE(people, '')) LIKE '%player%' OR lower(COALESCE(topic, '')) LIKE '%player%'");
+                $answer['chronicle'] = [
+                    'days' => $daysCount,
+                    'npcs' => $npcCount,
+                    'lines' => ($typeMap['chat'] ?? 0) + ($typeMap['backgroundchat'] ?? 0) + ($typeMap['rechat'] ?? 0),
+                    'player_words' => ($typeMap['inputtext'] ?? 0) + ($typeMap['inputtext_s'] ?? 0),
+                    'memories' => $memCount,
+                    'player_diary' => max($playerDiaryCount, count($playerDiary)),
+                    'readables' => $typeMap['reading_event'] ?? 0,
+                    'deaths' => $typeMap['death'] ?? 0,
+                ];
+                $answer['latest_player_diary'] = $playerDiary[0] ?? null;
+            } catch (\Throwable) {
+                $answer['chronicle'] = [];
+                $answer['latest_player_diary'] = null;
+            }
+
+            try {
+                $cfg = ConfigManager::shared();
+                $sttId = (int) ($cfg->effective('GLOBAL_STT_CONNECTOR_ID') ?? 0);
+                $sttRow = null;
+                if ($sttId > 0) {
+                    $row = $conn->fetchAssociative('SELECT id, label, driver FROM public.core_stt_connector WHERE id = ? LIMIT 1', [$sttId]);
+                    if (is_array($row)) {
+                        $sttRow = ['id' => (int) $row['id'], 'label' => (string) ($row['label'] ?? ''), 'driver' => (string) ($row['driver'] ?? '')];
+                    }
+                }
+                $mode = trim((string) ($cfg->effective('CONVERSATION_MODE') ?? $cfg->effective('LLM_CONVERSATION_MODE') ?? 'Standard'));
+                $answer['connectors_summary'] = [
+                    'stt_connector_id' => $sttId > 0 ? $sttId : null,
+                    'stt_connector' => $sttRow,
+                    'conversation_mode' => $mode !== '' ? $mode : 'Standard',
+                ];
+            } catch (\Throwable) {
+                $answer['connectors_summary'] = ['stt_connector_id' => null, 'stt_connector' => null, 'conversation_mode' => 'Standard'];
+            }
+
+            try {
+                $playerStatsRaw = ConfigManager::shared()->getMany('player', ['stats']);
+                $pStats = is_string($playerStatsRaw['stats'] ?? null) ? json_decode($playerStatsRaw['stats'], true) : null;
+                $race = is_array($pStats) && is_string($pStats['race'] ?? null) ? trim($pStats['race']) : '';
+                $level = is_array($pStats) && is_numeric($pStats['level'] ?? null) ? (int) $pStats['level'] : null;
+                $portrait = VisualContext::playerPortrait();
+                $answer['player_hero'] = [
+                    'race' => $race !== '' ? $race : null,
+                    'level' => $level !== null && $level > 0 ? $level : null,
+                    'portrait_url' => is_array($portrait) && !empty($portrait['selected_url']) ? (string) $portrait['selected_url']
+                        : (is_array($portrait) && !empty($portrait['url']) ? (string) $portrait['url'] : null),
+                    'portrait_id' => is_array($portrait) && !empty($portrait['selected']) ? (string) $portrait['selected'] : null,
+                ];
+            } catch (\Throwable) {
+                $answer['player_hero'] = ['race' => null, 'level' => null, 'portrait_url' => null, 'portrait_id' => null];
+            }
         } else {
             $voiceKeys = ['tts_connector_id', 'tts_voice_override', 'tts_elevenlabs_model_id', 'tts_elevenlabs_speed',
                 'tts_elevenlabs_stability', 'tts_elevenlabs_similarity_boost', 'tts_elevenlabs_style',

@@ -126,7 +126,7 @@ $navigation['roleplay'] = [
 // The menus, grouped into Roleplay (`world`) and Settings (`settings`).
 // Control Panel is the third menu, built from `control`. `$pick` only regroups the lists above by key, so each tab
 // keeps one label, icon and href.
-$pick = static function (array $lists, array $keys) use (&$navigation): array {
+$pick = static function (array $lists, array $keys, array $overrides = []) use (&$navigation): array {
     $source = [];
     foreach ($lists as $list) {
         foreach ($navigation[$list] as $entry) {
@@ -140,16 +140,25 @@ $pick = static function (array $lists, array $keys) use (&$navigation): array {
         if (!isset($source[$key])) {
             throw new LogicException('ui/nav.php: a SYNTH menu names an unknown tab: ' . $key);
         }
-        $items[] = $source[$key];
+        $items[] = ($overrides[$key] ?? []) + $source[$key];
     }
     return $items;
 };
+$scoped = ['scoped' => true];
 $navigation['synth'] = [
     // Home (also the logo) and Player, the playthrough's own character, open the Playthrough section.
     ['key' => 'playthrough', 'menu' => 'world', 'label' => 'Playthrough', 'items' => array_merge(
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
         $pick(['settings'], ['player']),
-        $pick(['roleplay'], ['events', 'responselog', 'memory', 'diaries', 'bardsongs', 'backgroundlife', 'pipvision'])
+        $pick(['roleplay'], ['events', 'responselog', 'memory', 'diaries', 'bardsongs', 'backgroundlife', 'pipvision'], [
+            'events' => $scoped,
+            'responselog' => $scoped,
+            'memory' => $scoped,
+            'diaries' => $scoped,
+            'bardsongs' => $scoped,
+            'backgroundlife' => $scoped,
+            'pipvision' => $scoped,
+        ])
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => $pick(['settings', 'hub'],
         ['npc', 'narration', 'npcbio', 'factions'])],

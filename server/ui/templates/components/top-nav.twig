@@ -9,13 +9,14 @@
 #}
 {% set nav_current = nav_current|default(null) %}
 {% set nav_menu = nav_menu|default(null) %}
+{% set scope = scope_query|default('') %}
 {% import _self as top %}
 <div class="synth-navbar-wrapper"><nav class="synth-navbar synth-top-nav" aria-label="Main navigation">
     {% include 'components/distro-assistant.twig' %}
     <a class="synth-top-brand" href="{{ ui_base_path|e }}/?section=home" title="SYNTH Home"><img src="{{ ui_base_path|e }}/images/synth-navbar.png" alt="SYNTH Home" width="40" height="40"><span class="synth-brand-wordmark" aria-hidden="true">SYNTH{{ synth_dev_build|default(false) ? ' DEV' : '' }}</span></a>
     <ul class="synth-top-menus">
 {% for menu in nav.menus %}
-        <li>{{ top.menu(menu, menu.key == nav_menu ? nav_current : null, menu.key == nav_menu, ui_base_path, loop.index0 >= 1 ? 'synth-top-panel-end' : '') }}</li>
+        <li>{{ top.menu(menu, menu.key == nav_menu ? nav_current : null, menu.key == nav_menu, ui_base_path, scope, loop.index0 >= 1 ? 'synth-top-panel-end' : '') }}</li>
 {% endfor %}
     </ul>
     <details class="synth-top-menu synth-top-all" data-synth-menu>
@@ -27,7 +28,7 @@
                 <p class="synth-top-section-head">{{ section.label }}</p>
                 <ul>
 {% for item in section.items %}
-                    <li>{{ top.item(item, menu.key == nav_menu ? nav_current : null, ui_base_path) }}</li>
+                    <li>{{ top.item(item, menu.key == nav_menu ? nav_current : null, ui_base_path, scope) }}</li>
 {% endfor %}
                 </ul>
             </section>
@@ -37,7 +38,7 @@
     </details>
 </nav></div>
 
-{% macro menu(menu, current, on, base, panel_class) %}
+{% macro menu(menu, current, on, base, scope, panel_class) %}
 {% import _self as top %}
 <details class="synth-top-menu{{ on ? ' is-current' : '' }}" data-synth-menu data-menu="{{ menu.key|e }}">
             <summary class="synth-top-link synth-top-title"{% if on %} aria-current="true"{% endif %}><span class="synth-top-icon" aria-hidden="true">{{ menu.icon }}</span><span class="synth-top-label">{{ menu.label }}</span></summary>
@@ -49,7 +50,7 @@
 {% endif %}
                     <ul>
 {% for item in section.items %}
-                        <li>{{ top.item(item, current, base) }}</li>
+                        <li>{{ top.item(item, current, base, scope) }}</li>
 {% endfor %}
                     </ul>
                 </section>
@@ -58,7 +59,7 @@
         </details>
 {%- endmacro %}
 
-{% macro item(item, current, base) %}
+{% macro item(item, current, base, scope) %}
 {%- set on = current is not null and item.key == current -%}
-<a class="synth-top-item{{ on ? ' active' : '' }}" {% if item.settings_section|default(false) %}data-settings-section="{{ item.key }}" {% endif %}href="{{ (base ~ item.href)|e }}"{% if on %} aria-current="page"{% endif %}><span class="synth-top-icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.label }}</span></a>
+<a class="synth-top-item{{ on ? ' active' : '' }}" {% if item.settings_section|default(false) %}data-settings-section="{{ item.key }}" {% endif %}href="{{ (base ~ item.href ~ (item.scoped|default(false) ? scope : ''))|e }}"{% if on %} aria-current="page"{% endif %}><span class="synth-top-icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.label }}</span></a>
 {%- endmacro %}
