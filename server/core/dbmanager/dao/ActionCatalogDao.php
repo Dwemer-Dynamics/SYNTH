@@ -196,10 +196,25 @@ final class ActionCatalogDao
         return is_array($row) && !empty($row['has_row']);
     }
 
-    /** Runs the shipped base-row seed script (data/core_action_seed.sql). */
-    public function runSeed(string $sql): void
+    /** Runs the shipped base-row seed script (data/core_action_seed.sql); false when it failed. */
+    public function runSeed(string $sql): mixed
     {
-        $this->db->execQuery($sql);
+        return $this->db->execQuery($sql);
+    }
+
+    /** One hash per base row of the columns the seed refreshes, by code name. @return array<string, string> */
+    public function baseRowFingerprints(): array
+    {
+        $fingerprints = [];
+        foreach ($this->db->fetchAll("
+            SELECT code_name, md5(ROW(action_name, description, return_message, parameters_json, metadata, game_function,
+                import_version, script_proxy_program)::text) AS fingerprint
+            FROM public.core_action
+        ") as $row) {
+            $fingerprints[strval($row['code_name'])] = strval($row['fingerprint']);
+        }
+
+        return $fingerprints;
     }
 
     /** One action's catalog columns from the combined view, as fetchOne returns them ([] when there is none). */

@@ -50,6 +50,14 @@ if (synthRuntimeNeedsDbUpdates()) {
     exit(1);
 }
 
+// The baseline migration and the first request seed core_action only once, so later built-in actions arrive here.
+try {
+    $actionSeed = \Synth\Managers\ActionsManager\ActionSeedSync::sync($db, $root);
+} catch (\Throwable $error) {
+    fwrite(STDERR, "SYNTH database bootstrap failed: built-in action sync failed: " . $error->getMessage() . "\n");
+    exit(1);
+}
+
 $versionRows = $db->fetchAll("SELECT COUNT(*) AS count FROM public.core_catalog_version");
 $seedRows = $db->fetchAll("
     SELECT 'core_action' AS seed_name, COUNT(*) AS row_count, COUNT(DISTINCT code_name) AS unique_count
@@ -124,6 +132,7 @@ echo "SYNTH database bootstrap complete.\n";
 echo "core_catalog_version rows: {$versionCount}\n";
 echo "schema verification: complete\n";
 echo "schema migrations recorded: " . count($migrationVersions) . " (latest " . end($migrationVersions) . ")\n";
+echo "built-in actions: {$actionSeed['added']} added, {$actionSeed['updated']} updated, {$actionSeed['removed']} removed\n";
 foreach ($seedCounts as $seedName => $seedCount) {
     echo "{$seedName} rows: {$seedCount}\n";
 }

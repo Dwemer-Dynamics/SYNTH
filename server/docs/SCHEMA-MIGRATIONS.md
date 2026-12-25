@@ -133,6 +133,8 @@ An empty database is installed by the baseline migration. Normal bootstrap (`too
   `tools/bootstrap-database.php` synchronizes the shipped catalog packs (`managers/CatalogSync`): every changed pack
   imports in its own transaction, on a fresh install, an update and a restore alike, so every database holds the
   current catalogue. Bootstrap fails when the core catalog tables are still empty afterwards.
+- It also runs `data/core_action_seed.sql` (`managers/ActionsManager/ActionSeedSync`) in one transaction and prints
+  `built-in actions: N added, N updated, N removed`. See the ActionsManager README for what the seed may change.
 
 ### Provenance and regeneration
 
