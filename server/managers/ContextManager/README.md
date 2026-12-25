@@ -28,7 +28,9 @@ Turn context helpers beside it.
   (capability `context.actor_condition`, acknowledged by init status `actor_condition: true`). It is called
   from the protocol ingress hook in `managers/ListenerManager/Native/synth_ingress.php`.
 - `ConditionProjector` turns the player's and the exact responder's snapshot rows into one bounded condition
-  line: radiation tier, addictions, active chems and effects, crippled limbs, low health and power armor.
+  line: radiation tier, addictions, active chems and effects, crippled limbs, low health and power armor, and the
+  player's Survival needs (hunger, thirst and sleep tiers, capability `context.actor_condition.survival.v1`, only
+  while the snapshot says Survival mode is on).
   Low health and power armor come from the existing `health_percent` and `in_power_armor` fields, so a client
   without the capability still gets them.
 

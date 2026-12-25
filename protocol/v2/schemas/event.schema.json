@@ -3131,6 +3131,54 @@
       "if": {
         "properties": {
           "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "actor_states"
+            ],
+            "properties": {
+              "actor_states": {
+                "contains": {
+                  "required": [
+                    "actor_condition"
+                  ],
+                  "properties": {
+                    "actor_condition": {
+                      "required": [
+                        "survival"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "context.actor_condition"
+                }
+              },
+              {
+                "contains": {
+                  "const": "context.actor_condition.survival.v1"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
             "const": "social_task_request"
           }
         }
