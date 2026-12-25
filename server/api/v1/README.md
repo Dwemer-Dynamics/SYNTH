@@ -86,8 +86,10 @@ unchanged and the client does not call these routes yet.
 | `edit/llm-request-log/{id}/replay` | POST | `api/v1/editing/llm-request-replay.php` (`LlmRequestReplayer`) | `{"csrf_token", "connector_id"}`; Request Logs' Compare: one provider call to that connector, logged only as a new row with `replay_of_id` (never queued, voiced or written to history); local access, management guard, `X-Synth-Request: edit-api`, session token; 409 `not_replayable` (no or cut provider body, a replay, 12 replays already, an action call on a stateful driver) or `connector_unusable`; 429 `busy` |
 | `edit/llm-request-log/{id}/comparison` | GET, HEAD | same | none; the original and its replays, oldest first (a replay's id answers for its original); management guard, read-only, no-store |
 | `edit/pipvision/{id}` | PATCH, DELETE | `api/v1/editing/pipvision.php` (`VisualContext\PipVisionGallery`) | PATCH `{"description"?, "locked"?, "active"?}` (a native capture's description answers 400); loopback peer, management guard, `X-Synth-Request: edit-api`; 404 unknown capture |
-| `extensions` | GET | `ExtensionManager` | n/a (list) |
-| `extensions/{id}/enable`, `extensions/{id}/disable` | POST | `ExtensionManager` | n/a (id must be in the registry; same-origin guard) |
+| `extensions` | GET, HEAD | `ExtensionManager` | `?fields=summary` returns `{ok, plugins, extensions}`; `?fields=sync` returns `{ok, plugins, status, settings}` (non-secret effective settings); default returns `{ok, extensions}` |
+| `extensions/scan` | POST | `ExtensionManager` | `SameOriginRequest::checkMarker` (`X-Synth-Request: plugins`, JSON, same-origin Host+Origin/Referer) |
+| `extensions/{id}/enable`, `extensions/{id}/disable` | POST | `ExtensionManager` | id must be in the registry; `SameOriginRequest::checkMarker` (`plugins` or `edit-api`); publishes best-effort `extensions.settings_changed` wake hint |
+| `extensions/{id}/settings?for=web\|game` | GET, HEAD, PATCH | `ExtensionManager`, `ExtensionSettings` | bypasses extension hooks in `api/index.php`; GET returns `{ok, plugin, sections, connectors}`; PATCH (`X-Synth-Request: plugins`, 64 KiB JSON object, `null` resets/clears) saves atomically (400 `{ok, error, fields}` on error, 200 form + `changed`) and emits `plugin.settings.changed` + `extensions.settings_changed` wake hint |
 
 A known route with another method answers 405 with `Allow`; an unknown route answers 404; a request of another
 route's type answers 422 `route_type_mismatch`. Errors use the legacy `synth.error.response.v1` envelope with

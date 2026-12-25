@@ -11,6 +11,7 @@ require_once dirname(__DIR__).'/lib/autoload.php';
 
 use Synth\Managers\AutomationManager\PluginAutomations;
 use Synth\Managers\ExtensionManager\ExtensionManager;
+use Synth\Managers\ExtensionManager\ExtensionSettings;
 
 $manager = new ExtensionManager(dirname(__DIR__));
 // The command-line database session, for what needs the extension's own tables.
@@ -33,6 +34,11 @@ try {
                 $status = $info['errors'] !== [] ? 'INVALID' : ($info['enabled'] ? 'enabled' : 'disabled');
                 echo sprintf("%-24s %-8s %s\n", $name, $status, $info['manifest']['version'] ?? '');
                 foreach ($info['errors'] as $error) { echo "    - {$error}\n"; $bad++; }
+                if ($command === 'validate' && is_array($info['manifest'])) {
+                    foreach (ExtensionSettings::labelWarnings($info['manifest']['settings'] ?? []) as $warning) {
+                        echo "    warning: {$warning}\n";
+                    }
+                }
             }
             foreach ($manager->failures() as $name => $reason) echo "LOAD FAILED {$name}: {$reason}\n";
             exit($command === 'validate' && $bad > 0 ? 1 : 0);

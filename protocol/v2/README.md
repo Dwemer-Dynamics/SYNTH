@@ -817,7 +817,7 @@ The client connects a WebSocket to the host of its configured server URL on `N` 
 (`schema/notify-hint.schema.json`). A frame is `{"schema":"synth.notify.hint.v1","type":"welcome"}` once after the
 handshake, or `{"type":"wake","topic":"speech"}` when stored speech state changed and the client's wait for ready
 speech should look again at once, or `{"type":"wake","topic":"location_catalog.sync_requested"}` when the server's location
-catalog needs a fresh export (see "Location catalog export"), or `{"type":"wake","topic":"object_npc.settings_changed"}` when an object NPC's `private` or `talk_while_carried` setting changed (see "Object NPCs"). Hints carry no message content, identifiers or secrets and grant nothing; an
+catalog needs a fresh export (see "Location catalog export"), or `{"type":"wake","topic":"object_npc.settings_changed"}` when an object NPC's `private` or `talk_while_carried` setting changed (see "Object NPCs"), or `{"type":"wake","topic":"extensions.settings_changed"}` when an extension was enabled, disabled, or had its settings saved. Hints carry no message content, identifiers or secrets and grant nothing; an
 unknown, malformed or oversized frame is ignored. The channel is one-way (server to client); a client sends nothing.
 The client reconnects with a growing delay and never depends on the channel: a missed hint costs at most the normal
 poll interval.

@@ -8,11 +8,12 @@ namespace Synth\Managers\ExtensionManager;
 // observes. Names follow chevo where SYNTH has the same moment (README.md lists where each one fires).
 //
 // API 1.1 added the hooks marked below to the four of 1.0 (the 1.0 names and payloads are unchanged), so every
-// extension written for 1.0 still loads: a manifest asking for ^1.0 is accepted by a 1.1 host. API 1.3 adds no hook: it
-// adds the manifest's `content` and the automations permission.
+// extension written for 1.0 still loads: a manifest asking for ^1.0 is accepted by a 1.1 host. API 1.3 adds the
+// manifest's `content` and the automations permission. API 1.4 adds the unified settings form, `ingame_page`,
+// `image`, `page`, and the owner-only `plugin.settings.changed` event.
 final class Hooks
 {
-    public const API_VERSION = '1.3';
+    public const API_VERSION = '1.4';
 
     // ---- Filters: run while the game or the dashboard waits. ----
 
@@ -38,6 +39,8 @@ final class Hooks
     public const APP_BOOT = 'app.boot';
     public const SAVE_CREATED = 'save.created';
     public const SAVE_LOADED = 'save.loaded';
+    // 1.4 (inline, owner-only: fires only to the extension whose own settings changed)
+    public const PLUGIN_SETTINGS_CHANGED = 'plugin.settings.changed';
 
     // Committed observations can use the existing event worker.
     public const GAME_EVENT_RECORDED = 'game.event.recorded';
@@ -63,7 +66,7 @@ final class Hooks
     public const EVENTS = [
         ...self::COMMITTED_CHANGES,
         self::GAME_CONTEXT_RECEIVED, self::DIALOGUE_REPLY_COMPLETED, self::APP_BOOT, self::SAVE_CREATED, self::SAVE_LOADED,
-        self::GAME_EVENT_RECORDED, self::NPC_REGISTERED, self::PLAYTHROUGH_STARTED,
+        self::GAME_EVENT_RECORDED, self::NPC_REGISTERED, self::PLAYTHROUGH_STARTED, self::PLUGIN_SETTINGS_CHANGED,
     ];
 
     /** Events a DeferredEventSink may take; every other event runs inline. */
