@@ -22,6 +22,12 @@ void test_structured_record_and_payload_policy() {
     const auto included = make_record(LogLevel::debug, "request-43", "received", "body text",
                                       {.include_payloads = true});
     CHECK(included.payload == "body text");
+
+    // secret_body suppresses payloads even when DiagnosticsIncludePayloads is enabled.
+    const auto secret = make_record(LogLevel::debug, "request-44", "patch settings",
+                                    R"({"api_key":"sk-live-secret"})",
+                                    {.include_payloads = true}, true);
+    CHECK(!secret.payload.has_value());
 }
 
 void test_secret_redaction() {

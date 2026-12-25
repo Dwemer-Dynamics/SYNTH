@@ -2,6 +2,8 @@
 
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/flat/flat_menu.hpp"
+#include "fallout/flat/flat_plugins_view.hpp"
+#include "ui/server_page_url.hpp"
 #include <PrismaUI_F4_Modern_API.h>
 #include <shellapi.h>
 
@@ -18,7 +20,7 @@ namespace api = PRISMA_UI_FLAT_API;
 using Clock = std::chrono::steady_clock;
 
 // Must equal window.synthBrowserVersion in browser.js.
-constexpr std::string_view page_version = "1";
+constexpr std::string_view page_version = "2";
 // How long a queued page waits for the closing menu to release focus, and for the shell to load.
 constexpr auto settle_timeout = std::chrono::seconds{2};
 constexpr auto load_timeout = std::chrono::seconds{5};
@@ -49,28 +51,10 @@ bool foreground() noexcept {
     return GetWindowThreadProcessId(GetForegroundWindow(), &process) && process == GetCurrentProcessId();
 }
 
-// The checked base (scheme, host, optional port, plain path segments) and one of the fixed dashboard pages below
-// its ui/ folder, as PluginSession builds them. browser.js checks the same list again before it creates a frame.
+// The checked base (scheme, host, optional port, plain path segments) and one of the fixed dashboard pages or
+// allowlisted plugin web pages below its ui/ folder. browser.js checks the same rules before creating a frame.
 bool frameable(const std::string& url) {
-    if (url.size() > 4096) return false;
-    static const std::regex address(
-        R"(^https?://([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[A-Fa-f0-9:]+\])(:([0-9]{1,5}))?((/[A-Za-z0-9_.-]+)*)/ui/(.*)$)");
-    static const std::regex page(
-        R"(^(|\?section=roleplay&tab=backgroundlife(&bgl_tab=history)?|)"
-        R"(\?section=roleplay&tab=diaries#narrator(/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}){0,2}|)"
-        R"(configuration\?tab=(narration|prompts|settings|npc|serverplugins)|)"
-        R"(configuration\?tab=settings&settings_tab=global-connectors|configuration\?tab=player#player-character|)"
-        R"(configuration\?tab=profiles(&profile=[1-9][0-9]{0,19})?|)"
-        R"(configuration\?tab=npc&actor=(0x[0-9A-F]{8}|local-[0-9a-f]{6})&playthrough=[A-Za-z0-9][A-Za-z0-9._:-]{0,127}&)"
-        R"((runtime=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|plugin=(%[0-9A-F]{2}){0,512}))$)");
-    std::smatch match;
-    if (!std::regex_match(url, match, address) || !std::regex_match(match[7].first, match[7].second, page)) return false;
-    if (match[4].matched) {
-        const auto port = std::stoul(match[4].str());
-        if (port == 0 || port > 65535) return false;
-    }
-    const auto path = match[5].str() + "/";
-    return path.find("/./") == std::string::npos && path.find("/../") == std::string::npos;
+    return ui::is_frameable_server_page_url(url);
 }
 
 struct Pending {
@@ -157,7 +141,7 @@ const char* pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
             fallback(target);
             return "SYNTH opened the server page in your browser.";
         }
-        if (flat_menu::active() || provider.HasAnyActiveFocus()) return nullptr;
+        if (flat_menu::active() || flat_plugins_view::active() || provider.HasAnyActiveFocus()) return nullptr;
         url = std::move(pending->url);
         generation = pending->generation;
         pending.reset();
@@ -212,7 +196,7 @@ const char* pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
             fallback(target);
             return "SYNTH opened the server page in your browser.";
         }
-        if (provider.HasAnyActiveFocus() || flat_menu::active()) {
+        if (provider.HasAnyActiveFocus() || flat_menu::active() || flat_plugins_view::active()) {
             close();
             return "SYNTH server page unavailable. Try again.";
         }

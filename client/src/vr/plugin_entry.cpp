@@ -789,6 +789,9 @@ void pump_runtime_impl() {
                 session->pump_object_npcs(playthrough);
                 session->pump_runtime_actors(std::move(playthrough));
             }
+            session->pump_plugin_sync([](const synth::PluginSync::SettingsChangedNotification& note) {
+                synth::adapters::commonlib::dispatch_plugin_settings_changed(note);
+            });
         } catch (...) {}
         log_conversation_trace();
         if (const auto target=session->rechat_capture_target()) {

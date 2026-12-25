@@ -13,9 +13,15 @@ server browser does (`client/docs/design/service-browser.md` in CHIM 4). The she
 | Caller | Page |
 | --- | --- |
 | Menu Server Home; SYNTH Control Open Server Dashboard | `ui/` |
-| Menu header Player, Narrators; Server Plugins | `ui/configuration?tab=player#player-character`, `?tab=narration`, `?tab=serverplugins` |
+| Menu header Player, Narrators | `ui/configuration?tab=player#player-character`, `?tab=narration` |
+| Plugins window Open `<page title>` | `ui/plugin/<id>/web/<path>?synth_embed=1` (or `ui/extensions/<id>/web/<path>?synth_embed=1`) |
 | Background Life Open On Server (roster, History) | `ui/?section=roleplay&tab=backgroundlife`, `&bgl_tab=history` |
 | Settings Open On Web; SYNTH Control Configure NPC | Models, Profiles (optionally one profile), Narrators, Prompts, Settings, NPCs, one placed NPC's editor |
+
+The Flat SYNTH menu's Plugins button opens the native in-game Plugins window (`plugins.html`,
+`flat_plugins_view.cpp`) instead of framing `ui/configuration?tab=serverplugins`. VR and Flat without
+PrismaUI keep `DashboardPage::plugins` opening `ui/configuration?tab=serverplugins` in the desktop web
+browser.
 
 Server Home opens in the in-game browser on Flat when PrismaUI is active, falling back to the desktop
 web browser when PrismaUI is absent, disabled, or cannot show it. SYNTH Control (the native menu) also
@@ -23,10 +29,11 @@ tries the in-game browser on Flat for Open Server Dashboard and Configure NPC, c
 first and falling back to the desktop web browser when PrismaUI is unavailable. VR keeps the desktop
 web browser.
 
-`flat_server_page.cpp` and `browser.js` both check the address against the same fixed list: an
-`http` or `https` base with no user name, encoded or dot path segments, then one of the pages above.
-Anything else is refused. A refused address, a failed or outdated shell (`window.synthBrowserVersion`)
-or a missing PrismaUI opens the page in the web browser instead.
+`flat_server_page.cpp` and `browser.js` (`window.synthBrowserVersion = 2`) both check the address against
+the same fixed list: an `http` or `https` base with no user name, encoded or dot path segments, then one of
+the pages above or an allowlisted plugin web page (`plugin/<id>/web/...?synth_embed=1`). Anything else is
+refused. A refused address, a failed or outdated shell or a missing PrismaUI opens the page in the web
+browser instead.
 
 ## Opening and closing
 
