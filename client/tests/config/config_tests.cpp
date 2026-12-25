@@ -124,7 +124,8 @@ void test_shipped_defaults_and_override_precedence() {
 
     const auto shipped = load(root / "Data/F4SE/Plugins/SYNTH.ini");
     CHECK(shipped.hotkeys.pip_vision == 0);
-    CHECK(!shipped.behavior.auto_portraits && !Config{}.behavior.auto_portraits);
+    CHECK(shipped.behavior.auto_portraits && !Config{}.behavior.auto_portraits);
+    CHECK(!shipped.audio.camera_listener);
     CHECK(shipped.hotkeys.write_diary == 0);
     CHECK(shipped.hotkeys.cancel_conversation == 0);
     CHECK(shipped.hotkeys.item_npc == 0);

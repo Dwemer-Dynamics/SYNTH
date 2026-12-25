@@ -100,46 +100,6 @@ public:
     PrivateNarrator(const PrivateNarrator&) = delete;
     PrivateNarrator& operator=(const PrivateNarrator&) = delete;
 
-    // `/narrator` alone shows the controls; anything else that does not start with `/narrator` is not a command.
-    [[nodiscard]] static std::optional<TextCommand> parse(std::string_view text) {
-        const auto trim = [](std::string_view value) {
-            const auto begin = value.find_first_not_of(" \t\r\n");
-            if (begin == std::string_view::npos) return std::string_view{};
-            return value.substr(begin, value.find_last_not_of(" \t\r\n") - begin + 1);
-        };
-        text = trim(text);
-        if (text != "/narrator" && !text.starts_with("/narrator ")) return std::nullopt;
-        auto rest = trim(text.substr(9));
-        const auto space = rest.find(' ');
-        const auto word = rest.substr(0, space);
-        const auto argument = space == std::string_view::npos ? std::string_view{} : trim(rest.substr(space));
-        // Talking objects: `/narrator object [status | bind <number or name> | talk]`; the argument is parsed later.
-        if (word == "object") return TextCommand{Command::object, std::string{argument}};
-        // `/narrator read`, `/narrator read next` or `/narrator read stop`.
-        if (word == "read") {
-            if (argument.empty() || argument == "next" || argument == "stop") return TextCommand{Command::read, std::string{argument}};
-            return TextCommand{Command::help, {}};
-        }
-        constexpr std::pair<std::string_view, Command> words[]{{"", Command::help}, {"help", Command::help},
-            {"list", Command::list}, {"select", Command::select}, {"talk", Command::talk}, {"npcs", Command::npcs},
-            {"npc", Command::npcs}, {"scene", Command::scene}, {"transcript", Command::transcript},
-            {"older", Command::older},
-            {"cancel", Command::cancel}, {"retire", Command::retire}, {"accept", Command::accept}, {"decline", Command::decline},
-            {"wait", Command::wait}, {"chorus", Command::chorus}, {"update", Command::update_profile}};
-        // `/narrator talk` alone returns to the selected narrator; `/narrator talk <number or name>` addresses another one.
-        for (const auto& [name, command] : words)
-            if (word == name && (command == Command::talk ||
-                (command == Command::select || command == Command::retire || command == Command::wait) == !argument.empty()))
-                return TextCommand{command, std::string{argument}};
-        return TextCommand{Command::help, {}};
-    }
-
-    [[nodiscard]] static constexpr std::string_view help_text() noexcept {
-        return "SYNTH private narrator: /narrator list, /narrator select <number or name>, /narrator retire <number or name>, "
-               "/narrator talk [number or name], /narrator chorus, /narrator npcs, /narrator scene, /narrator update, /narrator transcript, /narrator older, /narrator cancel, "
-               "/narrator accept, /narrator decline, /narrator wait <what happens while you wait>, /narrator read [next | stop]";
-    }
-
     [[nodiscard]] bool ready() const noexcept { return client_.private_narrator_ready() && !terminal_.load(std::memory_order_acquire); }
     // Typed chat and push-to-talk go to the private lane: the selected narrator, one addressed roster narrator (who sets
     // talking_) or one addressed object.
@@ -172,44 +132,15 @@ public:
         return true;
     }
 
-    // Game thread: a `/narrator` command, or ordinary text while talking to the narrator. False leaves the text to NPCs.
+    // Game thread: send ordinary text to the private narrator while talking to it. False leaves the text to NPCs.
+    // Invented `/narrator ...` chat slash commands are removed; use the direct native methods instead.
     [[nodiscard]] bool handle_text(Snapshot snapshot, std::string_view text) {
-        auto parsed = parse(text);
-        if (!parsed) return talking() && say(std::move(snapshot), std::string{text});
-        if (!ready()) { notify_("SYNTH private narrator is unavailable on this server"); return true; }
-        switch (parsed->command) {
-        case Command::help: notify_(std::string{help_text()}); (void)refresh(std::move(snapshot)); break;
-        case Command::list: (void)refresh(std::move(snapshot), true); break;
-        case Command::select: (void)select_named(std::move(snapshot), parsed->argument); break;
-        case Command::chorus: (void)talk_chorus(std::move(snapshot)); break;
-        case Command::talk:
-            if (parsed->argument.empty()) (void)set_talking(true);
-            else (void)talk_named(std::move(snapshot), parsed->argument);
-            break;
-        case Command::npcs: (void)set_talking(false); break;
-        case Command::scene: (void)scene(std::move(snapshot)); break;
-        // While a roster narrator is addressed, the transcript pages that narrator's own chain.
-        case Command::transcript: (void)submit_command(std::move(snapshot), protocol_native::NarratorAction::transcript, addressed_narrator_id(), false); break;
-        case Command::older:
-            if (const auto cursor = view().state.next_cursor; !cursor.empty())
-                (void)submit_command(std::move(snapshot), protocol_native::NarratorAction::transcript, addressed_narrator_id(), false, cursor);
-            else notify_("No older transcript page; use /narrator transcript to start again");
-            break;
-        case Command::cancel: (void)cancel(std::move(snapshot)); break;
-        case Command::object: object_command(std::move(snapshot), parsed->argument); break;
-        case Command::retire: (void)retire_named(std::move(snapshot), parsed->argument); break;
-        case Command::accept: (void)answer_offer(std::move(snapshot), true); break;
-        case Command::decline: (void)answer_offer(std::move(snapshot), false); break;
-        case Command::wait: (void)hold_wait(parsed->argument); break;
-        case Command::read: (void)read_aloud(std::move(snapshot), parsed->argument); break;
-        case Command::update_profile: (void)update_profile(std::move(snapshot)); break;
-        }
-        return true;
+        return talking() && say(std::move(snapshot), std::string{text});
     }
 
     // Legacy narrator talking objects (narrator.object.v1) are retired in favour of unified Item NPCs (npc.object.v1).
     void object_command(Snapshot, std::string_view) {
-        notify_("SYNTH talking objects are now Item NPCs: use the Item NPC menu or /npc make <name> | <bio>");
+        notify_("SYNTH talking objects are now Item NPCs: use the Item NPC panel to create one");
     }
 
     // Manual on-demand update of the selected private narrator's dynamic profile (#710).
@@ -446,7 +377,7 @@ public:
     bool hold_wait(std::string_view argument) {
         const auto current = view();
         if (!current.available || !current.loaded || !current.state.selected) {
-            notify_("SYNTH Smart Wait is told by your private narrator; select one first (/narrator list, /narrator select <number>)");
+            notify_("SYNTH Smart Wait is told by your private narrator; select one first in the Narrator tab");
             return false;
         }
         if (std::ranges::find(current.state.triggers, "smart_wait") == current.state.triggers.end()) {

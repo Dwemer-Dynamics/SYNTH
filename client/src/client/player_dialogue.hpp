@@ -20,12 +20,16 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -59,6 +63,33 @@ public:
     enum class TextCommand { text, diary_npc, diary_narrator, diary_player };
 
     static constexpr std::size_t maximum_text_bytes = 4096;
+    // PushToTalk accidental-tap and silence guards: reject recordings shorter than 300ms
+    // or quieter than peak 200 (~ -44 dBFS) before STT upload.
+    static constexpr std::chrono::milliseconds min_ptt_recording{300};
+    static constexpr std::uint32_t silence_peak_threshold{200};
+
+    [[nodiscard]] static bool ptt_recording_too_short(std::chrono::milliseconds elapsed) noexcept {
+        return elapsed < min_ptt_recording;
+    }
+
+    [[nodiscard]] static std::uint32_t wave_peak_amplitude(std::span<const std::byte> wave) noexcept {
+        if (wave.size() <= 44U) return 0;
+        std::uint32_t peak{};
+        for (std::size_t offset = 44U; offset + sizeof(std::int16_t) <= wave.size(); offset += sizeof(std::int16_t)) {
+            std::int16_t sample{};
+            std::memcpy(&sample, wave.data() + offset, sizeof(sample));
+            const auto magnitude = sample == std::numeric_limits<std::int16_t>::min()
+                                       ? 32768U
+                                       : static_cast<std::uint32_t>(sample < 0 ? -sample : sample);
+            if (magnitude > peak) peak = magnitude;
+        }
+        return peak;
+    }
+
+    [[nodiscard]] static bool wave_below_silence_peak(std::span<const std::byte> wave,
+                                                      std::uint32_t threshold = silence_peak_threshold) noexcept {
+        return wave_peak_amplitude(wave) < threshold;
+    }
 
     // A typed turn routed by the session; diary commands carry no text, controls or target.
     struct TextTurn final {
@@ -592,6 +623,10 @@ public:
         return voice_target_ ? voice_target_->form_id : 0;
     }
 
+    [[nodiscard]] const std::optional<integration::PromptTarget>& voice_target() const noexcept {
+        return voice_target_;
+    }
+
     template <class BeginTurn, class Started>
     [[nodiscard]] bool begin_voice_capture(const Snapshot& snapshot, bool suspended, BeginTurn&& begin_turn,
                                            Started&& on_started, const Controls& controls) {
@@ -601,6 +636,7 @@ public:
         const auto started = microphone_.start(120, configuration_.audio.microphone_device);
         if (started) {
             open_mic_passive_recording_ = false;
+            ptt_started_at_ = core::SnapshotClock::now();
             publish_voice_activity();
             voice_turn_ = begin_turn();
             bind_voice_target(snapshot, controls);
@@ -617,6 +653,7 @@ public:
         calibration_.cancel();
         open_mic_passive_recording_ = false;
         open_mic_voice_detected_ = false;
+        ptt_started_at_ = {};
         publish_voice_inactive();
         voice_target_.reset();
         voice_object_.reset();
@@ -705,6 +742,8 @@ public:
             }
             throw;
         }
+        const bool was_open_mic = open_mic_passive_recording_;
+        const auto ptt_started = std::exchange(ptt_started_at_, {});
         open_mic_passive_recording_ = false;
         publish_voice_inactive();
         const auto retained = std::exchange(voice_target_, std::nullopt);
@@ -730,7 +769,32 @@ public:
             notify_("SYNTH voice capture was empty");
             return std::nullopt;
         }
-        const auto controls = voice_controls_;
+        // PushToTalk guards: reject accidental short taps (< 300ms) and silence (< SILENCE_PEAK) before STT upload.
+        if (!was_open_mic && ptt_started != core::SnapshotClock::time_point{}) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                core::SnapshotClock::now() - ptt_started);
+            if (ptt_recording_too_short(elapsed)) {
+                clear_aborted_whisper();
+                return std::nullopt;
+            }
+        }
+        if (wave_below_silence_peak(*wave)) {
+            clear_aborted_whisper();
+            if (!was_open_mic) notify_("SYNTH voice capture was too quiet");
+            return std::nullopt;
+        }
+        auto controls = voice_controls_;
+        // Open Mic loudness speech mode: +-8 dB vs calibrated speaking level sets WHISPER/SHOUT for this turn only.
+        if (was_open_mic && controls.mode == "STANDARD") {
+            const auto rules = open_mic_rules();
+            const auto speech_dbfs = OpenMicRules::waveRmsDbfs(*wave);
+            const auto loudness_mode = OpenMicRules::classifyLoudnessSpeechMode(
+                speech_dbfs, rules.speechLevelDbfs, rules.loudnessSpeechMode);
+            if (!loudness_mode.empty()) {
+                controls.mode = std::string{loudness_mode};
+                if (controls.mode == "WHISPER") mark_whisper_capture(turn, true);
+            }
+        }
         if (object) {
             // The object NPC chosen at the press answers while the same item is still held or within hearing/look range.
             bool located_private = object_private;
@@ -776,9 +840,17 @@ public:
         return result;
     }
 
+    // Optional per-session loudness speech mode configuration.
+    void set_loudness_speech_mode(bool enabled, std::optional<float> speech_level_dbfs = std::nullopt) noexcept {
+        loudness_speech_mode_ = enabled;
+        if (speech_level_dbfs) calibrated_speech_level_dbfs_ = *speech_level_dbfs;
+    }
+
     // The game's own open mic settings with this session's Settings > Conversations values on top.
     [[nodiscard]] OpenMicRules open_mic_rules() const noexcept {
         OpenMicRules rules{.enabled = configuration_.input.open_microphone,
+            .loudnessSpeechMode = loudness_speech_mode_,
+            .speechLevelDbfs = calibrated_speech_level_dbfs_,
             .endDelaySeconds = configuration_.audio.open_mic_end_delay_seconds,
             .sensitivity = configuration_.audio.open_mic_sensitivity};
         if (const auto web = client_.open_mic_settings()) {
@@ -791,6 +863,14 @@ public:
             rules.perMinute = web->per_minute;
         }
         return rules;
+    }
+
+    // Pure echo-tail helper implementing OpenMicRules::NPC_TAIL (300ms post-NPC-audio guard).
+    [[nodiscard]] bool open_mic_npc_active_with_tail(core::SnapshotClock::time_point now, bool npc_speaking,
+                                                     std::chrono::milliseconds tail = OpenMicRules::NPC_TAIL) noexcept {
+        if (npc_speaking) open_mic_npc_audio_until_ = now + tail;
+        return npc_speaking || (open_mic_npc_audio_until_ != core::SnapshotClock::time_point{} &&
+                                now < open_mic_npc_audio_until_);
     }
 
     // Only speech boundaries request a game-thread snapshot; idle/recording frames do no scene work.
@@ -835,9 +915,12 @@ public:
             return {};
         }
         barge_in_.configure(std::chrono::milliseconds{configuration_.audio.barge_in_confirm_ms}, rules.shortestSpeech);
+        // OpenMicRules::NPC_TAIL (300ms): treat NPC audio as still playing briefly after playback stops
+        // so room echo and speaker latency never self-trigger the player's microphone.
+        const bool npc_active = open_mic_npc_active_with_tail(now, npc_speaking, rules.npcTail);
         const auto loud = microphone_.recent_peak() >= rules.sensitivity &&
-            (open_mic_voice_detected_ || !npc_speaking || !rules.ignoreWhileNpcSpeaks);
-        const auto barge_in = open_mic_voice_detected_ ? BargeInGate::Decision{} : barge_in_.sample(now, loud, npc_speaking);
+            (open_mic_voice_detected_ || !npc_active || !rules.ignoreWhileNpcSpeaks);
+        const auto barge_in = open_mic_voice_detected_ ? BargeInGate::Decision{} : barge_in_.sample(now, loud, npc_active);
         if (!open_mic_voice_detected_ && barge_in_.pending()) return {MicrophoneEvent::none, false, barge_in.duck};
         if (barge_in.startTurn) {
             // The limit holds the line back before it can interrupt anyone or be sent for recognition.
@@ -905,29 +988,15 @@ public:
         return result;
     }
 
-    // `/talk <message>` explicitly selects the native conversation-only turn; unmarked text keeps
-    // existing action-capable routing. The prefix is stripped here and never reaches the server.
+    // Admit typed player chat text without parsing invented `/slash` commands (such as /diary or /talk).
+    // A normal line that happens to start with `/` is sent verbatim as player speech.
+    // Optional `speech_override` overrides the speech mode for this single turn without mutating server controls.
     [[nodiscard]] std::optional<TextTurn> admit_text(const core::RuntimeSnapshot& snapshot, std::string text,
                                                      const integration::PromptTarget* retained, bool native_turn_ready,
-                                                     const Controls& current_controls) {
-        if (text == "/diary") return TextTurn{TextCommand::diary_npc};
-        if (text == "/diary narrator") return TextTurn{TextCommand::diary_narrator};
-        if (text == "/diary player") return TextTurn{TextCommand::diary_player};
-        auto intent = protocol_native::TextIntent::unmarked;
-        if (text == "/talk" || text.starts_with("/talk ")) {
-            const auto begin = text.find_first_not_of(" \t\r\n", 5);
-            const auto end = text.find_last_not_of(" \t\r\n");
-            if (begin == std::string::npos) {
-                notify_("SYNTH /talk needs a message: /talk <what you say>");
-                return std::nullopt;
-            }
-            if (!native_turn_ready) {
-                notify_("SYNTH /talk is unavailable: the server did not accept native conversation turns");
-                return std::nullopt;
-            }
-            text = text.substr(begin, end - begin + 1);
-            intent = protocol_native::TextIntent::conversation;
-        }
+                                                     const Controls& current_controls,
+                                                     std::string_view speech_override = {}) {
+        (void)native_turn_ready;
+        constexpr auto intent = protocol_native::TextIntent::unmarked;
         // Everyone is frozen here, at Send, from the acknowledged selection: the paused draft's actor and mode
         // do not apply. Normal keeps the draft's retained actor and controls exactly as before.
         const auto current = current_controls();
@@ -936,6 +1005,45 @@ public:
             ? protocol_native::ControlSelection{retained->conversation_mode, retained->conversation_model_slot, {}, 0,
                 retained->conversation_mode == "NARRATOR" ? std::string{} : current.model_mode}
             : current;
+        if (!speech_override.empty() && controls.mode != "NARRATOR" && controls.mode != "INJECTION_LOG") {
+            if (speech_override == "whisper" || speech_override == "WHISPER") controls.mode = "WHISPER";
+            else if (speech_override == "close" || speech_override == "CLOSE") controls.mode = "CLOSE";
+            else if (speech_override == "normal" || speech_override == "STANDARD") controls.mode = "STANDARD";
+            else if (speech_override == "shout" || speech_override == "SHOUT") controls.mode = "SHOUT";
+            else if (speech_override == "CHEATMODE" || speech_override == "obey") controls.mode = "CHEATMODE";
+            else if (speech_override == "AUTOCHAT") controls.mode = "AUTOCHAT";
+            else if (speech_override == "DIRECTOR") controls.mode = "DIRECTOR";
+        } else if (speech_override.empty() && !everyone && controls.mode != "NARRATOR" && controls.mode != "INJECTION_LOG") {
+            // Per-line chat prefix shortcuts (never permanently mutate server controls):
+            // '#' -> Cheat Mode (compliance "obey"), '**' -> Auto Chat, '>' -> Director.
+            constexpr std::string_view ws{" \t\r\n\v\f"};
+            const auto first = text.find_first_not_of(ws);
+            if (first != std::string::npos) {
+                const auto view = std::string_view{text}.substr(first);
+                const auto trim_rest = [&](std::size_t prefix_len) -> std::optional<std::string> {
+                    const auto body = view.substr(prefix_len);
+                    const auto b = body.find_first_not_of(ws);
+                    if (b == std::string_view::npos) return std::nullopt;
+                    return std::string{body.substr(b)};
+                };
+                if (view.starts_with("#")) {
+                    if (auto stripped = trim_rest(1)) {
+                        controls.mode = "CHEATMODE";
+                        text = std::move(*stripped);
+                    }
+                } else if (view.starts_with("**")) {
+                    if (auto stripped = trim_rest(2)) {
+                        controls.mode = "AUTOCHAT";
+                        text = std::move(*stripped);
+                    }
+                } else if (view.starts_with(">")) {
+                    if (auto stripped = trim_rest(1)) {
+                        controls.mode = "DIRECTOR";
+                        text = std::move(*stripped);
+                    }
+                }
+            }
+        }
         const auto make_object_turn = [&](context::TargetContext object, bool is_priv) {
             if (is_priv) {
                 controls.direct = true;
@@ -979,14 +1087,6 @@ public:
         auto selected = conversation_target(snapshot, controls, everyone || automatic ? nullptr : retained, &nearby, automatic);
         bool fallback = retained ? retained->nearest_fallback : nearby;
         const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";
-        if (intent == protocol_native::TextIntent::conversation && controls.mode == "AUTOCHAT") {
-            notify_("SYNTH /talk is not available in Auto Chat; nothing was sent");
-            return std::nullopt;
-        }
-        if (intent == protocol_native::TextIntent::conversation && untargeted) {
-            notify_("SYNTH /talk needs a targeted conversation mode, not " + controls.mode);
-            return std::nullopt;
-        }
         if (!selected && !untargeted) {
             bool fallback_private{};
             if (auto nearest_obj = nearest_object_npc_target(snapshot, controls, intent, retained, &fallback_private)) {
@@ -1503,7 +1603,8 @@ private:
                 (configuration_.activation.include_hostile || !actor.hostile_to_player()) &&
                 (configuration_.behavior.enable_combat_dialogue || !actor.in_combat()) &&
                 targeting::automatic_actor_class_supported(actor.race(), configuration_.activation.include_creatures) &&
-                targeting::player_speech_audible(range, targeting::distance(origin, actor.position()));
+                targeting::player_speech_audible(range, targeting::distance(origin, actor.position()),
+                                                 actor.hearing_path_clear());
         };
         // Everyone ignores crosshair, ray and gaze. Its one transport anchor must be an actual Standard/Shout hearer
         // under the nearby rules, from both the selection origin and the body pose the published context measures.
@@ -1512,7 +1613,8 @@ private:
             (everyone && !protocol_native::everyone_audience_mode(controls.mode))) return {};
         const auto everyone_hearer = [&](const core::ActorSnapshot& actor) {
             return nearby_eligible(actor) &&
-                targeting::player_speech_audible(range, targeting::distance(snapshot.player_pose().position(), actor.position()));
+                targeting::player_speech_audible(range, targeting::distance(snapshot.player_pose().position(), actor.position()),
+                                                 actor.hearing_path_clear());
         };
         if (retained) {
             if (retained->session.is_cancelled() || retained->session.generation() != snapshot.generation()) return {};
@@ -1679,8 +1781,12 @@ private:
     protocol_native::ControlSelection voice_controls_;
     core::SnapshotClock::time_point open_mic_started_at_{};
     core::SnapshotClock::time_point open_mic_last_voice_at_{};
+    core::SnapshotClock::time_point open_mic_npc_audio_until_{};
+    core::SnapshotClock::time_point ptt_started_at_{};
     bool open_mic_voice_detected_{};
     bool open_mic_passive_recording_{};
+    bool loudness_speech_mode_{};
+    std::optional<float> calibrated_speech_level_dbfs_{};
     std::atomic_bool voice_active_{};
     std::optional<AutoChatWatch> autochat_;
     std::uint64_t autochat_sequence_{};

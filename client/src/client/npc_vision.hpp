@@ -56,6 +56,13 @@ public:
         if (replied_.size() < MAX_TRIED && replied_.insert(lowercase(actor)).second) tried_.erase(lowercase(actor));
     }
 
+    // Follower equipment or Power Armor changed: clear both known_ and tried_ so BackgroundVision refreshes it.
+    void invalidate(const std::string& actor) {
+        const auto id = lowercase(actor);
+        known_.erase(id);
+        tried_.erase(id);
+    }
+
     // Notes where the player stands and picks the candidate of this snapshot.
     void observe(const core::RuntimeSnapshot& snapshot, Clock::time_point now) {
         candidate_.reset();

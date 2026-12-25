@@ -6,10 +6,23 @@
 
 #include <algorithm>
 #include <cstring>
+#include <mutex>
+#include <random>
 #include <thread>
 
 namespace synth::client {
 namespace {
+
+std::chrono::milliseconds pick_turn_delay() noexcept {
+    try {
+        static std::mutex rng_mutex;
+        static std::mt19937 rng{std::random_device{}()};
+        std::scoped_lock lock{rng_mutex};
+        return std::chrono::milliseconds{std::uniform_int_distribution<int>{2000, 3000}(rng)};
+    } catch (...) {
+        return std::chrono::milliseconds{2500};
+    }
+}
 
 // Hash the exact wire bytes, including embedded zeros in binary digests.
 media_fetch::Bytes bytes(std::string_view argValue) {
@@ -21,7 +34,7 @@ media_fetch::Bytes bytes(std::string_view argValue) {
 
 // Give filler its own cancellation source under the submitting turn.
 FillerTurn::FillerTurn(core::CancellationToken argParent, std::string argKey)
-    : stop(argParent), key(std::move(argKey)) {}
+    : stop(argParent), key(std::move(argKey)), due(submitted + pick_turn_delay()) {}
 
 // Verify both request ownership and audio integrity before copying any samples.
 // Only canonical mono PCM16 can go straight to playback without conversion.
@@ -62,14 +75,26 @@ std::shared_ptr<FillerTurn> FillerTurn::prepare(std::string_view argWire, std::s
         };
         const auto* payload = event.find("payload");
         const auto* caps = event.find("capabilities");
-        if (!payload || !caps || !matches(event,"type","input_text") || !matches(event,"protocol_version",std::uint64_t{2}) ||
-            !matches(event,"session_id",std::string{argSession}) || !matches(event,"request_id",std::string{argRequest}) ||
-            !matches(event,"turn_id",std::string{argTurn}) || !matches(event,"generation",std::uint64_t{argParent.generation().value()}) ||
-            !matches(event,"context_sequence",argSequence) || !matches(*payload,"intent","conversation")) return {};
-        for (const auto& [name,value] : payload->as_object()) {
-            if (name == "control") {
-                if (value.find("mode") && !matches(value,"mode","STANDARD")) return {};
-            } else if (name != "text" && name != "intent" && name != "conversation_id") return {};
+        const bool is_text = matches(event, "type", "input_text");
+        const bool is_voice = matches(event, "type", "input_voice");
+        if (!payload || !caps || (!is_text && !is_voice) || !matches(event, "protocol_version", std::uint64_t{2}) ||
+            !matches(event, "session_id", std::string{argSession}) || !matches(event, "request_id", std::string{argRequest}) ||
+            !matches(event, "turn_id", std::string{argTurn}) || !matches(event, "generation", std::uint64_t{argParent.generation().value()}) ||
+            !matches(event, "context_sequence", argSequence)) return {};
+        if (const auto* intent = payload->find("intent");
+            intent && (!intent->is_string() || (intent->as_string() != "conversation" && intent->as_string() != "unmarked"))) {
+            return {};
+        }
+        const auto ordinary_mode = [](std::string_view mode) {
+            return mode == "STANDARD" || mode == "WHISPER" || mode == "CLOSE" || mode == "SHOUT";
+        };
+        if (const auto* ctrl = payload->find("control"); ctrl && ctrl->is_object()) {
+            if (const auto* mode = ctrl->find("mode"); !mode || !mode->is_string() || !ordinary_mode(mode->as_string())) {
+                return {};
+            }
+            if (const auto* audience = ctrl->find("audience"); audience && audience->is_string() && audience->as_string() != "normal") {
+                return {};
+            }
         }
         for (const auto* cap : {"dialogue.native_turn","dialogue.turn_ownership","dialogue.filler.v1"})
             if (std::ranges::find(caps->as_array(), json::Value{cap}) == caps->as_array().end()) return {};
@@ -109,12 +134,15 @@ void FillerTurn::receive(const HttpResult& argResult) {
 
 // Recheck the exact live owner before spending the slot.
 // A failed eligibility check permanently retires this offer.
+// Wait until the randomized 2000-3000ms fillerDue time BEFORE claiming so samples are never dropped early.
 bool FillerTurn::claim(const core::CancellationToken& argCurrent, std::uint64_t argGeneration, bool argEligible) noexcept {
     if (!argEligible || !token.child_of(argCurrent) || token.is_cancelled() || token.generation().value() != argGeneration) {
         cancel();
         return false;
     }
-    return Clock::now() < deadline && ready.exchange(false);
+    const auto now = Clock::now();
+    if (now < due) return false;
+    return now < deadline && ready.exchange(false);
 }
 
 }  // namespace synth::client

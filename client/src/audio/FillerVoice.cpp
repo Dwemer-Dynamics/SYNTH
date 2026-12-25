@@ -1,9 +1,47 @@
 // Borrow the already running engine without taking a speech queue slot or a presentation lease.
+// Filler cadence: randomized 2000-3000ms delay after submission,
+// per-slot cooldown, deduplication against immediate lastFiller, and instant cancel on real TTS.
 #include "audio/native_playback.hpp"
+
+#include <random>
+#include <unordered_map>
 
 namespace synth::audio {
 
 using namespace std::chrono_literals;
+
+namespace {
+
+std::mutex g_filler_schedule_mutex;
+std::unordered_map<const FillerVoice*, std::chrono::milliseconds> g_filler_delays;
+
+std::chrono::milliseconds pick_filler_delay() noexcept {
+    try {
+        std::scoped_lock lock{g_filler_schedule_mutex};
+        static std::mt19937 rng{std::random_device{}()};
+        return std::chrono::milliseconds{std::uniform_int_distribution<int>{2000, 3000}(rng)};
+    } catch (...) {
+        return 2500ms;
+    }
+}
+
+std::chrono::milliseconds delay_for(const FillerVoice* slot) noexcept {
+    std::scoped_lock lock{g_filler_schedule_mutex};
+    const auto it = g_filler_delays.find(slot);
+    return it != g_filler_delays.end() ? it->second : 2000ms;
+}
+
+void set_delay_for(const FillerVoice* slot, std::chrono::milliseconds delay) noexcept {
+    std::scoped_lock lock{g_filler_schedule_mutex};
+    g_filler_delays[slot] = delay;
+}
+
+void clear_delay_for(const FillerVoice* slot) noexcept {
+    std::scoped_lock lock{g_filler_schedule_mutex};
+    g_filler_delays.erase(slot);
+}
+
+}  // namespace
 
 void FillerVoice::clear() noexcept {
     if (voice) {
@@ -13,14 +51,17 @@ void FillerVoice::clear() noexcept {
     }
     samples.clear();
     armed.store(false);
+    clear_delay_for(this);
 }
 
 void FillerVoice::retire(std::uint64_t argGeneration, Clock::time_point argNow) noexcept {
     if (!armed.load()) return;
     XAUDIO2_VOICE_STATE state{};
     if (voice) voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+    const auto due = submitted + delay_for(this);
+    // Allow full randomized 2000-3000ms FillerTurn window plus admission grace.
     if (turn.is_cancelled() || turn.generation().value() != argGeneration ||
-        argNow >= submitted + (voice ? 4s : 3s) || (voice && !state.BuffersQueued)) {
+        argNow >= (voice ? submitted + 4500ms : submitted + 4000ms) || (voice && !state.BuffersQueued)) {
         clear();
     }
 }
@@ -58,6 +99,7 @@ bool NativeAudioPlayback::arm_filler(const core::CancellationToken& turn, bool d
         engine_state_ != EngineState::ready || now < filler_.nextAllowed) return false;
     filler_.turn = turn;
     filler_.submitted = now;
+    set_delay_for(&filler_, pick_filler_delay());
     filler_.armed.store(true);
     return true;
 }
@@ -69,7 +111,9 @@ bool NativeAudioPlayback::start_filler(const core::CancellationToken& turn, std:
     if (!lock || !filler_.turn.same_owner(turn) || !generation || filler_.voice) return false;
     const auto now = core::SnapshotClock::now();
     filler_.retire(generation, now);
-    if (!filler_.armed.load() || now < filler_.submitted + 2s) return false;
+    // FillerTurn already gates on its randomized 2000-3000ms due time; enforce only the 2000ms floor here so
+    // a claimed sample is never discarded by a mismatched per-slot roll.
+    if (!filler_.armed.load() || now < filler_.submitted + 2000ms) return false;
     if (terminal_ || paused_ || duck_ < 1.0F || active_ || !queued_.empty() ||
         engine_state_ != EngineState::ready || !std::isfinite(volume) || volume <= 0 || volume > 1 ||
         samples.mono16k.empty() || samples.mono16k.size() > 16000 ||
@@ -88,7 +132,7 @@ bool NativeAudioPlayback::start_filler(const core::CancellationToken& turn, std:
     buffer.pAudioData = reinterpret_cast<const BYTE*>(filler_.samples.data());
     if (FAILED(engine_->CreateSourceVoice(&filler_.voice, &format)) || !filler_.voice ||
         FAILED(filler_.voice->SetVolume(volume)) || FAILED(filler_.voice->SubmitSourceBuffer(&buffer)) ||
-        turn.is_cancelled() || core::SnapshotClock::now() >= filler_.submitted + 3s ||
+        turn.is_cancelled() || core::SnapshotClock::now() >= filler_.submitted + 4000ms ||
         FAILED(filler_.voice->Start())) {
         filler_.clear();
         return false;

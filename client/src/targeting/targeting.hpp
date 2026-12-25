@@ -145,12 +145,18 @@ struct SelectionBounds final {
     }
 };
 
-// Reuse SYNTH's established mode distances for both recipient selection and audience capture.
-// Sneaking halves player speech and hearing range across all modes (including WHISPER/CLOSE 200 -> 100).
+// Scale hearing radius proportionally by speech mode
+// (whisper = 0.35x, close = 0.20x, normal = 1.0x, shout = 2.0x) and halve when sneaking.
 [[nodiscard]] inline double conversation_range(double base, std::string_view mode, bool sneaking = false) noexcept {
-    const double range = (mode == "WHISPER" || mode == "CLOSE")
-        ? 200.0
-        : (mode == "SHOUT" ? base * 2.0 : base);
+    double scale = 1.0;
+    if (mode == "WHISPER" || mode == "whisper") {
+        scale = 0.35;
+    } else if (mode == "CLOSE" || mode == "close") {
+        scale = 0.20;
+    } else if (mode == "SHOUT" || mode == "shout") {
+        scale = 2.0;
+    }
+    const double range = base * scale;
     return sneaking ? range * 0.5 : range;
 }
 
@@ -161,12 +167,14 @@ struct SelectionBounds final {
         (actor_distance <= proximity || line_of_sight.value_or(false));
 }
 
-// Speech hearing uses the configured radius in the captured physical area. Camera
-// direction/unknown visual LOS must not shrink it to the automatic activation radius.
-// This is proximity hearing, not an occlusion measurement.
-[[nodiscard]] inline bool player_speech_audible(double range, double actor_distance) noexcept {
+// Wall-occlusion hearing: within half the hearing radius NPCs always hear even
+// through walls; between half and full radius a clear line of sight (has_los) is required.
+// Unsampled has_los (nullopt, e.g. VR/offline) preserves proximity hearing up to range.
+[[nodiscard]] inline bool player_speech_audible(double range, double actor_distance,
+                                                std::optional<bool> has_los = std::nullopt) noexcept {
     return std::isfinite(range) && range > 0 && std::isfinite(actor_distance) &&
-        actor_distance >= 0 && actor_distance <= range;
+        actor_distance >= 0 && actor_distance <= range &&
+        (actor_distance <= range * 0.5 || has_los.value_or(true));
 }
 
 [[nodiscard]] inline bool snapshot_identity_matches(const core::RuntimeSnapshot& snapshot,
@@ -482,9 +490,7 @@ private:
     for (const auto& actor : snapshot.actors()) {
         const auto range = distance(snapshot.player_pose().position(), actor.position());
         if (!eligible(actor) || !actor.conversation_area_available() || (selected && selected(actor)) ||
-            range > hearing_distance) continue;
-        // Standard and Shout: beyond half the distance a sampled wall blocks hearing; unsampled keeps today's rule.
-        if (!narrow && range > hearing_distance * 0.5 && actor.hearing_path_clear() == false) continue;
+            !player_speech_audible(hearing_distance, range, actor.hearing_path_clear())) continue;
         bystanders.emplace_back(range, &actor);
     }
     std::ranges::stable_sort(bystanders, {}, &std::pair<double, const core::ActorSnapshot*>::first);

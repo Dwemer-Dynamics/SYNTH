@@ -7,6 +7,7 @@
 
 #include "fallout/fallout_runtime.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <span>
 #include <vector>
@@ -19,6 +20,8 @@ namespace synth {
 
         // Most actors held at once; more are not held, so the per-frame work stays bounded.
         static constexpr std::size_t MAX_HELD = 8;
+        // Pre-reply mute hold duration armed immediately when a player line is sent.
+        static constexpr std::chrono::seconds REPLY_WAIT{45};
 
         struct Held {
             runtime::RuntimeActorIdentity actor;
@@ -36,6 +39,21 @@ namespace synth {
         // Keeps argActor silent until argUntil. The player (form 0x14) is never held. Extends an existing
         // hold; never shortens it.
         void hold(const runtime::RuntimeActorIdentity& argActor, Clock::time_point argUntil);
+
+        // Immediately arms a pre-reply vanilla voice mute when a player line is sent to argActor, so the
+        // addressed NPC does not bark vanilla lines while waiting for the LLM/TTS reply to begin.
+        void holdForReply(const runtime::RuntimeActorIdentity& argActor, Clock::time_point argNow = Clock::now()) {
+            hold(argActor, argNow + REPLY_WAIT);
+        }
+
+        // Releases a single actor's hold early (request refused, end_conversation, or reply handed off).
+        void release(const runtime::RuntimeActorIdentity& argActor) noexcept {
+            std::erase_if(held, [&argActor](const Held& argHeld) {
+                return argHeld.actor.form_id == argActor.form_id &&
+                       argHeld.actor.origin_plugin == argActor.origin_plugin &&
+                       argHeld.actor.playthrough_id == argActor.playthrough_id;
+            });
+        }
 
         // Drops holds that have run out and returns the rest, for the adapter to silence this frame.
         [[nodiscard]] std::span<const Held> active(Clock::time_point argNow);

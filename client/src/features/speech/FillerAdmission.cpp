@@ -6,11 +6,11 @@
 
 namespace synth::client {
 
-// Each native host needs its own microphone, player speech and device interruption proof.
+// Enable optional cached filler playback for both Flat and VR lanes (gated by session config and server capability).
 bool FillerAdmission::available(core::RuntimeVariant argVariant) noexcept {
     switch (argVariant) {
-    case core::RuntimeVariant::flat: return false;
-    case core::RuntimeVariant::vr: return false;
+    case core::RuntimeVariant::flat: return true;
+    case core::RuntimeVariant::vr: return true;
     }
     return false;
 }

@@ -672,10 +672,9 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertLess(rejected.index("push_notification("), rejected.index("return false;"))
         self.assertLess(refusal, queue.index("begin_player_turn("))
         self.assertIn("const auto controls = retained_controls.value_or(server_control_.state().selection);", queue)
-        # Only a comparison for retained conversation filler may mention Standard.
-        filler = 'controls.mode == "STANDARD" && controls.audience == protocol_native::AudienceIntent::normal'
-        self.assertIn(filler, queue.split("if (FillerAdmission::available(filler_variant_) && retained_controls &&", 1)[1].split("{", 1)[0])
-        self.assertNotIn('"STANDARD"', queue.replace(filler, "", 1))
+        # Auto Chat refuses external Ask without rerouting to Standard; filler admission goes through filler_admissible().
+        self.assertIn("filler_admissible(controls, actor_key(target))", queue)
+        self.assertNotIn('"STANDARD"', queue)
         self.assertIn("if (retained_controls) dialogue_.watch_autochat(", queue)
         # A text-only queued caption keeps the watched flow busy.
         probe = session[session.index("autochat_departure_probe(") : session.index("void submit_autochat_departure(")]
@@ -731,7 +730,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
                 self.assertIn(section, shipped)
         # Unbound is the shipped default for every hotkey.
         hotkeys = shipped.split("[Hotkeys]", 1)[1].split("[AutoActivate]", 1)[0]
-        bindings = [line for line in hotkeys.splitlines() if "=" in line]
+        bindings = [line for line in hotkeys.splitlines() if "=" in line and not line.lstrip().startswith(";")]
         self.assertEqual(len(bindings), 12)
         for line in bindings:
             with self.subTest(line=line):
@@ -940,7 +939,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         recording = dialogue.split("std::optional<VoiceTurn> end_voice_capture(", 1)[1].split("pump_open_microphone(", 1)[0]
         self.assertIn("std::exchange(voice_target_, std::nullopt)", recording)
         self.assertIn("conversation_target(*snapshot, controls, &*retained,", recording)
-        self.assertIn("const auto controls = voice_controls_", recording)
+        self.assertIn("auto controls = voice_controls_;", recording)
         self.assertIn("std::exchange(voice_turn_, {})", recording)
         self.assertIn('const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";', recording)
         missing = recording.split("if (!selected && !untargeted) {", 1)[1].split("}", 1)[0]
@@ -1716,7 +1715,7 @@ class WaitPackageGates(unittest.TestCase):
                       'snapshot.generation() != session_.generation()', 'retained->matches(actor)', 'eligible(actor)', 'maximum_distance'):
             self.assertIn(guard, retained)
         self.assertIn('return {}; // Never silently retarget', retained)
-        self.assertIn('request_npc_diary(std::move(snapshot), retained)', session)
+        self.assertIn('bool request_npc_diary(Snapshot snapshot, const integration::PromptTarget* retained = nullptr)', session)
 
     def test_chat_dispatch_and_control_retirement_have_one_owner(self):
         menu = read('src/ui/menu_framework_ui.hpp')
@@ -1874,9 +1873,15 @@ class ReadableNoteGates(unittest.TestCase):
                       "request->vr_equipment, request->vr_exchange, request->vr_wait, request->vr_npc_actions, request->vr_combat_awareness);",
                       " ".join(read("src/client/plugin_session_host.hpp").split()))
         submit = read("src/client/plugin_session.hpp").split("[[nodiscard]] bool submit_text(Snapshot snapshot", 1)[1].split("// One-shot integrations", 1)[0]
-        self.assertLess(submit.index("ReadableNotes::parse(text)"), submit.index("PrivateNarrator::parse(text)"))
-        self.assertLess(submit.index("ReadableNotes::parse(text)"), submit.index("dialogue_.admit_text("))
+        # Invented /slash chat parsers must stay removed; UI calls share_recent_note(), hypnosis_apply(), etc. directly.
+        self.assertNotIn("ReadableNotes::parse(", submit)
+        self.assertNotIn("PrivateNarrator::parse(", submit)
+        self.assertNotIn("HypnosisCommand::parse(", submit)
+        self.assertNotIn("ObjectNpcs::parse(", submit)
+        self.assertNotIn("NamedPlaceCommand::parse(", submit)
+        self.assertIn("dialogue_.admit_text(", submit)
         session = read("src/client/plugin_session.hpp")
+        self.assertIn("bool share_recent_note(", session)
         self.assertIn("return dialogue_.selected_target(snapshot, false, &target).has_value();", session.split("ReadableNotes notes_{", 1)[1].split("}}};", 1)[0])
         self.assertIn("ReadableNotes::Recipient{std::move(actor), *retained, current_controls()()}", session)
         # A hard halt keeps the generation: a retiring session that saw any read taints its replacement.

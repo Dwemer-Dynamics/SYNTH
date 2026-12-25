@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <functional>
 #include <future>
@@ -26,6 +27,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -125,12 +127,13 @@ public:
     // Bind subject/context and freeze pixels on the pump; encode/hash/upload only on the worker.
     // `pointed` resolves the session's pointed subject for "npc_portrait"; `begin_turn` replaces the
     // player turn for "describe". Each is invoked at most once, during this call.
+    // Automatic background portraits MUST supply an isolated Afterglow frame (never raw window capture).
     template <class Pointed, class BeginTurn>
     [[nodiscard]] bool submit(Snapshot snapshot, std::string interaction_mode, Pointed&& pointed, BeginTurn&& begin_turn,
                               core::CancellationToken automatic = {}, media_capture::WindowReader read_window = nullptr,
                               IsolatedFrame isolated = {}) {
         const bool background_portrait = automatic.generation().valid();
-        if (background_portrait && (!read_window || interaction_mode != "npc_portrait" || !automatic.child_of(session_) ||
+        if (background_portrait && (!isolated.image || interaction_mode != "npc_portrait" || !automatic.child_of(session_) ||
             automatic.is_cancelled() || !snapshot || snapshot->variant() != core::RuntimeVariant::flat || active())) return false;
         if (!snapshot || snapshot->generation() != session_.generation() || !client_.ready() ||
             terminal_.load(std::memory_order_acquire) ||
@@ -138,12 +141,12 @@ public:
             return false;
         }
         const bool player_portrait = interaction_mode == "player_portrait";
-        if (isolated.image && (background_portrait || (interaction_mode != "npc_portrait" && !player_portrait) ||
+        if (isolated.image && ((interaction_mode != "npc_portrait" && !player_portrait) ||
             snapshot->variant() != core::RuntimeVariant::flat || !client_.isolated_portrait_ready() ||
             !isolated.current)) return false;
         // Admission is game-thread-only; a worker only releases this lifetime counter.
         if (visual_tasks_.load(std::memory_order_acquire) != 0) {
-            if (!player_portrait) notify_("SYNTH PipVision capture is still processing");
+            if (!player_portrait && !background_portrait) notify_("SYNTH PipVision capture is still processing");
             return false;
         }
         std::optional<protocol_native::Identity> subject;
@@ -229,7 +232,7 @@ public:
     // Game thread only. Cancel the portrait child without interrupting its dialogue turn.
     void cancel_isolated_upload() noexcept {
         if (isolated_upload_) {
-            if (visual_tasks_.load() != 0) isolated_upload_->cancel();
+            if (active()) isolated_upload_->cancel();
             isolated_upload_.reset();
         }
     }
@@ -240,6 +243,27 @@ public:
     // Game thread: the server's reason for not describing the last npc_view capture, once.
     enum class ViewRefusal : std::uint8_t { none, fresh, limit };
     [[nodiscard]] ViewRefusal take_view_refusal() noexcept { return view_refusal_.exchange(ViewRefusal::none); }
+
+    // Game thread (BackgroundVision follower equipment invalidation): computes a stable worn-equipment
+    // fingerprint per teammate/follower and returns the lowercase server NPC keys ("playthrough|plugin|0xform")
+    // whose equipment or Power Armor state changed since the prior observation.
+    [[nodiscard]] std::vector<std::string> observe_follower_equipment(const core::RuntimeSnapshot& snapshot) {
+        std::vector<std::string> changed;
+        for (const auto& actor : snapshot.actors()) {
+            if (!actor.teammate() || actor.form_id() == 0 || actor.form_id() == 0x14 ||
+                actor.origin_plugin().empty() || actor.playthrough_id().empty()) continue;
+            auto key = follower_vision_key(actor);
+            auto fp = equipment_fingerprint(actor);
+            auto [it, inserted] = follower_equipment_.try_emplace(key, fp);
+            if (!inserted && it->second != fp) {
+                it->second = std::move(fp);
+                changed.push_back(std::move(key));
+            }
+        }
+        return changed;
+    }
+
+    void clear_follower_equipment_cache() noexcept { follower_equipment_.clear(); }
 
 private:
     // A capture that shows no notice on success and asks for no reaction.
@@ -399,9 +423,11 @@ private:
             if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) notify_("SYNTH PipVision capture context failed: " + context_outcome.detail);
             return std::nullopt;
         }
+        // Isolated Afterglow portraits omit only_if_missing because CaptureProcessor::validateIsolatedPortrait
+        // rejects only_if_missing on perspective="isolated" (AutoPortraits already verified missing status).
         const auto outcome = client_.send_visual_capture(
             frozen.interaction_mode, frozen.perspective, media, frozen.world, frozen.subject, frozen.nearby,
-            stopped, context_outcome.context_binding, action_id, background_portrait, isolated);
+            stopped, context_outcome.context_binding, action_id, background_portrait && !frozen.isolated, isolated);
         if (outcome.status != RequestStatus::complete) {
             if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) notify_("SYNTH PipVision failed: " + outcome.detail);
             return std::nullopt;
@@ -458,6 +484,34 @@ private:
         return static_cast<std::uint64_t>(configuration_.behavior.ai_response_timeout_seconds) * 1000ULL;
     }
 
+    [[nodiscard]] static std::string follower_vision_key(const core::ActorSnapshot& actor) {
+        char form[16]{};
+        std::snprintf(form, sizeof(form), "0x%08x", actor.form_id());
+        std::string key = actor.playthrough_id() + "|" + actor.origin_plugin() + "|" + form;
+        std::ranges::transform(key, key.begin(), [](unsigned char c) {
+            return static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
+        });
+        return key;
+    }
+
+    [[nodiscard]] static std::string equipment_fingerprint(const core::ActorSnapshot& actor) {
+        std::string fp = actor.in_power_armor() ? "pa:1" : "pa:0";
+        if (actor.inventory_observation() == "unavailable") return fp;
+        std::vector<std::string> worn;
+        for (const auto& item : actor.inventory()) {
+            if (!item.equipped) continue;
+            char buf[32]{};
+            std::snprintf(buf, sizeof(buf), "%08x", item.form_id);
+            worn.push_back(item.origin_plugin + ":" + buf);
+        }
+        std::ranges::sort(worn);
+        for (const auto& entry : worn) {
+            fp.push_back('|');
+            fp += entry;
+        }
+        return fp;
+    }
+
     const config::Config& configuration_;
     SynthClient& client_;
     tasks::TaskLanes& network_;
@@ -475,6 +529,7 @@ private:
     // A cancelled automatic upload may drain while a manual capture takes priority.
     std::atomic_size_t visual_tasks_{}, automatic_tasks_{};
     std::atomic<ViewRefusal> view_refusal_{ViewRefusal::none};
+    std::unordered_map<std::string, std::string> follower_equipment_;
 };
 
 }  // namespace synth::client

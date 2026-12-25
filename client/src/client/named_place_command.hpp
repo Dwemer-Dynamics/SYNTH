@@ -58,29 +58,28 @@ public:
     NamedPlaceCommand(const NamedPlaceCommand&) = delete;
     NamedPlaceCommand& operator=(const NamedPlaceCommand&) = delete;
 
-    // Text starting with the `/place` word is a command: trimmed, split on the first " | " into a name of 1 to 80 and a
-    // description of up to 1000 characters of UTF-8 text without control characters. Other text is not a command.
-    [[nodiscard]] static std::optional<Command> parse(std::string_view text) {
-        constexpr std::string_view space{" \t\r\n\v\f"}, token{"/place"};
+    // Direct native UI builder (no `/place` chat string parsing).
+    [[nodiscard]] static Command make_command(std::string_view raw_name, std::string_view raw_description = {}) {
+        constexpr std::string_view space{" \t\r\n\v\f"};
         const auto trim = [&](std::string_view value) {
             const auto begin = value.find_first_not_of(space);
             return begin == std::string_view::npos ? std::string_view{} : value.substr(begin, value.find_last_not_of(space) - begin + 1);
         };
-        text = trim(text);
-        if (!text.starts_with(token) || (text.size() > token.size() && space.find(text[token.size()]) == std::string_view::npos))
-            return std::nullopt;
-        const auto rest = trim(text.substr(token.size()));
-        const auto bar = rest.find(" | ");
-        const auto name = trim(rest.substr(0, bar));
-        const auto description = bar == std::string_view::npos ? std::string_view{} : trim(rest.substr(bar + 3));
+        const auto name = trim(raw_name);
+        const auto description = trim(raw_description);
         if (name.empty() || !clean(name, max_name_characters) || !clean(description, max_description_characters)) return Command{};
         return Command{false, std::string{name}, std::string{description}};
+    }
+
+    // Direct native UI entry point: name the spot the player stands on (outdoors only).
+    void name_here(std::string_view name, std::string_view description = {}) {
+        start(make_command(name, description));
     }
 
     // Game thread: show the help, or send the request when the server granted place names and none is in flight.
     void start(Command command) {
         if (command.help) {
-            notify_("Use /place <name> or /place <name> | <short description> to name the spot you stand on (outdoors only)");
+            notify_("Provide a place name (1-80 characters) and optional description (up to 1000 characters) outdoors");
             return;
         }
         if (!client_.place_names_ready() || terminal_.load(std::memory_order_acquire)) {
