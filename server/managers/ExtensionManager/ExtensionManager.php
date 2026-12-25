@@ -6,7 +6,7 @@ namespace Synth\Managers\ExtensionManager;
 
 foreach (['Hooks', 'HookResults', 'ExtensionInterface', 'DeferredEventSink', 'ExtensionStoreInterface', 'ExtensionStore',
     'DatabaseExtensionStore', 'MigrationChecker', 'ExtensionDatabase', 'ExtensionMigrator', 'ExtensionAutomations', 'ExtensionContext', 'ExtensionRegistrar',
-    'ExtensionRoute', 'GuardedWorker', 'ManifestValidator', 'ExtensionState', 'FileEventQueue'] as $__file) require_once __DIR__.'/'.$__file.'.php';
+    'ExtensionRoute', 'GuardedWorker', 'SettingsInvalidException', 'ExtensionSettings', 'ManifestValidator', 'ExtensionState', 'FileEventQueue'] as $__file) require_once __DIR__.'/'.$__file.'.php';
 unset($__file);
 require_once dirname(__DIR__, 2).'/workers/WorkerInterface.php';
 require_once dirname(__DIR__, 2).'/workers/WorkerLimits.php';
@@ -41,9 +41,11 @@ final class ExtensionManager
     private ExtensionState $state;
     /** @var callable */
     private $logger;
+    /** @var (callable(string): bool)|null */
+    private $wakePublisher;
 
     public function __construct(private string $root, ?string $stateFile = null, private ?DeferredEventSink $sink = null,
-        ?callable $logger = null)
+        ?callable $logger = null, ?callable $wakePublisher = null)
     {
         $this->root = rtrim($root, '/\\');
         $this->state = new ExtensionState($stateFile ?? $this->root.'/conf/extensions.json');
@@ -51,6 +53,7 @@ final class ExtensionManager
             require_once dirname(__DIR__, 2).'/lib/autoload.php';
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'ExtensionManager', $message);
         };
+        $this->wakePublisher = $wakePublisher;
     }
 
     // ---- Entry points for the frozen legacy call sites. Never throw; no-op without enabled extensions. ----
@@ -192,6 +195,18 @@ final class ExtensionManager
         }
     }
 
+    // Fires an inline event only for one owning enabled extension (never deferred, never delivered to other extensions).
+    public function notifyFor(string $id, string $hook, array $payload): void
+    {
+        if (!in_array($hook, Hooks::EVENTS, true) || in_array($hook, Hooks::DEFERRABLE, true)) {
+            throw new \InvalidArgumentException("not_an_inline_event:{$hook}");
+        }
+        if (!in_array($id, $this->state->read()['enabled'], true)) {
+            return;
+        }
+        $this->runEvent($id, $hook, $payload, true);
+    }
+
     // Queued delivery by the ExtensionEvents worker has no synchronous time budget. Returns
     // false when the extension has no enabled handler for the hook (disabled or removed since the event was queued).
     public function deliver(string $extensionId, string $hook, array $payload): bool
@@ -249,7 +264,7 @@ final class ExtensionManager
             $id = basename(dirname($file));
             if (!$includeUninstalled && ($state['uninstalled'][$id] ?? false) === true) continue;
             $manifest = json_decode(strval(file_get_contents($file)), true);
-            $errors = json_last_error() === JSON_ERROR_NONE ? ManifestValidator::validate($manifest, $id)
+            $errors = json_last_error() === JSON_ERROR_NONE ? ManifestValidator::validate($manifest, $id, dirname($file))
                 : ['extension.json is not valid JSON: '.json_last_error_msg()];
             if ($errors === []) $errors = [...$this->migrationProblems($id, $manifest), ...$this->contentOf($id, $manifest)['problems']];
             $found[$id] = ['manifest' => $errors === [] ? $manifest : null, 'errors' => $errors, 'enabled' => in_array($id, $enabled, true)];
@@ -292,6 +307,333 @@ final class ExtensionManager
         return $rows;
     }
 
+    /**
+     * Rich summary per installed extension, ordered by id, for the in-game Plugins window and Server Plugins UI.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function summaries(): array
+    {
+        $state = $this->state->read();
+        $failed = $this->failures();
+        $rows = [];
+        foreach ($this->discover() as $id => $info) {
+            $rows[] = $this->summaryOf((string) $id, $info, $state, $failed);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Describes one extension briefly: identity, status, picture, settings availability, web/in-game pages and problem.
+     *
+     * @param ?array{manifest: ?array, errors: list<string>, enabled: bool} $info
+     * @param ?array<string, mixed> $state
+     * @param ?array<string, string> $failed
+     * @return array<string, mixed>
+     */
+    public function summaryOf(string $id, ?array $info = null, ?array $state = null, ?array $failed = null): array
+    {
+        $state ??= $this->state->read();
+        $failed ??= $this->failures();
+        if ($info === null) {
+            $found = $this->discover();
+            if (!isset($found[$id])) {
+                throw new \InvalidArgumentException("Unknown extension: {$id}");
+            }
+            $info = $found[$id];
+        }
+        $manifest = is_array($info['manifest'] ?? null) ? $info['manifest'] : [];
+        $status = match (true) {
+            ($info['errors'] ?? []) !== [] => 'invalid',
+            isset($failed[$id]) => 'load_failed',
+            (bool) ($info['enabled'] ?? false) => 'enabled',
+            isset($state['auto_disabled'][$id]) => 'auto_disabled',
+            default => 'disabled',
+        };
+        $allSettings = is_array($manifest['settings'] ?? null) ? $manifest['settings'] : [];
+        $inGameSettings = array_filter(
+            $allSettings,
+            static fn (array $setting): bool => ($setting['ingame'] ?? true) !== false
+        );
+        $page = is_array($manifest['page'] ?? null) ? $manifest['page'] : null;
+        $pagePath = null;
+        if ($page !== null) {
+            $rawUrl = strval($page['url'] ?? 'web/');
+            $sub = str_starts_with($rawUrl, 'web/') ? substr($rawUrl, 4) : ltrim($rawUrl, '/');
+            $pagePath = "plugin/{$id}/web/{$sub}";
+        }
+        $problem = match ($status) {
+            'invalid' => mb_substr(implode('; ', $info['errors']), 0, 300) ?: 'invalid',
+            'load_failed' => mb_substr((string) ($failed[$id] ?? ''), 0, 300) ?: 'load_failed',
+            'auto_disabled' => mb_substr((string) ($state['auto_disabled'][$id]['reason'] ?? ''), 0, 300) ?: 'auto_disabled',
+            default => null,
+        };
+
+        return [
+            'id' => $id,
+            'name' => strval($manifest['name'] ?? $id),
+            'version' => strval($manifest['version'] ?? ''),
+            'description' => strval($manifest['description'] ?? ''),
+            'state' => $status,
+            'status' => $status,
+            'enabled' => (bool) ($info['enabled'] ?? false),
+            'failures' => $state['failures'][$id] ?? 0,
+            'image' => is_string($manifest['image'] ?? null) ? 'api/v1/extensions/' . rawurlencode($id) . '/image' : null,
+            'has_settings' => $inGameSettings !== [],
+            'has_web_settings' => $allSettings !== [],
+            'has_web_page' => $page !== null,
+            'page' => $page === null ? null : [
+                'title' => strval($page['title'] ?? ($manifest['name'] ?? $id)),
+                'icon' => strval($page['icon'] ?? ''),
+                'frame' => strval($page['frame'] ?? 'shell'),
+                'path' => $pagePath,
+            ],
+            'has_ingame_page' => is_string($manifest['ingame_page'] ?? null),
+            'ingame_page' => is_string($manifest['ingame_page'] ?? null) ? $manifest['ingame_page'] : null,
+            'problem' => $problem,
+        ];
+    }
+
+    /**
+     * Snapshot for game PluginSync: summaries, status map, and non-secret effective settings per extension.
+     *
+     * @return array{
+     *     plugins: list<array<string, mixed>>,
+     *     status: array<string, array{enabled: bool, state: string, version: string}>,
+     *     settings: array<string, array<string, mixed>>
+     * }
+     */
+    public function syncSnapshot(): array
+    {
+        $state = $this->state->read();
+        $failed = $this->failures();
+        $plugins = [];
+        $status = [];
+        $settings = [];
+        foreach ($this->discover() as $id => $info) {
+            $id = (string) $id;
+            $row = $this->summaryOf($id, $info, $state, $failed);
+            $plugins[] = $row;
+            $status[$id] = [
+                'enabled' => $row['enabled'],
+                'state' => $row['state'],
+                'version' => $row['version'],
+            ];
+            $manifest = is_array($info['manifest'] ?? null) ? $info['manifest'] : null;
+            $declarations = is_array($manifest['settings'] ?? null) ? $manifest['settings'] : [];
+            $saved = is_array($state['settings'][$id] ?? null) ? $state['settings'][$id] : [];
+            $settings[$id] = $manifest === null ? [] : ExtensionSettings::publicValues($declarations, $saved);
+        }
+
+        return [
+            'plugins' => $plugins,
+            'status' => $status,
+            'settings' => $settings,
+        ];
+    }
+
+    /**
+     * Returns one extension's settings form (plugin summary + sections), for web or game.
+     *
+     * @return array{plugin: array<string, mixed>, sections: list<array{title: string, settings: list<array<string, mixed>>}>}
+     */
+    public function settingsForm(string $id, bool $forGame = false): array
+    {
+        if (preg_match(self::ID_PATTERN, $id) !== 1) {
+            throw new \InvalidArgumentException("Unknown extension: {$id}");
+        }
+        $found = $this->discover();
+        if (!isset($found[$id])) {
+            throw new \InvalidArgumentException("Unknown extension: {$id}");
+        }
+        $info = $found[$id];
+        if ($info['errors'] !== [] || !is_array($info['manifest'])) {
+            throw new \InvalidArgumentException("Extension '{$id}' has an invalid manifest: " . implode('; ', $info['errors']));
+        }
+        $state = $this->state->read();
+        $failed = $this->failures();
+        $declarations = is_array($info['manifest']['settings'] ?? null) ? $info['manifest']['settings'] : [];
+        $saved = is_array($state['settings'][$id] ?? null) ? $state['settings'][$id] : [];
+
+        return [
+            'plugin' => $this->summaryOf($id, $info, $state, $failed),
+            'sections' => ExtensionSettings::form($declarations, $saved, $forGame),
+        ];
+    }
+
+    /**
+     * Validates atomically, applies partial patch & null resets via ExtensionState::editSettings(), emits the
+     * owner-only plugin.settings.changed hook (without secret values) when enabled and changed, and publishes a
+     * best-effort extensions.settings_changed wake hint.
+     *
+     * @param array<array-key, mixed> $patch
+     * @return list<string> Changed setting names in manifest order.
+     * @throws \InvalidArgumentException When the extension is unknown or its manifest is invalid.
+     * @throws SettingsInvalidException When any setting key or value is invalid (nothing is saved).
+     */
+    public function saveSettings(string $id, array $patch, bool $forGame = false): array
+    {
+        if (preg_match(self::ID_PATTERN, $id) !== 1) {
+            throw new \InvalidArgumentException("Unknown extension: {$id}");
+        }
+        $found = $this->discover();
+        if (!isset($found[$id])) {
+            throw new \InvalidArgumentException("Unknown extension: {$id}");
+        }
+        $info = $found[$id];
+        if ($info['errors'] !== [] || !is_array($info['manifest'])) {
+            throw new \InvalidArgumentException("Extension '{$id}' has an invalid manifest: " . implode('; ', $info['errors']));
+        }
+        $declarations = is_array($info['manifest']['settings'] ?? null) ? $info['manifest']['settings'] : [];
+
+        $savedResult = $this->state->editSettings(static function (\stdClass $state) use ($id, $declarations, $patch): array {
+            if (($state->uninstalled->$id ?? false) === true) {
+                throw new \InvalidArgumentException("Unknown extension: {$id}");
+            }
+            $fields = ExtensionSettings::validate($declarations, $patch);
+            if ($fields !== []) {
+                throw new SettingsInvalidException($fields);
+            }
+            $current = [];
+            if (isset($state->settings) && $state->settings instanceof \stdClass && property_exists($state->settings, $id)) {
+                $raw = $state->settings->$id;
+                if ($raw instanceof \stdClass) {
+                    $current = (array) $raw;
+                } elseif (is_array($raw)) {
+                    $current = $raw;
+                }
+            }
+            $before = ExtensionSettings::effective($declarations, $current);
+            [$next, $changed] = ExtensionSettings::apply($declarations, $current, $patch);
+            if ($next === []) {
+                if (isset($state->settings) && $state->settings instanceof \stdClass) {
+                    unset($state->settings->$id);
+                }
+            } else {
+                if (!isset($state->settings) || !$state->settings instanceof \stdClass) {
+                    $state->settings = new \stdClass();
+                }
+                $state->settings->$id = (object) $next;
+            }
+            $after = ExtensionSettings::effective($declarations, $next);
+            $secrets = array_flip(ExtensionSettings::secretKeys($declarations));
+            $shown = array_diff_key(array_flip($changed), $secrets);
+            $enabled = is_array($state->enabled ?? null) && in_array($id, $state->enabled, true);
+
+            return [
+                'changed' => $changed,
+                'enabled' => $enabled,
+                'old' => array_intersect_key($before, $shown),
+                'new' => array_intersect_key($after, $shown),
+            ];
+        });
+
+        $this->booted = false;
+        if ($savedResult['changed'] !== [] && $savedResult['enabled']) {
+            try {
+                $this->notifyFor($id, Hooks::PLUGIN_SETTINGS_CHANGED, [
+                    'changed' => $savedResult['changed'],
+                    'old' => $savedResult['old'],
+                    'new' => $savedResult['new'],
+                ]);
+            } catch (\Throwable $error) {
+                try {
+                    ($this->logger)("[extensions] plugin.settings.changed not delivered to {$id}: " . $error->getMessage());
+                } catch (\Throwable) {
+                }
+            }
+        }
+        if ($savedResult['changed'] !== []) {
+            $this->publishWakeHint();
+        }
+
+        return $savedResult['changed'];
+    }
+
+    /**
+     * Migrates renamed_from keys and drops undeclared saved keys for one extension (or every discovered valid extension).
+     *
+     * Writes conf/extensions.json only when a saved value actually changed.
+     *
+     * @return array<string, list<array{0: string, 1: string}>> Extension id => list of [old, new] moves made.
+     */
+    public function migrateSettings(?string $id = null): array
+    {
+        $found = $this->discover();
+        $targets = $id !== null ? (isset($found[$id]) ? [$id => $found[$id]] : []) : $found;
+        $allMoves = [];
+        foreach ($targets as $extId => $info) {
+            if ($info['errors'] !== [] || !is_array($info['manifest'])) {
+                continue;
+            }
+            $declarations = is_array($info['manifest']['settings'] ?? null) ? $info['manifest']['settings'] : [];
+            $saved = $this->state->read()['settings'][$extId] ?? [];
+            if ($saved === []) {
+                continue;
+            }
+            [$migrated, $moves] = ExtensionSettings::migrate($declarations, $saved);
+            if ($migrated === $saved) {
+                continue;
+            }
+            $this->state->editSettings(static function (\stdClass $state) use ($extId, $declarations): array {
+                $current = [];
+                if (isset($state->settings) && $state->settings instanceof \stdClass && property_exists($state->settings, $extId)) {
+                    $raw = $state->settings->$extId;
+                    $current = $raw instanceof \stdClass ? (array) $raw : (is_array($raw) ? $raw : []);
+                }
+                [$next] = ExtensionSettings::migrate($declarations, $current);
+                if ($next === []) {
+                    if (isset($state->settings) && $state->settings instanceof \stdClass) {
+                        unset($state->settings->$extId);
+                    }
+                } else {
+                    if (!isset($state->settings) || !$state->settings instanceof \stdClass) {
+                        $state->settings = new \stdClass();
+                    }
+                    $state->settings->$extId = (object) $next;
+                }
+                return [];
+            });
+            foreach ($moves as [$old, $new]) {
+                try { ($this->logger)("[extensions] {$extId}: setting {$old} renamed to {$new}."); } catch (\Throwable) {}
+            }
+            $dropped = array_diff(array_keys($saved), array_keys($migrated), array_column($moves, 0));
+            if ($dropped !== []) {
+                try { ($this->logger)("[extensions] {$extId}: removed undeclared saved settings: " . implode(', ', $dropped)); } catch (\Throwable) {}
+            }
+            $allMoves[(string) $extId] = $moves;
+        }
+
+        return $allMoves;
+    }
+
+    /** Returns the validated manifest array for an installed extension, or null when absent/invalid. */
+    public function manifestFor(string $id): ?array
+    {
+        if (preg_match(self::ID_PATTERN, $id) !== 1) {
+            return null;
+        }
+        $found = $this->discover();
+        $info = $found[$id] ?? null;
+
+        return is_array($info['manifest'] ?? null) && ($info['errors'] ?? []) === [] ? $info['manifest'] : null;
+    }
+
+    /** Best-effort wake hint so the game refreshes extension status/settings; never fails a save or switch. */
+    public function publishWakeHint(): void
+    {
+        try {
+            if ($this->wakePublisher !== null) {
+                ($this->wakePublisher)('extensions.settings_changed');
+                return;
+            }
+            require_once dirname(__DIR__, 2) . '/lib/autoload.php';
+            \Synth\Managers\Notification\NotifyPublisher::publish('extensions.settings_changed');
+        } catch (\Throwable) {
+        }
+    }
+
     // Only a valid, installed extension can be enabled.
     public function enable(string $id, ?callable $bootDatabase = null): void
     {
@@ -305,7 +647,9 @@ final class ExtensionManager
                 throw new \RuntimeException('migration_failed: '.$error->getMessage());
             }
             $this->state->setEnabled($id, true);
+            $this->migrateSettings($id);
             $this->booted = false;
+            $this->publishWakeHint();
         }, $bootDatabase);
     }
 
@@ -315,6 +659,7 @@ final class ExtensionManager
         (new ExtensionMigrator($this->root))->withOperation($id, function () use ($id): void {
             $this->state->setEnabled($id, false);
             $this->booted = false;
+            $this->publishWakeHint();
         }, $bootDatabase);
     }
 
@@ -402,7 +747,7 @@ final class ExtensionManager
             if (preg_match(self::ID_PATTERN, $id) !== 1) continue;
             $file = $this->root.'/extensions/'.$id.'/extension.json';
             $manifest = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
-            if (!is_array($manifest) || ManifestValidator::validate($manifest, $id) !== []) continue;
+            if (!is_array($manifest) || ManifestValidator::validate($manifest, $id, dirname($file)) !== []) continue;
             foreach ($manifest['provides']['workers'] ?? [] as $worker) $names[] = $id.':'.$worker;
         }
         sort($names);
@@ -427,7 +772,7 @@ final class ExtensionManager
     {
         $file = $this->root.'/extensions/'.$id.'/extension.json';
         $manifest = preg_match(self::ID_PATTERN, $id) === 1 && is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
-        return ManifestValidator::validate($manifest, $id) === [] ? $manifest : [];
+        return ManifestValidator::validate($manifest, $id, dirname($file)) === [] ? $manifest : [];
     }
 
     /** What the files named under the manifest's `content` hold. @return array{scripts: list<array>, triggers: list<array>, problems: list<string>} */
@@ -523,8 +868,16 @@ final class ExtensionManager
         $json = is_file($dir.'/extension.json') ? file_get_contents($dir.'/extension.json') : false;
         if ($json === false) throw new \RuntimeException('extension_missing');
         $manifest = json_decode($json, true);
-        $errors = ManifestValidator::validate($manifest, $id);
+        $errors = ManifestValidator::validate($manifest, $id, $dir);
         if ($errors !== []) throw new \InvalidArgumentException('invalid_manifest: '.implode('; ', $errors));
+        $declarations = is_array($manifest['settings'] ?? null) ? $manifest['settings'] : [];
+        if ($values !== []) {
+            [$migrated] = ExtensionSettings::migrate($declarations, $values);
+            if ($migrated !== $values) {
+                $this->migrateSettings($id);
+                $values = $migrated;
+            }
+        }
         foreach ($manifest['autoload']['psr-4'] as $prefix => $folder) self::autoload($prefix, $dir.'/'.trim($folder, '/'));
         $entry = $manifest['entry'];
         if (!class_exists($entry) || !is_subclass_of($entry, ExtensionInterface::class)) throw new \RuntimeException('entry_class_invalid');

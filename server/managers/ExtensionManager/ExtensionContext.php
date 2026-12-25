@@ -27,13 +27,12 @@ final class ExtensionContext
         return $this->id;
     }
 
-    // The stored value when it matches the declared type, else the manifest default; null for an undeclared name.
+    // The stored value when it matches the declared type (including renamed_from), else the manifest default; null for an undeclared name.
     public function setting(string $name): mixed
     {
         $definition = $this->settingDefinitions[$name] ?? null;
         if (!is_array($definition)) return null;
-        $value = $this->settingValues[$name] ?? $definition['default'];
-        return ManifestValidator::settingValueValid($definition, $value) ? $value : $definition['default'];
+        return ExtensionSettings::effective([$name => $definition], $this->settingValues)[$name];
     }
 
     public function store(): ExtensionStoreInterface

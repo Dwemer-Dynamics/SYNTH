@@ -172,7 +172,7 @@ final class NpcAdmin
         $connectorId = (int) (\Synth\Drivers\Llm\ModelSlot::role('CORE_CONNECTOR_MEDIUMTERM') ?? 0);
         $settings = $connectorId > 0 ? $connector->getById($connectorId) : null;
         if (!$settings) {
-            throw new \InvalidArgumentException('Choose a Memory summary connector in Settings first.');
+            throw new \InvalidArgumentException('Choose a Memory Summary or Large Tasks connector in Settings first.');
         }
         $connector->setOldGlobals($settings);
         \Synth\Bootstrap::set('COMMAND_PROMPT', '');
