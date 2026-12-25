@@ -2,6 +2,8 @@
 
 /**
  * Application-facing access to NPC sentiment snapshots (public.core_npc_sentiment_snapshot).
+ *
+ * NPC -> player rows are written by SentimentWorker; NPC -> NPC start rows are written by SentimentSeeds from bio seeds.
  */
 declare(strict_types=1);
 
@@ -29,6 +31,16 @@ final class NpcSentiment
     public static function historyTowardPlayer(string $playthroughId, int $npcId, int $limit, ?object $db = null): array
     {
         return NpcSentimentDao::current($db)->history($playthroughId, $npcId, null, $limit);
+    }
+
+    /**
+     * Returns the newest sentiment snapshot of each pair from an NPC toward other NPCs, with the target's name.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function latestTowardNpcs(string $playthroughId, int $npcId, ?object $db = null): array
+    {
+        return NpcSentimentDao::current($db)->latestTowardNpcs($playthroughId, $npcId);
     }
 
     /**

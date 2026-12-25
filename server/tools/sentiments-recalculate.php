@@ -1,7 +1,7 @@
 <?php
 
 /**
- * CLI tool to backfill, replay, recalculate and generate HTML reports for NPC -> player sentiment relationships.
+ * CLI tool to backfill, replay, recalculate and generate HTML reports for NPC -> player sentiments.
  *
  * Usage (from server/):
  *   php tools/sentiments-recalculate.php [--from=<NPC name|npc_id>] [--to=player|<player name>]

@@ -26,13 +26,13 @@ final class Quickstart
         'parakeet' => 'Parakeet', 'deepgram' => 'Deepgram', 'localwhisper' => 'Local Whisper', 'whisper' => 'Whisper', 'gemini' => 'Gemini',
         'azure' => 'Azure', 'inworld' => 'Inworld', 'cartesia' => 'Cartesia', 'none' => 'Disabled'];
     private const GENERAL_CONNECTORS = ['CORE_CONNECTOR_SMALL' => 'Small Tasks Model', 'CORE_CONNECTOR_DECISION' => 'Decision Model',
-        'SENTIMENTS_CONNECTOR_ID' => 'Sentiment Relationships Model',
+        'SENTIMENTS_CONNECTOR_ID' => 'Sentiments Model',
         'CORE_CONNECTOR_SUMMARY' => 'Event Summaries Model', 'CORE_CONNECTOR_MEDIUMTERM' => 'Recollections Model',
         'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Mood Model', 'CORE_CONNECTOR_PROFILES' => 'Biography Model',
         'CORE_CONNECTOR_DIRECTOR' => 'Director Model',
         'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM' => 'Lore Lookup Model'];
     /** Global feature switches paused by local-model Quickstart unless Single Model Mode is on. */
-    public const LOCAL_PAUSE_SETTINGS = ['SENTIMENTS_ENABLED' => 'Sentiment Relationships'];
+    public const LOCAL_PAUSE_SETTINGS = ['SENTIMENTS_ENABLED' => 'Sentiments'];
     // "Use OpenRouter" fills these Global slots when they are empty (A82-6). Keep all feature switches as saved.
     private const OPENROUTER_SLOTS = [
         'small' => ['setting' => 'CORE_CONNECTOR_SMALL', 'name' => 'Small Tasks Model',

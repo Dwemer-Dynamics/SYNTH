@@ -2,8 +2,8 @@
   World > Characters > SYNTH NPCs (/ui/configuration?tab=npc): chevo's NPC list and editor (abeiro/chevo app.twig with
   npc-editor.js) on the SYNTH page shell. The list pages the edit API's npc entity by name with search, the profile,
   Favorite and Locked filters and the name letters; a card opens the editor dialog (also ?npc=<id>), whose tabs follow
-  chevo's: General, Roleplay, Relationships, Schedule, Tasks, Background Life, History and Info. ui/assets/npcs.js fills it from
-  /api/v1/edit (npc, profile, npc-history) plus GET /edit/npc/{id}/settings, Sentiment Relationships (`player-sentiments*`),
+  chevo's: General, Roleplay, Sentiments, Schedule, Tasks, Background Life, History and Info. ui/assets/npcs.js fills it from
+  /api/v1/edit (npc, profile, npc-history) plus GET /edit/npc/{id}/settings, Sentiments (`sentiments/{source}/player*`),
   /edit/npc-schedules and /edit/npc-tasks.
 
   R13c added Import NPC (a classic export file, through the edit API), the bulk actions (POST /api/v1/npcs/bulk/{action},

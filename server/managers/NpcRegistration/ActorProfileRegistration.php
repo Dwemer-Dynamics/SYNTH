@@ -238,13 +238,39 @@ final class ActorProfileRegistration
         if ($actorName === 'The Narrator' || \synth_npc_native_request()) {
             return;
         }
-        \Synth\Bootstrap::db()->withManagementTransaction(
-            static fn() => self::register($actorName, $data, $npcMaster)
+        $npcId = \Synth\Bootstrap::db()->withManagementTransaction(
+            static fn(): int => self::register($actorName, $data, $npcMaster)
         );
+        if (is_int($npcId) && $npcId > 0) {
+            self::seedSentiments($npcId);
+        }
+    }
+
+    // Seed NPC -> NPC start sentiments from bio seeds after registration commits; never breaks registration.
+    private static function seedSentiments(int $npcId): void
+    {
+        try {
+            $db = \Synth\Bootstrap::db();
+            if (!is_object($db)) {
+                return;
+            }
+            $playthroughId = \Synth\Core\DbManager\Dao\NpcSentimentDao::current($db)->activePlaythroughId();
+            if ($playthroughId === null) {
+                return;
+            }
+            \Synth\Managers\SentimentManager\SentimentSeeds::seedAround(
+                \Synth\Managers\ConfigManager\ConfigManager::forSession($db),
+                $playthroughId,
+                $npcId,
+                $db
+            );
+        } catch (\Throwable $exception) {
+            Logger::warn("[gamedata.php] Sentiment seeds of NPC {$npcId} not written: {$exception->getMessage()}");
+        }
     }
 
     // Keep the inserted or refreshed unbound row locked until all registration writes finish.
-    private static function register(string $actorName, array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
+    private static function register(string $actorName, array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): int
     {
         $profileFields = self::flattenFields($data);
         $refid = trim((string)($profileFields['refid'] ?? ''));
@@ -279,6 +305,7 @@ final class ActorProfileRegistration
         }
 
         // The seed already writes the reported base. Never resolve a rule target by display name or reference.
+        $npcId = $insertedId;
         if ($insertedId > 0) {
             $currentData = $npcMaster->getById($insertedId);
             if (!$currentData || $currentData['actor_identity_id'] !== null || $currentData['npc_name'] !== $actorName) {
@@ -287,7 +314,14 @@ final class ActorProfileRegistration
             if (empty($currentData['lock_profile'])) {
                 self::applyRules($currentData, $data, $npcMaster);
             }
+        } else {
+            $existing = $npcMaster->getByName($actorName);
+            if (is_array($existing) && isset($existing['id'])) {
+                $npcId = (int) $existing['id'];
+            }
         }
         Logger::debug("[gamedata.php] Updated actor_profile for {$actorName}");
+
+        return $npcId;
     }
 }

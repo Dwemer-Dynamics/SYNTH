@@ -220,13 +220,13 @@
 /* All logs: a chip per log in the toolbar and a short coloured tag on every merged line. */
 .slv-mix { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .slv-mix-label { color:var(--synth-accent); font-size:11px; font-weight:700; margin-right:2px; }
-.slv { --src-synth:var(--synth-accent); --src-manager:#5fb3d9; --src-monitor:#9aa7ff; --src-relationships:#c98ff2; --src-plugin-output:#7fcf8a;
+.slv { --src-synth:var(--synth-accent); --src-manager:#5fb3d9; --src-monitor:#9aa7ff; --src-sentiments:#c98ff2; --src-plugin-output:#7fcf8a;
     --src-llm-output:#e0c25a; --src-stt:#5fd3c4; --src-vision:#f29fd0; --src-service:#b0b0b0; --src-apache-error:#e86a6a; --src-other:#9a9a9a; }
 .slv [class*="src-"] { --src:var(--src-other); }
 .slv .src-synth { --src:var(--src-synth); }
 .slv .src-manager { --src:var(--src-manager); }
 .slv .src-monitor { --src:var(--src-monitor); }
-.slv .src-relationships { --src:var(--src-relationships); }
+.slv .src-sentiments { --src:var(--src-sentiments); }
 .slv .src-plugin-output { --src:var(--src-plugin-output); }
 .slv .src-llm-output { --src:var(--src-llm-output); }
 .slv .src-stt { --src:var(--src-stt); }

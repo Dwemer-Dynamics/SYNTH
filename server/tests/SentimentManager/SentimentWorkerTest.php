@@ -1,7 +1,7 @@
 <?php
 
 /**
- * PostgreSQL 17 integration tests for the full SYNTH Sentiments Relationships system:
+ * PostgreSQL 17 integration tests for the full SYNTH Sentiments system:
  * - SentimentWorker learning, SHA-256 reply cache, core_llm_request_log recording, and cost/token storage
  * - 120s chain settle delay and save-rewind FK cascade on cursor_event_id
  * - Round-robin turn-taking across multiple NPCs
@@ -420,7 +420,7 @@ final class SentimentWorkerTest extends DatabaseTestCase
         self::assertTrue(SentimentManager::enabledFor($config, $this->piper, $this->db), 'on by default');
         self::assertTrue(SentimentManager::enabledFor($config, $this->nick, $this->db), 'on by default');
 
-        // Explicitly turning Sentiment Relationships off globally disables it until overridden per NPC.
+        // Explicitly turning Sentiments off globally disables it until overridden per NPC.
         $config->set('general', 'SENTIMENTS_ENABLED', 'false');
         self::assertFalse(SentimentManager::globalEnabled($config, $this->db));
         self::assertFalse(SentimentManager::enabledFor($config, $this->piper, $this->db));

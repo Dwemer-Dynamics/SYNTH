@@ -8,7 +8,7 @@
  *   {"format": "synth-sentiment-seed-1", "targets": {"<Name>": {"kind": "npc", "vector": {...}, "evidence": [...], ...}}}
  *
  * The player is never a seed target, and evidence records may only claim Context or History sources (never Behaviour).
- * The sentiment engine does not read seeds yet.
+ * SentimentSeeds turns validated targets into NPC -> NPC start snapshot rows in each active playthrough.
  */
 declare(strict_types=1);
 

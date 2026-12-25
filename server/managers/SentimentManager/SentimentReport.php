@@ -172,13 +172,13 @@ final class SentimentReport
                     ? "The report stops here: the next answer is not in the cache yet ({$rest}). The worker has not reached them, or they were evaluated with another model. The feelings below are those up to this point."
                     : "The report stops at its limit; {$rest}. The feelings below are those up to this point.") . '</p>';
             }
-            $chips = static fn (array $labels): string => $labels === [] ? 'No relationship label.' : implode('', array_map(
+            $chips = static fn (array $labels): string => $labels === [] ? 'No sentiment label.' : implode('', array_map(
                 static fn (array $label): string => '<span class="chip">' . $e(($label['displayName'] ?? $label['type']) . ($showStrength && isset($label['strength']) ? ' ' . $label['strength'] : '')) . '</span>',
                 $labels
             ));
             $fade = $entry['fade'] ?? null;
             $labels = $fade === null ? $entry['labels'] : $fade['now']['labels'];
-            $html .= '<p>' . ($labels === [] ? 'No relationship label yet.' : $chips($labels))
+            $html .= '<p>' . ($labels === [] ? 'No sentiment label yet.' : $chips($labels))
                 . ' Evaluations: ' . (int) $entry['evaluations']
                 . (($entry['written'] ?? null) !== null ? '. Write: ' . $e((string) $entry['written']) : '') . '</p>';
             $bar = static fn (string $key, int $value, string $extra = ''): string => '<span class="bar'

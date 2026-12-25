@@ -1,8 +1,9 @@
 /**
- * Modular, DOM-safe Sentiments Relationships panel for the SYNTH NPC editor.
+ * Modular, DOM-safe Sentiments panel for the SYNTH NPC editor.
  *
- * Renders the 17-feeling NPC -> player vector, derived relationship labels (without evidence text),
- * effective settings summary, background recalculation controls, and the Detailed Report button.
+ * Renders the 17-feeling NPC -> player vector, derived sentiment labels (without evidence text),
+ * Feelings Toward Others (Seeded) from bio seeds, effective settings summary, background recalculation
+ * controls, and the Detailed Report button.
  *
  * Mount manually via:
  *   window.SynthNpcSentiments.mount(host, { playthroughId, sourceId, npcName, apiBase })
@@ -15,9 +16,13 @@
 (() => {
     'use strict';
 
+    const DIMENSIONS = [
+        'Love', 'Affection', 'Desire', 'Trust', 'Respect', 'Gratitude', 'Loyalty', 'Protectiveness', 'Admiration',
+        'Submission', 'Rivalry', 'Fear', 'Distrust', 'Resentment', 'Hate', 'Contempt', 'Jealousy',
+    ];
     const HOSTILE = new Set(['Fear', 'Distrust', 'Resentment', 'Hate', 'Contempt', 'Jealousy']);
-    const DEFAULT_RECALC_MARKER = 'relationship-sentiments-recalculation';
-    const DEFAULT_REPORT_MARKER = 'relationship-sentiments-report';
+    const DEFAULT_RECALC_MARKER = 'sentiments-recalculation';
+    const DEFAULT_REPORT_MARKER = 'sentiments-report';
 
     const el = (tag, attrs = {}, ...children) => {
         const node = document.createElement(tag);
@@ -59,21 +64,21 @@
         const npcName = String(options.npcName || `NPC #${sourceId}`);
         const apiBase = String(options.apiBase || defaultApiBase()).replace(/\/+$/, '');
         if (!playthroughId || !Number.isInteger(sourceId) || sourceId <= 0) {
-            host.replaceChildren(el('p', { class: 'synth-muted', text: 'No active playthrough binding for sentiment relationships.' }));
+            host.replaceChildren(el('p', { class: 'synth-muted', text: 'No active playthrough binding for sentiments.' }));
             return null;
         }
 
-        const basePath = `${apiBase}/playthrough/${encodeURIComponent(playthroughId)}/relationships/${encodeURIComponent(String(sourceId))}`;
-        const sentimentsUrl = `${basePath}/player-sentiments`;
-        const recalcUrl = `${basePath}/player-sentiments-recalculation`;
-        const reportUrl = `${basePath}/player-sentiments-report`;
+        const basePath = `${apiBase}/playthrough/${encodeURIComponent(playthroughId)}/sentiments/${encodeURIComponent(String(sourceId))}`;
+        const sentimentsUrl = `${basePath}/player`;
+        const recalcUrl = `${basePath}/player-recalculation`;
+        const reportUrl = `${basePath}/player-report`;
 
         const title = el('h3', { text: 'Feelings Toward The Player' });
         const stateBadge = el('span', { class: 'synth-badge', text: 'Loading…' });
         const header = el('div', { class: 'synth-sentiments-head' }, title, stateBadge);
-        const statusLine = el('p', { class: 'synth-status', role: 'status', text: 'Loading sentiment relationships…' });
+        const statusLine = el('p', { class: 'synth-status', role: 'status', text: 'Loading sentiments…' });
         const settingsLine = el('p', { class: 'synth-muted', hidden: true });
-        const labelsRow = el('div', { class: 'synth-sentiments-labels', 'aria-label': 'Relationship labels' });
+        const labelsRow = el('div', { class: 'synth-sentiments-labels', 'aria-label': 'Sentiment labels' });
         const vectorList = el('div', { class: 'synth-sentiments-vector', 'aria-label': 'Sentiment feelings', hidden: true });
         const zeroList = el('div', { class: 'synth-sentiments-zero-list' });
         const zeroSummary = el('summary', { text: 'Zero Feelings (0)' });
@@ -92,6 +97,16 @@
         const recalcStatus = el('p', { class: 'synth-status', role: 'status', 'data-sent-recalc-status': '' });
         const reportStatus = el('p', { class: 'synth-status', role: 'status', 'data-sent-report-status': '' });
 
+        const othersList = el('ul', { class: 'synth-sentiments-others-list', 'data-sent-others-list': '' });
+        const othersSection = el('section', { class: 'synth-sentiments-others', 'data-sent-others': '', hidden: true },
+            el('h3', { text: 'Feelings Toward Others (Seeded)' }),
+            el('p', {
+                class: 'synth-muted',
+                text: `The feelings ${npcName} starts with toward other NPCs in this save, from its biography's sentiments. Learning between NPCs comes later, so they do not change or fade yet. Read-only.`,
+            }),
+            othersList
+        );
+
         const box = el('section', { class: 'synth-sentiments-box', 'aria-label': `Feelings of ${npcName} toward the player` },
             header,
             statusLine,
@@ -103,7 +118,8 @@
             actionsRow,
             recalcStatus,
             reportStatus,
-            historyDetails
+            historyDetails,
+            othersSection
         );
         host.replaceChildren(box);
 
@@ -123,12 +139,47 @@
             return payload;
         };
 
+        const cleanText = (value, maxLen) => {
+            if (typeof value !== 'string') return null;
+            const trimmed = value.replace(/\s+/g, ' ').trim();
+            return trimmed ? trimmed.slice(0, maxLen) : null;
+        };
+
+        const renderSeededOthers = (others) => {
+            const rows = Array.isArray(others)
+                ? others.filter(row => Number.isSafeInteger(row?.target_npc_id ?? row?.target_character_id)
+                    && row.vector && typeof row.vector === 'object'
+                    && DIMENSIONS.every(name => Number.isSafeInteger(row.vector[name]) && row.vector[name] >= 0 && row.vector[name] <= 100))
+                : [];
+            othersList.replaceChildren(...rows.map(row => {
+                const targetId = row.target_npc_id ?? row.target_character_id;
+                const name = el('strong', { text: cleanText(row.target_name, 128) ?? `NPC #${targetId}` });
+                const feelings = DIMENSIONS
+                    .filter(feeling => row.vector[feeling] > 0)
+                    .sort((left, right) => row.vector[right] - row.vector[left])
+                    .slice(0, 3)
+                    .map(feeling => `${feeling} ${row.vector[feeling]}`);
+                const labels = (Array.isArray(row.labels) ? row.labels : [])
+                    .map(label => (typeof label?.displayName === 'string' && label.displayName ? label.displayName : null))
+                    .filter(Boolean);
+                const parts = [
+                    cleanText(row.relation, 200),
+                    feelings.length ? feelings.join(', ') : 'no feelings above 0',
+                    labels.join(', '),
+                ].filter(Boolean);
+                return el('li', {}, name, ` · ${parts.join(' · ')}`);
+            }));
+            othersSection.hidden = rows.length === 0;
+        };
+
         const render = (data) => {
             if (disposed) return;
             const caps = data?.capabilities || {};
             if (typeof caps.recalculation_marker === 'string' && caps.recalculation_marker) recalcMarker = caps.recalculation_marker;
             if (typeof caps.report_marker === 'string' && caps.report_marker) reportMarker = caps.report_marker;
             if (Number.isSafeInteger(caps.report_max_requests)) reportMaxRequests = caps.report_max_requests;
+
+            renderSeededOthers(data.toward_npcs);
 
             stateBadge.textContent = data.enabled ? 'Enabled' : 'Disabled';
             if (data.status === 'learned') {
@@ -137,7 +188,7 @@
             } else {
                 statusLine.textContent = data.enabled
                     ? 'No sentiment snapshot learned yet for this playthrough.'
-                    : 'Sentiment Relationships are off for this NPC.';
+                    : 'Sentiments are off for this NPC.';
             }
 
             if (data.settings && typeof data.settings === 'object') {
@@ -152,7 +203,7 @@
             labelsRow.replaceChildren();
             const labels = Array.isArray(data.labels) ? data.labels : [];
             if (labels.length === 0) {
-                labelsRow.append(el('span', { class: 'synth-muted', text: 'No relationship label yet.' }));
+                labelsRow.append(el('span', { class: 'synth-muted', text: 'No sentiment label yet.' }));
             } else {
                 for (const label of labels) {
                     const name = String(label?.displayName || label?.type || '');
@@ -281,8 +332,9 @@
                 vectorList.hidden = true;
                 zeroDetails.hidden = true;
                 fadeLine.hidden = true;
+                renderSeededOthers(null);
                 stateBadge.textContent = 'Unavailable';
-                statusLine.textContent = `Could not load sentiment relationships (${safeMessage(error, 'request failed')}).`;
+                statusLine.textContent = `Could not load sentiments (${safeMessage(error, 'request failed')}).`;
             }
         };
 

@@ -27,7 +27,7 @@ SynthUi.page('biographies', ctx => {
         {name: 'npc_static_bio', label: 'Background', kind: 'textarea'},
         {name: 'personality', label: 'Personality', kind: 'textarea'},
         {name: 'appearance', label: 'Appearance', kind: 'textarea'},
-        {name: 'sentiments', label: 'Sentiments', kind: 'textarea', help: 'Starting feelings toward other NPCs, as synth-sentiment-seed-1 JSON (or empty). Stored with the NPC; not used in dialogue yet.'},
+        {name: 'sentiments', label: 'Sentiments', kind: 'textarea', help: 'Starting feelings toward other NPCs, as synth-sentiment-seed-1 JSON (or empty). Stored with the NPC; in each save they start its feelings toward those NPCs. Learning between NPCs comes later.'},
         {name: 'occupation', label: 'Occupation', kind: 'textarea', rows: 2},
         {name: 'skills', label: 'Skills', kind: 'textarea', rows: 2},
         {name: 'speechstyle', label: 'Speech style', kind: 'textarea', rows: 2},

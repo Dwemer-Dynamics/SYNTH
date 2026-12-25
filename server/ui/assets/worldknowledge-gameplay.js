@@ -47,7 +47,7 @@ SynthUi.page('worldknowledge-gameplay', ctx => {
     const LEARNED_STATES = {active: 'Active', pending: 'Pending', suppressed: 'Suppressed'};
     const JUDGE = {pending: 'Waiting', score: 'By score', spread: 'Spread', none: 'Not news', unsure: 'Unsure', lore: 'Lore'};
     const RULES = {
-        talk: 'Talked together', party: 'Travelled together', relationship: 'Strong relationship', heard_of: 'Heard of in a line', death: 'Death',
+        talk: 'Talked together', party: 'Travelled together', relationship: 'Strong sentiment', heard_of: 'Heard of in a line', death: 'Death',
         crime: 'Witnessed crime', spread: 'Rumor spread', lore_heard: 'Heard about in a line', book: 'Heard a book read', follower: 'Party change',
         found: 'Place found', fight: 'Background Life fight', letter: 'Background Life letter', manual_rumor: 'Written by hand',
         manual_fact: 'Written by hand', renew: 'Repeated', group_deaths: 'Grouped deaths', legendary_kill: 'Legendary creature killed',

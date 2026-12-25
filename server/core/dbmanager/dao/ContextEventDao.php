@@ -1011,4 +1011,32 @@ class ContextEventDao
             [$playthroughId]
         );
     }
+
+    /**
+     * Returns the oldest context event of a playthrough, or null when it has none.
+     *
+     * @return array{id: int, gamets: int, gametm: int}|null
+     */
+    public function findEarliestEvent(string $playthroughId): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            "SELECT e.rowid AS id,
+                    e.gamets::bigint AS gamets,
+                    CASE WHEN (e.context_metadata->>'gametm') ~ '^[0-9]+$' THEN (e.context_metadata->>'gametm')::bigint ELSE 0 END AS gametm
+               FROM public.core_context_event e
+               LEFT JOIN public.core_runtime_session rs ON rs.session_id = e.synth_session_id
+              WHERE rs.playthrough_id = :pt
+                 OR e.context_metadata->>'playthrough_id' = :pt
+                 OR EXISTS (SELECT 1 FROM public.core_history_event h WHERE h.eventlog_rowid = e.rowid AND h.playthrough_id = :pt)
+              ORDER BY e.gamets ASC, gametm ASC, e.rowid ASC
+              LIMIT 1",
+            ['pt' => $playthroughId]
+        );
+
+        return $row === false ? null : [
+            'id' => (int) $row['id'],
+            'gamets' => (int) $row['gamets'],
+            'gametm' => (int) $row['gametm'],
+        ];
+    }
 }

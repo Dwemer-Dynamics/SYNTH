@@ -3,13 +3,15 @@
 declare(strict_types=1);
 
 /**
- * Serves the Sentiments Relationships editing endpoints:
- * - GET    /api/v1/edit/playthrough/{pt}/relationships/{source}/player-sentiments
- * - GET    /api/v1/edit/playthrough/{pt}/relationships/{source}/player-sentiments-recalculation
- * - POST   /api/v1/edit/playthrough/{pt}/relationships/{source}/player-sentiments-recalculation
- * - DELETE /api/v1/edit/playthrough/{pt}/relationships/{source}/player-sentiments-recalculation
- * - GET    /api/v1/edit/playthrough/{pt}/relationships/{source}/player-sentiments-report
- * - POST   /api/v1/edit/playthrough/{pt}/relationships/{source}/player-sentiments-report
+ * Serves the Sentiments editing endpoints:
+ * - GET    /api/v1/edit/playthrough/{pt}/sentiments/{source}/player
+ * - GET    /api/v1/edit/playthrough/{pt}/sentiments/{source}/player-recalculation
+ * - POST   /api/v1/edit/playthrough/{pt}/sentiments/{source}/player-recalculation
+ * - DELETE /api/v1/edit/playthrough/{pt}/sentiments/{source}/player-recalculation
+ * - GET    /api/v1/edit/playthrough/{pt}/sentiments/{source}/player-report
+ * - POST   /api/v1/edit/playthrough/{pt}/sentiments/{source}/player-report
+ *
+ * Legacy alias paths `/relationships/{source}/player-sentiments*` remain accepted for backward compatibility.
  *
  * Security gates:
  * - Cache-Control: no-store, X-Content-Type-Options: nosniff on every response.
@@ -28,6 +30,7 @@ use Synth\Lib\LocalAccess;
 use Synth\Lib\Logger;
 use Synth\Lib\RequestBody;
 use Synth\Managers\ConfigManager\ConfigManager;
+use Synth\Managers\SentimentManager\SentimentClassifier;
 use Synth\Managers\SentimentManager\SentimentEvaluator;
 use Synth\Managers\SentimentManager\SentimentManager;
 use Synth\Managers\SentimentManager\SentimentParameters;
@@ -41,8 +44,8 @@ if (!class_exists(SentimentsEndpoint::class, false)) {
     {
         public const REPORT_MAX_REQUESTS = 60;
         public const HISTORY_LIMIT = 12;
-        public const RECALC_HEADER = 'relationship-sentiments-recalculation';
-        public const REPORT_HEADER = 'relationship-sentiments-report';
+        public const RECALC_HEADER = 'sentiments-recalculation';
+        public const REPORT_HEADER = 'sentiments-report';
 
         /**
          * Reads the NPC's current sentiment state toward the player (never includes evidence text).
@@ -98,6 +101,7 @@ if (!class_exists(SentimentsEndpoint::class, false)) {
                     'updated_gamets' => $current['updated_gamets'] ?? null,
                     'history' => $history,
                     'fade' => $current === null ? null : self::sentimentFadeAnswer($current['fade'] ?? null),
+                    'toward_npcs' => self::seededTowardNpcs($playthroughId, $npcId, $db),
                     'capabilities' => [
                         'recalculation_marker' => self::RECALC_HEADER,
                         'report_marker' => self::REPORT_HEADER,
@@ -108,7 +112,36 @@ if (!class_exists(SentimentsEndpoint::class, false)) {
         }
 
         /**
-         * Handles GET (estimate), POST (queue), or DELETE (cancel) for player-sentiments-recalculation.
+         * Returns the NPC -> NPC part of the sentiments answer: each other NPC's newest row (seeded from the
+         * bio via SentimentSeeds), with target identity, relation, ordered vector, and labels without evidence text.
+         *
+         * @return list<array<string, mixed>>
+         */
+        private static function seededTowardNpcs(string $playthroughId, int $sourceNpcId, ?object $db = null): array
+        {
+            $dimensions = array_combine(SentimentClassifier::DIMENSIONS, SentimentClassifier::DIMENSIONS);
+
+            return array_map(
+                static fn (array $row): array => [
+                    'target_npc_id' => (int) $row['target_npc_id'],
+                    'target_character_id' => (int) $row['target_npc_id'],
+                    'target_name' => (string) $row['target_name'],
+                    'relation' => is_string($row['state']['seed']['relation'] ?? null) ? $row['state']['seed']['relation'] : null,
+                    'seeded' => is_array($row['state']['seed'] ?? null),
+                    'evaluations' => (int) $row['evaluations'],
+                    // Preserve classifier dimension order: jsonb stores object keys in its own order.
+                    'vector' => array_map(
+                        static fn (string $dimension): int => (int) ($row['vector'][$dimension] ?? 0),
+                        $dimensions
+                    ),
+                    'labels' => self::stripEvidence($row['labels']),
+                ],
+                NpcSentiment::latestTowardNpcs($playthroughId, $sourceNpcId, $db)
+            );
+        }
+
+        /**
+         * Handles GET (estimate), POST (queue), or DELETE (cancel) for player-recalculation.
          *
          * @param array<string, mixed> $body
          * @return array{status: int, body: array<string, mixed>}
@@ -254,7 +287,7 @@ if (!class_exists(SentimentsEndpoint::class, false)) {
         }
 
         /**
-         * Formats the fade block of the player-sentiments response without private evidence text.
+         * Formats the fade block of the sentiments response without private evidence text.
          *
          * @param array<string, mixed>|null $fade
          * @return array<string, mixed>|null
@@ -324,18 +357,26 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
     }
 
     $parts = array_map('rawurldecode', explode('/', (string) $route));
-    if (count($parts) !== 6 || $parts[0] !== 'edit' || $parts[1] !== 'playthrough' || $parts[3] !== 'relationships') {
+    if (count($parts) !== 6 || $parts[0] !== 'edit' || $parts[1] !== 'playthrough'
+        || !in_array($parts[3], ['sentiments', 'relationships'], true)) {
         \synthApiRefuse(404, 'Route not found', 'not_found');
 
         return;
     }
     $playthroughId = $parts[2];
+    $group = $parts[3];
     $sourceRaw = $parts[4];
-    $action = $parts[5];
+    $rawAction = $parts[5];
+    $action = match ([$group, $rawAction]) {
+        ['sentiments', 'player'], ['relationships', 'player-sentiments'] => 'player',
+        ['sentiments', 'player-recalculation'], ['relationships', 'player-sentiments-recalculation'] => 'player-recalculation',
+        ['sentiments', 'player-report'], ['relationships', 'player-sentiments-report'] => 'player-report',
+        default => null,
+    };
     if (preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $playthroughId) !== 1
         || preg_match('/\A[1-9][0-9]{0,9}\z/', $sourceRaw) !== 1
         || (int) $sourceRaw > 2147483647
-        || !in_array($action, ['player-sentiments', 'player-sentiments-recalculation', 'player-sentiments-report'], true)) {
+        || $action === null) {
         \synthApiRefuse(404, 'Route not found', 'not_found');
 
         return;
@@ -349,9 +390,9 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
     }
 
     $allowedMethods = match ($action) {
-        'player-sentiments' => ['GET', 'HEAD'],
-        'player-sentiments-recalculation' => ['GET', 'HEAD', 'POST', 'DELETE'],
-        'player-sentiments-report' => ['GET', 'HEAD', 'POST'],
+        'player' => ['GET', 'HEAD'],
+        'player-recalculation' => ['GET', 'HEAD', 'POST', 'DELETE'],
+        'player-report' => ['GET', 'HEAD', 'POST'],
     };
     if (!in_array($method, $allowedMethods, true)) {
         header('Allow: ' . implode(', ', $allowedMethods));
@@ -368,11 +409,11 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
             return;
         }
-        $expectedHeader = $action === 'player-sentiments-report'
+        $expectedHeader = $action === 'player-report'
             ? SentimentsEndpoint::REPORT_HEADER
             : SentimentsEndpoint::RECALC_HEADER;
         $headerValue = trim((string) ($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? ''));
-        if (!in_array($headerValue, [$expectedHeader, 'edit-api'], true)) {
+        if (!in_array($headerValue, [$expectedHeader, 'relationship-' . $expectedHeader, 'edit-api'], true)) {
             \synthApiRefuse(403, 'Missing or invalid request header', 'forbidden');
 
             return;
@@ -410,13 +451,13 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
         \synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
         Database::boot(\Synth\Bootstrap::db());
 
-        if ($action === 'player-sentiments') {
+        if ($action === 'player') {
             $result = SentimentsEndpoint::readPlayerSentiments($playthroughId, $sourceId);
             \synthApiSend($result['status'], $result['body']);
 
             return;
         }
-        if ($action === 'player-sentiments-recalculation') {
+        if ($action === 'player-recalculation') {
             $result = SentimentsEndpoint::handleRecalculation($playthroughId, $sourceId, $method, $body);
             \synthApiSend($result['status'], $result['body']);
 

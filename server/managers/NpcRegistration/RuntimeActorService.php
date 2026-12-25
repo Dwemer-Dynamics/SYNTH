@@ -75,6 +75,13 @@ final class RuntimeActorService
                             'actor_ref' => $result['actor_ref']]
                     );
                 }
+                if (($result['status'] ?? null) !== 'rejected' && is_string($result['actor_ref'] ?? null)
+                    && str_starts_with($result['actor_ref'], 'chr:')) {
+                    $npcId = (int) substr($result['actor_ref'], 4);
+                    if ($npcId > 0) {
+                        $this->seedSentiments($playthrough, $npcId);
+                    }
+                }
             }
 
             return $results;
@@ -162,6 +169,23 @@ final class RuntimeActorService
         }
 
         return $result + ['status' => $status, 'reason' => $reason];
+    }
+
+    /** Seeds NPC -> NPC start sentiments from bio seeds after registration commits; never breaks registration. */
+    private function seedSentiments(string $playthroughId, int $npcId): void
+    {
+        try {
+            \Synth\Managers\SentimentManager\SentimentSeeds::seedAround(
+                \Synth\Managers\ConfigManager\ConfigManager::forSession($this->db),
+                $playthroughId,
+                $npcId,
+                $this->db
+            );
+        } catch (\Throwable $exception) {
+            if (class_exists(\Synth\Lib\Logger::class)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'NpcRegistration', "Sentiment seeds of NPC {$npcId} not written: {$exception->getMessage()}");
+            }
+        }
     }
 
     /**

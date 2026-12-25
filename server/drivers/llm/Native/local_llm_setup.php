@@ -258,7 +258,7 @@ function synthLocalLlmApplySetup(array $raw): array
             : synthGetGeneralSettingBool('SINGLE_MODEL_MODE', false);
         $paused = [];
         if (!$singleModel) {
-            // Pause background Sentiment Relationships on local setups unless Single Model Mode handles contention.
+            // Pause background Sentiments on local setups unless Single Model Mode handles contention.
             foreach (\Synth\Managers\Setup\Quickstart::LOCAL_PAUSE_SETTINGS as $key => $label) {
                 if (!synthSetGeneralSetting($key, 'false', synthGetSchemaDescription($key))) {
                     throw new RuntimeException('Could not pause ' . $label . ' for local model setup.');
