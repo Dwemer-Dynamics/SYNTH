@@ -25,6 +25,10 @@
     let nobodyChat = false;
     // True in the chat opened with no NPC while the private narrator can answer (showNarratorChat).
     let narratorChat = false;
+    // Current chat mode and audience from native control state (used for untargeted NARRATOR / INJECTION_LOG / Everyone chat).
+    let currentChatMode = 'STANDARD';
+    let currentAudience = 'normal';
+    const isUntargetedSendMode = () => currentChatMode === 'NARRATOR' || currentChatMode === 'INJECTION_LOG' || currentAudience === 'everyone';
     // Scene drawer Item NPC choices and currently selected Item NPC (1-based oid, 0 = none).
     let objectChoices = [];
     let selectedObject = 0;
@@ -177,8 +181,9 @@
     function syncControls() {
         syncSuggestions();
         const busy = savingNote || !!pendingSend;
-        // The no-NPC chat has nobody to hear a line until an Item NPC or a narrator is Talking.
-        const silent = selectedObject === 0 && (nobodyChat || (narratorChat && !narratorTab.answering()));
+        // The no-NPC chat can send when in NARRATOR / INJECTION_LOG / Everyone mode, talking to an Item NPC, or talking to a narrator.
+        const silent = selectedObject === 0 && !isUntargetedSendMode() &&
+            (nobodyChat || (narratorChat && !narratorTab.answering()));
         message.disabled = busy || silent;
         byId('send').disabled = busy || silent || controlsBusy || (selectedObject === 0 && groupUnavailable());
         chat.querySelectorAll('#chat-controls :is(button,select,input), #advanced-ai :is(button,select)').forEach(node => {
@@ -419,27 +424,39 @@
         img.src = 'data:image/jpeg;base64,' + bytes;
     }
 
-    // Interact chooser, as CHIM 4 adapted to Fallout: describe an action with an optional item, or compare and give
-    // an item. The host owns the item list, target and pause; the page sends only the text, displayed ordinal and amount.
-    const interact = byId('npc-wheel-interact'), picker = byId('interact-dialog');
+    // Interact chooser: describe an action with an optional item, or compare and give an item.
+    // The host owns the item list, target and pause; the page sends only the text, displayed ordinal and amount.
+    const picker = byId('interact-dialog');
     const itemChip = byId('interact-item'), quantity = byId('interact-amount'), compare = byId('interact-compare');
     const fields = byId('interact-fields'), progress = byId('interact-status'), leave = byId('interact-close');
     const give = byId('interact-give'), describe = byId('interact-send'), intent = byId('interact-intent');
     const amountWrap = byId('interact-amount-wrap'), bytes = byId('interact-bytes');
     const itemBox = byId('interact-picker'), itemSearch = byId('interact-picker-search'), itemList = byId('interact-picker-list');
-    const canPick = interact && picker && itemChip && quantity && compare && fields && progress && leave && describe &&
+    const canPick = picker && itemChip && quantity && compare && fields && progress && leave && describe &&
         intent && amountWrap && bytes && itemBox && itemSearch && itemList && typeof picker.showModal === 'function';
     const ITEM_KINDS = [['weapon', 'Weapons'], ['apparel', 'Apparel'], ['aid', 'Aid'], ['ammo', 'Ammo'], ['misc', 'Misc']];
     const MAX_INTENT_BYTES = 1000;
+    let interactAvailable = false;
     // The rows of this opening, the chosen row (-1 for none), a description not yet carried out and one in flight.
     let offered = [], chosen = -1, keptDraft = '', sentDraft = '';
     const utf8Bytes = text => new TextEncoder().encode(text).length;
     const validItem = item => item && typeof item.name === 'string' && item.name.trim() && item.name.length <= 255 &&
         Number.isSafeInteger(item.count) && item.count >= 1 && ITEM_KINDS.some(([kind]) => kind === item.kind) &&
         typeof item.transfer === 'boolean' && Number.isSafeInteger(item.value);
+    function syncInteractAvailability() {
+        const masterInteract = byId('interact-button');
+        if (masterInteract) masterInteract.disabled = !interactAvailable;
+        const slot = wheel.querySelector('[data-slot=interact]');
+        if (slot && !slot.hidden) {
+            slot.setAttribute('aria-disabled', String(slotDisabled(slot)));
+            const idx = choices.indexOf(slot);
+            if (idx >= 0) byId('npc-wheel-sectors').children[idx]?.classList.toggle('is-disabled', slotDisabled(slot));
+        }
+    }
     function retirePicker() {
+        interactAvailable = false;
+        syncInteractAvailability();
         if (!canPick) return;
-        interact.hidden = true;
         closeItems();
         if (picker.open) picker.close();
     }
@@ -533,7 +550,8 @@
     function showPicker(data) {
         if (!canPick || destination || session.type !== 'masterMenuSetState' || wheelNpc?.active !== true || wheelNpc.dead) return;
         if (data.state === 'available') {
-            interact.hidden = false;
+            interactAvailable = true;
+            syncInteractAvailability();
             return;
         }
         if (!picker.open) return;
@@ -587,22 +605,22 @@
         return picker.open && !fields.hidden && offered[chosen]?.transfer === true && quantity.reportValidity() &&
             Number.isSafeInteger(quantity.valueAsNumber) && quantity.valueAsNumber <= offered[chosen].count;
     }
+    function openInteract() {
+        if (!canPick || !interactAvailable || destination || picker.open || disconnected || pendingClose) return;
+        offered = [];
+        chosen = -1;
+        closeItems();
+        fields.hidden = true;
+        fields.after(leave);
+        picker.querySelector('.interact-target').textContent = byId('npc-wheel-name').textContent;
+        if (outcome) outcome.hidden = true;
+        progress.textContent = 'Checking items...';
+        leave.textContent = 'Cancel';
+        picker.showModal();
+        leave.focus();
+        command('interact');
+    }
     if (canPick) {
-        interact.onclick = () => {
-            if (interact.hidden || destination || picker.open || disconnected || pendingClose) return;
-            offered = [];
-            chosen = -1;
-            closeItems();
-            fields.hidden = true;
-            fields.after(leave);
-            picker.querySelector('.interact-target').textContent = byId('npc-wheel-name').textContent;
-            if (outcome) outcome.hidden = true;
-            progress.textContent = 'Checking items...';
-            leave.textContent = 'Cancel';
-            picker.showModal();
-            leave.focus();
-            command('interact');
-        };
         if (give) give.onclick = () => {
             if (!amountReady()) return;
             busy('Resuming and checking permission to give...');
@@ -689,25 +707,37 @@
     }
 
     // Only a host offer for this opening exposes the exchange. Fallout controls item selection.
-    const exchange = byId('npc-wheel-exchange');
     const exchangeDialog = byId('exchange-dialog');
     const exchangeConfirm = byId('exchange-confirm');
-    const exchangeReady = exchange && exchangeDialog && exchangeConfirm && byId('exchange-cancel') &&
+    const exchangeReady = exchangeDialog && exchangeConfirm && byId('exchange-cancel') &&
         byId('exchange-title') && byId('exchange-detail') && typeof exchangeDialog.showModal === 'function';
+    let exchangeAvailable = false;
+    function syncExchangeAvailability() {
+        const otherSlot = wheel.querySelector('[data-slot=other]');
+        if (otherSlot && wheelNpc?.managed === true) {
+            const hasOther = can('npcUpdate') || can('npcWait') || can('npcFollow') || can('npcDeactivate') || exchangeAvailable;
+            otherSlot.hidden = !hasOther || inOther;
+            otherSlot.dataset.available = String(hasOther);
+        }
+        const exchSlot = wheel.querySelector('[data-slot=exchange]');
+        if (exchSlot && inOther) {
+            layoutWheel(true, document.activeElement?.dataset?.slot || 'back');
+        }
+    }
     function retireExchange() {
         retirePicker();
+        exchangeAvailable = false;
         if (!exchangeReady) return;
-        exchange.hidden = true;
         if (exchangeDialog.open) exchangeDialog.close();
     }
-    if (exchangeReady) exchange.onclick = () => {
-        if (exchange.hidden || destination || exchangeDialog.open || disconnected || pendingClose) return;
+    function openExchange() {
+        if (!exchangeReady || !exchangeAvailable || destination || exchangeDialog.open || disconnected || pendingClose) return;
         byId('exchange-title').textContent = 'Exchange Items?';
         byId('exchange-detail').textContent = 'Open the trade screen with ' + byId('npc-wheel-name').textContent + '. The game keeps running until it opens.';
         exchangeConfirm.disabled = false;
         exchangeDialog.showModal();
         byId('exchange-cancel').focus();
-    };
+    }
     if (exchangeReady) exchangeConfirm.onclick = () => {
         if (!exchangeDialog.open || exchangeConfirm.disabled) return;
         exchangeConfirm.disabled = true;
@@ -809,6 +839,8 @@
         selectedObject = 0;
         byId('recipient').classList.remove('is-nobody');
         nobodyChat = narratorChat = false;
+        currentChatMode = 'STANDARD';
+        currentAudience = 'normal';
         message.value = note.value = '';
         byId('send-status').textContent = byId('note-status').textContent = '';
         message.disabled = byId('send').disabled = byId('send').hidden = false;
@@ -818,6 +850,7 @@
         byId('controls-status').textContent = '';
         byId('chat-vanilla-dialogue').hidden = true;
         byId('chat-vanilla-dialogue').onclick = null;
+        if (byId('audience-section')) byId('audience-section').hidden = true;
         showAdvanced(false);
     }
 
@@ -1037,9 +1070,36 @@
         byId('chat-scene-toggle').focus();
     }
 
+    // Update recipient pill and placeholder when no NPC is targeted (untargeted modes or narrator).
+    function syncUntargetedChat() {
+        if (sceneRows.length || selectedObject > 0) return;
+        const recipient = byId('recipient');
+        if (currentChatMode === 'NARRATOR') {
+            recipient.textContent = recipient.title = 'The Narrator';
+            recipient.classList.remove('is-nobody');
+            message.placeholder = 'Say something to The Narrator...';
+        } else if (currentChatMode === 'INJECTION_LOG') {
+            recipient.textContent = recipient.title = 'Context Log';
+            recipient.classList.remove('is-nobody');
+            message.placeholder = 'Log a context note...';
+        } else if (currentAudience === 'everyone') {
+            recipient.textContent = recipient.title = 'Everyone';
+            recipient.classList.remove('is-nobody');
+            message.placeholder = 'Say something to everyone nearby...';
+        } else if (narratorChat) {
+            return syncNarratorChat();
+        } else {
+            recipient.textContent = recipient.title = 'Nobody';
+            recipient.classList.add('is-nobody');
+            message.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
+        }
+        syncControls();
+    }
+
     // Who the no-NPC chat's line goes to, kept in step with the Narrator tab's Talking row.
     function syncNarratorChat() {
         if (!narratorChat) return;
+        if (isUntargetedSendMode()) return syncUntargetedChat();
         const answering = narratorTab.answering();
         const recipient = byId('recipient');
         recipient.textContent = recipient.title = answering || 'Nobody';
@@ -1098,75 +1158,82 @@
         const activateSlot = wheel.querySelector('[data-slot=npcActivate]');
         if (activateSlot) activateSlot.hidden = !wheelReady || primarySlot !== 'npcActivate';
         wheel.querySelector('[data-slot=talk]').hidden = !wheelReady || primarySlot !== 'talk';
-        wheel.querySelector('[data-slot=scene]').hidden = !wheelReady;
+        const interactSlot = wheel.querySelector('[data-slot=interact]');
+        if (interactSlot) interactSlot.hidden = !wheelReady;
         wheel.querySelector('[data-slot=profile]').hidden = !wheelReady || (!can('profileRefresh') && !can('settings'));
         wheel.querySelector('[data-slot=npcBackgroundLife]').hidden = !wheelReady || !can('backgroundLife');
         const diarySlot = wheel.querySelector('[data-slot=npcDiary]');
         if (diarySlot) diarySlot.hidden = !wheelReady || !can('npcDiary');
         const otherSlot = wheel.querySelector('[data-slot=other]');
-        if (otherSlot) otherSlot.hidden = !wheelReady || !(can('npcUpdate') || can('npcWait') || can('npcFollow') || can('npcDeactivate'));
-        const settingsSlot = wheel.querySelector('[data-slot=settings]');
-        settingsSlot.hidden = !can('settings');
-        let settingsShortcut;
+        if (otherSlot) otherSlot.hidden = !wheelReady || !(can('npcUpdate') || can('npcWait') || can('npcFollow') || can('npcDeactivate') || exchangeAvailable);
         byId('npc-wheel-refresh').hidden = !available || !can('npcPortrait');
-        const help = {talk: 'Open the chat to talk with ' + (npc?.name || 'this NPC'), scene: 'Open the Scene Note',
-            settings: 'Edit local SYNTH settings', profile: 'View the NPC profile and language model'};
         byId('shortcuts').replaceChildren();
         const headerActions = master.querySelector('.menu-header-actions');
         headerActions.querySelectorAll('.menu-gear').forEach(node => node.remove());
         const headerButtons = {};
-        for (const slot of slots) {
-            if (slot.hidden || slot.hasAttribute('data-other') ||
-                slot.dataset.slot === 'npcDiary' ||
-                slot.dataset.slot === 'other' || slot.dataset.slot === 'npcActivate' ||
-                slot.dataset.slot === 'npcBackgroundLife') continue;
-            const action = slot.dataset.slot;
-            if (action !== 'settings' && !available) continue;
-            const shortcut = slot.cloneNode(true);
-            shortcut.removeAttribute('data-slot');
-            shortcut.className = 'setting-btn';
-            shortcut.removeAttribute('style');
-            if (action === 'talk') shortcut.replaceChildren(shortcut.querySelector('svg'), 'Chat');
-            shortcut.dataset.help = help[action];
-            shortcut.onclick = () => {
-                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
-                if (action === 'settings') {
-                    if (!can('settings')) return;
-                    enterWheelSlot('settings');
-                    return;
-                }
-                if (action === 'profile') {
-                    if (!available || !can('chat') || !can('profileRefresh')) return;
-                    enterWheelSlot('profile');
-                    return;
-                }
-                if (action === 'talk' || action === 'scene') {
-                    if (!available || !can('chat')) return;
-                    enterWheelSlot(action);
-                }
-            };
-            if (slot === settingsSlot) settingsShortcut = shortcut;
-            else byId('shortcuts').append(shortcut);
-        }
-        if (!npc) {
+        const makeTile = (id, label, helpText, pathD, onClick) => {
             const button = document.createElement('button');
-            button.id = 'nobody-chat-button';
+            button.type = 'button';
+            button.id = id;
             button.className = 'setting-btn';
             const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             icon.setAttribute('viewBox', '0 0 24 24');
             icon.setAttribute('aria-hidden', 'true');
             const path = document.createElementNS(icon.namespaceURI, 'path');
-            path.setAttribute('d', 'M4 5h16v11H9l-5 4z');
+            path.setAttribute('d', pathD);
             icon.append(path);
-            button.append(icon, 'Chat');
-            button.dataset.help = can('chat') ? 'Open SYNTH Chat to talk to the narrator' : 'Open SYNTH Chat to type a line';
-            button.onclick = () => {
-                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
-                // As in CHIM 4, the narrator can still be talked to with nobody in range; without one the chat stays silent.
-                if (can('chat')) enterWheelSlot('talk');
-                else showNobodyChat();
+            button.append(icon, label);
+            button.dataset.help = helpText;
+            button.onclick = onClick;
+            return button;
+        };
+        // Clean 12-tile Master Menu grid: Chat, Interact, Create Character, Item NPC, Diaries,
+        // Background Life, Custom Location, Utilities, Server Home, Plugins, Recent Context, Info HUD.
+        if (available) {
+            byId('shortcuts').append(makeTile(
+                'synth-chat-button', 'Chat', 'Open the chat to talk with ' + (npc?.name || 'this NPC'),
+                'M3 4h18v13H9l-6 4z M7 9h10 M7 12h6',
+                () => {
+                    if (session !== data || master.hidden || destination || disconnected || pendingClose || !can('chat')) return;
+                    enterWheelSlot('talk');
+                }
+            ));
+            const interactBtn = makeTile(
+                'interact-button', 'Interact', 'Choose an interaction with ' + (npc?.name || 'what you are looking at'),
+                'M7 12V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7q0 6-6 6h-2q-3 0-5-4l-3-5q0-3 4 0z',
+                () => {
+                    if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                    openInteract();
+                }
+            );
+            interactBtn.disabled = !interactAvailable;
+            byId('shortcuts').append(interactBtn);
+        } else if (!npc) {
+            byId('shortcuts').append(makeTile(
+                'nobody-chat-button', 'Chat',
+                can('chat') ? 'Open SYNTH Chat to type a line' : 'Open SYNTH Chat',
+                'M3 4h18v13H9l-6 4z M7 9h10 M7 12h6',
+                () => {
+                    if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                    if (can('chat')) enterWheelSlot('talk');
+                    else showNobodyChat();
+                }
+            ));
+        }
+        if (can('settings')) {
+            const settingsBtn = document.createElement('button');
+            settingsBtn.type = 'button';
+            settingsBtn.id = 'master-settings-button';
+            settingsBtn.className = 'menu-gear';
+            settingsBtn.setAttribute('aria-label', 'Settings');
+            settingsBtn.title = 'Settings';
+            settingsBtn.dataset.help = 'Open SYNTH Settings';
+            settingsBtn.textContent = 'Settings';
+            settingsBtn.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose || !can('settings')) return;
+                enterWheelSlot('settings');
             };
-            byId('shortcuts').append(button);
+            headerButtons.settings = settingsBtn;
         }
         if (can('characterCreator')) {
             const button = document.createElement('button');
@@ -1343,16 +1410,6 @@
             };
             byId('shortcuts').append(button);
         }
-        // Settings sits beside Player in the header and shares the left wheel position with Profile when the NPC is active.
-        if (settingsShortcut) {
-            settingsShortcut.id = 'master-settings-button';
-            settingsShortcut.className = 'menu-gear';
-            settingsShortcut.setAttribute('aria-label', 'Settings');
-            settingsShortcut.title = 'Settings';
-            settingsShortcut.replaceChildren('Settings');
-            headerButtons.settings = settingsShortcut;
-            settingsSlot.hidden = Boolean(npc?.active && !npc?.dead) && can('profileRefresh');
-        }
         // Header order: Player, Settings, then Close.
         for (const key of ['serverPlayer', 'settings']) {
             if (headerButtons[key]) headerActions.insertBefore(headerButtons[key], master.querySelector('[data-close]'));
@@ -1376,7 +1433,9 @@
         } else if (can('initialItemNpc') && can('itemNpc')) {
             master.hidden = false;
             showItemNpc();
-        } else if (wheelReady) byId('target').click();
+        } else if (can('initialChat') && can('chat')) {
+            enterWheelSlot('talk');
+        } else if (wheelReady && data.openMaster !== true) byId('target').click();
         else {
             master.hidden = false;
             (byId('shortcuts').firstElementChild ||
@@ -1701,10 +1760,12 @@
 
     function slotDisabled(slot) {
         const name = slot.dataset.slot;
-        if (name === 'settings' || name === 'back') return false;
+        if (name === 'back') return false;
         if (!wheelNpc || wheelNpc.dead) return true;
         if (name === 'npcActivate') return primarySlot !== 'npcActivate' || !session || !can('npcActivate');
         if (!wheelNpc.active) return true;
+        if (name === 'interact') return !interactAvailable;
+        if (name === 'exchange') return !exchangeAvailable;
         if (name === 'npcDeactivate') return !session || !can('npcDeactivate');
         if (name === 'npcDiary' || name === 'npcUpdate' || name === 'npcWait' || name === 'npcFollow') {
             return !session || !can(name);
@@ -1737,7 +1798,9 @@
             const isPrimary = name === 'talk' || name === 'npcActivate';
             let show;
             if (slot.hasAttribute('data-other')) {
-                show = inOther && (name !== 'npcDeactivate' || (wheelNpc?.active === true && !wheelNpc.dead && can('npcDeactivate')));
+                show = inOther &&
+                    (name !== 'npcDeactivate' || (wheelNpc?.active === true && !wheelNpc.dead && can('npcDeactivate'))) &&
+                    (name !== 'exchange' || exchangeAvailable);
             } else {
                 show = !inOther && slot.dataset.available === 'true' && (!isPrimary || name === primarySlot);
             }
@@ -1800,20 +1863,22 @@
             npcActivate: 'Turn SYNTH on for ' + name + '.',
             npcDeactivate: 'Turn SYNTH off for ' + name + '.',
             talk: 'Open the chat to talk with ' + name + '.',
-            scene: 'Open the scene with ' + name + '.',
+            interact: 'Pause and describe what you do with ' + name + ', or compare and give items.',
+            exchange: 'Open the trade screen with ' + name + '.',
             npcDiary: 'Have ' + name + ' write a diary entry now.',
             other: 'More actions for ' + name + '.',
             npcUpdate: "Update " + name + "'s profile from recent events now.",
             npcFollow: 'Tell ' + name + ' to follow you.',
             npcWait: 'Tell ' + name + ' to wait here.',
             back: 'Return to the main wheel.',
-            settings: 'Edit local SYNTH settings.',
             npcBackgroundLife: 'Browse Background Life and find ' + name + '.',
             profile: 'View roleplay and profile settings for ' + name + '.'
         };
         const unavailable = {
             npcActivate: 'Activate is unavailable for ' + name + '.',
             npcDeactivate: 'Deactivate is unavailable for ' + name + '.',
+            interact: 'Interact is not ready for ' + name + ' yet.',
+            exchange: 'Exchange is unavailable for ' + name + '.',
             npcDiary: 'Write Diary is unavailable for ' + name + '.',
             npcUpdate: 'Update NPC is unavailable for ' + name + '.',
             npcFollow: 'Follow Me is unavailable. Turn on Companion Orders in SYNTH Settings.',
@@ -1911,13 +1976,16 @@
                 }, wheelNpc?.name);
                 return;
             }
-            if (action === 'settings') {
-                if (!can('settings')) return;
-                enterWheelSlot('settings');
+            if (action === 'interact') {
+                openInteract();
+                return;
+            }
+            if (action === 'exchange') {
+                openExchange();
                 return;
             }
             if (action === 'profile') {
-                // As in CHIM 4, Profile opens this NPC in the Settings NPC editor. Without Settings, the chat profile.
+                // Profile opens this NPC in the Settings NPC editor. Without Settings, fall back to the chat profile.
                 if (can('settings')) {
                     retireHud();
                     destination = 'settings';
@@ -1928,16 +1996,15 @@
                 enterWheelSlot('profile');
                 return;
             }
-            if (action === 'talk' || action === 'scene') {
+            if (action === 'talk') {
                 if (!can('chat')) return;
                 enterWheelSlot(action);
             }
         };
     });
 
-    // Caption help for the wheel's non-slot buttons, as for New Portrait below.
-    for (const [id, help] of [['npc-wheel-interact', 'Pause and describe what you do with {name}, or compare and give items.'],
-        ['npc-wheel-exchange', 'Open the trade screen with {name}.'], ['npc-wheel-menu', 'Return to the SYNTH menu.'],
+    // Caption help for the wheel's non-slot buttons.
+    for (const [id, help] of [['npc-wheel-menu', 'Return to the SYNTH menu.'],
         ['wheel-escape-button', 'Close the wheel.']]) {
         const button = byId(id);
         if (!button) continue;
@@ -2122,8 +2189,23 @@
         if (data.controlRequest !== controlRequest || typeof data.pending !== 'boolean') return;
         const busy = data.pending;
         clearTimeout(controlTimer);
+        currentChatMode = data.mode;
+        currentAudience = data.audience === 'everyone' ? 'everyone' : 'normal';
         replyMode = data.mode === 'AUTOCHAT';
         controlsBusy = busy;
+        const audienceSection = byId('audience-section');
+        if (audienceSection) {
+            const hasAudience = data.audience === 'normal' || data.audience === 'everyone';
+            audienceSection.hidden = !hasAudience;
+            const normBtn = byId('chat-audience-normal');
+            const everyoneBtn = byId('chat-audience-everyone');
+            if (normBtn && everyoneBtn && hasAudience) {
+                normBtn.setAttribute('aria-pressed', String(currentAudience === 'normal'));
+                everyoneBtn.setAttribute('aria-pressed', String(currentAudience === 'everyone'));
+                normBtn.onclick = () => { if (currentAudience !== 'normal') setControl('audience', 'normal'); };
+                everyoneBtn.onclick = () => { if (currentAudience !== 'everyone') setControl('audience', 'everyone'); };
+            }
+        }
         showMood(data);
         if (busy) awaitControls();
         const delivery = byId('chat-speech');
@@ -2209,6 +2291,7 @@
         const host = byId(can('chatAdvanced') ? 'advanced-ai' : 'chat-controls');
         if (byId('chat-ai').parentElement !== host) host.append(byId('chat-ai'));
         byId('chat-controls').hidden = byId('chat-ai').hidden = false;
+        syncUntargetedChat();
         syncControls();
     }
 
@@ -2243,11 +2326,8 @@
         byId('chat-continue').hidden = !can('chatContinue');
         byId('chat-halt').hidden = !can('chatHalt') || !can('chatAdvanced');
         byId('chat-advanced-toggle').hidden = !can('chatAdvanced');
-        // CHIM 4 keeps Delete Events with the other actions in the Advanced drawer.
-        if (can('chatAdvanced')) byId('chat-halt').after(byId('saved-tools'));
-        else byId('context-bar').after(byId('saved-tools'));
         note.disabled = byId('save').disabled = byId('clear').disabled = true;
-        // CHIM 4's snapshot dot: filled when this place has a stored look, a ring when it has none, dim when unknown.
+        // Snapshot dot: filled when this place has a stored look, a ring when it has none, dim when unknown.
         const vision = ['stored', 'missing'].includes(data.vision) ? data.vision : 'unknown';
         const visionText = vision === 'stored' ? 'Snapshot stored for this location. Capture again to refresh it.'
             : vision === 'missing' ? 'No snapshot stored for this location.' : 'Snapshot status unknown for this location.';
@@ -2260,8 +2340,11 @@
         (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
         if (can('standingNoteRead')) readNote();
         byId('context-bar').hidden = false;
-        // Only the chat opened with no NPC has no name; it talks to the narrator.
-        if (!data.name && can('narrator')) showNarratorChat();
+        // No NPC targeted: open narrator / untargeted chat cleanly.
+        if (!data.name) {
+            if (can('narrator')) showNarratorChat();
+            else syncUntargetedChat();
+        }
     }
 
     const captions = byId('lines');
@@ -2270,7 +2353,7 @@
     newContext.textContent = 'Jump To Latest';
     newContext.hidden = true;
     newContext.setAttribute('aria-controls', 'lines');
-    byId('context-toggle').after(newContext);
+    byId('context-toggle').before(newContext);
     const unread = new Set();
     let following = true;
 
@@ -2363,8 +2446,12 @@
         const resume = open && captions.classList.contains('collapsed') && nearEnd();
         captions.classList.toggle('collapsed', !open);
         if (resume) followCaptions();
-        byId('context-toggle').textContent = open ? 'Minimize Captions' : 'Expand Captions';
-        byId('context-toggle').setAttribute('aria-expanded', String(open));
+        const toggle = byId('context-toggle');
+        toggle.textContent = open ? '\u2212' : '+';
+        const label = open ? 'Minimize captions' : 'Expand captions';
+        toggle.title = label;
+        toggle.setAttribute('aria-label', label);
+        toggle.setAttribute('aria-expanded', String(open));
     }
 
     function chatLine(speaker, text, kind) {
@@ -3192,7 +3279,12 @@
         pendingSend = ++request;
         syncControls();
         if (selectedObject > 0) return command('objectSend', {object: selectedObject, text}, pendingSend);
-        if (narratorChat) return command('narratorSend', {text}, pendingSend);
+        if (!sceneRows.length) {
+            if (narratorChat && narratorTab.answering() && !isUntargetedSendMode()) {
+                return command('narratorSend', {text}, pendingSend);
+            }
+            return command('untargetedSend', {text}, pendingSend);
+        }
         if (selected) return command('sendSuggestion', {rid: 1, pair: selected, text: speech}, pendingSend);
         const action = directRow === undefined ? 'send' : directRow ? 'sendDirect' : 'sendAuto';
         command(action, {rid: directRow || 1, text}, pendingSend);
@@ -3259,8 +3351,13 @@
         if (data.type === 'interactState') return showPicker(data);
         if (data.type === 'exchangeState') {
             if (data.available === true && session.type === 'masterMenuSetState' && !destination &&
-                wheelNpc?.active === true && !wheelNpc.dead && exchangeReady) exchange.hidden = false;
-            else retireExchange();
+                wheelNpc?.active === true && !wheelNpc.dead && exchangeReady) {
+                exchangeAvailable = true;
+                syncExchangeAvailability();
+            } else {
+                retireExchange();
+                syncExchangeAvailability();
+            }
             return;
         }
         if (data.type === 'hudCorners') return receiveHud(data);
@@ -3931,6 +4028,22 @@
     }
 
     byId('context-toggle').onclick = () => showContext(byId('lines').classList.contains('collapsed'));
+    const chatMenuBtn = byId('chat-menu');
+    if (chatMenuBtn) {
+        chatMenuBtn.onclick = () => {
+            if (disconnected || pendingClose || pendingSend || savingNote) return;
+            if (nobodyChat) {
+                nobodyChat = false;
+                chat.hidden = true;
+                master.hidden = false;
+                (byId('shortcuts').firstElementChild ||
+                    master.querySelector('.menu-header-actions button:not([data-close])') ||
+                    master.querySelector('[data-close]'))?.focus();
+                return;
+            }
+            command('masterMenu');
+        };
+    }
     byId('hide-scene').onclick = () => {
         showScene(false);
         byId('chat-scene-toggle').focus();

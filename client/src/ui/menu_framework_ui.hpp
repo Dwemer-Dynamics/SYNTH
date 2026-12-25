@@ -816,7 +816,7 @@ inline void draw_page(const Page& page) {
             if (setting.section == "Menu" && setting.key == "ThemeColour") continue;
 #endif
 #if !defined(SYNTH_PRISMA_F4) || defined(SYNTH_WITH_F4SEVR)
-            if (setting.section == "Menu" && (setting.key == "UiScale" || setting.key == "RecentContext")) continue;
+            if (setting.section == "Menu" && (setting.key == "UiScale" || setting.key == "RecentContext" || setting.key == "ShowInfoHud")) continue;
 #endif
             ImGuiMCP::PushID(setting.label);
             try {
@@ -967,9 +967,9 @@ inline void __stdcall render_dialogue() {
     static constexpr auto layout = [] {
         const auto& [scenes, safety, timeout, hold, mute, cooldown,
                      combat, allow, cancel, barks, period, comments, orders, pipvision,
-                     hud, subtitles, scale, recent, theme, portraits, notice] = behavior_page;
+                     hud, subtitles, scale, recent, info_hud, theme, portraits, notice] = behavior_page;
         return std::array{scenes, safety, timeout, hold, mute, cooldown,
-                          hud, subtitles, scale, recent, theme, portraits, notice,
+                          hud, subtitles, scale, recent, info_hud, theme, portraits, notice,
                           combat, allow, cancel, barks, period, comments, orders, pipvision};
     }();
     draw_page({pages[2].title, layout, pages[2].right_heading});
@@ -1375,7 +1375,10 @@ inline std::atomic<bool> status_hud_visible{true};
 inline bool status_hud_requested = false;  // render thread only
 
 inline void __stdcall render_status_hud() {
-    const bool show_status = status_hud_visible.load(std::memory_order_relaxed);
+    // When flat PrismaUI owns the Info HUD, keep the legacy ImGui status card completely suppressed.
+    const bool prisma_owns_info = prisma_info_hud_owned.load(std::memory_order_relaxed) ||
+                                  prisma_info_hud_shown.load(std::memory_order_relaxed);
+    const bool show_status = !prisma_owns_info && status_hud_visible.load(std::memory_order_relaxed);
     // The flat Prisma viewer replaces the native caption while it is on screen; the status card still stacks below it.
     const bool overlay = prisma_recent_shown.load(std::memory_order_relaxed);
     const bool show_recent = recent_on_hud && !overlay && !chatbox.is_open() && !framework_input_captured.load(std::memory_order_relaxed);
@@ -1510,10 +1513,16 @@ inline void __stdcall on_framework_lifecycle(F4SEMenuFramework::Events::Type typ
     // same reason. It reads only its own bridge, so it adds no framework state
     // read and no configuration read to this callback.
     control_menu_tick();
-    // The confirmed-sale box is a third window on the same lifecycle; it exists only while a sale awaits its answer.
-    trade_prompt_tick();
-    // The player-confirm box is a fourth; it exists only while a narrator action awaits the player's Yes.
-    confirm_prompt_tick();
+    // The confirmed-sale and player-confirm boxes stay suppressed when flat PrismaUI owns confirmations.
+    if (prisma_confirmation_owned.load(std::memory_order_acquire)) {
+        if (auto* window = trade_window.load(std::memory_order_acquire)) window->IsOpen.store(false);
+        if (auto* window = confirm_window.load(std::memory_order_acquire)) window->IsOpen.store(false);
+    } else {
+        // The confirmed-sale box is a third window on the same lifecycle; it exists only while a sale awaits its answer.
+        trade_prompt_tick();
+        // The player-confirm box is a fourth; it exists only while a narrator action awaits the player's Yes.
+        confirm_prompt_tick();
+    }
 }
 
 }  // namespace detail

@@ -45,9 +45,9 @@ bool startup_active() noexcept;
 void collect_startup_probe() noexcept;
 void stop_startup_probe() noexcept;
 void set_scale(std::uint32_t percent) noexcept;
-bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool companion_orders = false);
-// CHIM 4's full menu with no NPC, for a hotkey press with nobody in conversation range.
-bool open_untargeted(const core::RuntimeSnapshot&, const core::CancellationToken& session);
+bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool companion_orders = false, bool open_chat = false);
+// Full menu with no NPC, for a hotkey press with nobody in conversation range (or untargeted chat modes).
+bool open_untargeted(const core::RuntimeSnapshot&, const core::CancellationToken& session, bool open_chat = false);
 // Open directly onto the Item NPC creation panel for the aimed/looked-at object.
 bool open_item_npc(const core::RuntimeSnapshot&, const core::CancellationToken& session);
 std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool blocked, Capture, Submit, Capture);
@@ -64,13 +64,27 @@ namespace recent {
 void pump(bool show, std::uint64_t generation, unsigned corner) noexcept;
 void close() noexcept;
 }
+// The passive Info HUD card (SYNTH/status_hud.html): shown in corner (0-3) while show is true, never focused; close destroys it.
+namespace info_hud {
+struct State {
+    bool speaking{};
+    std::optional<std::string> target_name;
+    std::string target_registration{"none"};
+    std::optional<std::string> mode;
+    unsigned corner{1};
+    bool stacked{};
+};
+void pump(bool show, std::uint64_t generation, const State& state) noexcept;
+void hide() noexcept;
+void close() noexcept;
+}
 #else
 inline bool available() noexcept { return false; }
 inline bool targeted() noexcept { return false; }
 inline bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool) { return false; }
 inline void set_scale(std::uint32_t) noexcept {}
-inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool = false) { return false; }
-inline bool open_untargeted(const core::RuntimeSnapshot&, const core::CancellationToken&) { return false; }
+inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool = false, bool = false) { return false; }
+inline bool open_untargeted(const core::RuntimeSnapshot&, const core::CancellationToken&, bool = false) { return false; }
 inline bool open_item_npc(const core::RuntimeSnapshot&, const core::CancellationToken&) { return false; }
 inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool, Capture, Submit, Capture) { return {}; }
 inline bool active() noexcept { return false; }
@@ -82,6 +96,19 @@ inline void publish_controls(client::MenuBridgeCodec::Controls) {}
 inline std::optional<client::MenuBridgeCodec::ControlChange> take_control() noexcept { return {}; }
 namespace recent {
 inline void pump(bool, std::uint64_t, unsigned) noexcept {}
+inline void close() noexcept {}
+}
+namespace info_hud {
+struct State {
+    bool speaking{};
+    std::optional<std::string> target_name;
+    std::string target_registration{"none"};
+    std::optional<std::string> mode;
+    unsigned corner{1};
+    bool stacked{};
+};
+inline void pump(bool, std::uint64_t, const State&) noexcept {}
+inline void hide() noexcept {}
 inline void close() noexcept {}
 }
 #endif

@@ -286,6 +286,7 @@ struct Config {
     std::uint32_t menu_scale{100};
     // Theme Colour preset: 0 Pip-Boy Green, 1 Amber, 2 Blue, 3 White, 4 match the game HUD colour.
     std::uint32_t theme_colour{0};
+    bool show_info_hud{false};
     HudCorners hud_corners{};
     VrHapticsConfig vr_haptics{};
     VrWristConfig vr_wrist{};
@@ -801,6 +802,8 @@ inline void apply(Config& config,
     }
     else if (section == "Menu" && key == "RecentContext")
         config.hud_corners.recent = lower(trim(value)) == "true";  // a display preference never fails loading
+    else if (section == "Menu" && key == "ShowInfoHud")
+        config.show_info_hud = lower(trim(value)) == "true";  // a display preference never fails loading
     else if (section == "Menu" && key == "UiScale") {
         // A malformed display preference must not prevent startup or disable native chat.
         std::uint32_t percent{};

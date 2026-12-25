@@ -147,6 +147,7 @@ public:
             synced_playthrough_ = playthrough_id;
             for (const auto& key : keys) {
                 std::erase(active_quest_actors_, key);
+                std::erase(pending_activations_, key);
             }
         }
         {
@@ -173,6 +174,16 @@ public:
         if (target.session.is_cancelled() || target.session.generation() != snapshot.generation()) return false;
         const auto actor = std::ranges::find_if(snapshot.actors(), [&](const auto& value) { return target.matches(value); });
         return actor != snapshot.actors().end() && is_deactivated(*actor);
+    }
+
+    // Local registration state of an actor key in this session, for the passive Info HUD (zero HTTP calls).
+    [[nodiscard]] const char* registration_state(const std::string& key) const {
+        if (key.empty()) return "none";
+        std::scoped_lock lock{active_quest_actors_mutex_};
+        if (std::ranges::find(pending_activations_, key) != pending_activations_.end()) return "pending";
+        if (std::ranges::find(deactivated_actors_, key) != deactivated_actors_.end()) return "inactive";
+        if (std::ranges::find(active_quest_actors_, key) != active_quest_actors_.end()) return "active";
+        return "none";
     }
 
     // Active state for the NPC wheel and Hotkeys.ManualActivate toggle:
@@ -232,12 +243,30 @@ public:
         if (!observations_.enrich_selected_actor(snapshot, actor)) return false;
         const auto deadline = flat_automatic ? snapshot->captured_at()+std::chrono::seconds{2}
             : tasks::TaskLanes::Clock::now()+std::chrono::milliseconds{request_timeout_ms()*2ULL};
+        const bool track_pending = wire_source != "manual_off";
+        std::shared_ptr<void> pending_guard;
+        if (track_pending) {
+            {
+                std::scoped_lock lock{active_quest_actors_mutex_};
+                if (std::ranges::find(pending_activations_, automatic_key) == pending_activations_.end()) {
+                    if (pending_activations_.size() == 64) pending_activations_.erase(pending_activations_.begin());
+                    pending_activations_.push_back(automatic_key);
+                }
+            }
+            // Capture RAII cleanup inside the task closure so unrun task discard/expiry always clears pending state.
+            pending_guard = std::shared_ptr<void>(nullptr, [this, key = automatic_key](void*) {
+                std::scoped_lock lock{active_quest_actors_mutex_};
+                std::erase(pending_activations_, key);
+            });
+        }
         const auto accepted = network_.try_submit(
             "network", manual ? tasks::TaskClass::current_turn : tasks::TaskClass::background,
             deadline, manual ? std::forward<BeginTurn>(begin_turn)() : dialogue_.current_turn(),
             requests_.track_response(
-            [this, snapshot = std::move(snapshot), actor, manual, flat_automatic, wire_source = std::move(wire_source)](
+            [this, snapshot = std::move(snapshot), actor, manual, flat_automatic, wire_source = std::move(wire_source),
+             pending_guard = std::move(pending_guard)](
                 const core::CancellationToken& cancellation) {
+                (void)pending_guard;
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
                 if(flat_automatic&&(!automatic_current(snapshot)||!deactivation_sync_ready()||is_deactivated(actor_key(actor))))return;
 
@@ -258,6 +287,7 @@ public:
                             {
                                 std::scoped_lock lock{active_quest_actors_mutex_};
                                 std::erase(active_quest_actors_, key);
+                                std::erase(pending_activations_, key);
                                 if (std::ranges::find(deactivated_actors_, key) == deactivated_actors_.end()) {
                                     if (deactivated_actors_.size() == 256) deactivated_actors_.erase(deactivated_actors_.begin());
                                     deactivated_actors_.push_back(key);
@@ -280,6 +310,7 @@ public:
                             {
                                 std::scoped_lock lock{active_quest_actors_mutex_};
                                 std::erase(active_quest_actors_, key);
+                                std::erase(pending_activations_, key);
                                 if (std::ranges::find(deactivated_actors_, key) == deactivated_actors_.end()) {
                                     if (deactivated_actors_.size() == 256) deactivated_actors_.erase(deactivated_actors_.begin());
                                     deactivated_actors_.push_back(key);
@@ -679,6 +710,7 @@ private:
     ReturnGreetingQueue return_greetings_;
     std::vector<std::string> active_quest_actors_; // Successful activation ACKs only; bounded.
     std::vector<std::string> deactivated_actors_;  // Confirmed manual_off ACKs & server sync; bounded.
+    std::vector<std::string> pending_activations_; // In-flight activation requests; bounded.
     std::string synced_playthrough_;
     std::atomic_bool deactivation_sync_completed_{false};
     mutable std::mutex active_quest_actors_mutex_;

@@ -1,0 +1,172 @@
+/*
+ * SYNTH shared confirmation dialog: centred over the game for confirmed purchases (Cancel, Buy),
+ * caps payments (Cancel, Give Caps), and player-confirmed actions / Hypnosis (Cancel, Allow).
+ * Cancel is the resting choice and receives initial keyboard focus.
+ */
+
+* {
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--synth-font);
+    background: transparent;
+    color: var(--synth-text);
+    user-select: none;
+}
+
+.confirmation-root {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.confirmation-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--synth-dialog-backdrop-soft);
+}
+
+.confirmation-panel {
+    position: relative;
+    width: min(520px, calc(100vw - 48px));
+    max-height: calc(100vh - 48px);
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--synth-frame);
+    border-radius: 0;
+    background: var(--synth-panel-strong);
+    box-shadow: 0 18px 42px rgba(var(--synth-shade), 0.62);
+}
+
+.confirmation-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px 10px;
+    background: var(--synth-surface-raised);
+    border-bottom: 1px solid var(--synth-line);
+}
+
+.confirmation-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: var(--synth-fo);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.confirmation-close {
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--synth-line);
+    border-radius: 0;
+    background: var(--synth-surface-raised);
+    color: var(--synth-text);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.confirmation-close:hover,
+.confirmation-close:focus {
+    background: var(--synth-fo);
+    border-color: var(--synth-fo);
+    color: var(--synth-ink);
+    outline: none;
+}
+
+.confirmation-close:focus {
+    box-shadow: 0 0 0 2px var(--synth-focus);
+}
+
+.confirmation-message {
+    padding: 18px 16px;
+    color: var(--synth-text);
+    font-size: 16px;
+    line-height: 1.45;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+}
+
+.confirmation-actions {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 16px 16px;
+    border-top: 1px solid var(--synth-line);
+}
+
+.confirmation-button {
+    min-width: 112px;
+    min-height: 36px;
+    border-radius: 0;
+    border: 1px solid var(--synth-frame);
+    padding: 8px 14px;
+    color: var(--synth-text);
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-align: center;
+    cursor: pointer;
+}
+
+.confirmation-button:focus {
+    outline: none;
+    border-color: var(--synth-fo);
+    box-shadow: 0 0 0 2px var(--synth-focus);
+}
+
+.confirmation-button-cancel {
+    border-color: var(--synth-line);
+    background: transparent;
+    color: var(--synth-muted);
+}
+
+.confirmation-button-cancel:hover,
+.confirmation-button-cancel:focus {
+    background: var(--synth-surface-hover);
+    border-color: var(--synth-fo);
+    color: var(--synth-text);
+}
+
+.confirmation-button-accept {
+    border-color: var(--synth-fo);
+    background: var(--synth-wash);
+    color: var(--synth-fo);
+}
+
+.confirmation-button-accept:hover,
+.confirmation-button-accept:focus {
+    background: var(--synth-fo);
+    border-color: var(--synth-fo);
+    color: var(--synth-ink);
+}
+
+@media (max-width: 420px) {
+    .confirmation-button {
+        flex: 1 1 100%;
+    }
+}

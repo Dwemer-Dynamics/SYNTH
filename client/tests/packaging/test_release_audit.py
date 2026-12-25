@@ -46,6 +46,22 @@ class ReleaseAuditTests(unittest.TestCase):
         views_dir = ROOT / "Data/PrismaUI/views/SYNTH"
         actual = {path.relative_to(views_dir).as_posix() for path in views_dir.rglob("*") if path.is_file()}
         self.assertEqual(set(MENU_FILES), actual)
+        self.assertEqual(len(MENU_FILES), 39)
+        for required in (
+            "status_hud.html", "status_hud.css", "status_hud.js",
+            "confirmation.html", "confirmation.css", "confirmation.js",
+        ):
+            self.assertIn(required, MENU_FILES)
+
+    def test_flat_packages_39_prismaui_files_and_vr_packages_zero(self) -> None:
+        _, flat_zip = self._package("flat")
+        _, vr_zip = self._package("vr")
+        with zipfile.ZipFile(flat_zip) as pkg:
+            flat_prisma = [n for n in pkg.namelist() if n.lower().startswith("data/prismaui_f4/")]
+        with zipfile.ZipFile(vr_zip) as pkg:
+            vr_prisma = [n for n in pkg.namelist() if "prismaui" in n.lower()]
+        self.assertEqual(len(flat_prisma), 39)
+        self.assertEqual(vr_prisma, [])
 
     def test_vr_stage_and_archive_pass(self) -> None:
         stage, archive = self._package("vr")
