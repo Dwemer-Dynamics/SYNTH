@@ -69,3 +69,4 @@
 .playthroughs-page [data-branches-region] .synth-table { min-width: 940px; }
 .playthroughs-page .synth-table code { overflow-wrap: anywhere; }
 .playthroughs-page .pt-copy-list { max-height: 14rem; overflow: auto; margin: 8px 0; padding-left: 20px; }
+.playthroughs-page .player-thumbnail { float: left; width: 36px; height: 48px; margin: 0 10px 4px 0; border: 1px solid var(--synth-border); border-radius: 5px; object-fit: cover; object-position: top center; background: var(--synth-surface-2); }

@@ -36,6 +36,18 @@ final class VisualContext extends AbstractVisualContext
         return VisualContextDao::current()->playerPortrait($expected, $choice);
     }
 
+    /** @return array<string, array{capture_row: ?string, media_id: ?string}> */
+    public static function allPlayerPortraitPins(): array
+    {
+        return VisualContextDao::current()->allPlayerPortraitPins();
+    }
+
+    /** Updates core_player_portrait for one playthrough (null clears the capture pin). */
+    public static function setPlayerPortraitPin(string $playthroughId, ?string $captureRow): void
+    {
+        VisualContextDao::current()->setPlayerPortraitPin($playthroughId, $captureRow);
+    }
+
     /** Gallery rows, locked first, newest first. @return list<array<string, mixed>> */
     public static function galleryRows(int $limit): array
     {

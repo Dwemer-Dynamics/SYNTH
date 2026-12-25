@@ -33,7 +33,8 @@ final class PipVisionGallery
     /** The gallery, locked first, newest first. @return list<array<string, mixed>> */
     public function items(): array
     {
-        return array_map(static function (array $row): array {
+        $portraitMap = \Synth\Core\Entities\System\Npc::portraitMediaMap();
+        return array_map(static function (array $row) use ($portraitMap): array {
             $metadata = json_decode((string) ($row['metadata'] ?? '{}'), true);
             $media = (string) ($row['media_id'] ?? '');
             $path = str_replace('\\', '/', (string) ($row['image_path'] ?? ''));
@@ -44,9 +45,11 @@ final class PipVisionGallery
                 $image = $path;
             }
             $flag = static fn (mixed $value): bool => $value === true || $value === 't' || $value === 1 || $value === '1';
+            $mode = is_array($metadata) ? (string) ($metadata['interaction_mode'] ?? '') : '';
 
             return [
                 'id' => (int) $row['id'],
+                'interaction_mode' => $mode,
                 'subject_type' => (string) ($row['subject_type'] ?? ''),
                 'subject_name' => (string) ($row['subject_name'] ?? ''),
                 'location_name' => (string) ($row['location_name'] ?? ''),
@@ -60,8 +63,62 @@ final class PipVisionGallery
                 'user_edited' => $flag($row['user_edited'] ?? false),
                 'native' => is_array($metadata) && ($metadata['schema'] ?? '') === self::NATIVE_SCHEMA,
                 'image' => $image,
+                'portrait_of' => $media !== '' ? ($portraitMap[$media] ?? []) : [],
             ];
         }, VisualContext::galleryRows(self::LIMIT));
+    }
+
+    /** Resolves a capture row's readable image file path on disk (for unified Reimagine, Animate, Copy, and Appearance tools). */
+    public function resolvePicturePath(int $id): ?string
+    {
+        $capture = VisualContext::row($id);
+        if ($capture === null) {
+            return null;
+        }
+        [$path] = $this->picture($capture);
+
+        return $path;
+    }
+
+    /** Copies a capture's image into data/pictures/gallery/uploads so it survives automatic replacement and works as a standalone file. */
+    public function copyToGallery(int $id, string $prefix = 'uploads/capture_'): string
+    {
+        $path = $this->resolvePicturePath($id);
+        if ($path === null) {
+            throw new InvalidArgumentException('No such capture.');
+        }
+        $bytes = (string) @file_get_contents($path);
+        if ($bytes === '') {
+            throw new InvalidArgumentException('This capture has no usable picture.');
+        }
+
+        return (new \Synth\Managers\ImageGallery\ImageGallery($this->root))->store($bytes, $prefix);
+    }
+
+    /** Describes an NPC's appearance from an uploaded/tool image in data/pictures/gallery/ and records it in VisionLooks. */
+    public function describeGalleryFile(string $galleryPath, int $npcId): array
+    {
+        $npc = \Synth\Core\DbManager\Dao\NpcDao::current()->row($npcId);
+        if ($npc === null) {
+            throw new InvalidArgumentException('No such NPC.');
+        }
+        $name = trim((string) ($npc['npc_name'] ?? ''));
+        $file = (new \Synth\Managers\ImageGallery\ImageGallery($this->root))->resolve($galleryPath, ['jpg', 'jpeg', 'png', 'webp']);
+        require_once $this->root . '/drivers/itt/Native/itt_service.php';
+        $result = VisionLooks::describe($file, [
+            'subject' => ['name' => $name],
+            'instruction' => strtr(\Synth\Managers\PromptManager\PromptDefaults::effective('vision_npc_appearance'), ['{name}' => $name])
+                . ' Ignore interface text, subtitles and the HUD. If ' . $name . ' cannot be seen, answer UNSEEN.',
+        ], Profile::visionOverride(Profile::npcMetadata($npc)));
+        $description = trim((string) $result['description']);
+        if ($description === '' || strcasecmp(trim($description, " .\t\n"), 'UNSEEN') === 0) {
+            throw new InvalidArgumentException($name . ' could not be seen in this picture.');
+        }
+        $active = VisualContext::playerPortrait();
+        $playthrough = is_array($active) ? (string) ($active['playthrough'] ?? '') : '';
+        $stored = VisionLooks::recordNpc($npcId, $playthrough, $name, $description, '', null);
+
+        return ['description' => $description, 'worn' => '', 'stored' => $stored];
     }
 
     /**

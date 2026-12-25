@@ -137,16 +137,20 @@ public:
             paused_.load(std::memory_order_acquire) || halting_.load(std::memory_order_acquire)) {
             return false;
         }
-        if (isolated.image && (background_portrait || interaction_mode != "npc_portrait" ||
+        const bool player_portrait = interaction_mode == "player_portrait";
+        if (isolated.image && (background_portrait || (interaction_mode != "npc_portrait" && !player_portrait) ||
             snapshot->variant() != core::RuntimeVariant::flat || !client_.isolated_portrait_ready() ||
             !isolated.current)) return false;
         // Admission is game-thread-only; a worker only releases this lifetime counter.
         if (visual_tasks_.load(std::memory_order_acquire) != 0) {
-            notify_("SYNTH PipVision capture is still processing");
+            if (!player_portrait) notify_("SYNTH PipVision capture is still processing");
             return false;
         }
         std::optional<protocol_native::Identity> subject;
-        if (interaction_mode == "npc_portrait") {
+        if (player_portrait) {
+            if (!isolated.image) return false;
+            subject = identity(snapshot->player());
+        } else if (interaction_mode == "npc_portrait") {
             subject = std::forward<Pointed>(pointed)(*snapshot);
             if (!subject) {
                 notify_("SYNTH PipVision: target an NPC first");
@@ -182,7 +186,7 @@ public:
         // A background look must not die on a turn an autochat departure or a failed reply already cancelled.
         auto turn = background_portrait ? automatic : frozen->interaction_mode == "describe"
             ? std::forward<BeginTurn>(begin_turn)(frozen->subject ? actor_key(*frozen->subject) : std::string{})
-            : background_look ? dialogue_.background_turn() : dialogue_.current_turn();
+            : (background_look || player_portrait) ? dialogue_.background_turn() : dialogue_.current_turn();
         // A menu must permanently revoke even an upload that is still waiting for the network lane.
         if (isolated.image) {
             isolated_upload_.emplace(turn);
@@ -202,7 +206,7 @@ public:
                     const auto described = describe(frozen, cancellation, deadline, context_turn, {}, background_portrait);
                     if (background_portrait || !described || (frozen.isolated && cancellation.is_cancelled())) return;
                     if (frozen.interaction_mode == "describe" && frozen.subject && !react(frozen, *described, cancellation)) return;
-                    if (background_mode(frozen.interaction_mode)) return;
+                    if (background_mode(frozen.interaction_mode) || frozen.interaction_mode == "player_portrait") return;
                     notify_(frozen.interaction_mode == "npc_portrait"
                                 ? "SYNTH PipVision NPC portrait updated"
                                 : frozen.interaction_mode == "describe"
@@ -218,7 +222,7 @@ public:
             return false;
         }
         // Background captures leave external asks alone.
-        if (!background_look && !background_portrait) dialogue_.claim_external(claimed ? std::optional{actor_key(*claimed)} : std::nullopt);
+        if (!background_look && !background_portrait && !player_portrait) dialogue_.claim_external(claimed ? std::optional{actor_key(*claimed)} : std::nullopt);
         return true;
     }
 
@@ -324,7 +328,7 @@ private:
                                                std::optional<protocol_native::Identity> subject,
                                                media_capture::WindowReader read_window = nullptr,
                                                std::shared_ptr<const media_capture::CapturedImage> isolated = {}) {
-        if (subject && !observations_.enrich_selected_actor(snapshot, *subject)) return std::nullopt;
+        if (subject && interaction_mode != "player_portrait" && !observations_.enrich_selected_actor(snapshot, *subject)) return std::nullopt;
         std::vector<protocol_native::Identity> nearby;
         const auto hearing_distance = snapshot->world() && snapshot->world()->interior
             ? configuration_.activation.interior_hearing_distance

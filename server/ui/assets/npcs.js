@@ -314,7 +314,12 @@ SynthUi.page('npcs', ctx => {
             if (sources.length) image.src = sources.shift();
             else image.remove();
         });
-        image.addEventListener('load', () => { image.classList.add('is-loaded'); holder.replaceChildren(image); }, {once: true});
+        image.addEventListener('load', () => {
+            image.classList.add('is-loaded');
+            const isHeadshot = (image.naturalWidth === 768 || image.naturalWidth === 576 || image.naturalWidth === 512) && image.naturalHeight === 768;
+            image.classList.toggle('saved-headshot', isHeadshot);
+            holder.replaceChildren(image);
+        }, {once: true});
         holder.append(image);
         image.src = sources.shift();
         return holder;
@@ -1809,41 +1814,78 @@ SynthUi.page('npcs', ctx => {
     $('[data-editor-picture]').addEventListener('click', async () => {
         if (!editor || editor.id === null) { status(editorLine, 'Save the NPC before choosing its picture.', 'error'); return; }
         const id = editor.id;
+        const npcName = String(editor.record?.npc_name || '').trim();
         const grid = $('[data-pictures-grid]');
         const pictureLine = $('[data-pictures-status]');
+        const pvLink = $('[data-pictures-pipvision]');
+        if (pvLink) {
+            pvLink.href = url.ui('/', {section: 'roleplay', tab: 'pipvision', portrait_for: String(id), npc: npcName});
+            pvLink.hidden = false;
+        }
         grid.replaceChildren();
-        status(pictureLine, 'Loading the gallery…');
+        status(pictureLine, 'Loading the gallery and PipVision captures…');
         // The Picture button is hidden once More closes. Return to its visible summary.
         more.querySelector('summary').focus({preventScroll: true});
         pictures.showModal();
         try {
             const data = await api.json(url.root('/npcs/pictures'), {signal});
-            status(pictureLine, data.pictures.length ? '' : 'The image gallery is empty. Add pictures in the image gallery first.');
-            grid.replaceChildren(...data.pictures.map(picture => {
-                const button = h('button', {type: 'button', class: 'npcs-picture', title: picture.name},
-                    h('img', {src: base + '/data/pictures/gallery/' + picture.path.split('/').map(encodeURIComponent).join('/'), alt: picture.name, loading: 'lazy'}));
+            const uploads = Array.isArray(data.pictures) ? data.pictures : [];
+            const captures = Array.isArray(data.captures) ? data.captures : [];
+            const total = uploads.length + captures.length;
+            status(pictureLine, total ? `${captures.length} PipVision captures · ${uploads.length} gallery pictures`
+                : 'No pictures found yet. Capture in PipVision or upload pictures in the PipVision Gallery first.');
+            const applySelection = (result, isMedia) => {
+                if (editor?.id === id) {
+                    const meta = {...objectOf(editor.record.metadata)};
+                    if (isMedia) {
+                        meta.portrait_media_id = result.media_id;
+                        delete meta.portrait;
+                    } else {
+                        meta.portrait = result.portrait;
+                        delete meta.portrait_media_id;
+                    }
+                    editor.record.metadata = meta;
+                    editorTitle.querySelector('.npcs-portrait')?.replaceWith(portrait(editor.record));
+                    const metadata = $('[data-npc-metadata]');
+                    if (metadata) metadata.textContent = JSON.stringify(editor.record.metadata, null, 2);
+                }
+                pictures.close();
+                toast('Picture set.');
+                loadList();
+            };
+            const captureButtons = captures.map(cap => {
+                const label = [cap.subject_name || cap.location_name || 'PipVision capture', cap.captured_at].filter(Boolean).join(' · ');
+                const src = base + '/' + String(cap.image).replace(/^\/+/, '');
+                const button = h('button', {type: 'button', class: 'npcs-picture', title: label},
+                    h('img', {src, alt: label, loading: 'lazy'}));
                 button.addEventListener('click', async () => {
                     button.disabled = true;
                     try {
-                        const result = await post('/' + id + '/picture', {source: picture.path});
-                        // Mirror the server's selection without resetting unsaved edits.
-                        if (editor?.id === id) {
-                            editor.record.metadata = {...objectOf(editor.record.metadata), portrait: result.portrait};
-                            delete editor.record.metadata.portrait_media_id;
-                            editorTitle.querySelector('.npcs-portrait')?.replaceWith(portrait(editor.record));
-                            const metadata = $('[data-npc-metadata]');
-                            if (metadata) metadata.textContent = JSON.stringify(editor.record.metadata, null, 2);
-                        }
-                        pictures.close();
-                        toast('Picture set.');
-                        loadList();
+                        const result = await post('/' + id + '/picture', {capture_id: String(cap.id)});
+                        applySelection(result, true);
                     } catch (error) {
                         button.disabled = false;
                         if (error?.name !== 'AbortError') status(pictureLine, failure(error, 'The picture could not be set.'), 'error');
                     }
                 });
                 return button;
-            }));
+            });
+            const uploadButtons = uploads.map(picture => {
+                const button = h('button', {type: 'button', class: 'npcs-picture', title: picture.name},
+                    h('img', {src: base + '/data/pictures/gallery/' + picture.path.split('/').map(encodeURIComponent).join('/'), alt: picture.name, loading: 'lazy'}));
+                button.addEventListener('click', async () => {
+                    button.disabled = true;
+                    try {
+                        const result = await post('/' + id + '/picture', {source: picture.path});
+                        applySelection(result, false);
+                    } catch (error) {
+                        button.disabled = false;
+                        if (error?.name !== 'AbortError') status(pictureLine, failure(error, 'The picture could not be set.'), 'error');
+                    }
+                });
+                return button;
+            });
+            grid.replaceChildren(...captureButtons, ...uploadButtons);
         } catch (error) {
             if (error?.name !== 'AbortError') status(pictureLine, failure(error, 'The gallery could not be read.'), 'error');
         }

@@ -549,22 +549,33 @@ SynthUi.page('player', ctx => {
 
     const when = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(); };
 
-    // ---- Portrait: the loaded playthrough's pinned PipVision picture. Pinning is independent of unsaved edits. ----
+    // ---- Portrait: automatic Afterglow portrait + pinned gallery picture (captures, uploads, tool outputs). ----
     const gallery = $('[data-player-gallery]');
     const portraitLine = $('[data-portrait-status]');
     const portrait = $('[data-player-portrait]');
     const diaryPortrait = $('[data-diary-portrait]');
     const resetPortrait = $('[data-reset-portrait]');
     const pick = $('[data-photo-pick]');
+    const refreshBtn = $('[data-photo-refresh]');
+    const copyBtn = $('[data-photo-copy]');
+    const describeBtn = $('[data-photo-describe]');
+    const photoHint = $('[data-photo-hint]');
+    const previewBox = $('[data-photo-preview]');
+    const previewText = $('[data-photo-preview-text]');
+    const applyPreviewBtn = $('[data-photo-apply]');
+    const cancelPreviewBtn = $('[data-photo-cancel]');
     const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui$/, '');
     let selection = null;
     let displayedScope = null;
+    let activePlaythroughId = null;
+    let selectedPlaythroughId = new URLSearchParams(location.search).get('playthrough') || '';
     let request = null;
+    let refreshPollTimer = null;
 
-    // Remove both previews and all write authority before waiting for a reply.
     const clearGallery = () => {
         selection = null;
-        resetPortrait.disabled = true;
+        if (refreshPollTimer) { clearTimeout(refreshPollTimer); refreshPollTimer = null; }
+        for (const btn of [resetPortrait, refreshBtn, copyBtn, describeBtn]) if (btn) btn.disabled = true;
         gallery.replaceChildren();
         for (const img of [portrait, diaryPortrait]) {
             img.hidden = true;
@@ -576,92 +587,262 @@ SynthUi.page('player', ctx => {
         request?.abort();
         clearGallery();
         pick.disabled = true;
-        status(portraitLine, 'Gallery unavailable. Save or copy your edits before reloading Player with one active playthrough.', 'error');
+        status(portraitLine, 'Gallery unavailable. Save or copy your edits before reloading Player.', 'error');
     };
 
-    // Only the original summary can establish the load, never a later gallery response.
-    async function showGallery(selected = undefined) {
-        if (request || !displayedScope || signal.aborted || (selected !== undefined && !selection)) return;
-        const revision = selection?.revision;
+    const paintPortraitState = p => {
+        selection = p;
+        const effective = p?.effective_url ? appBase + '/' + String(p.effective_url).replace(/^\/+/, '') : '';
+        const hasPortrait = Boolean(effective);
+        const pinned = Boolean(p?.pinned);
+        const isLive = Boolean(p?.active);
+        const queued = Boolean(p?.refresh_requested);
+
+        for (const img of [portrait, diaryPortrait]) {
+            if (hasPortrait) {
+                img.onerror = () => { img.hidden = true; };
+                img.src = effective;
+                img.hidden = false;
+            } else {
+                img.hidden = true;
+                img.removeAttribute('src');
+            }
+        }
+        if (refreshBtn) refreshBtn.disabled = !isLive || queued;
+        if (resetPortrait) {
+            resetPortrait.hidden = !pinned;
+            resetPortrait.disabled = !pinned;
+        }
+        if (copyBtn) copyBtn.disabled = !hasPortrait;
+        if (describeBtn) describeBtn.disabled = !hasPortrait;
+        if (photoHint) photoHint.hidden = hasPortrait;
+
+        const msg = queued
+            ? 'Refresh queued. A new Afterglow portrait is taken automatically in game when you resume play.'
+            : pinned ? 'Gallery selection'
+            : hasPortrait ? 'Automatic portrait'
+            : isLive ? 'Resume Fallout 4 with Afterglow to take an automatic portrait, or choose a picture from Gallery.'
+            : 'Choose a picture from Gallery or load this character in Fallout 4.';
+        status(portraitLine, msg + (pinned && queued ? ' Your gallery selection stays pinned.' : ''));
+
+        if (queued && isLive && !signal.aborted) {
+            if (refreshPollTimer) clearTimeout(refreshPollTimer);
+            refreshPollTimer = setTimeout(() => { if (!signal.aborted && !request) showGallery(); }, 4000);
+        }
+
+        // Populate unified gallery picker: PipVision captures + Gallery uploads/tool results.
+        gallery.replaceChildren();
+        const items = Array.isArray(p?.items) ? p.items : [];
+        const files = Array.isArray(p?.files) ? p.files : [];
+        const addChoice = (src, label, isCurrent, onPick) => {
+            const image = h('img', {alt: (isCurrent ? 'Pinned: ' : 'Pin: ') + label, loading: 'lazy'});
+            const button = h('button', {type: 'button', class: 'btn-sm', title: label}, image);
+            button.disabled = true;
+            image.onload = () => { button.disabled = isCurrent || !gallery.contains(button); };
+            image.onerror = () => { button.textContent = 'Unavailable'; };
+            image.src = src;
+            button.addEventListener('click', onPick);
+            gallery.append(button);
+        };
+        for (const item of items) {
+            const label = [item.subject_name, item.location_name, item.captured_at].filter(Boolean).join(' · ') || 'PipVision picture';
+            const isCurrent = p.selected && String(item.id) === String(p.selected) && !p.selected_file;
+            addChoice(appBase + '/media.php/' + item.media_id, label, isCurrent, () => {
+                runPortraitAction({action: 'choose', capture_id: String(item.id), playthrough_id: p.playthrough})
+                    .then(ok => { if (ok) { gallery.hidden = true; pick.setAttribute('aria-expanded', 'false'); } });
+            });
+        }
+        for (const file of files) {
+            const src = appBase + '/data/pictures/gallery/' + String(file.path).split('/').map(encodeURIComponent).join('/');
+            const isCurrent = p.selected_file === file.path;
+            addChoice(src, file.name || file.path, isCurrent, () => {
+                runPortraitAction({action: 'choose', file_path: file.path, playthrough_id: p.playthrough})
+                    .then(ok => { if (ok) { gallery.hidden = true; pick.setAttribute('aria-expanded', 'false'); } });
+            });
+        }
+        if (!items.length && !files.length) gallery.append(h('p', {class: 'synth-muted', text: 'No pictures yet. Upload in PipVision Gallery or capture in game.'}));
+    };
+
+    async function showGallery() {
+        const pt = selectedPlaythroughId || activePlaythroughId;
+        if (request || (!displayedScope && !pt) || signal.aborted) return;
         const current = new AbortController();
         request = current;
         const cancel = () => current.abort();
         signal.addEventListener('abort', cancel, {once: true});
         pick.disabled = true;
-        clearGallery();
-        status(portraitLine, selected === undefined ? 'Loading gallery…' : 'Saving portrait…');
-        const timeout = setTimeout(() => {
-            cancel();
-            signal.removeEventListener('abort', cancel);
-            request = null;
-            pick.disabled = !displayedScope || signal.aborted;
-            if (displayedScope && !signal.aborted) status(portraitLine, 'Request timed out. Open the gallery again to check.', 'error');
-        }, 15000);
+        status(portraitLine, 'Loading portrait…');
         try {
-            const options = {signal: current.signal};
-            if (selected !== undefined) Object.assign(options, {
-                method: 'PATCH', purpose: api.EDIT, body: {selected, revision},
-            });
-            const answer = await api.json(url.root('/player/portrait'), options);
+            const query = pt ? '?playthrough=' + encodeURIComponent(pt) : '';
+            const answer = await api.json(url.root('/player/portrait') + query, {signal: current.signal});
             if (current.signal.aborted) return;
-            if (answer?.ok !== true || answer.portrait?.scope !== displayedScope) return invalidateGallery();
-            if (typeof answer.portrait.revision !== 'string' || !/^[a-f0-9]{64}$/.test(answer.portrait.revision)
-                || !Array.isArray(answer.portrait.items)
-                || (selected !== undefined && answer.portrait.selected !== selected)) throw new Error();
-            selection = answer.portrait;
-            resetPortrait.disabled = selection.selected === null;
-            resetPortrait.hidden = selection.selected === null;
-            const items = selection.items;
-            const pinned = items.find(item => item.id === selection.selected);
-            const media = item => appBase + '/media.php/' + item.media_id;
-            status(portraitLine, pinned ? 'Gallery selection'
-                : selection.selected ? 'Picture unavailable. Reset or choose another.'
-                : items.length ? 'Choose a picture from the gallery.' : 'No saved PipVision pictures for this playthrough.');
-            if (pinned) {
-                for (const img of [portrait, diaryPortrait]) {
-                    img.onerror = () => { img.hidden = true; };
-                    img.src = media(pinned);
-                    img.hidden = false;
-                }
+            if (answer?.ok !== true || !answer.portrait) {
+                status(portraitLine, 'No portrait stored for this save yet.');
+                return;
             }
-            for (const item of items) {
-                const label = [item.subject_name, item.location_name, item.captured_at].filter(Boolean).join(' · ');
-                const image = h('img', {alt: (item === pinned ? 'Pinned: ' : 'Pin: ') + (label || 'PipVision picture'), loading: 'lazy'});
-                const button = h('button', {type: 'button', class: 'btn-sm', title: label}, image);
-                button.disabled = true;
-                image.onload = () => { button.disabled = item === pinned || !gallery.contains(button); };
-                image.onerror = () => { button.textContent = 'Unavailable'; };
-                image.src = media(item);
-                button.addEventListener('click', () => {
-                    if (!gallery.contains(button)) return;
-                    showGallery(item.id).then(() => { gallery.hidden = true; pick.setAttribute('aria-expanded', 'false'); });
-                });
-                gallery.append(button);
-            }
-            if (!items.length) gallery.append(h('p', {class: 'synth-muted', text: 'No pictures yet.'}));
+            paintPortraitState(answer.portrait);
         } catch {
-            if (!current.signal.aborted && displayedScope) {
-                clearGallery();
-                status(portraitLine, 'Could not confirm the portrait. Open the gallery again to check.', 'error');
-            }
+            if (!current.signal.aborted) status(portraitLine, 'Could not load the portrait. Open Gallery again to retry.', 'error');
         } finally {
-            clearTimeout(timeout);
             signal.removeEventListener('abort', cancel);
             if (request === current) {
                 request = null;
-                pick.disabled = !displayedScope || signal.aborted;
+                pick.disabled = signal.aborted;
             }
         }
     }
+
+    async function runPortraitAction(body) {
+        if (request || signal.aborted) return false;
+        const current = new AbortController();
+        request = current;
+        const cancel = () => current.abort();
+        signal.addEventListener('abort', cancel, {once: true});
+        for (const btn of [pick, resetPortrait, refreshBtn, copyBtn, describeBtn]) if (btn) btn.disabled = true;
+        status(portraitLine, body.action === 'describe' ? 'Describing appearance with your vision connector…'
+            : body.action === 'copy' ? 'Saving a copy to the gallery…'
+            : body.action === 'refresh' ? 'Queuing portrait refresh…' : 'Updating portrait…');
+        try {
+            const answer = await api.json(url.root('/player/portrait'), {method: 'POST', purpose: api.EDIT, body, signal: current.signal});
+            if (current.signal.aborted) return false;
+            if (body.action === 'describe') {
+                if (previewText) previewText.textContent = answer.description || '';
+                if (previewBox) previewBox.hidden = !answer.description;
+                if (selection) paintPortraitState(selection);
+                status(portraitLine, 'Review the draft appearance below and click Use In Draft to copy it into Appearance.');
+                return true;
+            }
+            if (answer.portrait) paintPortraitState(answer.portrait);
+            if (body.action === 'copy') toast('Saved a copy of the player portrait to the gallery.');
+            if (body.action === 'refresh') toast('Portrait refresh queued for the game.');
+            return true;
+        } catch (error) {
+            if (!current.signal.aborted) {
+                status(portraitLine, error?.message || 'The portrait action could not complete.', 'error');
+                if (selection) paintPortraitState(selection);
+            }
+            return false;
+        } finally {
+            signal.removeEventListener('abort', cancel);
+            if (request === current) {
+                request = null;
+                pick.disabled = signal.aborted;
+            }
+        }
+    }
+
     signal.addEventListener('abort', clearGallery, {once: true});
-    // Gallery opens the picker and reads the pictures again, so it also refreshes the list.
     pick.addEventListener('click', () => {
         const open = gallery.hidden;
         gallery.hidden = !open;
         pick.setAttribute('aria-expanded', String(open));
         if (open) showGallery();
     });
-    resetPortrait.addEventListener('click', () => showGallery(null));
+    resetPortrait.addEventListener('click', () => {
+        if (selection?.playthrough) runPortraitAction({action: 'automatic', playthrough_id: selection.playthrough});
+    });
+    refreshBtn?.addEventListener('click', () => {
+        if (selection?.playthrough) runPortraitAction({action: 'refresh', playthrough_id: selection.playthrough});
+    });
+    copyBtn?.addEventListener('click', () => {
+        if (selection?.playthrough) runPortraitAction({action: 'copy', playthrough_id: selection.playthrough});
+    });
+    describeBtn?.addEventListener('click', () => {
+        if (!selection?.playthrough) return;
+        if (!window.confirm('Send this portrait to your vision connector once to draft an Appearance description? This may be a paid call.')) return;
+        runPortraitAction({action: 'describe', playthrough_id: selection.playthrough});
+    });
+    applyPreviewBtn?.addEventListener('click', () => {
+        const text = previewText?.textContent?.trim() || '';
+        const field = node('appearance');
+        if (field && text) {
+            field.value = text;
+            field.dispatchEvent(new Event('input', {bubbles: true}));
+            field.focus();
+            toast('Copied into Appearance draft. Click Save Character to keep it.');
+        }
+        if (previewBox) previewBox.hidden = true;
+    });
+    cancelPreviewBtn?.addEventListener('click', () => { if (previewBox) previewBox.hidden = true; });
+
+    // ---- Manual Player Diary: Preview events & Write an entry now ----
+    const diaryPreviewBtn = $('[data-diary-preview]');
+    const diaryWriteBtn = $('[data-diary-write]');
+    const diaryManualStatus = $('[data-diary-manual-status]');
+    const diaryPreviewBox = $('[data-diary-preview-box]');
+    let diaryFingerprint = null;
+    const renderDiaryEntries = list => {
+        $('[data-diary]').replaceChildren(list.length ? h('ul', {class: 'pl-diary'}, ...list.map(entry => h('li', {},
+            h('details', {},
+                h('summary', {}, h('strong', {text: entry.topic || 'Diary entry'}), h('span', {class: 'synth-muted', text: ' · ' + [when(entry.written_at), entry.location].filter(Boolean).join(' · ')})),
+                h('p', {class: 'pl-entry-text', text: entry.content})))))
+            : empty('No diary entries written yet.'));
+    };
+    diaryPreviewBtn?.addEventListener('click', async () => {
+        diaryPreviewBtn.disabled = true;
+        status(diaryManualStatus, 'Reading recent events…');
+        try {
+            const answer = await api.json(url.root('/player/diary'), {method: 'POST', purpose: api.EDIT, body: {action: 'preview'}, signal});
+            diaryFingerprint = answer.fingerprint || null;
+            const list = Array.isArray(answer.events) ? answer.events : [];
+            const conn = answer.connector ? `${answer.connector.label || 'Connector #' + answer.connector.id}${answer.connector.model ? ' (' + answer.connector.model + ')' : ''}` : 'None configured';
+            diaryPreviewBox.replaceChildren(
+                h('p', {class: 'synth-muted', text: `${list.length} recent events · Diary model: ${conn}`}),
+                list.length ? h('ul', {}, ...list.map(ev => h('li', {text: (ev.location ? '[' + ev.location + '] ' : '') + ev.text})))
+                    : h('p', {class: 'synth-muted', text: 'No recent events recorded yet.'})
+            );
+            diaryPreviewBox.hidden = false;
+            status(diaryManualStatus, list.length ? 'Preview ready.' : 'No events to write about yet.');
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(diaryManualStatus, error?.message || 'Could not preview events.', 'error');
+        } finally {
+            diaryPreviewBtn.disabled = false;
+        }
+    });
+    diaryWriteBtn?.addEventListener('click', async () => {
+        if (!window.confirm('Write a new player diary entry now using your Diary LLM connector? This sends one model request.')) return;
+        diaryWriteBtn.disabled = true;
+        if (diaryPreviewBtn) diaryPreviewBtn.disabled = true;
+        status(diaryManualStatus, 'Writing diary entry…');
+        try {
+            const answer = await api.json(url.root('/player/diary'), {
+                method: 'POST', purpose: api.EDIT,
+                body: {action: 'write', ...(diaryFingerprint ? {fingerprint: diaryFingerprint} : {})},
+                signal,
+            });
+            diaryFingerprint = null;
+            if (diaryPreviewBox) diaryPreviewBox.hidden = true;
+            toast('Player diary entry written.');
+            status(diaryManualStatus, 'Entry saved.');
+            const refreshed = await api.json(url.root('/player/summary'), {signal}).catch(() => null);
+            if (refreshed?.ok && Array.isArray(refreshed.diary)) renderDiaryEntries(refreshed.diary);
+            else if (answer.entry) renderDiaryEntries([answer.entry]);
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(diaryManualStatus, error?.message || 'Could not write diary entry.', 'error');
+        } finally {
+            diaryWriteBtn.disabled = false;
+            if (diaryPreviewBtn) diaryPreviewBtn.disabled = false;
+        }
+    });
+
+    // ---- In-game embedded tabs (?ingame) ----
+    if (new URLSearchParams(location.search).has('ingame')) {
+        const tabBar = $('[data-ingame-tabs]');
+        const sectionMap = {
+            character: $('[data-character]'),
+            voice: $('.player-voice-defaults'),
+            diary: $('.player-diary'),
+        };
+        if (tabBar) {
+            tabBar.hidden = false;
+            const selectTab = key => {
+                for (const [k, nodeEl] of Object.entries(sectionMap)) if (nodeEl) nodeEl.hidden = k !== key;
+                tabBar.querySelectorAll('[data-ingame-tab]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.ingameTab === key)));
+            };
+            tabBar.querySelectorAll('[data-ingame-tab]').forEach(btn => btn.addEventListener('click', () => selectTab(btn.dataset.ingameTab)));
+            selectTab('character');
+        }
+    }
 
     const localTime = seconds => (Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toLocaleString() : '');
     const empty = text => h('p', {class: 'synth-muted', text});
@@ -678,14 +859,32 @@ SynthUi.page('player', ctx => {
                 api.json(url.root('/player/summary'), {signal}),
                 api.json(url.edit('/tts-connector') + '?limit=500&order=id', {signal}).catch(() => ({items: []})),
                 api.json(url.edit('/playthrough-profile?limit=1&filter[is_active]=true'), {signal}).catch(() => null),
-                api.json(url.edit('/playthrough-profile?limit=1'), {signal}).catch(() => null),
+                api.json(url.edit('/playthrough-profile?limit=100&order=-last_gamets'), {signal}).catch(() => null),
                 api.json(url.edit('/config'), {signal}).catch(() => null),
             ]);
             if (signal.aborted) return;
             data = summary;
             savesFailed = !current || !any;
+            const allSaves = Array.isArray(any?.items) ? any.items : [];
             active = current?.items?.[0] ?? null;
-            saves = Number(any?.total) || 0;
+            if (active?.name) activePlaythroughId = String(active.name);
+            saves = Number(any?.total) || allSaves.length;
+            const savePicker = $('[data-save-picker]');
+            const savePickerWrap = $('[data-save-picker-wrap]');
+            if (savePicker && savePickerWrap && allSaves.length > 1) {
+                savePicker.replaceChildren(...allSaves.map(item => h('option', {
+                    value: String(item.name || item.id),
+                    text: (item.player_name ? item.player_name + ' · ' : '') + (item.name || 'Save #' + item.id) + (item.is_active ? ' (Playing now)' : ''),
+                    selected: selectedPlaythroughId ? String(item.name || item.id) === selectedPlaythroughId : Boolean(item.is_active),
+                })));
+                savePickerWrap.hidden = false;
+                savePicker.addEventListener('change', () => {
+                    const nextUrl = new URL(location.href);
+                    if (savePicker.value) nextUrl.searchParams.set('playthrough', savePicker.value);
+                    else nextUrl.searchParams.delete('playthrough');
+                    location.href = nextUrl.toString();
+                });
+            }
             configItems = new Map((Array.isArray(config?.items) ? config.items : [])
                 .filter(item => CONFIG_ROWS.includes(item?.key)).map(item => [item.key, item]));
             for (const item of connectors.items ?? []) {
@@ -768,6 +967,8 @@ SynthUi.page('player', ctx => {
 
         if (active && typeof data.portrait_scope === 'string' && /^[a-f0-9]{64}$/.test(data.portrait_scope) && validSummary(data)) {
             displayedScope = data.portrait_scope;
+            showGallery();
+        } else if (selectedPlaythroughId || activePlaythroughId) {
             showGallery();
         } else if (active) invalidateGallery();
         refreshSave();

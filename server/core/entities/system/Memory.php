@@ -79,6 +79,12 @@ final class Memory extends AbstractMemory
         MemoryDao::current()->updateDiaryEntry($rowid, $topic, $text);
     }
 
+    /** Inserts one manual player diary entry and returns its rowid. */
+    public static function insertManualDiaryEntry(string $author, string $topic, string $text, string $location, int $gamets, int $localts): int
+    {
+        return MemoryDao::current()->insertManualDiaryEntry($author, $topic, $text, $location, $gamets, $localts);
+    }
+
     /** Deletes one diary entry. */
     public static function deleteDiaryEntry(int $rowid): void
     {

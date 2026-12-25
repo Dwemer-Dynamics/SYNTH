@@ -119,7 +119,10 @@ $synthApiRoutes = [
     'home/stats' => [['GET', 'HEAD'], 'home/summary.php'],
     'home/summary' => [['GET', 'HEAD'], 'home/summary.php'],
     'player/summary' => [['GET', 'HEAD'], 'home/summary.php'],
-    'player/portrait' => [['GET', 'HEAD', 'PATCH'], 'player/portrait.php'],
+    'player/portrait' => [['GET', 'HEAD', 'PATCH', 'POST'], 'player/portrait.php'],
+    'player/portrait/thumbnails' => [['GET', 'HEAD'], 'player/portrait.php'],
+    'player/portrait/status' => [['GET', 'HEAD'], 'player/portrait.php'],
+    'player/diary' => [['POST'], 'player/diary.php'],
     'player/background' => [['PATCH'], 'player/background.php'],
     // The Player page's AI Generate of the speech style (R13c): one LLM call, only when pressed.
     'player/speech-style' => [['POST'], 'player/speech-style.php'],
@@ -195,10 +198,10 @@ if ($route === 'setup/quickstart') {
     $synthApiRoutes[$route] = [['POST'], 'setup/quickstart.php'];
 }
 
-// The Image Gallery page (R13d): the list, upload, delete, the Reimagine tools and (R13e) Animate; the handler checks the rest.
+// The Image Gallery page (R13d): the list, upload, delete, copy-capture, appearance, Reimagine tools and Animate.
 if ($route === 'gallery/files') {
     $synthApiRoutes[$route] = [['GET', 'HEAD'], 'gallery/files.php'];
-} elseif (preg_match('#^gallery/(?:upload|delete|animate|reimagine/[a-z]+)$#D', $route) === 1) {
+} elseif (preg_match('#^gallery/(?:upload|delete|copy-capture|appearance|animate|reimagine/[a-z]+)$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['POST'], 'gallery/files.php'];
 }
 

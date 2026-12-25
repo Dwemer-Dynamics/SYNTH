@@ -2594,6 +2594,34 @@ public:
         return result;
     }
 
+    // Queries /api/v1/player/portrait/status?playthrough=<id> to see whether the server needs an automatic Afterglow player portrait.
+    [[nodiscard]] bool query_player_portrait_needed(const std::string& playthrough_id, const Cancelled& cancelled = {}) {
+        if (playthrough_id.empty() || !isolated_portrait_ready()) return false;
+        std::string encoded;
+        encoded.reserve(playthrough_id.size());
+        for (const unsigned char ch : playthrough_id) {
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
+                ch == '-' || ch == '_' || ch == '.' || ch == ':') {
+                encoded.push_back(static_cast<char>(ch));
+            } else {
+                constexpr char hex[] = "0123456789ABCDEF";
+                encoded.push_back('%');
+                encoded.push_back(hex[(ch >> 4) & 0xF]);
+                encoded.push_back(hex[ch & 0xF]);
+            }
+        }
+        const auto result = transport_.send(HttpRequest{
+            .method = HttpMethod::get,
+            .target = "/api/v1/player/portrait/status?playthrough=" + encoded,
+            .timeout_ms = std::min<std::uint32_t>(static_cast<std::uint32_t>(options_.request_timeout_ms), 5000U),
+            .accept = "application/json",
+            .maximum_response_bytes = 4096U,
+        }, cancelled);
+        if (!result.delivered() || result.response.status != 200) return false;
+        return result.response.body.find("\"needed\":true") != std::string::npos ||
+               result.response.body.find("\"needed\": true") != std::string::npos;
+    }
+
     [[nodiscard]] VisualOutcome send_visual_capture(
         std::string interaction_mode,
         std::string perspective,
@@ -2616,7 +2644,8 @@ public:
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
             if (interaction_mode != "store_only" && interaction_mode != "describe" &&
-                interaction_mode != "npc_portrait" && interaction_mode != "action_describe" &&
+                interaction_mode != "npc_portrait" && interaction_mode != "player_portrait" &&
+                interaction_mode != "action_describe" &&
                 interaction_mode != "place_describe" && interaction_mode != "npc_describe" &&
                 interaction_mode != "npc_view") {
                 throw std::invalid_argument{"invalid visual interaction mode"};
@@ -2644,8 +2673,8 @@ public:
                  perspective != "third_person" && !(perspective == "isolated" && isolated_portrait_ready()))) {
                 throw std::invalid_argument{"visual perspective does not match runtime lane"};
             }
-            if (interaction_mode == "npc_portrait" && !subject) {
-                throw std::invalid_argument{"NPC portrait requires canonical subject identity"};
+            if ((interaction_mode == "npc_portrait" || interaction_mode == "player_portrait") && !subject) {
+                throw std::invalid_argument{"portrait capture requires canonical subject identity"};
             }
             outcome.request_id = next_id("visual");
             outcome.turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;

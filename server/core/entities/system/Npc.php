@@ -186,6 +186,12 @@ final class Npc extends AbstractNpc
         return NpcDao::current()->setPortrait($id, $portrait);
     }
 
+    /** @return array<string, list<array{id: int, name: string}>> */
+    public static function portraitMediaMap(): array
+    {
+        return NpcDao::current()->portraitMediaMap();
+    }
+
     /** Resolve and lock the actor's NPC in the capture completion transaction before selecting the published media. */
     public static function setCapturedPortrait(object $db, int $actorIdentityId, string $mediaId, bool $onlyIfMissing = false): bool
     {

@@ -104,6 +104,8 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .npcs-page .npcs-card .npcs-portrait { width: clamp(84px, 8.5vw, 116px); height: auto; aspect-ratio: 4 / 5; border-radius: 14% / 11.2%; align-self: flex-start; }
 .npcs-page .npcs-portrait img { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
 .npcs-page .npcs-portrait img.is-loaded { opacity: 1; }
+.npcs-page .npcs-portrait img.saved-headshot { filter: url(#portrait-matte); }
+.npcs-page .npcs-import-btn { cursor: pointer; }
 /* Favorite star toggle: muted grey outline until active, then gold (#ffd700) with subtle glow. */
 .npcs-page .npcs-star { margin: 0 !important; position: absolute; top: 12px; right: 12px; min-width: 32px; min-height: 32px !important; padding: 3px !important; color: #8a8f99 !important; background: transparent !important; border-color: transparent !important; font-size: 24px !important; line-height: 1; transition: color .15s ease, text-shadow .15s ease; }
 .npcs-page .npcs-star.is-active, .npcs-page .npcs-star[aria-pressed="true"] { color: #ffd700 !important; text-shadow: 0 0 6px rgba(255, 215, 0, .45); }

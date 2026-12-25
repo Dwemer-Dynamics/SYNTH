@@ -3343,6 +3343,52 @@ public:
             !halting_.load() && !cancellation_.is_cancelled() && !vision_.active();
     }
 
+    // Background turn token for isolated player portraits (independent of dialogue turns).
+    [[nodiscard]] core::CancellationToken background_turn() {
+        return dialogue_.background_turn();
+    }
+
+    // Game thread: checks periodically on the network lane whether the server needs an automatic Afterglow player
+    // portrait (missing on load, or queued via Web UI "Refresh portrait"), returning true once when ready to capture.
+    [[nodiscard]] bool player_portrait_due(core::SnapshotClock::time_point now, const std::string& playthrough_id) {
+        if (playthrough_id.empty() || !isolated_portrait_ready()) return false;
+        if (player_portrait_needed_.exchange(false, std::memory_order_acq_rel)) {
+            player_portrait_next_probe_ = now + std::chrono::seconds{20};
+            return true;
+        }
+        if (player_portrait_probing_.load(std::memory_order_acquire) || now < player_portrait_next_probe_) return false;
+        player_portrait_next_probe_ = now + std::chrono::seconds{15};
+        if (player_portrait_probing_.exchange(true, std::memory_order_acq_rel)) return false;
+        const auto token = cancellation_.token();
+        const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::seconds{6};
+        const auto submitted = network_.try_submit("network", tasks::TaskClass::background, deadline, token,
+            [this, playthrough_id, token](const core::CancellationToken& cancel) {
+                struct ClearFlag {
+                    std::atomic_bool& flag;
+                    ~ClearFlag() { flag.store(false, std::memory_order_release); }
+                } clear{player_portrait_probing_};
+                if (cancel.is_cancelled() || token.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                try {
+                    const auto stopped = [&] { return cancel.is_cancelled() || terminal_.load(std::memory_order_acquire); };
+                    if (client_.query_player_portrait_needed(playthrough_id, stopped)) {
+                        player_portrait_needed_.store(true, std::memory_order_release);
+                    }
+                } catch (...) {}
+            });
+        if (submitted != tasks::SubmitResult::accepted) {
+            player_portrait_probing_.store(false, std::memory_order_release);
+        }
+        return false;
+    }
+
+    // Submit an Afterglow isolated headshot for the player character (interaction_mode = "player_portrait").
+    [[nodiscard]] bool submit_player_portrait(Snapshot snapshot, VisualCapture::IsolatedFrame isolated) {
+        return vision_.submit(std::move(snapshot), "player_portrait",
+            [](const core::RuntimeSnapshot&) -> std::optional<protocol_native::Identity> { return std::nullopt; },
+            [](std::string) { return core::CancellationToken{}; },
+            {}, nullptr, std::move(isolated));
+    }
+
     // Send the worker JPEG back to the pump for final actor and appearance checks.
     [[nodiscard]] std::future<std::shared_ptr<const media_capture::CapturedImage>> encode_isolated_portrait(
         media_capture::CapturedPixels pixels, const core::CancellationToken& turn, tasks::TaskLanes::Deadline deadline) {
@@ -4244,6 +4290,9 @@ private:
     std::mutex hide_subtitle_mutex_;
     core::CancellationToken hide_subtitle_turn_;
     AutoPortraits portraits_;
+    std::atomic_bool player_portrait_probing_{};
+    std::atomic_bool player_portrait_needed_{};
+    core::SnapshotClock::time_point player_portrait_next_probe_{};
     // Game thread: whether a game menu (the Pip-Boy included) was open last frame; Use PipVision never captures then.
     std::atomic_bool menu_open_{};
     // Game-thread-only postcombat remark: a child of the turn token, so input and load cancel it too.

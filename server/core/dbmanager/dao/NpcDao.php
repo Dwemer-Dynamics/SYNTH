@@ -616,6 +616,33 @@ class NpcDao
             WHERE id = ?", [$mediaId, $id]) > 0;
     }
 
+    /**
+     * Reverse lookup of portrait media_id => NPCs so the PipVision gallery can label "Portrait of <NPC>".
+     *
+     * @return array<string, list<array{id: int, name: string}>>
+     */
+    public function portraitMediaMap(): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(<<<'SQL'
+            SELECT id, npc_name, metadata->>'portrait_media_id' AS media_id
+            FROM public.core_npc
+            WHERE jsonb_typeof(metadata) = 'object'
+              AND metadata->>'portrait_media_id' IS NOT NULL
+              AND metadata->>'portrait_media_id' <> ''
+            ORDER BY npc_name ASC, id ASC
+            SQL);
+        $map = [];
+        foreach ($rows as $row) {
+            $media = (string) ($row['media_id'] ?? '');
+            if ($media === '') {
+                continue;
+            }
+            $map[$media][] = ['id' => (int) $row['id'], 'name' => (string) ($row['npc_name'] ?? '')];
+        }
+
+        return $map;
+    }
+
     /** Set or remove just this override on the locked row, retaining chat memory and other private data. */
     public function setPrivateThoughts(int $id, ?bool $enabled): bool
     {

@@ -58,7 +58,15 @@ SynthUi.page('roleplay-pipvision', ctx => {
     const npcList = viewer.querySelector('[data-pv-npc-list]');
     const toolSelect = viewer.querySelector('[data-pv-tool]');
     const LABELS = {player: 'Player portrait', actor: 'Portrait', location: 'Place', scene: 'Scene', upload: 'Upload', tools: 'Reimagined', video: 'Animated', other: 'Picture'};
-    const TOOLS = {gpt: 'GPT Reimagine', replicate: 'Replicate Reimagine', openrouter: 'OpenRouter Reimagine', animate: 'Animate'};
+    const TOOLS = {gpt: 'GPT Reimagine', replicate: 'Replicate Reimagine', openrouter: 'OpenRouter Reimagine', comfyui: 'Local ComfyUI', animate: 'Animate'};
+    const traitsBox = viewer.querySelector('[data-pv-traits]');
+    const TRAITS_KEY = 'synth.pipvision.readTraits';
+    if (traitsBox) {
+        try { traitsBox.checked = window.localStorage.getItem(TRAITS_KEY) === '1'; } catch {}
+        traitsBox.addEventListener('change', () => {
+            try { window.localStorage.setItem(TRAITS_KEY, traitsBox.checked ? '1' : '0'); } catch {}
+        });
+    }
 
     let entries = [];
     let shown = [];
@@ -189,18 +197,27 @@ SynthUi.page('roleplay-pipvision', ctx => {
         const picture = !!it.src && !it.video;
         description.readOnly = !!it.capture?.native;
         viewer.querySelector('[data-pv-save]').disabled = !!it.capture?.native;
-        viewer.querySelector('[data-pv-player]').disabled = !isPlayer(it);
+        viewer.querySelector('[data-pv-player]').disabled = !picture || !player?.playthrough;
+        const copyBtn = viewer.querySelector('[data-pv-copy-player]');
+        if (copyBtn) {
+            copyBtn.hidden = !it.capture || !picture;
+            copyBtn.disabled = !it.capture || !picture;
+        }
         viewer.querySelector('[data-pv-portrait]').disabled = !picture;
-        viewer.querySelector('[data-pv-appearance]').disabled = !it.capture || !picture;
+        viewer.querySelector('[data-pv-appearance]').disabled = !picture;
         viewer.querySelector('[data-pv-place]').disabled = !it.capture;
-        // Reimagine and Animate read a JPEG or PNG from the image gallery; a native capture lives in the game media.
-        const toolable = !!it.path && /\.(jpe?g|png)$/i.test(it.path);
+        // Reimagine and Animate work on BOTH gallery files and saved PipVision captures.
+        const toolable = picture && ((!!it.path && /\.(jpe?g|png|webp)$/i.test(it.path)) || !!it.capture);
         toolSelect.disabled = !toolable;
         viewer.querySelector('[data-pv-run]').disabled = !toolable;
-        toolSelect.title = toolable ? '' : 'Only JPEG and PNG pictures in the image gallery can go to the tools.';
+        toolSelect.title = toolable ? '' : 'Only JPEG, PNG and WebP pictures can go to the tools.';
+        if (traitsBox) traitsBox.disabled = !toolable || toolSelect.value === 'animate';
         viewer.querySelector('[data-pv-prev]').disabled = current <= 0;
         viewer.querySelector('[data-pv-next]').disabled = current >= shown.length - 1;
     };
+    toolSelect.addEventListener('change', () => {
+        if (traitsBox) traitsBox.disabled = toolSelect.disabled || toolSelect.value === 'animate';
+    });
 
     const openViewer = index => {
         current = index;
@@ -230,8 +247,15 @@ SynthUi.page('roleplay-pipvision', ctx => {
             if (capture.subject_type === 'actor' && !npcInput.value) npcInput.value = capture.subject_name;
         }
         viewer.querySelector('[data-pv-saved]').textContent = '';
-        viewer.querySelector('[data-pv-portraits]').textContent = player?.selected && capture && String(capture.id) === String(player.selected)
-            ? 'Player portrait of this playthrough' : '';
+        const labels = [];
+        const isCurrentPlayer = (capture && ((player?.selected && String(capture.id) === String(player.selected))
+            || (!player?.pinned && player?.auto_capture_row && String(capture.id) === String(player.auto_capture_row))))
+            || (!capture && player?.selected_file && it.path === player.selected_file);
+        if (isCurrentPlayer) labels.push('Player portrait of this playthrough');
+        if (Array.isArray(capture?.portrait_of) && capture.portrait_of.length) {
+            labels.push('Portrait of ' + capture.portrait_of.map(npc => npc.name).join(', '));
+        }
+        viewer.querySelector('[data-pv-portraits]').textContent = labels.join(' · ');
         const open = viewer.querySelector('[data-pv-open]');
         const download = viewer.querySelector('[data-pv-download]');
         open.hidden = download.hidden = !it.src;
@@ -286,17 +310,35 @@ SynthUi.page('roleplay-pipvision', ctx => {
 
     viewer.querySelector('[data-pv-player]').addEventListener('click', async () => {
         const it = entry();
-        if (!it?.capture || !player || !window.confirm('Use this capture as the player\'s portrait in the loaded playthrough?')) return;
+        if (!it || !it.src || it.video || !player?.playthrough) return;
+        if (!window.confirm('Use this picture as the player\'s portrait in the loaded playthrough?')) return;
         setBusy(true);
         try {
-            const answer = await api.json(url.root('/player/portrait'), {method: 'PATCH', purpose: api.EDIT, signal,
-                body: {selected: String(it.capture.id), revision: player.revision}});
+            const body = it.capture
+                ? {action: 'choose', capture_id: String(it.capture.id), playthrough_id: player.playthrough}
+                : {action: 'choose', file_path: it.path, playthrough_id: player.playthrough};
+            const answer = await api.json(url.root('/player/portrait'), {method: 'POST', purpose: api.EDIT, signal, body});
             player = answer.portrait;
             render();
             if (entry() === it) openViewer(current);
             say('Player portrait selected.');
         } catch (error) {
             if (failed(error)) say(error.message || 'The player portrait could not be changed.');
+            setBusy(false);
+        }
+    });
+
+    viewer.querySelector('[data-pv-copy-player]')?.addEventListener('click', async () => {
+        const it = entry();
+        if (!it?.capture) return;
+        setBusy(true);
+        say('Saving a copy to the gallery…');
+        try {
+            const result = await galleryPost('copy-capture', {capture_id: String(it.capture.id)});
+            await reload('f' + result.path);
+            say('Saved a permanent copy in the gallery.');
+        } catch (error) {
+            if (failed(error)) say(error.message || 'The copy could not be saved.');
             setBusy(false);
         }
     });
@@ -350,13 +392,15 @@ SynthUi.page('roleplay-pipvision', ctx => {
 
     viewer.querySelector('[data-pv-appearance]').addEventListener('click', async () => {
         const it = entry();
-        const npc = it?.capture && await chosenNpc();
+        const npc = it && it.src && !it.video && await chosenNpc();
         if (!npc || entry() !== it) return;
         if (!window.confirm('Send this picture to your vision connector once to describe ' + npc.name + '’s appearance? This may be a paid call.')) return;
         setBusy(true);
         say('Asking the vision connector…');
         try {
-            const answer = await api.json(url.edit('/pipvision/' + it.capture.id + '/appearance'), {method: 'POST', body: {npc_id: npc.id}, purpose: api.EDIT, signal});
+            const answer = it.capture
+                ? await api.json(url.edit('/pipvision/' + it.capture.id + '/appearance'), {method: 'POST', body: {npc_id: npc.id}, purpose: api.EDIT, signal})
+                : await galleryPost('appearance', {path: it.path, npc_id: npc.id});
             looksLoaded = false;
             if (entry() === it) say((answer.stored ? 'Saved ' + npc.name + '’s description: ' : npc.name + '’s description is locked. The new text was not saved: ') + (answer.description ?? ''));
         } catch (error) {
@@ -391,22 +435,31 @@ SynthUi.page('roleplay-pipvision', ctx => {
     viewer.querySelector('[data-pv-run]').addEventListener('click', async () => {
         const it = entry();
         const tool = toolSelect.value;
-        if (!it?.path) return;
+        if (!it || (!it.path && !it.capture)) return;
         if (!TOOLS[tool]) { say('Choose a tool first.'); return; }
+        const readTraits = tool !== 'animate' && !!traitsBox?.checked && !traitsBox.disabled;
         const notice = tool === 'animate'
             ? 'Animate sends this picture to OpenRouter and Replicate and is billed to both keys. It can take several minutes.'
-            : TOOLS[tool] + ' sends this picture to ' + toolSelect.selectedOptions[0].textContent.replace(/ Reimagine.*$/, '') + ' and is billed to your key.';
-        if (!window.confirm(notice + ' The result is added to the gallery. Continue?')) return;
+            : tool === 'comfyui'
+                ? 'Local ComfyUI runs on http://127.0.0.1:8188 on this server.'
+                : TOOLS[tool] + ' sends this picture to ' + toolSelect.selectedOptions[0].textContent.replace(/ Reimagine.*$/, '') + ' and is billed to your key.';
+        const traitsNotice = readTraits ? ' Its distinctive traits are read first with your vision connector (one more call).' : '';
+        if (!window.confirm(notice + traitsNotice + ' The result is added to the gallery. Continue?')) return;
         const hint = window.prompt('Anything to add for the tool? (optional)', '');
         if (hint === null) return;
         setBusy(true);
-        say('Running ' + TOOLS[tool] + '… this can take a few minutes.');
+        say((readTraits ? 'Reading traits, then running ' : 'Running ') + TOOLS[tool] + '… this can take a few minutes.');
         try {
-            const result = await galleryPost(tool === 'animate' ? 'animate' : 'reimagine/' + tool, {path: it.path, hint: hint.slice(0, 1000)});
+            const payload = {hint: hint.slice(0, 1000)};
+            if (it.path) payload.path = it.path;
+            else payload.capture_id = String(it.capture.id);
+            if (tool !== 'animate') payload.traits = readTraits;
+            const result = await galleryPost(tool === 'animate' ? 'animate' : 'reimagine/' + tool, payload);
             source = '';
             gallery.querySelectorAll('[data-pv-source]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.pvSource === '')));
             await reload('f' + result.path);
-            say('Done: the result was added to the gallery.');
+            say('Done: the result was added to the gallery.'
+                + (readTraits ? (result.traits ? ' Traits kept: ' + result.traits : ' No distinctive traits were found.') : ''));
         } catch (error) {
             if (failed(error)) say(error.message || 'The tool did not return a result.');
             setBusy(false);
@@ -509,7 +562,15 @@ SynthUi.page('roleplay-pipvision', ctx => {
     };
     const loadLooks = async () => {
         try {
-            looks = (await api.json(url.root('/roleplay/looks'), {signal})).items ?? [];
+            const data = await api.json(url.root('/roleplay/looks'), {signal});
+            looks = data.items ?? [];
+            const badge = looksRoot.querySelector('[data-pv-vision]');
+            if (badge && data.vision) {
+                const on = [];
+                if (data.vision.places_enabled) on.push('Places');
+                if (data.vision.npcs_enabled) on.push('NPCs');
+                badge.textContent = on.length ? 'Background Vision: ' + on.join(' & ') + ' on' : 'Background Vision: off';
+            }
             looksLoading.hidden = true;
             renderLooks();
         } catch (error) {

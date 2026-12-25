@@ -175,6 +175,7 @@
 }
 
 /* PipVision Gallery: a grid of capture cards; locked captures carry the accent border. */
+.roleplay-view .event-person img.saved-headshot { filter: url(#portrait-matte); }
 .roleplay-view .pipvision-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: var(--synth-space-3); }
 @media (max-width: 360px) {
     .roleplay-view .pipvision-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); }

@@ -40,6 +40,7 @@
         <div class="player-playthrough-picker">
             <p class="player-scope-label" data-scope-label>Save</p>
             <span class="save-scope-chip" data-save-chip hidden></span>
+            <label class="player-save-select" data-save-picker-wrap hidden>Switch save <select data-save-picker></select></label>
         </div>
         <div class="player-scope-links"><a href="{{ ui_base_path }}/?section=control&amp;tab=storage">Saves</a></div>
     </div>
@@ -61,12 +62,28 @@
         </div>
         <p role="status" data-portrait-status></p>
         <div class="player-photo-actions">
+            <button type="button" class="btn-sm" data-photo-refresh disabled title="Queue a fresh Afterglow headshot when you resume play">Refresh Portrait</button>
             <button type="button" class="btn-sm" data-photo-pick aria-expanded="false" disabled>Gallery</button>
-            <button type="button" class="btn-sm" data-reset-portrait hidden disabled>Reset Portrait</button>
+            <button type="button" class="btn-sm" data-photo-copy disabled title="Save a permanent copy in the PipVision gallery">Save A Copy</button>
+            <button type="button" class="btn-sm" data-reset-portrait hidden disabled title="Clear pinned picture and return to the automatic portrait">Restore Automatic</button>
+            <button type="button" class="btn-sm" data-photo-describe disabled title="Describe your character from this portrait using your vision (ITT) connector">Describe Appearance</button>
         </div>
+        <p class="synth-muted player-photo-hint" data-photo-hint hidden>Save A Copy and Describe Appearance need a portrait first.</p>
         <div class="player-photo-picker" data-player-gallery hidden></div>
+        <div class="player-photo-preview" data-photo-preview hidden>
+            <p data-photo-preview-text></p>
+            <div class="form-actions">
+                <button type="button" class="btn-primary btn-sm" data-photo-apply>Use In Draft</button>
+                <button type="button" class="btn-sm" data-photo-cancel>Cancel</button>
+            </div>
+        </div>
     </aside>
     <div class="player-profile-content">
+        <nav class="player-profile-tabs" data-ingame-tabs aria-label="Player sections" hidden>
+            <button type="button" class="btn-sm" data-ingame-tab="character" aria-pressed="true">Character</button>
+            <button type="button" class="btn-sm" data-ingame-tab="voice" aria-pressed="false">Voice &amp; dialogue</button>
+            <button type="button" class="btn-sm" data-ingame-tab="diary" aria-pressed="false">Diary</button>
+        </nav>
         <form class="synth-card player-character" data-character aria-labelledby="background-heading">
             <div class="background-heading"><h2 id="background-heading">Character</h2></div>
             <p class="synth-muted player-card-note">Used in every save.</p>
@@ -127,6 +144,15 @@
             <span class="synth-muted player-diary-inline-status" role="status" data-diary-status></span>
         </div>
     </fieldset>
+    <div class="player-diary-manual" data-diary-manual>
+        <h3>Write an entry now</h3>
+        <div class="form-actions">
+            <button type="button" class="btn-sm" data-diary-preview>Preview Events</button>
+            <button type="button" class="btn-primary btn-sm" data-diary-write>Write Diary Entry</button>
+            <span class="synth-muted" role="status" data-diary-manual-status></span>
+        </div>
+        <div class="player-diary-preview-box" data-diary-preview-box hidden></div>
+    </div>
     <div data-diary><p class="synth-muted">Loading…</p></div>
 </section>
 <section class="synth-card player-books" id="player-books" aria-labelledby="player-books-heading" data-save-only hidden>

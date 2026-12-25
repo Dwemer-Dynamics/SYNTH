@@ -302,14 +302,61 @@ class VisualContextDao
         );
     }
 
-    /** Detaches a capture from its picture, unless it is the chosen player portrait; true when it was detached. */
+    /** Detaches a capture from its picture, unless it is the chosen player portrait or an automatic player portrait; true when it was detached. */
     public function clearMedia(int $id): bool
     {
         return $this->connection()->executeStatement(
-            'UPDATE public.core_visual_context SET media_id = NULL WHERE id = ? AND media_id IS NOT NULL
-                AND NOT EXISTS (SELECT 1 FROM public.core_player_portrait p WHERE p.capture_row = core_visual_context.id)',
+            "UPDATE public.core_visual_context SET media_id = NULL WHERE id = ? AND media_id IS NOT NULL
+                AND COALESCE(metadata->>'interaction_mode', '') <> 'player_portrait'
+                AND NOT EXISTS (SELECT 1 FROM public.core_player_portrait p WHERE p.capture_row = core_visual_context.id)",
             [$id]
         ) > 0;
+    }
+
+    /** Every playthrough's pinned capture row and media_id from core_player_portrait. @return array<string, array{capture_row: ?string, media_id: ?string}> */
+    public function allPlayerPortraitPins(): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(<<<'SQL'
+            SELECT p.playthrough_id, p.capture_row::text AS capture_row, v.media_id
+            FROM public.core_player_portrait p
+            LEFT JOIN public.core_visual_context v ON v.id = p.capture_row
+            SQL);
+        $out = [];
+        foreach ($rows as $row) {
+            $pt = (string) ($row['playthrough_id'] ?? '');
+            if ($pt === '') {
+                continue;
+            }
+            $out[$pt] = [
+                'capture_row' => is_string($row['capture_row'] ?? null) ? $row['capture_row'] : null,
+                'media_id' => is_string($row['media_id'] ?? null) ? $row['media_id'] : null,
+            ];
+        }
+
+        return $out;
+    }
+
+    /** Updates core_player_portrait for one playthrough (null clears the capture pin). */
+    public function setPlayerPortraitPin(string $playthroughId, ?string $captureRow): void
+    {
+        $db = $this->connection();
+        $this->inTransaction(static function () use ($db, $playthroughId, $captureRow): void {
+            if ($captureRow !== null) {
+                $exists = $db->fetchOne('SELECT 1 FROM public.core_visual_context WHERE id = ? FOR SHARE', [$captureRow]);
+                if ($exists === false) {
+                    throw new \InvalidArgumentException('No such capture.');
+                }
+            }
+            $current = $db->fetchAssociative(
+                'SELECT revision FROM public.core_player_portrait WHERE playthrough_id = ? FOR UPDATE',
+                [$playthroughId]
+            );
+            $rev = (int) ($current['revision'] ?? 0) + 1;
+            $db->executeStatement(<<<'SQL'
+                INSERT INTO public.core_player_portrait (playthrough_id, capture_row, revision) VALUES (?, ?, ?)
+                ON CONFLICT (playthrough_id) DO UPDATE SET capture_row = EXCLUDED.capture_row, revision = EXCLUDED.revision
+                SQL, [$playthroughId, $captureRow, $rev]);
+        });
     }
 
     /** The metadata JSON text of one row, or null. */
