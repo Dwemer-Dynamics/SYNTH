@@ -47,6 +47,14 @@ acknowledged by init status `player_standing: true`; VR never reports membership
 `faction_standing` line. It reads only the turn's own context snapshot. Without a live reading there is no block and
 the quest-milestone knowledge works as before. Nothing is stored. See `protocol/v2/README.md` for the wire shape.
 
+## Merchant stock
+
+`MerchantStock` validates the optional v2 `merchant_stock` context object (capability `context.merchant_stock.v1`,
+acknowledged by init status `merchant_stock: true` on flat and VR) and renders it as `<merchant_stock>` for the
+matching merchant NPC (canonical `form_id`, `origin_plugin`, `playthrough_id`) or attributed by merchant name for the
+narrator (`TurnPromptBuilder`), and as `$situation['merchant_stock']` in `ContextManager`. Companions and bystanders
+never receive another NPC's stock as their own. Nothing is stored in the database. See `protocol/v2/README.md`.
+
 ## WorldEvent and WorldEventHistory
 
 `WorldEvent` validates the optional v2 `context.world_events` list (capability `context.world_events`, acknowledged by

@@ -42,6 +42,7 @@
 #include "fallout/commonlib_item_text.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_settlements.hpp"
+#include "fallout/commonlib_merchant_stock.hpp"
 #include "fallout/commonlib_external_requests.hpp"
 #include "fallout/flat/FlatCourierFee.h"
 #include "features/bgl/BglCourierFees.h"
@@ -580,6 +581,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatOrderAction::retire();
     synth::adapters::commonlib::PowerArmorOrder::clear();
     synth::adapters::commonlib::SettlementScan::clear();
+    synth::adapters::commonlib::MerchantStockScan::clear();
     synth::adapters::commonlib::clear_pending_travel_to();
     synth::adapters::commonlib::FlatGiftMenu::retire();
     synth::adapters::commonlib::FlatConversationApproach::retire();
@@ -673,6 +675,9 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         // Granted context.settlements.v1: the owned settlements and their ratings, rescanned at most every 20 seconds.
         if (session && session->settlements_ready())
             synth::adapters::commonlib::SettlementScan::refresh(synth::core::SnapshotClock::now());
+        // Granted context.merchant_stock.v1: live vendor-chest caps and stock for the targeted/nearby merchant.
+        if (enriched && session && session->merchant_stock_ready())
+            synth::adapters::commonlib::MerchantStockScan::refresh(form_id, *enriched, synth::core::SnapshotClock::now());
         // Granted context.nearby_equipment.v1: the same capture also carries nearby NPCs' equipped gear.
         if (enriched && session && session->nearby_equipment_ready())
             enriched = std::make_shared<const synth::core::RuntimeSnapshot>(
@@ -690,6 +695,11 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     });
     session->set_settlements_provider([](const synth::core::RuntimeSnapshot& snapshot) {
         return synth::adapters::commonlib::SettlementScan::settlements(snapshot);
+    });
+    session->set_merchant_stock_provider([](const synth::core::RuntimeSnapshot& snapshot,
+                                            const std::optional<synth::protocol_native::Identity>& target,
+                                            const std::vector<synth::protocol_native::Identity>& audience) {
+        return synth::adapters::commonlib::MerchantStockScan::merchant_stock(snapshot, target, audience);
     });
     session->set_object_npc_created_hook(
         [](std::uint32_t ref_form_id, const std::string& name, std::string* previous_name_out) {
@@ -2669,6 +2679,7 @@ void apply_lifecycle(LifecycleAction action) {
         synth::adapters::FlatWorldEvents::reset();
         synth::adapters::commonlib::FlatLoadDoors::clear_cache();
         synth::adapters::commonlib::SettlementScan::clear();
+    synth::adapters::commonlib::MerchantStockScan::clear();
         synth::adapters::FlatDetailEvents::reset();
         synth::adapters::FlatActivationEvents::reset();
         synth::adapters::FlatPerkEvents::reset();

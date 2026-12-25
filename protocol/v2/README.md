@@ -2376,3 +2376,14 @@ All fields below are strictly optional and backward compatible with existing fla
   `hostile` (the faction's player-enemy flag, or an enemy reaction either way with PlayerFaction), optional `member`
   (flat only, effective rank 0 or more) and optional `rank` (Brotherhood only, the BoSPlayerRank global, 0 to 15).
   `complete` needs all four rows with `member`, so VR is always `partial`. Each faction appears once.
+- **Merchant vendor-chest stock & caps (`context.schema.json`, `event.schema.json`, `status.schema.json`)**: Adds
+  optional top-level `merchant_stock` on v2 flat and VR contexts, only with capability `context.merchant_stock.v1`
+  (listed in the `capabilities_max >= 256` tail) and an init status carrying `merchant_stock: true`. Both flat
+  (CommonLibF4) and VR (CommonLibF4VR) verify identical `RE::Actor::vendorFaction` (+0x330), `RE::TESFaction::vendorData`
+  (`merchantContainer` +0x28), `RE::BGSInventoryList`, and `RE::TESContainer` layouts. `merchant_stock` holds `actor`
+  (authoritative identity with `display_name`, matching an actor present in `actor_states` or `audience` of the same
+  playthrough), `caps` (Bottlecaps `Fallout4.esm` `0x0000000F`, 0 to 10000000), `observation` (`complete` or `partial`),
+  and `items` (0 to 24 deduplicated sellable base items, excluding Bottlecaps, each with `form_id`, `origin_plugin`,
+  `display_name` up to 128 chars, `form_type` 1..255, `count` 1..99999, `value` 0..1000000). Stored nowhere in the
+  database; rendered strictly from the turn's context snapshot as `<merchant_stock>` when the responding NPC matches
+  the merchant (or attributed by merchant name for the Narrator).

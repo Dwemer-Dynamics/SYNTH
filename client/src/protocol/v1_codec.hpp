@@ -399,6 +399,8 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool item_effects{};
     // context.settlements.v1 (flat and VR): the init grant for the player's settlements in later contexts.
     bool settlements{};
+    // context.merchant_stock.v1 (flat and VR): the init grant for live merchant vendor-chest stock and caps.
+    bool merchant_stock{};
     // vision.place_background.v1 (flat): the init grant for place_describe captures of a new location.
     bool place_vision{};
     bool isolated_render{};
@@ -1238,7 +1240,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "survival_needs", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "player_standing", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "radstorm_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "settlements", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "vr_detail_events", "vr_quest_reactions", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance", "speak_player_lines", "physical_diaries"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "survival_needs", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "player_standing", "merchant_stock", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "radstorm_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "settlements", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "vr_detail_events", "vr_quest_reactions", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance", "speak_player_lines", "physical_diaries"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1403,6 +1405,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).perk_events = boolean(payload, "perk_events");
         if (payload.find("player_standing"))
             std::get<Status>(line.payload).player_standing = boolean(payload, "player_standing");
+        if (payload.find("merchant_stock"))
+            std::get<Status>(line.payload).merchant_stock = boolean(payload, "merchant_stock");
         if (payload.find("illness_events"))
             std::get<Status>(line.payload).illness_events = boolean(payload, "illness_events");
         if (payload.find("magazine_events"))
@@ -3517,6 +3521,20 @@ struct Settlements {
     std::optional<SettlementRatings> current;
 };
 
+// context.merchant_stock.v1 (context.schema.json merchant_stock): one sellable base item in a merchant's chest.
+struct MerchantStockItem {
+    std::string form_id, origin_plugin, display_name;
+    std::uint16_t form_type{};
+    std::uint32_t count{}, value{};
+};
+// Live vendor-chest caps and bounded stock for a merchant present in this turn's scene.
+struct MerchantStock {
+    Identity actor;
+    std::uint32_t caps{};
+    std::string observation{"complete"};
+    std::vector<MerchantStockItem> items;
+};
+
 [[nodiscard]] inline json::Value::Object settlement_ref_value(const SettlementRef& place) {
     if (place.name.empty() || place.name.size() > 128 || place.form_id.size() != 10 || !place.form_id.starts_with("0x") ||
         place.form_id == "0x00000000" || place.origin_plugin.size() < 5 || place.origin_plugin.size() > 255 ||
@@ -3549,7 +3567,9 @@ inline std::string encode_context(const EventContext& context, std::string playt
                                   const std::optional<ScheduleArrival>& schedule_arrival = std::nullopt,
                                   const std::vector<WayOut>& ways_out = {},
                                   std::optional<bool> group_roster_selected = std::nullopt,
-                                  const std::optional<Settlements>& settlements = std::nullopt) {
+                                  const std::optional<Settlements>& settlements = std::nullopt,
+                                  const std::optional<MerchantStock>& merchant_stock = std::nullopt,
+                                  const std::vector<core::FactionStanding>& standalone_player_standing = {}) {
     if (schedule_arrival &&(context.protocol_version != 2 || context.runtime_variant != "flat" ||
         std::ranges::find(context.capabilities, "npc.schedules") == context.capabilities.end() ||
         !schedule_arrival->schedule_id.starts_with("npc-schedule-") || schedule_arrival->schedule_id.size() > 29 ||
@@ -3590,6 +3610,7 @@ inline std::string encode_context(const EventContext& context, std::string playt
     json::Value::Array actors; for(const auto& actor:audience) actors.emplace_back(context_identity_value(actor, typed));
     const bool journal_player = player.form_id == "0x00000014" && player.origin_plugin == "Fallout4.esm" &&
         player.playthrough_id == playthrough_id;
+    const std::string context_playthrough_id = playthrough_id;
     auto payload=object({{"playthrough_id",std::move(playthrough_id)},{"snapshot_sequence",sequence},
         {"player",identity_value(player)},{"audience",std::move(actors)}});
     if(target) payload.emplace_back("target",context_identity_value(*target, typed));
@@ -3637,8 +3658,10 @@ inline std::string encode_context(const EventContext& context, std::string playt
         if (context.protocol_version != 2) throw std::invalid_argument{"group_roster_selected requires v2"};
         payload.emplace_back("group_roster_selected", *group_roster_selected);
     }
-    if (world && !world->player_standing.empty()) {
-        const auto& rows = world->player_standing;
+    const auto* standing_rows = !standalone_player_standing.empty() ? &standalone_player_standing
+        : (world && !world->player_standing.empty() ? &world->player_standing : nullptr);
+    if (standing_rows) {
+        const auto& rows = *standing_rows;
         const bool flat = context.runtime_variant == "flat";
         if (context.protocol_version != 2 || (!flat && context.runtime_variant != "vr") || rows.size() > 4 ||
             std::ranges::find(context.capabilities, "context.player_standing.v1") == context.capabilities.end())
@@ -3659,6 +3682,70 @@ inline std::string encode_context(const EventContext& context, std::string playt
         }
         payload.emplace_back("player_standing", json::Value{object({
             {"observation", std::string{complete ? "complete" : "partial"}}, {"factions", std::move(factions)}})});
+    }
+    if (merchant_stock) {
+        const bool flat = context.runtime_variant == "flat";
+        if (context.protocol_version != 2 || (!flat && context.runtime_variant != "vr") ||
+            std::ranges::find(context.capabilities, "context.merchant_stock.v1") == context.capabilities.end())
+            throw std::invalid_argument{"merchant_stock requires the negotiated context.merchant_stock.v1 capability"};
+        const auto ascii_same = [](std::string_view a, std::string_view b) {
+            return a.size() == b.size() && std::ranges::equal(a, b, [](unsigned char x, unsigned char y) {
+                return (x >= 'A' && x <= 'Z' ? x + 32 : x) == (y >= 'A' && y <= 'Z' ? y + 32 : y);
+            });
+        };
+        const auto valid_hex_id = [](const std::string& id) {
+            if (id.size() != 10 || !id.starts_with("0x") || id == "0x00000000") return false;
+            return std::ranges::all_of(id.begin() + 2, id.end(), [](unsigned char ch) {
+                return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f');
+            });
+        };
+        const auto valid_plugin_name = [&](const std::string& plugin) {
+            if (plugin.size() < 5 || plugin.size() > 255 || plugin.find_first_of("/\\") != std::string::npos) return false;
+            const auto suffix = std::string_view{plugin}.substr(plugin.size() - 4);
+            return ascii_same(suffix, ".esm") || ascii_same(suffix, ".esp") || ascii_same(suffix, ".esl");
+        };
+        const auto& ms = *merchant_stock;
+        if (!valid_hex_id(ms.actor.form_id) || !valid_plugin_name(ms.actor.origin_plugin) ||
+            ms.actor.playthrough_id != context_playthrough_id || ms.actor.display_name.empty() ||
+            ms.actor.display_name.size() > 255 || ms.caps > 10'000'000U ||
+            (ms.observation != "complete" && ms.observation != "partial") || ms.items.size() > 24)
+            throw std::invalid_argument{"invalid merchant_stock"};
+        const auto actor_matches = [&](const Identity& id) {
+            return ascii_same(id.form_id, ms.actor.form_id) &&
+                   ascii_same(id.origin_plugin, ms.actor.origin_plugin) &&
+                   id.playthrough_id == ms.actor.playthrough_id;
+        };
+        const bool present = std::ranges::any_of(audience, actor_matches) ||
+            std::ranges::any_of(actor_states, [&](const ActorState& s) { return actor_matches(s.actor); });
+        if (!present) throw std::invalid_argument{"merchant_stock actor is not present in scene"};
+        json::Value::Array stock_items;
+        stock_items.reserve(ms.items.size());
+        for (std::size_t i = 0; i < ms.items.size(); ++i) {
+            const auto& item = ms.items[i];
+            if (!valid_hex_id(item.form_id) || !valid_plugin_name(item.origin_plugin) ||
+                (ascii_same(item.form_id, "0x0000000F") && ascii_same(item.origin_plugin, "Fallout4.esm")) ||
+                item.display_name.empty() || item.display_name.size() > 128 ||
+                item.form_type < 1 || item.form_type > 255 ||
+                item.count < 1 || item.count > 99'999U || item.value > 1'000'000U)
+                throw std::invalid_argument{"invalid merchant_stock item"};
+            for (std::size_t prev = 0; prev < i; ++prev) {
+                if (ascii_same(ms.items[prev].form_id, item.form_id) &&
+                    ascii_same(ms.items[prev].origin_plugin, item.origin_plugin))
+                    throw std::invalid_argument{"duplicate merchant_stock item"};
+            }
+            stock_items.emplace_back(json::Value{object({
+                {"form_id", item.form_id},
+                {"origin_plugin", item.origin_plugin},
+                {"display_name", item.display_name},
+                {"form_type", std::uint64_t{item.form_type}},
+                {"count", std::uint64_t{item.count}},
+                {"value", std::uint64_t{item.value}}})});
+        }
+        payload.emplace_back("merchant_stock", json::Value{object({
+            {"actor", identity_value(ms.actor)},
+            {"caps", std::uint64_t{ms.caps}},
+            {"observation", ms.observation},
+            {"items", std::move(stock_items)}})});
     }
     if (settlements) {
         if (context.protocol_version != 2 || settlements->owned.size() > 64 ||

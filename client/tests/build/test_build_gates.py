@@ -1778,7 +1778,7 @@ class ConversationApproachGates(unittest.TestCase):
     def test_owned_cleanup_pumps_without_a_network_session_after_world_dwell(self):
         source=read('src/flat/plugin_entry.cpp')
         retirement=source[source.index('void retire_session('):source.index('void invalidate_sessions(')]
-        self.assertLess(retirement.index('FlatConversationApproach::update({},false)'),retirement.index('if (!session) return;'))
+        self.assertLess(retirement.index('FlatConversationApproach::update({},false)'),retirement.index('if (!session)'))
         pump=source[source.index('void pump_runtime_impl(bool& dub_checked)'):source.index('void pump_runtime() noexcept',source.index('void pump_runtime_impl(bool& dub_checked)'))]
         cleanup=pump.index('FlatConversationApproach::tick(now)')
         self.assertEqual(1,pump.count('FlatConversationApproach::tick(now)'))
@@ -1882,7 +1882,7 @@ class ReadableNoteGates(unittest.TestCase):
         # A hard halt keeps the generation: a retiring session that saw any read taints its replacement.
         retire = host.split("void retire_session(bool discard_speech = false) noexcept {", 1)[1].split("void invalidate_sessions(", 1)[0]
         self.assertLess(retire.index("pending_note_reads.retire(session->unconfirmed_note_read());"), retire.index("session_host->retire(std::move(session));"))
-        self.assertLess(retire.index("if (!session) return;"), retire.index("pending_note_reads.retire("))
+        self.assertLess(retire.index("if (!session)"), retire.index("pending_note_reads.retire("))
         self.assertIn("return session->inherit_unconfirmed_note_read(generation);", host)
 
 

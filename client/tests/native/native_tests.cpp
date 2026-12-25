@@ -18,6 +18,7 @@
 #include "core/cancellation.hpp"
 #include "core/config.hpp"
 #include "core/event_witness.hpp"
+#include "core/merchant_stock.hpp"
 #include "core/object_npc_store.hpp"
 #include "core/priority_event_queue.hpp"
 #include "core/runtime_identity.hpp"
@@ -3108,6 +3109,213 @@ void test_p3_c1_client_polish_and_lifecycle() {
     }
 }
 
+void test_fo11_merchant_stock() {
+    using namespace synth;
+
+    // 1. Capabilities: offered on Flat and VR only in the 256-capability tail.
+#if defined(_WIN32)
+    {
+        const auto flat_128 = client::ContextPublication::capabilities(core::RuntimeVariant::flat, false, false, false);
+        const auto vr_128 = client::ContextPublication::capabilities(core::RuntimeVariant::vr, false, false, false);
+        CHECK(std::ranges::find(flat_128, "context.merchant_stock.v1") == flat_128.end());
+        CHECK(std::ranges::find(vr_128, "context.merchant_stock.v1") == vr_128.end());
+
+        const auto flat_256 = client::ContextPublication::capabilities(
+            core::RuntimeVariant::flat, false, false, false, false, false, false, false, false, false,
+            false, false, false, false, false, false, false, false, false, false, false, false, false, false, 256);
+        const auto vr_256 = client::ContextPublication::capabilities(
+            core::RuntimeVariant::vr, false, false, false, false, false, false, false, false, false,
+            false, false, false, false, false, false, false, false, false, false, false, false, false, false, 256);
+        CHECK(std::ranges::find(flat_256, "context.merchant_stock.v1") != flat_256.end());
+        CHECK(std::ranges::find(vr_256, "context.merchant_stock.v1") != vr_256.end());
+    }
+#endif
+
+    // 2. Normalization: Bottlecaps separation, deduplication, value*min(count,5) sorting, 24-item cap + partial flag.
+    {
+        std::vector<core::RawMerchantItem> raw;
+        raw.push_back({0x0000000F, "Fallout4.esm", "Bottlecap", 35, 300, 1});
+        raw.push_back({0x0000000F, "fallout4.esm", "Bottlecap", 35, 125, 1});
+        // Duplicate Stimpak stacks merge into count=7, value=48.
+        raw.push_back({0x00023736, "Fallout4.esm", "Stimpak", 48, 3, 40});
+        raw.push_back({0x00023736, "Fallout4.esm", "Stimpak", 48, 4, 48});
+        // High-value weapon: score = 200 * min(2, 5) = 400 (ranks ahead of Stimpak 48 * 5 = 240).
+        raw.push_back({0x0009983B, "Fallout4.esm", "Laser Rifle", 43, 2, 200});
+        // Add 25 more distinct low-value items to force truncation to 24.
+        for (std::uint32_t i = 0; i < 25; ++i) {
+            raw.push_back({0x00010000U + i, "Fallout4.esm", "Scrap " + std::to_string(i), 35, 1, 5});
+        }
+        const auto stock = core::build_merchant_stock(
+            0x00002F06U, "Fallout4.esm", "save-a", "Arturo Rodriguez", raw, false);
+        CHECK(stock.caps == 425U);
+        CHECK(stock.observation == "partial");
+        CHECK(stock.items.size() == 24U);
+        CHECK(stock.items[0].display_name == "Laser Rifle");
+        CHECK(stock.items[0].count == 2U);
+        CHECK(stock.items[1].display_name == "Stimpak");
+        CHECK(stock.items[1].count == 7U);
+        CHECK(stock.items[1].value == 48U);
+        // Bottlecaps must never appear in items.
+        CHECK(std::ranges::none_of(stock.items, [](const auto& row) { return row.form_id == "0x0000000F"; }));
+    }
+
+    // 3. Bounds clamping: caps <= 10M, count <= 99999, value <= 1M, name <= 128 bytes.
+    {
+        std::vector<core::RawMerchantItem> raw;
+        raw.push_back({0x0000000F, "Fallout4.esm", "Bottlecap", 35, 25'000'000U, 1});
+        raw.push_back({0x00023736, "Fallout4.esm", std::string(180, 'X'), 48, 500'000U, 5'000'000U});
+        const auto stock = core::build_merchant_stock(
+            0x00002F06U, "Fallout4.esm", "save-a", "Arturo", raw, false);
+        CHECK(stock.caps == 10'000'000U);
+        CHECK(stock.observation == "complete");
+        CHECK(stock.items.size() == 1U);
+        CHECK(stock.items[0].display_name.size() == 128U);
+        CHECK(stock.items[0].count == 99'999U);
+        CHECK(stock.items[0].value == 1'000'000U);
+    }
+
+    // 4. Cache TTL, playthrough/lifetime isolation, and clear() across save loads.
+    {
+        core::MerchantStockCache<> cache;
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto snap = core::build_merchant_stock(0x00002F06U, "Fallout4.esm", "save-a", "Arturo", {}, false);
+        cache.store(snap, 1ULL, t0);
+        CHECK(cache.is_fresh(0x00002F06U, "save-a", 1ULL, t0 + std::chrono::seconds{2}));
+        CHECK(!cache.is_fresh(0x00002F06U, "save-a", 1ULL, t0 + std::chrono::seconds{6}));
+        CHECK(!cache.is_fresh(0x00002F06U, "save-b", 1ULL, t0 + std::chrono::seconds{1}));
+        CHECK(!cache.is_fresh(0x00002F06U, "save-a", 2ULL, t0 + std::chrono::seconds{1}));
+        CHECK(cache.get_for_playthrough("save-a", 1ULL).has_value());
+        CHECK(!cache.get_for_playthrough("save-b", 1ULL).has_value());
+        CHECK(!cache.get_for_playthrough("save-a", 2ULL).has_value());
+        cache.clear();
+        CHECK(!cache.get_for_playthrough("save-a", 1ULL).has_value());
+    }
+
+    // 5. Codec round-trip and strict rejection cases.
+    {
+        const protocol_native::EventContext ctx{
+            "session-ms-1", "req-ms-1", "turn-ms-1", "flat", "0.1.0", "1.11.240", 1,
+            {"context.actor_identity", "context.merchant_stock.v1"}, 2, 0};
+        const protocol_native::Identity player{"0x00000014", "Fallout4.esm", "save-001", "Sole Survivor"};
+        const protocol_native::Identity arturo{"0x00002F06", "Fallout4.esm", "save-001", "Arturo Rodriguez"};
+        protocol_native::MerchantStock ms;
+        ms.actor = arturo;
+        ms.caps = 310;
+        ms.observation = "complete";
+        ms.items.push_back({"0x0009983B", "Fallout4.esm", "Laser Rifle", 43, 2, 145});
+
+        const auto wire = protocol_native::encode_context(
+            ctx, "save-001", 1, player, arturo, {arturo}, {}, std::nullopt, {}, {}, {}, std::nullopt,
+            {}, {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, {},
+            std::nullopt, {}, std::nullopt, std::nullopt, ms);
+        const auto parsed = json::parse(wire);
+        const auto& payload = protocol_native::required(parsed, "payload");
+        const auto& block = protocol_native::required(payload, "merchant_stock");
+        CHECK(protocol_native::integer(block, "caps") == 310ULL);
+        CHECK(protocol_native::text(block, "observation") == "complete");
+        CHECK(protocol_native::required(block, "items").as_array().size() == 1U);
+
+        // Reject missing capability.
+        auto no_cap = ctx;
+        no_cap.capabilities = {"context.actor_identity"};
+        bool threw = false;
+        try {
+            (void)protocol_native::encode_context(
+                no_cap, "save-001", 1, player, arturo, {arturo}, {}, std::nullopt, {}, {}, {}, std::nullopt,
+                {}, {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, {},
+                std::nullopt, {}, std::nullopt, std::nullopt, ms);
+        } catch (const std::invalid_argument&) { threw = true; }
+        CHECK(threw);
+
+        // Reject unpresent merchant actor (not in audience or actor_states).
+        threw = false;
+        try {
+            (void)protocol_native::encode_context(
+                ctx, "save-001", 1, player, std::nullopt, {}, {}, std::nullopt, {}, {}, {}, std::nullopt,
+                {}, {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, {},
+                std::nullopt, {}, std::nullopt, std::nullopt, ms);
+        } catch (const std::invalid_argument&) { threw = true; }
+        CHECK(threw);
+
+        // Reject bottlecaps in items.
+        auto bad_caps = ms;
+        bad_caps.items.push_back({"0x0000000F", "Fallout4.esm", "Bottlecap", 35, 10, 1});
+        threw = false;
+        try {
+            (void)protocol_native::encode_context(
+                ctx, "save-001", 1, player, arturo, {arturo}, {}, std::nullopt, {}, {}, {}, std::nullopt,
+                {}, {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, {},
+                std::nullopt, {}, std::nullopt, std::nullopt, bad_caps);
+        } catch (const std::invalid_argument&) { threw = true; }
+        CHECK(threw);
+
+        // Reject duplicate item.
+        auto dup = ms;
+        dup.items.push_back(ms.items.front());
+        threw = false;
+        try {
+            (void)protocol_native::encode_context(
+                ctx, "save-001", 1, player, arturo, {arturo}, {}, std::nullopt, {}, {}, {}, std::nullopt,
+                {}, {}, {}, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, {},
+                std::nullopt, {}, std::nullopt, std::nullopt, dup);
+        } catch (const std::invalid_argument&) { threw = true; }
+        CHECK(threw);
+    }
+
+    // 6. SynthClient init grant negotiation for merchant_stock (Flat and VR).
+    for (const auto& [variant, rt_ver] : {std::pair{"flat", "1.11.240"}, std::pair{"vr", "1.2.72"}}) {
+        struct MsWire final : client::IHttpTransport {
+            std::string variant;
+            bool grant{};
+            MsWire(std::string v, bool g) : variant{std::move(v)}, grant{g} {}
+            client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+                const auto req = json::parse(request.body);
+                const auto req_id = protocol_native::text(req, "request_id");
+                const auto turn_id = protocol_native::text(req, "turn_id");
+                const auto g = protocol_native::integer(req, "generation");
+                auto mk = [&](std::string type, std::string id, json::Value payload) {
+                    return json::write(json::Value{protocol_native::object({
+                        {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                        {"type", std::move(type)}, {"line_id", std::move(id)},
+                        {"request_id", req_id}, {"turn_id", turn_id},
+                        {"generation", g}, {"game", "fo4"}, {"runtime_variant", variant},
+                        {"payload", std::move(payload)}, {"context_sequence", std::uint64_t{0}}
+                    })}) + "\n";
+                };
+                auto status = protocol_native::object({{"code", "init_accepted"}});
+                if (grant) status.emplace_back("merchant_stock", true);
+                std::string resp = mk("response_start", req_id + ":s",
+                    json::Value{protocol_native::object({{"server_version", "0.1.0"}})});
+                resp += mk("status", req_id + ":st", json::Value{std::move(status)});
+                resp += mk("response_end", req_id + ":e", json::Value{protocol_native::object({{"status", "complete"}})});
+                return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(resp)}};
+            }
+            void cancel_all() noexcept override {}
+        };
+        MsWire wire_granted{variant, true};
+        client::SynthClient granted_client{wire_granted, client::SessionOptions{
+            .runtime_session_id = "session:ms:grant",
+            .runtime_variant = variant,
+            .client_version = "0.1.0",
+            .runtime_version = rt_ver,
+            .capabilities = {"dialogue.text", "context.merchant_stock.v1"},
+            .protocol_version = 2}};
+        CHECK(granted_client.initialize(1, false).status == client::RequestStatus::complete);
+        CHECK(granted_client.merchant_stock_ready());
+
+        MsWire wire_denied{variant, false};
+        client::SynthClient denied_client{wire_denied, client::SessionOptions{
+            .runtime_session_id = "session:ms:deny",
+            .runtime_variant = variant,
+            .client_version = "0.1.0",
+            .runtime_version = rt_ver,
+            .capabilities = {"dialogue.text", "context.merchant_stock.v1"},
+            .protocol_version = 2}};
+        CHECK(denied_client.initialize(1, false).status == client::RequestStatus::complete);
+        CHECK(!denied_client.merchant_stock_ready());
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -3133,6 +3341,7 @@ int main() {
         test_p2_c1_prisma_settings_version_and_catalog_order();
         test_p2_c2_plugin_sync_external_api_v5_and_allowlist();
         test_p3_c1_client_polish_and_lifecycle();
+        test_fo11_merchant_stock();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

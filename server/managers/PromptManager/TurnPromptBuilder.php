@@ -170,6 +170,12 @@ final class TurnPromptBuilder
         // The player's live standing with the four major factions, NPC answers and the narrator alike (context.player_standing.v1).
         if (!$spectating) $nearbySections .= \Synth\Managers\ContextManager\PlayerStanding::promptSection($audienceSnapshot,
             trim(strval($playerIdentity['display_name'] ?? '')) ?: 'The player');
+        // Live merchant vendor-chest stock & caps (context.merchant_stock.v1): shown to the merchant itself or attributed for the narrator.
+        if (!$spectating) {
+            $merchantResponder = synth_protocol_response_is_narrator(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''))
+                ? null : $targetIdentity;
+            $nearbySections .= \Synth\Managers\ContextManager\MerchantStock::promptSection($audienceSnapshot, $merchantResponder);
+        }
         // What really happened to this NPC's recent actions (receipts and refusals), so it never claims one that did not.
         $nearbySections .= \Synth\Managers\ContextManager\NpcActionOutcomes::forCurrentRequest();
         // What the responding NPC can see from where it stands (game RPC actor.perception, flat only).

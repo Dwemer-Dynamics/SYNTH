@@ -984,6 +984,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     // The player's live faction standing (context.player_standing.v1): any accepted flat or VR init that listed it.
     if (($event['type'] ?? '')==='init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && \Synth\Managers\ContextManager\PlayerStanding::isOffered($event)) $statusPayload['player_standing'] = true;
+    // Live merchant vendor-chest stock & caps (context.merchant_stock.v1): any accepted flat or VR init that listed it.
+    if (($event['type'] ?? '')==='init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && \Synth\Managers\ContextManager\MerchantStock::isOffered($event)) $statusPayload['merchant_stock'] = true;
     if ($illnessEvents) $statusPayload['illness_events'] = true;
     if ($magazineEvents) $statusPayload['magazine_events'] = true;
     if ($speechEvents) $statusPayload['speech_events'] = true;

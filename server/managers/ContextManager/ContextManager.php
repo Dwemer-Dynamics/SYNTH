@@ -79,6 +79,11 @@ final class ContextManager
         // The player's live standing with the major factions from this snapshot (context.player_standing.v1).
         $standing = trim(PlayerStanding::promptSection(is_array($payload) ? $payload : [], $situation['player'] !== '' ? $situation['player'] : 'The player'));
         if ($standing !== '' && !$spectating) $situation['faction_standing'] = $standing;
+        // Live merchant vendor-chest stock & caps from this snapshot (context.merchant_stock.v1).
+        $responderIdentity = $character !== null ? $character->identity
+            : (is_array($request->context['target'] ?? null) ? $request->context['target'] : []);
+        $merchantStock = trim(MerchantStock::promptSection(is_array($payload) ? $payload : [], $responderIdentity));
+        if ($merchantStock !== '' && !$spectating) $situation['merchant_stock'] = $merchantStock;
         if ($spectating) {
             unset($situation['player'], $situation['condition']['player']);
             return $situation;
