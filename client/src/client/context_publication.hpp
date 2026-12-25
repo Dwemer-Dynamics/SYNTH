@@ -94,6 +94,12 @@ public:
     using MerchantStockProvider = std::function<std::optional<protocol_native::MerchantStock>(
         const core::RuntimeSnapshot&, const std::optional<protocol_native::Identity>&,
         const std::vector<protocol_native::Identity>&)>;
+    // Detailed player Power Armor telemetry (context.power_armor_detail.v1), copied on the game thread; flat and VR.
+    using PowerArmorDetailProvider = std::function<std::optional<protocol_native::PowerArmorDetail>(
+        const core::RuntimeSnapshot&)>;
+    // Real Fallout 4 Pip-Boy career Misc Stats (context.player_stats.v1), copied on the game thread; flat only.
+    using PlayerStatsProvider = std::function<std::optional<protocol_native::PlayerStats>(
+        const core::RuntimeSnapshot&)>;
 
     struct Dependencies final {
         const config::Config& configuration;
@@ -165,6 +171,18 @@ public:
     void set_merchant_stock_provider(MerchantStockProvider provider) {
         std::scoped_lock lock{public_object_npcs_mutex_};
         merchant_stock_provider_ = std::move(provider);
+    }
+
+    // Any thread: install or replace the Power Armor detail provider for context power_armor_detail.
+    void set_power_armor_detail_provider(PowerArmorDetailProvider provider) {
+        std::scoped_lock lock{public_object_npcs_mutex_};
+        power_armor_detail_provider_ = std::move(provider);
+    }
+
+    // Any thread: install or replace the player career stats provider for context player_stats.
+    void set_player_stats_provider(PlayerStatsProvider provider) {
+        std::scoped_lock lock{public_object_npcs_mutex_};
+        player_stats_provider_ = std::move(provider);
     }
 
     [[nodiscard]] static std::vector<std::string> capabilities(core::RuntimeVariant variant, bool rest_events_available,
@@ -676,6 +694,13 @@ public:
         // took 256 capabilities, after every other tail entry, so a full manifest drops it first.
         if (capabilities_max >= 256 && result.size() < capabilities_max)
             result.push_back("context.merchant_stock.v1");
+        // Detailed player Power Armor telemetry (context.power_armor_detail.v1, flat and VR): guarded 256 tail.
+        if (capabilities_max >= 256 && result.size() < capabilities_max)
+            result.push_back("context.power_armor_detail.v1");
+        // Real Fallout 4 career Pip-Boy misc stats (context.player_stats.v1, flat only: VR lacks a verified
+        // PipboyDataManager / MiscStatManager singleton relocation in CommonLibF4VR).
+        if (variant == core::RuntimeVariant::flat && capabilities_max >= 256 && result.size() < capabilities_max)
+            result.push_back("context.player_stats.v1");
         return result;
     }
 
@@ -1192,6 +1217,26 @@ public:
             }
             if (provider) merchant_stock = provider(snapshot, target, audience);
         }
+        std::optional<protocol_native::PowerArmorDetail> power_armor_detail;
+        if (client_.power_armor_detail_ready() && snapshot.player().in_power_armor() &&
+            !observed_dialogue && !actor_events && !world_events && !reading && controls.mode != "INJECTION_LOG") {
+            PowerArmorDetailProvider provider;
+            {
+                std::scoped_lock lock{public_object_npcs_mutex_};
+                provider = power_armor_detail_provider_;
+            }
+            if (provider) power_armor_detail = provider(snapshot);
+        }
+        std::optional<protocol_native::PlayerStats> player_stats;
+        if (client_.player_stats_ready() && !observed_dialogue && !actor_events && !world_events && !reading &&
+            controls.mode != "INJECTION_LOG") {
+            PlayerStatsProvider provider;
+            {
+                std::scoped_lock lock{public_object_npcs_mutex_};
+                provider = player_stats_provider_;
+            }
+            if (provider) player_stats = provider(snapshot);
+        }
         const std::optional<bool> group_roster_selected = controls.group_roster_selected
             ? std::optional<bool>{true} : std::nullopt;
         std::optional<protocol_native::WorldState> world;
@@ -1219,7 +1264,8 @@ public:
                                        reading ? std::optional{protocol_native::NativeReadingEvent{
                                            reading->event, reading_age_ms(reading->event)}}
                                                : std::nullopt,
-                                       world_event_packet(world_events), arrival, ways_out, group_roster_selected, settlements, merchant_stock);
+                                       world_event_packet(world_events), arrival, ways_out, group_roster_selected, settlements, merchant_stock,
+                                       power_armor_detail, player_stats);
         if (!cancellation.is_cancelled() && !save_writer_current()) {
             outcome.status = RequestStatus::stale_response;
             outcome.detail = "save writer revoked";
@@ -1508,6 +1554,8 @@ private:
     WaysOutProvider ways_out_provider_;
     SettlementsProvider settlements_provider_;
     MerchantStockProvider merchant_stock_provider_;
+    PowerArmorDetailProvider power_armor_detail_provider_;
+    PlayerStatsProvider player_stats_provider_;
 };
 
 }  // namespace synth::client

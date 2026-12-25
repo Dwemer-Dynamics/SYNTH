@@ -3172,6 +3172,66 @@
       }
     },
     {
+      "$comment": "power-armor-detail: detailed player Power Armor telemetry needs v2 and context.power_armor_detail.v1 (flat and VR)",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "power_armor_detail"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "capabilities": {
+            "contains": {
+              "const": "context.power_armor_detail.v1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "player-stats: real Fallout 4 career Pip-Boy misc stats need v2 and context.player_stats.v1",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "player_stats"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "capabilities": {
+            "contains": {
+              "const": "context.player_stats.v1"
+            }
+          }
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "type": {

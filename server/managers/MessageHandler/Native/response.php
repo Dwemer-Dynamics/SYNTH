@@ -987,6 +987,12 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     // Live merchant vendor-chest stock & caps (context.merchant_stock.v1): any accepted flat or VR init that listed it.
     if (($event['type'] ?? '')==='init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && \Synth\Managers\ContextManager\MerchantStock::isOffered($event)) $statusPayload['merchant_stock'] = true;
+    // Detailed player Power Armor telemetry (context.power_armor_detail.v1): any accepted flat or VR init that listed it.
+    if (($event['type'] ?? '')==='init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && \Synth\Managers\ContextManager\PowerArmorDetail::isOffered($event)) $statusPayload['power_armor_detail'] = true;
+    // Real Fallout 4 career Pip-Boy misc stats (context.player_stats.v1): any accepted init that listed it.
+    if (($event['type'] ?? '')==='init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && \Synth\Managers\ContextManager\PlayerCareerStats::isOffered($event)) $statusPayload['player_stats'] = true;
     if ($illnessEvents) $statusPayload['illness_events'] = true;
     if ($magazineEvents) $statusPayload['magazine_events'] = true;
     if ($speechEvents) $statusPayload['speech_events'] = true;

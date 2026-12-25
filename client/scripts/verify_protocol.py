@@ -749,6 +749,18 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             if item_key in seen_items:
                 raise ValidationError(f"{path}: merchant stock lists an item twice")
             seen_items.add(item_key)
+    if payload_type == "context" and "power_armor_detail" in payload:
+        pa = payload["power_armor_detail"]
+        broken = set(pa["broken_pieces"])
+        damaged = set(pa["damaged_pieces"])
+        if broken & damaged:
+            raise ValidationError(f"{path}: power armor detail lists a slot as both broken and damaged")
+        if pa["equipped_pieces"] + len(broken) > 6 or len(damaged) > pa["equipped_pieces"]:
+            raise ValidationError(f"{path}: power armor detail plate counts exceed six slots")
+    if payload_type == "context" and "player_stats" in payload:
+        stats = payload["player_stats"]
+        if stats["observation"] == "complete" and not stats["counters"]:
+            raise ValidationError(f"{path}: complete player stats require at least one counter")
     if payload_type == "init" and "plugin_actions" in payload:
         ids = [declaration["id"] for declaration in payload["plugin_actions"]]
         if "action.plugin" not in value.get("capabilities", []) or len(set(ids)) != len(ids):

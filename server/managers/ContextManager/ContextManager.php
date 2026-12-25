@@ -84,6 +84,12 @@ final class ContextManager
             : (is_array($request->context['target'] ?? null) ? $request->context['target'] : []);
         $merchantStock = trim(MerchantStock::promptSection(is_array($payload) ? $payload : [], $responderIdentity));
         if ($merchantStock !== '' && !$spectating) $situation['merchant_stock'] = $merchantStock;
+        // Detailed player Power Armor telemetry (context.power_armor_detail.v1) and career stats (context.player_stats.v1).
+        $playerLabel = $situation['player'] !== '' ? $situation['player'] : 'The player';
+        $powerArmorStatus = trim(PowerArmorDetail::promptSection(is_array($payload) ? $payload : [], $playerLabel));
+        if ($powerArmorStatus !== '' && !$spectating) $situation['power_armor_status'] = $powerArmorStatus;
+        $careerStats = trim(PlayerCareerStats::promptSection(is_array($payload) ? $payload : [], $playerLabel));
+        if ($careerStats !== '' && !$spectating) $situation['player_career_stats'] = $careerStats;
         if ($spectating) {
             unset($situation['player'], $situation['condition']['player']);
             return $situation;

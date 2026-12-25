@@ -34,6 +34,8 @@
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_settlements.hpp"
 #include "fallout/commonlib_merchant_stock.hpp"
+#include "fallout/commonlib_power_armor_detail.hpp"
+#include "fallout/commonlib_player_stats.hpp"
 #include "fallout/commonlib_external_requests.hpp"
 #include "fallout/commonlib_papyrus_api.hpp"
 #include "fallout/commonlib_save_context.hpp"
@@ -276,6 +278,8 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::PowerArmorOrder::clear();
     synth::adapters::commonlib::SettlementScan::clear();
     synth::adapters::commonlib::MerchantStockScan::clear();
+    synth::adapters::commonlib::PowerArmorDetailScan::clear();
+    synth::adapters::commonlib::PlayerStatsScan::clear();
     synth::adapters::commonlib::VrNpcAction::retire();
     synth::adapters::commonlib::FlatAttackAction::retire();
     synth::adapters::commonlib::VrCombatAwareness::enable(false);
@@ -371,11 +375,16 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         // Granted context.merchant_stock.v1: live vendor-chest caps and stock for the targeted/nearby merchant.
         if (enriched && session && session->merchant_stock_ready())
             synth::adapters::commonlib::MerchantStockScan::refresh(form_id, *enriched, synth::core::SnapshotClock::now());
+        // Granted context.power_armor_detail.v1: detailed player Power Armor telemetry while wearing Power Armor.
+        if (enriched && session && session->power_armor_detail_ready())
+            synth::adapters::commonlib::PowerArmorDetailScan::refresh(*enriched, synth::core::SnapshotClock::now());
         return enriched;
     });
-    // A new session forgets the previous playthrough's settlements and merchant stock.
+    // A new session forgets the previous playthrough's settlements, merchant stock, Power Armor detail, and stats.
     synth::adapters::commonlib::SettlementScan::clear();
     synth::adapters::commonlib::MerchantStockScan::clear();
+    synth::adapters::commonlib::PowerArmorDetailScan::clear();
+    synth::adapters::commonlib::PlayerStatsScan::clear();
     session->set_settlements_provider([](const synth::core::RuntimeSnapshot& snapshot) {
         return synth::adapters::commonlib::SettlementScan::settlements(snapshot);
     });
@@ -383,6 +392,9 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
                                             const std::optional<synth::protocol_native::Identity>& target,
                                             const std::vector<synth::protocol_native::Identity>& audience) {
         return synth::adapters::commonlib::MerchantStockScan::merchant_stock(snapshot, target, audience);
+    });
+    session->set_power_armor_detail_provider([](const synth::core::RuntimeSnapshot& snapshot) {
+        return synth::adapters::commonlib::PowerArmorDetailScan::power_armor_detail(snapshot);
     });
     session->set_object_npc_created_hook(
         [](std::uint32_t ref_form_id, const std::string& name, std::string* previous_name_out) {

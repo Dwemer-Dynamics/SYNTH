@@ -628,10 +628,38 @@ std::string encode_context(const json::Value& f, const pn::EventContext& c) {
             standalone_standing.push_back(entry);
         }
     }
+    std::optional<pn::PowerArmorDetail> power_armor_detail;
+    if (const auto* pa = opt(p, "power_armor_detail")) {
+        power_armor_detail.emplace();
+        power_armor_detail->observation = str(*pa, "observation");
+        if (const auto* model = opt(*pa, "suit_model")) power_armor_detail->suit_model = model->as_string();
+        if (const auto* paint = opt(*pa, "paint")) power_armor_detail->paint = paint->as_string();
+        if (const auto* pct = opt(*pa, "fusion_core_percent"))
+            power_armor_detail->fusion_core_percent = static_cast<std::uint8_t>(u64(*pa, "fusion_core_percent"));
+        if (const auto* carried = opt(*pa, "fusion_cores_carried"))
+            power_armor_detail->fusion_cores_carried = static_cast<std::uint16_t>(u64(*pa, "fusion_cores_carried"));
+        power_armor_detail->equipped_pieces = static_cast<std::uint8_t>(u64(*pa, "equipped_pieces"));
+        for (const auto& s : req(*pa, "broken_pieces").as_array()) power_armor_detail->broken_pieces.push_back(s.as_string());
+        for (const auto& s : req(*pa, "damaged_pieces").as_array()) power_armor_detail->damaged_pieces.push_back(s.as_string());
+    }
+    std::optional<pn::PlayerStats> player_stats;
+    if (const auto* ps = opt(p, "player_stats")) {
+        player_stats.emplace();
+        player_stats->observation = str(*ps, "observation");
+        const auto& counters = req(*ps, "counters");
+        for (const auto& [k, v] : counters.as_object()) {
+            (void)v;
+            const auto raw = u64(counters, k);
+            if (raw > core::PlayerStatsLimits::max_counter_value)
+                throw std::invalid_argument{"player_stats counter out of range"};
+            player_stats->counters.emplace_back(k, static_cast<std::uint32_t>(raw));
+        }
+    }
     return pn::encode_context(c, str(p, "playthrough_id"), u64(p, "snapshot_sequence"), player, target, identities(req(p, "audience")),
         states, world, quests, items, pois, loaded, str_or(p, "active_quests_observation"), str_or(p, "nearby_items_observation"),
         str_or(p, "points_of_interest_observation"), str_or(p, "audience_observation"), quest_batch, player_evt, actor_batch, dialogue,
-        reading, world_list, std::nullopt, {}, std::nullopt, settlements, merchant_stock, standalone_standing);
+        reading, world_list, std::nullopt, {}, std::nullopt, settlements, merchant_stock, standalone_standing,
+        power_armor_detail, player_stats);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1337,6 +1365,8 @@ json::Value describe(const pn::Payload& payload) {
             if (p.music_performance) description.emplace_back("music_performance", true);
             if (p.settlements) description.emplace_back("settlements", true);
             if (p.merchant_stock) description.emplace_back("merchant_stock", true);
+            if (p.power_armor_detail) description.emplace_back("power_armor_detail", true);
+            if (p.player_stats) description.emplace_back("player_stats", true);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::End>) {
             return json::Value{pn::object({{"kind", "end"}, {"status", p.status}})};

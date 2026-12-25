@@ -192,6 +192,21 @@
         }
       }
     },
+    "power_armor_slot": {
+      "enum": [
+        "helmet",
+        "torso",
+        "left_arm",
+        "right_arm",
+        "left_leg",
+        "right_leg"
+      ]
+    },
+    "player_stat_counter": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000000
+    },
     "way_out": {
       "type": "object",
       "additionalProperties": false,
@@ -829,6 +844,160 @@
           "uniqueItems": true,
           "items": {
             "$ref": "#/$defs/merchant_stock_item"
+          }
+        }
+      }
+    },
+    "power_armor_detail": {
+      "description": "context.power_armor_detail.v1: detailed player Power Armor telemetry (suit model, paint, fusion core charge/reserves, and mounted/damaged/broken armor plates), present only while the player is wearing Power Armor.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "equipped_pieces",
+        "broken_pieces",
+        "damaged_pieces"
+      ],
+      "properties": {
+        "observation": {
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        },
+        "suit_model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "paint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "fusion_core_percent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "fusion_cores_carried": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999
+        },
+        "equipped_pieces": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "broken_pieces": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/power_armor_slot"
+          }
+        },
+        "damaged_pieces": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/power_armor_slot"
+          }
+        }
+      }
+    },
+    "player_stats": {
+      "description": "context.player_stats.v1: real Fallout 4 Pip-Boy career Misc Stat counters read live from the game.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "counters"
+      ],
+      "properties": {
+        "observation": {
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        },
+        "counters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "locations_discovered": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "quests_completed": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "days_passed": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "people_killed": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "creatures_killed": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "synths_killed": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "robots_killed": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "legendary_enemies_killed": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "locks_picked": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "computers_hacked": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "speech_successes": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "pockets_picked": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "murders": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "items_stolen": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "workshops_unlocked": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "objects_built": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "weapon_mods_crafted": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "chems_taken": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "stimpaks_taken": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "radaway_taken": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "magazines_found": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "bobbleheads_collected": {
+              "$ref": "#/$defs/player_stat_counter"
+            },
+            "caps_found": {
+              "$ref": "#/$defs/player_stat_counter"
+            }
           }
         }
       }

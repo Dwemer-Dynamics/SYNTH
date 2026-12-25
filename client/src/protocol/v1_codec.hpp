@@ -11,6 +11,8 @@
 #include "core/location_catalog.hpp"
 #include "core/reading_event.hpp"
 #include "core/world_event.hpp"
+#include "core/power_armor_detail.hpp"
+#include "core/player_stats.hpp"
 #include "client/actor_event_binding.hpp"
 #include "fallout/social_task_codec.hpp"
 
@@ -401,6 +403,10 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool settlements{};
     // context.merchant_stock.v1 (flat and VR): the init grant for live merchant vendor-chest stock and caps.
     bool merchant_stock{};
+    // context.power_armor_detail.v1 (flat and VR): the init grant for detailed player Power Armor telemetry.
+    bool power_armor_detail{};
+    // context.player_stats.v1 (flat; VR gated): the init grant for real Fallout 4 career Pip-Boy misc stats.
+    bool player_stats{};
     // vision.place_background.v1 (flat): the init grant for place_describe captures of a new location.
     bool place_vision{};
     bool isolated_render{};
@@ -1240,7 +1246,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "survival_needs", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "player_standing", "merchant_stock", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "radstorm_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "settlements", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "vr_detail_events", "vr_quest_reactions", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance", "speak_player_lines", "physical_diaries"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "survival_needs", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "player_standing", "merchant_stock", "power_armor_detail", "player_stats", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "radstorm_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "settlements", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "vr_detail_events", "vr_quest_reactions", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance", "speak_player_lines", "physical_diaries"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1407,6 +1413,10 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).player_standing = boolean(payload, "player_standing");
         if (payload.find("merchant_stock"))
             std::get<Status>(line.payload).merchant_stock = boolean(payload, "merchant_stock");
+        if (payload.find("power_armor_detail"))
+            std::get<Status>(line.payload).power_armor_detail = boolean(payload, "power_armor_detail");
+        if (payload.find("player_stats"))
+            std::get<Status>(line.payload).player_stats = boolean(payload, "player_stats");
         if (payload.find("illness_events"))
             std::get<Status>(line.payload).illness_events = boolean(payload, "illness_events");
         if (payload.find("magazine_events"))
@@ -3534,6 +3544,22 @@ struct MerchantStock {
     std::string observation{"complete"};
     std::vector<MerchantStockItem> items;
 };
+// context.power_armor_detail.v1: detailed player Power Armor telemetry while wearing Power Armor.
+struct PowerArmorDetail {
+    std::string observation{"complete"};
+    std::optional<std::string> suit_model;
+    std::optional<std::string> paint;
+    std::optional<std::uint8_t> fusion_core_percent;
+    std::optional<std::uint16_t> fusion_cores_carried;
+    std::uint8_t equipped_pieces{};
+    std::vector<std::string> broken_pieces;
+    std::vector<std::string> damaged_pieces;
+};
+// context.player_stats.v1: real Fallout 4 Pip-Boy career Misc Stat counters.
+struct PlayerStats {
+    std::string observation{"partial"};
+    std::vector<std::pair<std::string, std::uint32_t>> counters;
+};
 
 [[nodiscard]] inline json::Value::Object settlement_ref_value(const SettlementRef& place) {
     if (place.name.empty() || place.name.size() > 128 || place.form_id.size() != 10 || !place.form_id.starts_with("0x") ||
@@ -3569,7 +3595,9 @@ inline std::string encode_context(const EventContext& context, std::string playt
                                   std::optional<bool> group_roster_selected = std::nullopt,
                                   const std::optional<Settlements>& settlements = std::nullopt,
                                   const std::optional<MerchantStock>& merchant_stock = std::nullopt,
-                                  const std::vector<core::FactionStanding>& standalone_player_standing = {}) {
+                                  const std::vector<core::FactionStanding>& standalone_player_standing = {},
+                                  const std::optional<PowerArmorDetail>& power_armor_detail = std::nullopt,
+                                  const std::optional<PlayerStats>& player_stats = std::nullopt) {
     if (schedule_arrival &&(context.protocol_version != 2 || context.runtime_variant != "flat" ||
         std::ranges::find(context.capabilities, "npc.schedules") == context.capabilities.end() ||
         !schedule_arrival->schedule_id.starts_with("npc-schedule-") || schedule_arrival->schedule_id.size() > 29 ||
@@ -3746,6 +3774,76 @@ inline std::string encode_context(const EventContext& context, std::string playt
             {"caps", std::uint64_t{ms.caps}},
             {"observation", ms.observation},
             {"items", std::move(stock_items)}})});
+    }
+    if (power_armor_detail) {
+        if (context.protocol_version != 2 ||
+            std::ranges::find(context.capabilities, "context.power_armor_detail.v1") == context.capabilities.end())
+            throw std::invalid_argument{"power_armor_detail requires the negotiated context.power_armor_detail.v1 capability"};
+        const auto& pa = *power_armor_detail;
+        if ((pa.observation != "complete" && pa.observation != "partial") ||
+            (pa.suit_model && (pa.suit_model->empty() || pa.suit_model->size() > 64)) ||
+            (pa.paint && (pa.paint->empty() || pa.paint->size() > 64)) ||
+            (pa.fusion_core_percent && *pa.fusion_core_percent > 100U) ||
+            (pa.fusion_cores_carried && *pa.fusion_cores_carried > 9999U) ||
+            pa.equipped_pieces > 6U || pa.broken_pieces.size() > 6U || pa.damaged_pieces.size() > 6U ||
+            pa.equipped_pieces + pa.broken_pieces.size() > 6U ||
+            pa.damaged_pieces.size() > pa.equipped_pieces)
+            throw std::invalid_argument{"invalid power_armor_detail"};
+        json::Value::Array broken_json;
+        broken_json.reserve(pa.broken_pieces.size());
+        for (std::size_t i = 0; i < pa.broken_pieces.size(); ++i) {
+            if (!core::is_valid_power_armor_slot(pa.broken_pieces[i]))
+                throw std::invalid_argument{"invalid power_armor_detail broken slot"};
+            for (std::size_t prev = 0; prev < i; ++prev)
+                if (pa.broken_pieces[prev] == pa.broken_pieces[i])
+                    throw std::invalid_argument{"duplicate power_armor_detail broken slot"};
+            broken_json.emplace_back(pa.broken_pieces[i]);
+        }
+        json::Value::Array damaged_json;
+        damaged_json.reserve(pa.damaged_pieces.size());
+        for (std::size_t i = 0; i < pa.damaged_pieces.size(); ++i) {
+            if (!core::is_valid_power_armor_slot(pa.damaged_pieces[i]))
+                throw std::invalid_argument{"invalid power_armor_detail damaged slot"};
+            for (std::size_t prev = 0; prev < i; ++prev)
+                if (pa.damaged_pieces[prev] == pa.damaged_pieces[i])
+                    throw std::invalid_argument{"duplicate power_armor_detail damaged slot"};
+            if (std::ranges::find(pa.broken_pieces, pa.damaged_pieces[i]) != pa.broken_pieces.end())
+                throw std::invalid_argument{"overlapping power_armor_detail broken and damaged slot"};
+            damaged_json.emplace_back(pa.damaged_pieces[i]);
+        }
+        auto pa_obj = object({{"observation", pa.observation}});
+        if (pa.suit_model) pa_obj.emplace_back("suit_model", *pa.suit_model);
+        if (pa.paint) pa_obj.emplace_back("paint", *pa.paint);
+        if (pa.fusion_core_percent) pa_obj.emplace_back("fusion_core_percent", std::uint64_t{*pa.fusion_core_percent});
+        if (pa.fusion_cores_carried) pa_obj.emplace_back("fusion_cores_carried", std::uint64_t{*pa.fusion_cores_carried});
+        pa_obj.emplace_back("equipped_pieces", std::uint64_t{pa.equipped_pieces});
+        pa_obj.emplace_back("broken_pieces", json::Value{std::move(broken_json)});
+        pa_obj.emplace_back("damaged_pieces", json::Value{std::move(damaged_json)});
+        payload.emplace_back("power_armor_detail", json::Value{std::move(pa_obj)});
+    }
+    if (player_stats) {
+        if (context.protocol_version != 2 ||
+            std::ranges::find(context.capabilities, "context.player_stats.v1") == context.capabilities.end())
+            throw std::invalid_argument{"player_stats requires the negotiated context.player_stats.v1 capability"};
+        const auto& ps = *player_stats;
+        if ((ps.observation != "complete" && ps.observation != "partial") ||
+            ps.counters.size() > core::PlayerStatsLimits::max_counters ||
+            (ps.observation == "complete" && ps.counters.empty()))
+            throw std::invalid_argument{"invalid player_stats"};
+        json::Value::Object counters_obj;
+        counters_obj.reserve(ps.counters.size());
+        for (std::size_t i = 0; i < ps.counters.size(); ++i) {
+            const auto& [key, val] = ps.counters[i];
+            if (!core::is_valid_player_stat_key(key) || val > core::PlayerStatsLimits::max_counter_value)
+                throw std::invalid_argument{"invalid player_stats counter"};
+            for (std::size_t prev = 0; prev < i; ++prev)
+                if (ps.counters[prev].first == key)
+                    throw std::invalid_argument{"duplicate player_stats counter"};
+            counters_obj.emplace_back(key, std::uint64_t{val});
+        }
+        payload.emplace_back("player_stats", json::Value{object({
+            {"observation", ps.observation},
+            {"counters", json::Value{std::move(counters_obj)}}})});
     }
     if (settlements) {
         if (context.protocol_version != 2 || settlements->owned.size() > 64 ||

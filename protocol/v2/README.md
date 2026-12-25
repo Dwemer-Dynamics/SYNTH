@@ -2387,3 +2387,29 @@ All fields below are strictly optional and backward compatible with existing fla
   `display_name` up to 128 chars, `form_type` 1..255, `count` 1..99999, `value` 0..1000000). Stored nowhere in the
   database; rendered strictly from the turn's context snapshot as `<merchant_stock>` when the responding NPC matches
   the merchant (or attributed by merchant name for the Narrator).
+- **Power Armor telemetry depth (`context.schema.json`, `event.schema.json`, `status.schema.json`)**: Adds optional
+  top-level `power_armor_detail` on v2 flat and VR contexts, only with capability `context.power_armor_detail.v1`
+  (listed in the `capabilities_max >= 256` tail) and an init status carrying `power_armor_detail: true`, and ONLY while
+  the player is currently wearing Power Armor. Both flat (CommonLibF4) and VR (CommonLibF4VR) verify identical
+  `RE::ActorValue::powerArmorBattery` (+0x190), `RE::TESObjectARMO` (`sizeof == 0x2E0`, `BGSBipedObjectForm` at +0x1E0),
+  `RE::BGSInventoryItem::Stack` (`sizeof == 0x28`), `RE::ExtraDataList` (`sizeof == 0x28`), `RE::ExtraHealth`
+  (`sizeof == 0x20`, `health` at +0x18), and `RE::BGSObjectInstanceExtra` (`sizeof == 0x28`, `values` at +0x18), plus
+  verified VR Address Library IDs (`1176757` `ActorInPowerArmor`, `405390` `ActorValue::GetSingleton`, `277641` /
+  `491493` inventory naming). Holds `observation` (`complete` or `partial`), optional `suit_model` (`1..64`), optional
+  `paint` (`1..64`), optional `fusion_core_percent` (`0..100`), optional `fusion_cores_carried` (`0..9999`),
+  `equipped_pieces` (`0..6`, non-broken mounted plates), `broken_pieces` (unique slots from `helmet`, `torso`,
+  `left_arm`, `right_arm`, `left_leg`, `right_leg`), and `damaged_pieces` (unique slots disjoint from `broken_pieces`,
+  `0 < ExtraHealth < 0.5`). Stored nowhere in the database; rendered strictly from the turn's context snapshot as
+  `<power_armor_status>` when the player is wearing Power Armor (zero output when out of Power Armor).
+- **Real Fallout 4 career misc stats (`context.schema.json`, `event.schema.json`, `status.schema.json`)**: Adds
+  optional top-level `player_stats` on v2 contexts, only with capability `context.player_stats.v1` (listed in the
+  `capabilities_max >= 256` tail on flat) and an init status carrying `player_stats: true`. On flat (CommonLibF4),
+  reads live Pip-Boy `Data -> Stats` counters from `RE::PipboyDataManager::GetSingleton()->logData.statMap` under a
+  non-blocking `TryEnterCriticalSection(&logData.pipboyDataMutex)` lock with a 30s TTL cache cleared on save load.
+  VR (`CommonLibF4VR` `1c7b4fc8`) currently lacks a verified `PipboyDataManager` / `MiscStatManager` singleton
+  relocation in the VR Address Library, so the live VR client does not advertise `context.player_stats.v1` (matching
+  the flat-only gating of `context.world_events.radstorm.v1`), while the wire contract accepts `runtime_variant: "vr"`
+  for forward compatibility. Holds `observation` (`complete` or `partial`) and a closed `counters` object of 23
+  optional non-negative integer Fallout 4 Pip-Boy counters (`0..100000000`). Stored nowhere in the database; rendered
+  strictly from the turn's context snapshot as a concise `<player_career_stats>` summary when noteworthy non-zero
+  counters are present.

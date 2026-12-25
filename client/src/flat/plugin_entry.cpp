@@ -43,6 +43,8 @@
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_settlements.hpp"
 #include "fallout/commonlib_merchant_stock.hpp"
+#include "fallout/commonlib_power_armor_detail.hpp"
+#include "fallout/commonlib_player_stats.hpp"
 #include "fallout/commonlib_external_requests.hpp"
 #include "fallout/flat/FlatCourierFee.h"
 #include "features/bgl/BglCourierFees.h"
@@ -582,6 +584,8 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::PowerArmorOrder::clear();
     synth::adapters::commonlib::SettlementScan::clear();
     synth::adapters::commonlib::MerchantStockScan::clear();
+    synth::adapters::commonlib::PowerArmorDetailScan::clear();
+    synth::adapters::commonlib::PlayerStatsScan::clear();
     synth::adapters::commonlib::clear_pending_travel_to();
     synth::adapters::commonlib::FlatGiftMenu::retire();
     synth::adapters::commonlib::FlatConversationApproach::retire();
@@ -678,6 +682,12 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         // Granted context.merchant_stock.v1: live vendor-chest caps and stock for the targeted/nearby merchant.
         if (enriched && session && session->merchant_stock_ready())
             synth::adapters::commonlib::MerchantStockScan::refresh(form_id, *enriched, synth::core::SnapshotClock::now());
+        // Granted context.power_armor_detail.v1: detailed player Power Armor telemetry while wearing Power Armor.
+        if (enriched && session && session->power_armor_detail_ready())
+            synth::adapters::commonlib::PowerArmorDetailScan::refresh(*enriched, synth::core::SnapshotClock::now());
+        // Granted context.player_stats.v1: real Fallout 4 career Pip-Boy misc stats (30s TTL).
+        if (enriched && session && session->player_stats_ready())
+            synth::adapters::commonlib::PlayerStatsScan::refresh(*enriched, synth::core::SnapshotClock::now());
         // Granted context.nearby_equipment.v1: the same capture also carries nearby NPCs' equipped gear.
         if (enriched && session && session->nearby_equipment_ready())
             enriched = std::make_shared<const synth::core::RuntimeSnapshot>(
@@ -700,6 +710,12 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
                                             const std::optional<synth::protocol_native::Identity>& target,
                                             const std::vector<synth::protocol_native::Identity>& audience) {
         return synth::adapters::commonlib::MerchantStockScan::merchant_stock(snapshot, target, audience);
+    });
+    session->set_power_armor_detail_provider([](const synth::core::RuntimeSnapshot& snapshot) {
+        return synth::adapters::commonlib::PowerArmorDetailScan::power_armor_detail(snapshot);
+    });
+    session->set_player_stats_provider([](const synth::core::RuntimeSnapshot& snapshot) {
+        return synth::adapters::commonlib::PlayerStatsScan::player_stats(snapshot);
     });
     session->set_object_npc_created_hook(
         [](std::uint32_t ref_form_id, const std::string& name, std::string* previous_name_out) {
@@ -2679,7 +2695,9 @@ void apply_lifecycle(LifecycleAction action) {
         synth::adapters::FlatWorldEvents::reset();
         synth::adapters::commonlib::FlatLoadDoors::clear_cache();
         synth::adapters::commonlib::SettlementScan::clear();
-    synth::adapters::commonlib::MerchantStockScan::clear();
+        synth::adapters::commonlib::MerchantStockScan::clear();
+        synth::adapters::commonlib::PowerArmorDetailScan::clear();
+        synth::adapters::commonlib::PlayerStatsScan::clear();
         synth::adapters::FlatDetailEvents::reset();
         synth::adapters::FlatActivationEvents::reset();
         synth::adapters::FlatPerkEvents::reset();

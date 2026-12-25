@@ -773,7 +773,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             $payload,
             ['playthrough_id', 'snapshot_sequence', 'player', 'audience', 'active_quests',
              'nearby_items', 'points_of_interest'],
-            $version === 2 ? ['target', 'actor_states', 'world', 'loaded_context', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation', 'quest_events', 'player_event', 'actor_events', 'observed_dialogue', 'reading_event', 'world_events', 'schedule_arrival', 'ways_out', 'player_standing', 'settlements', 'merchant_stock']
+            $version === 2 ? ['target', 'actor_states', 'world', 'loaded_context', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation', 'quest_events', 'player_event', 'actor_events', 'observed_dialogue', 'reading_event', 'world_events', 'schedule_arrival', 'ways_out', 'player_standing', 'settlements', 'merchant_stock', 'power_armor_detail', 'player_stats']
                 : ['target', 'actor_states', 'world', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation'],
             'payload'
         );
@@ -880,6 +880,14 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         if (array_key_exists('merchant_stock',$payload)) {
             try {$payload['merchant_stock']=\Synth\Managers\ContextManager\MerchantStock::validate($payload['merchant_stock']);}
             catch (DomainException $error) {synth_protocol_fail($error->getMessage(),422,[['field'=>'payload.merchant_stock','issue'=>'invalid']]);}
+        }
+        if (array_key_exists('power_armor_detail',$payload)) {
+            try {$payload['power_armor_detail']=\Synth\Managers\ContextManager\PowerArmorDetail::validate($payload['power_armor_detail']);}
+            catch (DomainException $error) {synth_protocol_fail($error->getMessage(),422,[['field'=>'payload.power_armor_detail','issue'=>'invalid']]);}
+        }
+        if (array_key_exists('player_stats',$payload)) {
+            try {$payload['player_stats']=\Synth\Managers\ContextManager\PlayerCareerStats::validate($payload['player_stats']);}
+            catch (DomainException $error) {synth_protocol_fail($error->getMessage(),422,[['field'=>'payload.player_stats','issue'=>'invalid']]);}
         }
         if (array_key_exists('schedule_arrival',$payload)
             && !\Synth\Managers\NpcTaskManager\NpcSchedules::validArrival($payload['schedule_arrival'])) {
@@ -1551,6 +1559,14 @@ function synth_protocol_validate_event(array $event): array
     if ($event['type']==='context' && array_key_exists('merchant_stock',$event['payload'])
         && !\Synth\Managers\ContextManager\MerchantStock::isAllowedOn($event))
         synth_protocol_fail('invalid_merchant_stock',422,[['field'=>'payload.merchant_stock','issue'=>'capability_or_actor_required']]);
+    // Detailed player Power Armor telemetry needs context.power_armor_detail.v1.
+    if ($event['type']==='context' && array_key_exists('power_armor_detail',$event['payload'])
+        && !\Synth\Managers\ContextManager\PowerArmorDetail::isAllowedOn($event))
+        synth_protocol_fail('invalid_power_armor_detail',422,[['field'=>'payload.power_armor_detail','issue'=>'capability_required']]);
+    // Real Fallout 4 career Pip-Boy misc stats need context.player_stats.v1.
+    if ($event['type']==='context' && array_key_exists('player_stats',$event['payload'])
+        && !\Synth\Managers\ContextManager\PlayerCareerStats::isAllowedOn($event))
+        synth_protocol_fail('invalid_player_stats',422,[['field'=>'payload.player_stats','issue'=>'capability_required']]);
     // A meeting arrival comes only from a flat game that applies routines (NpcTaskManager).
     if ($event['type']==='context' && array_key_exists('schedule_arrival',$event['payload'])
         && !\Synth\Managers\NpcTaskManager\NpcSchedules::supported($event))
