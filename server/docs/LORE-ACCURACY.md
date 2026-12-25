@@ -1,6 +1,6 @@
 # Everyday Fallout lore and pronunciation
 
-The catalog contains 1014 articles: 600 topic articles and 414 NPC person articles (193 for biography templates, 221 bound to NPC records)
+The catalog contains 1164 articles: 750 topic articles and 414 NPC person articles (193 for biography templates, 221 bound to NPC records)
 (see `managers/WorldKnowledgeManager/README.md`). Among the first 125 topic articles, twenty new topics and one farming correction
 cover tatos, mutfruit, razorgrain, tarberries, familiar foods, bottle caps, chems,
 American consumer culture and common vocabulary. The other 104 articles retain
