@@ -39,6 +39,9 @@ class FlatGesture final {
         case 0x1793E7: return gesture.cue == "salute";
         case 0x10BA3A: return gesture.cue == "toast";
         case 0x141F3C: return gesture.cue == "applause";
+        case 0x10F9C0: return gesture.cue == "triumph";
+        case 0x189201: return gesture.cue == "admire";
+        case 0x218566: return gesture.cue == "explain";
         default: return false;
         }
     }

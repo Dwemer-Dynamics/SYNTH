@@ -1,0 +1,445 @@
+{
+ "_comment": "Reviewed corrections applied after the prune pass (reviewer pass over every tied article and a secret scan of every advanced text, 2026-12-25): add or remove person name tags on an article's advanced level, with why. A reader is removed when the advanced text holds a hidden identity, a later event or private history that reader would not know.",
+ "allie_filmore": {
+  "add": [
+   "father"
+  ],
+  "why": "Father works directly with his division heads on the Directorate."
+ },
+ "bert_riggs": {
+  "add": [
+   "ezra_parker"
+  ],
+  "why": "Fellow Vault 118 robobrain resident in a tiny household; Ezra's article already ties Bert."
+ },
+ "blythe": {
+  "add": [
+   "manny"
+  ],
+  "remove": [
+   "amelia_stockton"
+  ],
+  "why": "Manny is daily Compound security staff; Amelia is a prisoner, not a coworker."
+ },
+ "bobby_de_luca": {
+  "add": [
+   "old_rusty"
+  ],
+  "why": "Old Rusty works for Bobby daily."
+ },
+ "brother_kane": {
+  "add": [
+   "brother_devin"
+  ],
+  "why": "Same small Nucleus congregation; Devin is kept for the other members."
+ },
+ "bull": {
+  "add": [
+   "gouger"
+  ],
+  "why": "Gouger is in Bull's own small crew."
+ },
+ "caretaker": {
+  "remove": [
+   "irma",
+   "kent_connolly"
+  ],
+  "why": "They share a building but the paranoid Caretaker hides in a hole in the wall."
+ },
+ "carol_peabody": {
+  "add": [
+   "billy"
+  ],
+  "why": "Billy is her son; family."
+ },
+ "cindy_cofran": {
+  "remove": [
+   "mr_cofran",
+   "mrs_cofran"
+  ],
+  "why": "Secret: Text describes the 2227 Shaun kidnapping and the reader's own death; frozen pod sleepers never knew."
+ },
+ "clayton_holdren": {
+  "add": [
+   "brendan_volkert"
+  ],
+  "why": "Brendan is staff in Holdren's own BioScience division."
+ },
+ "crisp": {
+  "add": [
+   "torte"
+  ],
+  "why": "Torte is Crisp's coworker at the same small bakery."
+ },
+ "curie": {
+  "remove": [
+   "doctor_amari",
+   "irma"
+  ],
+  "why": "Curie is in Vault 81 in Oct 2287; she meets Memory Den staff only later through the player"
+ },
+ "deacon": {
+  "add": [
+   "doctor_amari"
+  ],
+  "remove": [
+   "g9_81"
+  ],
+  "why": "G9-81 is an Institute synth Deacon meets only in a player quest; Amari is a known Railroad ally"
+ },
+ "dima": {
+  "add": [
+   "cole"
+  ],
+  "why": "Cole lives in Acadia under DiMA's protection."
+ },
+ "doctor_amari": {
+  "add": [
+   "deacon"
+  ],
+  "remove": [
+   "curie"
+  ],
+  "why": "Curie is still in Vault 81; Amari does memory work for the Railroad and knows Deacon"
+ },
+ "dr_jacob_forsythe": {
+  "remove": [
+   "rachel"
+  ],
+  "why": "Rachel is the long-dead Nuka-World Kiddie Kingdom ghoul, unrelated to Vault 81's doctor"
+ },
+ "dr_roslyn_chambers": {
+  "add": [
+   "manny"
+  ],
+  "why": "Manny heads security at her Compound."
+ },
+ "ellie_perkins": {
+  "remove": [
+   "geneva"
+  ],
+  "why": "Only linked through a player-driven quest."
+ },
+ "ham": {
+  "remove": [
+   "barnes",
+   "winlock"
+  ],
+  "why": "Barnes and Winlock are visiting Gunners, not Third Rail staff"
+ },
+ "high_rise": {
+  "add": [
+   "doctor_carrington",
+   "drummer_boy",
+   "glory",
+   "tinker_tom"
+  ],
+  "why": "High Rise is a trusted Railroad agent who works with the small HQ cell"
+ },
+ "hurtz": {
+  "remove": [
+   "liza",
+   "porter",
+   "turing",
+   "zoe"
+  ],
+  "why": "Secret: Text states the caravan's destruction, an Automatron opening event after Oct 2287; fellow caravan members could not know it."
+ },
+ "irma": {
+  "add": [
+   "kent_connolly"
+  ],
+  "remove": [
+   "curie"
+  ],
+  "why": "Kent lives in the Memory Den back room; Curie only reaches the Den via a player quest."
+ },
+ "isaac_karlin": {
+  "add": [
+   "brendan_volkert"
+  ],
+  "why": "Daily coworker in the small Institute BioScience division"
+ },
+ "jackson": {
+  "remove": [
+   "hurtz",
+   "porter",
+   "turing"
+  ],
+  "why": "Secret: Text states the caravan's destruction, an Automatron opening event after Oct 2287; fellow caravan members could not know it. Also states Jackson's death."
+ },
+ "janet_thompson": {
+  "remove": [
+   "evan_watson",
+   "madison_li",
+   "nathan_filmore",
+   "rosalind_orman"
+  ],
+  "why": "Secret: Private confession to Enrico regretting Shaun's creation; coworkers must not know (Enrico warns her to hide it)."
+ },
+ "joe_savoldi": {
+  "remove": [
+   "deb"
+  ],
+  "why": "Secret: Joe's private worry about Tony's Railroad sympathy; trader Deb would not know. Kay kept (works with the Railroad)."
+ },
+ "liam_binet": {
+  "remove": [
+   "alan_binet",
+   "allie_filmore",
+   "enrico_thompson",
+   "eve",
+   "julia_thompson",
+   "quentin_filmore"
+  ],
+  "why": "Shared-building ties only, and his private level holds the secret Patriot identity nobody in the Institute knows. Secret: Liam's secret Patriot identity and Railroad work orders; his father does not know."
+ },
+ "liza": {
+  "remove": [
+   "hurtz",
+   "porter",
+   "turing"
+  ],
+  "why": "Secret: Text states the caravan's destruction, an Automatron opening event after Oct 2287; fellow caravan members could not know it."
+ },
+ "mack": {
+  "add": [
+   "danny"
+  ],
+  "why": "Fellow staff robot at Madden's Gym"
+ },
+ "magnolia": {
+  "add": [
+   "robert_maccready"
+  ],
+  "why": "MacCready lives and drinks at the Third Rail where she sings nightly"
+ },
+ "mags_black": {
+  "add": [
+   "mason",
+   "nisha"
+  ],
+  "why": "Fellow Nuka-World gang leaders under Colter."
+ },
+ "manny": {
+  "remove": [
+   "amelia_stockton"
+  ],
+  "why": "Amelia is a prisoner, not a coworker."
+ },
+ "matt_peabody": {
+  "add": [
+   "billy"
+  ],
+  "why": "Billy is the Peabodys' son."
+ },
+ "maxwell": {
+  "add": [
+   "julianna_riggs"
+  ],
+  "why": "Maxwell serves the vault's few residents daily; Julianna's article already ties him."
+ },
+ "mister_tims": {
+  "add": [
+   "doctor_carrington",
+   "glory",
+   "tinker_tom"
+  ],
+  "why": "Railroad HQ leadership knows its safehouse heads; matches their own kept lists."
+ },
+ "mr_callahan": {
+  "remove": [
+   "mrs_callahan"
+  ],
+  "why": "Secret: Text describes the 2227 Shaun kidnapping and the reader's own death; frozen pod sleepers never knew."
+ },
+ "mr_cofran": {
+  "remove": [
+   "cindy_cofran",
+   "mrs_cofran"
+  ],
+  "why": "Secret: Text describes the 2227 Shaun kidnapping and the reader's own death; frozen pod sleepers never knew."
+ },
+ "mrs_callahan": {
+  "remove": [
+   "mr_callahan"
+  ],
+  "why": "Secret: Text describes the 2227 Shaun kidnapping and the reader's own death; frozen pod sleepers never knew."
+ },
+ "mrs_cofran": {
+  "remove": [
+   "cindy_cofran",
+   "mr_cofran"
+  ],
+  "why": "Secret: Text describes the 2227 Shaun kidnapping and the reader's own death; frozen pod sleepers never knew."
+ },
+ "nathan_filmore": {
+  "add": [
+   "evan_watson",
+   "rosalind_orman"
+  ],
+  "why": "Daily Advanced Systems coworkers, as in Janet Thompson's ties."
+ },
+ "old_longfellow": {
+  "add": [
+   "captain_avery"
+  ],
+  "why": "Far Harbor's leader knows the town's veteran hunter."
+ },
+ "old_rusty": {
+  "add": [
+   "tina_de_luca"
+  ],
+  "why": "Same De Luca household Rusty serves."
+ },
+ "paladin_danse": {
+  "remove": [
+   "elder_arthur_maxson",
+   "knight_captain_cade",
+   "lancer_captain_kells",
+   "proctor_ingram",
+   "proctor_quinlan",
+   "proctor_teagan",
+   "senior_scribe_neriah"
+  ],
+  "why": "Faction-only ties to Prydwen staff not with his Cambridge squad; private level leaks his synth origin, unknown to all in Oct 2287."
+ },
+ "piper_wright": {
+  "add": [
+   "nick_valentine"
+  ],
+  "why": "Longtime Diamond City friends before the game."
+ },
+ "porter": {
+  "remove": [
+   "hurtz",
+   "liza",
+   "shades",
+   "turing",
+   "zoe"
+  ],
+  "why": "Secret: Text states the caravan's destruction, an Automatron opening event after Oct 2287; fellow caravan members could not know it."
+ },
+ "rachel": {
+  "remove": [
+   "dr_jacob_forsythe"
+  ],
+  "why": "Vault 81's doctor never knew the Kiddie Kingdom performer"
+ },
+ "robert_maccready": {
+  "remove": [
+   "ham",
+   "magnolia",
+   "whitechapel_charlie"
+  ],
+  "why": "Secret: Lucy, Duncan and the illness are private history MacCready only shares with a close companion; Third Rail staff know only the Gunner feud."
+ },
+ "roger_warwick": {
+  "add": [
+   "cedric_hopton"
+  ],
+  "why": "Cedric is his farmhand; Cedric's article already ties Roger. Secret: Roger is a synth replacement; his wife and farmhand do not know (Sutton only suspects).",
+  "remove": [
+   "cedric_hopton",
+   "june_warwick"
+  ]
+ },
+ "scribe_haylen": {
+  "remove": [
+   "liberty_prime"
+  ],
+  "why": "Liberty Prime is a dormant war robot, not a person who knows her"
+ },
+ "shades": {
+  "remove": [
+   "hurtz",
+   "porter",
+   "turing"
+  ],
+  "why": "Secret: Text states the caravan's destruction, an Automatron opening event after Oct 2287; fellow caravan members could not know it."
+ },
+ "sheffield": {
+  "remove": [
+   "vadim_bobrov",
+   "yefim_bobrov"
+  ],
+  "why": "Sheffield is a beggar and customer, not Dugout Inn staff."
+ },
+ "shelbie_chase": {
+  "add": [
+   "chip_morse",
+   "mackenzie_bridgeman"
+  ],
+  "why": "Nuka-Town market coworkers; Chip's article already ties both."
+ },
+ "sister_gwyneth": {
+  "remove": [
+   "grand_zealot_richter",
+   "zealot_theil"
+  ],
+  "why": "Secret: Gwyneth's loss of faith and heretical doctrine of Nothing is private; the Nucleus zealots who enforce doctrine would not know."
+ },
+ "the_giddyup_kid": {
+  "add": [
+   "one_eyed_ike"
+  ],
+  "why": "Fellow Dry Rock Gulch robot coworker (reverse tie already kept)"
+ },
+ "the_mechanist": {
+  "remove": [
+   "ada"
+  ],
+  "why": "Ada meets the Mechanist only through the player; keeps the secret identity private."
+ },
+ "turing": {
+  "remove": [
+   "hurtz",
+   "liza",
+   "porter",
+   "shades",
+   "zoe"
+  ],
+  "why": "Secret: Text states the caravan's destruction, an Automatron opening event after Oct 2287; fellow caravan members could not know it."
+ },
+ "vault_tec_rep": {
+  "remove": [
+   "stan_slavin"
+  ],
+  "why": "Only shares the Hotel Rexford; Stan is a bodyguard who dislikes loiterers."
+ },
+ "whitechapel_charlie": {
+  "add": [
+   "robert_maccready"
+  ],
+  "why": "MacCready is a fixture at Charlie's bar."
+ },
+ "x9_27": {
+  "remove": [
+   "h2_22",
+   "high_rise"
+  ],
+  "why": "Ticonderoga's Railroad agents are his enemies, not colleagues."
+ },
+ "yefim_bobrov": {
+  "remove": [
+   "bull",
+   "gouger",
+   "takahashi"
+  ],
+  "why": "Bull and Gouger are only Dugout patrons; Takahashi runs Power Noodles, not the inn."
+ },
+ "z3_22": {
+  "add": [
+   "f6_33"
+  ],
+  "why": "They share the Bunker Hill basement hideout (reverse tie already kept)"
+ },
+ "zoe": {
+  "remove": [
+   "hurtz",
+   "porter",
+   "turing"
+  ],
+  "why": "Secret: Text states the caravan's destruction, an Automatron opening event after Oct 2287; fellow caravan members could not know it."
+ }
+}

@@ -346,8 +346,8 @@ connector test tools.
 - **No menu.** A connector test tool (`body.synth-embedded`, `ui/tmpl/tool_head.php`)
   draws no menu and keeps only a 10px edge. The iframe hubs and `?embed=1` are gone (R13).
 - **One header bar.** Every page opens with one header: `components/ui.twig`
-  `page_head(title, note, opts)`. It writes `.page-header.chim-page-head.synth-page-head`
-  with the title (`.chim-page-head-title.synth-page-head-title`), a one-line
+  `page_head(title, note, opts)`. It writes `.page-header.synth-page-head`
+  with the title (`.synth-page-head-title`), a one-line
   purpose and optional actions at the right end.
 - The active menu and tab are marked by colour and an inset underline only, so
   marking one never moves the layout.

@@ -64,6 +64,12 @@ masters; forms that share a display name share one description. No game text or 
 
 ## Named item pack — 20 December 2026
 
+## Appearance rewrite — 24 December 2026
+
+119 placeholder character `appearance` fields (such as Human man.) were rewritten from the actor record, the existing
+biography and the credited Fallout Wiki page, under CC BY-SA 4.0. Per-row records with the previous text and the wiki
+revision used are in `fallout4_appearance_sources.jsonl`.
+
 The `fallout4-items-named` catalog pack (`fallout4_items_named.json`) adds the 43 named variants from
 `fallout4_rare_equipment_review.json`, each keyed by its LVLI constructor record with its Fallout Wiki
 source link. The one- or two-sentence descriptions are new hand-written paraphrase of the reviewed
