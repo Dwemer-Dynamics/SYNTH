@@ -1253,7 +1253,7 @@
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
             ['serverPlayer', 'player-button', 'Player', 'Open your character, voice, dialogue and diary on the server page.',
                 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21a8 7 0 0 1 16 0'],
-            ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins on the server page.',
+            ['serverPlugins', 'server-plugins-button', 'Plugins', 'Turn plugins on or off and change their settings.',
                 'M9 2v6 M15 2v6 M6 8h12v4a6 6 0 0 1-12 0z M12 18v4']
         ]) {
             if (!can(action)) continue;

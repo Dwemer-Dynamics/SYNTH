@@ -10,6 +10,7 @@
 #include "fallout/flat/ExchangeTarget.h"
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_menu.hpp"
+#include "fallout/flat/flat_plugins_view.hpp"
 #include "fallout/flat/flat_server_page.hpp"
 #include "fallout/flat/flat_dialogue_subtitles.hpp"
 #include "fallout/flat/flat_rest_events.hpp"
@@ -128,6 +129,7 @@ std::uint64_t pending_session_request{};
 synth::client::PendingNoteReads pending_note_reads;
 bool runtime_disabled{};
 namespace flat_menu = synth::adapters::flat_menu;
+namespace flat_plugins_view = synth::adapters::flat_plugins_view;
 namespace flat_server_page = synth::adapters::flat_server_page;
 synth::input::DesktopInput desktop_input;
 #if defined(SYNTH_PRISMA_F4)
@@ -493,6 +495,7 @@ void retire_session(bool discard_speech = false) noexcept {
     desktop_input.reset();
     flat_menu::close();
     flat_menu::recent::close();
+    flat_plugins_view::close();
     flat_server_page::close();
     cancel_control_wait();
     drop_pip_vision_capture();
@@ -553,6 +556,7 @@ void pump_head_tracking(synth::HeadTracking::Clock::time_point now,
 
 void invalidate_sessions(bool discard_speech = false) noexcept {
     flat_menu::close();
+    flat_plugins_view::close();
     flat_server_page::close();
     auto& tracking = synth::HeadTracking::get();
     if (discard_speech) tracking.forgetAll();
@@ -899,7 +903,7 @@ void pump_runtime_impl(bool& dub_checked) {
     }
     // The passive Recent Context viewer shows only during play: no game menu, chat, SYNTH page or server page has the screen.
     flat_menu::recent::pump(lifecycle.state() == synth::adapters::LifecycleState::ready && session && local_configuration &&
-        local_configuration->hud_corners.recent && !flat_menu::active() && !flat_server_page::active() &&
+        local_configuration->hud_corners.recent && !flat_menu::active() && !flat_plugins_view::active() && !flat_server_page::active() &&
         !synth::ui::MenuFramework::input_captured() &&
         !synth::ui::Chatbox::is_open() && !synth::ui::ControlMenu::is_open() &&
         !synth::adapters::commonlib::menu_mode_active() && synth::adapters::commonlib::world_ready_for_capture(),
@@ -938,6 +942,7 @@ void pump_runtime_impl(bool& dub_checked) {
         if (session) session->invalidate_schedule_handoffs();
         runtime->restore_music_safely();
         flat_menu::close();
+        flat_plugins_view::close();
         flat_server_page::close();
         dialogue_subtitles.present({});
         synth::adapters::FlatInventoryChanges::invalidate();
@@ -954,8 +959,17 @@ void pump_runtime_impl(bool& dub_checked) {
         REX::INFO("SYNTH radio probe: {}", report);
     trace_pump_phase("menu and combat query");
     const auto menu_mode = synth::adapters::commonlib::menu_mode_active();
-    // The in-game server page closes with the game it was opened in and when a game menu opens.
+    // The in-game server page and Plugins window close with the game they were opened in and when a game menu opens.
     if (const auto notice = flat_server_page::pump(runtime->generation(), menu_mode || !session)) present_notification(notice);
+    if (const auto plugins_result = flat_plugins_view::pump(runtime->generation(), menu_mode || !session);
+        plugins_result.notice || plugins_result.sync_refresh_needed || !plugins_result.open_web_page_url.empty()) {
+        if (plugins_result.notice) present_notification(plugins_result.notice);
+        if (plugins_result.sync_refresh_needed && session) session->request_plugin_sync_refresh();
+        if (!plugins_result.open_web_page_url.empty() &&
+            !flat_server_page::request(plugins_result.open_web_page_url, runtime->generation())) {
+            ShellExecuteA(nullptr, "open", plugins_result.open_web_page_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+    }
     if(menu_mode)synth::adapters::commonlib::FlatWaitPackage::note_menu_pause(now);
     else synth::adapters::FlatRestEvents::note_menu_free(); // Smart Wait: read the calendar as the Wait menu closes.
     if (!session || menu_mode) dialogue_subtitles.present({});
@@ -1090,6 +1104,9 @@ void pump_runtime_impl(bool& dub_checked) {
                 session->pump_object_npcs(playthrough);
                 session->pump_runtime_actors(std::move(playthrough));
             }
+            session->pump_plugin_sync([](const synth::PluginSync::SettingsChangedNotification& note) {
+                synth::adapters::commonlib::dispatch_plugin_settings_changed(note);
+            });
         } catch (...) {}
         // The location catalog export: starts on the Control menu, the init verdict or the server's hint; one batch per answer.
         if (runtime->location_catalog_available()) {
@@ -1896,12 +1913,16 @@ void pump_runtime_impl(bool& dub_checked) {
                     !synth::ui::ControlMenu::is_open() && session->connection_ready()) {
                     using Page = synth::client::PluginSession::DashboardPage;
                     if (lifeDashboard && !session->background_life_allowed()) return;
+                    if (request->kind == Kind::server_plugins) {
+                        if (!flat_plugins_view::open(session->server_base_url(), session->server_connect_timeout_ms(), menu_generation))
+                            session->open_control_panel(Page::plugins);
+                        return;
+                    }
                     const auto page = request->kind == Kind::server_life ? Page::life :
                         request->kind == Kind::server_life_history ? Page::life_history :
                         request->kind == Kind::server_player ? Page::player :
                         request->kind == Kind::server_narrators ? Page::narrators :
-                        request->kind == Kind::server_narrator_diary ? Page::narrator_diary :
-                        request->kind == Kind::server_plugins ? Page::plugins : Page::home;
+                        request->kind == Kind::server_narrator_diary ? Page::narrator_diary : Page::home;
                     // Open dashboard pages (including Server Home) in the in-game server page when PrismaUI is active,
                     // falling back to the desktop web browser when PrismaUI is absent, disabled, or refuses the request.
                     if (!flat_server_page::request(session->dashboard_url(page), menu_generation))

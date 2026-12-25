@@ -13,17 +13,18 @@ def verify(source: str, native: str) -> int:
         raise ValueError("unexpected Papyrus script identity")
     declared = {}
     for line in lines:
-        match = re.fullmatch(r"(Bool|Int) Function (\w+)\(([^)]*)\) Global Native", line)
+        match = re.fullmatch(r"(Bool|Int|Float|String) Function (\w+)\(([^)]*)\) Global Native", line)
         if not match or match[2] in declared:
             raise ValueError(f"unsupported or duplicate native declaration: {line}")
         arguments = []
         for argument in match[3].split(",") if match[3] else []:
-            parameter = re.fullmatch(r"\s*(Int|String|Bool) \w+\s*", argument)
+            parameter = re.fullmatch(r"\s*(Int|Float|String|Bool) \w+\s*", argument)
             if not parameter:
                 raise ValueError(f"invalid native argument: {argument}")
             arguments.append(parameter[1])
         declared[match[2]] = (match[1], arguments)
-    types = {"bool": "Bool", "std::int32_t": "Int", "std::string_view": "String"}
+    types = {"bool": "Bool", "std::int32_t": "Int", "float": "Float",
+             "std::string_view": "String", "std::string": "String"}
     callbacks = {}
     for result, name, parameters in re.findall(r"inline (\S+) (papyrus_\w+)\(([^)]*)\)", native):
         parameters = [parameter.strip().split()[0] for parameter in parameters.split(",")]
@@ -35,7 +36,9 @@ def verify(source: str, native: str) -> int:
         raise ValueError("duplicate native registration")
     registered = {name: callbacks[callback] for name, callback in bindings}
     expected = {"IsAvailable", "SpeakExact", "Comment", "React", "Ask", "OpenPrompt", "SendContextEvent",
-                "SetMouthBusy", "IsMouthBusy", "SetAnimationBusy", "IsAnimationBusy", "SetLocked", "IsLocked"}
+                "SetMouthBusy", "IsMouthBusy", "SetAnimationBusy", "IsAnimationBusy", "SetLocked", "IsLocked",
+                "GetPluginVersion", "IsPluginEnabled", "GetPluginSetting",
+                "GetPluginSettingInt", "GetPluginSettingFloat", "GetPluginSettingBool"}
     if set(declared) != expected or declared != registered:
         raise ValueError(f"Papyrus/native contract mismatch: {declared} != {registered}")
     return len(declared)
