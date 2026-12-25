@@ -1901,7 +1901,8 @@ class PrismaControlMenuGates(unittest.TestCase):
 
         host = read("src/flat/plugin_entry.cpp")
         pump_call = host.split("flat_menu::pump(*session, menu_generation,", 1)[1].split("// Form zero", 1)[0]
-        self.assertIn("(everyone_audience && flat_menu::targeted())", pump_call)
+        self.assertIn("flat_confirmation_view::active()", pump_call)
+        self.assertNotIn("(everyone_audience && flat_menu::targeted())", pump_call)
 
         control_block = host.split("if (hotkey_pressed(hotkeys.synth_control) && !menu_mode) {", 1)[1].split(
             "// In-game chat panel (P48):", 1)[0]
@@ -1930,6 +1931,167 @@ class PrismaControlMenuGates(unittest.TestCase):
         self.assertIn("PrismaUI", ini.split("[Hotkeys]", 1)[0].splitlines()[-2])
         cfg_js = read("Data/PrismaUI/views/SYNTH/config_manager.js")
         self.assertIn("PrismaUI", cfg_js.split("Hotkeys.SYNTHControl", 1)[1].splitlines()[0])
+
+
+class PrismaInfoAndConfirmationGates(unittest.TestCase):
+    def test_info_hud_and_confirmation_views_are_flat_only_and_leak_free(self) -> None:
+        forbidden = ("CH" + "IM", "Sky" + "rim", "Tam" + "riel", "SK" + "SE")
+        for name in (
+            "status_hud.html", "status_hud.css", "status_hud.js",
+            "confirmation.html", "confirmation.css", "confirmation.js",
+        ):
+            text = read(f"Data/PrismaUI/views/SYNTH/{name}")
+            self.assertNotIn("\r", text, f"CR byte found in {name}")
+            for word in forbidden:
+                self.assertNotIn(word, text, f"upstream token {word} in {name}")
+
+        status_html = read("Data/PrismaUI/views/SYNTH/status_hud.html")
+        for token in ('id="synth-status-hud"', 'id="target-row"', 'id="target-name"', 'id="voice-badge"',
+                      'id="target-status"', 'id="mode-badge"', 'theme/layout.css', 'theme/default.css',
+                      'theme/override.css', 'theme.js'):
+            self.assertIn(token, status_html)
+
+        status_js = read("Data/PrismaUI/views/SYNTH/status_hud.js")
+        for token in ("window.synthStatusHudVersion = 1", "window.synthStatusHudSetState",
+                      "SYNTH on", "SYNTH off", "Activating...", "Not in SYNTH", "Speaking", "Nobody"):
+            self.assertIn(token, status_js)
+
+        confirm_js = read("Data/PrismaUI/views/SYNTH/confirmation.js")
+        for token in ("window.synthConfirmationVersion = 1", "window.synthConfirmationSetState",
+                      "window.synthConfirmationAnswer", "ARM_DELAY_MS = 400", "Give Caps", "Allow Action?",
+                      "Confirm Purchase"):
+            self.assertIn(token, confirm_js)
+
+        confirm_hdr = read("src/fallout/flat/flat_confirmation_view.hpp")
+        confirm_cpp = read("src/fallout/flat/flat_confirmation_view.cpp")
+        for src in (confirm_hdr, confirm_cpp):
+            self.assertIn("#if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)", src)
+        self.assertIn("trade::prompt().set_installed(true)", confirm_cpp)
+        self.assertIn("actions::confirm::prompt().set_installed(true)", confirm_cpp)
+        self.assertIn("prisma_confirmation_owned", confirm_cpp)
+
+        fw = read("src/ui/menu_framework_ui.hpp")
+        self.assertIn("prisma_info_hud_owned", fw)
+        self.assertIn("prisma_info_hud_shown", fw)
+        self.assertIn("prisma_confirmation_owned", fw)
+
+        vr_host = read("src/vr/plugin_entry.cpp")
+        cmake = read("CMakeLists.txt")
+        for leak in ("flat_confirmation_view", "status_hud", "confirmation.html", "PrismaUI"):
+            self.assertNotIn(leak, vr_host)
+            self.assertNotIn(leak, cmake)
+
+        ini = read("Data/F4SE/Plugins/SYNTH.ini")
+        self.assertIn("ShowInfoHud=false", ini)
+        self.assertIn("BaseUrl=http://127.0.0.1:8110/synth/", ini)
+
+    def test_status_hud_and_confirmation_js_runtime_behavior(self) -> None:
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        views_dir = (ROOT / "Data/PrismaUI/views/SYNTH").as_posix()
+        script = f"""
+const fs = require('fs');
+const vm = require('vm');
+function makeEl(id, doc) {{
+    const listeners = {{}};
+    const classes = new Set();
+    return {{
+        id, hidden: false, textContent: '', title: '', dataset: {{}}, attrs: {{}}, focused: false,
+        classList: {{
+            toggle(c, v) {{ if (v === undefined) {{ if (classes.has(c)) classes.delete(c); else classes.add(c); }} else if (v) classes.add(c); else classes.delete(c); }},
+            contains(c) {{ return classes.has(c); }}
+        }},
+        setAttribute(k, v) {{ this.attrs[k] = String(v); }},
+        addEventListener(ev, fn) {{ (listeners[ev] = listeners[ev] || []).push(fn); }},
+        click() {{ (listeners.click || []).forEach(fn => fn({{ target: this }})); }},
+        focus() {{ this.focused = true; if (doc) doc.activeElement = this; }}
+    }};
+}}
+// Test 1: status_hud.js
+{{
+    const els = {{}};
+    for (const id of ['synth-status-hud','voice-badge','target-row','target-name','target-status','mode-badge']) els[id] = makeEl(id);
+    els['synth-status-hud'].hidden = true;
+    els['voice-badge'].hidden = true;
+    const ctx = {{ window: {{}}, document: {{ getElementById: id => els[id] }} }};
+    ctx.window = ctx;
+    vm.runInNewContext(fs.readFileSync('{views_dir}/status_hud.js', 'utf8'), ctx);
+    if (ctx.synthStatusHudVersion !== 1) throw new Error('bad status version');
+    ctx.synthStatusHudSetState(JSON.stringify({{
+        opening: '2', status: 'shown',
+        facts: {{ speaking: true, target: {{ name: 'Piper', registration: 'active' }}, mode: 'Rotate', profile: null, corner: 0, stacked: true }}
+    }}));
+    if (els['synth-status-hud'].hidden) throw new Error('hud should be visible');
+    if (els['target-name'].textContent !== 'Piper') throw new Error('bad target name');
+    if (els['target-status'].textContent !== 'SYNTH on') throw new Error('bad registration');
+    if (els['voice-badge'].hidden || els['voice-badge'].textContent !== 'Speaking') throw new Error('speaking badge missing');
+    if (els['mode-badge'].textContent !== 'Rotate') throw new Error('bad mode');
+    if (els['synth-status-hud'].dataset.corner !== 'tl') throw new Error('bad corner');
+    if (!els['synth-status-hud'].classList.contains('stacked')) throw new Error('missing stacked');
+    // Stale opening ignored
+    ctx.synthStatusHudSetState(JSON.stringify({{ opening: '1', status: 'hidden', facts: null }}));
+    if (els['synth-status-hud'].hidden) throw new Error('stale opening hid hud');
+    // Nobody + quiet + null mode
+    ctx.synthStatusHudSetState(JSON.stringify({{
+        opening: '3', status: 'shown',
+        facts: {{ speaking: false, target: null, mode: null, profile: null, corner: 1, stacked: false }}
+    }}));
+    if (els['target-name'].textContent !== 'Nobody' || els['target-status'].textContent !== '') throw new Error('bad nobody');
+    if (!els['voice-badge'].hidden) throw new Error('speaking badge should hide');
+    if (els['mode-badge'].textContent !== '\\u2014') throw new Error('bad dash');
+}}
+// Test 2: confirmation.js (arm delay, Cancel focus, Escape dismiss, trade/action/payment)
+{{
+    const els = {{}};
+    const docListeners = {{}};
+    let nowMs = 1000;
+    const answers = [];
+    const doc = {{
+        activeElement: null,
+        getElementById: id => els[id],
+        addEventListener(ev, fn) {{ (docListeners[ev] = docListeners[ev] || []).push(fn); }}
+    }};
+    for (const id of ['synth-confirmation','confirmation-title','confirmation-message','confirmation-cancel',
+                      'confirmation-accept','confirmation-give','confirmation-allow','confirmation-close']) els[id] = makeEl(id, doc);
+    els['synth-confirmation'].hidden = true;
+    const FakeDate = {{ now: () => nowMs }};
+    const ctx = {{ window: {{}}, document: doc, Date: FakeDate, synthConfirmationAnswer: raw => answers.push(JSON.parse(raw)) }};
+    ctx.window = ctx;
+    vm.runInNewContext(fs.readFileSync('{views_dir}/confirmation.js', 'utf8'), ctx);
+    if (ctx.synthConfirmationVersion !== 1) throw new Error('bad confirm version');
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '1', status: 'open', kind: 'trade', message: 'Buy Stimpak?' }}));
+    if (els['synth-confirmation'].hidden) throw new Error('confirm should be open');
+    if (doc.activeElement !== els['confirmation-cancel']) throw new Error('Cancel must have initial focus');
+    // Arm delay blocks Buy at +100ms
+    nowMs = 1100;
+    els['confirmation-accept'].click();
+    if (answers.length !== 0 || els['synth-confirmation'].hidden) throw new Error('arm delay failed');
+    // Buy succeeds at +450ms
+    nowMs = 1450;
+    els['confirmation-accept'].click();
+    if (answers.length !== 1 || answers[0].answer !== 'buy' || answers[0].opening !== '1') throw new Error('buy failed');
+    // Payment + Escape dismisses immediately (even inside arm delay)
+    nowMs = 2000;
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '2', status: 'open', kind: 'payment', message: 'Give 50 caps?' }}));
+    if (els['confirmation-give'].hidden || !els['confirmation-accept'].hidden) throw new Error('wrong payment buttons');
+    nowMs = 2050;
+    (docListeners.keydown || []).forEach(fn => fn({{ key: 'Escape', preventDefault() {{}} }}));
+    if (answers.length !== 2 || answers[1].answer !== 'cancel' || answers[1].opening !== '2') throw new Error('esc dismiss failed');
+    // Action Allow
+    nowMs = 3000;
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '3', status: 'open', kind: 'action', message: 'Allow Hypnosis?' }}));
+    nowMs = 3500;
+    els['confirmation-allow'].click();
+    if (answers.length !== 3 || answers[2].answer !== 'allow' || answers[2].opening !== '3') throw new Error('allow failed');
+}}
+console.log('js-runtime-ok');
+"""
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("js-runtime-ok", proc.stdout)
 
 
 if __name__ == "__main__":

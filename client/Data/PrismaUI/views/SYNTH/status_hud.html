@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Passive SYNTH Info HUD: compact corner card showing crosshair actor, registration, speaking badge, and active LLM mode.
+     Native code supplies every value and owns show and hide; the page sends nothing. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SYNTH Info HUD</title>
+    <link rel="stylesheet" href="status_hud.css">
+    <link rel="stylesheet" href="theme/layout.css">
+    <link rel="stylesheet" href="theme/default.css">
+    <link rel="stylesheet" href="theme/override.css">
+    <script src="theme.js"></script>
+</head>
+<body>
+    <div id="synth-status-hud" role="status" aria-label="SYNTH info" hidden>
+        <div class="target-row" id="target-row">
+            <div class="target-head">
+                <span class="target-name" id="target-name"></span>
+                <span class="badge voice-badge" id="voice-badge" hidden></span>
+            </div>
+            <span class="target-status" id="target-status"></span>
+        </div>
+
+        <dl class="facts">
+            <div class="fact"><dt>Mode</dt><dd><span class="badge mode-badge" id="mode-badge"></span></dd></div>
+        </dl>
+    </div>
+    <script src="status_hud.js"></script>
+</body>
+</html>

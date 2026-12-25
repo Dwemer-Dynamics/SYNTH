@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Shared SYNTH confirmation dialog: Buy/Cancel for a confirmed trade, Give Caps/Cancel for a payment,
+     or Allow/Cancel for a player-confirmed action or Hypnosis. Native code supplies the question and kind
+     and owns open and close. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SYNTH Confirmation</title>
+    <link rel="stylesheet" href="confirmation.css">
+    <link rel="stylesheet" href="theme/layout.css">
+    <link rel="stylesheet" href="theme/default.css">
+    <link rel="stylesheet" href="theme/override.css">
+    <script src="theme.js"></script>
+</head>
+<body>
+    <div id="synth-confirmation" class="confirmation-root" role="alertdialog" aria-modal="true"
+         aria-labelledby="confirmation-title" aria-describedby="confirmation-message" hidden>
+        <div class="confirmation-backdrop"></div>
+        <div class="confirmation-panel">
+            <div class="confirmation-header">
+                <h1 id="confirmation-title" class="confirmation-title">Confirm Purchase</h1>
+                <button id="confirmation-close" class="confirmation-close" type="button" title="Cancel (Esc)"
+                        aria-label="Cancel Purchase">&times;</button>
+            </div>
+            <div id="confirmation-message" class="confirmation-message"></div>
+            <div class="confirmation-actions">
+                <button id="confirmation-cancel" class="confirmation-button confirmation-button-cancel" type="button">Cancel</button>
+                <button id="confirmation-accept" class="confirmation-button confirmation-button-accept" type="button">Buy</button>
+                <button id="confirmation-give" class="confirmation-button confirmation-button-accept" type="button" hidden>Give Caps</button>
+                <button id="confirmation-allow" class="confirmation-button confirmation-button-accept" type="button"
+                        aria-label="Allow Action" hidden>Allow</button>
+            </div>
+        </div>
+    </div>
+    <script src="confirmation.js"></script>
+</body>
+</html>

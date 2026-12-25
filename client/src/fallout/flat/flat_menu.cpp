@@ -183,7 +183,7 @@ struct UtilitiesReturn {
     bool companion_orders_ready{};
 };
 std::optional<UtilitiesReturn> utilities_return;
-bool opening_utilities{}, opening_item_npc{};
+bool opening_utilities{}, opening_item_npc{}, opening_chat{};
 std::uint64_t settings_revision{};
 std::shared_ptr<client::NativeProfiles> profileInspection, profileBase;
 client::SynthClient::ContextReceipt profileInspectionReader, profileBaseOwner;
@@ -685,15 +685,22 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 }
             }
         }
-        // With no NPC, Chat opens for an Item NPC (if present) or the private narrator.
+        // With no NPC, Chat opens for an Item NPC (if present), the private narrator, or untargeted/Everyone chat modes.
         if (recipientIsObject) {
             allowed.chat = allowed.send = true;
             allowed.activate = allowed.deactivate = allowed.portrait = allowed.write_diary =
                 allowed.update_npc = allowed.wait_here = allowed.follow_player = allowed.read_profile =
                 allowed.assign = allowed.middle_term = allowed.roleplay = allowed.bgl = allowed.suggestions = false;
         } else if (untargeted()) {
-            allowed.chat = allowed.send = allowed.narrator || !objectChoices.empty();
+            const auto ctrl = owner->control_state();
+            const bool untargeted_mode = ctrl.selection.mode == "NARRATOR" || ctrl.selection.mode == "INJECTION_LOG" ||
+                ctrl.everyone || ctrl.pending_audience == "everyone";
+            allowed.chat = allowed.send = owner->connection_ready() &&
+                (allowed.narrator || !objectChoices.empty() || untargeted_mode || opening_chat);
+            allowed.controls = allowed.chat && owner->connection_ready();
+            allowed.advanced = allowed.chat && owner->connection_ready();
         }
+        allowed.initial_chat = opening_chat && allowed.chat;
         if (owner->connection_ready()) {
             allowed.voice_ticket = ui::detail::voice_import.ticket();
             allowed.locations = owner->location_readback().phase != utilities::LocationReadback::Phase::unavailable;
@@ -728,8 +735,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             return false;
         }
         allowed.place_stored = owner->place_stored(*scene);
-        const auto info_hud = ui::MenuFramework::status_hud_shown();
-        allowed.info_hud = info_hud.has_value();
+        const bool prisma_hud = available();
+        const auto info_hud = prisma_hud ? std::optional<bool>{ui::is_info_hud_enabled()}
+                                         : ui::MenuFramework::status_hud_shown();
+        allowed.info_hud = prisma_hud || info_hud.has_value();
         const auto state = codec.open(*scene, target.session, token, rows, allowed, true,
                                       npc_location, npc_follower, npc_active, npc_dead, mod_version(), npc_race,
                                       info_hud.value_or(false));
@@ -753,6 +762,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (view && epoch == serial) {
             opening_utilities = false;
             opening_item_npc = false;
+            opening_chat = false;
             if (!utilities) start_portraits(false);
         }
         return true;
@@ -875,6 +885,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     if (event.info_hud) {
         // The same switch as the Status HUD hotkey; the menu stays open and shows the new state.
+        if (available()) {
+            const bool shown = ui::toggle_info_hud_enabled();
+            return publish(epoch, codec.info_hud_reply(*scene, previous, event.info_hud, shown));
+        }
         ui::MenuFramework::toggle_status_hud();
         const auto shown = ui::MenuFramework::status_hud_shown();
         return shown && publish(epoch, codec.info_hud_reply(*scene, previous, event.info_hud, *shown));
@@ -1211,17 +1225,21 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
 
     const auto& ticket = *event.dispatch;
     const bool narrator = ticket.command.action == core::MenuBridge::Action::narrator;
-    if (ticket.command.action != core::MenuBridge::Action::send && !narrator) {
+    const bool untargeted_send = ticket.command.action == core::MenuBridge::Action::untargeted_send;
+    if (ticket.command.action != core::MenuBridge::Action::send && !narrator && !untargeted_send) {
         const auto reply = panels.dispatch(codec, scene, ticket, target.session, owner->menu_receipt(target.session),
             [&](auto work) { return owner->queue_menu_panel(std::move(work)); });
         return reply.empty() || publish(epoch, reply);
     }
     bool accepted;
     try {
-        const auto* chosen = narrator ? nullptr : event.listener && *event.listener ? choice(*event.listener) : &target;
+        const auto* chosen = (narrator || untargeted_send) ? nullptr
+            : event.listener && *event.listener ? choice(*event.listener) : &target;
         accepted = false;
-        // The chat opened with no NPC: its line goes to the private narrator and never to an NPC.
+        // The chat opened with no NPC: narrator goes to the private narrator; untargeted_send goes through submit_text
+        // (for NARRATOR, INJECTION_LOG, and Everyone audience modes).
         if (narrator) accepted = untargeted() && owner->submit_narrator_text(scene, ticket.command.text);
+        else if (untargeted_send) accepted = untargeted() && submit(scene, target, ticket.command.text, false);
         const bool approved = !event.pair || (suggestions && suggestions->displayed &&
             suggestions->request == event.pair && suggestions->opening == previous.serial &&
             suggestions->recent == ChatPanel::get().recent(target.session.generation().value()) &&
@@ -1234,9 +1252,17 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 draft.automatic = *event.listener == 0;
                 draft.nearest_fallback = draft.automatic;
             }
+            // Everyone audience and untargeted chat modes need the full scene snapshot, not a single-actor capture.
+            const auto ctrl = owner->control_state();
+            const bool need_full_scene = ctrl.everyone || ctrl.selection.mode == "NARRATOR" ||
+                ctrl.selection.mode == "INJECTION_LOG";
+            auto send_scene = scene;
+            if (need_full_scene && target.form_id != 0) {
+                if (auto full = capture(0); full && view && epoch == serial) send_scene = std::move(full);
+            }
             // A hidden member must never receive an Auto message, even from older menu assets.
             if (!draft.nearest_fallback || visible_members().size() == owner->group_size())
-                accepted = submit(scene, draft, ticket.command.text, event.pair != 0);
+                accepted = submit(send_scene, draft, ticket.command.text, event.pair != 0);
         }
     } catch (...) {
         (void)codec.finish_send(*scene, ticket, Codec::Decision::refused);
@@ -1697,8 +1723,8 @@ bool open_startup(core::RuntimeGeneration generation) {
     return create_view();
 }
 
-bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::vector<Target>& nearby, bool companion_orders) {
-    if (!available() || captures_input() || target.display_name.empty() || !target.manual_chat) return false;
+bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::vector<Target>& nearby, bool companion_orders, bool open_chat) {
+    if (!available() || captures_input() || target.display_name.empty() || (!target.manual_chat && !open_chat)) return false;
     const bool target_is_actor = std::ranges::any_of(scene.actors(), [&](const auto& actor) { return target.matches(actor); });
     const bool target_is_object = !target_is_actor && target.form_id != 0 && !target.origin_plugin.empty();
     if (!target_is_actor && !target_is_object) return false;
@@ -1711,6 +1737,7 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
     }
     runtime_id = std::move(resolved_runtime_id);
     opening_item_npc = false;
+    opening_chat = open_chat;
     recipient = target;
     recipientIsObject = target_is_object;
     if (!runtime_id.empty()) recipient->runtime_id = runtime_id;
@@ -1752,13 +1779,14 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
     return create_view();
 }
 
-bool open_untargeted(const core::RuntimeSnapshot& scene, const core::CancellationToken& session) {
+bool open_untargeted(const core::RuntimeSnapshot& scene, const core::CancellationToken& session, bool open_chat) {
     const auto& save = scene.player().playthrough_id();
     if (!available() || captures_input() || !scene.world() || !scene.world()->scene ||
         !scene.world()->scene->valid(scene.world()->interior) || session.is_cancelled() ||
         session.generation() != scene.generation() || save.empty() || save == "unknown") return false;
     runtime_id.clear();
     opening_item_npc = false;
+    opening_chat = open_chat;
     recipient = Target{.session = session, .playthrough_id = save};
     companion_orders_ready = false;
     native_choices.clear();
@@ -1787,6 +1815,7 @@ bool open_item_npc(const core::RuntimeSnapshot& scene, const core::CancellationT
     frozen.clear();
     rows.clear();
     opening_item_npc = true;
+    opening_chat = false;
     if (!create_view()) {
         opening_item_npc = false;
         return false;
@@ -2151,6 +2180,8 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
                 if (reply->empty()) return mcm::live() == page; // ignore malformed or replayed events
                 if (!settings_revision && reply->ends_with('}') && reply->size() + 11 <= 65536)
                     reply->insert(reply->size() - 1, R"(,"web":true)");
+                if (!settings_revision && argOwner.connection_ready() && reply->ends_with('}') && reply->size() + 17 <= 65536)
+                    reply->insert(reply->size() - 1, R"(,"connected":true)");
                 // This host answers settings.npc.v1. Older views ignore the flag.
                 if (!settings_revision && reply->ends_with('}') && reply->size() + 17 <= 65536)
                     reply->insert(reply->size() - 1, R"(,"npcEditor":true)");
@@ -2681,5 +2712,129 @@ void close() noexcept {
     if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) views.Destroy(old);
 }
 }  // namespace recent
+
+// Passive Info HUD (SYNTH/status_hud.html): a click-through, never-focused corner card showing the crosshair
+// actor, its registration state, inline Speaking pill, and active LLM mode.
+namespace info_hud {
+namespace {
+PrismaView overlay{};
+bool shown{};
+std::uint64_t opening{0};
+std::string last_facts;
+std::string sent_theme;
+
+std::string limit_utf8(std::string_view text, std::size_t limit) {
+    if (text.size() <= limit) return std::string{text};
+    std::size_t end = limit;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0U) == 0x80U) --end;
+    return std::string{text.substr(0, end)};
+}
+
+std::string serialize_facts(const State& state) {
+    using Value = json::Value;
+    Value target{nullptr};
+    if (state.target_name && !state.target_name->empty()) {
+        std::string reg = state.target_registration;
+        if (reg != "active" && reg != "inactive" && reg != "pending" && reg != "none") reg = "none";
+        target = Value::Object{
+            {"name", limit_utf8(*state.target_name, 128)},
+            {"registration", std::move(reg)}
+        };
+    }
+    Value mode{nullptr};
+    if (state.mode && !state.mode->empty()) {
+        mode = Value{limit_utf8(*state.mode, 64)};
+    }
+    try {
+        return json::write(Value::Object{
+            {"speaking", state.speaking},
+            {"target", std::move(target)},
+            {"mode", std::move(mode)},
+            {"profile", Value{nullptr}},
+            {"corner", std::uint64_t{state.corner <= 3 ? state.corner : 1u}},
+            {"stacked", state.stacked}
+        }, {2048, 6, 512, 16, 16});
+    } catch (const json::Error&) {
+        return {};
+    }
+}
+
+void push_state(std::string_view status, std::string_view facts_json) noexcept {
+    if (!overlay || !available() || !views.IsValid(overlay)) return;
+    const auto health = views.GetViewHealth(overlay);
+    if (health < api::ViewHealth::kDomReady || health >= api::ViewHealth::kLoadFailed) return;
+    try {
+        std::string payload = "{\"opening\":\"" + std::to_string(opening) + "\",\"status\":\"";
+        payload.append(status);
+        payload.append("\",\"facts\":");
+        payload.append(facts_json.empty() ? "null" : facts_json);
+        payload.push_back('}');
+        interop.InteropCall(overlay, "synthStatusHudSetState", payload.c_str());
+    } catch (...) {}
+}
+}  // namespace
+
+void hide() noexcept {
+    synth::ui::prisma_info_hud_shown.store(false, std::memory_order_relaxed);
+    if (shown) {
+        push_state("hidden", {});
+        ++opening;
+        if (overlay && available() && views.IsValid(overlay)) views.Hide(overlay);
+        shown = false;
+        last_facts.clear();
+    }
+}
+
+void pump(bool show, std::uint64_t generation, const State& state) noexcept {
+    try {
+        const bool prisma_ready = available();
+        synth::ui::prisma_info_hud_owned.store(prisma_ready, std::memory_order_relaxed);
+        if (!show || !generation || state.corner > 3 || !prisma_ready) return hide();
+        if (overlay && !views.IsValid(overlay)) {
+            overlay = 0;
+            shown = false;
+            last_facts.clear();
+        }
+        if (!overlay) {
+            overlay = views.CreateView("SYNTH/status_hud.html", nullptr);
+            last_facts.clear();
+            sent_theme.clear();
+            if (!overlay) return hide();
+            views.Hide(overlay);
+        }
+        const auto health = views.GetViewHealth(overlay);
+        if (health < api::ViewHealth::kDomReady || health >= api::ViewHealth::kLoadFailed) return hide();
+        if (auto hue = ui::theme::css(); hue != sent_theme) {
+            interop.InteropCall(overlay, "synthTheme", hue.c_str());
+            sent_theme = std::move(hue);
+        }
+        const auto facts = serialize_facts(state);
+        if (facts.empty()) return hide();
+        if (!shown) {
+            ++opening;
+            last_facts.clear();
+        }
+        if (facts != last_facts) {
+            push_state("shown", facts);
+            last_facts = facts;
+        }
+        if (!shown) {
+            views.Show(overlay);
+            shown = true;
+        }
+        synth::ui::prisma_info_hud_shown.store(true, std::memory_order_relaxed);
+    } catch (...) {
+        hide();
+    }
+}
+
+void close() noexcept {
+    hide();
+    const auto old = std::exchange(overlay, 0);
+    last_facts.clear();
+    sent_theme.clear();
+    if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) views.Destroy(old);
+}
+}  // namespace info_hud
 }  // namespace synth::adapters::flat_menu
 #endif

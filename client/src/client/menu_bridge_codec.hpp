@@ -40,6 +40,8 @@ public:
         bool locations{}, initialize{}, quest_stop{}, custom_location{};
         // The Item NPC tile and panel (flat object NPCs negotiated).
         bool item_npc{}, initial_item_npc{};
+        // Open directly onto the Chat panel (for TalkToNPC in untargeted/Everyone modes and external API opens).
+        bool initial_chat{};
         // The chat Scene drawer's Narrator tab: the private narrator, talking to an unselected roster narrator, and
         // talking to the whole chorus.
         bool narrator{}, narrator_address{}, narrator_chorus{};
@@ -56,6 +58,8 @@ public:
         std::optional<bool> vanilla_dialogue{};
         std::optional<std::string> mood{};
         std::string custom_mood{};
+        // Audience ("normal" or "everyone"), controlled from the Chat Advanced drawer.
+        std::string audience{"normal"};
         // The chat's Hypnosis mode and Undo Hypnosis button; absent where in-game Hypnosis does not exist (VR).
         struct Hypnosis {
             bool offered{}, undo{}, busy{};
@@ -296,6 +300,7 @@ public:
             for (const auto& item : item_npc_items_) items.emplace_back(item);
             state.emplace_back("itemNpc", Object{{"items", std::move(items)}});
         }
+        menu_state_template_ = state;
         auto result = message("masterMenuSetState", std::move(state));
         if (result.empty()) close();
         return result;
@@ -315,6 +320,7 @@ public:
         place_sent_.reset();
         item_npc_items_.clear();
         narrator_sent_.reset();
+        menu_state_template_.clear();
         token_.clear();
         chat_parent_.clear();
         name_.clear();
@@ -649,10 +655,33 @@ public:
             event.line_delete = LineDelete{request, number(*data, "occurrence"), speaker, text};
             return event;
         }
+        // Return from Chat back to Master Menu when the player clicks the SYNTH Chat header title.
+        if (action == "masterMenu" && count == 7) {
+            if (send_ && decision_.empty()) return {};
+            auto next = bridge_.leave_chat(now, opening_);
+            if (!next) return revoke();
+            opening_ = *next;
+            chat_ = false;
+            chat_parent_.clear();
+            displayed_.reset();
+            send_ = note_ = profile_ = 0;
+            decision_.clear();
+            editable_ = note_ready_ = false;
+            narrator_sent_.reset();
+            allowed_.initial_chat = false;
+            Object state = menu_state_template_;
+            for (auto& [k, v] : state) {
+                if (k == "capabilities") v = capabilities();
+            }
+            state.emplace_back("openMaster", true);
+            auto reply = message("masterMenuSetState", std::move(state));
+            if (reply.empty()) return revoke();
+            return {{}, {std::move(reply)}};
+        }
         // Continue needs the recipient still present. Stop is honoured even when the scene has changed.
         if ((action == "chatContinue" && allowed_.continue_speaking) || (action == "chatHalt" && allowed_.halt)) {
             if (count != 7 || (action == "chatContinue" && send_ && decision_.empty())) return {};
-            const bool present = bridge_.refresh(now, opening_, 1);
+            const bool present = group_.empty() ? bridge_.refresh(now, opening_) : bridge_.refresh(now, opening_, 1);
             auto event = revoke();
             if (present || action == "chatHalt")
                 event.host = action == "chatContinue" ? HostAction::continue_speaking : HostAction::halt;
@@ -660,7 +689,7 @@ public:
         }
         // last_ seals a missing picker command before we return the current selection.
         if (action == "controlQuery" && allowed_.controls && controls_ready_ && count == 7) {
-            if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            if (!(group_.empty() ? bridge_.refresh(now, opening_) : bridge_.refresh(now, opening_, 1))) return revoke();
             control_request_ = request;
             return {{}, {controls_message()}};
         }
@@ -678,12 +707,14 @@ public:
                 const auto* enabled = raw_value ? std::get_if<bool>(&raw_value->storage()) : nullptr;
                 if (!enabled || !controls_.vanilla_dialogue || *enabled == *controls_.vanilla_dialogue) return {};
                 value = *enabled ? "on" : "off";
+            } else if (setting == "audience") {
+                if ((value != "normal" && value != "everyone") || value == controls_.audience) return {};
             } else {
                 const auto* offered = setting == "mode" ? &controls_.modes : setting == "model" ? &controls_.models : nullptr;
                 if (!offered || !std::ranges::contains(*offered, value, &Option::value) ||
                     value == (setting == "mode" ? controls_.mode : controls_.model)) return {};
             }
-            if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            if (!(group_.empty() ? bridge_.refresh(now, opening_) : bridge_.refresh(now, opening_, 1))) return revoke();
             control_request_ = request;
             controls_.pending = true;
             Event event;
@@ -697,7 +728,7 @@ public:
                 kind == "visionPortrait" ? HostAction::portrait : kind == "waitHere" ? HostAction::wait_here :
                 kind == "releaseWait" ? HostAction::release_wait : HostAction::none;
             if (count != 8 || host == HostAction::none) return {};
-            const bool present = bridge_.refresh(now, opening_, 1);
+            const bool present = group_.empty() ? bridge_.refresh(now, opening_) : bridge_.refresh(now, opening_, 1);
             auto event = revoke();
             if (present || host == HostAction::vision_store || host == HostAction::vision_describe) event.host = host;
             return event;
@@ -713,6 +744,23 @@ public:
             Event event{};
             event.suggest = request;
             return event;
+        }
+        // The chat opened with no NPC: untargetedSend submits directly in NARRATOR / INJECTION_LOG / Everyone modes.
+        if (action == "untargetedSend") {
+            if (!group_.empty() || !allowed_.send || count != 8 || (send_ && decision_.empty())) return {};
+            if (allowed_.controls && (!controls_ready_ || controls_.pending))
+                return {{}, {send_result(request, "refused")}};
+            Bridge::Command cmd{};
+            cmd.opening = opening_;
+            cmd.request = request;
+            cmd.action = Action::untargeted_send;
+            cmd.text = field(*data, "text");
+            send_ = request;
+            decision_.clear();
+            if (!bridge_.refresh(now, opening_)) return revoke();
+            if (auto ticket = bridge_.begin(now, cmd)) return {std::move(ticket), {}};
+            decision_ = send_result(request, "refused");
+            return {{}, {decision_}};
         }
         // The chat opened with no NPC has no row to name: its line goes to the private narrator, settled like a send.
         if (action == "narratorSend") {
@@ -864,7 +912,7 @@ public:
     // Call only for a definitive send outcome. A query while unsettled returns pending.
     [[nodiscard]] std::string finish_send(const Snapshot& now, const Bridge::Ticket& ticket, Decision decision) {
         const auto& cmd = ticket.command;
-        if ((cmd.action != Action::send && cmd.action != Action::narrator) ||
+        if ((cmd.action != Action::send && cmd.action != Action::narrator && cmd.action != Action::untargeted_send) ||
             bridge_.finish(now, ticket, decision == Decision::accepted) == Bridge::Outcome::drop ||
             cmd.request != send_) return {};
         decision_ = send_result(send_, decision == Decision::accepted ? "accepted" :
@@ -1311,6 +1359,7 @@ private:
         if (!chat_ && allowed_.wait_here) result.emplace_back("npcWait");
         if (!chat_ && allowed_.follow_player) result.emplace_back("npcFollow");
         if (allowed_.chat) result.emplace_back("chat");
+        if (!chat_ && allowed_.initial_chat) result.emplace_back("initialChat");
         // Keep the launcher within the capability limit. Chat publishes its own complete grants.
         if (!chat_ && allowed_.dashboard) {
             if (allowed_.activate) result.emplace_back("npcActivate");
@@ -1374,6 +1423,7 @@ private:
             return rows;
         };
         return message("chatSetControls", {{"mode", controls_.mode}, {"model", controls_.model},
+            {"audience", controls_.audience.empty() ? std::string{"normal"} : controls_.audience},
             {"vanillaDialogue", controls_.vanilla_dialogue ? Value{*controls_.vanilla_dialogue} : Value{}},
             {"mood", controls_.mood ? Value{*controls_.mood} : Value{}}, {"customMood", controls_.custom_mood},
             {"hypnosis", controls_.hypnosis ? Value{Object{{"offered", controls_.hypnosis->offered},
@@ -1445,6 +1495,7 @@ private:
     std::optional<utilities::PlaceReadback> place_sent_;
     std::vector<std::string> item_npc_items_;
     std::optional<NarratorView> narrator_sent_;
+    Object menu_state_template_;
     Id voice_revision_{}, hud_request_{};
     std::optional<config::HudCorners> hud_displayed_;
     Array group_;

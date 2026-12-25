@@ -239,33 +239,29 @@
 }
 #master-modal .menu-footer {
     flex: none;
-    height: 66px;
-    overflow-y: auto;
-    padding: 4px 24px 2px;
+    height: auto;
+    min-height: 44px;
+    padding: 8px 24px;
     border-top: 1px solid var(--frame);
     background: var(--surface-raised);
     text-align: center;
 }
 #hover-description { font-size: .95em; line-height: 20px; color: var(--muted); }
 #target {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
     max-width: 100%;
-    padding: 0 4px;
-    font-size: .75em;
-    line-height: 16px;
-    letter-spacing: .3px;
-    text-overflow: ellipsis;
     overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
-    background: none;
-    border: 0;
-    color: var(--accent);
 }
 /* CHIM 4 footer line: the mod version under the footer help. */
 .menu-version { font-size: .75em; line-height: 16px; letter-spacing: .3px; color: var(--muted); }
 .menu-version:empty { display: none; }
 #npc-wheel { line-height: normal; }
 #npc-wheel-name, #npc-wheel-title, #npc-wheel .npc-slot, #master-menu-title { font-family: var(--fo-font); }
-.npc-wheel-actions { margin-top: .6vh; }
+.npc-wheel-refresh { margin-top: .7vh; padding: .2em .75em; font-size: clamp(10px, 1.3vh, 15px); letter-spacing: .06em; }
 #npc-wheel .npc-slot { width: 20%; line-height: 1.06; }
 /* A wheel icon follows its slot's selection, not the generic button hover ink, so a resting pointer cannot blank it. */
 #npc-wheel .npc-slot svg { color: inherit; }
@@ -292,7 +288,8 @@
 #npc-wheel .npc-slot[data-slot=npcDeactivate] { width: 24%; margin-left: -1.2%; }
 #npc-wheel .npc-slot[data-slot=npcDeactivate] span { white-space: nowrap; }
 #npc-wheel .npc-slot[data-slot=npcFollow],
-#npc-wheel .npc-slot[data-slot=npcWait] { width: 17%; }
+#npc-wheel .npc-slot[data-slot=npcWait],
+#npc-wheel .npc-slot[data-slot=exchange] { width: 18%; }
 #npc-wheel .npc-slot[aria-disabled="true"] {
     opacity: .45;
     cursor: not-allowed;
@@ -341,7 +338,7 @@
     #utilities .tools { padding-block: 12px; }
     #utilities footer { min-height: 36px; }
     #master-modal .choices { --inset: 12px; }
-    #master-modal .menu-footer { height: 52px; padding-block: 0; }
+    #master-modal .menu-footer { min-height: 36px; padding-block: 4px; }
     #hover-description { line-height: 16px; }
 }
 .enlarged #utilities {
@@ -369,7 +366,8 @@
 #master-modal header [data-close] { border: 1px solid var(--frame); background: var(--surface-raised); }
 #master-menu-server { color: var(--synth-online); letter-spacing: .08em; text-transform: uppercase; }
 #master-menu-server.offline { color: var(--warn); }
-#target { color: var(--fo); text-transform: uppercase; letter-spacing: .08em; }
+#target { color: var(--text); }
+#target strong { color: var(--fo); }
 #hud-layout { border-top-color: var(--frame); }
 #utilities .voice-card h3 { color: var(--fo); font-weight: 700; letter-spacing: .04em; }
 #utilities .tools span { color: var(--muted); }

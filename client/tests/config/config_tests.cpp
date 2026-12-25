@@ -201,7 +201,7 @@ void test_settings_catalog_matches_configuration() {
             }
         }
     }
-    CHECK(interactive == 69);
+    CHECK(interactive == 70);
 
     const auto* expr_hold = find_setting("Audio", "ExpressionHoldSeconds");
     CHECK(expr_hold != nullptr && expr_hold->kind == SettingKind::integer &&
@@ -361,6 +361,33 @@ void test_open_mic_keeps_push_to_talk_available() {
     CHECK(config.input.open_microphone);
     CHECK(config.input.push_to_talk_enabled);
 }
+
+void test_show_info_hud_config_and_toggle() {
+    const Config cfg_defaults{};
+    CHECK(!cfg_defaults.show_info_hud);
+    const auto shipped = load(std::filesystem::current_path() / "Data/F4SE/Plugins/SYNTH.ini");
+    CHECK(!shipped.show_info_hud);
+    const auto enabled = parse("[Menu]\nShowInfoHud=true\n");
+    CHECK(enabled.show_info_hud);
+    const auto fallback = parse("[Menu]\nShowInfoHud=notabool\n");
+    CHECK(!fallback.show_info_hud);
+    const auto* setting = synth::ui::find_setting("Menu", "ShowInfoHud");
+    CHECK(setting != nullptr);
+    CHECK(setting->kind == synth::ui::SettingKind::toggle);
+    CHECK(synth::ui::current_value(cfg_defaults, *setting) == 0.0);
+    CHECK(synth::ui::current_value(enabled, *setting) == 1.0);
+    // Live session toggle works without F4SE Menu Framework.
+    synth::ui::info_hud_initialized.store(false, std::memory_order_release);
+    synth::ui::info_hud_enabled.store(false, std::memory_order_release);
+    synth::ui::init_info_hud_enabled(true);
+    CHECK(synth::ui::is_info_hud_enabled());
+    synth::ui::init_info_hud_enabled(false);  // already initialized; does not overwrite session state
+    CHECK(synth::ui::is_info_hud_enabled());
+    CHECK(!synth::ui::toggle_info_hud_enabled());
+    CHECK(!synth::ui::is_info_hud_enabled());
+    CHECK(synth::ui::toggle_info_hud_enabled());
+    CHECK(synth::ui::is_info_hud_enabled());
+}
 }  // namespace
 
 int main() {
@@ -376,6 +403,7 @@ int main() {
         test_chatbox_is_a_no_op_without_the_framework();
         test_open_mic_keeps_push_to_talk_available();
         test_speech_polish_settings();
+        test_show_info_hud_config_and_toggle();
         std::cout << "config tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

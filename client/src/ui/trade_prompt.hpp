@@ -41,6 +41,7 @@
 #  pragma warning(pop)
 #endif
 
+#include "ui/hud_layout.hpp"
 #include "ui/prompt_layout.hpp"
 #include <atomic>
 #include <string>
@@ -58,6 +59,7 @@ inline std::uint64_t trade_drawn_token = 0;   // render thread only
 inline void __stdcall render_trade_prompt() {
     auto* window = trade_window.load(std::memory_order_acquire);
     if (window == nullptr || !window->IsOpen.load()) return;
+    if (prisma_confirmation_owned.load(std::memory_order_acquire)) { window->IsOpen.store(false); return; }
     const auto view = trade::prompt().view();
     if (!view) { window->IsOpen.store(false); return; }
 

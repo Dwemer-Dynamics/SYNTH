@@ -81,6 +81,7 @@
                     ["Behavior.ShowAISubtitles", "Show AI Subtitles", "toggle", "Shows Fallout-style subtitles while AI voices play."],
                     ["Menu.UiScale", "Menu Scale", "integer", "Makes every SYNTH menu bigger. Raise if text looks too small. Flatscreen only.", 100.0, 200.0, 10.0],
                     ["Menu.RecentContext", "Recent Context At Startup", "toggle", "Shows the Recent Context window when you start playing. Flatscreen only."],
+                    ["Menu.ShowInfoHud", "Info HUD At Startup", "toggle", "Shows the compact Info HUD when you start playing. Flatscreen only."],
                     ["Menu.ThemeColour", "Theme Colour", "choice", "Colour of SYNTH menus, chat, and HUD. Match Game HUD Colour follows your Pip-Boy HUD colour. A theme pack overrides this. Flatscreen only.", 0.0, 4.0, 1.0, ["Pip-Boy Green", "Amber", "Blue", "White", "Match Game HUD Colour"]],
                     ["PipVision.AutoPortraits", "Automatic NPC Portraits", "toggle", "Takes portraits of NPCs who have none, at most one every 15 seconds. Turn off if crowds stutter. Flatscreen only."],
                     ["Server.ConnectionNotice", "Server Connection Notice", "toggle", "Shows a HUD notice if the SYNTH server disconnects or reconnects."]
@@ -429,9 +430,11 @@
         }
         render();
         // Opened from the wheel Profile slot: show the menu target in the NPC editor.
+        // Otherwise default to Global Settings when connected, falling back to SYNTH MCM when offline.
         if (!command && npcOpenPending) selectPanel(npcTab);
+        else if (!command && data.connected === true && !globalsTab.disabled) selectPanel(globalsTab);
         if (document.activeElement === document.body) {
-            if (!command) localTab.focus();
+            if (!command) (globalsTab.classList.contains('active') ? globalsTab : localTab).focus();
             else if (command.op === 'read') refresh.focus({ preventScroll: true });
         }
         if (restoreFocus && document.activeElement === document.body) {

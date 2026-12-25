@@ -23,7 +23,9 @@ MENU_FILES = ("index.html", "menu.css", "master_menu.css", "diaries.css", "diari
               "config_manager.html", "config_manager.css", "config_manager.js",
               "plugins.html", "plugins.css", "plugins.js", "plugin_bridge.js",
               "theme.js", "theme/layout.css", "theme/default.css", "theme/override.css",
-              "recent.html", "recent.css", "recent.js")
+              "recent.html", "recent.css", "recent.js",
+              "status_hud.html", "status_hud.css", "status_hud.js",
+              "confirmation.html", "confirmation.css", "confirmation.js")
 MENU_TARGET = "Data/PrismaUI_F4/views/SYNTH/"
 # Fallout 4 VR has no F4SE Menu Framework, so the VR lane alone ships MCM VR pages.
 VR_MCM_FILES = ("config.json", "settings.ini")

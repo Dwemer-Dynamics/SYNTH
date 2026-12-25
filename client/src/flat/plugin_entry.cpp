@@ -10,6 +10,7 @@
 #include "fallout/flat/ExchangeTarget.h"
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_menu.hpp"
+#include "fallout/flat/flat_confirmation_view.hpp"
 #include "fallout/flat/flat_plugins_view.hpp"
 #include "fallout/flat/flat_server_page.hpp"
 #include "fallout/flat/flat_dialogue_subtitles.hpp"
@@ -134,6 +135,7 @@ std::uint64_t pending_session_request{};
 synth::client::PendingNoteReads pending_note_reads;
 bool runtime_disabled{};
 namespace flat_menu = synth::adapters::flat_menu;
+namespace flat_confirmation_view = synth::adapters::flat_confirmation_view;
 namespace flat_plugins_view = synth::adapters::flat_plugins_view;
 namespace flat_server_page = synth::adapters::flat_server_page;
 synth::input::DesktopInput desktop_input;
@@ -473,6 +475,7 @@ void publish_ui_configuration() {
     if (local_configuration) {
         flat_menu::set_scale(local_configuration->menu_scale);
         synth::ui::theme::set(local_configuration->theme_colour);
+        synth::ui::init_info_hud_enabled(local_configuration->show_info_hud);
     }
     synth::ui::MenuFramework::publish(local_configuration);
 }
@@ -500,6 +503,8 @@ void retire_session(bool discard_speech = false) noexcept {
     desktop_input.reset();
     flat_menu::close();
     flat_menu::recent::close();
+    flat_menu::info_hud::close();
+    flat_confirmation_view::close();
     flat_plugins_view::close();
     flat_server_page::close();
     cancel_control_wait();
@@ -565,6 +570,8 @@ void pump_head_tracking(synth::HeadTracking::Clock::time_point now,
 
 void invalidate_sessions(bool discard_speech = false) noexcept {
     flat_menu::close();
+    flat_menu::info_hud::close();
+    flat_confirmation_view::close();
     flat_plugins_view::close();
     flat_server_page::close();
     auto& tracking = synth::HeadTracking::get();
@@ -667,6 +674,7 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         auto effective = session->configuration();
         effective.menu_scale = local_configuration->menu_scale;
         effective.theme_colour = local_configuration->theme_colour;
+        effective.show_info_hud = local_configuration->show_info_hud;
         effective.hud_corners = local_configuration->hud_corners;
         effective.hotkeys = local_configuration->hotkeys;
         effective.server.connection_notice = local_configuration->server.connection_notice;
@@ -766,6 +774,7 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
             // Hotkeys are game-thread-owned; active workers retain their immutable session config.
             session_settings.menu_scale = local_configuration->menu_scale;
             session_settings.theme_colour = local_configuration->theme_colour;
+            session_settings.show_info_hud = local_configuration->show_info_hud;
             session_settings.hud_corners = local_configuration->hud_corners;
             session_settings.hotkeys = local_configuration->hotkeys;
             session_settings.behavior.auto_portraits = local_configuration->behavior.auto_portraits;
@@ -946,13 +955,70 @@ void pump_runtime_impl(bool& dub_checked) {
         title_input.reset();
         if (flat_menu::startup_active()) flat_menu::close();
     }
-    // The passive Recent Context viewer shows only during play: no game menu, chat, SYNTH page or server page has the screen.
-    flat_menu::recent::pump(lifecycle.state() == synth::adapters::LifecycleState::ready && session && local_configuration &&
-        local_configuration->hud_corners.recent && !flat_menu::active() && !flat_plugins_view::active() && !flat_server_page::active() &&
+    // The passive Recent Context viewer shows only during play: no game menu, chat, confirmation, SYNTH page or server page has the screen.
+    const bool hud_clear = lifecycle.state() == synth::adapters::LifecycleState::ready && session && local_configuration &&
+        !flat_menu::active() && !flat_plugins_view::active() && !flat_server_page::active() && !flat_confirmation_view::active() &&
         !synth::ui::MenuFramework::input_captured() &&
         !synth::ui::Chatbox::is_open() && !synth::ui::ControlMenu::is_open() &&
-        !synth::adapters::commonlib::menu_mode_active() && synth::adapters::commonlib::world_ready_for_capture(),
+        !synth::adapters::commonlib::menu_mode_active() && synth::adapters::commonlib::world_ready_for_capture();
+    flat_menu::recent::pump(hud_clear && local_configuration->hud_corners.recent,
         runtime->generation().value(), local_configuration ? local_configuration->hud_corners.context : 4);
+    // The passive Info HUD (SYNTH/status_hud.html): 500 ms local diffed poll (zero HTTP calls), masked immediately on any menu/modal.
+    {
+        static auto next_info_poll = synth::core::SnapshotClock::time_point{};
+        static bool info_was_shown = false;
+        const bool show_info = hud_clear && synth::ui::is_info_hud_enabled();
+        if (!show_info) {
+            info_was_shown = false;
+            next_info_poll = {};
+            flat_menu::info_hud::pump(false, 0, {});
+        } else {
+            const auto info_now = synth::core::SnapshotClock::now();
+            if (!info_was_shown || info_now >= next_info_poll) {
+                next_info_poll = info_now + std::chrono::milliseconds{500};
+                info_was_shown = true;
+                flat_menu::info_hud::State info_state{};
+                info_state.speaking = session->playback_frame().has_value();
+                info_state.corner = local_configuration->hud_corners.status;
+                info_state.stacked = synth::ui::prisma_recent_shown.load(std::memory_order_relaxed) &&
+                    local_configuration->hud_corners.status == local_configuration->hud_corners.context;
+                if (const auto raw_handle = synth::adapters::FlatPickedReference::read(); raw_handle && *raw_handle != 0) {
+                    RE::ObjectRefHandle handle;
+                    static_assert(sizeof(handle) == sizeof(std::uint32_t));
+                    std::memcpy(static_cast<void*>(&handle), &*raw_handle, sizeof(handle));
+                    if (auto reference = handle.get(); reference && reference->As<RE::Actor>() &&
+                        reference->GetFormID() != 0x14 && !reference->IsDeleted() && !reference->IsDisabled()) {
+                        const char* display = reference->GetDisplayFullName();
+                        if (display && *display) {
+                            info_state.target_name = std::string{display};
+                            std::string playthrough;
+                            try { playthrough = synth::adapters::commonlib::playthrough_id(); } catch (...) {}
+                            info_state.target_registration = session->actor_registration_state(
+                                reference->GetFormID(), synth::adapters::commonlib::origin_plugin(*reference), playthrough);
+                        }
+                    }
+                }
+                const auto info_controls = session->control_state();
+                if (info_controls.chat_modes) {
+                    if (info_controls.selection.model_mode == "rotate") {
+                        info_state.mode = "Rotate";
+                    } else if (!info_controls.selection.model_mode.empty()) {
+                        for (const auto& item : info_controls.chat_modes->items) {
+                            if (item.key == info_controls.selection.model_mode && !item.name.empty()) {
+                                info_state.mode = item.name;
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    const auto& slot_names = synth::ui::llm_models;
+                    const auto idx = std::clamp<std::uint64_t>(info_controls.selection.model_slot, 1, slot_names.size()) - 1;
+                    info_state.mode = slot_names[idx].label;
+                }
+                flat_menu::info_hud::pump(true, runtime->generation().value(), info_state);
+            }
+        }
+    }
 #endif
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     if (session && lifecycle.state() != synth::adapters::LifecycleState::ready) session->publish_snapshot_reader(false);
@@ -987,6 +1053,8 @@ void pump_runtime_impl(bool& dub_checked) {
         if (session) session->invalidate_schedule_handoffs();
         runtime->restore_music_safely();
         flat_menu::close();
+        flat_menu::info_hud::hide();
+        flat_confirmation_view::close();
         flat_plugins_view::close();
         flat_server_page::close();
         dialogue_subtitles.present({});
@@ -1004,8 +1072,10 @@ void pump_runtime_impl(bool& dub_checked) {
         REX::INFO("SYNTH radio probe: {}", report);
     trace_pump_phase("menu and combat query");
     const auto menu_mode = synth::adapters::commonlib::menu_mode_active();
-    // The in-game server page and Plugins window close with the game they were opened in and when a game menu opens.
+    // The in-game server page, Plugins window, and shared Confirmation dialog close with the game they were opened in and when a game menu opens.
     if (const auto notice = flat_server_page::pump(runtime->generation(), menu_mode || !session)) present_notification(notice);
+    flat_confirmation_view::pump(runtime->generation(), menu_mode || !session || flat_menu::active() ||
+        flat_plugins_view::active() || flat_server_page::active() || synth::ui::MenuFramework::input_captured());
     if (const auto plugins_result = flat_plugins_view::pump(runtime->generation(), menu_mode || !session);
         plugins_result.notice || plugins_result.sync_refresh_needed || !plugins_result.open_web_page_url.empty()) {
         if (plugins_result.notice) present_notification(plugins_result.notice);
@@ -1891,7 +1961,7 @@ void pump_runtime_impl(bool& dub_checked) {
         auto fallback = interacting ? std::optional<flat_menu::Fallback>{} : flat_menu::pump(*session, menu_generation,
             menu_mode || regular_dialogue_blocked || synth::ui::MenuFramework::input_captured() ||
             synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open() ||
-            (everyone_audience && flat_menu::targeted()) || !session->connection_ready(),
+            flat_confirmation_view::active() || !session->connection_ready(),
             // Form zero is the menu opened with no NPC: it needs only the scene and save.
             [](std::uint32_t form) {
                 return form ? runtime->capture_actor_snapshot(synth::core::SnapshotClock::now(), form)
@@ -1899,11 +1969,18 @@ void pump_runtime_impl(bool& dub_checked) {
             },
             [](flat_menu::Snapshot scene, const flat_menu::Target& recipient, std::string text, bool suggested) {
                 const auto current = session->control_state();
-                if (current.pending || current.everyone || current.selection.mode == "NARRATOR" ||
-                    current.selection.mode == "INJECTION_LOG") return false;
+                if (current.pending) return false;
+                const bool untargeted = current.selection.mode == "NARRATOR" ||
+                    current.selection.mode == "INJECTION_LOG";
+                if (suggested && (current.selection.mode != "AUTOCHAT" || current.everyone || untargeted)) return false;
+                if (untargeted || recipient.form_id == 0) {
+                    return session->submit_text(std::move(scene), std::move(text), nullptr, nullptr, suggested);
+                }
+                if (!recipient.manual_chat) {
+                    return session->submit_prompt(std::move(scene), recipient, std::move(text));
+                }
                 // Typed admission retains the opening controls. Refresh only those fields on the same actor.
                 auto draft = recipient;
-                if (suggested && current.selection.mode != "AUTOCHAT") return false;
                 draft.conversation_mode = current.selection.mode;
                 draft.conversation_model_slot = current.selection.model_slot;
                 return session->submit_text(std::move(scene), std::move(text), &draft, nullptr, suggested);
@@ -1981,13 +2058,12 @@ void pump_runtime_impl(bool& dub_checked) {
                 wheel_portrait_after = now + std::chrono::milliseconds{150};
             menu_request = std::move(request);
         }
-        // The flat chat's Speech, Mode and Model pickers mirror SYNTH Control: the same acknowledged state and requests.
-        // Narrator and Injection Log address no NPC, so the targeted chat does not offer them.
+        // The flat chat's Speech, Mode, Audience and Model pickers mirror SYNTH Control: the same acknowledged state and requests.
         if (flat_menu::active()) {
             synth::client::MenuBridgeCodec::Controls pickers{controls.selection.mode, {}, controls.status, {}, {}, controls.pending};
+            pickers.audience = audience;
             for (const auto& option : synth::ui::chat_modes)
-                if (std::string_view{option.value} != "NARRATOR" && std::string_view{option.value} != "INJECTION_LOG")
-                    pickers.modes.push_back({option.value, option.label, option.group});
+                pickers.modes.push_back({option.value, option.label, option.group});
             if (controls.chat_modes) {
                 for (const auto& item : controls.chat_modes->items) pickers.models.push_back({item.key, item.name, {}});
                 pickers.models.push_back({"rotate", "Rotate", {}});
@@ -2021,6 +2097,8 @@ void pump_runtime_impl(bool& dub_checked) {
                 bool sent;
                 if (change->setting == "mode") {
                     sent = session->request_control("mode", change->value);
+                } else if (change->setting == "audience") {
+                    sent = session->request_control("audience", change->value);
                 } else if (controls.chat_modes) {
                     sent = session->request_control("model_mode", change->value);
                 } else {
@@ -2040,12 +2118,24 @@ void pump_runtime_impl(bool& dub_checked) {
             if (menu_picker_refusal == controls.revision) pickers.status = "Server settings are busy or unavailable; try again";
             flat_menu::publish_controls(std::move(pickers));
         }
-        const bool menu_input = was_open || flat_menu::captures_input();
+        const bool menu_input = was_open || flat_menu::captures_input() || flat_confirmation_view::active();
         const auto* external_owner = session.get();
         const auto external_generation = runtime->generation();
         if (const auto external=synth::adapters::commonlib::pump_external_requests(
                 *runtime,*session,!menu_mode && !menu_input && !regular_dialogue_blocked,
-                [](synth::integration::PromptTarget target) { return synth::ui::Chatbox::request_open(std::move(target)); })) {
+                [&](synth::integration::PromptTarget target) {
+                    if (flat_menu::available() && session->connection_ready() &&
+                        !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open()) {
+                        if (auto ext_scene = runtime->capture_actor_snapshot(now, target.form_id);
+                            ext_scene && flat_menu::open(*ext_scene, target, {}, false, true)) {
+                            desktop_input.reset();
+                            session->cancel_voice_capture();
+                            drop_pip_vision_capture();
+                            return true;
+                        }
+                    }
+                    return synth::ui::Chatbox::request_open(std::move(target));
+                })) {
             REX::INFO("SYNTH external API: kind {}, actor {:08X}, admitted {}",external->kind,external->form_id,external->admitted);
         }
         if (session.get() != external_owner || runtime->generation() != external_generation) return;
@@ -2210,20 +2300,23 @@ void pump_runtime_impl(bool& dub_checked) {
             const auto untargeted = controls.selection.mode == "NARRATOR" || controls.selection.mode == "INJECTION_LOG";
             auto nearby = target && !untargeted ? session->prepare_chat_targets(snapshot) : std::vector<flat_menu::Target>{};
             const bool target_deactivated = target && snapshot && session->actor_deactivated(*snapshot, *target);
+            const bool prisma_can_open = flat_menu::available() && !menu_mode && session->connection_ready() &&
+                !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() && !flat_confirmation_view::active();
             if (!target && !untargeted) {
-                // CHIM 4 opens its full menu with nobody targeted. The notice stays for when the menu cannot open.
+                // Opens the full menu with nobody targeted (or opens Chat directly in Everyone audience mode).
                 const auto menu_session = session->menu_session();
-                if (snapshot && menu_session && !menu_mode && !controls.everyone && controls.pending_audience != "everyone" &&
-                    session->connection_ready() && !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() &&
-                    flat_menu::open_untargeted(*snapshot, *menu_session)) {
+                if (prisma_can_open && snapshot && menu_session &&
+                    flat_menu::open_untargeted(*snapshot, *menu_session, everyone_audience)) {
                     hand_input_to_menu();
                 } else {
                     present_notification("SYNTH: no eligible NPC within conversation range");
                 }
-            } else if (!untargeted && !menu_mode && !controls.everyone && controls.pending_audience != "everyone" &&
-                       session->connection_ready() && !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() &&
+            } else if (untargeted && prisma_can_open && snapshot && session->menu_session() &&
+                       flat_menu::open_untargeted(*snapshot, *session->menu_session(), true)) {
+                hand_input_to_menu();
+            } else if (!untargeted && prisma_can_open &&
                        flat_menu::open(*snapshot, *target, nearby,
-                                       configuration.behavior.companion_orders && runtime->orders_ready())) {
+                                       configuration.behavior.companion_orders && runtime->orders_ready(), everyone_audience)) {
                 hand_input_to_menu();
             } else if (!untargeted && target_deactivated) {
                 present_notification("SYNTH: " + target->display_name + " is deactivated. Activate them first.");
@@ -2311,7 +2404,10 @@ void pump_runtime_impl(bool& dub_checked) {
             if (const auto refusal = session->continue_speaking(std::move(snapshot), menu_continue ? menu_action->target.form_id : 0);
                 !refusal.empty()) present_notification("SYNTH: " + refusal);
         }
-        if (hotkey_pressed(hotkeys.chat_status)) synth::ui::MenuFramework::toggle_status_hud();
+        if (hotkey_pressed(hotkeys.chat_status)) {
+            if (flat_menu::available()) (void)synth::ui::toggle_info_hud_enabled();
+            else synth::ui::MenuFramework::toggle_status_hud();
+        }
         if (hotkey_pressed(hotkeys.item_npc) && !menu_mode && !regular_dialogue_blocked &&
             !synth::ui::MenuFramework::input_captured()) {
             if (!session->object_npcs_ready()) {
@@ -2874,6 +2970,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         // F4SE Menu Framework module resolves regardless of plugins.txt order.
         // Registration is a no-op when the framework is not installed.
         synth::ui::MenuFramework::register_surface();
+        flat_confirmation_view::init();
         log_microphone_devices();
         return;
     case F4SE::MessagingInterface::kPreLoadGame:

@@ -23,6 +23,35 @@ struct HudLayout {
 // native passive caption stays hidden and the status card stacks inward from the viewer instead.
 inline std::atomic_bool prisma_recent_shown{false};
 
+// Game thread writes, render thread reads: flat PrismaUI owns the Info HUD and Confirmation dialog,
+// keeping the legacy ImGui status HUD and trade/confirm windows suppressed while PrismaUI is active.
+inline std::atomic_bool prisma_info_hud_owned{false};
+inline std::atomic_bool prisma_info_hud_shown{false};
+inline std::atomic_bool prisma_confirmation_owned{false};
+
+// Session-live Info HUD toggle (initialized from [Menu] ShowInfoHud, toggled by [Hotkeys] ChatStatus
+// and the Master Menu Info HUD tile). Works independently of F4SE Menu Framework.
+inline std::atomic_bool info_hud_enabled{false};
+inline std::atomic_bool info_hud_initialized{false};
+
+inline void init_info_hud_enabled(bool startup_default) noexcept {
+    bool expected = false;
+    if (info_hud_initialized.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        info_hud_enabled.store(startup_default, std::memory_order_release);
+    }
+}
+
+[[nodiscard]] inline bool toggle_info_hud_enabled() noexcept {
+    info_hud_initialized.store(true, std::memory_order_release);
+    const bool next = !info_hud_enabled.load(std::memory_order_acquire);
+    info_hud_enabled.store(next, std::memory_order_release);
+    return next;
+}
+
+[[nodiscard]] inline bool is_info_hud_enabled() noexcept {
+    return info_hud_enabled.load(std::memory_order_acquire);
+}
+
 // Corner order is top left, top right, bottom left, bottom right.
 // Pass actual content visibility so empty history never reserves space.
 // overlay: the Prisma viewer holds the context corner (CHIM 4 geometry: 10vh from the top or 19vh from

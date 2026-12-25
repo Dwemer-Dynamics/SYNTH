@@ -503,12 +503,47 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 }
 .workspace aside header { padding: 10px 12px; }
 .workspace aside header button { height: 24px; margin-left: auto; border-color: transparent; background: none; }
-.thread header h1 {
+.thread header .chat-menu-title {
+    padding: 2px 8px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--fo);
     font-size: .95em;
     line-height: 21px;
-    font-weight: 600;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
     white-space: nowrap;
 }
+.thread header .chat-menu-title:is(:hover, :focus) {
+    background: var(--fo);
+    border-color: var(--fo);
+    color: var(--fo-ink);
+}
+.chat-captions-header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--wash);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+.chat-captions-header output { margin-right: auto; font-weight: 400; text-transform: none; letter-spacing: normal; }
+.chat-captions-header button {
+    height: 22px;
+    min-width: 24px;
+    padding: 0 7px;
+    font-size: 13px;
+    line-height: 1;
+}
+.chat-audience-group { display: flex; gap: 6px; margin-top: 4px; }
+.chat-audience-group button { flex: 1; height: 28px; padding: 2px 8px; }
 .thread header [aria-controls] { height: 24px; font: 600 12px var(--fo-font); letter-spacing: .04em; }
 .thread header [data-close] { width: 28px; padding: 0; font: 600 18px var(--fo-font); }
 #chat-continue { display: grid; place-items: center; width: 40px; }
@@ -531,7 +566,8 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .toolbar { flex-wrap: wrap; gap: 6px; padding-top: 6px; }
 .toolbar button { padding: 3px 8px; }
 #saved-options { padding: 6px 0; }
-#saved-tools { max-width: 100%; font-size: 0.85em; }
+.advanced-body #saved-tools { margin-top: 6px; }
+.advanced-body #saved-toggle { display: block; width: 100%; }
 #saved-tools .row { gap: 5px; flex-wrap: wrap; }
 #saved-tools button { padding: 3px 7px; }
 /* Share the toggle row so short, enlarged previews retain a readable caption. */

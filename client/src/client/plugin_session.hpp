@@ -2865,6 +2865,19 @@ public:
         return activation_.is_deactivated(snapshot, target);
     }
 
+    // Local registration state ("active", "inactive", "pending", "none") for the passive Info HUD (zero HTTP calls).
+    [[nodiscard]] const char* actor_registration_state(std::uint32_t form_id, std::string_view origin_plugin,
+                                                       std::string_view playthrough_id) const {
+        if (!form_id || origin_plugin.empty() || playthrough_id.empty()) return "none";
+        protocol_native::Identity id{};
+        char form_buf[11]{};
+        std::snprintf(form_buf, sizeof(form_buf), "0x%08X", form_id);
+        id.form_id = form_buf;
+        id.origin_plugin = std::string{origin_plugin};
+        id.playthrough_id = std::string{playthrough_id};
+        return activation_.registration_state(PlayerDialogue::actor_key(id));
+    }
+
     [[nodiscard]] std::vector<integration::PromptTarget> prepare_chat_targets(const Snapshot& snapshot) {
         if (terminal_.load(std::memory_order_acquire)) return {};
         auto targets = dialogue_.prepare_chat_targets(snapshot, current_controls());

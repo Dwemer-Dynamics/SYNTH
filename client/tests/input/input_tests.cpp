@@ -664,6 +664,68 @@ int main() try {
             const auto settings_ev = settings_codec.command(scene, make_cmd("settings", settings_codec.opening().serial, 1));
             CHECK(settings_ev.settings && settings_ev.closed);
         }
+        {
+            // Untargeted chat: Audience control, untargetedSend (NARRATOR/INJECTION_LOG/Everyone),
+            // initialChat capability, and masterMenu return from Chat.
+            Codec codec;
+            CHECK(codec.ready(ready_msg, "n1"));
+            Codec::Permissions perms{};
+            perms.chat = true; perms.send = true; perms.controls = true; perms.advanced = true;
+            perms.initial_chat = true; perms.info_hud = true; perms.dashboard = true;
+            const auto opened = codec.open(scene, wheel_owner.token(), token, {}, perms, true, "Sanctuary",
+                                           false, true, false, "1.0.0", {}, true);
+            CHECK(!opened.empty());
+            const auto parsed_open = synth::json::parse(opened);
+            CHECK(parsed_open.find("infoHudVisible") && parsed_open.find("infoHudVisible")->as_bool());
+            const auto& open_caps = parsed_open.find("capabilities")->as_array();
+            CHECK(std::ranges::any_of(open_caps, [](const auto& v) { return v.is_string() && v.as_string() == "initialChat"; }));
+            CHECK(std::ranges::any_of(open_caps, [](const auto& v) { return v.is_string() && v.as_string() == "infoHud"; }));
+
+            // Enter untargeted chat.
+            const auto wheel_serial = codec.opening().serial;
+            const auto chat_ev = codec.command(scene, make_cmd("chat", wheel_serial, 1));
+            CHECK(!chat_ev.closed && !chat_ev.receive.empty());
+            const auto chat_serial = codec.opening().serial;
+
+            // Publish controls including NARRATOR, INJECTION_LOG, and audience="normal".
+            Codec::Controls ctrls;
+            ctrls.mode = "STANDARD";
+            ctrls.model = "standard";
+            ctrls.audience = "normal";
+            ctrls.modes = {{"STANDARD", "Standard", "Conversation"}, {"NARRATOR", "Narrator", "Narration"},
+                           {"INJECTION_LOG", "Injection Log", "Context Injection"}};
+            ctrls.models = {{"standard", "Standard", ""}};
+            const auto ctrl_msg = codec.controls(ctrls);
+            CHECK(!ctrl_msg.empty());
+            const auto parsed_ctrl = synth::json::parse(ctrl_msg);
+            CHECK(parsed_ctrl.find("audience") && parsed_ctrl.find("audience")->as_string() == "normal");
+
+            // Switch audience to "everyone" from Chat Advanced drawer.
+            const auto aud_ev = codec.command(scene, make_cmd("controlSet", chat_serial, 2, token,
+                R"(,"setting":"audience","value":"everyone")"));
+            CHECK(!aud_ev.closed && aud_ev.control && aud_ev.control->setting == "audience" &&
+                  aud_ev.control->value == "everyone");
+            ctrls.audience = "everyone";
+            ctrls.pending = false;
+            CHECK(!codec.controls(ctrls).empty());
+
+            // Submit untargetedSend cleanly in Everyone/NARRATOR/INJECTION_LOG mode.
+            const auto send_ev = codec.command(scene, make_cmd("untargetedSend", chat_serial, 3, token,
+                R"(,"text":"Hello everyone")"));
+            CHECK(!send_ev.closed && send_ev.dispatch &&
+                  send_ev.dispatch->command.action == synth::core::MenuBridge::Action::untargeted_send &&
+                  send_ev.dispatch->command.text == "Hello everyone");
+            const auto finished = codec.finish_send(scene, *send_ev.dispatch, Codec::Decision::accepted);
+            CHECK(!finished.empty());
+
+            // Click SYNTH Chat header to return to Master Menu without closing the session.
+            const auto back_ev = codec.command(scene, make_cmd("masterMenu", chat_serial, 4));
+            CHECK(!back_ev.closed && !back_ev.receive.empty());
+            const auto back_msg = synth::json::parse(back_ev.receive.front());
+            CHECK(back_msg.find("type") && back_msg.find("type")->as_string() == "masterMenuSetState");
+            CHECK(back_msg.find("openMaster") && back_msg.find("openMaster")->as_bool());
+            CHECK(codec.opening().serial != chat_serial);
+        }
     }
     std::cout << "input tests passed\n";
 } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
