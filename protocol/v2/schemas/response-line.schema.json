@@ -179,6 +179,9 @@
         "item_effects": {
           "const": true
         },
+        "settlements": {
+          "const": true
+        },
         "place_vision": {
           "const": true
         },
@@ -485,6 +488,67 @@
                       "recipe",
                       "revision",
                       "steps"
+                    ],
+                    "maxProperties": 3
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "send-to-settlement: the vanilla workshop Move to one owned settlement, flat only, naming the settlement's location",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "action"
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "send_to_settlement"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "properties": {
+              "action": {
+                "not": {
+                  "required": [
+                    "target"
+                  ]
+                },
+                "properties": {
+                  "capability": {
+                    "const": "action.send_to_settlement"
+                  },
+                  "arguments": {
+                    "required": [
+                      "location",
+                      "location_form_id",
+                      "location_origin_plugin"
                     ],
                     "maxProperties": 3
                   }

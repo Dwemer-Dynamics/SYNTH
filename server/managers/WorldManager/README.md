@@ -18,6 +18,14 @@ regions) stays with `LocationManager`.
 thin delegations, with the same output. `buildWorldPrompt()` still falls back to its older location and weather lookups, and only
 when the payload has none.
 
+## Settlements
+
+`SettlementContext` reads a context's `settlements` block (`context.settlements.v1`, flat and VR): the settlements the player
+owns and, while the player is inside one, its workshop ratings. The ingress validates it with `validate()`, an init that lists
+the capability is granted `settlements`, and `promptLine()` adds one line to the `<world>` block (`<settlement>`) and to the
+native turn's situation (`settlement`). `wireArguments()` resolves the settlement a reply names for SendToSettlement. An
+attack under way is not reported (the game keeps no cheap flag for it).
+
 ## Not covered
 
 - There is no hold or region concept in Fallout 4; the canonical region lookup (`DataLastKnownCanonicalRegionHuman`) is still the

@@ -659,6 +659,42 @@ Function MeetArriveByFormIds(String ticket, Int actorId, Int markerId) Global
     FinishedNpcAction(ticket, False)
 EndFunction
 
+; Send To Settlement: the vanilla workshop Move to one of the player's settlements (workbenchId is its workshop reference).
+; A settler moves through WorkshopParent.AddActorToWorkshopPUBLIC, as the workshop menu's Move command does, and only while
+; its own bAllowMove lets it. A permanent actor (a companion, keyword WorkshopAssignHomePermanentActor) moves through
+; AddPermanentActorToWorkshopPUBLIC and, while following, the Followers quest's own DismissCompanion without its menu, as the
+; dismiss-to-settlement dialogue does. Answer 0 moved, 1 blocked, 2 not a settler, 3 may not move, 4 not the player's
+; settlement, 5 lives there already.
+Function FinishedSettlementMove(String ticket, Int outcome) Global Native
+
+Function SendToSettlementByFormIds(String ticket, Int actorId, Int workbenchId) Global
+    Actor subject = NpcActionSubject(ticket, actorId)
+    WorkshopParentScript parent = Game.GetFormFromFile(0x0002058E, "Fallout4.esm") as WorkshopParentScript
+    WorkshopScript workshop = Game.GetForm(workbenchId) as WorkshopScript
+    WorkshopNPCScript settler = subject as WorkshopNPCScript
+    If !subject || !parent || subject.IsInCombat()
+        FinishedSettlementMove(ticket, 1)
+    ElseIf !workshop || !workshop.OwnedByPlayer
+        FinishedSettlementMove(ticket, 4)
+    ElseIf !settler
+        FinishedSettlementMove(ticket, 2)
+    ElseIf settler.GetWorkshopID() == workshop.GetWorkshopID() && subject.GetLinkedRef(parent.WorkshopItemKeyword) == workshop
+        FinishedSettlementMove(ticket, 5)
+    ElseIf subject.HasKeyword(parent.WorkshopAssignHomePermanentActor)
+        parent.AddPermanentActorToWorkshopPUBLIC(subject, workshop.GetWorkshopID(), True)
+        FollowersScript followers = FollowersScript.GetScript()
+        If followers && followers.IsCompanionAndFollowing(subject)
+            followers.DismissCompanion(subject, False, True)
+        EndIf
+        FinishedSettlementMove(ticket, 0)
+    ElseIf !settler.bAllowMove
+        FinishedSettlementMove(ticket, 3)
+    Else
+        parent.AddActorToWorkshopPUBLIC(settler, workshop, False)
+        FinishedSettlementMove(ticket, 0)
+    EndIf
+EndFunction
+
 ; NPC editor moves (npc.travel): 0 player to NPC; 1 NPC to player, its place kept by a persistent XMarker (or the given
 ; one); 2 NPC back to that marker, which is deleted. Background Life (bgl.travel): 3 NPC to a place's own map marker, only
 ; while neither is loaded, so nobody sees it. Answer 0 done, 1 blocked, 2 marker gone.

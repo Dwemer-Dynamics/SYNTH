@@ -77,6 +77,9 @@ enum class RuntimeActionName : unsigned char {
     take_held_item,
     // A remembered place (form = its BGSLocation, form_plugin its plugin): Go_To_Place and the daily routine; flat only.
     go_to_place,
+    // Send To Settlement (form = an owned settlement's BGSLocation, form_plugin its plugin): the vanilla workshop Move
+    // through WorkshopParent; flat only.
+    send_to_settlement,
     // Walk to one named nearby NPC (form = that actor's FormID); flat only.
     move_to,
     // A SYNTH order: follow one named nearby actor (form = that actor's FormID), never the player.

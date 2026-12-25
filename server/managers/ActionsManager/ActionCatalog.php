@@ -145,6 +145,9 @@ final class ActionCatalog
                 }), 'Describe Your Own Actions')],
             'GoToPlace' => [$need('Discovered places turned on.', $settings(NpcTaskActions::GO_TO_DISCOVERED_SETTING),
                 'Settings', $read(static fn (): bool => NpcTaskActions::goToDiscoveredEnabled()), 'Places discovered on the map')],
+            \Synth\Managers\WorldManager\SettlementContext::CODE => [
+                $need('A settlement the player owns, reported by the flat game (context.settlements.v1).', '', '', null),
+            ],
             'SetSchedule' => [$need('Plans In Conversation turned on.', $settings(NpcSchedules::CONVERSATION_SETTING), 'Settings',
                 $read(static fn (): bool => NpcSchedules::inConversation())), $need('Meetings turned on.', $settings(NpcSchedules::MEETINGS_SETTING),
                 'Settings', $read(static fn (): bool => NpcSchedules::meetingsEnabled()), 'Meetings with the player')],

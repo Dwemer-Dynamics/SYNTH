@@ -3743,6 +3743,33 @@
       }
     },
     {
+      "$comment": "settlements: a context carries the player's settlements only under context.settlements.v1",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "settlements"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "capabilities": {
+            "contains": {
+              "const": "context.settlements.v1"
+            }
+          }
+        }
+      }
+    },
+    {
       "$comment": "wait-state-capability",
       "if": {
         "properties": {

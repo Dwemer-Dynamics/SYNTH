@@ -447,6 +447,16 @@ function synthActionCapabilityForCode(string $codeName): string
     return 'action.' . $snake;
 }
 
+// The names of the settlements the player owns in this turn's context, when the flat game offers Send_To_Settlement.
+function synthSendToSettlementNames(array $event): array
+{
+    $db = \Synth\Bootstrap::db();
+    if (!\Synth\Managers\WorldManager\SettlementContext::actionSupported($event) || !is_object($db)
+        || !in_array($event['type'] ?? '', ['input_text', 'input_audio'], true) || !function_exists('synth_protocol_current_context')) return [];
+    $context = synth_protocol_current_context($db, $event);
+    return \Synth\Managers\WorldManager\SettlementContext::names(is_array($context['payload'] ?? null) ? $context['payload'] : null);
+}
+
 // Apply the same native capability boundary before and after database catalog merging.
 function synthActionCodeIsNegotiated(string $codeName): bool
 {
@@ -462,6 +472,10 @@ function synthActionCodeIsNegotiated(string $codeName): bool
         return \Synth\Managers\NpcTaskManager\NpcTaskActions::offered($codeName);
     }
     if ($codeName === 'GoToPlace' && !\Synth\Managers\NpcTaskManager\NpcTaskActions::offered($codeName)) return false;
+    // Send_To_Settlement: flat v2 player lines only, while the game reported at least one settlement the player owns.
+    if ($codeName === \Synth\Managers\WorldManager\SettlementContext::CODE) {
+        return synthSendToSettlementNames($event) !== [];
+    }
     if ($codeName==='ReleaseWait' || ($codeName==='WaitHere' && ($event['protocol_version'] ?? 1)===2)) {
         require_once __DIR__.'/synth_wait_actions.php';
         if (!synth_wait_action_supported($event,$codeName)) return false;
@@ -1552,6 +1566,17 @@ foreach (\Synth\Bootstrap::config("FUNCTIONS") as $n => $v) {
             . ' Treatments: ' . \Synth\Managers\ActionsManager\InteractRecipe::choices(\Synth\Bootstrap::db() ?? null) . '.');
         \Synth\Bootstrap::setAt('BASE_FUNCTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]);
         \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
+    }
+    if ($codeName === \Synth\Managers\WorldManager\SettlementContext::CODE) {
+        // The settlements the player owns, from this turn's context, listed after every catalog merge.
+        $synthSettlements = synthSendToSettlementNames(\Synth\Bootstrap::requestEvent()['json'] ?? []);
+        if ($synthSettlements !== []) {
+            \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'description'], rtrim(strval(\Synth\Bootstrap::config('FUNCTIONS')[$n]['description'] ?? ''))
+                . ' The settlements, by their exact names: ' . implode('; ', $synthSettlements) . '.');
+            \Synth\Bootstrap::setAt('BASE_FUNCTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]);
+            \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
+        }
+        unset($synthSettlements);
     }
     if ($codeName === 'GoToPlace') {
         // NPC_GO_TO_DISCOVERED: the discovered catalog places this request froze, listed after every catalog merge (NpcTaskManager).
