@@ -812,10 +812,10 @@ faction_memberships(const RE::Actor& actor, const RE::TESNPC* npc) {
 }
 
 // True when the faction's reaction list holds an enemy reaction toward the other faction (Faction.SetEnemy).
-// Bounded; a malformed list reads as no reaction.
-[[nodiscard]] inline bool enemy_reaction(const RE::TESFaction& faction, std::uint32_t other_id) {
+// Bounded; a malformed list reads as no reaction. Non-const: the pinned flat const BSSimpleList::begin() returns nothing.
+[[nodiscard]] inline bool enemy_reaction(RE::TESFaction& faction, std::uint32_t other_id) {
     std::size_t inspected{};
-    for (const auto* reaction : faction.reactionList) {
+    for (auto* reaction : faction.reactionList) {
         if (++inspected > maximum_faction_source_entries) return false;
         if (reaction != nullptr && reaction->form != nullptr && reaction->form->GetFormID() == other_id)
             return reaction->fightReaction == RE::FIGHT_REACTION::kEnemy;
@@ -834,7 +834,7 @@ faction_memberships(const RE::Actor& actor, const RE::TESNPC* npc) {
     constexpr std::array<std::pair<core::StandingFaction, std::uint32_t>, 4> factions{{
         {core::StandingFaction::brotherhood_of_steel, 0x0005DE41U}, {core::StandingFaction::institute, 0x0005E558U},
         {core::StandingFaction::railroad, 0x000994F6U}, {core::StandingFaction::minutemen, 0x00068043U}}};
-    const auto* player_faction = RE::TESForm::GetFormByID<RE::TESFaction>(player_faction_id);
+    auto* player_faction = RE::TESForm::GetFormByID<RE::TESFaction>(player_faction_id);
 #if !defined(SYNTH_WITH_F4SEVR)
     const auto* npc = player.GetNPC();
     std::vector<std::pair<RE::TESFaction*, std::int16_t>> changes;
@@ -845,7 +845,7 @@ faction_memberships(const RE::Actor& actor, const RE::TESNPC* npc) {
 #endif
     std::vector<core::FactionStanding> result;
     for (const auto& [name, form_id] : factions) {
-        const auto* faction = RE::TESForm::GetFormByID<RE::TESFaction>(form_id);
+        auto* faction = RE::TESForm::GetFormByID<RE::TESFaction>(form_id);
         if (faction == nullptr) continue;
         core::FactionStanding standing{name};
         standing.hostile = (faction->data.flags & player_enemy_flag) != 0 || enemy_reaction(*faction, player_faction_id) ||
