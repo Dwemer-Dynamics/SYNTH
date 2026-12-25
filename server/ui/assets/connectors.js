@@ -32,6 +32,17 @@ SynthUi.page('connectors', ctx => {
     const listFoot = root.querySelector('[data-cw-foot]');
     const importFile = root.querySelector('[data-cw-import-file]');
 
+    // Spreadsheets run a cell that starts like a formula, so exports prefix one apostrophe (also before an
+    // existing one, but not before a plain number) and imports remove one from each data cell.
+    const csvFormula = /^(?:'|[\t\r\n]|[\s\uFEFF]*[=+@-])/;
+    const csvNumber = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+    const csvCell = value => {
+        let text = String(typeof value === 'object' && value !== null ? JSON.stringify(value) : (value ?? ''));
+        if (csvFormula.test(text) && !csvNumber.test(text)) text = "'" + text;
+        return '"' + text.replaceAll('"', '""') + '"';
+    };
+    const csvUnprefix = value => value.startsWith("'") ? value.slice(1) : value;
+
     // Narrow screens fold the list into a picker so the editor is reached without scrolling past every connector.
     const picker = h('button', {type: 'button', class: 'cw-list-toggle', 'aria-expanded': 'true'},
         h('span', {class: 'cw-list-toggle-label', text: servicesMode ? 'Services' : 'Connectors'}),
@@ -658,8 +669,7 @@ SynthUi.page('connectors', ctx => {
         };
         exportButton?.addEventListener('click', () => {
             const names = ['id', ...schema.fields.filter(field => field.writable_on_create && !field.generated && !field.write_only && !field.server_set).map(field => field.name)];
-            const cell = value => '"' + String(typeof value === 'object' && value !== null ? JSON.stringify(value) : (value ?? '')).replaceAll('"', '""') + '"';
-            const text = names.map(cell).join(',') + '\r\n' + names.map(name => cell(record[name])).join(',') + '\r\n';
+            const text = names.map(csvCell).join(',') + '\r\n' + names.map(name => csvCell(record[name])).join(',') + '\r\n';
             const link = h('a', {href: URL.createObjectURL(new Blob([text], {type: 'text/csv'})), download: (record.label || kind + '-connector').replace(/[^\w.-]+/g, '_') + '.csv'});
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -872,7 +882,7 @@ SynthUi.page('connectors', ctx => {
             if (['id', 'api_key_id', 'local_api_key_id'].includes(name)) return;
             const field = writable.get(name);
             if (!field) throw new Error('unsupported column ' + name);
-            const raw = rows[1][index];
+            const raw = csvUnprefix(rows[1][index]);
             const type = typeOf(field);
             if (raw.trim() === '') { if (field.nullable) values[name] = null; return; }
             if (field.db_type === 'json') { try { values[name] = JSON.parse(raw); } catch { throw new Error('invalid JSON in ' + name); } return; }

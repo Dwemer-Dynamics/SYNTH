@@ -58,10 +58,28 @@ final class ServerLogReader
     {
     }
 
-    /** The reader over this installation's log/ folder. */
+    /**
+     * Resolves this server's runtime log directory: the folder of PHP's error_log when that is an absolute
+     * php-errors.log path (as set by distro-deploy.sh, synth-init, or an isolated lab/test runtime), else this
+     * installation's server/log/ folder.
+     */
+    public static function directory(): string
+    {
+        $file = ini_get('error_log');
+        if (is_string($file) && str_starts_with($file, '/') && basename($file) === 'php-errors.log') {
+            $dir = dirname($file);
+            if ($dir !== '' && is_dir($dir)) {
+                return $dir;
+            }
+        }
+
+        return dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'log';
+    }
+
+    /** The reader over this installation's runtime log directory. */
     public static function forInstallation(): self
     {
-        return new self(dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'log');
+        return new self(self::directory());
     }
 
     /**

@@ -11,6 +11,7 @@ namespace Synth\Managers\ContextManager;
 use DateTimeImmutable;
 use DateTimeZone;
 use Synth\Core\Entities\System\ContextEvent;
+use Synth\Lib\CsvSafety;
 
 final class AdventureJournal
 {
@@ -75,8 +76,10 @@ final class AdventureJournal
         foreach ($day === null ? array_column($this->days(), 'day') : [$day] as $number) {
             $chapter = $this->chapter($number);
             foreach ($chapter['events'] as $event) {
-                fputcsv($out, [$chapter['day'], $chapter['date'], $event['time'], $event['type'], $event['text'], $event['people'],
-                    $event['location']], ',', '"', '');
+                fputcsv($out, array_map(
+                    static fn (int|string $value): string => CsvSafety::guard((string) $value),
+                    [$chapter['day'], $chapter['date'], $event['time'], $event['type'], $event['text'], $event['people'], $event['location']]
+                ), ',', '"', '');
             }
         }
     }

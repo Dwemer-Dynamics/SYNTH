@@ -20,8 +20,10 @@ extension files.
 
 ## Settings (API 1.4)
 
-`ExtensionSettings` checks, reads, saves, migrates and lays out every extension's settings in one place
-(shared by the Web UI Server Plugins page and the in-game Plugins window).
+`ExtensionSettings` and `SettingsInvalidException` are the single place that checks, reads, saves, migrates and lays
+out every extension's settings, shared by the Web UI **Server Plugins** page (`window.SynthPluginSettings`) and the
+in-game **Plugins** window. Declare settings once in `extension.json` — do not embed a duplicate settings form inside a
+`web/` page.
 
 Each key in `settings` is lowercase `snake_case` (at most 64 characters) and declares:
 
@@ -39,12 +41,24 @@ Each key in `settings` is lowercase `snake_case` (at most 64 characters) and dec
 | `ingame` | Boolean, default `true`. `false` omits the setting from `?for=game` forms only. |
 | `renamed_from` | List of 1–8 undeclared old `snake_case` names (no collisions across settings). Old saved values migrate once when they fit; undeclared saved keys are dropped on migration. |
 
-`secret` settings are write-only: `ExtensionSettings::form()` returns `value: null` and `is_set: bool`,
-non-secret sync snapshots (`syncSnapshot()`) omit secret keys, and `plugin.settings.changed` carries secret
-names in `changed` while stripping their values from `old` and `new`.
+### Secrets, resets, validation and `SettingsChanged`
 
-`php bin/extensions.php validate` prints non-fatal Title Case warnings from `ExtensionSettings::labelWarnings()`
-and exits 0 when only warnings are present.
+- **Reading in PHP**: Call `$context->setting('<name>')` (`ExtensionContext`) to read the effective stored value (after
+  `renamed_from` migration, falling back to the manifest `default`). Undeclared names return `null`.
+- **Write-only secrets**: `secret` settings are never returned in `ExtensionSettings::form()` (`value: null`, `is_set: bool`),
+  are omitted from `?fields=sync` (`syncSnapshot()`), and have their values stripped from `old` and `new` in
+  `plugin.settings.changed` (the secret's key name still appears in `changed`). Sending a non-empty string replaces the
+  stored secret, sending `null` clears it, and omitting the key keeps the existing stored secret untouched.
+- **Reset to default & per-field errors**: `PATCH /api/v1/extensions/{id}/settings?for=web|game` accepts a partial JSON
+  object (`null` resets a setting to its declared default or clears a secret). Invalid patches throw
+  `SettingsInvalidException`, write nothing, and return HTTP `400` with per-field messages in `fields`.
+- **Title Case guidance**: Keep `label` and `group` strings in Title Case. `php bin/extensions.php validate` prints
+  non-fatal Title Case warnings from `ExtensionSettings::labelWarnings()` and exits `0` when only warnings are present.
+- **Change notifications (`SettingsChanged`)**: `ExtensionManager::saveSettings()` persists the patch, fires the
+  owner-only inline `plugin.settings.changed` hook (`changed`, non-secret `old`/`new`), and publishes a best-effort
+  `extensions.settings_changed` wake hint (`NotifyHint`) so in-game `ingame_page` views and the game client refresh
+  settings live. On two-machine LAN setups, settings writes require `X-Synth-Request: plugins` and pass the same-origin
+  browser guard while allowing game-host calls.
 
 Optional top-level manifest fields in API 1.4:
 

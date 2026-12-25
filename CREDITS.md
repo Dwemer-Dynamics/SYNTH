@@ -43,4 +43,9 @@ Full per-component licence tables and notices:
 - Game plugins (`SYNTH.dll`, `SYNTHVR.dll` and game files): [client/THIRD_PARTY_NOTICES.md](client/THIRD_PARTY_NOTICES.md)
 - Server: [server/THIRD_PARTY_NOTICES.md](server/THIRD_PARTY_NOTICES.md)
 
+Bundled Fallout 4 World Knowledge summaries, character and creature biographies, quest-stage summaries and item
+descriptions are adapted in part from [The Fallout Wiki](https://fallout.wiki/) (CC BY-SA 4.0) and Fallout Wiki on
+Fandom (CC BY-SA 3.0); derived adaptations remain under CC BY-SA 4.0 with per-entry source URLs and revision links
+listed in [server/THIRD_PARTY_NOTICES.md](server/THIRD_PARTY_NOTICES.md) and `server/data/*_attribution.md`.
+
 SYNTH itself is licensed under the GNU General Public License, version 3. See [LICENSE](LICENSE).

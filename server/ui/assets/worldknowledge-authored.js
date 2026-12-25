@@ -296,9 +296,14 @@ SynthUi.page('worldknowledge-authored', ctx => {
     removeOneBtn.addEventListener('click', () => previewRemove('one'));
     removeAllBtn.addEventListener('click', () => previewRemove('all'));
 
-    // 4. Non-mutating Legacy CSV / JSON Converter
+    // 4. Non-mutating Older CSV / JSON Converter
     legacyFile.addEventListener('change', () => {
         selectedLegacyFile = legacyFile.files?.[0] || null;
+        if (selectedLegacyFile && selectedLegacyFile.size > 67108864) {
+            selectedLegacyFile = null;
+            status(notice, 'Choose a file no larger than 64 MiB.', 'error');
+            return;
+        }
         if (selectedLegacyFile && selectedLegacyFile.name.toLowerCase().endsWith('.json')) {
             legacyFormat.value = 'json';
         } else if (selectedLegacyFile && selectedLegacyFile.name.toLowerCase().endsWith('.csv')) {
@@ -313,13 +318,13 @@ SynthUi.page('worldknowledge-authored', ctx => {
             docText = await selectedLegacyFile.text();
         }
         if (!docText) {
-            status(notice, 'Choose a legacy CSV/JSON file or paste legacy text first.', 'error');
+            status(notice, 'Choose a CSV or JSON file or paste text to convert first.', 'error');
             return;
         }
         const fmt = legacyFormat.value === 'json' ? 'json' : 'csv';
         busy = true;
         syncButtons();
-        status(notice, `Converting legacy ${fmt.toUpperCase()} document (non-mutating)…`);
+        status(notice, `Converting ${fmt.toUpperCase()} file for review…`);
         try {
             const res = await api.json(url.edit('/worldknowledge-custom-transfer/legacy/review'), {
                 method: 'POST',
@@ -334,14 +339,14 @@ SynthUi.page('worldknowledge-authored', ctx => {
                 'data-legacy-download-additions': '',
                 text: `Download Native Additions JSON (${Number(s.additions || 0)})`,
             });
-            dlAdditions.addEventListener('click', () => downloadJson('worldknowledge-legacy-additions.json', String(res.document || '{}')));
+            dlAdditions.addEventListener('click', () => downloadJson('worldknowledge-converted-additions.json', String(res.document || '{}')));
 
             const dlReview = h('button', {
                 type: 'button',
                 'data-legacy-download-review': '',
                 text: `Download Manual Review JSON (${Number(s.review || 0)})`,
             });
-            dlReview.addEventListener('click', () => downloadJson('worldknowledge-legacy-review.json', String(res.review_document || '{}')));
+            dlReview.addEventListener('click', () => downloadJson('worldknowledge-conversion-human-review.json', String(res.review_document || '{}')));
 
             let reviewItems = [];
             try {
@@ -351,7 +356,7 @@ SynthUi.page('worldknowledge-authored', ctx => {
                 reviewItems = [];
             }
 
-            openReview('Legacy Conversion Result (No Database Changes Made)', [
+            openReview('Review Conversion (No Database Changes Made)', [
                 h('div', {class: 'wk-stat-grid'},
                     statBox('Catalog Baseline', res.catalog_version || '—', true),
                     statBox('Ready Native Additions', Number(s.additions || 0).toLocaleString()),
@@ -367,11 +372,11 @@ SynthUi.page('worldknowledge-authored', ctx => {
                     ))
                 ) : h('p', {class: 'synth-muted', text: 'All converted entries are clean and ready for native JSON import.'}),
             ]);
-            status(notice, `Legacy conversion finished: ${s.additions || 0} additions, ${s.review || 0} for manual review. No database rows were modified.`);
-            toast('Legacy conversion ready for download.');
+            status(notice, `Conversion complete: ${s.additions || 0} additions, ${s.review || 0} for manual review. No database rows were modified.`);
+            toast('Conversion ready for download.');
         } catch (err) {
             if (err?.name === 'AbortError') return;
-            status(notice, err?.message || 'Legacy conversion failed.', 'error');
+            status(notice, err?.message || 'Conversion failed.', 'error');
         } finally {
             busy = false;
             syncButtons();

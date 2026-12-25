@@ -144,4 +144,21 @@ final class ServerLogsTest extends TestCase
             }
         }
     }
+
+    public function testDirectoryPrefersPhpErrorLogFolderWhenConfigured(): void
+    {
+        $previous = ini_get('error_log');
+        try {
+            ini_set('error_log', $this->dir . '/php-errors.log');
+            self::assertSame($this->dir, ServerLogReader::directory());
+
+            ini_set('error_log', '');
+            self::assertSame(
+                dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'log',
+                ServerLogReader::directory()
+            );
+        } finally {
+            ini_set('error_log', is_string($previous) ? $previous : '');
+        }
+    }
 }

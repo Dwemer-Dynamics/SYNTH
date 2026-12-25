@@ -16,11 +16,13 @@ Release date: `2026-12-24`
 ### Server
 
 - Debian 13 (trixie) with PHP 8.4 (recommended; `composer.json` supports PHP 8.2+ at or above the patched runtime
-  security floor documented in [server/install.txt](server/install.txt)).
+  security floor documented in [server/install.txt](server/install.txt)), including `php-zip`, `pcntl`/`posix` (CLI),
+  and `ffmpeg` (for voice-sample conversion, TTS transcoding and music previews).
 - PostgreSQL 17 with the `pgvector` and `pg_trgm` extensions, using a UTF-8 database (`synth`).
 - Apache 2.4 (`mod_rewrite`, plus `mod_proxy`, `mod_proxy_http`, and `mod_proxy_wstunnel` when proxying WebSockets).
 - Composer (for installing locked production PHP dependencies).
-- Full setup steps: [server/install.txt](server/install.txt).
+- DwemerDistro deploys SYNTH automatically via `server/bin/distro-deploy.sh` and `/etc/init.d/synth`; for manual
+  setups, see [server/install.txt](server/install.txt).
 
 ### Fallout 4 (Flat)
 
@@ -68,6 +70,11 @@ Open the server dashboard from a browser at `https://<server-host>/synth/ui/` (o
 for LAN HTTP dashboard access). If you open the dashboard by a custom hostname instead of an IP address or localhost,
 add that hostname to `$SYNTH_ALLOWED_HOSTS` in `server/conf/conf.php` (or the `SYNTH_ALLOWED_HOSTS` environment
 variable). See [server/install.txt](server/install.txt), section 7.
+
+Anyone who can reach port 8087 (or any proxy fronting `/synth`) has full control of SYNTH. They can change any setting,
+use the API keys saved in it and install server extensions, which run code on the server. Expose port 8087 only on a
+trusted network, bound and firewalled in the web server and host firewall (see section 7 of
+[server/install.txt](server/install.txt)).
 
 ## Upgrading to 1.0.0 (No-Wipe Upgrade)
 
