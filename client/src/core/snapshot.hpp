@@ -199,6 +199,28 @@ struct LocationAncestry final {
     bool operator==(const LocationAncestry&) const = default;
 };
 
+// The player's live standing with one of the four major Fallout4.esm factions (context.player_standing.v1).
+// An empty optional was not readable on this runtime.
+enum class StandingFaction : std::uint8_t { brotherhood_of_steel, institute, railroad, minutemen };
+
+struct FactionStanding final {
+    StandingFaction faction{};
+    std::optional<bool> member;
+    // Brotherhood of Steel only: the BoSPlayerRank global.
+    std::optional<std::uint8_t> rank;
+    bool hostile{};
+};
+
+[[nodiscard]] constexpr std::string_view standing_faction_name(StandingFaction faction) noexcept {
+    switch (faction) {
+    case StandingFaction::brotherhood_of_steel: return "brotherhood_of_steel";
+    case StandingFaction::institute: return "institute";
+    case StandingFaction::railroad: return "railroad";
+    case StandingFaction::minutemen: return "minutemen";
+    }
+    return {};
+}
+
 struct WorldState final {
     std::string location;
     std::string cell;
@@ -209,6 +231,8 @@ struct WorldState final {
     std::optional<SceneIdentity> scene;
     std::optional<LocationIdentity> location_ref;
     std::optional<LocationAncestry> location_ancestry;
+    // The player's live faction standing, read with the scene; empty on bootstrap and isolated captures.
+    std::vector<FactionStanding> player_standing;
 };
 
 struct LoadedPlugin final {
