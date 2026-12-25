@@ -4,7 +4,7 @@
   "catalog_version": "content-v8-2026-12-24",
   "display_name": "SYNTH Fallout 4 public Commonwealth and DLC catalog",
   "csv_file": "fallout_worldknowledge_parity_v1.csv",
-  "checksum_sha256": "ed136c52393b06093af97c400d5512e89c62d0babb78ed2945e1b0165d13ce83",
+  "checksum_sha256": "1cf39543bdab461f3d50a0d9e15af7f3c6944ea812487f7cd6fa778892a42037",
   "row_count": 1125,
   "source_snapshot": {
     "file": "fallout_worldknowledge_sources.jsonl",

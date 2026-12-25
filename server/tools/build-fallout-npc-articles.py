@@ -25,9 +25,6 @@ TIES_FILE = 'fallout_worldknowledge_ties.json'
 FIELDS = ['topic', 'aliases', 'topic_desc', 'knowledge_class', 'topic_desc_basic', 'knowledge_class_basic', 'tags', 'category']
 BASE_TAGS = ['fallout four', 'person knowledge']
 CLOSING = 'Present whereabouts and attitude toward a particular visitor come from the current encounter.'
-LOST = {'fo4_jackson_automatron', 'fo4_zoe_automatron', 'fo4_liza_automatron', 'fo4_shades_automatron',
-        'fo4_hurtz', 'fo4_porter_automatron', 'fo4_turing'}
-LOST_CLOSING = "Ada's memories are the main surviving account of the caravan."
 # Pack templates without an authored article in fallout_npc_articles.py, with the reason.
 EXCLUDED = {
     'fo4_trudy': 'subject-bound person article (fallout_npc_lore_articles.jsonl)',
@@ -204,7 +201,7 @@ def build_rows(root, base_rows, vocabulary, lore_topics):
         for tag in tags:
             if tag != tag.lower() or not 2 <= len(tag.split()) <= 5 or not TAG_RE.match(tag):
                 fail(f'{topic}: invalid tag {tag}')
-        advanced = entry['advanced'] + ' ' + (LOST_CLOSING if entry['keys'][0] in LOST else CLOSING)
+        advanced = entry['advanced'] + ' ' + CLOSING
         basic = entry['basic']
         if not 40 <= len(advanced.split()) <= 280 or not 20 <= len(basic.split()) <= 220:
             fail(f'{topic}: article length outside bounds ({len(basic.split())}/{len(advanced.split())} words)')

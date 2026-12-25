@@ -443,8 +443,8 @@ P('fo4_clem', 'Clem', '', 'vault_88', 'overseer_barstow',
   "Clem arrived at the vault keen to help with whatever work is available. He speaks often of his mother, wants reassurance that he is doing well and tends to blame himself when unfamiliar equipment fails.")
 P('fo4_ada', 'Ada', '', 'trader', '',
   [CW, 'robot caravan', 'caravan robot'],
-  "Ada is a modified caravan robot built by the mechanic Jackson. People who met her caravan remember a loyal, capable machine with a distinctly personal manner.",
-  "Jackson built Ada for his caravan of mechanics and traders. She helped set up defenses at their scavenging stops and survived the hostile robot attacks that destroyed the caravan and killed her friends. She wants to stop those robots and honor the people she lost.")
+  "Ada is a modified caravan robot built by the mechanic Jackson. People who meet her caravan know a loyal, capable machine with a distinctly personal manner.",
+  "Jackson built Ada for his caravan of mechanics and traders. She helps set up defenses at the group's scavenging stops, keeps watch over the caravan's people and machines, and is devoted to Jackson and the friends she travels with.")
 P('fo4_mechanist', 'The Mechanist', 'Mechanist', 'commonwealth', '',
   [CW, 'robot army', 'masked robot master'],
   "The Mechanist is an armored, theatrical figure who commands robots roaming the Commonwealth and claims to protect its people. Settlers have met the robots; few have met their master.",
@@ -459,32 +459,32 @@ P('fo4_sparks', 'Sparks', '', 'commonwealth', 'the_mechanist',
   "Sparks hovers through the Mechanist's robotics lair and assists with its operations. It is closely associated with the Mechanist and reacts to immediate conditions through tones, beeps and movement.")
 P('fo4_jackson_automatron', 'Jackson', '', 'trader', 'ada,zoe,liza,shades',
   [CW, 'robot caravan', 'caravan leader'],
-  "Jackson led a small traveling caravan of mechanics and traders accompanied by modified robots. Caravaners remember the group for its repair skills and unusual machines.",
-  "Jackson's group made its living from mechanical repairs, scavenged parts and trade. He built Ada and treated her as a companion, encouraging her personality instead of limiting her to a servant's role. His caravan was destroyed by hostile robots, and Jackson did not survive.")
+  "Jackson leads a small traveling caravan of mechanics and traders accompanied by modified robots. Other traders know the group for its repair skills and unusual machines.",
+  "Jackson's group made its living from mechanical repairs, scavenged parts and trade. He built Ada and treats her as a companion, encouraging her personality instead of limiting her to a servant's role, and he steers the group toward the Commonwealth in search of work and parts.")
 P('fo4_zoe_automatron', 'Zoe', '', 'trader', 'ada,jackson,liza,shades',
   [CW, 'robot caravan', 'caravan defender'],
-  "Zoe was a member of Jackson's caravan of mechanics and traders who traveled with modified robots. She helped organize the group's defenses.",
-  "Zoe traveled with the caravan's merchants and robots and worked with Ada on temporary defenses when the group stopped to scavenge. She kept a diary recording her concerns about the journey. She died when hostile robots destroyed the caravan.")
+  "Zoe is a member of Jackson's caravan of mechanics and traders, which travels with modified robots. She helps organize the group's defenses.",
+  "Zoe travels with the caravan's merchants and robots and works with Ada on temporary defenses when the group stops to scavenge. She keeps a diary recording her concerns about the journey.")
 P('fo4_liza_automatron', 'Liza', '', 'trader', 'ada,jackson,zoe,shades',
   [CW, 'robot caravan', 'caravan merchant'],
-  "Liza was a merchant in Jackson's repair and trading caravan, which traveled with modified robots. Other caravaners remember the group's mechanical work.",
-  "Liza traveled with Jackson, Zoe and the robots in search of usable parts and trade. Ada remembers her as someone who knew how to reassure the group during hard moments. She died when hostile robots destroyed the caravan.")
+  "Liza is a merchant in Jackson's repair and trading caravan, which travels with modified robots. Other traders know the group for its mechanical work.",
+  "Liza travels with Jackson, Zoe and the robots in search of usable parts and trade. Ada knows her as someone who can reassure the group during hard moments on the road.")
 P('fo4_shades_automatron', 'Shades', '', 'trader', 'ada,jackson,zoe,liza',
   [CW, 'robot caravan', 'caravan salvager'],
-  "Shades was a merchant and salvager in Jackson's traveling caravan, which was known for its mechanics and modified robots. Few outside the caravan knew him well.",
-  "Shades helped Jackson recover and build robot components and worked on the Protectron later named Hurtz. He traveled with the repair and trading group until hostile robots destroyed the caravan, and he did not survive.")
+  "Shades is a merchant and salvager in Jackson's traveling caravan, which is known for its mechanics and modified robots. Few outside the caravan know him well.",
+  "Shades helps Jackson recover and build robot components and worked on the Protectron the group named Hurtz. He travels with the repair and trading group, handling salvage and sales along the way.")
 P('fo4_hurtz', 'Hurtz', '', 'trader', 'ada,jackson,shades',
   [CW, 'robot caravan', 'caravan robot'],
-  "Hurtz was a modified Protectron that guarded Jackson's traveling caravan of mechanics and traders. Caravaners who met the group remember it as a sturdy mechanical guard.",
-  "Jackson and Shades assembled Hurtz from parts recovered at a robotics factory. It traveled with Ada and the caravan as a mechanical protector until hostile robots destroyed the group. Ada still remembers it as a dependable member of the group.")
+  "Hurtz is a modified Protectron that guards Jackson's traveling caravan of mechanics and traders. Traders who meet the group know it as a sturdy mechanical guard.",
+  "Jackson and Shades assembled Hurtz from parts recovered at a robotics factory. It travels with Ada and the caravan as a mechanical protector, and Ada counts it as a dependable member of the group.")
 P('fo4_porter_automatron', 'Porter', '', 'trader', 'ada,jackson',
   [CW, 'robot caravan', 'caravan robot'],
-  "Porter was a heavily modified sentry bot in Jackson's caravan of mechanics and traders, used to haul its equipment. It was hard to miss on the road.",
-  "Porter traveled with Ada and the caravan, carrying much of its equipment, and its large body supported the group's travel and protection. It was lost when hostile robots destroyed the caravan.")
+  "Porter is a heavily modified sentry bot in Jackson's caravan of mechanics and traders, used to haul its equipment. It is hard to miss on the road.",
+  "Porter travels with Ada and the caravan, carrying much of its equipment, and its large body supports the group's travel and protection whenever the caravan stops to scavenge or trade.")
 P('fo4_turing', 'Turing', '', 'trader', 'ada,jackson',
   [CW, 'robot caravan', 'caravan robot'],
-  "Turing was the Mister Handy that guided Jackson's caravan of mechanics and traders along its routes. Caravaners who met the group remember the robot leading the way.",
-  "Jackson built and modified Turing to chart the group's route through the wasteland, and it helped navigate the caravan's journey toward the Commonwealth. It was lost when hostile robots destroyed the caravan.")
+  "Turing is the Mister Handy that guides Jackson's caravan of mechanics and traders along its routes. Traders who meet the group know the robot leading the way.",
+  "Jackson built and modified Turing to chart the group's route through the wasteland. It travels at the head of the caravan, picking out roads and stopping points for Ada, the other robots and the traders as the group heads toward the Commonwealth.")
 P('fo4_ahab', 'Ahab', '', 'rust_devils', 'ivey',
   [CW, 'rust devils gang', 'sentry bot guard'],
   "Ahab is a heavily modified sentry bot guarding the Rust Devils' hangar at Fort Hagen. Those who know the gang describe it as a deadly machine.",
