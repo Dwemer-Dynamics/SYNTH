@@ -321,7 +321,7 @@ inline constexpr Setting behavior_page[] = {
      "RpgEvents", "CombatBarkPeriodSeconds", SettingKind::integer, 5, 120, 5},
     {"Companion Combat Comments", "After combat, let one following companion who fought nearby comment (flat).",
      "RpgEvents", "CompanionCombatComments", SettingKind::toggle},
-    {"Companion Orders", "Flat only. Let an NPC follow you, stop following or take a seat when it agrees in conversation.",
+    {"Companion Orders", "Flat + VR. Let an NPC follow you, stop following, change pace, take a seat, or enter/exit power armor when it agrees in conversation.",
      "Actions", "CompanionOrders", SettingKind::toggle},
     {"NPC Uses PipVision", "Flat only. Let an NPC you ask what it sees take one PipVision picture and answer about it. "
      "Each look is one extra vision model call.",

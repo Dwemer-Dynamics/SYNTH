@@ -91,7 +91,7 @@
                     ["RpgEvents.CombatBarksEnabled", "Enable Combat Barks", "toggle", "Lets nearby AI NPCs call out during combat."],
                     ["RpgEvents.CombatBarkPeriodSeconds", "Combat Bark Cooldown", "integer", "Minimum seconds between combat callouts. Raise for quieter fights.", 5.0, 120.0, 5.0],
                     ["RpgEvents.CompanionCombatComments", "Companion Combat Comments", "toggle", "Lets a following companion remark after a fight ends. Flatscreen only."],
-                    ["Actions.CompanionOrders", "Companion Orders", "toggle", "Lets NPCs follow you, stop following, or take a seat when they agree in conversation. Flatscreen only."],
+                    ["Actions.CompanionOrders", "Companion Orders", "toggle", "Flat + VR. Lets NPCs follow you, stop following, change pace, take a seat, or enter/exit power armor when they agree in conversation."],
                     ["Actions.UsePipVision", "NPC Uses PipVision", "toggle", "Lets an NPC look at your screen when you ask what they see. Uses a vision model call. Flatscreen only."]
                 ]
             }

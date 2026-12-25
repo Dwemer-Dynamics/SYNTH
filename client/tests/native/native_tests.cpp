@@ -2,6 +2,8 @@
 #include "client/action_inventory.hpp"
 #include "client/actor_locks.hpp"
 #include "client/automatic_activation.hpp"
+#include "client/connection_notice.hpp"
+#include "client/menu_bridge_codec.hpp"
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -2979,6 +2981,124 @@ void test_p2_c2_plugin_sync_external_api_v5_and_allowlist() {
     CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/plugin/BAD/web/index.php?synth_embed=1"));
 }
 
+void test_p3_c1_client_polish_and_lifecycle() {
+    using namespace synth;
+
+    // 1. ConnectionNotice names BaseUrl (Server Address) and SYNTH_custom.ini / SYNTH.ini with zero upstream leakage.
+    {
+        const std::string_view unreachable{client::ConnectionNotice::unreachable};
+        const std::string_view still_down{client::ConnectionNotice::still_down};
+        for (const auto msg : {unreachable, still_down}) {
+            CHECK(msg.find("BaseUrl") != std::string_view::npos);
+            CHECK(msg.find("Server Address") != std::string_view::npos);
+            CHECK(msg.find("SYNTH_custom.ini") != std::string_view::npos);
+            CHECK(msg.find("SYNTH.ini") != std::string_view::npos);
+            CHECK(msg.find("ApiUrl") == std::string_view::npos);
+            CHECK(msg.find("chim.ini") == std::string_view::npos);
+            CHECK(msg.find("SKSE") == std::string_view::npos);
+        }
+    }
+
+    // 2. MenuBridgeCodec advertises and routes 'plugins' (not leftover 'serverPlugins').
+    {
+        using Codec = client::MenuBridgeCodec;
+        using Host = Codec::HostAction;
+        using core::ActorSnapshot;
+        using core::Game;
+        using core::RuntimeGeneration;
+        using core::RuntimeSnapshot;
+        using core::RuntimeVariant;
+        using core::SceneIdentity;
+        using core::UnitVector3;
+        using core::WorldPose;
+        using core::WorldState;
+
+        const auto gen = RuntimeGeneration::from_value(77);
+        core::CancellationSource owner{gen};
+        ActorSnapshot player{0x14, "Nate", {0, 0, 0}, "Fallout4.esm", "save-p3"};
+        ActorSnapshot npc{0x1A4D7, "Preston", {10, 0, 0}, "Fallout4.esm", "save-p3", true};
+        WorldState world{"Sanctuary", "SanctuaryExt", "Commonwealth", "Clear", false, 100,
+                         SceneIdentity{0x100, 0x3C, "Fallout4.esm", "Fallout4.esm"}};
+        WorldPose pose{{0, 0, 0}, UnitVector3::from({0, 1, 0}), UnitVector3::from({0, 0, 1})};
+        RuntimeSnapshot scene{Game::fallout4, RuntimeVariant::flat, gen, 1, core::SnapshotClock::now(),
+                              pose, std::nullopt, std::nullopt, std::nullopt, std::move(player), {npc}, 100, world};
+        const std::array<Codec::Row, 1> rows{{{0x1A4D7, "Preston", "Companion", true}}};
+
+        Codec codec;
+        CHECK(codec.ready(R"({"version":1,"page":"1-2-3-4","action":"ready","nonce":"n1"})", "n1"));
+        Codec::Permissions perms{};
+        perms.chat = true;
+        perms.dashboard = true;
+        const auto opened = codec.open(scene, owner.token(), "tok-p3", rows, perms, true);
+        CHECK(!opened.empty());
+        const auto parsed = json::parse(opened);
+        const auto& caps = parsed.find("capabilities")->as_array();
+        const auto has_cap = [&](std::string_view cap) {
+            return std::ranges::any_of(caps, [&](const auto& v) { return v.is_string() && v.as_string() == cap; });
+        };
+        CHECK(has_cap("plugins"));
+        CHECK(!has_cap("serverPlugins"));
+
+        const auto serial = codec.opening().serial;
+        const auto make_cmd = [&](std::string_view action, std::uint64_t req) {
+            return std::string{R"({"version":1,"page":"1-2-3-4","token":"tok-p3","generation":"77","opening":")"} +
+                std::to_string(serial) + R"(","request":)" + std::to_string(req) +
+                R"(,"action":")" + std::string{action} + R"("})";
+        };
+        // Legacy 'serverPlugins' is refused without closing the opening.
+        const auto legacy = codec.command(scene, make_cmd("serverPlugins", 1));
+        CHECK(legacy.host == Host::none && !legacy.closed);
+        // Renamed 'plugins' routes to HostAction::plugins and closes the opening.
+        const auto renamed = codec.command(scene, make_cmd("plugins", 2));
+        CHECK(renamed.host == Host::plugins && renamed.closed);
+    }
+
+    // 3. PluginSync::clear_cache() clears snapshot, settings, status, and pending notifications
+    //    while preserving registered native listeners, and re-baselines cleanly on the next snapshot.
+    {
+        auto& sync = PluginSync::get();
+        sync.reset_for_test();
+        int listener_calls = 0;
+        auto cb = [](const SynthPluginSettingsChangedV5*, void* ctx) {
+            ++(*static_cast<int*>(ctx));
+        };
+        CHECK(sync.register_listener("sample-mod", cb, &listener_calls) == SYNTH_EXTERNAL_ACCEPTED);
+
+        const auto snap1 = json::parse(R"({
+            "ok": true,
+            "status": {"sample-mod": {"enabled": true, "state": "enabled", "version": "1.0.0"}},
+            "settings": {"sample-mod": {"greeting": "Hi"}}
+        })");
+        const auto snap2 = json::parse(R"({
+            "ok": true,
+            "status": {"sample-mod": {"enabled": true, "state": "enabled", "version": "1.0.0"}},
+            "settings": {"sample-mod": {"greeting": "Bye"}}
+        })");
+        CHECK(sync.apply_sync_snapshot(snap1).empty());
+        CHECK(sync.has_snapshot());
+        CHECK(sync.apply_sync_snapshot(snap2).size() == 1);
+        CHECK(sync.plugin_setting("sample-mod", "greeting") == "Bye");
+
+        // Clear cache on session retirement / BaseUrl change / save load.
+        sync.clear_cache();
+        CHECK(!sync.has_snapshot());
+        CHECK(!sync.is_plugin_enabled("sample-mod"));
+        CHECK(sync.plugin_version("sample-mod").empty());
+        CHECK(sync.plugin_setting("sample-mod", "greeting").empty());
+        CHECK(sync.take_pending_notifications().empty());
+
+        // First snapshot after clear_cache() establishes a fresh baseline (no spurious diff),
+        // while the registered listener remains active for subsequent changes.
+        CHECK(sync.apply_sync_snapshot(snap1).empty());
+        CHECK(sync.has_snapshot());
+        CHECK(sync.plugin_setting("sample-mod", "greeting") == "Hi");
+        CHECK(sync.apply_sync_snapshot(snap2).size() == 1);
+        for (const auto& note : sync.take_pending_notifications()) sync.dispatch_listeners(note);
+        CHECK(listener_calls == 1);
+        sync.reset_for_test();
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -3003,6 +3123,7 @@ int main() {
         test_a108_4_vr_talking_objects_and_diary_audio();
         test_p2_c1_prisma_settings_version_and_catalog_order();
         test_p2_c2_plugin_sync_external_api_v5_and_allowlist();
+        test_p3_c1_client_polish_and_lifecycle();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

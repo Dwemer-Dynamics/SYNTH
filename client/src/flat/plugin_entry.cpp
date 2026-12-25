@@ -47,6 +47,7 @@
 #include "features/bgl/BglCourierFees.h"
 #include "features/bgl/BglLetterInbox.h"
 #include "features/plugins/ModEvents.h"
+#include "features/plugins/PluginSync.h"
 #include "fallout/commonlib_papyrus_api.hpp"
 #include "fallout/commonlib_save_context.hpp"
 #include "fallout/commonlib_message_box.hpp"
@@ -498,6 +499,7 @@ void retire_session(bool discard_speech = false) noexcept {
     flat_menu::recent::close();
     flat_plugins_view::close();
     flat_server_page::close();
+    synth::PluginSync::get().clear_cache();
     cancel_control_wait();
     drop_pip_vision_capture();
     synth::ui::Chatbox::set_voice_session_available(false);
@@ -573,6 +575,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatAttackAction::retire();
     synth::adapters::commonlib::FlatNpcAction::retire();
     synth::adapters::commonlib::FlatOrderAction::retire();
+    synth::adapters::commonlib::PowerArmorOrder::clear();
     synth::adapters::commonlib::clear_pending_travel_to();
     synth::adapters::commonlib::FlatGiftMenu::retire();
     synth::adapters::commonlib::FlatConversationApproach::retire();
@@ -720,7 +723,12 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
             REX::WARN("SYNTH configuration reload rejected: {}", loaded->error);
             return;
         }
+        const std::string previous_url = local_configuration ? local_configuration->server.base_url
+            : (session ? session->configuration().server.base_url : std::string{});
         local_configuration = std::move(loaded->configuration);
+        if (local_configuration && local_configuration->server.base_url != previous_url) {
+            synth::PluginSync::get().clear_cache();
+        }
         if (!session && runtime_disabled && local_configuration->runtime.enabled) runtime_disabled = false;
         if (session) {
             session->cancel_voice_capture();
@@ -1028,8 +1036,8 @@ void pump_runtime_impl(bool& dub_checked) {
         const auto notice = std::exchange(connection_warning, {});
         const auto headline = notice == synth::client::ConnectionNotice::unreachable ? "Can't reach the SYNTH server."
                                                                                      : "The SYNTH server is still not reachable.";
-        const auto body = std::string{headline} + "\nServer Address: " + watched->base_url +
-            "\n\nStart the SYNTH server and check the Server Address.";
+        const auto body = std::string{headline} + "\nServer Address (BaseUrl): " + watched->base_url +
+            "\n\nStart the SYNTH server and check BaseUrl (Server Address) in SYNTH Settings, or in F4SE/Plugins/SYNTH_custom.ini / SYNTH.ini (in MO2 it may be in the Overwrite folder).";
         // Only OK: the box tells, the connection monitor keeps checking and reports the return on the HUD.
         connection_box_shown = synth::adapters::commonlib::show_message_box("SYNTH Connection Warning", body, {"OK"}, [](std::uint8_t) {});
         if (!connection_box_shown) present_notification(notice);
@@ -1911,7 +1919,7 @@ void pump_runtime_impl(bool& dub_checked) {
             const bool lifeDashboard = request->kind == Kind::server_life || request->kind == Kind::server_life_history;
             if (lifeDashboard || request->kind == Kind::server_home || request->kind == Kind::server_player ||
                 request->kind == Kind::server_narrators || request->kind == Kind::server_narrator_diary ||
-                request->kind == Kind::server_plugins) {
+                request->kind == Kind::plugins) {
                 // Consume once after close. Never defer a browser launch across a focus change.
                 const auto& opening = request->target.session;
                 if (was_open && !flat_menu::captures_input() && !opening.is_cancelled() &&
@@ -1920,7 +1928,7 @@ void pump_runtime_impl(bool& dub_checked) {
                     !synth::ui::ControlMenu::is_open() && session->connection_ready()) {
                     using Page = synth::client::PluginSession::DashboardPage;
                     if (lifeDashboard && !session->background_life_allowed()) return;
-                    if (request->kind == Kind::server_plugins) {
+                    if (request->kind == Kind::plugins) {
                         if (!flat_plugins_view::open(session->server_base_url(), session->server_connect_timeout_ms(), menu_generation))
                             session->open_control_panel(Page::plugins);
                         return;
@@ -2815,6 +2823,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         synth::HeadTracking::get().forgetAll();
         synth::NpcTravel::get().reset();
         synth::CharacterPlacement::get().reset();
+        synth::PluginSync::get().clear_cache();
         synth::core::object_npc_store().clear();
         synth::adapters::commonlib::save_context_store.begin_load();
         // A load moves time and the player; the fast-travel sample must not compare across it.
@@ -2850,6 +2859,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         return;
     case F4SE::MessagingInterface::kNewGame: {
         drop_pip_vision_capture();
+        synth::PluginSync::get().clear_cache();
         synth::core::object_npc_store().clear();
         synth::adapters::FlatWorldEvents::reset();
         synth::adapters::FlatDetailEvents::reset();

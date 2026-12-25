@@ -42,7 +42,7 @@ constexpr std::size_t kMaxCommandBytes = 64U * 1024U;
 constexpr std::size_t kMaxPlugins = 128;
 constexpr std::size_t kMaxSections = 32;
 constexpr std::size_t kMaxSettings = 128;
-constexpr std::size_t kMaxOptions = 128;
+constexpr std::size_t kMaxOptions = 200;
 constexpr std::size_t kMaxConnectors = 256;
 constexpr std::size_t kMaxTextBytes = 8192;
 constexpr std::size_t kMaxSecretBytes = 4096;
@@ -469,12 +469,13 @@ std::uint64_t listening{0};
 std::optional<std::string> version_reply;
 std::deque<std::string> pending_commands;
 
-void send_state(const char* kind, const char* status, json::Value data) {
+void send_state(const char* kind, const char* status, json::Value data,
+                std::optional<std::uint64_t> write_override = std::nullopt) {
     if (!view || !shown || module != GetModuleHandleW(L"PrismaUI_F4.dll") || !views.IsValid(view)) return;
     json::Value::Object payload;
     payload.emplace_back("opening", std::to_string(opening));
     payload.emplace_back("request", std::to_string(request_receipt));
-    payload.emplace_back("write", std::to_string(write_receipt));
+    payload.emplace_back("write", std::to_string(write_override.value_or(write_receipt)));
     payload.emplace_back("kind", std::string{kind});
     payload.emplace_back("status", std::string{status});
     payload.emplace_back("fenced", fenced);
@@ -552,13 +553,13 @@ void enqueue_form(std::uint64_t next_request, const std::string& plugin_id) {
 }
 
 void enqueue_save(std::uint64_t next_write, const std::string& plugin_id, const json::Value& values) {
-    write_receipt = next_write;
     json::Value::Object plugin_data;
     plugin_data.emplace_back("plugin", plugin_id);
     if (writing) {
-        send_state("save", "busy", std::move(plugin_data));
+        send_state("save", "busy", std::move(plugin_data), next_write);
         return;
     }
+    write_receipt = next_write;
     if (plugin_id != form_plugin || fenced || !values.is_object() ||
         values.as_object().empty() || values.as_object().size() > kMaxSettings) {
         send_state("save", fenced ? "unknown" : "invalid", std::move(plugin_data));
@@ -590,13 +591,13 @@ void enqueue_save(std::uint64_t next_write, const std::string& plugin_id, const 
 }
 
 void enqueue_toggle(std::uint64_t next_write, const std::string& plugin_id, bool enabled) {
-    write_receipt = next_write;
     json::Value::Object plugin_data;
     plugin_data.emplace_back("plugin", plugin_id);
     if (writing) {
-        send_state("toggle", "busy", std::move(plugin_data));
+        send_state("toggle", "busy", std::move(plugin_data), next_write);
         return;
     }
+    write_receipt = next_write;
     if (!worker) {
         send_state("toggle", "not_sent", std::move(plugin_data));
         return;

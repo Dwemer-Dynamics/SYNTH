@@ -141,6 +141,8 @@ class PowerArmorOrder final {
     }
 
 public:
+    static void clear() noexcept { pending_.clear(); }
+
     // First call picks the frame and queues the move; later polls succeed once the game shows the NPC in (or out of)
     // power armor, and time out with the order's deadline.
     static runtime::RuntimeActionResult apply(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {

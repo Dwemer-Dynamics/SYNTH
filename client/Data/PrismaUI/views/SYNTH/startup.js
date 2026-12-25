@@ -17,7 +17,7 @@
     const labels = new Map([
         ['checking', ['Checking...', 'Contacting the SYNTH server.']],
         ['reachable', ['Connected', 'Ready to load a save.']],
-        ['unreachable', ['Offline', 'Start the SYNTH server and check the Server Address.']],
+        ['unreachable', ['Offline', 'Start the SYNTH server and check BaseUrl (Server Address) below or in F4SE/Plugins/SYNTH_custom.ini / SYNTH.ini (in MO2, check the Overwrite folder).']],
         ['unavailable', ['Unavailable', "The health check couldn't start. Press Check Again."]],
         ['mismatch', ['Incompatible', 'Update the SYNTH mod and server to match.']]
     ]);
