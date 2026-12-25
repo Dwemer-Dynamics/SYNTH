@@ -19,7 +19,7 @@
     "idempotency_key": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
     "name": {"enum": [
       "attack", "check_inventory", "come_closer", "consume", "equip_item",
-      "decrease_walk_speed", "end_conversation", "follow", "follow_player",
+      "decrease_walk_speed", "end_conversation", "enter_power_armor", "exit_power_armor", "follow", "follow_player",
       "stop_following", "give_caps_to", "give_item_to", "increase_walk_speed",
       "inspect_actor", "inspect_surroundings", "interact_recipe", "make_follower", "move_to", "barter",
       "open_inventory", "pickup_item", "read_quests", "relax", "return_home", "go_to_place", "sleep", "surrender", "director_command",

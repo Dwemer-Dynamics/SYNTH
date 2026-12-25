@@ -1,6 +1,6 @@
 #pragma once
 
-// Follow, Follow an actor, Stop Following, Take a Seat and Set Pace orders. The server only names the order (and, for Set
+// Follow, Follow an actor, Stop Following, Take a Seat, Set Pace and Enter/Exit Power Armor orders. The server only names the order (and, for Set
 // Pace, one closed pace word; for Follow, one captured nearby actor); the game applies it through the runtime adapter, and
 // the order is bound to the exact reply line it rode on. Nothing here touches an actor: validation and receipts are
 // engine-free, the adapter owns the physical order.
@@ -22,7 +22,12 @@ namespace synth::client {
 
 [[nodiscard]] inline bool is_order_action(std::string_view name) noexcept {
     return name == "follow_player" || name == "stop_following" || name == "take_a_seat" || name == "set_pace" ||
-        name == "follow" || name == "end_order" || name == "go_through" || name == "travel_to";
+        name == "follow" || name == "end_order" || name == "go_through" || name == "travel_to" ||
+        name == "enter_power_armor" || name == "exit_power_armor";
+}
+
+[[nodiscard]] inline bool is_power_armor_order(std::string_view name) noexcept {
+    return name == "enter_power_armor" || name == "exit_power_armor";
 }
 
 // Set Pace's closed argument: default (the Follow package as authored), walk, jog or run.
@@ -87,6 +92,15 @@ inline void append_extended_order_capabilities(std::vector<std::string>& capabil
     if (variant == core::RuntimeVariant::flat && travel_to_ready && capabilities.size() < capabilities_max) {
         capabilities.push_back("action.travel_to");
     }
+}
+
+// Enter and Exit Power Armor (flat + VR) ride the same order gate; listed after the extended orders so a full manifest
+// drops them first.
+inline void append_power_armor_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant,
+                                            bool orders_ready, std::size_t capabilities_max = 256) {
+    if ((variant != core::RuntimeVariant::flat && variant != core::RuntimeVariant::vr) || !orders_ready) return;
+    if (capabilities.size() < capabilities_max) capabilities.push_back("action.enter_power_armor");
+    if (capabilities.size() < capabilities_max) capabilities.push_back("action.exit_power_armor");
 }
 
 [[nodiscard]] inline std::string order_actor_key(const protocol_native::Identity& actor) {
@@ -199,6 +213,13 @@ private:
         receipt.emplace_back("traveled", true);
         if (!request.target_name.empty()) receipt.emplace_back("destination", request.target_name);
     }
+    // Power armor orders report the NPC's state the game shows now and, on entry, the frame it got into.
+    if (is_power_armor_order(action.name)) {
+        char frame[11]{};
+        std::snprintf(frame, sizeof(frame), "0x%08X", observed.frame_form);
+        receipt.emplace_back("in_power_armor", observed.in_power_armor);
+        receipt.emplace_back("frame", frame);
+    }
     auto encoded = json::write(json::Value{std::move(receipt)});
     if (encoded.size() > 1024) throw std::invalid_argument{"order physical receipt exceeds detail budget"};
     return encoded;
@@ -299,6 +320,15 @@ private:
         performer = &actor;
     }
     if (!performer) throw std::invalid_argument{"order actor is absent from the captured scene"};
+    // Power armor: only the player's companion takes it, and only the move it is not already in. The adapter picks the
+    // frame and checks the state again live.
+    if (action.name == "enter_power_armor" || action.name == "exit_power_armor") {
+        if (!performer->teammate()) throw std::invalid_argument{"not_companion: only the player's companion takes a power armor order"};
+        if (action.name == "enter_power_armor" && performer->in_power_armor())
+            throw std::invalid_argument{"already_in_power_armor: the NPC is already in power armor"};
+        if (action.name == "exit_power_armor" && !performer->in_power_armor())
+            throw std::invalid_argument{"not_in_power_armor: the NPC is not in power armor"};
+    }
     // A hostile or fighting NPC takes no order; the game's own AI keeps priority in combat.
     if (performer->in_combat() || performer->hostile_to_player())
         throw std::invalid_argument{"order actor is in combat or hostile"};
@@ -331,6 +361,8 @@ private:
         : action.name == "go_through" ? runtime::RuntimeActionName::go_through
         : action.name == "travel_to" ? runtime::RuntimeActionName::travel_to
         : action.name == "follow" ? runtime::RuntimeActionName::follow_actor
+        : action.name == "enter_power_armor" ? runtime::RuntimeActionName::enter_power_armor
+        : action.name == "exit_power_armor" ? runtime::RuntimeActionName::exit_power_armor
         : action.name == "set_pace" ? runtime::RuntimeActionName::set_pace : runtime::RuntimeActionName::take_a_seat;
     runtime::RuntimeActionRequest request{name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn, deadline,
         action.action_id};

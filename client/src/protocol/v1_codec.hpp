@@ -1178,6 +1178,13 @@ inline Line decode_line(std::string_view wire) {
             if (!arguments.as_object().empty() || decoded.target || decoded.capability != "action.end_order")
                 throw std::invalid_argument{"invalid end_order action"};
         }
+        // Enter and Exit Power Armor are bound v2 orders with no target and no arguments; the game picks the frame.
+        if (decoded.name == "enter_power_armor" || decoded.name == "exit_power_armor") {
+            if (line.protocol_version != 2 || (line.runtime_variant != "flat" && line.runtime_variant != "vr") ||
+                !arguments.as_object().empty() || decoded.target || decoded.capability != "action." + decoded.name ||
+                decoded.reply_line_id.empty())
+                throw std::invalid_argument{"invalid power armor order"};
+        }
         if (const auto* worn = arguments.find("worn")) {
             if (line.protocol_version != 2 || (line.runtime_variant != "flat" && line.runtime_variant != "vr") ||
                 !line.context_sequence || decoded.name != "unequip_item" || decoded.capability != "action.unequip_item" ||

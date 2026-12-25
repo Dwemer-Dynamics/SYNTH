@@ -129,7 +129,7 @@ final class ActionCatalog
                     $read(static fn (): bool => UsePipVision::connectorReady())),
                 $need('SYNTH.ini [Actions] UsePipVision=true in the game (flat only).', '', '', null),
             ],
-            'Follow', 'SetPace' => [$orders],
+            'Follow', 'SetPace', 'EnterPowerArmor', 'ExitPowerArmor' => [$orders],
             'FollowPlayer', 'StopFollowing', 'TakeASeat' => [$orders, $groupOrders],
             'WaitHere', 'ReleaseWait' => [$need('Group wait orders turned on. No page sets it yet.', '', '',
                 $read(static function (): bool {

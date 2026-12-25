@@ -111,7 +111,8 @@ final class TurnActionScope
      */
     public static function withholdOrderActions(): void
     {
-        $withheld = ['FollowPlayer', 'StopFollowing', 'TakeASeat', 'SetPace', 'WaitHere', 'ReleaseWait', 'Sleep', 'Follow'];
+        $withheld = ['FollowPlayer', 'StopFollowing', 'TakeASeat', 'SetPace', 'WaitHere', 'ReleaseWait', 'Sleep', 'Follow',
+            'EnterPowerArmor', 'ExitPowerArmor'];
         $enabled = \Synth\Bootstrap::config('ENABLED_FUNCTIONS');
         if (is_array($enabled)) {
             \Synth\Bootstrap::set('ENABLED_FUNCTIONS', array_values(array_diff($enabled, $withheld)));

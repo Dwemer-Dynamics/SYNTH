@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://synth.local/protocol/v2/schemas/order-action.schema.json",
-  "title": "Owned flat/VR NPC Follow, Follow an actor, Stop Following, Take a Seat, Set Pace, Go Through, End Order or Travel To order bound to its reply line",
+  "title": "Owned flat/VR NPC Follow, Follow an actor, Stop Following, Take a Seat, Set Pace, Go Through, End Order, Travel To, Enter Power Armor or Exit Power Armor order bound to its reply line",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -36,7 +36,9 @@
         "follow",
         "go_through",
         "end_order",
-        "travel_to"
+        "travel_to",
+        "enter_power_armor",
+        "exit_power_armor"
       ]
     },
     "capability": {
@@ -48,7 +50,9 @@
         "action.follow",
         "action.go_through",
         "action.end_order",
-        "action.travel_to"
+        "action.travel_to",
+        "action.enter_power_armor",
+        "action.exit_power_armor"
       ]
     },
     "actor": {
@@ -312,6 +316,38 @@
         "properties": {
           "capability": {
             "const": "action.travel_to"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "enter_power_armor"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.enter_power_armor"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "exit_power_armor"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.exit_power_armor"
           }
         }
       }

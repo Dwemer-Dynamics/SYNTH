@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The 51 built-in SYNTH actions, one declaration each, grouped by family.
+ * The 53 built-in SYNTH actions, one declaration each, grouped by family.
  *
  * This file is the single source for every built-in action: synthCanonicalActionCodes(), the prompt rows, the
  * Action Editor's base rows, the resolver and the receipts all read it through ActionRegistry. Prompt names, scopes,
@@ -69,7 +69,7 @@ final class ActionDefinitions
 
     /**
      * Opt-in dynamic closed-choice built-in actions offered only when attested by the client (such as GoThrough).
-     * Kept separate from all() so the 51 seed-backed catalog rows match data/core_action_seed.sql verbatim.
+     * Kept separate from all() so the 53 seed-backed catalog rows match data/core_action_seed.sql verbatim.
      *
      * @return list<ActionDeclaration>
      */
@@ -196,8 +196,8 @@ final class ActionDefinitions
         if ($confirming !== $expected) {
             throw new LogicException('Exactly ' . implode(', ', self::PLAYER_CONFIRM_CODES) . ' need the player to confirm.');
         }
-        if (count($seen) !== 51) {
-            throw new LogicException('SYNTH declares 51 built-in actions, found ' . count($seen) . '.');
+        if (count($seen) !== 53) {
+            throw new LogicException('SYNTH declares 53 built-in actions, found ' . count($seen) . '.');
         }
         foreach (self::optIn() as $declaration) {
             $code = $declaration->code;
@@ -614,6 +614,46 @@ final class ActionDefinitions
                         ],
                     ],
                     'required' => ['target'],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'plugin_command',
+            ),
+            new ActionDeclaration(
+                code: 'EnterPowerArmor',
+                family: 'orders',
+                capability: 'action.enter_power_armor',
+                promptName: 'Enter_Power_Armor',
+                description: '#SYNTH_NAME# gets into a free power armor frame nearby.',
+                returnMessage: '#SYNTH_NAME# gets into power armor.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'additionalProperties' => false,
+                    'properties' => [],
+                    'required' => [],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'plugin_command',
+            ),
+            new ActionDeclaration(
+                code: 'ExitPowerArmor',
+                family: 'orders',
+                capability: 'action.exit_power_armor',
+                promptName: 'Exit_Power_Armor',
+                description: '#SYNTH_NAME# gets out of power armor and leaves the frame standing.',
+                returnMessage: '#SYNTH_NAME# gets out of power armor.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'additionalProperties' => false,
+                    'properties' => [],
+                    'required' => [],
                 ],
                 receipt: 'action_result',
                 confirmation: ActionDeclaration::CONFIRM_NONE,

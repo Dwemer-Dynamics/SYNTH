@@ -313,7 +313,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_wait_actions.php';
         if (!synth_wait_action_supported($event,$serverCode) || !synth_wait_action_legacy_empty($line)) return null;
     }
-    $order = in_array($serverCode,['FollowPlayer','StopFollowing','TakeASeat','SetPace'],true);
+    $order = in_array($serverCode,['FollowPlayer','StopFollowing','TakeASeat','SetPace','EnterPowerArmor','ExitPowerArmor'],true);
     $pace = null;
     if ($order) {
         if (!\Synth\Managers\ActionsManager\CompanionOrders::supported($event,$serverCode)) return null;

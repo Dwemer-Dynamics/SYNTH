@@ -9,7 +9,8 @@
  * offered only while the captured NPC holds a SYNTH Follow order. With GROUP_ORDER_COMMANDS, an explicit group line
  * ("You two, take a seat") gives Follow, Stop Following or Take a Seat to each eligible NPC in the scene. With
  * GROUP_ORDER_WILLINGNESS, one decision call first lets each member accept, refuse or ask for clarification, and only
- * accepted members get the order. See README.md.
+ * accepted members get the order. Enter and Exit Power Armor send the player's companion into a nearby free frame the
+ * game picks, or out of its power armor. See README.md.
  */
 declare(strict_types=1);
 
@@ -30,7 +31,21 @@ final class CompanionOrders
 
     /** Server action code => wire action name. */
     public const CODES = ['FollowPlayer' => 'follow_player', 'StopFollowing' => 'stop_following', 'TakeASeat' => 'take_a_seat',
-        'SetPace' => 'set_pace'];
+        'SetPace' => 'set_pace', 'EnterPowerArmor' => 'enter_power_armor', 'ExitPowerArmor' => 'exit_power_armor'];
+
+    /** The power armor orders: one companion, no arguments, the game picks the frame. */
+    public const POWER_ARMOR_CODES = ['EnterPowerArmor', 'ExitPowerArmor'];
+
+    /** The detail prefixes of a power armor order the game refused or could not finish, and what the NPC is told. */
+    public const POWER_ARMOR_REFUSALS = [
+        'no_frame' => 'there is no free power armor frame nearby',
+        'already_in_power_armor' => 'they are already in power armor',
+        'not_in_power_armor' => 'they are not in power armor',
+        'not_companion' => 'only a companion takes this order',
+        'npc_busy' => 'they cannot change power armor right now',
+        'frame_unreached' => 'they did not reach the frame in time',
+        'still_in_power_armor' => 'they did not get out in time',
+    ];
 
     /** Set Pace's closed argument; default is the Follow package's own pace. */
     public const PACES = ['walk', 'jog', 'run', 'default'];
@@ -108,7 +123,31 @@ final class CompanionOrders
             && in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)
             && in_array($event['payload']['control']['mode'] ?? 'STANDARD', ['STANDARD', 'WHISPER', 'CLOSE', 'SHOUT'], true)
             && count(array_diff(['dialogue.turn_ownership', 'action.order_verified', 'action.' . $name], $event['capabilities'] ?? [])) === 0
-            && ($code !== 'SetPace' || self::holdsFollowOrder($event));
+            && ($code !== 'SetPace' || self::holdsFollowOrder($event))
+            && (!in_array($code, self::POWER_ARMOR_CODES, true) || self::powerArmorEligible($event, $code));
+    }
+
+    // Power armor orders go only to the player's companion, and only for the move its captured in_power_armor state
+    // allows: Enter while out of power armor, Exit while in it. The game picks the frame and answers no_frame when none
+    // is free.
+    private static function powerArmorEligible(array $event, string $code): bool
+    {
+        static $seen = null; // [request key, captured state] of the last request only.
+        $db = \Synth\Bootstrap::db() ?? null;
+        if (!$db || !function_exists('synth_protocol_current_context')) return false;
+        $key = strval($event['session_id'] ?? '') . '|' . strval($event['request_id'] ?? '');
+        if (($seen[0] ?? null) !== $key) {
+            $context = synth_protocol_current_context($db, $event);
+            $target = is_array($context) ? synth_wait_actor_key($context['target'] ?? null) : null;
+            $states = is_array($context) ? ($context['payload']['actor_states'] ?? []) : [];
+            $matches = $target === null || !is_array($states) || !array_is_list($states) ? [] : array_values(array_filter($states,
+                static fn ($state): bool => is_array($state) && synth_wait_actor_key($state['actor'] ?? null) === $target));
+            $seen = [$key, count($matches) === 1 ? $matches[0] : null];
+        }
+        $state = $seen[1];
+        return is_array($state) && ($state['teammate'] ?? null) === true && ($state['alive'] ?? null) === true
+            && ($state['in_combat'] ?? null) === false && is_bool($state['in_power_armor'] ?? null)
+            && $state['in_power_armor'] === ($code === 'ExitPowerArmor');
     }
 
     /**
@@ -992,6 +1031,8 @@ final class CompanionOrders
         }
         $keys = ['schema', 'action_id', 'action', 'actor', 'reply_line_id', 'following', 'seated', 'released', 'owned_package', 'seat', 'reload_policy'];
         if ($name === 'set_pace') $keys[] = 'pace'; // Set Pace alone reports the pace the follow package now has.
+        $powerArmor = in_array($name, ['enter_power_armor', 'exit_power_armor'], true);
+        if ($powerArmor) array_push($keys, 'in_power_armor', 'frame'); // The power armor state now, and the frame entered.
         if (!is_array($proof) || array_is_list($proof) || array_diff(array_keys($proof), $keys) || count($proof) !== count($keys)
             || ($proof['schema'] ?? '') !== 'synth.action.order.result.v1'
             || ($proof['action_id'] ?? null) !== ($result['action_id'] ?? null) || ($proof['action'] ?? null) !== $name
@@ -1002,6 +1043,14 @@ final class CompanionOrders
             || ($proof['reload_policy'] ?? null) !== 'release_owned_order') throw new \DomainException('invalid_order_observation');
         $package = self::formValue($proof['owned_package'] ?? null);
         $seat = self::formValue($proof['seat'] ?? null);
+        if ($powerArmor) {
+            $frame = self::formValue($proof['frame'] ?? null);
+            if ($package !== 0 || $seat !== 0 || $frame === null || !is_bool($proof['in_power_armor'] ?? null)
+                || $proof['following'] || $proof['seated'] || $proof['released']
+                || $proof['in_power_armor'] !== ($name === 'enter_power_armor') || ($frame !== 0) !== $proof['in_power_armor'])
+                throw new \DomainException('invalid_order_observation');
+            return $proof;
+        }
         $held = $name !== 'stop_following';
         if ($package === null || $seat === null || ($held ? $package === 0 : $package !== 0)
             || (in_array($name, ['follow_player', 'set_pace'], true) && (!$proof['following'] || $proof['seated'] || $proof['released'] || $seat !== 0))
@@ -1030,6 +1079,10 @@ final class CompanionOrders
                 default => $display . '\'s pace did not change: the game is missing the updated SYNTH records.',
             };
         }
+        if (in_array($name, ['enter_power_armor', 'exit_power_armor'], true) && $status !== 'succeeded' && $refusal !== null) {
+            return $display . ($name === 'enter_power_armor' ? ' did not get into power armor: ' : ' did not get out of power armor: ')
+                . (self::POWER_ARMOR_REFUSALS[$refusal] ?? 'the game refused') . '.';
+        }
         if ($status !== 'succeeded' || !$verified) {
             return $display . ' could not be confirmed on this order (' . $status . '); do not assume it took effect.';
         }
@@ -1037,6 +1090,8 @@ final class CompanionOrders
             'follow_player' => $display . ' is following the player now.',
             'set_pace' => $pace === 'default' ? $display . ' follows at the usual pace again.' : $display . ' now follows the player at a ' . $pace . '.',
             'take_a_seat' => $display . ' sat down.',
+            'enter_power_armor' => $display . ' got into a power armor frame and is wearing power armor now.',
+            'exit_power_armor' => $display . ' got out of power armor and left the frame standing.',
             default => $display . ' stopped following the player. Any native follower role is unchanged.',
         };
     }
@@ -1058,6 +1113,10 @@ final class CompanionOrders
         $detail = strval($event['payload']['result']['detail'] ?? '');
         $refusal = null;
         foreach (self::PACE_REFUSALS as $code) if (str_starts_with($detail, $code . ':')) $refusal = $code;
+        if (in_array($name, ['enter_power_armor', 'exit_power_armor'], true)) {
+            $refusal = null;
+            foreach (array_keys(self::POWER_ARMOR_REFUSALS) as $code) if (str_starts_with($detail, $code . ':')) $refusal = $code;
+        }
         return self::resultMessage($name, $display, $status, $proof !== null, $proof['pace'] ?? null, $refusal);
     }
 }

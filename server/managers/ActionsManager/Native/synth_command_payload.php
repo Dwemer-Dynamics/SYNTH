@@ -227,7 +227,7 @@ function synthEncodeActionLine(string $actor, string $action, $parameter = '', s
         $parameter=[];$parameterString='{}';
     }
 
-    if (in_array($action,['FollowPlayer','StopFollowing','TakeASeat'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
+    if (in_array($action,['FollowPlayer','StopFollowing','TakeASeat','EnterPowerArmor','ExitPowerArmor'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
         if (!\Synth\Managers\ActionsManager\CompanionOrders::supported(\Synth\Bootstrap::requestEvent()['json'],$action)
             || !synth_wait_action_parameters_empty($parameter)
             || ($parameterString!=='' && !synth_wait_action_parameters_empty(json_decode($parameterString)))) return '';

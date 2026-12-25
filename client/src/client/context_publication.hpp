@@ -630,6 +630,7 @@ public:
         }
         append_extended_order_capabilities(result, variant, orders_available, orders_available, orders_available,
                                            capabilities_max);
+        append_power_armor_capabilities(result, variant, orders_available, capabilities_max);
         return result;
     }
 
