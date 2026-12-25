@@ -17,8 +17,8 @@ declare(strict_types=1);
  * - dynamic_profile and dynamic_profile_fields: the dynamic profile worker's own order (workers/Profiles/Native/
  *   dynamic_update_util.php): the NPC's dynamic_profile column, then the profile's DYNAMIC_PROFILE_ENABLED, then the
  *   global DYNAMIC_PROFILE; the NPC's metadata DYNAMIC_PROFILE_FIELDS, then the profile's.
- * - relationships: {playthrough_id, character_id} of the NPC's actor identity, the keys of the sentiment relationships
- *   (`player-sentiments*`), schedules, and tasks routes, or null when the NPC has no identity.
+ * - relationships: {playthrough_id, character_id} of the NPC's actor identity, the keys of the sentiments
+ *   (`sentiments/{source}/player*`), schedules, and tasks routes, or null when the NPC has no identity.
  *
  * Gates: the edit API's read rules (the dashboard's management guard: allowed host, same-origin evidence); the path must name
  * one NPC id (404); GET or HEAD only (405). Answers are never cached and carry fixed texts; a failure logs only its class.

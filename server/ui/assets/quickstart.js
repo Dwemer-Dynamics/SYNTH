@@ -166,8 +166,8 @@ SynthUi.page('quickstart', ctx => {
         const note = $('[data-local-pause]');
         if (!note) return;
         note.textContent = $('[data-single-model]')?.checked
-            ? 'Single Model Mode keeps Sentiment Relationships as saved; it runs when idle if enabled.'
-            : 'Local setup pauses Sentiment Relationships.';
+            ? 'Single Model Mode keeps Sentiments as saved; it runs when idle if enabled.'
+            : 'Local setup pauses Sentiments.';
     };
     $('[data-single-model]').addEventListener('change', updateLocalPause);
     local.scope.addEventListener('change', () => { $('[data-local-scope-warning]').hidden = local.scope.value !== 'all'; });

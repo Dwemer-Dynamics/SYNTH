@@ -7,14 +7,14 @@
  * letter, page, npc) so a reload or a shared link opens the same list and NPC. The profile filter reads the profiles in
  * pages of 50 when it is opened.
  *
- * Editor (a dialog, also ?npc=<id> or ?npc=new): chevo's tabs General, Roleplay, Relationships, Schedule, Tasks, Background Life,
+ * Editor (a dialog, also ?npc=<id> or ?npc=new): chevo's tabs General, Roleplay, Sentiments, Schedule, Tasks, Background Life,
  * History and Info. Save sends only the changed columns with PATCH /edit/npc/{id} ({purpose: EDIT}); a new NPC is POST /edit/npc.
  * The per-NPC overrides are stored where the server reads them:
  * - Private thoughts (P11): extended_data.PRIVATE_THOUGHTS_ENABLED (true, false or absent for Inherit);
  * - Recollections and Auto Greeting: extended_data.middle_term_enabled and .salutation_after_a_while, likewise;
  * - Dynamic profile: the dynamic_profile column (1, 0 or null) and metadata.DYNAMIC_PROFILE_FIELDS (absent: the profile's);
- * GET /edit/npc/{id}/settings explains what Inherit means for each. The Relationships tab shows Feelings Toward The Player
- * (Sentiment Relationships) and the read-only Sentiment Seeds viewer. Background Life waits for P28.
+ * GET /edit/npc/{id}/settings explains what Inherit means for each. The Sentiments tab shows Feelings Toward The Player,
+ * Feelings Toward Others (Seeded), and the read-only Sentiment Seeds viewer. Background Life waits for P28.
  * R13c: Export writes the classic export file from the record; Import (new or into the open NPC) and Restore of a History
  * snapshot save through the edit API like Save; the bulk actions and Picture post to /api/v1/npcs/… with the session token.
  * R13d: From template fills the form from the biography template with the NPC's saved name (GET /npcs/{id}/template; Save
@@ -454,7 +454,7 @@ SynthUi.page('npcs', ctx => {
     const TABS = [
         {key: 'general', icon: '🧭', label: 'General'},
         {key: 'roleplay', icon: '📖', label: 'Roleplay'},
-        {key: 'relationships', icon: '🤝', label: 'Relationships'},
+        {key: 'sentiments', icon: '🤝', label: 'Sentiments'},
         {key: 'schedule', icon: '🕰', label: 'Schedule'},
         {key: 'tasks', icon: '📋', label: 'Tasks'},
         {key: 'life', icon: '🌍', label: 'Background Life'},
@@ -462,7 +462,7 @@ SynthUi.page('npcs', ctx => {
         {key: 'info', icon: '🛠', label: 'Info'},
     ];
     const ITEM_TAB = {key: 'item', icon: '🏺', label: 'Item'};
-    const ITEM_HIDDEN_TABS = new Set(['relationships', 'schedule', 'tasks', 'life']);
+    const ITEM_HIDDEN_TABS = new Set(['sentiments', 'schedule', 'tasks', 'life']);
     const ITEM_SETTINGS = [
         {key: 'private', label: 'Private', note: 'Only you hear it. Other NPCs never know it exists.', fallback: false},
         {key: 'talk_while_carried', label: 'Talk while carried', note: 'When off, it only talks while it lies in the world, never from your inventory.', fallback: true},
@@ -1129,7 +1129,7 @@ SynthUi.page('npcs', ctx => {
     // Apply server normalization only to fields that still match the submitted draft.
     const controlValue = control => control.type === 'checkbox' ? control.checked : control.value;
     const renderSentimentSeeds = () => {
-        const host = editor?.panels?.relationships?.querySelector('[data-sentiment-seeds]');
+        const host = editor?.panels?.sentiments?.querySelector('[data-sentiment-seeds]');
         if (!host) return;
         host.replaceChildren();
         const doc = editor.record?.sentiments;
@@ -1178,8 +1178,8 @@ SynthUi.page('npcs', ctx => {
         }
         if (!list.childElementCount) return;
         const view = h('details', {class: 'npcs-sentiment-seeds npcs-section'},
-            h('summary', {text: 'Sentiment Seeds (' + list.childElementCount + ')'}),
-            h('p', {class: 'synth-muted', text: 'Starting feelings from the biography. Read only; not used in dialogue yet.'}),
+            h('summary', {text: 'Sentiments (' + list.childElementCount + ')'}),
+            h('p', {class: 'synth-muted', text: 'Starting feelings from the biography. In each save they start the feelings of this NPC toward those NPCs (Feelings Toward Others); learning between NPCs comes later. Read only.'}),
             list);
         host.append(view);
     };
@@ -1249,7 +1249,7 @@ SynthUi.page('npcs', ctx => {
             loadObservations();
         }
         if (key === 'history') loadHistory();
-        if (key === 'relationships') loadRelationships();
+        if (key === 'sentiments') loadSentiments();
         if (key === 'schedule') loadSchedule();
         if (key === 'tasks') loadTasks();
     };
@@ -1310,7 +1310,7 @@ SynthUi.page('npcs', ctx => {
         }
         const identity = h('div', {class: 'npcs-column'}, ...panels.general.children);
         panels.general.append(identity, h('div', {class: 'npcs-column'}, overrides.node, overrides.musicNode));
-        panels.relationships.append(
+        panels.sentiments.append(
             h('div', {class: 'npcs-sentiments npcs-section is-wide', 'data-sentiments-host': ''}),
             h('div', {class: 'npcs-sentiment-seeds-host is-wide', 'data-sentiment-seeds': ''})
         );
@@ -2503,10 +2503,10 @@ SynthUi.page('npcs', ctx => {
         }
     };
 
-    // ---- Relationships (Feelings Toward The Player + read-only Sentiment Seeds) ----
+    // ---- Sentiments (Feelings Toward The Player + Feelings Toward Others + read-only Sentiment Seeds) ----
 
     const mountSentiments = () => {
-        const host = editor?.panels?.relationships?.querySelector('[data-sentiments-host]');
+        const host = editor?.panels?.sentiments?.querySelector('[data-sentiments-host]');
         if (!host) return;
         editor.sentimentsHandle?.dispose?.();
         editor.sentimentsHandle = null;
@@ -2522,8 +2522,8 @@ SynthUi.page('npcs', ctx => {
             host.replaceChildren(
                 h('h3', {class: 'npcs-subhead', text: 'Feelings Toward The Player'}),
                 h('p', {class: 'synth-muted', text: editor.id === null || editor.settings
-                    ? 'Sentiment relationships need the NPC\'s game identity. They open here once the game has registered this NPC in a playthrough.'
-                    : 'Sentiment relationships could not be read.'})
+                    ? 'Sentiments need the NPC\'s game identity. They open here once the game has registered this NPC in a playthrough.'
+                    : 'Sentiments could not be read.'})
             );
             return;
         }
@@ -2546,9 +2546,9 @@ SynthUi.page('npcs', ctx => {
         }
     };
 
-    const loadRelationships = () => {
-        if (!editor || editor.relationshipsLoaded) return;
-        editor.relationshipsLoaded = true;
+    const loadSentiments = () => {
+        if (!editor || editor.sentimentsLoaded) return;
+        editor.sentimentsLoaded = true;
         mountSentiments();
     };
 
@@ -2889,7 +2889,7 @@ SynthUi.page('npcs', ctx => {
         panelsBox.replaceChildren();
         more.inert = true;
         // Keep the editor and its actions unavailable until the requested row is verified.
-        const current = {id, settings: null, busy: false, tab: 'general', historyLoaded: false, relationshipsLoaded: false};
+        const current = {id, settings: null, busy: false, tab: 'general', historyLoaded: false, sentimentsLoaded: false};
         pending = current;
         remember();
         status(editorLine, id === null ? '' : 'Loading…');
@@ -2943,6 +2943,7 @@ SynthUi.page('npcs', ctx => {
         let tab = 'general';
         if (!startGeneral) {
             try { tab = window.localStorage.getItem('synth.npcs.tab') || 'general'; } catch { /* storage blocked */ }
+            if (tab === 'relationships') tab = 'sentiments';
         }
         selectTab(editor.tabs.some(entry => entry.key === tab) ? tab : 'general', false, !startGeneral);
         editorTitle.focus();
@@ -3071,7 +3072,7 @@ SynthUi.page('npcs', ctx => {
             explainOverrides();
             const panel = current.panels.info.querySelector('[data-diary-settings]');
             if (panel && !current.busy) panel.replaceWith(diaryConsent(saved));
-            if (created && editor.tab === 'relationships') loadRelationships();
+            if (created && editor.tab === 'sentiments') loadSentiments();
         } catch (error) {
             if (editor !== current || signal.aborted) return;
             current.busy = false;

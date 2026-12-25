@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Verifies Sentiment Relationships default-on config schema and Quickstart local-model pause behavior.
+ * Verifies Sentiments default-on config schema and Quickstart local-model pause behavior.
  */
 declare(strict_types=1);
 
@@ -69,13 +69,13 @@ final class QuickstartLocalSentimentsPauseTest extends DatabaseTestCase
         self::assertStringNotContainsStringIgnoringCase('trial', $description);
         self::assertStringNotContainsString('Existing relationships keep working', $description);
         self::assertSame('all', $definitions['SENTIMENTS_BACKFILL']['default'] ?? null);
-        self::assertSame(['SENTIMENTS_ENABLED' => 'Sentiment Relationships'], Quickstart::LOCAL_PAUSE_SETTINGS);
+        self::assertSame(['SENTIMENTS_ENABLED' => 'Sentiments'], Quickstart::LOCAL_PAUSE_SETTINGS);
     }
 
     public function testLocalModelSetupPausesSentimentsUnlessSingleModelModeIsOn(): void
     {
         $config = ConfigManager::forSession($this->db);
-        self::assertTrue(SentimentManager::globalEnabled($config, $this->db), 'Sentiment Relationships default on');
+        self::assertTrue(SentimentManager::globalEnabled($config, $this->db), 'Sentiments default on');
 
         $payload = [
             'server_type' => 'lm_studio',
@@ -87,8 +87,8 @@ final class QuickstartLocalSentimentsPauseTest extends DatabaseTestCase
 
         $pausedResult = \synthLocalLlmApplySetup($payload);
         self::assertTrue($pausedResult['ok']);
-        self::assertSame(['SENTIMENTS_ENABLED' => 'Sentiment Relationships'], $pausedResult['paused']);
-        self::assertStringContainsString('Paused Sentiment Relationships', $pausedResult['message']);
+        self::assertSame(['SENTIMENTS_ENABLED' => 'Sentiments'], $pausedResult['paused']);
+        self::assertStringContainsString('Paused Sentiments', $pausedResult['message']);
         ConfigManager::reset();
         $config = ConfigManager::forSession($this->db);
         self::assertFalse(SentimentManager::globalEnabled($config, $this->db));

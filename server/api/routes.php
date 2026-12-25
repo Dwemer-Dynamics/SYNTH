@@ -276,7 +276,7 @@ if (preg_match('#^edit/npc/[^/]+/worldknowledge-map$#D', $route) === 1) {
     return;
 }
 
-// What one NPC inherits, for the NPC editor (private thoughts, dynamic profile, its relationships playthrough); read only.
+// What one NPC inherits, for the NPC editor (private thoughts, dynamic profile, its sentiments playthrough); read only.
 if (preg_match('#^edit/npc/[^/]+/settings$#D', $route) === 1) {
     require __DIR__ . '/v1/editing/npc-settings.php';
     return;
@@ -294,8 +294,8 @@ if (preg_match('#^edit/npc-tasks/[^/]+/[^/]+(?:/[^/]+(?:/done)?)?$#D', $route) =
     return;
 }
 
-// Sentiment relationships (NPC -> player): effective feelings, recalculation jobs and detailed HTML report; own gates.
-if (preg_match('#^edit/playthrough/[^/]+/relationships/[^/]+/player-sentiments(?:-recalculation|-report)?$#D', $route) === 1) {
+// Sentiments (NPC -> player and seeded NPC -> NPC): effective feelings, recalculation jobs and detailed HTML report; own gates.
+if (preg_match('#^edit/playthrough/[^/]+/(?:sentiments/[^/]+/player|relationships/[^/]+/player-sentiments)(?:-recalculation|-report)?$#D', $route) === 1) {
     require __DIR__ . '/v1/editing/sentiments.php';
     return;
 }

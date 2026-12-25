@@ -246,7 +246,7 @@ The typed Delete all operation remains separate. `EventLogEdits` deletes chosen 
 same statement into `core_event_removal` (one row per delete, the removed rows as a JSON array), so Undo can put them
 back with their own rowids; a rowid in use again is skipped and reported. Save rollback removes rolled-back lines from pending web and CLI archives,
 leaving unrelated lines available for Undo. Deletes are kept 30 days and each new delete
-purges older ones. Memories, diaries and relationship changes already made from a deleted line are not touched.
+purges older ones. Memories, diaries and sentiment changes already made from a deleted line are not touched.
 `AdventureJournal` reads the story event types of the legacy Adventure Log by game day (`gamets / 10,000,000`) and dates
 each day in the Fallout calendar from the `fallout_start_date` setting. Routes: `edit/event-edits` and `roleplay/adventure`
 (`api/v1/README.md`).

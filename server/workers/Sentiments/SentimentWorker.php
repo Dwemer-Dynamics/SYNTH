@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Background worker ("sentiments") that learns NPC -> player sentiment relationships from dialogue chains,
+ * Background worker ("sentiments") that learns NPC -> player sentiments from dialogue chains,
  * private diaries, background thoughts, combat starts and Caps/trade transfers.
  *
  * Features:
@@ -69,7 +69,7 @@ final class SentimentWorker implements WorkerInterface
 
     public function description(): string
     {
-        return 'Learns 17-dimension NPC-to-player sentiment relationships from dialogue, diaries, thoughts, combat and trades.';
+        return 'Learns 17-dimension NPC-to-player sentiments from dialogue, diaries, thoughts, combat and trades.';
     }
 
     /**
@@ -89,7 +89,7 @@ final class SentimentWorker implements WorkerInterface
     }
 
     /**
-     * Pending recalculations of NPCs that still have Sentiment Relationships on. A job of an NPC switched off waits,
+     * Pending recalculations of NPCs that still have Sentiments on. A job of an NPC switched off waits,
      * spending nothing, and resumes when it is switched on again.
      *
      * @return list<int>

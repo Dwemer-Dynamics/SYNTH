@@ -6,7 +6,7 @@
  * A delete removes the chosen events (by rowid, or the newest 5 to 100) from core_context_event and keeps them, in the same
  * statement, as one core_event_removal row. Undo puts them back with their own rowids; a rowid taken again in the
  * meantime is skipped and reported. Removals are kept 30 days; each delete purges older ones. Memories, diaries and
- * relationship changes made from a deleted event stay as they are. Delete all (typed words, not undoable) and the Event
+ * sentiment changes made from a deleted event stay as they are. Delete all (typed words, not undoable) and the Event
  * Log's saved hidden types live here too.
  */
 declare(strict_types=1);

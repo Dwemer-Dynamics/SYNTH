@@ -212,7 +212,7 @@ const synthSettingsLayout = (() => {
                 ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}], 'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE',
                 'WORLDKNOWLEDGE_RUMORS_IN_PROMPT', ['WORLDKNOWLEDGE_RUMORS_MAX_AGE_DAYS', {unit: 'days'}]]]]],
             ['Characters Over Time', '⏳', [
-                ['Relationships', '', ['SENTIMENTS_ENABLED', ['SENTIMENTS_REACTION_STRENGTH', {more: true}], ['SENTIMENTS_MIN_REACTION', {more: true}],
+                ['Sentiments', '', ['SENTIMENTS_ENABLED', ['SENTIMENTS_REACTION_STRENGTH', {more: true}], ['SENTIMENTS_MIN_REACTION', {more: true}],
                     ['SENTIMENTS_FADE_DAYS', {unit: 'days', more: true}], ['SENTIMENTS_PROMPT_MIN_FEELING', {unit: 'points', more: true}],
                     ['SENTIMENTS_PROMPT_FEELINGS', {more: true}], ['SENTIMENTS_EVALUATIONS_PER_PASS', {more: true}],
                     ['SENTIMENTS_REQUESTS_PER_HOUR', {more: true}],
@@ -421,7 +421,7 @@ const synthSettingsLayout = (() => {
             BGL_NPC_SCHEDULE: 'Schedule', BGL_NPC_CONTROL: 'Control', BGL_NPC_RELATION: 'Relation To You', BGL_ECONOMY: 'Economy',
             BGL_HISTORY_TRAVEL: 'Remember Trips In Dialogue', BGL_HISTORY_DIARY: 'Remember Diary In Dialogue', BGL_HISTORY_TRADE: 'Remember Trades In Dialogue',
             DIARY_HISTORY_EVENTS: 'Diary History Events', PHYSICAL_DIARIES_ENABLED: 'Physical NPC Diaries',
-            SENTIMENTS_ENABLED: 'Sentiment Relationships', SENTIMENTS_CONNECTOR_ID: 'Sentiment Relationships Model',
+            SENTIMENTS_ENABLED: 'Sentiments', SENTIMENTS_CONNECTOR_ID: 'Sentiments Model',
             SENTIMENTS_REACTION_STRENGTH: 'Sentiment Reaction Strength', SENTIMENTS_MIN_REACTION: 'Sentiment Minimum Reaction',
             SENTIMENTS_FADE_DAYS: 'Sentiment Fade Time', SENTIMENTS_PROMPT_MIN_FEELING: 'Minimum Feeling Shown',
             SENTIMENTS_PROMPT_FEELINGS: 'Feelings Shown', SENTIMENTS_EVALUATIONS_PER_PASS: 'Sentiment Evaluations Per Pass',

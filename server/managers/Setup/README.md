@@ -32,7 +32,7 @@ is unticked by default: it adds model calls billed to that key. CHIM 4 reference
   the secret is never copied). A connector with the same Quickstart label, driver, model and key reference is reused,
   so saving again creates nothing new. A slot that already names a connector is never changed.
 - The setting is written with `synthSetGeneralSetting`. OpenRouter setup preserves all feature switches and the dedicated decision assignment.
-  Local setup pauses Sentiment Relationships (`SENTIMENTS_ENABLED` = `false`) unless Single Model Mode is on, and only fills an empty Small Tasks Model slot for a supported model with background tasks selected.
+  Local setup pauses Sentiments (`SENTIMENTS_ENABLED` = `false`) unless Single Model Mode is on, and only fills an empty Small Tasks Model slot for a supported model with background tasks selected.
 - The answer is `{openrouter: {small|two_step|vision: filled|kept|off}}`; the page shows which slots OpenRouter now
   handles, which were kept and which stay off, then Continue goes Home.
 - Player2 for every LLM routes the profile slots only; these Global slots are not affected by it and the fill never

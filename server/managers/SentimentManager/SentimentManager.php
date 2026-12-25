@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Entry point for reading sentiment relationships (NPC -> player) for prompts, workers, CLI and the NPC editor.
+ * Entry point for reading sentiments (NPC -> player) for prompts, workers, CLI and the NPC editor.
  *
  * Reads settings through ConfigManager (core_config_setting) plus NPC/profile metadata overrides with safe defaults,
  * so Sentiments operates standalone even before schema-level UI settings are added.
@@ -43,7 +43,7 @@ final class SentimentManager
     }
 
     /**
-     * Tells whether Sentiment Relationships are enabled for $npcId (NPC -> profile -> global -> true).
+     * Tells whether Sentiments are enabled for $npcId (NPC -> profile -> global -> true).
      */
     public static function enabledFor(?ConfigManager $config, int $npcId, ?object $db = null): bool
     {
@@ -59,7 +59,7 @@ final class SentimentManager
     }
 
     /**
-     * Tells whether Sentiment Relationships are enabled globally (independent of NPC overrides).
+     * Tells whether Sentiments are enabled globally (independent of NPC overrides).
      */
     public static function globalEnabled(?ConfigManager $config = null, ?object $db = null): bool
     {
@@ -216,7 +216,7 @@ final class SentimentManager
     }
 
     /**
-     * Formats relationship labels and top feelings into one concise private prompt instruction, or null when empty.
+     * Formats sentiment labels and top feelings into one concise private prompt instruction, or null when empty.
      *
      * @param array<string, int> $vector
      * @param list<array<string, mixed>> $labels

@@ -728,7 +728,7 @@ final class CompanionOrders
     // member's own profile and attitude to the player. No runtime IDs reach the model, the call runs outside every
     // transaction within WILLINGNESS_BUDGET_MS, and neither the lines nor the answers are logged. A missing, low, tied
     // or late answer, clarify, a failure or an unreadable reply authorizes nothing. Nothing is written: a refusal never
-    // changes relationships or memories. $ask(body, limit ms) returns the decoded Jev reply; probes replace it.
+    // changes sentiments or memories. $ask(body, limit ms) returns the decoded Jev reply; probes replace it.
     // @return array{0: list<array>, 1: list<array{name: string, answer: string}>} the accepted members and every answer
     public static function groupWillingness($db, array $event, string $code, string $line, array $members, \Closure $ask): array
     {

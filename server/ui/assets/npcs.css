@@ -518,7 +518,7 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .npcs-page .synth-pill.is-item { border-color: var(--synth-accent-border, #f27c11); background: rgba(242, 124, 17, .14); color: var(--synth-accent-bright, #ffb366); }
 .npcs-page .synth-pill.is-private { border-color: rgba(155, 130, 255, .45); background: rgba(155, 130, 255, .14); color: #d6c8ff; }
 
-/* Sentiments Relationships panel & Zero Feelings dropdown (#729). */
+/* Sentiments panel, Zero Feelings dropdown, and Feelings Toward Others (Seeded). */
 .npcs-page .npcs-sentiments[hidden] { display: none; }
 .npcs-page .synth-sentiments-box { display: grid; gap: 8px; }
 .npcs-page .synth-sentiments-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -544,3 +544,7 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .npcs-page .synth-sentiments-zero > .synth-sentiments-zero-list { margin-top: 6px; }
 .npcs-page .synth-sentiments-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
 .npcs-page .synth-sentiments-box .synth-status:empty { display: none; }
+.npcs-page .synth-sentiments-others { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--synth-border); display: grid; gap: 6px; }
+.npcs-page .synth-sentiments-others[hidden] { display: none; }
+.npcs-page .synth-sentiments-others h3 { margin: 0; font-size: .95rem; }
+.npcs-page .synth-sentiments-others-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: .84rem; }

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Turns one directional 17-dimension sentiment vector, plus explicit evidence records, into relationship labels.
+ * Turns one directional 17-dimension sentiment vector, plus explicit evidence records, into sentiment labels.
  *
  * The vector is the only source of emotional labels; social, historical and behavioural labels require an explicit
  * evidence record with a valid information source and supporting text, and are never inferred from the vector alone.
@@ -444,13 +444,13 @@ final class SentimentClassifier
             $source = $record['source'] ?? null;
             $support = $record['evidence'] ?? null;
             if (!is_string($type) || !isset($this->labelMetadata[$type])) {
-                throw new InvalidArgumentException('Evidence refers to an unknown relationship label.');
+                throw new InvalidArgumentException('Evidence refers to an unknown sentiment label.');
             }
             if (!is_string($source) || $source === 'Sentiment' || !in_array($source, $this->labelMetadata[$type]['sources'], true)) {
-                throw new InvalidArgumentException("Invalid information source for relationship label {$type}.");
+                throw new InvalidArgumentException("Invalid information source for sentiment label {$type}.");
             }
             if (!is_string($support) || trim($support) === '') {
-                throw new InvalidArgumentException("Evidence text is required for relationship label {$type}.");
+                throw new InvalidArgumentException("Evidence text is required for sentiment label {$type}.");
             }
             if (isset($seen[$type]) && $type !== 'Enthralled') {
                 continue;
@@ -598,12 +598,12 @@ final class SentimentClassifier
             $sources = $metadata['sources'] ?? null;
             if (!is_array($metadata) || !in_array($metadata['category'] ?? null, self::CLASSIFICATION_CATEGORIES, true)
                 || !is_array($sources) || $sources === [] || array_diff($sources, self::INFORMATION_SOURCES) !== []) {
-                throw new InvalidArgumentException("Invalid category or information sources for relationship label {$label}.");
+                throw new InvalidArgumentException("Invalid category or information sources for sentiment label {$label}.");
             }
             foreach ($metadata['descriptors'] ?? [] as $range) {
                 if (!is_int($range['min'] ?? null) || !is_int($range['max'] ?? null) || !is_string($range['name'] ?? null)
                     || $range['min'] < 0 || $range['max'] > 100 || $range['min'] > $range['max']) {
-                    throw new InvalidArgumentException("Invalid descriptor configuration for relationship label {$label}.");
+                    throw new InvalidArgumentException("Invalid descriptor configuration for sentiment label {$label}.");
                 }
             }
             if (isset($metadata['decay'])) {
@@ -611,13 +611,13 @@ final class SentimentClassifier
                 $key = ($decay['type'] ?? null) === 'exponential' ? 'halfLife' : 'duration';
                 if (!in_array($decay['type'] ?? null, ['linear', 'exponential'], true) || !is_numeric($decay[$key] ?? null)
                     || (float) $decay[$key] <= 0 || !is_int($decay['minStrength'] ?? null) || !isset($metadata['descriptors'])) {
-                    throw new InvalidArgumentException("Invalid evidence decay configuration for relationship label {$label}.");
+                    throw new InvalidArgumentException("Invalid evidence decay configuration for sentiment label {$label}.");
                 }
             }
         }
         foreach (array_keys($this->labelDefinitions) as $label) {
             if (!in_array('Sentiment', $this->labelMetadata[$label]['sources'] ?? [], true)) {
-                throw new InvalidArgumentException("Strength-based relationship label {$label} must support Sentiment.");
+                throw new InvalidArgumentException("Strength-based sentiment label {$label} must support Sentiment.");
             }
         }
     }

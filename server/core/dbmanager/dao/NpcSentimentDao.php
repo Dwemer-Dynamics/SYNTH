@@ -6,11 +6,14 @@
  *
  * Snapshots are append-only: each worker pass inserts a row and prunes older snapshots beyond KEEP (50) per pair.
  * Cursor foreign keys cascade on delete so save rewinds automatically remove snapshots built on discarded rows.
+ * Phase 1 learns NPC -> player pairs (target_npc_id null). NPC -> NPC pairs (target_kind = 'npc') hold the seeded
+ * start rows written by SentimentSeeds from bio seeds; NPC -> player reads and writes always filter by target_kind.
  */
 declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\ParameterType;
 use InvalidArgumentException;
 
@@ -83,6 +86,124 @@ final class NpcSentimentDao
     }
 
     /**
+     * Returns the newest snapshot of each pair from an NPC toward other NPCs, with the target's name, by target ID.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function latestTowardNpcs(string $playthroughId, int $sourceNpcId): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT DISTINCT ON (s.target_npc_id) s.' . str_replace(', ', ', s.', self::COLUMNS) . ', n.npc_name AS target_name '
+            . 'FROM public.core_npc_sentiment_snapshot s JOIN public.core_npc n ON n.id = s.target_npc_id '
+            . 'WHERE s.playthrough_id = ? AND s.source_npc_id = ? AND s.target_kind = ? '
+            . 'ORDER BY s.target_npc_id, s.id DESC',
+            [$playthroughId, $sourceNpcId, self::TARGET_NPC]
+        );
+
+        return array_map(
+            static fn (array $row): array => self::decode($row) + ['target_name' => (string) $row['target_name']],
+            $rows
+        );
+    }
+
+    /**
+     * Removes every snapshot of one NPC -> NPC pair; returns how many rows were removed.
+     */
+    public function deleteTowardNpc(string $playthroughId, int $sourceNpcId, int $targetNpcId): int
+    {
+        return (int) $this->connection()->executeStatement(
+            'DELETE FROM public.core_npc_sentiment_snapshot WHERE playthrough_id = :playthrough AND source_npc_id = :source '
+            . 'AND target_kind = :kind AND target_npc_id = :target',
+            self::pair($playthroughId, $sourceNpcId, $targetNpcId)
+        );
+    }
+
+    /**
+     * Returns an NPC's stored sentiment seed (core_npc.sentiments) and name, or null when the NPC is missing.
+     *
+     * @return array{name: string, seed: mixed}|null
+     */
+    public function findSeed(int $npcId): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            'SELECT npc_name, sentiments FROM public.core_npc WHERE id = ?',
+            [$npcId]
+        );
+
+        return $row === false ? null : ['name' => (string) $row['npc_name'], 'seed' => $row['sentiments']];
+    }
+
+    /**
+     * Returns the NPC IDs whose sentiment seed names a target, compared without case.
+     * When $playthroughId is given, excludes NPCs scoped/bound to a different playthrough.
+     *
+     * @return list<int>
+     */
+    public function findSeedSourcesNaming(string $name, ?string $playthroughId = null): array
+    {
+        if ($playthroughId === null) {
+            return array_map('intval', $this->connection()->fetchFirstColumn(
+                "SELECT id FROM public.core_npc WHERE npc_name <> 'The Narrator' "
+                . "AND jsonb_typeof(sentiments->'targets') = 'object' "
+                . "AND EXISTS (SELECT 1 FROM jsonb_object_keys(CASE WHEN jsonb_typeof(sentiments->'targets') = 'object' THEN sentiments->'targets' ELSE '{}'::jsonb END) AS target(name) WHERE lower(target.name) = lower(?)) "
+                . 'ORDER BY id',
+                [$name]
+            ));
+        }
+
+        return array_map('intval', $this->connection()->fetchFirstColumn(
+            "SELECT n.id FROM public.core_npc n "
+            . 'LEFT JOIN public.core_actor_identity a ON a.id = n.actor_identity_id '
+            . "WHERE n.npc_name <> 'The Narrator' "
+            . 'AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = ?) '
+            . 'AND (n.actor_identity_id IS NULL OR a.playthrough_id = ?) '
+            . "AND jsonb_typeof(n.sentiments->'targets') = 'object' "
+            . "AND EXISTS (SELECT 1 FROM jsonb_object_keys(CASE WHEN jsonb_typeof(n.sentiments->'targets') = 'object' THEN n.sentiments->'targets' ELSE '{}'::jsonb END) AS target(name) WHERE lower(target.name) = lower(?)) "
+            . 'ORDER BY n.id',
+            [$playthroughId, $playthroughId, $name]
+        ));
+    }
+
+    /**
+     * Returns the NPC IDs by canonical name, compared without case: lower-case name => IDs.
+     * When $playthroughId is given, excludes NPCs scoped/bound to a different playthrough.
+     *
+     * @param list<string> $names
+     * @return array<string, list<int>>
+     */
+    public function findCharactersNamed(array $names, ?string $playthroughId = null): array
+    {
+        if ($names === []) {
+            return [];
+        }
+        $lowered = array_values(array_unique(array_map('mb_strtolower', $names)));
+        if ($playthroughId === null) {
+            $rows = $this->connection()->fetchAllAssociative(
+                "SELECT id, lower(npc_name) AS name FROM public.core_npc WHERE npc_name <> 'The Narrator' AND lower(npc_name) IN (?) ORDER BY id",
+                [$lowered],
+                [ArrayParameterType::STRING]
+            );
+        } else {
+            $rows = $this->connection()->fetchAllAssociative(
+                'SELECT n.id, lower(n.npc_name) AS name FROM public.core_npc n '
+                . 'LEFT JOIN public.core_actor_identity a ON a.id = n.actor_identity_id '
+                . "WHERE n.npc_name <> 'The Narrator' "
+                . 'AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = ?) '
+                . 'AND (n.actor_identity_id IS NULL OR a.playthrough_id = ?) '
+                . 'AND lower(n.npc_name) IN (?) ORDER BY n.id',
+                [$playthroughId, $playthroughId, $lowered],
+                [ParameterType::STRING, ParameterType::STRING, ArrayParameterType::STRING]
+            );
+        }
+        $found = [];
+        foreach ($rows as $row) {
+            $found[(string) $row['name']][] = (int) $row['id'];
+        }
+
+        return $found;
+    }
+
+    /**
      * Appends one snapshot and prunes older snapshots of the pair beyond KEEP, in one transaction.
      *
      * @param array<string, mixed> $snapshot
@@ -141,7 +262,8 @@ final class NpcSentimentDao
             'INSERT INTO public.core_npc_sentiment_snapshot '
             . '(playthrough_id, source_npc_id, target_kind, target_npc_id, cursor_gamets, cursor_gametm, '
             . 'cursor_event_id, cursor_diary_id, state, vector, labels, evaluations) '
-            . 'VALUES (:playthrough, :source, :kind, :target, :gamets, :gametm, :event, :diary, '
+            . 'VALUES (:playthrough, :source, :kind, :target, CAST(:gamets AS bigint), CAST(:gametm AS bigint), '
+            . 'CAST(:event AS bigint), CAST(:diary AS bigint), '
             . 'CAST(:state AS jsonb), CAST(:vector AS jsonb), CAST(:labels AS jsonb), :evaluations) RETURNING id',
             $pair + [
                 'gamets' => (int) $snapshot['cursor_gamets'],
