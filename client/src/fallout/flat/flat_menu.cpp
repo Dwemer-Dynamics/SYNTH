@@ -774,10 +774,28 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
         return true;
     }
-    if (!views.HasFocus(view)) return false;
+    const bool has_focus = views.HasFocus(view);
+    if (!has_focus) {
+        // The initial read-only hudCorners fetch on showMenu can arrive before PrismaUI reports focus for
+        // the newly focused view; allow that read-only command without closing, and log all other refusals.
+        bool read_only_hud = false;
+        std::string action_name = "unknown";
+        try {
+            const auto parsed = json::parse(raw);
+            if (const auto* act = parsed.find("action"); act && act->is_string()) {
+                action_name = act->as_string();
+                read_only_hud = action_name == "hudCorners";
+            }
+        } catch (...) {}
+        if (!read_only_hud) {
+            REX::INFO("SYNTH flat_menu_focus_lost site=handle action={} focused={} opening={}",
+                action_name, focused, codec.opening().serial);
+            return false;
+        }
+    }
     const auto previous = codec.opening();
     // Handle Chat Scene drawer Item NPC selection (objectTalk) and sending to a chosen Item NPC (objectSend).
-    if (!objectChoices.empty() && !page_id.empty() &&
+    if (has_focus && !objectChoices.empty() && !page_id.empty() &&
         (raw.find(R"("action":"objectTalk")") != std::string::npos ||
          raw.find(R"("action":"objectSend")") != std::string::npos)) {
         try {
@@ -836,6 +854,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
     }
     const auto event = codec.command(*scene, raw);
+    if (!has_focus && !(event.hud && !event.hud->panel)) return true;
     if (event.interact) {
         if (!owner->wheel_npc_active(*scene, target) || !compareReady || !exchange || exchange->read || exchange->confirming ||
             exchange->opening != previous.serial || !exchangeTarget(exchange->receipt, target, *scene)) return false;
@@ -2177,6 +2196,9 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     };
     if (!available() || !views.IsValid(view)) return failure();
     if (!focused ? provider.HasAnyActiveFocus() : !views.HasFocus(view)) {
+        REX::INFO("SYNTH flat_menu_focus_lost site=pump_view focused={} any_focus={} view_focus={} settings={} startup={}",
+            focused, provider.HasAnyActiveFocus(), views.HasFocus(view),
+            settings_session.has_value(), startup_generation.has_value());
         close();
         return {};
     }

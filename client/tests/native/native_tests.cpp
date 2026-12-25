@@ -37,6 +37,8 @@
 #include "presentation/dialogue_presentation.hpp"
 #include "presentation/scene_admission.hpp"
 #include "trade/confirmed_trade.hpp"
+#include "ui/prisma_settings.hpp"
+#include "ui/settings_catalog.hpp"
 #include "voice/voice_sample_resolver.hpp"
 #include "voice/voice_sample_worker.hpp"
 
@@ -2745,6 +2747,60 @@ void test_a108_4_vr_talking_objects_and_diary_audio() {
     }
 }
 
+struct StubPrismaSettingsStore {
+    synth::config::Config current{};
+    struct AddressSave { bool saved{}; std::string notice; };
+    std::vector<synth::ui::PrismaSettings::Device> devices() const { return {}; }
+    int lock() const noexcept { return 0; }
+    synth::config::Config load() const { return current; }
+    synth::config::Config defaults() const { return {}; }
+    AddressSave save_address(const std::string&) { return {false, {}}; }
+    template<class Live>
+    std::string commit(const synth::ui::Setting&, const std::string&, const synth::ui::HotkeyBinding*, Live, synth::config::Config&) {
+        return {};
+    }
+};
+
+void test_p2_c1_prisma_settings_version_and_catalog_order() {
+    using namespace synth::ui;
+    namespace json = synth::json;
+
+    // CL-02: PrismaSettings status.build emits plain "1.0.0" (not a git commit hash).
+    const PrismaSettings::PageToken page{1, 1};
+    PrismaSettings settings{page, true};
+    StubPrismaSettingsStore store{};
+    const auto raw = settings.dispatch("", store, [&]() -> std::optional<PrismaSettings::PageToken> { return page; }, true);
+    CHECK(!raw.empty());
+    const auto parsed = json::parse(raw);
+    const auto* status = parsed.find("status");
+    CHECK(status != nullptr && status->is_object());
+    const auto* build = status->find("build");
+    CHECK(build != nullptr && build->is_string());
+    CHECK(build->as_string() == "1.0.0");
+
+    // CL-04 & CL-05: NPC Activation sits immediately above Status and uses "NPC Types"; fixed help endings removed.
+    CHECK(pages.size() == 6);
+    CHECK(std::string_view{pages[3].title} == "NPCs & World");
+    CHECK(std::string_view{pages[4].title} == "NPC Activation");
+    CHECK(std::string_view{pages[5].title} == "Status");
+    CHECK(pages[4].right_heading == "NPC Types");
+
+    bool saw_npc_types_section = false;
+    for (const auto& entry : pages) {
+        for (const auto& row : entry.settings) {
+            const std::string_view label{row.label};
+            const std::string_view help{row.help};
+            CHECK(label != "Actor categories");
+            if (row.kind == SettingKind::section && label == "NPC Types") saw_npc_types_section = true;
+            CHECK(help.find("Applies on settings reload.") == std::string_view::npos);
+            CHECK(help.find("Applies live.") == std::string_view::npos);
+            CHECK(help.find("Not checked in game yet.") == std::string_view::npos);
+            CHECK(help.find("Refresh to check again.") == std::string_view::npos);
+        }
+    }
+    CHECK(saw_npc_types_section);
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -2767,6 +2823,7 @@ int main() {
         test_object_npc_all_kinds_presence_lifecycle_and_cancel();
         test_a107_5_parity_pack();
         test_a108_4_vr_talking_objects_and_diary_audio();
+        test_p2_c1_prisma_settings_version_and_catalog_order();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

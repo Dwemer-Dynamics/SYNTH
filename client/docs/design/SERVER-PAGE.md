@@ -12,12 +12,16 @@ server browser does (`client/docs/design/service-browser.md` in CHIM 4). The she
 
 | Caller | Page |
 | --- | --- |
+| Menu Server Home; SYNTH Control Open Server Dashboard | `ui/` |
 | Menu header Player, Narrators; Server Plugins | `ui/configuration?tab=player#player-character`, `?tab=narration`, `?tab=serverplugins` |
 | Background Life Open On Server (roster, History) | `ui/?section=roleplay&tab=backgroundlife`, `&bgl_tab=history` |
-| Settings Open On Web | Models, Profiles (optionally one profile), Narrators, Prompts, Settings, NPCs, one placed NPC's editor |
+| Settings Open On Web; SYNTH Control Configure NPC | Models, Profiles (optionally one profile), Narrators, Prompts, Settings, NPCs, one placed NPC's editor |
 
-Server Home's Open Full Dashboard In Browser stays in the web browser, as CHIM 4's Server Home does.
-SYNTH Control (the native menu) still opens the dashboard in the web browser.
+Server Home opens in the in-game browser on Flat when PrismaUI is active, falling back to the desktop
+web browser when PrismaUI is absent, disabled, or cannot show it. SYNTH Control (the native menu) also
+tries the in-game browser on Flat for Open Server Dashboard and Configure NPC, closing SYNTH Control
+first and falling back to the desktop web browser when PrismaUI is unavailable. VR keeps the desktop
+web browser.
 
 `flat_server_page.cpp` and `browser.js` both check the address against the same fixed list: an
 `http` or `https` base with no user name, encoded or dot path segments, then one of the pages above.
