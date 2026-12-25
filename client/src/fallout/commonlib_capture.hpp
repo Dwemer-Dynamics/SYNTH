@@ -9,6 +9,7 @@
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/VrJournal.h"
 #include "fallout/vr/VrCombatAwareness.h"
+#include "core/vr_native_context.hpp"
 #include <spdlog/spdlog.h>
 #else
 #include "fallout/flat/flat_picked_reference.hpp"
@@ -370,10 +371,39 @@ inline constexpr std::int32_t addiction_spell_type = 10;
     return core::ActorConditionEntry::truncate_name(std::move(name));
 }
 
+// The player's Survival needs. Survival mode is difficulty 6 (kTrueSurvival), which HC_ManagerScript watches through
+// OnDifficultyChanged. The tiers are the Fallout4.esm actor values that script sets to the tier index:
+// HC_HungerEffect 0x00000855 (HC_HE_Fed 0x861 = 0 .. HC_HE_Starving 0x866 = 5), HC_ThirstEffect 0x00000868
+// (HC_TE_Hydrated 0x870 = 0 .. HC_TE_SeverelyDehyrdated 0x86F = 5) and HC_SleepEffect 0x00000828
+// (HC_SE_WellRestedORLoversEmbrace 0x82A = 0 .. HC_SE_Incapacitated 0x82F = 6). VR reads only while its difficulty
+// function is mapped; otherwise nothing is reported.
+[[nodiscard]] inline std::optional<core::SurvivalNeeds> survival_needs_snapshot(RE::Actor& actor) {
+#if defined(SYNTH_WITH_F4SEVR)
+    if (!core::vr_native_context::survival_needs.load(std::memory_order_acquire)) return std::nullopt;
+#endif
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (player == nullptr || static_cast<RE::Actor*>(player) != &actor) return std::nullopt;
+    core::SurvivalNeeds needs;
+    needs.active = static_cast<std::int32_t>(player->GetDifficultyLevel()) == 6;
+    if (!needs.active) return needs;
+    const auto tier = [&actor](std::uint32_t form_id, std::uint8_t maximum) -> std::optional<std::uint8_t> {
+        const auto* info = RE::TESForm::GetFormByID<RE::ActorValueInfo>(form_id);
+        if (info == nullptr) return std::nullopt;
+        const auto value = static_cast<double>(actor.GetActorValue(*info));
+        if (!std::isfinite(value) || value < 0.0 || value > maximum) return std::nullopt;
+        return static_cast<std::uint8_t>(std::lround(value));
+    };
+    needs.hunger = tier(0x00000855, core::SurvivalNeeds::max_need_tier);
+    needs.thirst = tier(0x00000868, core::SurvivalNeeds::max_need_tier);
+    needs.sleep = tier(0x00000828, core::SurvivalNeeds::max_sleep_tier);
+    return needs;
+}
+
 [[nodiscard]] inline core::ActorCondition actor_condition_snapshot(RE::Actor& actor, const RE::ActorValue* values) {
     core::ActorCondition result;
     if (values == nullptr) return result;
     result.observed = true;
+    result.survival = survival_needs_snapshot(actor);
     const auto* health = values->health;
     if (values->rads != nullptr && health != nullptr) {
         const auto rads = static_cast<double>(actor.GetActorValue(*values->rads));
@@ -446,6 +476,8 @@ inline void check_vr_capture_support() {
     vr_speech_categories = mapped(484974);
     vr_speech_ray = mapped(1326073) && mapped(526783) && mapped(747470) && mapped(547249) &&
                     mapped(476687) && mapped(863406);
+    // PlayerCharacter::GetDifficultyLevel for the player's Survival needs (context.actor_condition.survival.v1).
+    core::vr_native_context::survival_needs.store(mapped(922962), std::memory_order_release);
 }
 #endif
 

@@ -686,6 +686,10 @@
     "actor_condition": {
       "type": "boolean"
     },
+    "survival_needs": {
+      "$comment": "context.actor_condition.survival.v1: the player's Survival needs inside actor_condition",
+      "type": "boolean"
+    },
     "narrator_object": {
       "type": "boolean"
     },

@@ -20,6 +20,7 @@
 #include "context/context.hpp"
 #include "core/save_context.hpp"
 #include "core/snapshot.hpp"
+#include "core/vr_native_context.hpp"
 #include "targeting/targeting.hpp"
 #include "core/task_lanes.hpp"
 #include "voice/voice_sample_worker.hpp"
@@ -630,6 +631,11 @@ public:
         }
         append_extended_order_capabilities(result, variant, orders_available, orders_available, orders_available,
                                            capabilities_max);
+        // The player's Survival needs inside actor_condition; the server grants them as survival_needs. Flat, and VR only
+        // while its difficulty read is mapped. Only for a server that took 256 capabilities, after every existing entry.
+        if ((variant == core::RuntimeVariant::flat || core::vr_native_context::survival_needs.load(std::memory_order_acquire)) &&
+            capabilities_max >= 256 && std::ranges::contains(result, "context.actor_condition") && result.size() < capabilities_max)
+            result.push_back("context.actor_condition.survival.v1");
         return result;
     }
 
@@ -971,6 +977,7 @@ public:
             };
             if (client_.actor_stats_ready()) state.actor_stats=actor.actor_stats();
             if (client_.actor_condition_ready() && actor.actor_condition()) state.actor_condition=actor.actor_condition();
+            if (state.actor_condition && !client_.survival_needs_ready()) state.actor_condition->survival.reset();
             if (actor.conversation_held()) state.conversation_held=true;
             if ((snapshot.variant()==core::RuntimeVariant::flat || client_.vr_wait_ready()) && actor.wait_held().has_value()) state.wait_held=actor.wait_held();
             append_actor_combat_observations(state, actor, client_.combat_contacts_ready(), client_.enemy_awareness_ready());

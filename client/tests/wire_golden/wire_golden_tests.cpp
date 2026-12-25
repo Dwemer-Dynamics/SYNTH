@@ -254,6 +254,16 @@ pn::ActorState actor_state(const json::Value& v) {
                 for (std::size_t i = 0; i < limbs.size(); ++i)
                     if (limb.as_string() == limbs[i]) c.crippled_limbs.push_back(static_cast<core::ActorCondition::Limb>(i));
             c.truncated = boolean(*cond, "truncated");
+            if (const auto* survival = opt(*cond, "survival")) {
+                core::SurvivalNeeds needs;
+                needs.active = boolean(*survival, "active");
+                const auto tier = [&](std::string_view key) -> std::optional<std::uint8_t> {
+                    const auto* value = opt(*survival, key);
+                    return value ? std::optional<std::uint8_t>{static_cast<std::uint8_t>(value->as_double())} : std::nullopt;
+                };
+                if (needs.active) { needs.hunger = tier("hunger"); needs.thirst = tier("thirst"); needs.sleep = tier("sleep"); }
+                c.survival = needs;
+            }
         }
         s.actor_condition = c;
     }

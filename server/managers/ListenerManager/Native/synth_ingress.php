@@ -1439,6 +1439,11 @@ function synth_protocol_validate_event(array $event): array
         if (array_key_exists('actor_condition',$state) && !in_array('context.actor_condition',$event['capabilities'],true)) {
             synth_protocol_fail('invalid_actor_condition',422,[['field'=>'payload.actor_states.'.$index.'.actor_condition','issue'=>'capability_required']]);
         }
+        // Survival needs: the player's row only, and only with context.actor_condition.survival.v1.
+        if (is_array($state['actor_condition'] ?? null) && array_key_exists('survival',$state['actor_condition'])
+            && (!\Synth\Managers\ContextManager\ActorConditionValidator::survivalSupported($event) || ($state['actor']['form_id'] ?? '')!=='0x00000014')) {
+            synth_protocol_fail('invalid_actor_condition',422,[['field'=>'payload.actor_states.'.$index.'.actor_condition.survival','issue'=>'player_capability_required']]);
+        }
         if (array_key_exists('enemy_awareness',$state) && !synth_enemy_awareness_supported($event)) {
             synth_protocol_fail('invalid_enemy_awareness',422,[['field'=>'payload.actor_states.'.$index.'.enemy_awareness','issue'=>'owned_flat_capabilities_required']]);
         }

@@ -433,6 +433,22 @@ struct ActorConditionEntry final {
     }
 };
 
+// The player's Survival-mode needs (context.actor_condition.survival.v1), read only for the player. Inactive carries no
+// tiers. Each tier is the Fallout4.esm tier index (hunger and thirst 0..5, sleep 0..6); nullopt when unreadable.
+struct SurvivalNeeds final {
+    static constexpr std::uint8_t max_need_tier = 5;
+    static constexpr std::uint8_t max_sleep_tier = 6;
+    bool active{};
+    std::optional<std::uint8_t> hunger;
+    std::optional<std::uint8_t> thirst;
+    std::optional<std::uint8_t> sleep;
+    [[nodiscard]] bool valid() const noexcept {
+        if (!active) return !hunger && !thirst && !sleep;
+        return (!hunger || *hunger <= max_need_tier) && (!thirst || *thirst <= max_need_tier) &&
+               (!sleep || *sleep <= max_sleep_tier);
+    }
+};
+
 // Condition facts read once with the deep actor capture. The lists are bounded; `truncated` means a cap, an
 // unreadable entry or a lost record can hide members. Empty lists with truncated=false mean none were found.
 struct ActorCondition final {
@@ -445,8 +461,11 @@ struct ActorCondition final {
     std::vector<ActorConditionEntry> effects;
     std::vector<Limb> crippled_limbs;
     bool truncated{};
+    std::optional<SurvivalNeeds> survival;  // player only; nullopt when not read
     [[nodiscard]] bool valid() const noexcept {
-        if (!observed) return !radiation_percent && addictions.empty() && effects.empty() && crippled_limbs.empty() && !truncated;
+        if (!observed) return !radiation_percent && addictions.empty() && effects.empty() && crippled_limbs.empty() && !truncated &&
+                              !survival;
+        if (survival && !survival->valid()) return false;
         if (radiation_percent && (!std::isfinite(*radiation_percent) || *radiation_percent < 0.0 || *radiation_percent > 100.0)) return false;
         if (addictions.size() > max_entries || effects.size() > max_entries || crippled_limbs.size() > max_limbs) return false;
         for (const auto& entry : addictions) if (!entry.valid()) return false;

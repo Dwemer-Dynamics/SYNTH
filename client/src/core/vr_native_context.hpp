@@ -16,5 +16,6 @@ inline std::atomic_bool perception_scan{};  // VrPerceptionScan VR Address Libra
 inline std::atomic_bool location_catalog{}; // VrLocationCatalog VR Address Library IDs are mapped.
 inline std::atomic_bool drunk_stumble{};    // VrDrunkStumble VR Address Library IDs are mapped.
 inline std::atomic_bool object_npcs{};      // VrObjectNpcHooks VR Address Library IDs are mapped and container sink is installed.
+inline std::atomic_bool survival_needs{};   // PlayerCharacter::GetDifficultyLevel is mapped for the player's Survival needs.
 
 }  // namespace synth::core::vr_native_context

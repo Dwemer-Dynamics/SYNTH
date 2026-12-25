@@ -99,14 +99,7 @@ if (! \Synth\Bootstrap::has('SYNTH_CORE_CURRENT_CONNECTOR_DATA')) {
     $contextDataHistoric = DataLastDataExpandedFor("", -15);
     $contextDataHistoric = array_merge([["role" => "user", "content" => "# HISTORIC DIALOGUE AND EVENTS IN CHRONOLOGICAL ORDER"]], $contextDataHistoric);
 
-    // The player rewrite receives a dedicated survival block below. Suppress the
-    // nearby-player copy here so AUTOCHAT does not see the same state twice.
-    \Synth\Bootstrap::set('SYNTH_SUPPRESS_PLAYER_SURVIVAL_NEARBY', true);
-    try {
-        $contextDataWorld = DataLastInfoFor("", -2, $includeActorDescriptions = true, $excludeBusy = true);
-    } finally {
-        \Synth\Bootstrap::forget('SYNTH_SUPPRESS_PLAYER_SURVIVAL_NEARBY');
-    }
+    $contextDataWorld = DataLastInfoFor("", -2, $includeActorDescriptions = true, $excludeBusy = true);
     $contextDataFull  = array_merge($contextDataWorld??[], $contextDataHistoric??[]);
     $historyData      = "";
     foreach ($contextDataFull as $element) {
@@ -145,10 +138,6 @@ if (! \Synth\Bootstrap::has('SYNTH_CORE_CURRENT_CONNECTOR_DATA')) {
     }
     if (!empty($playerSpeechStyle)) {
         $playerContext .= "Player Speech Style: " . $playerSpeechStyle . "\n";
-    }
-    $playerSurvivalBlock = trim(synthBuildPlayerSurvivalConditionBlock());
-    if ($playerSurvivalBlock !== '') {
-        $playerContext .= $playerSurvivalBlock . "\n";
     }
 
     // Build system message: simple identity + PROMPT_HEAD as roleplay ruleset
