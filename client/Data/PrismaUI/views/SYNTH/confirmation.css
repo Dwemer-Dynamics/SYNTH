@@ -38,6 +38,8 @@ body {
     position: absolute;
     inset: 0;
     background: var(--synth-dialog-backdrop-soft);
+    backdrop-filter: blur(var(--synth-backdrop-blur, 4px));
+    -webkit-backdrop-filter: blur(var(--synth-backdrop-blur, 4px));
 }
 
 .confirmation-panel {

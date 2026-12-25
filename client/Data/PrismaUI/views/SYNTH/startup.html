@@ -53,7 +53,7 @@
             border-radius: 0;
             color: var(--text);
         }
-        #startup-incompatible::backdrop { background: var(--panel-bg); opacity: .8; }
+        #startup-incompatible::backdrop { background: var(--synth-dialog-backdrop); backdrop-filter: blur(var(--synth-backdrop-blur, 4px)); -webkit-backdrop-filter: blur(var(--synth-backdrop-blur, 4px)); }
         #startup-incompatible:not([open]) { display: none; }
         #startup-incompatible .notice-header {
             display: flex;

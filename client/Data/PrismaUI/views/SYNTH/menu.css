@@ -32,7 +32,11 @@ body {
     place-items: center;
     overflow-wrap: anywhere;
 }
-body.open { background: var(--synth-backdrop); }
+body.open {
+    background: var(--synth-backdrop);
+    backdrop-filter: blur(var(--synth-backdrop-blur, 4px));
+    -webkit-backdrop-filter: blur(var(--synth-backdrop-blur, 4px));
+}
 h1, h2, h3, p, ul, fieldset { margin: 0; padding: 0; }
 h1, h2, h3 { font-size: 1em; }
 button, select, input, textarea {
@@ -84,7 +88,9 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     right: 0;
     bottom: 0;
     left: 0;
-    background: radial-gradient(ellipse at 50% 46%, rgba(var(--synth-shade), 0.18) 20%, rgba(var(--synth-shade), 0.72) 75%);
+    background: var(--synth-wheel-backdrop);
+    backdrop-filter: blur(var(--synth-wheel-blur, 3px));
+    -webkit-backdrop-filter: blur(var(--synth-wheel-blur, 3px));
     color: var(--text);
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     user-select: none;
@@ -921,7 +927,13 @@ select[aria-expanded="true"] {
 .workspace .chip select[aria-expanded="true"] { background-color: var(--wash); }
 
 /* NPC wheel: line-art ring, filled highlight on the focused sector. */
-#npc-wheel { background: var(--synth-wheel-backdrop); color: var(--text); font-family: var(--fo-font); }
+#npc-wheel {
+    background: var(--synth-wheel-backdrop);
+    backdrop-filter: blur(var(--synth-wheel-blur, 3px));
+    -webkit-backdrop-filter: blur(var(--synth-wheel-blur, 3px));
+    color: var(--text);
+    font-family: var(--fo-font);
+}
 .npc-wheel-band { stroke: var(--synth-panel); stroke-opacity: 1; }
 .npc-wheel-edge { stroke: var(--fo); stroke-opacity: .75; }
 #npc-wheel-ticks { stroke: rgba(var(--fo-rgb), .45); }
@@ -1051,7 +1063,11 @@ select[aria-expanded="true"] {
 
 /* Profile dialog and switches: a square track with a block thumb. */
 #profile-panel.profile-dialog-panel { border-radius: 0; border-color: var(--frame); }
-#profile-dialog { background: var(--synth-dialog-backdrop); }
+#profile-dialog {
+    background: var(--synth-dialog-backdrop);
+    backdrop-filter: blur(var(--synth-backdrop-blur, 4px));
+    -webkit-backdrop-filter: blur(var(--synth-backdrop-blur, 4px));
+}
 .connector { background: rgba(var(--fo-rgb), .04); }
 [role=switch] { background: var(--surface-raised); border-radius: 0; }
 [role=switch]::before {
@@ -1074,7 +1090,11 @@ select[aria-expanded="true"] {
     border-radius: 0;
     color: var(--text);
 }
-#interact-dialog::backdrop, #exchange-dialog::backdrop, #discard-chat::backdrop { background: var(--synth-dialog-backdrop); }
+#interact-dialog::backdrop, #exchange-dialog::backdrop, #discard-chat::backdrop {
+    background: var(--synth-dialog-backdrop);
+    backdrop-filter: blur(var(--synth-backdrop-blur, 4px));
+    -webkit-backdrop-filter: blur(var(--synth-backdrop-blur, 4px));
+}
 dialog h2 { color: var(--fo); padding-bottom: 8px; border-bottom: 1px solid var(--frame); }
 
 /* Themed dropdown list (dropdown.js). Follows --synth-* theme tokens and override.css packs. */

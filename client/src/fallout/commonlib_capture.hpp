@@ -621,8 +621,10 @@ inline void duck_music(bool wanted) {
     const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
     auto* player = RE::PlayerCharacter::GetSingleton();
     const auto* camera = RE::PlayerCamera::GetSingleton();
+    const auto active_playthrough = save_context_store.playthrough_id();
     if (!manager || manager->currentPlayerID == 0 || !player || !player->Get3D() || !camera || !camera->cameraRoot ||
-        owner.cancellation.is_cancelled() || owner.speaker.playthrough_id != playthrough_id() || menu_mode_active()) return {};
+        owner.cancellation.is_cancelled() || !active_playthrough ||
+        owner.speaker.playthrough_id != *active_playthrough || menu_mode_active()) return {};
     if (owner.object_speaker) {
         auto* player_cell = player->GetParentCell();
         if (!player_cell) return {};

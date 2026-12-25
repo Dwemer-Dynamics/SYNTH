@@ -5,6 +5,7 @@
 #include "fallout/commonlib_actions.hpp"
 
 #include <bit>
+#include <exception>
 
 namespace synth {
 
@@ -26,7 +27,12 @@ namespace synth {
 
         // The live actor for argActor, only when it is still the exact actor SYNTH copied this playthrough.
         RE::Actor* liveActor(const HeadTracking::Actor& argActor) {
-            if (argActor.formId == 0 || argActor.playthroughId != adapters::commonlib::playthrough_id()) return nullptr;
+            if (argActor.formId == 0) return nullptr;
+            try {
+                if (argActor.playthroughId != adapters::commonlib::playthrough_id()) return nullptr;
+            } catch (const std::exception&) {
+                return nullptr;
+            }
             auto* actor = RE::TESForm::GetFormByID<RE::Actor>(argActor.formId);
             if (!actor || actor->IsDeleted()) return nullptr;
             auto plugin = adapters::commonlib::origin_plugin(*actor);
