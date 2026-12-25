@@ -239,7 +239,7 @@ per request, so authored rows stay as they are and each playthrough only ever se
 - **Audit.** An access decision that used appends lists them as `quest_rules` (the rule IDs), shown in the
   World Knowledge Audit page's access decisions.
 - **Cost.** One bounded query per request (at most 4096 `stage` rows on the `(playthrough_id, gamets)` index) and one
-  pass over the 196 rules, cached per playthrough and game time; each article then costs one array lookup. No schema
+  pass over the 244 rules, cached per playthrough and game time; each article then costs one array lookup. No schema
   change and no setting: it is on whenever World Knowledge is.
 
 ## Validation and manual acceptance

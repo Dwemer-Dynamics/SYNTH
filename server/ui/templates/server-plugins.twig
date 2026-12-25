@@ -1,14 +1,18 @@
 {#
-  Settings > Server Plugins (/ui/configuration?tab=serverplugins), in chevo's plugins.twig layout: the page head with
-  Refresh, the plugin database guard, the Installed card with Scan Server Folder, then the Plugin Browser.
-  ui/assets/server-plugins.js fills it. Installed lists the server extensions (GET /api/v1/extensions, switched through
-  POST /api/v1/extensions/{id}/enable|disable, with their settings inline as chevo does) and the recorded package
-  installations (GET ui/api/plugin_packages.php?action=inventory). The Plugin Browser reads GitHub repositories tagged
-  dwemer-synth-plugin (?action=browser) and links each to its releases page.
+  Settings > Server Plugins (/ui/configuration?tab=serverplugins): the page head with Refresh, the plugin database
+  guard, the Installed card with Scan Server Folder, then the Plugin Browser. ui/assets/server-plugins.js fills it.
+  Installed lists the server extensions (GET /api/v1/extensions?fields=summary, switched through
+  POST /api/v1/extensions/{id}/enable|disable, scanned through POST /api/v1/extensions/scan, with any extension's
+  settings mounted lazily via SynthPluginSettings over GET/PATCH /api/v1/extensions/{id}/settings?for=web) and the
+  recorded package installations (GET ui/api/plugin_packages.php?action=inventory). The Plugin Browser reads GitHub
+  repositories tagged dwemer-synth-plugin (?action=browser) and links each to its releases page.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'server-plugins', class: 'plugins-page', title: 'Server Plugins', note: 'Plugins install automatically when you launch Fallout 4 with the plugin\'s mod enabled'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/server-plugins.css?v=wp14">{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings-controls.css?v=1.0.0">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/server-plugins.css?v=wp15">
+{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {actions_html: '<button type="button" class="btn-base btn-secondary" data-plugins-refresh>Refresh</button>'}) }}{% endblock %}
 {% block page_body %}
 <p class="plugin-discovery-status plugins-notice" data-plugins-notice role="status" aria-live="polite" tabindex="-1"></p>
@@ -29,23 +33,10 @@
     <div id="plugin-catalog" aria-live="polite"><p class="plugin-discovery-status" role="status">Loading the plugin list…</p></div>
 </section>
 
-<template data-talk-settings>
-    <details class="plugin-settings">
-        <summary>Settings<span class="visually-hidden"> for Talk Awareness</span></summary>
-        <form class="plugin-settings-form" aria-label="Talk Awareness settings" hidden>
-            <label class="plugin-setting"><input id="first-meeting" name="mention_first_meeting" type="checkbox" aria-describedby="meeting-state"> <span>Say when this is the first talk</span></label>
-            <span id="meeting-state" class="plugin-setting-state"></span>
-            <div class="plugin-settings-actions">
-                <button type="button" class="btn-sm" data-reset>Reset to default</button>
-                <button type="button" class="btn-sm" data-discard>Discard changes</button>
-                <button type="submit" class="btn-save btn-sm">Save settings</button>
-            </div>
-            <p class="plugin-setting-note">Changes apply the next time the plugin starts. Saving leaves disabled plugins off.</p>
-        </form>
-        <p class="plugin-settings-status" role="status"></p>
-        <button type="button" class="btn-sm" data-reload hidden>Reload settings</button>
-    </details>
-</template>
 {% import 'components/ui.twig' as ui %}{{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/server-plugins.js?v=1.0.0" defer></script>{% endblock %}
+{% block scripts %}
+<script src="{{ ui_base_path }}/assets/settings-controls.js?v=1.0.0" defer></script>
+<script src="{{ ui_base_path }}/assets/extension-settings.js?v=1.0.0" defer></script>
+<script src="{{ ui_base_path }}/assets/server-plugins.js?v=1.1.0" defer></script>
+{% endblock %}

@@ -1,7 +1,8 @@
 <?php
 
 /**
- * Tells whether a browser request to the dashboard was sent by a page of this server.
+ * Tells whether a browser or game request was sent by a page of this server or an explicit same-origin caller,
+ * so other web sites cannot trigger management or plugin writes.
  *
  * It is protection against cross-site requests, not authentication: any program that can reach the server can
  * still send matching headers. Browser evidence that is present must prove a same-origin request; Origin
@@ -12,10 +13,57 @@ declare(strict_types=1);
 
 namespace Synth\Lib;
 
+require_once __DIR__ . '/LocalAccess.php';
+
 final class SameOriginRequest
 {
+    public const MARKER_HEADER = 'X-Synth-Request';
     public const CROSS_ORIGIN = 'Cross-origin management requests are not allowed. Open the SYNTH dashboard directly and try again.';
     public const UNIDENTIFIED = 'This browser did not identify the request origin. Reload the SYNTH dashboard page and try again.';
+
+    /**
+     * Returns whether a JSON write carries the expected X-Synth-Request marker, targets an allowed Host
+     * (DNS-rebinding defense), carries Content-Type: application/json, has no cross-site Sec-Fetch-Site, and
+     * carries an Origin (or else Referer) matching the request's scheme, Host and port.
+     *
+     * Allows remote LAN game PCs that send Origin: <server-origin> + X-Synth-Request: plugins while blocking
+     * cross-site browser requests, sandboxed "null" origins, and requests with neither Origin nor Referer.
+     *
+     * @param array<string, mixed> $server The request's $_SERVER values.
+     * @param string $marker Expected X-Synth-Request value (e.g. "plugins").
+     * @param ?list<string> $allowedHosts Optional operator host allowlist override (defaults to configured hosts).
+     */
+    public static function checkMarker(array $server, string $marker, ?array $allowedHosts = null): bool
+    {
+        if (($server['HTTP_X_SYNTH_REQUEST'] ?? null) !== $marker) {
+            return false;
+        }
+        $contentType = strtolower(trim(explode(';', (string) ($server['CONTENT_TYPE'] ?? ''))[0]));
+        if ($contentType !== 'application/json') {
+            return false;
+        }
+        $fetchSite = $server['HTTP_SEC_FETCH_SITE'] ?? null;
+        if ($fetchSite !== null && $fetchSite !== 'same-origin') {
+            return false;
+        }
+        if (!LocalAccess::hostAllowed($server, [])) {
+            $hosts = $allowedHosts ?? (function_exists('synthManagementConfiguredHosts') ? synthManagementConfiguredHosts() : []);
+            if (!LocalAccess::hostAllowed($server, $hosts)) {
+                return false;
+            }
+        }
+        $origin = $server['HTTP_ORIGIN'] ?? null;
+        if (is_string($origin)) {
+            return self::originMatches($origin, $server);
+        }
+        $referer = $server['HTTP_REFERER'] ?? null;
+        if (!is_string($referer)) {
+            return false;
+        }
+        $refererOrigin = self::originOfUrl($referer);
+
+        return $refererOrigin !== '' && self::originMatches($refererOrigin, $server);
+    }
 
     /**
      * Returns a refusal text, or null when the request carries no evidence against it.
@@ -82,11 +130,15 @@ final class SameOriginRequest
     private static function originOfUrl(string $url): string
     {
         $parts = parse_url($url);
-        if (!is_array($parts) || !isset($parts['scheme'], $parts['host']) || isset($parts['user'])) {
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            return '';
+        }
+        $scheme = strtolower((string) $parts['scheme']);
+        if (!in_array($scheme, ['http', 'https'], true)) {
             return '';
         }
         $host = str_contains($parts['host'], ':') && $parts['host'][0] !== '[' ? '[' . $parts['host'] . ']' : $parts['host'];
 
-        return $parts['scheme'] . '://' . $host . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        return $scheme . '://' . $host . (isset($parts['port']) ? ':' . $parts['port'] : '');
     }
 }

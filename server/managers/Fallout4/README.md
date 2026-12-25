@@ -1,6 +1,7 @@
 # Fallout4
 
-Fallout 4 game specifics that are not one feature's: readers of the game's own file formats.
+Fallout 4 game specifics that are not one feature's: readers of the game's own file formats and of shipped Fallout 4
+reference data.
 
 ## NavmeshReader
 
@@ -44,3 +45,10 @@ and Nuka-World (`DLCNukaWorld.esm`) each have mesh edges to meshes no plugin def
 `dangling_links`. `Fallout4.esm DLCCoast.esm` gives 10,390 nodes, 351 frames and 13,913 links; `Fallout4.esm
 DLCNukaWorld.esm` gives 9,683 nodes (seven meshes deleted), 362 frames and 12,356 links. The full DLC order (Robot,
 Workshop 1, Far Harbor, Workshop 2 and 3, Nuka-World) gives 12,305 nodes, 401 frames and 15,871 links, 144 dangling.
+
+## PerkDescriptions
+
+`PerkDescriptions::describe($plugin, $formId)` returns the shipped description of one perk rank of an official master,
+or null. It reads `resources/perk-descriptions/fallout4.json` once per process and keys it by plugin and local FormID
+(the low six hex digits of the runtime ID; every official master is a full plugin). `ContextManager/WorldEventComment`
+adds it to the comment on a perk the player took. Format and rules: `resources/perk-descriptions/README.md`.

@@ -1,6 +1,6 @@
 # Fallout 4 character and object content
 
-The current catalog contains **300 named templates**, 1125 world articles and 201 object
+The current catalog contains **300 named templates**, 1275 world articles and 201 object
 descriptions. The first thirteen local biographies cover six Atom Cats, Jake Finch,
 Bill Sutton, Wally and Janey Warwick, and three Diamond City pupils. Each has
 one unique base and one corroborating placement in Fallout4.esm. Only the base
@@ -8,8 +8,7 @@ is mapped. Another 83 use the same checks across Fallout4.esm (75),
 DLCCoast.esm (5) and DLCNukaWorld.esm (3). Each receipt links to setting
 context and records the owning master, local base and corroborating placement.
 Optional supporting record IDs are local to that master. Their speech, personality, goals and expertise are original roleplay
-guidance. They add no special knowledge tags; most now have a subject-bound person article
-(`tools/fallout_npc_lore_articles.jsonl`).
+guidance. They add no public person articles or special knowledge tags.
 The separate creature seed adds 14 templates and 70 mappings.
 
 The listed character backlog has been researched and authored:

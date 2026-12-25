@@ -7,8 +7,8 @@ extension files.
 ## Contract
 
 - **Discovery**: `extensions/*/extension.json`, validated by `ManifestValidator` (required `id`, `name`, `version`,
-  `api`, `entry`, `autoload`; optional `description`, `authors`, `license`, `homepage`, `hooks`, `settings`, `provides`, `permissions`,
-  `content`).
+  `api`, `entry`, `autoload`; optional `$schema`, `description`, `authors`, `license`, `homepage`, `hooks`, `settings`,
+  `provides`, `permissions`, `content`, `ingame_page`, `image`, `page`; see `extension.schema.json`).
   Unknown fields are refused and all problems are reported together. `id` equals the folder name; the autoload
   namespace is inside `Synth\Extensions\`.
 - **State**: `conf/extensions.json` (git-ignored): `{"enabled": [ids], "settings": {id: {name: value}}}`. No
@@ -18,27 +18,45 @@ extension files.
   enabled. Installing a folder changes nothing until it is enabled.
 - **Trust**: an enabled extension runs inside the server's PHP process.
 
-## Integer settings
+## Settings (API 1.4)
 
-An integer setting in `extension.json` can declare either or both inclusive bounds.
+`ExtensionSettings` checks, reads, saves, migrates and lays out every extension's settings in one place
+(shared by the Web UI Server Plugins page and the in-game Plugins window).
 
-```json
-{"settings": {"offset": {"type": "integer", "default": 0, "min": -5, "max": 5}}}
-```
+Each key in `settings` is lowercase `snake_case` (at most 64 characters) and declares:
 
-Use JSON integers for the default and bounds. Strings, decimals, booleans and null are invalid.
-Only `integer` accepts `min` and `max`. The minimum cannot exceed the maximum. The default must
-lie within the range. If a stored override falls outside it, `ExtensionContext::setting()` returns
-the default and leaves the stored value untouched.
+| Field | Rules |
+| --- | --- |
+| `type` | `string`, `text`, `integer`, `number`, `boolean`, `enum`, `llm_connector`, `decision_connector`, `tts_connector`, `stt_connector`, `vision_connector` or `secret`. |
+| `default` | Required, matching `type`. Connector settings use `0` for Global Default. `secret` must default to `""`. |
+| `label` | Optional, 1–60 characters in Title Case (defaults to the key in Title Case). |
+| `description` | Optional, 1–300 characters. |
+| `group` | Optional form section title, 1–40 characters in Title Case (default `General`). Sections follow first-declared order. |
+| `min`, `max`, `step` | For `integer` and `number` only; `min <= max`, `step > 0`. `step` guides form controls and is not enforced on save. |
+| `max_length` | For `string` (default 500), `text` (default 8000) and `secret` (default 4096): integer `1..8000`. |
+| `options`, `option_labels` | For `enum` only: 1–200 unique strings (at most 40 characters); optional labels (at most 60 characters) keyed by option value. |
+| `visible_if` | `{"setting": "<name>", "equals": <value>}` or `{"setting": "<name>", "in": [<values>]}` referencing another `boolean` or `enum` setting with no `visible_if` of its own. An in-game setting cannot depend on an `ingame: false` setting. |
+| `ingame` | Boolean, default `true`. `false` omits the setting from `?for=game` forms only. |
+| `renamed_from` | List of 1–8 undeclared old `snake_case` names (no collisions across settings). Old saved values migrate once when they fit; undeclared saved keys are dropped on migration. |
 
-Older hosts reject these fields even with the same API version. Omit both to support those hosts.
-Declaring bounds does not add a settings editor or grant write access.
+`secret` settings are write-only: `ExtensionSettings::form()` returns `value: null` and `is_set: bool`,
+non-secret sync snapshots (`syncSnapshot()`) omit secret keys, and `plugin.settings.changed` carries secret
+names in `changed` while stripping their values from `old` and `new`.
 
-## Hooks (API 1.3)
+`php bin/extensions.php validate` prints non-fatal Title Case warnings from `ExtensionSettings::labelWarnings()`
+and exits 0 when only warnings are present.
 
-API 1.1 adds the hooks marked 1.1 and API 1.2 the one marked 1.2. API 1.3 adds no hook, only
-[automations](#automations-api-13). The four of 1.0 are unchanged, so an extension written for
-`^1.0` still loads. Filters get
+Optional top-level manifest fields in API 1.4:
+
+- `ingame_page`: relative path to an `.html`/`.htm` file confined inside `ingame/`.
+- `image`: relative path to a `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` file confined inside `assets/` (at most 1 MiB).
+- `page`: object `{title, url?, icon?, frame?}` confined inside `web/`.
+
+## Hooks (API 1.4)
+
+API 1.1 added the hooks marked 1.1, API 1.2 the committed-change events, API 1.3 [automations](#automations-api-13),
+and API 1.4 the unified settings form, `ingame_page`/`image`/`page`, and the owner-only `plugin.settings.changed`
+event. Existing `^1.0`..`^1.3` manifests continue to load unchanged. Filters get
 a payload array and return one. Every result is checked by `HookResults`: a result that breaks its hook's rule is discarded,
 counted as an extension failure, and the value continues unchanged. Events only observe.
 
@@ -57,6 +75,7 @@ counted as an extension failure, and the value continues unchanged. Events only 
 | `tts.text` (1.1) | filter | `SpeechManager::speak`, before a line is queued for synthesis | `character_key`, `line_id`, `text`. Changes what is voiced, not the line shown (non-empty, up to 1,000 characters). |
 | `save.created` (1.1) | event, inline | `SaveState::created` | `playthrough_id`, `session_id`, `generation`. |
 | `save.loaded` (1.1) | event, inline | after the `init` event is committed (the game announced a loaded save) | `session_id`, `generation`. |
+| `plugin.settings.changed` (1.4) | event, inline, owner-only | `ExtensionManager::saveSettings()`, only to the owning enabled extension after its new values are persisted | `changed` (list of changed keys in manifest order, including secret names), `old` and `new` (maps of non-secret changed values only). |
 | `game.context.received` | event, deferrable | `synth_protocol_claim_request` after a `context` event is committed | `session_id`, `snapshot_sequence`, `world`. |
 | `dialogue.reply.completed` | event, deferrable | `DialogueManager::run`, after the reply completed | `request_id`, `character_key`, `npc_name`, `player_name`, `lines`, `world`. |
 | `playthrough.started` | event, deferrable | first committed context for a playthrough across sessions and generations | `playthrough_id`, `gamets` (zero if unavailable) |
@@ -107,15 +126,19 @@ An extension lists every hook it uses in `hooks`; registering an unlisted hook s
 
 ## Management
 
-- **Dashboard** — Open `/ui/configuration?tab=extensions` to enable or disable installed extensions.
-  The separate Server Plugins page lists installed packages and is read-only.
-- **Extension state** — `GET /api/v1/extensions` lists extensions. Use `POST /api/v1/extensions/{id}/enable`
-  or `POST /api/v1/extensions/{id}/disable` to switch one. The ID must be an installed folder or still
-  listed as enabled. Responses report `enabled`, `disabled`, `invalid`, `load_failed` or `auto_disabled`.
-- **Talk Awareness** — The [reference extension](../../extensions/talk-awareness/README.md) has one
-  editable setting. Read `GET /api/v1/extensions/talk-awareness/settings` and send `expected_revision`,
-  `changes` and `reset` by POST to the same path. On HTTP 409, reload settings and compare the draft.
-  The settings handler runs before extension hooks and leaves enablement unchanged.
+- **Dashboard** — Open `/ui/configuration?tab=serverplugins` to enable, disable, scan, and configure installed
+  extensions. Every extension with settings mounts `window.SynthPluginSettings` lazily in its card.
+- **Extension state & sync** — `GET /api/v1/extensions` lists extensions (`?fields=summary` returns rich plugin
+  summaries; `?fields=sync` returns summaries, status map, and non-secret effective settings for the game).
+  `POST /api/v1/extensions/scan`, `POST /api/v1/extensions/{id}/enable`, and `POST /api/v1/extensions/{id}/disable`
+  use `SameOriginRequest::checkMarker($_SERVER, 'plugins')` (also accepting `edit-api` on enable/disable) so remote
+  LAN game PCs can manage extensions while blocking cross-site browser pages. State changes publish a best-effort
+  `extensions.settings_changed` wake hint (`NotifyHint`).
+- **Unified settings form** — `GET /api/v1/extensions/{id}/settings?for=web|game` returns `{ok, plugin, sections, connectors}`.
+  `PATCH /api/v1/extensions/{id}/settings?for=web|game` (64 KiB JSON object, `X-Synth-Request: plugins`) applies a partial
+  patch atomically (`null` resets a setting to default or clears a secret), answers `400` with per-field `fields` on
+  validation failure without writing, or `200` with the updated form plus `changed`. Settings routes bypass `app.boot`
+  and extension hooks in `api/index.php`.
 - **Command line** — Run `php bin/extensions.php` from the server root.
 
 ## Deferred events and the ExtensionEvents worker

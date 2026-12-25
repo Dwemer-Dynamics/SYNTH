@@ -1,0 +1,301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/server/managers/ExtensionManager/extension.schema.json",
+  "title": "SYNTH Extension Manifest (API 1.4)",
+  "description": "Manifest file (extension.json) at the root of each SYNTH server extension under server/extensions/<id>/.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "version", "api", "entry", "autoload"],
+  "properties": {
+    "$schema": {
+      "description": "Optional JSON Schema reference.",
+      "type": "string"
+    },
+    "id": {
+      "description": "Extension identifier; must equal the folder name, lowercase words joined by hyphens.",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "name": {
+      "description": "Human-readable extension name.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "version": {
+      "description": "Semantic version such as 1.2.0.",
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
+    },
+    "description": {
+      "description": "Short summary shown in Server Plugins.",
+      "type": "string"
+    },
+    "authors": {
+      "description": "List of extension authors.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string"}
+        }
+      }
+    },
+    "license": {
+      "description": "SPDX license identifier or license name.",
+      "type": "string"
+    },
+    "homepage": {
+      "description": "Project URL.",
+      "type": "string"
+    },
+    "api": {
+      "description": "Supported SYNTH Extension API caret range (e.g. ^1.0 through ^1.4).",
+      "type": "string",
+      "pattern": "^\\^1\\.[0-4]$"
+    },
+    "entry": {
+      "description": "Fully qualified PHP entry class implementing Synth\\Managers\\ExtensionManager\\ExtensionInterface.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)+$"
+    },
+    "autoload": {
+      "description": "PSR-4 namespace map rooted inside Synth\\Extensions\\.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["psr-4"],
+      "properties": {
+        "psr-4": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"pattern": "^Synth\\\\Extensions\\\\.*\\\\$"},
+          "additionalProperties": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "hooks": {
+      "description": "Declared filter and event hooks that register() may attach to.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "dialogue.context.sections",
+          "dialogue.prompt.messages",
+          "api.request",
+          "api.response",
+          "game.event.received",
+          "dialogue.request.received",
+          "dialogue.listener.resolved",
+          "dialogue.response.schema",
+          "dialogue.reply.parsed",
+          "tts.text",
+          "game.context.received",
+          "dialogue.reply.completed",
+          "app.boot",
+          "save.created",
+          "save.loaded",
+          "game.event.recorded",
+          "npc.registered",
+          "playthrough.started",
+          "core.action.completed",
+          "npc.saved",
+          "memory.recorded",
+          "diary.published",
+          "npc.plan.finished",
+          "plugin.settings.changed"
+        ]
+      }
+    },
+    "settings": {
+      "description": "Settings rendered in Server Plugins and the in-game Plugins window, in declaration order.",
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,63}$"},
+      "additionalProperties": {"$ref": "#/$defs/setting"}
+    },
+    "permissions": {
+      "description": "Capabilities requested beyond hooks.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["http.routes", "storage.tables", "automations"]
+      }
+    },
+    "provides": {
+      "description": "Declared HTTP routes and background workers.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "routes": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "pattern": "^(GET|POST|PUT|PATCH|DELETE) ([a-z0-9_-]+|\\{[a-z][a-z0-9_]*\\})(/([a-z0-9_-]+|\\{[a-z][a-z0-9_]*\\}))*$"
+          }
+        },
+        "workers": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          }
+        }
+      }
+    },
+    "content": {
+      "description": "Shipped automation files (requires the automations permission).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scripts": {"type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._/-]*\\.json$"},
+        "triggers": {"type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._/-]*\\.json$"}
+      }
+    },
+    "ingame_page": {
+      "description": "An .html/.htm page confined inside the extension's ingame/ folder shown in the in-game Plugins window.",
+      "type": "string",
+      "pattern": "^ingame/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.html?$"
+    },
+    "image": {
+      "description": "A .png, .jpg, .jpeg, .webp or .gif file under assets/ (at most 1 MiB) shown on the extension card.",
+      "type": "string",
+      "pattern": "^assets/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.(png|jpg|jpeg|webp|gif)$"
+    },
+    "page": {
+      "description": "Optional custom web page served from the extension's web/ folder.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 60},
+        "url": {"type": "string", "pattern": "^web/(([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*)?$"},
+        "icon": {"type": "string", "minLength": 1, "maxLength": 8},
+        "frame": {"type": "string", "enum": ["shell", "none"]}
+      }
+    }
+  },
+  "$defs": {
+    "setting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "default"],
+      "properties": {
+        "type": {
+          "enum": [
+            "string",
+            "text",
+            "integer",
+            "number",
+            "boolean",
+            "enum",
+            "llm_connector",
+            "decision_connector",
+            "tts_connector",
+            "stt_connector",
+            "vision_connector",
+            "secret"
+          ]
+        },
+        "default": {
+          "description": "Default value matching the setting's type. Connectors use 0 for Global Default; secrets must use \"\"."
+        },
+        "label": {
+          "description": "Label shown in the settings form, in Title Case. Defaults to the key in Title Case.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "description": "Help text shown beside the setting.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "group": {
+          "description": "Form section title, in Title Case. Defaults to General.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "ingame": {
+          "description": "false omits the setting from the in-game form only. Default true.",
+          "type": "boolean"
+        },
+        "options": {
+          "description": "For enum: allowed option values.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 40}
+        },
+        "option_labels": {
+          "description": "For enum: display labels keyed by option value.",
+          "type": "object",
+          "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 60}
+        },
+        "min": {"description": "For integer and number: minimum value.", "type": "number"},
+        "max": {"description": "For integer and number: maximum value.", "type": "number"},
+        "step": {"description": "For integer and number: control step above 0.", "type": "number", "exclusiveMinimum": 0},
+        "max_length": {
+          "description": "For string, text and secret: maximum length in characters (defaults 500, 8000, 4096).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8000
+        },
+        "visible_if": {
+          "description": "Show the setting only while another boolean or enum setting (without visible_if) matches equals or in.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["setting"],
+          "properties": {
+            "setting": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+            "equals": {},
+            "in": {"type": "array", "minItems": 1}
+          },
+          "oneOf": [{"required": ["equals"]}, {"required": ["in"]}]
+        },
+        "renamed_from": {
+          "description": "Up to 8 undeclared old setting names whose saved value migrates once when it fits.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"type": {"const": "enum"}}},
+          "then": {"required": ["options"]},
+          "else": {"not": {"anyOf": [{"required": ["options"]}, {"required": ["option_labels"]}]}}
+        },
+        {
+          "if": {"properties": {"type": {"not": {"enum": ["integer", "number"]}}}},
+          "then": {"not": {"anyOf": [{"required": ["min"]}, {"required": ["max"]}, {"required": ["step"]}]}}
+        },
+        {
+          "if": {"properties": {"type": {"not": {"enum": ["string", "text", "secret"]}}}},
+          "then": {"not": {"required": ["max_length"]}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "integer"}}},
+          "then": {"properties": {"default": {"type": "integer"}, "min": {"type": "integer"}, "max": {"type": "integer"}, "step": {"type": "integer"}}}
+        },
+        {"if": {"properties": {"type": {"const": "number"}}}, "then": {"properties": {"default": {"type": "number"}}}},
+        {"if": {"properties": {"type": {"const": "boolean"}}}, "then": {"properties": {"default": {"type": "boolean"}}}},
+        {"if": {"properties": {"type": {"enum": ["string", "text"]}}}, "then": {"properties": {"default": {"type": "string"}}}},
+        {"if": {"properties": {"type": {"const": "secret"}}}, "then": {"properties": {"default": {"const": ""}}}},
+        {
+          "if": {"properties": {"type": {"enum": ["llm_connector", "decision_connector", "tts_connector", "stt_connector", "vision_connector"]}}},
+          "then": {"properties": {"default": {"type": "integer", "minimum": 0}}}
+        }
+      ]
+    }
+  }
+}

@@ -17,7 +17,7 @@
     "mention_first_meeting": {
       "type": "boolean",
       "default": true,
-      "label": "Say when this is the first talk"
+      "label": "Say When This Is The First Talk"
     }
   }
 }

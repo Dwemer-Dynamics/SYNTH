@@ -11,13 +11,15 @@ final class NotifyHint
     // speech: stored speech changed; location_catalog.sync_requested: the location catalog wants a fresh export from the game;
     // narrator.offer: the Narration page queued a private narrator update for the player to accept or decline;
     // profile.refresh_requested: the NPC editor asked for a dynamic profile update now (CharacterManager/ProfileRefresh);
-    // object_npc.settings_changed: the NPC editor changed an object NPC's private or talk_while_carried setting.
+    // object_npc.settings_changed: the NPC editor changed an object NPC's private or talk_while_carried setting;
+    // extensions.settings_changed: an extension was enabled, disabled, or had its settings saved.
     public const TOPICS = [
         'speech',
         'location_catalog.sync_requested',
         'narrator.offer',
         'profile.refresh_requested',
         'object_npc.settings_changed',
+        'extensions.settings_changed',
     ];
 
     public static function welcome(): string

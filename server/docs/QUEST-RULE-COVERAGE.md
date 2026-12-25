@@ -1,14 +1,14 @@
 # Quest-stage rule coverage
 
 Which Fallout 4 quests and stages `data/fallout_quest_stage_rules.json` covers, and which it deliberately leaves out.
-Generated with the rules (K6 lane); regenerate rather than edit by hand. The format and loader are described in
+Generated with the rules (K6 lane, extended by K15); regenerate rather than edit by hand. The format and loader are described in
 [QUEST-AWARE-KNOWLEDGE.md](QUEST-AWARE-KNOWLEDGE.md#quest-stage-rules-world-updates).
 
 ## Summary
 
-- Package `fallout4-vanilla-v1`, content version `2026-12-20-k6-1`.
-- Rules: 196 on 121 quests; appends: 334 to 57 World Knowledge articles.
-- Quests reviewed for rules: 124 (main, the four faction lines, Automatron, Far Harbor, Nuka-World, companion and major side quests).
+- Package `fallout4-vanilla-v1`, content version `2026-12-24-k15-1`.
+- Rules: 244 on 155 quests; appends: 404 to 83 World Knowledge articles.
+- Quests reviewed for rules: 181 (main, the four faction lines, Automatron, Far Harbor, Nuka-World, Vault-Tec Workshop, companion and side quests). K15 reviewed 57 more: 34 got rules, 2 were skipped as personal errands and 21 had no usable stage table.
 - Named quest records in the game masters: 876 (K01 gap report); the rest are left out for the reasons below.
 
 ## How stages were chosen
@@ -55,6 +55,7 @@ Generated with the rules (K6 lane); regenerate rather than edit by hand. The for
 | Form Ranks | `Min301` | 1 | 50 |
 | With Our Powers Combined | `MinDestBoS` | 3 | 300, 500, 580 |
 | Pinned | `MinVsInst` | 1 | 200 |
+| Returning the Favor | `MinRecruit03` | 1 | 200 |
 
 ### Brotherhood of Steel
 
@@ -75,6 +76,8 @@ Generated with the rules (K6 lane); regenerate rather than edit by hand. The for
 | Ad Victoriam | `BoS304` | 3 | 50, 60, 70 |
 | A New Dawn | `BoS305` | 1 | 255 |
 | Leading by Example | `BoSR03` | 1 | 30 |
+| Reveille | `BoS000` | 1 | 10 |
+| Outside the Wire | `BoS204` | 2 | 200, 255 |
 
 ### Institute
 
@@ -105,6 +108,9 @@ Generated with the rules (K6 lane); regenerate rather than edit by hand. The for
 | Precipice of War | `RR302` | 2 | 600, 900 |
 | Rockets' Red Glare | `RR303` | 1 | 1400 |
 | Burning Cover | `RRAct3Lost` | 2 | 200, 400 |
+| Butcher's Bill | `RRR01a` | 1 | 400 |
+| Butcher's Bill 2 | `RRR01b` | 1 | 400 |
+| Mercer Safehouse | `RRR04` | 1 | 400 |
 
 ### Automatron
 
@@ -141,6 +147,14 @@ Generated with the rules (K6 lane); regenerate rather than edit by hand. The for
 | The Changing Tide | `DLC03FarHarborM03` | 1 | 1100 |
 | Blood Tide | `DLC03FarHarborFF01` | 3 | 110, 210, 310 |
 | Brain Dead | `DLC03_V118_Quest` | 2 | 390, 1000 |
+| Living on the Edge | `DLC03FarHarborM02` | 1 | 700 |
+| Hull Breach | `DLC03FarHarborFF03a` | 2 | 250, 300 |
+| Hull Breach 2 | `DLC03FarHarborFF03b` | 1 | 300 |
+| Hull Breach 3 | `DLC03FarHarborFF03c` | 1 | 300 |
+| Data Recovery | `DLC03AcadiaM03` | 1 | 400 |
+| The Price of Memory | `DLC03AcadiaM04` | 2 | 500, 700 |
+| Witch Hunt | `DLC03CoA_FFNucleus02` | 3 | 300, 310, 320 |
+| Ablutions | `DLC03CoA_FFNucleus03` | 1 | 40 |
 
 ### Nuka-World
 
@@ -158,8 +172,22 @@ Generated with the rules (K6 lane); regenerate rather than edit by hand. The for
 | Star Control | `DLC04GZMainQuest` | 3 | 35, 80, 1500 |
 | A Magical Kingdom | `DLC04_KiddieKingdomMain` | 3 | 200, 210, 2000 |
 | A World of Refreshment | `DLC04_BottlingPlantMAIN` | 1 | 2000 |
-| Safari Adventure (none: no stage table on the wiki, so no stage could be confirmed) | `DLC04SafariAdventureQuest` | 0 | - |
+| Safari Adventure | `DLC04SafariAdventureQuest` | 3 | 175, 1000, 2000 |
 | High Noon at the Gulch | `DLC04DryRockGulch` | 2 | 110, 2000 |
+| Cleaning House | `DLC04MQ05Cleanup` | 1 | 500 |
+
+### Vault-Tec Workshop
+
+| Quest | Editor ID | Rules | Stages |
+|---|---|---|---|
+| Vault-Tec Calling | `DLC06MQ01` | 1 | 150 |
+| Better Living Underground | `DLC06MQ02` | 1 | 600 |
+| A Model Citizen | `DLC06MQ03` | 2 | 400, 700 |
+| Explore Vault 88 | `DLC06MQ04` | 1 | 500 |
+| Power to the People | `DLC06E01` | 1 | 1100 |
+| The Watering Hole | `DLC06E02` | 1 | 900 |
+| Vision of the Future | `DLC06E03` | 1 | 700 |
+| Lady Luck | `DLC06E04` | 1 | 600 |
 
 ### Companion quests
 
@@ -194,6 +222,18 @@ Generated with the rules (K6 lane); regenerate rather than edit by hand. The for
 | In Sheep's Clothing | `FFDiamondCity10` | 1 | 500 |
 | The Disappearing Act | `MS07a` | 1 | 200 |
 | The Combat Zone | `CZ` | 1 | 550 |
+| Kid in a Fridge | `MS01` | 2 | 500, 1300 |
+| The Gilded Grasshopper | `MS07b` | 1 | 40 |
+| Emogene Takes a Lover | `MS09Mission02` | 1 | 100 |
+| The Marowski Heist | `MS13FindPhoto` | 1 | 510 |
+| Curtain Call | `MS10b` | 2 | 950, 1000 |
+| Here Kitty, Kitty | `V81_01` | 1 | 200 |
+| Dependency | `V81_03` | 2 | 500, 1100 |
+| Short Stories (none: a small favor for a class, no lasting change) | `V81_04` | 0 | - |
+| Order Up | `DialogueDrumlinDiner` | 3 | 1000, 2000, 3000 |
+| Pull the Plug | `DN138` | 2 | 1000, 1500 |
+| Public Knowledge | `FFGoodneighbor02` | 1 | 100 |
+| The Memory Den (none: a personal errand, no news others would hear) | `FFGoodneighbor01` | 0 | - |
 
 ## Deliberately not covered
 
@@ -203,14 +243,15 @@ Generated with the rules (K6 lane); regenerate rather than edit by hand. The for
 | Radiant and repeatable jobs (Minutemen settlement calls, Brotherhood and Institute radiant quests, Railroad Jackpot/Weathervane/Lost Soul and similar, Nuka-World raids and radiant quests, Far Harbor workshop radiants) | Repeat their stages per job, so a stage set once is not one event; no lasting world-knowledge change. |
 | Dialogue, handler, tracking, controller and change-location quests | System quests with no journal story (for example `MQ302`, `DLC04MasterQuest`, `DLC03MQ06_NukeHandling`). |
 | Companion dialogue and affinity quests (`COM*`, interaction scenes) | Relationship tracking, not world events; companion personal quests are covered above. |
-| Dungeon quests and minor side quests not listed above | Local clear-outs and errands; Gameplay World Knowledge already records cleared locations. |
+| Dungeon quests and minor side quests not listed above | Local clear-outs and errands; Gameplay World Knowledge already records cleared locations. K15 also checked Safe Passage, Precious Medals, Overseer's Most Wanted, Detective Case Files, Special Delivery, Vault 75, Vault 114, Gun Run, Giddyup 'n Go, Cambridge Polymer Labs, Atom Cats, Quality Assurance, East Boston Preparatory School, the small Goodneighbor and Diamond City errands, Brother Against Brother, Tough Times and Banished from the Institute: their wiki pages have no stage table, or no listed stage matched the game record, so no stage could be confirmed. |
 | Diamond City and Goodneighbor errands not listed above | Minor favors with no change worth an article append. |
 | Cut content (`MQ201` The Enemy of My Enemy) | Not in the shipped game. |
-| Workshop DLC (Contraptions, Vault-Tec, Wasteland) | No story quests with world consequences. |
+| Contraptions and Wasteland Workshop | No story quests with world consequences. Vault-Tec Workshop's Vault 88 quests are covered above. |
 
 ## Known limits
 
 - Appends are merged at retrieval (`QuestStageUpdates`, see [QUEST-AWARE-KNOWLEDGE.md](QUEST-AWARE-KNOWLEDGE.md#quest-stage-rules-world-updates)).
   A rule fires only on its exact stage: a stage the journal skipped between two reads (VR, which sends no quest events) is never seen.
-- Appends target only articles shipped today; topics added later (K3, K4, K7) can take rules in a later pass.
+- Appends target only articles shipped today; topics added later (K3, K4, K7, K14) can take rules in a later pass.
+- The Marowski Heist keeps only the public outcome (Latimer's death): the robbers' names and the payoffs have no article whose insider audience is that small.
 - Stages of a quest the journal never shows are not admitted by ingress, so a rule on such a stage would not fire.

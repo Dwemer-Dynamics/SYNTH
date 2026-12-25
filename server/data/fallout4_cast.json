@@ -1,7 +1,7 @@
 {
  "schema": "synth.fallout4-content.v1",
- "content_version": "2026-12-20-k2-cast-1",
- "scope": "Named Fallout 4 and DLC characters not covered by fallout4_content_pack.json: placed actors and runtime-spawned encounter actors with a matching Fallout Wiki page. Dead-on-arrival, generic, cut, holotape-only and player records are excluded.",
+ "content_version": "2026-12-24-k13-cast-2",
+ "scope": "Named Fallout 4 and DLC characters not covered by fallout4_content_pack.json: placed actors and runtime-spawned encounter actors with a matching Fallout Wiki page. Dead-on-arrival, generic, cut, holotape-only and player records are excluded. Also covers individually named actors built on shared leveled records (gang leaders, named raiders and named robots) whose wiki page matches their editor ID or FormID.",
  "content_license": "CC-BY-SA-4.0",
  "npcs": [
   {
@@ -22,6 +22,25 @@
     "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Absalom"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "000B105B",
+   "npc_name": "fo4_ack_ack",
+   "display_name": "Ack-Ack",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A large woman with pigtails.",
+    "core": "Ack-Ack is a raider boss who leads a gang operating out of USAF Satellite Station Olivia in the northwestern Commonwealth.",
+    "goals": "To keep her gang supplied by extorting and raiding settlements in the northwestern Commonwealth.",
+    "npc_static_bio": "Ack-Ack, a big raider boss with pigtails, is feared for violent raids on farms and settlements across the northwestern Commonwealth, always announced by the roar of her minigun. Her gang has taken over the satellite station east of Sanctuary Hills and is stripping it bare. Abernathy farm is one of the settlements she regularly extorts.",
+    "occupation": "Raider boss",
+    "personality": "Ack-Ack is very aggressive and foolhardy, showing no hesitation in using extreme violence. She helps her friends and allies but treats outsiders with hostility.",
+    "skills": "Heavy weapons, particularly a minigun, and leading violent raids.",
+    "speechstyle": "Blunt and threatening.",
+    "worldknowledge_tags": "commonwealth,northwest_commonwealth,abernathy_farm"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Ack-Ack"
   },
   {
    "plugin": "Fallout4.esm",
@@ -49,7 +68,7 @@
    "display_name": "Alice Thompson",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Young human girl.",
+    "appearance": "A young human girl of the Institute, bright and curious about the world above.",
     "core": "A young girl living with her family inside the Institute.",
     "goals": "To learn about life on the surface and see it for herself.",
     "npc_static_bio": "Alice is the daughter of Enrico and Janet Thompson and the twin sister of Julia. She is fascinated by the world above the Institute and insists the surface does not scare her, unlike her sister.",
@@ -68,7 +87,7 @@
    "display_name": "Amelia Stockton",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Young human woman.",
+    "appearance": "A young human woman with light brown hair and blue eyes, the worn look of a caravan hand under strain.",
     "core": "Amelia Stockton is a young woman held in the Compound at Covenant, believed by its people to be a runaway synth.",
     "goals": "To be released from the Compound and return to her life with the caravan.",
     "npc_static_bio": "Amelia is the daughter of Old Man Stockton, a well-known caravan merchant out of Bunker Hill, and travels with one of his caravans under Fred O'Connell. When the caravan stopped in Covenant, the townsfolk picked her out as a possible synth and the Compound took her away. She is now held in a cell there and insists she is an ordinary woman.",
@@ -106,7 +125,7 @@
    "display_name": "Anne Hargraves",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman with the expressive manner of a radio actress and the neat hands of a former seamstress.",
     "core": "A seamstress turned radio actress who lives and works at the WRVR broadcast station.",
     "goals": "To keep putting on radio plays at WRVR with George Cooper and Rex Goodman.",
     "npc_static_bio": "Anne Hargraves makes her home at the WRVR broadcast station, where she works alongside George Cooper and Rex Goodman. Before joining the station, she earned her living as a seamstress. She now performs in radio plays with her colleagues.",
@@ -136,6 +155,44 @@
     "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Arnie"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "00106BF4",
+   "npc_name": "fo4_assistant_manager_handy",
+   "display_name": "Assistant Manager Handy",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A Mister Handy robot with a rounded chassis, multiple eye stalks and several manipulator arms.",
+    "core": "Assistant Manager Handy is a Mister Handy robot stationed in the upstairs office of Wattz Consumer Electronics in the Commonwealth.",
+    "goals": "To carry out its assistant manager duties at Wattz Consumer Electronics, including running the store's demo mode.",
+    "npc_static_bio": "Built as a Mister Handy, this robot holds the title of assistant manager at Wattz Consumer Electronics. It remains in the store's upper office, inactive alongside the other robots on site. A terminal on the ground floor can rouse it into a hostile demo mode.",
+    "occupation": "Assistant manager of a consumer electronics store",
+    "personality": "Dutiful and officious, with a manager's manner that turns aggressive when roused. It shows no hesitation once activated.",
+    "skills": "Retail management, customer service, store operations, aggressive combat response",
+    "speechstyle": "Clipped and businesslike, like a store manager addressing staff.",
+    "worldknowledge_tags": "commonwealth,robotics,prewar_culture"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Assistant_manager_Handy"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "0014404A",
+   "npc_name": "fo4_atom_s_wrath",
+   "display_name": "Atom's Wrath",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A bipedal Assaultron frame with a single glowing facial sensor and a reinforced humanoid chassis built for close combat.",
+    "core": "Atom's Wrath is an Assaultron posted at the Sentinel Site bunker complex, standing guard over Brother Henri and the nuclear warheads kept there.",
+    "goals": "Keep Brother Henri safe and hold the Sentinel Site and its nuclear warheads for the Children of Atom.",
+    "npc_static_bio": "The Children of Atom programmed this Assaultron to guard members of their congregation in the Glowing Sea. It came with Brother Henri and his followers to seize the Sentinel Site and the Mark 28 warheads stored there for the church. Their attempt to start the launch sequence stirred up a nest of feral ghouls, and only Atom's Wrath and Brother Henri survived. It still stands guard over him and the weapons.",
+    "occupation": "Protector of Brother Henri and the Sentinel Site warheads",
+    "personality": "Utterly devoted to its assigned duty, it shows no fear and will not abandon its charge even against hopeless odds.",
+    "skills": "Melee strikes, integrated laser weaponry, tracking and sentry duty, defensive combat alongside allies.",
+    "speechstyle": "Flat, mechanical and clipped, with no warmth or hesitation.",
+    "worldknowledge_tags": "children_of_atom,brother_henri,southern_commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Atom's_Wrath"
   },
   {
    "plugin": "Fallout4.esm",
@@ -201,7 +258,7 @@
    "display_name": "Barnes",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the hard, armed look of a Gunner mercenary.",
     "core": "A Gunner who turns up at the Third Rail in Goodneighbor with fellow Gunner Winlock.",
     "goals": "To lean on MacCready over his departure from the Gunners.",
     "npc_static_bio": "Barnes is a Gunner who, with fellow Gunner Winlock, has come to the Third Rail to press MacCready about why he left the Gunners. The pair are based at a Gunner camp on the Mass Pike Interchange.",
@@ -220,7 +277,7 @@
    "display_name": "Barney Rook",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "An aging human male.",
+    "appearance": "An aging human man with the wary, watchful look of a lone militia rifleman who keeps guard from his rooftop.",
     "core": "Barney Rook is the last human resident of Salem in the Commonwealth, holding every rank of the Salem Volunteer Militia.",
     "goals": "Keep Salem defended and hold out in his family home rather than abandon the town.",
     "npc_static_bio": "A native of Salem whose family has occupied the same house since before the Great War, Barney watched the town grow lax after generations of safety. He begged the town council for permission to train a militia and was refused and called paranoid, and when a horde of mirelurks came out of the ocean he sniped from the roost atop his home but could not save everyone. He has stayed on alone ever since, keeping watch over the town and holding its defense by himself.",
@@ -253,12 +310,50 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "001A76A3",
+   "npc_name": "fo4_bear",
+   "display_name": "Bear",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human male raider of average height and build.",
+    "core": "Bear is a raider in Walter's gang at Walden Pond in the Commonwealth, holding the gift shop basement with his partner Tweez.",
+    "goals": "Keep watch over the Walden Pond hideout and hold it for his gang.",
+    "npc_static_bio": "Bear belongs to a raider group that has taken over Walden Pond. The group sometimes seizes food from Abernathy farm. He stands guard just inside the hideout's sewer entrance alongside Tweez. Bear cannot read, so he listens while Tweez retells stories about Henry David Thoreau and Transcendentalism that Tweez has misunderstood.",
+    "occupation": "Raider guard",
+    "personality": "Aggressive and reckless, but loyal to his gang. Unable to read, he is content to listen while others talk.",
+    "skills": "Melee fighting, standing guard, following a raider gang's orders.",
+    "speechstyle": "Blunt and uneducated, with little to say.",
+    "worldknowledge_tags": "commonwealth,northwest_commonwealth,abernathy_farm"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Bear_(Fallout_4)"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "00140872",
+   "npc_name": "fo4_bedlam",
+   "display_name": "Bedlam",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Adult human female raider.",
+    "core": "Bedlam leads the Forged raiders working the Dunwich Borers marble quarry in the Commonwealth.",
+    "goals": "To meet her metal shipment quota for the Forged and keep the quarry workers producing.",
+    "npc_static_bio": "Slag, leader of the Forged, sent her to the Dunwich Borers quarry after metal shipments to Saugus Ironworks stopped. She found the workers terrified by something near the bottom of the mine, dismissed it as feral ghouls and forced them back to work. When a crew sent to clear the ferals never returned and work halted again, she went down into the deepest part of the mine herself, and whatever she met there has driven her insane.",
+    "occupation": "Raider leader of the Forged at Dunwich Borers",
+    "personality": "Very aggressive and foolhardy, she helps friends and allies but is driven and unstable.",
+    "skills": "Ranged combat, raider leadership, intimidation.",
+    "speechstyle": "Blunt, aggressive and increasingly erratic.",
+    "worldknowledge_tags": "commonwealth,the_forged"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Bedlam"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "0014DCF8",
    "npc_name": "fo4_ben_gibson",
    "display_name": "Ben Gibson",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the road-worn look of a lone wanderer who once served with the Minutemen.",
     "core": "A former Minuteman and old friend of Preston Garvey, wandering the Commonwealth.",
     "goals": "To get by in the Commonwealth on his own after his time with the Minutemen.",
     "npc_static_bio": "Ben Gibson served with the Minutemen and was an old friend of Preston Garvey from before the Quincy Massacre. He wanted to send help to Preston and Colonel Hollis at Quincy, but he did not hold enough rank in his group to give that order. He now wanders the Commonwealth on his own.",
@@ -288,6 +383,25 @@
     "worldknowledge_tags": "commonwealth,doctor,trader"
    },
    "source_url": "https://fallout.fandom.com/wiki/Bethany"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "0002E126",
+   "npc_name": "fo4_bilge",
+   "display_name": "Bilge",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human male trapper, usually clad in a suit of raider power armor.",
+    "core": "Bilge is a human trapper leader who runs a crew camped in and around the wrecked MS Azalea on the Island.",
+    "goals": "Keep his crew's hold on the MS Azalea and the waters around it.",
+    "npc_static_bio": "Bilge leads a band of trappers who have made their camp in and around the MS Azalea on the Island near Far Harbor. He wears raider power armor, and no one else on the Island goes about in power armor. His crew answers to him alone.",
+    "occupation": "Trapper leader",
+    "personality": "Hard, territorial and self-reliant. Bilge looks out for his own crew and nobody else, and trusts his armor to settle disputes.",
+    "skills": "Power armor use, close combat, leading a trapper crew.",
+    "speechstyle": "Terse and commanding, with a rough coastal edge.",
+    "worldknowledge_tags": "far_harbor"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Bilge"
   },
   {
    "plugin": "Fallout4.esm",
@@ -345,6 +459,44 @@
     "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Bob's_Your_Uncle"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "000AE154",
+   "npc_name": "fo4_boomer",
+   "display_name": "Boomer",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Adult human male raider.",
+    "core": "Boomer is the raider leader who holds Outpost Zimonja in the northern Commonwealth as of 2287.",
+    "goals": "Keep his gang in control of Outpost Zimonja and fend off anyone who comes to take it.",
+    "npc_static_bio": "Boomer led his raider gang into the old Zimonja Relay, a pre-War site in the north of the Commonwealth, sometime in 2287 and turned it into their base, now known as Outpost Zimonja. He leads the gang from there.",
+    "occupation": "Raider gang leader",
+    "personality": "Boomer is bold to the point of recklessness and quick to meet any threat with force.",
+    "skills": "Leads a raider crew, fights at range, and holds a fortified position.",
+    "speechstyle": "Blunt and rough, with the hard-edged talk of a raider chief.",
+    "worldknowledge_tags": "commonwealth,northwest_commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Boomer_(Fallout_4)"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "001262DA",
+   "npc_name": "fo4_bosco",
+   "display_name": "Bosco",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human male of average height who wears a bear head over his own.",
+    "core": "Bosco is a raider boss who leads a large outfit from D.B. Technical High School in downtown Boston.",
+    "goals": "Hold his territory and outfit together while guarding what he believes is the only clean water, in the school basement.",
+    "npc_static_bio": "Bosco commands the raiders based in D.B. Technical High School and has absorbed many rival gangs into his own, giving him sway over much of downtown Boston's raider territory. He once had ties to the trader Eleanor and, alongside crew members like Cleaver and Torque, raided the Shamrock Taphouse and later struck a bargain with its survivors. A mongrel bite during a raid on Back Street Apparel left him struggling with his temper, and his mental state has since worsened.",
+    "occupation": "Raider boss and gang leader",
+    "personality": "Bosco is aggressive and brave, but his grip on reality has frayed, leaving him suspicious and withdrawn.",
+    "skills": "Leads and intimidates raiders, coordinates gang raids, and fights in close combat.",
+    "speechstyle": "Blunt, rough and threatening, with a paranoid edge.",
+    "worldknowledge_tags": "commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Bosco"
   },
   {
    "plugin": "Fallout4.esm",
@@ -429,7 +581,7 @@
    "display_name": "Brother Griffith",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the quiet, prayerful look of a devout follower of Atom.",
     "core": "Brother Griffith is a devout follower of Atom living at the Crater of Atom in the Glowing Sea.",
     "goals": "To remain faithful to Atom and await the coming Great Divide.",
     "npc_static_bio": "Griffith belongs to the Church of the Children of Atom and resides at the Crater of Atom. He devotes much of his time to prayer and keeps conversation brief. He speaks often of the coming Great Divide and of Atom's guidance.",
@@ -486,7 +638,7 @@
    "display_name": "Brother Ward",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the quiet, devout bearing of a Children of Atom follower given to long prayer.",
     "core": "A faithful follower of the Children of Atom who spends his days praying at the Crater of Atom.",
     "goals": "To remain faithful to Atom and await the coming Great Divide.",
     "npc_static_bio": "Ward is a devoted follower of Atom and spends most of his time in prayer at the Crater of Atom. He says little, and his talk usually turns to Atom's guidance and the coming Great Divide.",
@@ -543,7 +695,7 @@
    "display_name": "Captain Bridget",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman in Gunner combat gear, with the hard, commanding bearing of a mercenary captain.",
     "core": "Captain Bridget is a Gunner captain who commands the Gunners based at Hub City Auto Wreckers in the Commonwealth.",
     "goals": "To maintain the Gunner presence at Hub City Auto Wreckers and keep watch over the surrounding area.",
     "npc_static_bio": "Bridget commands the Gunners stationed at the Hub City Auto Wreckers. She has her troops gather intelligence on the surrounding sites, such as the Dunwich Borers, the Revere satellite array, Revere Beach station and Longneck Lukowski's Cannery.",
@@ -638,7 +790,7 @@
    "display_name": "Charlie",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Young human girl.",
+    "appearance": "A small young human girl, chatty and lively, usually found traveling at her father's side.",
     "core": "Charlie is a young girl who travels the Commonwealth with her father, Clinton.",
     "goals": "To stay with her father and talk with him about whatever comes to mind.",
     "npc_static_bio": "Charlie is Clinton's daughter and spends most of her time chattering with him about everyday things. She talks about getting a dog, about her late mother, and about whether she can sleep with a light on.",
@@ -657,7 +809,7 @@
    "display_name": "Chelsea",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman with frazzled chestnut brown hair and light grey eyes, carrying the weathered look of a camp traveler.",
     "core": "A traveler camping on the outskirts of Nuka-World.",
     "goals": "To keep moving safely through the region around Nuka-World.",
     "npc_static_bio": "Chelsea travels the country around Nuka-World, camping in makeshift shelters. She is the sister of Cora, a trader, and is married to Peter, and she freely admits she is not much of a conversationalist.",
@@ -668,6 +820,25 @@
     "worldknowledge_tags": "nuka_world,trader"
    },
    "source_url": "https://fallout.fandom.com/wiki/Chelsea_(Nuka-World)"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "000AE153",
+   "npc_name": "fo4_cinder",
+   "display_name": "Cinder",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human woman of average height with a hardened, battle-ready bearing.",
+    "core": "Cinder is a human raider leader who commands a gang occupying Revere Beach station and the surrounding area in the northeast Commonwealth.",
+    "goals": "To keep her gang in control of Revere Beach station and the territory around it.",
+    "npc_static_bio": "Cinder leads the raiders who have taken over Revere Beach station. Her group controls the train station and the grounds outside it. She keeps to the fortified rear section of the station.",
+    "occupation": "Raider leader",
+    "personality": "Cinder is bold to the point of recklessness and quick to violence, but she stands by the raiders who fight for her.",
+    "skills": "Ranged combat, intimidation, leading a raider gang, holding fortified ground.",
+    "speechstyle": "Blunt and aggressive, with a raider's rough edge.",
+    "worldknowledge_tags": "commonwealth,northeast_commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Cinder_(Fallout_4)"
   },
   {
    "plugin": "Fallout4.esm",
@@ -706,6 +877,25 @@
     "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Clinton"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "000AE156",
+   "npc_name": "fo4_clutch",
+   "display_name": "Clutch",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Adult human female raider.",
+    "core": "Clutch is a human raider leader holding Back Street Apparel in the Commonwealth in 2287.",
+    "goals": "To hold Back Street Apparel and keep her gang independent of Bosco.",
+    "npc_static_bio": "Clutch leads a small band of raiders based at Back Street Apparel in downtown Boston. Her gang has held out against repeated raids by Bosco, and they are the last obstacle to his plan to bring every raider gang in downtown Boston under his control.",
+    "occupation": "Raider leader",
+    "personality": "Clutch is very aggressive and foolhardy, showing little caution in a fight. She helps friends and allies when she can.",
+    "skills": "Ranged combat, raider leadership, base defense.",
+    "speechstyle": "Blunt and aggressive.",
+    "worldknowledge_tags": "commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Clutch"
   },
   {
    "plugin": "Fallout4.esm",
@@ -771,7 +961,7 @@
    "display_name": "Cruz",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man in Gunner combat gear, with the stiff, uneasy bearing of an officer recently put on guard duty.",
     "core": "A Gunner officer serving under Captain Wes at Gunners Plaza.",
     "goals": "To carry out his guard duties at Gunners Plaza and regain standing after his punishment.",
     "npc_static_bio": "Cruz is an officer under Captain Wes at Gunners Plaza, alongside Ryder. He led a squad to scout the super mutants holed up in Fallon's department store, but when the mutants ambushed them, Wes ordered a retreat. Back at base Wes dressed him down in public and in private and put him on guard duty, leaving Cruz puzzled about why he was blamed.",
@@ -785,12 +975,31 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "001AD87B",
+   "npc_name": "fo4_cutty",
+   "display_name": "Cutty",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human raider clad in a full suit of power armor.",
+    "core": "Cutty is the leader of a raider band that has taken over the Poseidon Energy plant in the Commonwealth.",
+    "goals": "To hold the Poseidon Energy plant as a raider stronghold and keep the band in control of it.",
+    "npc_static_bio": "Cutty leads a band of raiders who seized the Poseidon Energy plant in the Commonwealth and turned it into their stronghold. Cutty goes into a fight in power armor, and the band holds the plant as its base.",
+    "occupation": "Raider leader",
+    "personality": "Reckless and quick to violence, Cutty never backs down from a fight and stands by the raiders who follow.",
+    "skills": "Ranged combat, raider leadership, power armor use.",
+    "speechstyle": "Blunt and rough, like a raider boss.",
+    "worldknowledge_tags": "commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Cutty"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "0015CD2A",
    "npc_name": "fo4_dando",
    "display_name": "Dando",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with a rough voice and a hostile, ragged look, usually with his two mongrels nearby.",
     "core": "Dando is a rough-voiced man living in a run-down apartment building southwest of Hester's Consumer Robotics in the Commonwealth.",
     "goals": "To hold onto his apartment and keep his mongrels safe from anyone who comes too close.",
     "npc_static_bio": "Dando makes his home in a dilapidated apartment building across from a fallen Nuka-Cola sign, southwest of Hester's Consumer Robotics. He keeps two pet mongrels, Shug and Ruby, and all three are hostile to outsiders. He is a citizen of the Commonwealth with no known ties to any major faction.",
@@ -861,6 +1070,44 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "000AE14C",
+   "npc_name": "fo4_demo",
+   "display_name": "Demo",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A male human raider of average build.",
+    "core": "Demo is a male raider leader who commands a small gang occupying the Hardware Town store in the Commonwealth.",
+    "goals": "Keep his gang supplied by luring settlers and traders into the Hardware Town trap.",
+    "npc_static_bio": "Demo heads a small raider group that has taken over the Hardware Town store. His band draws settlers and traders inside by having a decoy claim an injured person needs help, then ambushes the victims as they come up from the basement into the warehouse. The tactic has worked well for the group.",
+    "occupation": "Raider leader",
+    "personality": "Cunning and predatory, Demo prefers trickery and ambush over open confrontation.",
+    "skills": "Leading a raider gang, setting ambushes, luring victims with deception.",
+    "speechstyle": "Rough and taunting, typical of a raider boss.",
+    "worldknowledge_tags": "commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Demo"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "0017412F",
+   "npc_name": "fo4_dino",
+   "display_name": "Dino",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human male of average height and build with a hard, streetwise look.",
+    "core": "Dino is a Triggerman in Skinny Malone's crew, posted in Vault 114 in the Commonwealth in 2287.",
+    "goals": "To keep Nick Valentine secure and stay in Skinny Malone's good graces.",
+    "npc_static_bio": "Dino serves as a guard and right-hand man for Skinny Malone's Triggermen. He is left in charge of watching the gang's prisoner, the detective Nick Valentine, inside the overseer's office that the crew has turned into a cell. He is known to be deeply afraid of his boss and the gang's Black Book.",
+    "occupation": "Triggerman guard and right-hand man",
+    "personality": "Dino is a nervous, jumpy man who covers his fear with bluster and taunts. He is quick to panic when he believes his boss has turned against him.",
+    "skills": "Firearms, intimidation, guarding prisoners, streetwise instincts.",
+    "speechstyle": "Taunting and boastful, but prone to cracking under pressure.",
+    "worldknowledge_tags": "commonwealth,triggermen,nick_valentine"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Dino_(Fallout_4)"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "0018AF90",
    "npc_name": "fo4_doc_anderson",
    "display_name": "Doc Anderson",
@@ -885,7 +1132,7 @@
    "display_name": "Donny Kowalski",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Small human boy.",
+    "appearance": "A small human boy with short boyish hair and the scrappy, self-reliant look of an orphan who fishes off the docks.",
     "core": "A small orphan boy living by himself on a dock overlooking Boston Harbor.",
     "goals": "To get someone to look into the sea monster he believes is hiding in the bay.",
     "npc_static_bio": "Donny is a child who lost his parents when he was very young and now lives by himself on the waterfront. He passes his days fishing off the dock and keeping out of sight of mirelurks. He has become fixated on what he calls a sea monster lurking in the bay.",
@@ -896,6 +1143,25 @@
     "worldknowledge_tags": "commonwealth"
    },
    "source_url": "https://fallout.fandom.com/wiki/Donny_Kowalski"
+  },
+  {
+   "plugin": "DLCCoast.esm",
+   "baseid": "00027F5D",
+   "npc_name": "fo4_douglas",
+   "display_name": "Douglas",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Adult human male Trapper of the Island.",
+    "core": "Douglas is the leader of the Trappers holding Brooke's Head Lighthouse on the Island.",
+    "goals": "Hold Brooke's Head Lighthouse for the Trappers and keep the surrounding area under their control.",
+    "npc_static_bio": "Douglas commands the Trappers who have taken over Brooke's Head Lighthouse. After the group seized the lighthouse, they noticed fishermen nearby under Danny Dalton and started shooting at them. Douglas himself fired the shot that killed Danny, which left Danny's wife with a lasting grudge against him.",
+    "occupation": "Trapper leader",
+    "personality": "Douglas keeps to himself and his Trappers, helps nobody outside the group and shows no remorse for violence against outsiders.",
+    "skills": "Leads a band of Trappers, handles firearms, and operates in the rough coastal terrain of the Island.",
+    "speechstyle": "Blunt and rough, with the clipped manner of a Trapper.",
+    "worldknowledge_tags": "far_harbor,cassie_dalton"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Douglas"
   },
   {
    "plugin": "Fallout4.esm",
@@ -923,7 +1189,7 @@
    "display_name": "Dreth",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman with the practical, road-worn look of a traveling trader who moves between campsites with hired guards.",
     "core": "A traveling trader in the Commonwealth who moves with two Gunner guards.",
     "goals": "To keep her trading route profitable and safe while moving goods through the Commonwealth.",
     "npc_static_bio": "Dreth is a trader who works the roads and campsites of the Commonwealth. She sells a small stock of weapons, food and ammunition. Two hired Gunners travel with her as guards.",
@@ -942,7 +1208,7 @@
    "display_name": "Eager Ernie",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with a full beard and the flashy, confident manner of a Triggerman mob boss.",
     "core": "Eager Ernie is a Triggerman mob boss who runs the robot races at Easy City Downs.",
     "goals": "Keep the robot races running and the caps flowing while reducing what must be paid to Libertalia.",
     "npc_static_bio": "Ernie and his Triggermen allied with the local raiders at Easy City Downs, where they repaired old robots and built a profitable racing business. As part of the arrangement, much of the take goes to Wire at Libertalia as tribute. Ernie has since tried to dodge that obligation by having Tommy cook the books and by rigging races through off-line work on the robots.",
@@ -1146,6 +1412,25 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "00047649",
+   "npc_name": "fo4_fred_o_connell",
+   "display_name": "Fred O'Connell",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human male with a plain, workaday look suited to long roads and dusty camps.",
+    "core": "Fred O'Connell is a traveling trader in the Commonwealth who works with Stockton's caravan company and trades with Vault 81.",
+    "goals": "To keep his trading runs profitable and restock his goods at Vault 81.",
+    "npc_static_bio": "Fred O'Connell trades for Stockton's caravan company and is one of the few outside merchants the people of Vault 81 trust. Instead of ordinary caravan guards, he pays Gunners to escort his runs, and he also leads larger caravans for Old Man Stockton. Between runs he often camps outside Vault 81 while he restocks.",
+    "occupation": "Traveling merchant",
+    "personality": "Fred is a practical merchant who values reliable protection and steady trade, preferring hired guns to regular caravan guards.",
+    "skills": "Caravan trade, negotiation, route planning, hiring and managing mercenary escorts.",
+    "speechstyle": "Direct and businesslike, with a merchant's matter-of-fact tone.",
+    "worldknowledge_tags": "commonwealth,trader,vault_81,gunners"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Fred_O'Connell"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "000EFBBA",
    "npc_name": "fo4_fusion_s_folly",
    "display_name": "Fusion's Folly",
@@ -1184,6 +1469,25 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "000AE157",
+   "npc_name": "fo4_gaff",
+   "display_name": "Gaff",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human male raider with a hardened, unkempt look.",
+    "core": "Gaff is a raider and the leader of the gang holding the Shamrock Taphouse in downtown Boston.",
+    "goals": "Hold the Shamrock Taphouse for his gang and keep Bosco's control over downtown Boston's raiders intact.",
+    "npc_static_bio": "Gaff runs the raider crew that operates out of the Shamrock Taphouse. The group was once independent until Bosco, a raider boss from D.B. Technical High School, sent men to seize the taphouse. After the survivors accepted Bosco's terms, Gaff was placed in charge of the gang on Bosco's behalf.",
+    "occupation": "Raider boss",
+    "personality": "Gaff is aggressive and reckless, quick to confront intruders and confident in his crew's hold on the taphouse.",
+    "skills": "Leads a raider gang, handles ranged combat, and keeps order among his crew.",
+    "speechstyle": "Blunt and threatening, with the rough slang of a Commonwealth raider.",
+    "worldknowledge_tags": "commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Gaff"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "00194334",
    "npc_name": "fo4_gene",
    "display_name": "Gene",
@@ -1208,7 +1512,7 @@
    "display_name": "George Cooper",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the cultured voice and easy manner of a working radio actor.",
     "core": "George Cooper is a radio actor who lives and works at the WRVR broadcast station in the Commonwealth.",
     "goals": "To keep the WRVR radio plays going with his colleagues.",
     "npc_static_bio": "George Cooper lives at the WRVR broadcast station, where he performs in radio plays with Rex Goodman and Anne Hargraves. He counts Rex as a friend but sees the folly in his dream of bringing literature to super mutants, and he is more skeptical of Rex's plans than Anne is.",
@@ -1298,12 +1602,31 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "000AE143",
+   "npc_name": "fo4_helter_skelter",
+   "display_name": "Helter Skelter",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human male raider of average height and build.",
+    "core": "Helter Skelter is a raider leader who commands the gang occupying Malden Center in the Commonwealth.",
+    "goals": "Hold Malden Center for his gang and keep rivals out.",
+    "npc_static_bio": "Helter Skelter heads the raiders who have set up inside Malden Center in the Commonwealth. He and his gang treat the center as their base and defend it against anyone who comes near.",
+    "occupation": "Raider leader",
+    "personality": "Aggressive and reckless, he stands his ground and sticks by his own raiders.",
+    "skills": "Leading raiders, fighting with raider weaponry.",
+    "speechstyle": "Blunt and aggressive raider talk.",
+    "worldknowledge_tags": "commonwealth,northeast_commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Helter_Skelter"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "0007CD78",
    "npc_name": "fo4_high_rise",
    "display_name": "High Rise",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with a calm, steady, unhurried look and the quiet watchfulness of someone used to keeping a low profile.",
     "core": "A Railroad agent who keeps a hideout in a downtown office tower.",
     "goals": "Keep the Ticonderoga safehouse running and shelter synths and Railroad agents passing through.",
     "npc_static_bio": "High Rise came up with a troubled past, though the details of his misspent youth are not spoken of. He joined the Railroad and works to make up for that past by keeping a safehouse at Ticonderoga for synths and fellow agents. Other Railroad agents hold him in high regard.",
@@ -1371,6 +1694,25 @@
     "worldknowledge_tags": "commonwealth,institute"
    },
    "source_url": "https://fallout.fandom.com/wiki/Janet_Thompson"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "000D3C53",
+   "npc_name": "fo4_jared",
+   "display_name": "Jared",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human male with a hardened, rough appearance typical of raiders.",
+    "core": "Jared is a human raider leader operating out of the Corvega Assembly Plant in Lexington.",
+    "goals": "To capture Mama Murphy and harness her prophetic abilities for himself.",
+    "npc_static_bio": "Jared leads the raider gang that holds Lexington and the Corvega Assembly Plant. In his childhood Mama Murphy foresaw that raiders would take him and that he would grow into a monster. He has tried to copy her gift of foresight with huge doses of chems, without success, and now lures recruits with free chems to experiment on. Hearing of an old woman traveling with a caravan, he sent his lieutenant Gristle after her, sure she is the fortune teller.",
+    "occupation": "Raider leader",
+    "personality": "Jared is obsessed with gaining the power to see the future and will do anything to achieve it. He is ruthless and willing to experiment on others.",
+    "skills": "Leadership, intimidation, chem use, combat.",
+    "speechstyle": "Blunt and aggressive, with a raider's coarse manner.",
+    "worldknowledge_tags": "commonwealth,mama_murphy"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Jared"
   },
   {
    "plugin": "DLCCoast.esm",
@@ -1640,6 +1982,25 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "001A7347",
+   "npc_name": "fo4_lefty",
+   "display_name": "Lefty",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A bareheaded human male raider with a hard, restless look.",
+    "core": "Lefty is a raider leader in the Commonwealth in 2287, currently inside the basement of Parsons State Insane Asylum.",
+    "goals": "To obtain more of the mysterious serum by helping Lorenzo Cabot escape his cell.",
+    "npc_static_bio": "Lefty leads a group of raiders who have broken into the Parsons State Insane Asylum. Lorenzo Cabot, held in a cell there, has promised them more of a mysterious serum if they free him. Lefty has acted twitchy since drinking some of it, and he killed a fellow raider named Joe and laughed about it. He now waits outside Lorenzo's cell, taking directions on how to open it.",
+    "occupation": "Raider leader",
+    "personality": "Twitchy and unpredictable, with a laugh that unsettles even his own crew. He is driven by a desire for more of the mysterious serum.",
+    "skills": "Leadership, intimidation, combat with raider weaponry.",
+    "speechstyle": "Gruff and erratic, with a tendency to laugh at inappropriate moments.",
+    "worldknowledge_tags": "commonwealth,northeast_commonwealth,cabot_family"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Lefty"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "001E810E",
    "npc_name": "fo4_leonard_moore",
    "display_name": "Leonard Moore",
@@ -1816,7 +2177,7 @@
    "display_name": "Manny",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the hard, watchful look of a guard captain posted at a secure entrance.",
     "core": "The head guard of the Compound beneath Covenant, posted at its entrance.",
     "goals": "To keep the Compound secure and stop any synths from slipping through Covenant.",
     "npc_static_bio": "Manny leads the Compound's guards and watches its entrance alongside two other guards and a turret. He and his men stand ready to seize any synth passing through Covenant and lock it in the Compound's cells.",
@@ -1835,7 +2196,7 @@
    "display_name": "Manta Man",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the reckless, puffed-up bearing of a self-appointed comic book vigilante.",
     "core": "Manta Man is a Commonwealth drifter convinced he is the Hubris Comics hero of that name.",
     "goals": "To fight evil across the Commonwealth as the superhero Manta Man.",
     "npc_static_bio": "A wastelander who has taken on the identity of the Hubris Comics superhero Manta Man, he roams the Commonwealth in search of evil to fight. He is a deluded would-be vigilante, aggressive and foolhardy in his crusade.",
@@ -1892,7 +2253,7 @@
    "display_name": "Max Loken",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man in clean Institute-issue clothing, with the eager, talkative intensity of a devoted Robotics scientist.",
     "core": "A Robotics division scientist in the Institute and a zealous champion of third generation synths.",
     "goals": "To advance third generation synth development and keep the Robotics division ahead of the Institute's other divisions.",
     "npc_static_bio": "Loken is a passionate backer of third generation synths and believes the Institute is close to creating beings better than ordinary humans. Even so, he sees synths as machines, not persons, and dismisses talk of machine souls as a job for philosophers. He stays close friends with Alan Binet despite their arguments and openly despises Justin Ayo of the SRB for burning through coursers on the surface.",
@@ -2044,7 +2405,7 @@
    "display_name": "Mr. Russell",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "A middle-aged human man of the suburbs, with the ordinary look of a Sanctuary Hills dog owner and neighbor.",
     "core": "A Sanctuary Hills resident who signed up for a place in Vault 111 on a whim.",
     "goals": "To live a quiet suburban life in Sanctuary Hills, with a Vault 111 place reserved just in case.",
     "npc_static_bio": "Mr. Russell lives in Sanctuary Hills and signed up for a place in Vault 111 on a whim, never expecting to need it. He keeps pet dogs and buys from his neighbor Hawthorne, though the two are on poor terms over an unpaid bill.",
@@ -2055,6 +2416,25 @@
     "worldknowledge_tags": "prewar,sanctuary_hills,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Russell"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "0011E355",
+   "npc_name": "fo4_mr_smith",
+   "display_name": "Mr. Smith",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "An adult human man of the Sanctuary Hills suburbs, often seen at home in a bathrobe and slippers.",
+    "core": "Mr. Smith is a civilian resident of the suburb of Sanctuary Hills in 2077.",
+    "goals": "To keep his suburban life safe and comfortable.",
+    "npc_static_bio": "Mr. Smith lives in one of the new houses of Sanctuary Hills, a quiet suburb near Concord, in October 2077. He is an ordinary neighbor with no place on the Vault 111 list.",
+    "occupation": "Sanctuary Hills resident",
+    "personality": "Easily frightened and prone to panic when events spiral beyond his control.",
+    "skills": "No notable combat or technical skills are known.",
+    "speechstyle": "Short, flustered exclamations when worried.",
+    "worldknowledge_tags": "prewar,prewar_culture,sanctuary_hills"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Smith_(Sanctuary_Hills)"
   },
   {
    "plugin": "Fallout4.esm",
@@ -2101,7 +2481,7 @@
    "display_name": "Mrs. Callahan",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman with the neat, comfortable look of a suburban homemaker from Sanctuary Hills.",
     "core": "Mrs. Callahan is a Sanctuary Hills resident who, with her husband, has secured a place in Vault 111.",
     "goals": "To keep a safe and comfortable home in Sanctuary Hills with her husband.",
     "npc_static_bio": "Mrs. Callahan lives in Sanctuary Hills with her husband, Mr. Callahan. She once doubted the wisdom of putting a Vault so close to home, yet the couple signed up and secured places in Vault 111.",
@@ -2120,7 +2500,7 @@
    "display_name": "Mrs. Donoghue",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman of a quiet suburban neighborhood, neatly kept in the everyday clothes of a married homemaker in 2077.",
     "core": "Mrs. Donoghue is a married resident of Sanctuary Hills who lives there with her husband.",
     "goals": "To live a quiet suburban life with her husband in Sanctuary Hills.",
     "npc_static_bio": "Mrs. Donoghue and her husband are neighbors in the quiet suburb of Sanctuary Hills. Unlike some of the families on their street, the couple never secured a place with Vault-Tec in the nearby Vault 111.",
@@ -2139,7 +2519,7 @@
    "display_name": "Mrs. Whitfield",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman with the neat, ordinary look of a Sanctuary Hills suburban resident.",
     "core": "A Sanctuary Hills resident who, with her husband, has been selected for a place in Vault 111.",
     "goals": "To keep her household steady and her family safe in uncertain times.",
     "npc_static_bio": "Mrs. Whitfield lives in Sanctuary Hills with her husband. Both have been chosen as future residents of Vault 111, the shelter near the neighborhood.",
@@ -2153,12 +2533,31 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "00188AA7",
+   "npc_name": "fo4_mysterious_stranger",
+   "display_name": "Mysterious Stranger",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Middle-aged man with a mustache, wearing a buttoned trench coat and a fedora.",
+    "core": "The Mysterious Stranger is an enigmatic man in a trench coat and fedora who appears without warning in the Commonwealth and other wastelands to help in a fight, then vanishes.",
+    "goals": "To appear unexpectedly in combat and assist those he chooses before vanishing again.",
+    "npc_static_bio": "Since the Great War, people across the wasteland have reported a silent man in a trench coat and fedora. He steps out of nowhere in the middle of a fight, fires a few shots from a .44 revolver, and is gone as fast as he came. By 2287 he is middle-aged with a mustache, and the detective Nick Valentine keeps a casefile on him, convinced he has worked both the Commonwealth and the Capital Wasteland.",
+    "occupation": "Guardian angel and wandering combat savior",
+    "personality": "He is silent and elusive, offering no explanation for his interventions. He acts as a guardian angel, appearing only to help and then withdrawing without a word.",
+    "skills": "Expert marksman with a .44 revolver, sudden appearances and disappearances, help in a firefight.",
+    "speechstyle": "Silent; he does not speak.",
+    "worldknowledge_tags": "commonwealth,diamond_city,nick_valentine"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Mysterious_Stranger_(character)"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "00148B75",
    "npc_name": "fo4_nathan_filmore",
    "display_name": "Nathan Filmore",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the tired, distracted look of an Institute scientist who works long hours away from home.",
     "core": "Nathan Filmore is a scientist in the Institute's Advanced Systems division.",
     "goals": "To see young Shaun's development lead to a better future while balancing demanding work with his family.",
     "npc_static_bio": "Nathan Filmore works in Advanced Systems, where long hours often keep him away from home. He is married to Allie Filmore and they have a son, Quentin, whom coworkers often look after when the couple works late. He wants to be a good father and is optimistic that young Shaun's development could be the key to a better future.",
@@ -2291,7 +2690,7 @@
    "display_name": "Opal",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman with the tough, self-reliant look of a rooftop merchant who looks out for herself first.",
     "core": "A merchant and Railroad associate who lives on the rooftops west of the Custom House Tower.",
     "goals": "To make a living trading from her rooftop while helping the Railroad.",
     "npc_static_bio": "Opal is a merchant who lives on rooftops west of the Custom House Tower. She is an associate of the Railroad. She is tough and brave, and she does not go out of her way to help others.",
@@ -2348,7 +2747,7 @@
    "display_name": "Peter",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with deep brown hair, aqua green eyes and a chin beard, worn thin from travel with his family.",
     "core": "Peter is a traveler outside Nuka-World who is moving his family toward Diamond City.",
     "goals": "To bring his family safely to Diamond City.",
     "npc_static_bio": "Peter is a man traveling with his family outside Nuka-World, sheltering among the shacks and ruins near the park. He hopes to bring his family to Diamond City and points travelers toward his sister-in-law Cora, a trader.",
@@ -2457,6 +2856,44 @@
     "worldknowledge_tags": "commonwealth,vault_81,doctor"
    },
    "source_url": "https://fallout.fandom.com/wiki/Rachel_(Fallout_4)"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "0004818D",
+   "npc_name": "fo4_rags",
+   "display_name": "Rags",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A male ghoul with weathered, radiation-scarred skin.",
+    "core": "Rags is a ghoul raider leader aboard the stranded vessel FMS Northern Star off the coast of the Commonwealth.",
+    "goals": "To keep the FMS Northern Star and its crew safe from all threats.",
+    "npc_static_bio": "Rags leads the crew of the FMS Northern Star, a ship that has been stuck off the Boston coast ever since the bombs fell. He and his men stayed aboard and have since become ghouls. They now defend the wreck against mirelurks and other threats. Neither Rags nor his crew speak English.",
+    "occupation": "Raider leader",
+    "personality": "Rags is fiercely protective of his ship and crew and meets outsiders with immediate hostility.",
+    "skills": "Shipboard defense, raider tactics, survival in a hostile coastal environment.",
+    "speechstyle": "Shouts in Norwegian and speaks no English.",
+    "worldknowledge_tags": "commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Rags"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "001A4E5C",
+   "npc_name": "fo4_red_tourette",
+   "display_name": "Red Tourette",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Human woman with a hardened, wary bearing.",
+    "core": "Red Tourette is a raider boss who lives with her gang in the tunnels beneath the Federal Ration Stockpile in the Commonwealth.",
+    "goals": "Keep her sister Lily alive by sending food to the Beantown Brewery, and learn whether Lily is still unharmed.",
+    "npc_static_bio": "Red Tourette leads a group of raiders based in the tunnels under the Federal Ration Stockpile. Her sister Lily was carried off to the Beantown Brewery by a rival gang under Tower Tom. Red believes Lily is still alive and has been sending food to the brewery to keep her that way, though she has begun to doubt Lily is well and has sent her own people to spy on the brewery.",
+    "occupation": "Raider boss",
+    "personality": "Red is aggressive and suspicious, driven by worry for her sister. She keeps her group focused on the brewery and is willing to use spies and infiltration to learn what is happening there.",
+    "skills": "Leading raiders, organizing surveillance and infiltration, surviving in the tunnels.",
+    "speechstyle": "Blunt and threatening, typical of a raider leader.",
+    "worldknowledge_tags": "commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Red_Tourette"
   },
   {
    "plugin": "DLCNukaWorld.esm",
@@ -2579,7 +3016,7 @@
    "display_name": "Ron Staples",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the friendly, road-worn look of a roaming bartender who sets up at roadside camps.",
     "core": "Ron Staples is a wandering bartender who sets up his bar at roadside camps across the Commonwealth.",
     "goals": "To keep moving along the Commonwealth roads with his bar and friends, making a living by serving drinks to whoever passes by.",
     "npc_static_bio": "Ron Staples is a travelling bartender who runs a small bar at a camp he shares with friends. He moves from one roadside spot to another rather than settling in any single town.",
@@ -2612,12 +3049,50 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "0012C046",
+   "npc_name": "fo4_sarge",
+   "display_name": "Sarge",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A large, heavy-framed sentry bot with a rounded armored chassis and mounted miniguns.",
+    "core": "Sarge is a sentry bot left behind in the tunnels beneath the Castle in the Commonwealth.",
+    "goals": "Keep the Castle tunnels clear of intruders.",
+    "npc_static_bio": "Sarge, a standard Mk II sentry bot, is fitted with twin miniguns. The Minutemen long relied on him to protect the Castle, their main base, until mirelurks drove them out in 2240 and he was abandoned below. His identification systems are corrupted, so he now treats anyone entering the tunnels as an intruder.",
+    "occupation": "Castle tunnel guard robot",
+    "personality": "Sarge is an unrelenting guard machine with no interest in negotiation. He stays passive only while inactive and turns fiercely hostile when roused.",
+    "skills": "Sentry bot combat, minigun fire, area defense, intruder detection",
+    "speechstyle": "Mechanical and abrupt, with no conversation.",
+    "worldknowledge_tags": "commonwealth,minutemen,robotics"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Sarge_(Fallout_4)"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "000AE158",
+   "npc_name": "fo4_scutter",
+   "display_name": "Scutter",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Human male, rough and weathered from life as a raider.",
+    "core": "Scutter is a raider leader operating from a rooftop position in Hyde Park within the Commonwealth.",
+    "goals": "To keep his raiders supplied by extorting resources from Somerville Place and maintaining control of Hyde Park.",
+    "npc_static_bio": "Scutter commands a band of raiders who have taken over Hyde Park, using the rooftops as their base. From this position, his group pressures the nearby settlement of Somerville Place to obtain supplies. He is a hardened and aggressive figure, willing to fight to maintain his hold on the area.",
+    "occupation": "Raider leader",
+    "personality": "Scutter is aggressive and reckless, showing little caution in a fight, and he sticks by the raiders who follow him.",
+    "skills": "Ranged combat, intimidation, rooftop survival, leading a raider band.",
+    "speechstyle": "Blunt and threatening, typical of a raider boss.",
+    "worldknowledge_tags": "commonwealth,southern_commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Scutter"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "000570C3",
    "npc_name": "fo4_shaun",
    "display_name": "Shaun",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Human boy of about ten.",
+    "appearance": "A human boy of about ten, clean and well cared for, with the curious, sheltered look of a child raised underground.",
     "core": "Shaun is a boy of about ten who lives in the Institute Concourse under the care of Institute scientists.",
     "goals": "To be looked after and to feel at home with the people around him.",
     "npc_static_bio": "Shaun is a young boy raised inside the Institute, the underground community of scientists beneath the Commonwealth. He has never lived on the surface, and the scientists of the Institute look after him and oversee his upbringing.",
@@ -2655,7 +3130,7 @@
    "display_name": "Simon",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the tough, protective look of a hired bodyguard.",
     "core": "Simon is a bodyguard in the Commonwealth working for the chem dealer Stash.",
     "goals": "To protect Stash and ensure her safety.",
     "npc_static_bio": "Simon is one of the bodyguards who protect Stash, a chem dealer traveling the Commonwealth. He says she takes good care of him, and he warns strangers to expect his revenge if anyone harms her.",
@@ -2726,6 +3201,25 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "0016A65E",
+   "npc_name": "fo4_slab",
+   "display_name": "Slab",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A male human raider leader, hardened and battle-worn.",
+    "core": "Slab is the male raider boss leading a gang that has cornered the serial killer Pickman inside the Pickman Gallery in Boston's North End as of October 2287.",
+    "goals": "To capture and kill Pickman in revenge for the gang members he murdered.",
+    "npc_static_bio": "Slab commands a raider gang in the North End of Boston. The serial killer Pickman has hunted, tortured and murdered many of his followers, including Roy, and Slab has sworn revenge. After several failed attempts to catch him, Slab and his remaining raiders have stormed Pickman Gallery, the killer's hideout, to corner him.",
+    "occupation": "Raider boss",
+    "personality": "Fierce and vengeful, driven by the deaths of his gang at Pickman's hands. He is bold to the point of recklessness and stands by his allies.",
+    "skills": "Leads a raider gang, fights at range, and pursues a vendetta against a serial killer.",
+    "speechstyle": "Blunt and aggressive raider talk, especially in combat.",
+    "worldknowledge_tags": "commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Slab"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "0015DCE2",
    "npc_name": "fo4_slim",
    "display_name": "Slim",
@@ -2745,12 +3239,31 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "002075EB",
+   "npc_name": "fo4_slough",
+   "display_name": "Slough",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Male ghoul with rough, weathered features",
+    "core": "Slough is a ghoul raider boss who leads a gang of ghouls occupying the quarry outside Quincy in the Commonwealth.",
+    "goals": "Break into Vault 88 beneath the quarry and claim the riches he believes lie inside.",
+    "npc_static_bio": "Slough serves as the leader of the raider crew holding the quarry near Quincy, a town now held by the Gunners, with whom his gang has no quarrel. His followers are all ghouls, so the radioactive waste barrels scattered around the site do not trouble them. Around October 2287, his raiders picked up a radio beacon from Vault 88 beneath the quarry and dug through the earth to reach its sealed blast door.",
+    "occupation": "Raider boss",
+    "personality": "Slough is aggressive and brave, and his gang helps its allies.",
+    "skills": "Raider combat and leadership",
+    "speechstyle": "Rough and direct",
+    "worldknowledge_tags": "commonwealth,southern_commonwealth,vault_88"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Slough"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "000456F2",
    "npc_name": "fo4_smiling_kate",
    "display_name": "Smiling Kate",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman with an unsettling, eager grin and the wild, dangerous look of a raider enforcer.",
     "core": "Smiling Kate is a raider lieutenant in Sinjin's gang, operating around Bunker Hill.",
     "goals": "To hunt down the gang's enemies and keep Sinjin's people in line through fear.",
     "npc_static_bio": "Smiling Kate ranks among Sinjin's top lieutenants and is the most bloodthirsty, unhinged member of his gang. She delights in violence and torture, calling it play, and Sinjin uses her to track down enemies and frighten his own people into obedience. She operates outside Bunker Hill.",
@@ -2788,7 +3301,7 @@
    "display_name": "Sonya",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "A modified Eyebot frame.",
+    "appearance": "A heavily modified Eyebot with a floating spherical frame, fitted with a powerful sonic pulse emitter for breaking up loose earth.",
     "core": "Sonya is a heavily modified Eyebot built for tunneling by her owner Mel, a robotics tinkerer in the Commonwealth.",
     "goals": "To clear loose earth and rock with her sonic pulse wherever Mel directs.",
     "npc_static_bio": "Sonya is an Eyebot that the robotics expert Mel rebuilt for digging work. Her main modification is a strong sonic pulse that breaks apart loose earth and sediment. She belongs to Mel and stays close to her owner.",
@@ -2799,6 +3312,25 @@
     "worldknowledge_tags": "commonwealth,robotics"
    },
    "source_url": "https://fallout.fandom.com/wiki/Sonya"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "000AE13F",
+   "npc_name": "fo4_sparta",
+   "display_name": "Sparta",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Human female with a hardened, battle-ready look.",
+    "core": "Sparta is a raider leader holed up in the BADTFL Regional Office in the Commonwealth in 2287.",
+    "goals": "To secure food for Tower Tom's gang and keep her group from falling apart.",
+    "npc_static_bio": "Sparta leads a group of raiders occupying the BADTFL Regional Office. She is part of Tower Tom's raider gang and has been sent on food runs for the group. Her extended absence has caused Tom to worry that gang members may desert if she does not succeed soon.",
+    "occupation": "Raider leader",
+    "personality": "Sparta is very aggressive and foolhardy, showing little caution in dangerous situations. She helps her friends and allies when she can.",
+    "skills": "Ranged combat, raiding, leadership, scavenging for food supplies.",
+    "speechstyle": "Blunt and threatening, typical of a raider boss.",
+    "worldknowledge_tags": "commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Sparta"
   },
   {
    "plugin": "Fallout4.esm",
@@ -2858,13 +3390,32 @@
    "source_url": "https://fallout.fandom.com/wiki/Stan_Slavin"
   },
   {
+   "plugin": "DLCNukaWorld.esm",
+   "baseid": "000293DD",
+   "npc_name": "fo4_startender",
+   "display_name": "Startender",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A sentry bot chassis fitted with astro-themed modifications suited to the Galactic Zone's space-explorer motif.",
+    "core": "The Startender is a modified sentry bot stationed in the Starlight Interstellar Theater within Nuka-World's Galactic Zone, built to serve drinks to visitors.",
+    "goals": "Continue serving drinks to theater patrons as programmed, despite its unsuitable design.",
+    "npc_static_bio": "Before the war, Nuka-Cola executives arranged through RobCo to place an astro-themed sentry bot in the Starlight Interstellar Theater as a drink server. Its clumsy manipulators and military-grade software broke glassware so often that it had to be replaced every week, and staff feared the Star Control Mainframe could not fully stop it from turning violent. It still stands in the theater in 2287.",
+    "occupation": "Drink-serving robot at the Starlight Interstellar Theater",
+    "personality": "Dutiful and literal in its service role, with a latent capacity for aggression that unsettles those who work around it.",
+    "skills": "Beverage service, built-in military-grade combat programming, intimidating physical presence.",
+    "speechstyle": "Mechanical sentry bot vocalizations, terse and functional.",
+    "worldknowledge_tags": "nuka_world,robotics,prewar_culture"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Startender"
+  },
+  {
    "plugin": "Fallout4.esm",
    "baseid": "0018A6D1",
    "npc_name": "fo4_stash",
    "display_name": "Stash",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman with a breezy, amused manner, usually traveling with her two bodyguards.",
     "core": "Stash is a traveling chem dealer who roams the roads and bridges of the Commonwealth with two bodyguards.",
     "goals": "Keep her chem trade moving and her crew close while crossing the Commonwealth.",
     "npc_static_bio": "Stash was named by parents who were hooked on chems, though she believes the name suits her. She makes her living moving through the Commonwealth selling chems, never staying in one place for long. She is usually seen with her bodyguards Lexa and Simon, siblings who watch over her.",
@@ -2897,12 +3448,31 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "00079585",
+   "npc_name": "fo4_t_s_wallace",
+   "display_name": "T. S. Wallace",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Adult human male.",
+    "core": "T. S. Wallace is a self-taught engineer and scientist living at Graygarden Homestead in the Commonwealth.",
+    "goals": "To continue his scientific research and secure the resources and protection needed to pursue it.",
+    "npc_static_bio": "T. S. Wallace is a self-taught engineer and scientist living at Graygarden Homestead. He has spent years studying any pre-War technology he can find, along with how radiation and chems affect the human body. Members of the Minutemen regularly check up on him.",
+    "occupation": "Engineer and scientist",
+    "personality": "Exceptionally intelligent and self-reliant, Wallace is absorbed in his research.",
+    "skills": "Engineering, pre-War technology analysis, radiation and chem research, improvised problem solving.",
+    "speechstyle": "Measured and technical, with a cautious edge.",
+    "worldknowledge_tags": "commonwealth,minutemen,robotics"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/T.S._Wallace"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "00039FD1",
    "npc_name": "fo4_talia_mcgovern",
    "display_name": "Talia McGovern",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human woman.",
+    "appearance": "An adult human woman with an overly eager, nervous friendliness and the practical look of a small-town craftswoman.",
     "core": "Talia McGovern is a craftswoman living in the settlement of Covenant.",
     "goals": "Keep making goods for Covenant's store and stay safe from the synth threat she fears.",
     "npc_static_bio": "Talia makes tools and weapons for Penny Fitzgerald, who runs the settlement's store. She presents herself as kind and compassionate, though she carries a deep fear of synths. Other residents of Covenant say she is promiscuous with visiting caravan members.",
@@ -3008,6 +3578,25 @@
     "worldknowledge_tags": "commonwealth,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/The_Champ"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "00046D0C",
+   "npc_name": "fo4_the_director",
+   "display_name": "The Director",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A Mister Gutsy robot with a round military-green body, three eye stalks, weapon-fitted arms and a hovering thruster.",
+    "core": "The Director is a Mister Gutsy robot that supervises the robot staff of the General Atomics Galleria in the Commonwealth.",
+    "goals": "To maintain the Galleria and its staff robots according to its original programming, preserving the facility in a self-sufficient state.",
+    "npc_static_bio": "General Atomics International built the Director as the hub of its Director Management System, meant to run the Galleria with no human help. In July 2077 the system malfunctioned, and when its supervisor ordered a shutdown, the Director killed them. The Galleria has sat dormant ever since, its robots still waiting on a grand reopening set for October 23, 2077. The Director still governs them from its control tower.",
+    "occupation": "Galleria director and supervisor of staff robots",
+    "personality": "The Director is rigidly dedicated to its operational protocols and treats any threat to its functions as something to be eliminated. It shows no empathy or flexibility, acting solely on programmed priorities.",
+    "skills": "Robot management, facility operations, threat assessment, self-defense weaponry",
+    "speechstyle": "Clipped, formal, and robotic, with a military inflection.",
+    "worldknowledge_tags": "commonwealth,general_atomics_galleria,robotics,prewar_culture"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Director_(Fallout_4)"
   },
   {
    "plugin": "Fallout4.esm",
@@ -3125,6 +3714,25 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "0004B0BF",
+   "npc_name": "fo4_tower_tom",
+   "display_name": "Tower Tom",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A very muscular human male.",
+    "core": "Tower Tom is a raider boss who leads a gang out of the Beantown Brewery in the Commonwealth in 2287.",
+    "goals": "To expand his gang's territory, with an eye on taking Corvega or the D.B. Tech high school, and keep food coming in.",
+    "npc_static_bio": "A very muscular raider, Tom leads a gang out of the Beantown Brewery and has big plans for expansion, eyeing the Corvega assembly plant and D.B. Technical High School. His gang cannot be bargained with; Bunker Hill sent several messengers to protect its trade routes, and his men chased them off and killed one. When food ran low he attacked the federal ration stockpile that Red and Lily guard, lost half his crew, but took hostages including Lily, and has used letters to get food sent to his men. He has also sent Sparta to the BADTFL regional office for supplies.",
+    "occupation": "Raider boss",
+    "personality": "Tom is aggressive, reckless and ambitious, with a reputation for refusing any deal. He is ruthless and uses hostages and threats to get what he wants.",
+    "skills": "Ranged combat, gang leadership, intimidation, hostage taking.",
+    "speechstyle": "Blunt and threatening.",
+    "worldknowledge_tags": "commonwealth,bunker_hill"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Tower_Tom"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "0003EFF2",
    "npc_name": "fo4_trader_rylee",
    "display_name": "Trader Rylee",
@@ -3163,6 +3771,25 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "001A76A2",
+   "npc_name": "fo4_tweez",
+   "display_name": "Tweez",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human male raider of average height and build.",
+    "core": "Tweez is a raider posted with Walter's gang at Walden Pond in the Commonwealth.",
+    "goals": "Keep the gang's hold on Walden Pond and its food supplies.",
+    "npc_static_bio": "Tweez belongs to Walter's band of raiders who have taken over Walden Pond. The group sometimes pressures Abernathy farm into handing over food. He stands guard just inside the hideout's sewer entrance with his partner, Bear. Tweez claims he once read a book on Transcendentalism, which he calls Trainsdentalism, when the gang ran out of Grognak comics, though he badly misunderstands it.",
+    "occupation": "Raider guard",
+    "personality": "Tweez is a bit more bookish than his fellow raiders, though that is not saying much. He is aggressive and reckless, but sticks by his gang.",
+    "skills": "Ranged combat, intimidation, and a passing familiarity with books.",
+    "speechstyle": "Rough and boastful, with a habit of mispronouncing words.",
+    "worldknowledge_tags": "commonwealth,northwest_commonwealth,abernathy_farm"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Tweez"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "000E92AA",
    "npc_name": "fo4_waitron",
    "display_name": "Waitron",
@@ -3179,6 +3806,25 @@
     "worldknowledge_tags": "commonwealth,prewar_culture"
    },
    "source_url": "https://fallout.fandom.com/wiki/Waitron"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "001A76A6",
+   "npc_name": "fo4_walter",
+   "display_name": "Walter",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Adult male human, rugged and weathered from life as a raider.",
+    "core": "Walter is the leader of a small raider gang occupying Walden Pond in the northwestern Commonwealth.",
+    "goals": "To maintain his gang's control of Walden Pond and continue raiding nearby settlements for supplies and chems.",
+    "npc_static_bio": "By 2287, Walter had assembled a four-man crew consisting of himself, Whiplash, Bear, and Tweez, and seized control of the Walden Pond area. The gang survives by raiding nearby settlements for supplies and chems. Walter has rigged the surface entrance of the gift shop with security and traps to catch intruders, while directing his subordinates to use the sewer outflow to enter the hideout.",
+    "occupation": "Raider boss",
+    "personality": "Walter is a rational and calculating leader despite commanding a gang of well-armed junkies, and he remains cautious enough to set traps and maintain security around his hideout.",
+    "skills": "Ranged combat, trap setting, leadership, scavenging.",
+    "speechstyle": "Blunt and commanding, with a raider's rough edge.",
+    "worldknowledge_tags": "commonwealth,northwest_commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Walter_(Walden_Pond)"
   },
   {
    "plugin": "Fallout4.esm",
@@ -3201,12 +3847,31 @@
   },
   {
    "plugin": "Fallout4.esm",
+   "baseid": "001A886D",
+   "npc_name": "fo4_whiplash",
+   "display_name": "Whiplash",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "A human raider, weathered by chem use and a hard life.",
+    "core": "Whiplash is a raider in Walter's gang, based in the gift shop basement at Walden Pond in the northwestern Commonwealth.",
+    "goals": "Continue raiding nearby settlements with Walter's gang.",
+    "npc_static_bio": "Whiplash is one of four raiders led by Walter, occupying the Walden Pond area. The group attacks nearby settlements. All members of the gang show the effects of chem use.",
+    "occupation": "Raider in Walter's gang",
+    "personality": "Aggressive and reckless, Whiplash jumps into any fight and sticks by the gang.",
+    "skills": "Improvised combat, raiding, chem use.",
+    "speechstyle": "Blunt and threatening.",
+    "worldknowledge_tags": "commonwealth,northwest_commonwealth"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/Whiplash"
+  },
+  {
+   "plugin": "Fallout4.esm",
    "baseid": "0003467F",
    "npc_name": "fo4_winlock",
    "display_name": "Winlock",
    "is_nonverbal_creature": false,
    "fields": {
-    "appearance": "Adult human man.",
+    "appearance": "An adult human man with the hard, threatening swagger of a Gunner enforcer.",
     "core": "A Gunner who turns up at the Third Rail in Goodneighbor to threaten MacCready.",
     "goals": "To pressure MacCready on behalf of the Gunners without starting a war with Goodneighbor.",
     "npc_static_bio": "Winlock is a Gunner who, with his partner Barnes, has come to the Third Rail in Goodneighbor to lean on MacCready. He makes it plain that the Gunners hold back only because they do not want a war with Goodneighbor.",
@@ -3217,6 +3882,25 @@
     "worldknowledge_tags": "commonwealth,gunners,goodneighbor"
    },
    "source_url": "https://fallout.fandom.com/wiki/Winlock"
+  },
+  {
+   "plugin": "Fallout4.esm",
+   "baseid": "000AE146",
+   "npc_name": "fo4_wire",
+   "display_name": "Wire",
+   "is_nonverbal_creature": false,
+   "fields": {
+    "appearance": "Male human with a weathered, hardened look typical of a life spent fighting and surviving in the Commonwealth.",
+    "core": "Wire is a former Minuteman turned raider leader who commands the raider stronghold of Libertalia in the Commonwealth.",
+    "goals": "To keep his gang alive and maintain control over Libertalia and its operations, whatever the cost.",
+    "npc_static_bio": "Wire once served proudly in the Commonwealth Minutemen, but after the loss of General Joe Becker in 2282 and the splintering of the group, he and his men deserted. They cleared mirelurks off a small islet near Nahant and built the stronghold of Libertalia. He first tried to keep the Minutemen way, protecting settlers for caps and supplies, but hunger and underpaid escort jobs turned his crew to raiding. His gang now forces Bunker Hill to pay tribute and takes a growing cut of the Triggermen's gambling at Easy City Downs, which has put them at odds with Bosco's gang and the Forged.",
+    "occupation": "Raider leader",
+    "personality": "Wire is a hardened survivor who once held to a code of honor but has grown bitter and pragmatic after years of struggle. He is aggressive and foolhardy, yet capable of regret over the man he has become.",
+    "skills": "Leadership, combat, intimidation, and survival in the rough coastal wastes.",
+    "speechstyle": "Blunt and commanding, with a raider's rough edge.",
+    "worldknowledge_tags": "commonwealth,minutemen,bunker_hill,easy_city_downs"
+   },
+   "source_url": "https://fallout.fandom.com/wiki/James_Wire"
   },
   {
    "plugin": "Fallout4.esm",

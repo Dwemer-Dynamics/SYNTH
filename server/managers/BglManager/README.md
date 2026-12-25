@@ -109,7 +109,7 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_LIFE_PERIOD_HOURS` | 8 (2 to 72) | Game hours between two runs of one NPC. |
 | `BGL_LIFE_NPCS_PER_RUN` | 2 (1 to 10) | Most NPCs one `bgl-life` run thinks for. |
 | `BGL_LIFE_CALLS_PER_HOUR` | 12 (1 to 120) | Most runs (model calls) in one real hour, all playthroughs together. |
-| `BGL_LIFE_CONNECTOR` | none | The connector; none uses the Dynamic Profile connector (`CORE_CONNECTOR_PROFILES`). A JSON driver (as the first-biography writer) is needed. |
+| `BGL_LIFE_CONNECTOR` | none | The connector; none uses the Large Tasks Model (`CORE_CONNECTOR_LARGE`), else the Dynamic Profile connector (`CORE_CONNECTOR_PROFILES`), and `0` turns Background Life AI off. A JSON driver (as the first-biography writer) is needed. |
 | `BGL_LETTER_TRAVEL_HOURS` | 6 (0 to 72) | Game hours a letter travels, either way. |
 | `BGL_COURIER_FEE` | 0 (0 to 10000) | Caps the courier takes for each letter the player sends; 0 is free. Flat only. |
 | `BGL_COURIER_WAIT_SECONDS` | 180 (30 to 3600) | Seconds the courier waits for the fee before the letter goes free. |
