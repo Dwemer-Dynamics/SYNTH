@@ -33,6 +33,7 @@
 #include "fallout/commonlib_message_box.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_settlements.hpp"
+#include "fallout/commonlib_merchant_stock.hpp"
 #include "fallout/commonlib_external_requests.hpp"
 #include "fallout/commonlib_papyrus_api.hpp"
 #include "fallout/commonlib_save_context.hpp"
@@ -274,6 +275,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatOrderAction::retire();
     synth::adapters::commonlib::PowerArmorOrder::clear();
     synth::adapters::commonlib::SettlementScan::clear();
+    synth::adapters::commonlib::MerchantStockScan::clear();
     synth::adapters::commonlib::VrNpcAction::retire();
     synth::adapters::commonlib::FlatAttackAction::retire();
     synth::adapters::commonlib::VrCombatAwareness::enable(false);
@@ -365,12 +367,22 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         // Granted context.settlements.v1: the owned settlements and their ratings, rescanned at most every 20 seconds.
         if (session && session->settlements_ready())
             synth::adapters::commonlib::SettlementScan::refresh(synth::core::SnapshotClock::now());
-        return runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
+        auto enriched = runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
+        // Granted context.merchant_stock.v1: live vendor-chest caps and stock for the targeted/nearby merchant.
+        if (enriched && session && session->merchant_stock_ready())
+            synth::adapters::commonlib::MerchantStockScan::refresh(form_id, *enriched, synth::core::SnapshotClock::now());
+        return enriched;
     });
-    // A new session forgets the previous playthrough's settlements.
+    // A new session forgets the previous playthrough's settlements and merchant stock.
     synth::adapters::commonlib::SettlementScan::clear();
+    synth::adapters::commonlib::MerchantStockScan::clear();
     session->set_settlements_provider([](const synth::core::RuntimeSnapshot& snapshot) {
         return synth::adapters::commonlib::SettlementScan::settlements(snapshot);
+    });
+    session->set_merchant_stock_provider([](const synth::core::RuntimeSnapshot& snapshot,
+                                            const std::optional<synth::protocol_native::Identity>& target,
+                                            const std::vector<synth::protocol_native::Identity>& audience) {
+        return synth::adapters::commonlib::MerchantStockScan::merchant_stock(snapshot, target, audience);
     });
     session->set_object_npc_created_hook(
         [](std::uint32_t ref_form_id, const std::string& name, std::string* previous_name_out) {

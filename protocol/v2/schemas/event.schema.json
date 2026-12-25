@@ -3142,6 +3142,36 @@
       }
     },
     {
+      "$comment": "merchant-stock: live merchant vendor-chest stock and caps need v2 and context.merchant_stock.v1 (flat and VR)",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "merchant_stock"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "capabilities": {
+            "contains": {
+              "const": "context.merchant_stock.v1"
+            }
+          }
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "type": {

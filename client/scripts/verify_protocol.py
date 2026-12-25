@@ -730,6 +730,25 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         names = [row["faction"] for row in payload["player_standing"]["factions"]]
         if len(set(names)) != len(names):
             raise ValidationError(f"{path}: player standing lists a faction twice")
+    if payload_type == "context" and "merchant_stock" in payload:
+        stock = payload["merchant_stock"]
+        actor = stock["actor"]
+        if int(actor["form_id"], 16) == 0 or actor["playthrough_id"] != payload["playthrough_id"]:
+            raise ValidationError(f"{path}: merchant stock actor must belong to this playthrough")
+        actor_key = lambda a: (a["form_id"].upper(), a["origin_plugin"].lower(), a["playthrough_id"])
+        present = {actor_key(a) for a in payload.get("audience", [])}
+        present.update(actor_key(state["actor"]) for state in payload.get("actor_states", []))
+        if actor_key(actor) not in present:
+            raise ValidationError(f"{path}: merchant stock actor is not present in audience or actor_states")
+        seen_items = set()
+        for item in stock["items"]:
+            fid = int(item["form_id"], 16)
+            if fid == 0 or (fid == 0x0000000F and item["origin_plugin"].lower() == "fallout4.esm"):
+                raise ValidationError(f"{path}: merchant stock items cannot include zero or bottlecaps")
+            item_key = (item["form_id"].upper(), item["origin_plugin"].lower())
+            if item_key in seen_items:
+                raise ValidationError(f"{path}: merchant stock lists an item twice")
+            seen_items.add(item_key)
     if payload_type == "init" and "plugin_actions" in payload:
         ids = [declaration["id"] for declaration in payload["plugin_actions"]]
         if "action.plugin" not in value.get("capabilities", []) or len(set(ids)) != len(ids):

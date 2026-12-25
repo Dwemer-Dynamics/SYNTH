@@ -90,6 +90,10 @@ public:
     using WaysOutProvider = std::function<std::vector<protocol_native::WayOut>(const core::RuntimeSnapshot&, const std::optional<protocol_native::Identity>&)>;
     // The player's settlements (context.settlements.v1), copied on the game thread; flat and VR.
     using SettlementsProvider = std::function<std::optional<protocol_native::Settlements>(const core::RuntimeSnapshot&)>;
+    // Live merchant vendor-chest stock & caps (context.merchant_stock.v1), copied on the game thread; flat and VR.
+    using MerchantStockProvider = std::function<std::optional<protocol_native::MerchantStock>(
+        const core::RuntimeSnapshot&, const std::optional<protocol_native::Identity>&,
+        const std::vector<protocol_native::Identity>&)>;
 
     struct Dependencies final {
         const config::Config& configuration;
@@ -155,6 +159,12 @@ public:
     void set_settlements_provider(SettlementsProvider provider) {
         std::scoped_lock lock{public_object_npcs_mutex_};
         settlements_provider_ = std::move(provider);
+    }
+
+    // Any thread: install or replace the merchant stock provider for context merchant_stock.
+    void set_merchant_stock_provider(MerchantStockProvider provider) {
+        std::scoped_lock lock{public_object_npcs_mutex_};
+        merchant_stock_provider_ = std::move(provider);
     }
 
     [[nodiscard]] static std::vector<std::string> capabilities(core::RuntimeVariant variant, bool rest_events_available,
@@ -662,6 +672,10 @@ public:
             if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
                 result.push_back("action.send_to_settlement");
         }
+        // Live merchant vendor-chest stock and caps (context.merchant_stock.v1, flat and VR): only for a server that
+        // took 256 capabilities, after every other tail entry, so a full manifest drops it first.
+        if (capabilities_max >= 256 && result.size() < capabilities_max)
+            result.push_back("context.merchant_stock.v1");
         return result;
     }
 
@@ -1168,6 +1182,16 @@ public:
             }
             if (provider) settlements = provider(snapshot);
         }
+        std::optional<protocol_native::MerchantStock> merchant_stock;
+        if (client_.merchant_stock_ready() && !observed_dialogue && !actor_events && !world_events && !reading &&
+            controls.mode != "INJECTION_LOG" && (!audience.empty() || !actor_states.empty())) {
+            MerchantStockProvider provider;
+            {
+                std::scoped_lock lock{public_object_npcs_mutex_};
+                provider = merchant_stock_provider_;
+            }
+            if (provider) merchant_stock = provider(snapshot, target, audience);
+        }
         const std::optional<bool> group_roster_selected = controls.group_roster_selected
             ? std::optional<bool>{true} : std::nullopt;
         std::optional<protocol_native::WorldState> world;
@@ -1195,7 +1219,7 @@ public:
                                        reading ? std::optional{protocol_native::NativeReadingEvent{
                                            reading->event, reading_age_ms(reading->event)}}
                                                : std::nullopt,
-                                       world_event_packet(world_events), arrival, ways_out, group_roster_selected, settlements);
+                                       world_event_packet(world_events), arrival, ways_out, group_roster_selected, settlements, merchant_stock);
         if (!cancellation.is_cancelled() && !save_writer_current()) {
             outcome.status = RequestStatus::stale_response;
             outcome.detail = "save writer revoked";
@@ -1483,6 +1507,7 @@ private:
     ObjectTargetPresent object_target_present_;
     WaysOutProvider ways_out_provider_;
     SettlementsProvider settlements_provider_;
+    MerchantStockProvider merchant_stock_provider_;
 };
 
 }  // namespace synth::client

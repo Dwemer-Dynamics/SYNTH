@@ -745,6 +745,10 @@
       "$comment": "context.player_standing.v1 (flat and VR): the player's live standing with the four major factions on context",
       "type": "boolean"
     },
+    "merchant_stock": {
+      "$comment": "context.merchant_stock.v1 (flat and VR): live vendor-chest caps and stock for a present merchant on context",
+      "type": "boolean"
+    },
     "illness_events": {
       "$comment": "context.world_events.illness.v1 (flat): player_illness world events",
       "type": "boolean"

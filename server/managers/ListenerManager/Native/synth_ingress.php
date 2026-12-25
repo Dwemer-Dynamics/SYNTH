@@ -773,7 +773,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             $payload,
             ['playthrough_id', 'snapshot_sequence', 'player', 'audience', 'active_quests',
              'nearby_items', 'points_of_interest'],
-            $version === 2 ? ['target', 'actor_states', 'world', 'loaded_context', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation', 'quest_events', 'player_event', 'actor_events', 'observed_dialogue', 'reading_event', 'world_events', 'schedule_arrival', 'ways_out', 'player_standing', 'settlements']
+            $version === 2 ? ['target', 'actor_states', 'world', 'loaded_context', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation', 'quest_events', 'player_event', 'actor_events', 'observed_dialogue', 'reading_event', 'world_events', 'schedule_arrival', 'ways_out', 'player_standing', 'settlements', 'merchant_stock']
                 : ['target', 'actor_states', 'world', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation'],
             'payload'
         );
@@ -876,6 +876,10 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         if (array_key_exists('player_standing',$payload)) {
             try {$payload['player_standing']=\Synth\Managers\ContextManager\PlayerStanding::validate($payload['player_standing']);}
             catch (DomainException $error) {synth_protocol_fail($error->getMessage(),422,[['field'=>'payload.player_standing','issue'=>'invalid']]);}
+        }
+        if (array_key_exists('merchant_stock',$payload)) {
+            try {$payload['merchant_stock']=\Synth\Managers\ContextManager\MerchantStock::validate($payload['merchant_stock']);}
+            catch (DomainException $error) {synth_protocol_fail($error->getMessage(),422,[['field'=>'payload.merchant_stock','issue'=>'invalid']]);}
         }
         if (array_key_exists('schedule_arrival',$payload)
             && !\Synth\Managers\NpcTaskManager\NpcSchedules::validArrival($payload['schedule_arrival'])) {
@@ -1543,6 +1547,10 @@ function synth_protocol_validate_event(array $event): array
     if ($event['type']==='context' && array_key_exists('player_standing',$event['payload'])
         && !\Synth\Managers\ContextManager\PlayerStanding::isAllowedOn($event))
         synth_protocol_fail('invalid_player_standing',422,[['field'=>'capabilities','issue'=>'capability_required']]);
+    // Live merchant vendor-chest stock needs context.merchant_stock.v1 and a merchant actor present in the scene.
+    if ($event['type']==='context' && array_key_exists('merchant_stock',$event['payload'])
+        && !\Synth\Managers\ContextManager\MerchantStock::isAllowedOn($event))
+        synth_protocol_fail('invalid_merchant_stock',422,[['field'=>'payload.merchant_stock','issue'=>'capability_or_actor_required']]);
     // A meeting arrival comes only from a flat game that applies routines (NpcTaskManager).
     if ($event['type']==='context' && array_key_exists('schedule_arrival',$event['payload'])
         && !\Synth\Managers\NpcTaskManager\NpcSchedules::supported($event))

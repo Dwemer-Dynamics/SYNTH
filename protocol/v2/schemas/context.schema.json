@@ -145,6 +145,53 @@
         }
       }
     },
+    "merchant_stock_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "form_id",
+        "origin_plugin",
+        "display_name",
+        "form_type",
+        "count",
+        "value"
+      ],
+      "properties": {
+        "form_id": {
+          "type": "string",
+          "pattern": "^0x[0-9A-Fa-f]{8}$",
+          "not": {
+            "const": "0x00000000"
+          }
+        },
+        "origin_plugin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^/\\\\]+\\.(esm|esp|esl)$"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "form_type": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99999
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      }
+    },
     "way_out": {
       "type": "object",
       "additionalProperties": false,
@@ -737,6 +784,51 @@
           "uniqueItems": true,
           "items": {
             "$ref": "#/$defs/faction_standing"
+          }
+        }
+      }
+    },
+    "merchant_stock": {
+      "description": "context.merchant_stock.v1: live vendor-chest caps and bounded sellable stock for a merchant present in this turn's scene.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actor",
+        "caps",
+        "observation",
+        "items"
+      ],
+      "properties": {
+        "actor": {
+          "allOf": [
+            {
+              "$ref": "../../v1/schemas/identity.schema.json"
+            },
+            {
+              "required": [
+                "display_name"
+              ]
+            }
+          ]
+        },
+        "caps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000000
+        },
+        "observation": {
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 24,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/merchant_stock_item"
           }
         }
       }

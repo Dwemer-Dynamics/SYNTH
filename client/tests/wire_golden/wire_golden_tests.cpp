@@ -319,6 +319,7 @@ pn::WorldState world_state(const json::Value& v) {
             : end == "depth_limit" ? core::LocationAncestryEnd::depth_limit : core::LocationAncestryEnd::unresolved;
         w.location_ancestry = a;
     }
+    w.radstorm = opt(v, "radstorm") && boolean(v, "radstorm");
     return w;
 }
 
@@ -523,7 +524,8 @@ std::vector<pn::NativeWorldEvent> world_events(const json::Value& list) {
                        core::WorldEventKind::player_addicted,
                        core::WorldEventKind::object_activated, core::WorldEventKind::player_perk_gained,
                        core::WorldEventKind::player_illness, core::WorldEventKind::player_magazine_read,
-                       core::WorldEventKind::player_speech_challenge, core::WorldEventKind::location_discovered})
+                       core::WorldEventKind::player_speech_challenge, core::WorldEventKind::location_discovered,
+                       core::WorldEventKind::weather_radstorm_started, core::WorldEventKind::weather_radstorm_ended})
             if (core::world_event_kind_name(k) == kind) e.kind = k;
         if (const auto* a = opt(v, "actor")) e.actor = named(*a);
         if (const auto* o = opt(v, "object")) e.object = named(*o);
@@ -596,10 +598,40 @@ std::string encode_context(const json::Value& f, const pn::EventContext& c) {
                 static_cast<std::uint32_t>(u64(*here, "water")), static_cast<std::uint32_t>(u64(*here, "defense")),
                 static_cast<std::uint32_t>(u64(*here, "beds"))};
     }
+    std::optional<pn::MerchantStock> merchant_stock;
+    if (const auto* ms = opt(p, "merchant_stock")) {
+        merchant_stock.emplace();
+        merchant_stock->actor = identity(req(*ms, "actor"));
+        merchant_stock->caps = static_cast<std::uint32_t>(u64(*ms, "caps"));
+        merchant_stock->observation = str(*ms, "observation");
+        for (const auto& item : req(*ms, "items").as_array()) {
+            merchant_stock->items.push_back(pn::MerchantStockItem{
+                str(item, "form_id"), str(item, "origin_plugin"), str(item, "display_name"),
+                static_cast<std::uint16_t>(u64(item, "form_type")),
+                static_cast<std::uint32_t>(u64(item, "count")),
+                static_cast<std::uint32_t>(u64(item, "value"))});
+        }
+    }
+    std::vector<core::FactionStanding> standalone_standing;
+    if (const auto* ps = opt(p, "player_standing")) {
+        for (const auto& row : req(*ps, "factions").as_array()) {
+            const auto name = str(row, "faction");
+            core::FactionStanding entry{};
+            if (name == "brotherhood_of_steel") entry.faction = core::StandingFaction::brotherhood_of_steel;
+            else if (name == "institute") entry.faction = core::StandingFaction::institute;
+            else if (name == "railroad") entry.faction = core::StandingFaction::railroad;
+            else if (name == "minutemen") entry.faction = core::StandingFaction::minutemen;
+            else throw std::invalid_argument{"unknown standing faction " + name};
+            if (const auto* member = opt(row, "member")) entry.member = member->as_bool();
+            if (const auto* rank = opt(row, "rank")) entry.rank = static_cast<std::uint8_t>(u64(*rank));
+            entry.hostile = boolean(row, "hostile");
+            standalone_standing.push_back(entry);
+        }
+    }
     return pn::encode_context(c, str(p, "playthrough_id"), u64(p, "snapshot_sequence"), player, target, identities(req(p, "audience")),
         states, world, quests, items, pois, loaded, str_or(p, "active_quests_observation"), str_or(p, "nearby_items_observation"),
         str_or(p, "points_of_interest_observation"), str_or(p, "audience_observation"), quest_batch, player_evt, actor_batch, dialogue,
-        reading, world_list, std::nullopt, {}, std::nullopt, settlements);
+        reading, world_list, std::nullopt, {}, std::nullopt, settlements, merchant_stock, standalone_standing);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -998,6 +1030,8 @@ const std::map<std::string, std::string>& not_client_emitted() {
 const std::map<std::string, std::string>& documented_deltas() {
     static const std::map<std::string, std::string> table{
         {"valid/context-location-ancestry.json", "$.payload keys -actor_states"},  // the encoder omits an empty actor_states
+        {"valid/context-settlements.json", "$.payload keys -actor_states"},  // the encoder omits an empty actor_states
+        {"valid/context-settlements-vr.json", "$.payload keys -actor_states"},  // the encoder omits an empty actor_states
         {"valid/context-runtime-actor.json", "$.payload.audience[1] keys -reference_kind"},  // placed actors stay untyped v1 identities
         // The client always sends sex and gamets and has no previous_name (server-side only).
         {"valid/runtime-actor-register-batch.json", "$.payload.actors[1] keys +sex +gamets -previous_name"},
@@ -1301,6 +1335,8 @@ json::Value describe(const pn::Payload& payload) {
             if (p.speech_retarget) description.emplace_back("speech_retarget", json::Value{pn::object({
                 {"target", describe(p.speech_retarget->target)}, {"transcript", p.speech_retarget->transcript}})});
             if (p.music_performance) description.emplace_back("music_performance", true);
+            if (p.settlements) description.emplace_back("settlements", true);
+            if (p.merchant_stock) description.emplace_back("merchant_stock", true);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::End>) {
             return json::Value{pn::object({{"kind", "end"}, {"status", p.status}})};
