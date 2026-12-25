@@ -5,6 +5,7 @@
 #include "actions/equipment.hpp"
 #include "fallout/flat/detail/flat_consumption_call.hpp"
 #include "fallout/fallout_runtime.hpp"
+#include "fallout/power_armor_order.hpp"
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/VrConfirm.h"
 #include "fallout/vr/VrEquipment.h"
@@ -770,6 +771,9 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
     case runtime::RuntimeActionName::set_pace:
     case runtime::RuntimeActionName::follow_actor:
         return FlatOrderAction::apply(*actor, request);
+    case runtime::RuntimeActionName::enter_power_armor:
+    case runtime::RuntimeActionName::exit_power_armor:
+        return PowerArmorOrder::apply(*actor, request);
     case runtime::RuntimeActionName::go_through: {
 #if defined(SYNTH_WITH_F4SEVR)
         return {runtime::RuntimeActionStatus::unsupported_runtime, "go_through requires the flat adapter"};

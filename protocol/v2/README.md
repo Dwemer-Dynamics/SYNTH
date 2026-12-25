@@ -2344,6 +2344,11 @@ All fields below are strictly optional and backward compatible with existing fla
   requiring `arguments.door` and optional `arguments.door_ref`), `end_order` (`action.end_order`, allowed as a group order
   with empty arguments for wordless order endings), and `travel_to` (`action.travel_to`, requiring `arguments.destination`
   with optional `location_form_id`, `location_origin_plugin`, and `anywhere` boolean).
+- **Power armor orders (`order-action.schema.json`, `response-line.schema.json`)**: Adds `enter_power_armor`
+  (`action.enter_power_armor`) and `exit_power_armor` (`action.exit_power_armor`), flat and VR, bound to the reply line,
+  with no target and empty arguments; never group orders. The game picks the frame. The verified receipt
+  (`synth.action.order.result.v1`) adds `in_power_armor` and `frame` (the entered frame, `0x00000000` on exit). The v1
+  action name list carries both names so the fixtures validate.
 - **Context exits & group selection (`context.schema.json`)**: Adds optional `ways_out` (up to 12 nearby load-door exits
   for `go_through`) and optional `group_roster_selected` boolean (distinguishing an explicitly selected group roster from a
   followers-only roster).

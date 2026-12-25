@@ -645,6 +645,7 @@ public:
         }
         append_extended_order_capabilities(result, variant, orders_available, orders_available, orders_available,
                                            capabilities_max);
+        append_power_armor_capabilities(result, variant, orders_available, capabilities_max);
         // The player's live standing with the four major factions (flat and VR): sent only after the server's
         // player_standing grant. Listed last, so a full manifest drops it instead of an existing capability.
         if (result.size() < capabilities_max)

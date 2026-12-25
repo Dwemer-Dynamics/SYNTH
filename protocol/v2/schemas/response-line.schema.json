@@ -670,7 +670,9 @@
                       "follow",
                       "go_through",
                       "end_order",
-                      "travel_to"
+                      "travel_to",
+                      "enter_power_armor",
+                      "exit_power_armor"
                     ]
                   }
                 }

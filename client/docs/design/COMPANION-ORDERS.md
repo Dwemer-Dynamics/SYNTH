@@ -110,6 +110,36 @@ Paired server change: `server/docs/COMPANION-ORDERS.md`.
   It compiles the order section alone into `out/vr-orders`. Build the flat controller separately without
   `--vr`. The packager verifies the matching source and provenance. Wait Here and Release Wait remain flat-only.
 
+## Enter and Exit Power Armor
+
+`enter_power_armor` and `exit_power_armor` send the player's companion into a nearby power armor frame, or out
+of its power armor. They carry no target and no arguments, ride the exact reply line like every order, and are never group
+orders. `src/fallout/power_armor_order.hpp` applies them on flat and VR.
+
+- **The call.** The game's own Papyrus native `Actor.SwitchToPowerArmor(ObjectReference)` (present in the Fallout 4
+  `Actor` script), dispatched on the NPC's script object with `DispatchMethodCall`. Exit passes `None`. No SYNTH.esp
+  record or SYNTHWait function is added, so `SYNTHWait.pex` needs no rebuild for this order. CommonLibF4 has no native
+  enter or exit function (only `PowerArmor::ActorInPowerArmor`).
+- **The frame.** Enter takes, in order: the frame under the player's crosshair (flat only, `FlatPickedReference`), within
+  3000 units in the NPC's area; else the nearest frame in the NPC's cell within 1500 units. A frame is furniture with the
+  Fallout4.esm keyword `FurnitureTypePowerArmor` (`0x03430B`; 52 Fallout4.esm furniture records carry it), enabled,
+  not deleted, not picked by another running power armor order, and unowned. A frame the player owns (owner base
+  `0x00000007`) counts only when the player looks at it; a frame owned by any other NPC or faction is never taken. VR
+  inspects up to 512 cell references, like Take a Seat.
+- **Eligibility.** `prepare_order_action` needs the captured NPC to be the player's teammate and in the opposite state
+  (`in_power_armor` false for Enter, true for Exit). The adapter checks again live: loaded, alive, not in combat or a scene.
+- **Receipt.** Success is the game's `ActorInPowerArmor` matching the order, polled until the order's deadline. The
+  receipt adds `in_power_armor` and `frame` (`0x00000000` on exit); `owned_package` and `seat` stay `0x00000000`.
+- **Refusals** (detail prefixes the server turns into the NPC's message): `not_companion`, `already_in_power_armor`,
+  `not_in_power_armor`, `npc_busy`, `no_frame`, `frame_unreached` (timed out walking or entering), `still_in_power_armor`.
+- **Capabilities.** `action.enter_power_armor` and `action.exit_power_armor`, listed after the extended orders, with the
+  same `orders_ready` gate (`[Actions] CompanionOrders=true`). VR also needs `vr_order_ready` as every VR order does,
+  plus a runtime check that VR Address Library IDs 1176757 (`ActorInPowerArmor`) and 1323437 (`TESObjectREFR::GetOwner`)
+  are mapped; otherwise each order answers `unsupported_runtime`.
+- **Not done.** No in-game run on flat or VR. Naming a frame is not offered: every frame shares one display name.
+  Whether the game marks a parked frame as player-owned is unverified. `Actor.SwitchToPowerArmor(None)` exiting is from
+  the Creation Kit contract, not observed.
+
 ## Group orders
 
 The server's `GROUP_ORDER_COMMANDS` (default off) sends one order per member (2 to 5) on the addressed NPC's

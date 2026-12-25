@@ -37,6 +37,24 @@ Source and disposable-test checks only; nothing here was run in the game.
   three valid and six invalid fixtures; the tree is byte-identical to the client's. Follow an actor adds
   `valid/response-follow-actor.ndjson` and three invalid fixtures (no target, the player as target, a group marker).
 
+## Enter and Exit Power Armor
+
+`EnterPowerArmor` and `ExitPowerArmor` become `enter_power_armor` and `exit_power_armor` (`CompanionOrders::CODES`), with
+the same negotiation, reply binding and one-order-per-request claim as the other orders, plus the client's
+`action.enter_power_armor` or `action.exit_power_armor`.
+
+- **Eligibility.** Offered only when the addressed NPC has exactly one captured `actor_states` entry that is the player's
+  teammate, alive, out of combat, with a boolean `in_power_armor`: false for Enter, true for Exit
+  (`CompanionOrders::powerArmorEligible`). The server cannot see frames; the game picks one and answers `no_frame`.
+- **No arguments.** The model leaves every parameter blank; a target or argument sends nothing. Never a group order.
+- **Receipt.** `resultObservation` requires the two extra receipt keys `in_power_armor` and `frame`, no owned package or
+  seat, and a state that matches the order (a nonzero frame only on entry).
+- **Messages.** Success: "got into a power armor frame" or "got out of power armor". A refusal with a known detail prefix
+  (`CompanionOrders::POWER_ARMOR_REFUSALS`) tells the NPC why, for example "there is no free power armor frame nearby";
+  anything else is reported as unconfirmed.
+- **Catalog.** Two seed-backed declarations in the `orders` family (`ActionDefinitions`, `data/core_action_seed.sql`), so
+  the built-in count is 53. Not run against a database or in the game.
+
 ## Group orders
 
 `GROUP_ORDER_COMMANDS` (boolean, default false) adds one player line for 2 to 5 NPCs. The game side also stays off

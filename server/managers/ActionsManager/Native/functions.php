@@ -484,7 +484,7 @@ function synthActionCodeIsNegotiated(string $codeName): bool
         require_once __DIR__.'/synth_attack_actions.php';
         if (!synth_attack_supported($event)) return false;
     }
-    if (($event['protocol_version'] ?? 1)===2 && in_array($codeName,['FollowPlayer','StopFollowing','TakeASeat','SetPace'],true)) {
+    if (($event['protocol_version'] ?? 1)===2 && in_array($codeName,['FollowPlayer','StopFollowing','TakeASeat','SetPace','EnterPowerArmor','ExitPowerArmor'],true)) {
         if (!\Synth\Managers\ActionsManager\CompanionOrders::supported($event,$codeName)) return false;
     }
     if ($codeName===\Synth\Managers\ActionsManager\FollowActorOrder::CODE && ($event['protocol_version'] ?? 1)===2
@@ -1100,7 +1100,7 @@ function buildFunctionExecutionContextFromResponse($parsedResponse)
     $missingRequired = [];
     $rejected = false;
 
-    if (in_array($functionCodeName,['WaitHere','ReleaseWait','OpenInventory','FollowPlayer','StopFollowing','TakeASeat'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
+    if (in_array($functionCodeName,['WaitHere','ReleaseWait','OpenInventory','FollowPlayer','StopFollowing','TakeASeat','EnterPowerArmor','ExitPowerArmor'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
         // Preserve every raw non-speech field; empty placeholders ("", "none", "null", "n/a") are not wait arguments.
         $parameterValue=array_diff_key($parsedResponse,array_flip(['action','character','listener','mood','message','lang','emotion','emotion_intensity']));
         foreach (['target','item'] as $key) {
@@ -1232,7 +1232,7 @@ function synthPrepareActionsIssuedOriginalValue($originalValue)
 function buildFunctionExecutionParameter($functionCodeName, $parameter)
 {
     $functionCodeName = trim(strval($functionCodeName));
-    if (in_array($functionCodeName,['WaitHere','ReleaseWait','OpenInventory','FollowPlayer','StopFollowing','TakeASeat'],true)
+    if (in_array($functionCodeName,['WaitHere','ReleaseWait','OpenInventory','FollowPlayer','StopFollowing','TakeASeat','EnterPowerArmor','ExitPowerArmor'],true)
         && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
         require_once __DIR__.'/synth_wait_actions.php';
         return synth_wait_action_parameters_empty($parameter) ? '{}'
@@ -1260,7 +1260,7 @@ function findFunctionByName($name)
         && ($event['payload']['kind'] ?? '')==='rechat'
         && !synth_rechat_action_code_allowed(strval(getFunctionCodeName($name) ?: $name))) return null;
     if ((\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2
-        && in_array(getFunctionCodeName($name), ['GiveCapsTo', 'TakeCapsFromPlayer', 'TakeItemFromPlayer', 'OpenInventory', 'Inspect', 'CheckInventory', 'WaitHere', 'ReleaseWait', 'FollowPlayer', 'StopFollowing', 'TakeASeat', 'SetPace'], true)) {
+        && in_array(getFunctionCodeName($name), ['GiveCapsTo', 'TakeCapsFromPlayer', 'TakeItemFromPlayer', 'OpenInventory', 'Inspect', 'CheckInventory', 'WaitHere', 'ReleaseWait', 'FollowPlayer', 'StopFollowing', 'TakeASeat', 'SetPace', 'EnterPowerArmor', 'ExitPowerArmor'], true)) {
         // Native contracts use the negotiated runtime definition; a legacy row
         // cannot restore caps fallbacks, broaden observation tools or add wait arguments.
         foreach (\Synth\Bootstrap::config('FUNCTIONS') ?? [] as $function)
@@ -1520,11 +1520,13 @@ foreach (\Synth\Bootstrap::config("FUNCTIONS") as $n => $v) {
         \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]['description']);
     }
 
-    if (in_array($codeName,['FollowPlayer','StopFollowing','TakeASeat'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
+    if (in_array($codeName,['FollowPlayer','StopFollowing','TakeASeat','EnterPowerArmor','ExitPowerArmor'],true) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
         \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'parameters'], ['type'=>'object','additionalProperties'=>false,'properties'=>(object)[],'required'=>[]]);
         \Synth\Bootstrap::setPath('FUNCTIONS', [$n, 'description'], match($codeName) {
             'FollowPlayer'=>'Only when the player explicitly asks you to follow or come with them now and you agree. A Talk promise does not make you follow. Leave every action parameter blank. The game applies the order.',
             'StopFollowing'=>'Only when the player explicitly asks you to stop following and you agree. This ends only the follow order SYNTH gave you and does not dismiss a native follower. Leave every action parameter blank.',
+            'EnterPowerArmor'=>'Only when the player explicitly asks you to get into power armor and you agree. The game walks you to a free power armor frame nearby; you never choose it. Leave every action parameter blank.',
+            'ExitPowerArmor'=>'Only when the player explicitly asks you to get out of your power armor and you agree. You leave the frame standing where you are. Leave every action parameter blank.',
             default=>'Only when the player explicitly asks you to sit down and you agree. You never choose the seat; the game finds one. Leave every action parameter blank.',
         });
         \Synth\Bootstrap::setAt('BASE_FUNCTIONS', $codeName, \Synth\Bootstrap::config('FUNCTIONS')[$n]);

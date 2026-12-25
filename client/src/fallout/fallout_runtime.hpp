@@ -92,6 +92,9 @@ enum class RuntimeActionName : unsigned char {
     go_through,
     // Travel to a destination from anywhere including interiors/walled settlements (flat only).
     travel_to,
+    // A SYNTH order: get into a nearby free power armor frame (the adapter picks it), or get out of power armor.
+    enter_power_armor,
+    exit_power_armor,
 };
 
 enum class RuntimeActionStatus : unsigned char {
@@ -302,11 +305,15 @@ struct RuntimeOrderObservation final {
     bool went_through{};
     bool traveled{};
     std::string destination{};
+    // enter_power_armor / exit_power_armor: the NPC's power armor state read after the order, and the frame it entered.
+    bool in_power_armor{};
+    std::uint32_t frame_form{};
     [[nodiscard]] static bool order_name(RuntimeActionName value) noexcept {
         return value==RuntimeActionName::follow_player || value==RuntimeActionName::stop_following ||
             value==RuntimeActionName::take_a_seat || value==RuntimeActionName::set_pace ||
             value==RuntimeActionName::follow_actor || value==RuntimeActionName::end_order ||
-            value==RuntimeActionName::go_through || value==RuntimeActionName::travel_to;
+            value==RuntimeActionName::go_through || value==RuntimeActionName::travel_to ||
+            value==RuntimeActionName::enter_power_armor || value==RuntimeActionName::exit_power_armor;
     }
     [[nodiscard]] bool valid_for(const RuntimeActionRequest& request) const noexcept;
     [[nodiscard]] bool confirms_success(const RuntimeActionRequest& request) const noexcept;
@@ -371,6 +378,11 @@ inline bool RuntimeOrderObservation::confirms_success(const RuntimeActionRequest
         return went_through && !follows_player && !follows_actor && !seated;
     case RuntimeActionName::travel_to:
         return traveled && !follows_player && !follows_actor && !seated;
+    case RuntimeActionName::enter_power_armor:
+        return in_power_armor && frame_form!=0 && !follows_player && !follows_actor && !seated &&
+            owned_package==0;
+    case RuntimeActionName::exit_power_armor:
+        return !in_power_armor && frame_form==0 && !follows_player && !follows_actor && !seated && owned_package==0;
     default: return false;
     }
 }
