@@ -234,14 +234,16 @@ worker and for `GameplayLearning` alike. `_NPC_LEARNS` and `_NPC_TRACKED` resolv
 long rumors are told. `WORLDKNOWLEDGE_RUMOR_JUDGE` (global, off) adds the rumor judge: one model call per 8 new rumors.
 `WORLDKNOWLEDGE_RUMOR_RETIRE_AFTER_DAYS` (global, 0: never) deletes rumors that many game days after they expired.
 
-**NPC article pack (P25b, K3).** The factory catalogue ships 414 `person` articles: 193 for the named NPCs in
+**NPC article pack (P25b, K3, K14a).** The factory catalogue ships 560 `person` articles: 193 for the named NPCs in
 `data/fallout4_named_bios.csv`, authored in `tools/fallout_npc_articles.py` and merged by
 `tools/build-fallout-npc-articles.py` (then `tools/build-fallout-content-sql.py`). The topic is the NPC's name tag;
 the advanced level also lists close associates (other person articles' topics; aliases are never tags) and their
 faction or community, and the basic level a region or community tag (`diamond_city`, `vault_81`, `acadia`...). Tags
 come from the closed vocabulary; see [Access tags](../../docs/WORLDKNOWLEDGE-PARITY-V1.md#access-tags).
 The quest gate applies to quest topics only, so hidden identities and quest outcomes are left out of these articles.
-The other 221 are subject-bound articles for named NPCs without a biography template (K3). They are kept in
+The other 367 are subject-bound articles (K3, K14a) for named NPCs from the cast pack or without a
+template, and for 94 character pack templates that have no authored article (`EXCLUDED` in the builder says
+which). They are kept in
 `tools/fallout_npc_lore_articles.jsonl`, one entry per NPC with its base records (`subjects`), reader tags, both levels
 and its wiki source record (URL and revision ID), and the builder appends them after the pack articles.
 An installed database picks the catalogue up on its next bootstrap (deploy or restore) through the catalog sync
