@@ -686,6 +686,10 @@
     "actor_condition": {
       "type": "boolean"
     },
+    "survival_needs": {
+      "$comment": "context.actor_condition.survival.v1: the player's Survival needs inside actor_condition",
+      "type": "boolean"
+    },
     "narrator_object": {
       "type": "boolean"
     },
@@ -735,6 +739,10 @@
     },
     "perk_events": {
       "$comment": "context.world_events.perk.v1 (flat): player_perk_gained world events",
+      "type": "boolean"
+    },
+    "player_standing": {
+      "$comment": "context.player_standing.v1 (flat and VR): the player's live standing with the four major factions on context",
       "type": "boolean"
     },
     "illness_events": {

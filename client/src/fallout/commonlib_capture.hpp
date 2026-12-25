@@ -9,6 +9,7 @@
 #if defined(SYNTH_WITH_F4SEVR)
 #include "fallout/vr/VrJournal.h"
 #include "fallout/vr/VrCombatAwareness.h"
+#include "core/vr_native_context.hpp"
 #include <spdlog/spdlog.h>
 #else
 #include "fallout/flat/flat_picked_reference.hpp"
@@ -370,10 +371,39 @@ inline constexpr std::int32_t addiction_spell_type = 10;
     return core::ActorConditionEntry::truncate_name(std::move(name));
 }
 
+// The player's Survival needs. Survival mode is difficulty 6 (kTrueSurvival), which HC_ManagerScript watches through
+// OnDifficultyChanged. The tiers are the Fallout4.esm actor values that script sets to the tier index:
+// HC_HungerEffect 0x00000855 (HC_HE_Fed 0x861 = 0 .. HC_HE_Starving 0x866 = 5), HC_ThirstEffect 0x00000868
+// (HC_TE_Hydrated 0x870 = 0 .. HC_TE_SeverelyDehyrdated 0x86F = 5) and HC_SleepEffect 0x00000828
+// (HC_SE_WellRestedORLoversEmbrace 0x82A = 0 .. HC_SE_Incapacitated 0x82F = 6). VR reads only while its difficulty
+// function is mapped; otherwise nothing is reported.
+[[nodiscard]] inline std::optional<core::SurvivalNeeds> survival_needs_snapshot(RE::Actor& actor) {
+#if defined(SYNTH_WITH_F4SEVR)
+    if (!core::vr_native_context::survival_needs.load(std::memory_order_acquire)) return std::nullopt;
+#endif
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (player == nullptr || static_cast<RE::Actor*>(player) != &actor) return std::nullopt;
+    core::SurvivalNeeds needs;
+    needs.active = static_cast<std::int32_t>(player->GetDifficultyLevel()) == 6;
+    if (!needs.active) return needs;
+    const auto tier = [&actor](std::uint32_t form_id, std::uint8_t maximum) -> std::optional<std::uint8_t> {
+        const auto* info = RE::TESForm::GetFormByID<RE::ActorValueInfo>(form_id);
+        if (info == nullptr) return std::nullopt;
+        const auto value = static_cast<double>(actor.GetActorValue(*info));
+        if (!std::isfinite(value) || value < 0.0 || value > maximum) return std::nullopt;
+        return static_cast<std::uint8_t>(std::lround(value));
+    };
+    needs.hunger = tier(0x00000855, core::SurvivalNeeds::max_need_tier);
+    needs.thirst = tier(0x00000868, core::SurvivalNeeds::max_need_tier);
+    needs.sleep = tier(0x00000828, core::SurvivalNeeds::max_sleep_tier);
+    return needs;
+}
+
 [[nodiscard]] inline core::ActorCondition actor_condition_snapshot(RE::Actor& actor, const RE::ActorValue* values) {
     core::ActorCondition result;
     if (values == nullptr) return result;
     result.observed = true;
+    result.survival = survival_needs_snapshot(actor);
     const auto* health = values->health;
     if (values->rads != nullptr && health != nullptr) {
         const auto rads = static_cast<double>(actor.GetActorValue(*values->rads));
@@ -446,6 +476,8 @@ inline void check_vr_capture_support() {
     vr_speech_categories = mapped(484974);
     vr_speech_ray = mapped(1326073) && mapped(526783) && mapped(747470) && mapped(547249) &&
                     mapped(476687) && mapped(863406);
+    // PlayerCharacter::GetDifficultyLevel for the player's Survival needs (context.actor_condition.survival.v1).
+    core::vr_native_context::survival_needs.store(mapped(922962), std::memory_order_release);
 }
 #endif
 
@@ -809,6 +841,67 @@ faction_memberships(const RE::Actor& actor, const RE::TESNPC* npc) {
 #else
     return {std::move(result), "effective", complete ? "complete" : "partial"};
 #endif
+}
+
+// True when the faction's reaction list holds an enemy reaction toward the other faction (Faction.SetEnemy).
+// Bounded; a malformed list reads as no reaction. Non-const: the pinned flat const BSSimpleList::begin() returns nothing.
+[[nodiscard]] inline bool enemy_reaction(RE::TESFaction& faction, std::uint32_t other_id) {
+    std::size_t inspected{};
+    for (auto* reaction : faction.reactionList) {
+        if (++inspected > maximum_faction_source_entries) return false;
+        if (reaction != nullptr && reaction->form != nullptr && reaction->form->GetFormID() == other_id)
+            return reaction->fightReaction == RE::FIGHT_REACTION::kEnemy;
+    }
+    return false;
+}
+
+// The player's live standing with the four major Fallout4.esm factions: a fixed list, never a faction scan.
+// Hostile is the runtime player-enemy flag (Faction.SetPlayerEnemy; bit 3, never set in any Fallout4.esm FACT record)
+// or an enemy reaction either way with PlayerFaction 0001C21C (Faction.SetEnemy). The Brotherhood's rank is the
+// BoSPlayerRank global 0010E36E. Member is flat only: VR cannot copy the player's runtime faction changes.
+[[nodiscard]] inline std::vector<core::FactionStanding> player_standing(const RE::Actor& player) {
+    constexpr std::uint32_t player_faction_id = 0x0001C21CU;
+    constexpr std::uint32_t player_enemy_flag = 1U << 3;
+    constexpr std::uint32_t bos_player_rank_id = 0x0010E36EU;
+    constexpr std::array<std::pair<core::StandingFaction, std::uint32_t>, 4> factions{{
+        {core::StandingFaction::brotherhood_of_steel, 0x0005DE41U}, {core::StandingFaction::institute, 0x0005E558U},
+        {core::StandingFaction::railroad, 0x000994F6U}, {core::StandingFaction::minutemen, 0x00068043U}}};
+    auto* player_faction = RE::TESForm::GetFormByID<RE::TESFaction>(player_faction_id);
+#if !defined(SYNTH_WITH_F4SEVR)
+    const auto* npc = player.GetNPC();
+    std::vector<std::pair<RE::TESFaction*, std::int16_t>> changes;
+    const bool members = npc != nullptr && npc->factions.size() <= maximum_faction_source_entries &&
+                         copy_faction_changes(player, changes);
+#else
+    (void)player;
+#endif
+    std::vector<core::FactionStanding> result;
+    for (const auto& [name, form_id] : factions) {
+        auto* faction = RE::TESForm::GetFormByID<RE::TESFaction>(form_id);
+        if (faction == nullptr) continue;
+        core::FactionStanding standing{name};
+        standing.hostile = (faction->data.flags & player_enemy_flag) != 0 || enemy_reaction(*faction, player_faction_id) ||
+                           (player_faction != nullptr && enemy_reaction(*player_faction, form_id));
+#if !defined(SYNTH_WITH_F4SEVR)
+        if (members) {
+            std::optional<std::int16_t> rank;
+            for (const auto& membership : npc->factions)
+                if (membership.faction != nullptr && membership.faction->GetFormID() == form_id)
+                    rank = static_cast<std::int16_t>(membership.rank);
+            for (const auto& [changed, value] : changes)
+                if (changed != nullptr && changed->GetFormID() == form_id) rank = value;
+            standing.member = rank.has_value() && *rank >= 0;
+        }
+#endif
+        if (name == core::StandingFaction::brotherhood_of_steel) {
+            const auto* global = RE::TESForm::GetFormByID<RE::TESGlobal>(bos_player_rank_id);
+            const auto value = global == nullptr ? -1.0F : global->GetValue();
+            if (std::isfinite(value) && value >= 0.0F && value <= 15.0F)
+                standing.rank = static_cast<std::uint8_t>(value);
+        }
+        result.push_back(standing);
+    }
+    return result;
 }
 
 [[nodiscard]] inline std::string life_state(const RE::Actor& actor) {
@@ -2433,6 +2526,8 @@ inline void reset_flat_capture_cache() noexcept {
         dialogue || flat_capture_cache.nearby_references.points_of_interest_observation == "unavailable"
             ? flat_capture_cache.nearby_references.points_of_interest_observation : "cached",
         std::move(actors.observation)};
+    // The player's faction standing rides with the scene (context.player_standing.v1); a separate fixed-list read.
+    if (!bootstrap && !isolated && values.world) values.world->player_standing = player_standing(*player);
     if (!bootstrap && !isolated && !menu_mode_active()) {
         const auto pick_owner = FlatPickedReference::stamp();
         const auto raw_handle = FlatPickedReference::read();
@@ -2544,6 +2639,8 @@ inline void reset_vr_capture_cache() noexcept {
     }
 
     auto world = world_state(*player, ticks, vr_capture_cache.loaded_plugins);
+    // The player's faction standing rides with the scene (context.player_standing.v1); VR reads no membership.
+    if (!bootstrap && !isolated && world) world->player_standing = player_standing(*player);
     return {actor_pose(*player), hmd_pose,
             left == nullptr ? std::nullopt : std::optional{pose(left->world)},
             right == nullptr ? std::nullopt : std::optional{pose(right->world)},

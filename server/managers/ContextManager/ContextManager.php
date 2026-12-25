@@ -66,6 +66,9 @@ final class ContextManager
                 ConditionProjector::metadata($character?->npc['metadata'] ?? null)
                 + ConditionProjector::metadata($character?->npc['extended_data'] ?? null)));
         if ($line !== '') $situation['condition_line'] = $line;
+        // The player's live standing with the major factions from this snapshot (context.player_standing.v1).
+        $standing = trim(PlayerStanding::promptSection(is_array($payload) ? $payload : [], $situation['player'] !== '' ? $situation['player'] : 'The player'));
+        if ($standing !== '' && !$spectating) $situation['faction_standing'] = $standing;
         if ($spectating) {
             unset($situation['player'], $situation['condition']['player']);
             return $situation;

@@ -3034,6 +3034,36 @@
       }
     },
     {
+      "$comment": "player-standing: the player's live faction standing needs v2 and context.player_standing.v1 (flat and VR)",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "player_standing"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "capabilities": {
+            "contains": {
+              "const": "context.player_standing.v1"
+            }
+          }
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "type": {
@@ -3093,6 +3123,54 @@
             "contains": {
               "const": "context.actor_condition"
             }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "required": [
+              "actor_states"
+            ],
+            "properties": {
+              "actor_states": {
+                "contains": {
+                  "required": [
+                    "actor_condition"
+                  ],
+                  "properties": {
+                    "actor_condition": {
+                      "required": [
+                        "survival"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "context.actor_condition"
+                }
+              },
+              {
+                "contains": {
+                  "const": "context.actor_condition.survival.v1"
+                }
+              }
+            ]
           }
         }
       }

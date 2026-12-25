@@ -979,6 +979,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     }
     if ($activationEvents) $statusPayload['activation_events'] = true;
     if ($perkEvents) $statusPayload['perk_events'] = true;
+    // The player's live faction standing (context.player_standing.v1): any accepted flat or VR init that listed it.
+    if (($event['type'] ?? '')==='init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && \Synth\Managers\ContextManager\PlayerStanding::isOffered($event)) $statusPayload['player_standing'] = true;
     if ($illnessEvents) $statusPayload['illness_events'] = true;
     if ($magazineEvents) $statusPayload['magazine_events'] = true;
     if ($speechEvents) $statusPayload['speech_events'] = true;
@@ -1073,6 +1076,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($status === 'init_accepted' && \Synth\Managers\Conversation\ConversationManager::initGranted($event)) $statusPayload['conversation'] = true;
     if ($actorStats) $statusPayload['actor_stats'] = true;
     if ($actorCondition) $statusPayload['actor_condition'] = true;
+    if ($actorCondition && \Synth\Managers\ContextManager\ActorConditionValidator::survivalSupported($event)) $statusPayload['survival_needs'] = true;
     // Confirmed NPC sales: granted only to a flat or VR init that negotiated the whole contract.
     if (($event['type'] ?? '')==='init' && \Synth\Managers\ActionsManager\TradeOffer::supported($event)) $statusPayload['trade_confirmation'] = true;
     // Any accepted init: a flat init with inventory capabilities is acknowledged under a higher init_*_accepted status.

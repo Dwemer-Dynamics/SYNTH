@@ -28,7 +28,9 @@ Turn context helpers beside it.
   (capability `context.actor_condition`, acknowledged by init status `actor_condition: true`). It is called
   from the protocol ingress hook in `managers/ListenerManager/Native/synth_ingress.php`.
 - `ConditionProjector` turns the player's and the exact responder's snapshot rows into one bounded condition
-  line: radiation tier, addictions, active chems and effects, crippled limbs, low health and power armor.
+  line: radiation tier, addictions, active chems and effects, crippled limbs, low health and power armor, and the
+  player's Survival needs (hunger, thirst and sleep tiers, capability `context.actor_condition.survival.v1`, only
+  while the snapshot says Survival mode is on).
   Low health and power armor come from the existing `health_percent` and `in_power_armor` fields, so a client
   without the capability still gets them.
 
@@ -36,6 +38,14 @@ Rules: rows match by exact form, origin plugin and playthrough, never a name; na
 64 characters, deduplicated case-insensitively and capped; the line is at most 700 characters. Nothing is stored
 and there are no tables. The general setting `CONDITION_CONTEXT_ENABLED` (default on) removes the line.
 See `protocol/v2/README.md` for the wire shape.
+
+## Player faction standing
+
+`PlayerStanding` validates the optional v2 `player_standing` context object (capability `context.player_standing.v1`,
+acknowledged by init status `player_standing: true`; VR never reports membership) and renders it as the
+`<player_faction_standing>` block for NPC answers and the narrator (`TurnPromptBuilder`) and as the native turn's
+`faction_standing` line. It reads only the turn's own context snapshot. Without a live reading there is no block and
+the quest-milestone knowledge works as before. Nothing is stored. See `protocol/v2/README.md` for the wire shape.
 
 ## WorldEvent and WorldEventHistory
 

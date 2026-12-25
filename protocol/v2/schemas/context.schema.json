@@ -99,6 +99,52 @@
         }
       }
     },
+    "faction_standing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "faction",
+        "hostile"
+      ],
+      "if": {
+        "properties": {
+          "faction": {
+            "const": "brotherhood_of_steel"
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "rank"
+          ]
+        }
+      },
+      "properties": {
+        "faction": {
+          "enum": [
+            "brotherhood_of_steel",
+            "institute",
+            "railroad",
+            "minutemen"
+          ]
+        },
+        "member": {
+          "description": "Flat only: the player's effective faction rank is 0 or more.",
+          "type": "boolean"
+        },
+        "rank": {
+          "description": "Brotherhood of Steel only: the game's BoSPlayerRank global.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "hostile": {
+          "description": "The faction is set as the player's enemy (SetPlayerEnemy) or holds an enemy reaction with PlayerFaction (SetEnemy).",
+          "type": "boolean"
+        }
+      }
+    },
     "way_out": {
       "type": "object",
       "additionalProperties": false,
@@ -627,6 +673,55 @@
     "group_roster_selected": {
       "description": "Optional flag distinguishing an explicitly selected group roster (true) from a followers-only roster (false).",
       "type": "boolean"
+    },
+    "player_standing": {
+      "description": "context.player_standing.v1: the player's live standing with the four major Fallout4.esm factions, read from the game. An omitted faction or field was not readable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "factions"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "observation": {
+                "const": "complete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "factions": {
+                "minItems": 4,
+                "items": {
+                  "required": [
+                    "member"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "observation": {
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        },
+        "factions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/faction_standing"
+          }
+        }
+      }
     }
   }
 }

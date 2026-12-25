@@ -51,7 +51,7 @@ No global morph/blink patch or native lip resource is installed.
 
 Independent reference material:
 
-- [CHIM SpeakManager at ba5e5c9](https://github.com/Dwemer-Dynamics/CHIM/blob/ba5e5c96645fa8668a0debc894bb0cb85b7bad32/Plugin/SpeakManager.cpp): behavioral reference.
+- [CHIM SpeakManager at ba5e5c9](https://github.com/Dwemer-Dynamics/CHIM-Legacy/blob/ba5e5c96645fa8668a0debc894bb0cb85b7bad32/Plugin/SpeakManager.cpp): behavioral reference.
 - [CommonLibF4 FaceGen definition](https://github.com/frakkin64/commonlibf4-old/blob/362fa9cf14936552899775f61cef006ad7cf5ca1/include/RE/B/BSFaceGenAnimationData.h): field-layout cross-check; dependency pin unchanged.
 - [Screen Archer human morph catalog](https://github.com/maximusmaxy/ScreenArcherMenu/blob/master/Data/F4SE/Plugins/SAM/Menus/Human%20Morphs.txt): semantic names for human-race mouth channels. No external mod is required or bundled.
 

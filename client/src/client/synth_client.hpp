@@ -314,6 +314,10 @@ public:
     [[nodiscard]] bool actor_condition_ready() const noexcept {
         return actor_condition_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // The player's Survival needs inside the condition need the condition grant plus survival_needs.
+    [[nodiscard]] bool survival_needs_ready() const noexcept {
+        return survival_needs_negotiated_.load(std::memory_order_acquire) && actor_condition_ready();
+    }
     // Private narrator commands, turns and receipts require this init's exact acknowledgement.
     [[nodiscard]] bool uses_private_narrator_contract() const noexcept {
         const auto has = [this](std::string_view value) {
@@ -540,6 +544,10 @@ public:
     // Perks taken (player_perk_gained): world events plus the perk_events grant.
     [[nodiscard]] bool perk_events_ready() const noexcept {
         return perk_events_negotiated_.load(std::memory_order_acquire) && world_events_ready();
+    }
+    // The player's live faction standing (context.player_standing.v1): flat or VR 1.2.72 with the player_standing grant.
+    [[nodiscard]] bool player_standing_ready() const noexcept {
+        return player_standing_negotiated_.load(std::memory_order_acquire);
     }
     // Survival illnesses (player_illness): world events plus the illness_events grant.
     [[nodiscard]] bool illness_events_ready() const noexcept {
@@ -807,6 +815,7 @@ public:
             (void)conversation_.end(ConversationEnd::reconnect);
             actor_stats_negotiated_.store(false, std::memory_order_release);
             actor_condition_negotiated_.store(false, std::memory_order_release);
+            survival_needs_negotiated_.store(false, std::memory_order_release);
             private_narrator_negotiated_.store(false, std::memory_order_release);
             private_narrator_object_negotiated_.store(false, std::memory_order_release);
             player_mood_negotiated_.store(false, std::memory_order_release);
@@ -846,6 +855,7 @@ public:
             detail_events_v3_negotiated_.store(false, std::memory_order_release);
             activation_events_negotiated_.store(false, std::memory_order_release);
             perk_events_negotiated_.store(false, std::memory_order_release);
+            player_standing_negotiated_.store(false, std::memory_order_release);
             illness_events_negotiated_.store(false, std::memory_order_release);
             magazine_events_negotiated_.store(false, std::memory_order_release);
             speech_events_negotiated_.store(false, std::memory_order_release);
@@ -929,6 +939,9 @@ public:
             actor_condition_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->actor_condition &&
                 std::ranges::find(options_.capabilities,"context.actor_condition")!=options_.capabilities.end(),std::memory_order_release);
+            survival_needs_negotiated_.store(actor_condition_negotiated_.load(std::memory_order_acquire) && status->survival_needs &&
+                std::ranges::find(options_.capabilities,"context.actor_condition.survival.v1")!=options_.capabilities.end(),
+                std::memory_order_release);
             native_turn_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->native_turn && uses_native_turn_contract(),
                 std::memory_order_release);
@@ -1130,6 +1143,10 @@ public:
                 std::memory_order_release);
             perk_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->perk_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.perk.v1")!=options_.capabilities.end(),
+                std::memory_order_release);
+            player_standing_negotiated_.store((supported_init || vr_runtime) && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->player_standing &&
+                std::ranges::find(options_.capabilities,"context.player_standing.v1")!=options_.capabilities.end(),
                 std::memory_order_release);
             illness_events_negotiated_.store(world_events_negotiated_.load(std::memory_order_acquire) && status->illness_events &&
                 std::ranges::find(options_.capabilities,"context.world_events.illness.v1")!=options_.capabilities.end(),
@@ -1376,6 +1393,7 @@ public:
         bool enemy_awareness_supported{};
         bool actor_stats_supported{};
         bool actor_condition_supported{};
+        bool survival_needs_supported{};
         bool location_ancestry_supported{};
         {
             std::scoped_lock state_lock{state_mutex_};
@@ -1449,6 +1467,7 @@ public:
             enemy_awareness_supported = enemy_awareness_ready();
             actor_stats_supported = actor_stats_ready();
             actor_condition_supported = actor_condition_ready();
+            survival_needs_supported = survival_needs_ready();
             companion_supported = companion_comments_ready();
             location_ancestry_supported = location_ancestry_ready();
         }
@@ -1480,6 +1499,7 @@ public:
         if (!tracking_supported) for (auto& quest : negotiated_quests) quest.tracked.reset();
         auto negotiated_world = world;
         if (negotiated_world && !location_ancestry_supported) negotiated_world->location_ancestry.reset();
+        if (negotiated_world && !player_standing_ready()) negotiated_world->player_standing.clear();
         auto negotiated_states = actor_states;
         const std::size_t inventory_limit = inventory_supported ? 512 : 32;
         for (auto& state : negotiated_states) {
@@ -1488,6 +1508,7 @@ public:
             if (!enemy_awareness_supported) state.enemy_awareness.reset();
             if (!actor_stats_supported) state.actor_stats.reset();
             if (!actor_condition_supported) state.actor_condition.reset();
+            if (!survival_needs_supported && state.actor_condition) state.actor_condition->survival.reset();
             if (state.inventory.size() <= inventory_limit) continue;
             state.inventory.resize(inventory_limit);
             state.inventory_observation = "partial";
@@ -3690,6 +3711,7 @@ private:
     std::atomic_bool detail_events_v3_negotiated_{};
     std::atomic_bool activation_events_negotiated_{};
     std::atomic_bool perk_events_negotiated_{};
+    std::atomic_bool player_standing_negotiated_{};
     std::atomic_bool illness_events_negotiated_{};
     std::atomic_bool magazine_events_negotiated_{};
     std::atomic_bool speech_events_negotiated_{};
@@ -3859,6 +3881,7 @@ private:
     ConversationContinuity conversation_;
     std::atomic_bool actor_stats_negotiated_{};
     std::atomic_bool actor_condition_negotiated_{};
+    std::atomic_bool survival_needs_negotiated_{};
     std::atomic_bool private_narrator_negotiated_{};
     std::atomic_bool private_narrator_object_negotiated_{};
     std::atomic_bool player_mood_negotiated_{};

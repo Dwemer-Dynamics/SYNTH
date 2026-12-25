@@ -726,6 +726,10 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         ids = [event["event_id"] for event in payload["world_events"]]
         if len(set(ids)) != len(ids) or any(int(event_id[6:]) > 9007199254740991 for event_id in ids):
             raise ValidationError(f"{path}: world event IDs must be unique wire-safe integers")
+    if payload_type == "context" and "player_standing" in payload:
+        names = [row["faction"] for row in payload["player_standing"]["factions"]]
+        if len(set(names)) != len(names):
+            raise ValidationError(f"{path}: player standing lists a faction twice")
     if payload_type == "init" and "plugin_actions" in payload:
         ids = [declaration["id"] for declaration in payload["plugin_actions"]]
         if "action.plugin" not in value.get("capabilities", []) or len(set(ids)) != len(ids):
