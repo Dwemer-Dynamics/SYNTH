@@ -499,7 +499,6 @@ void retire_session(bool discard_speech = false) noexcept {
     flat_menu::recent::close();
     flat_plugins_view::close();
     flat_server_page::close();
-    synth::PluginSync::get().clear_cache();
     cancel_control_wait();
     drop_pip_vision_capture();
     synth::ui::Chatbox::set_voice_session_available(false);
@@ -526,7 +525,10 @@ void retire_session(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatSocialVisit::cancel_all();
     synth::adapters::commonlib::FlatNpcAction::cancel_route();
     synth::adapters::commonlib::FlatWaitPackage::cancel_all();
-    if (!session) return;
+    if (!session) {
+        synth::PluginSync::get().clear_cache();
+        return;
+    }
     // A replacement of this generation must not share a note older than any read this session saw or inherited.
     pending_note_reads.retire(session->unconfirmed_note_read());
     if (runtime && !session->stop_local_speech(*runtime, discard_speech))
@@ -536,6 +538,7 @@ void retire_session(bool discard_speech = false) noexcept {
     synth::core::quest_choices.cancel();
     session_save_epoch = 0;
     session->request_stop();
+    synth::PluginSync::get().clear_cache();
     log_conversation_trace();
     if (session_host) {
         session_host->retire(std::move(session));
@@ -576,6 +579,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatNpcAction::retire();
     synth::adapters::commonlib::FlatOrderAction::retire();
     synth::adapters::commonlib::PowerArmorOrder::clear();
+    synth::adapters::commonlib::SettlementScan::clear();
     synth::adapters::commonlib::clear_pending_travel_to();
     synth::adapters::commonlib::FlatGiftMenu::retire();
     synth::adapters::commonlib::FlatConversationApproach::retire();

@@ -58,8 +58,14 @@ bool PluginSync::version_at_least(std::string_view version, std::string_view min
     return have >= need;
 }
 
+std::uint64_t PluginSync::cache_epoch() const noexcept {
+    std::scoped_lock lock{mutex_};
+    return cache_epoch_;
+}
+
 std::vector<PluginSync::SettingsChangedNotification> PluginSync::apply_sync_snapshot(
-    const json::Value& snapshot) {
+    const json::Value& snapshot,
+    std::optional<std::uint64_t> expected_epoch) {
     std::vector<SettingsChangedNotification> notifications;
     if (!snapshot.is_object()) return notifications;
 
@@ -91,6 +97,7 @@ std::vector<PluginSync::SettingsChangedNotification> PluginSync::apply_sync_snap
     }
 
     std::scoped_lock lock{mutex_};
+    if (expected_epoch && *expected_epoch != cache_epoch_) return notifications;
     const bool had_snapshot = has_snapshot_;
 
     if (had_snapshot) {
@@ -291,6 +298,7 @@ bool PluginSync::has_snapshot() const noexcept {
 
 void PluginSync::clear_cache() {
     std::scoped_lock lock{mutex_};
+    ++cache_epoch_;
     has_snapshot_ = false;
     status_.clear();
     settings_.clear();
@@ -299,6 +307,7 @@ void PluginSync::clear_cache() {
 
 void PluginSync::reset_for_test() {
     std::scoped_lock lock{mutex_};
+    ++cache_epoch_;
     has_snapshot_ = false;
     status_.clear();
     settings_.clear();

@@ -274,7 +274,6 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatOrderAction::retire();
     synth::adapters::commonlib::PowerArmorOrder::clear();
     synth::adapters::commonlib::SettlementScan::clear();
-    synth::PluginSync::get().clear_cache();
     synth::adapters::commonlib::VrNpcAction::retire();
     synth::adapters::commonlib::FlatAttackAction::retire();
     synth::adapters::commonlib::VrCombatAwareness::enable(false);
@@ -313,6 +312,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
         log_conversation_trace();
         session_host->retire(std::move(session));
     }
+    synth::PluginSync::get().clear_cache();
 }
 
 // `lifetime` is read immediately before the bootstrap capture: a snapshot from an earlier lifetime of the

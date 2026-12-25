@@ -3080,19 +3080,28 @@ void test_p3_c1_client_polish_and_lifecycle() {
         CHECK(sync.plugin_setting("sample-mod", "greeting") == "Bye");
 
         // Clear cache on session retirement / BaseUrl change / save load.
+        const auto stale_epoch = sync.cache_epoch();
         sync.clear_cache();
+        const auto fresh_epoch = sync.cache_epoch();
+        CHECK(fresh_epoch > stale_epoch);
         CHECK(!sync.has_snapshot());
         CHECK(!sync.is_plugin_enabled("sample-mod"));
         CHECK(sync.plugin_version("sample-mod").empty());
         CHECK(sync.plugin_setting("sample-mod", "greeting").empty());
         CHECK(sync.take_pending_notifications().empty());
 
-        // First snapshot after clear_cache() establishes a fresh baseline (no spurious diff),
+        // An in-flight worker from before clear_cache() cannot repopulate the cache with a stale epoch.
+        CHECK(sync.apply_sync_snapshot(snap2, stale_epoch).empty());
+        CHECK(!sync.has_snapshot());
+        CHECK(!sync.is_plugin_enabled("sample-mod"));
+        CHECK(sync.plugin_setting("sample-mod", "greeting").empty());
+
+        // First snapshot with the current epoch establishes a fresh baseline (no spurious diff),
         // while the registered listener remains active for subsequent changes.
-        CHECK(sync.apply_sync_snapshot(snap1).empty());
+        CHECK(sync.apply_sync_snapshot(snap1, fresh_epoch).empty());
         CHECK(sync.has_snapshot());
         CHECK(sync.plugin_setting("sample-mod", "greeting") == "Hi");
-        CHECK(sync.apply_sync_snapshot(snap2).size() == 1);
+        CHECK(sync.apply_sync_snapshot(snap2, fresh_epoch).size() == 1);
         for (const auto& note : sync.take_pending_notifications()) sync.dispatch_listeners(note);
         CHECK(listener_calls == 1);
         sync.reset_for_test();
