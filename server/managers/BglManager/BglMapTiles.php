@@ -45,8 +45,8 @@ final class BglMapTiles
      */
     public static function list(string $mapId = self::DEFAULT_MAP, ?string $baseRoot = null): array
     {
-        $directory = self::directory($mapId, $baseRoot);
-        if (!is_dir($directory) || is_link($directory)) {
+        $directory = self::resolvedDirectory($mapId, $baseRoot, false);
+        if ($directory === null) {
             return [];
         }
         $tiles = [];
@@ -55,7 +55,7 @@ final class BglMapTiles
                 break;
             }
             if (preg_match(self::NAME, $name, $match) === 1) {
-                $file = $directory . '/' . $name;
+                $file = $directory . DIRECTORY_SEPARATOR . $name;
                 if (is_file($file) && !is_link($file)) {
                     $tiles[] = [(int) $match[1], (int) $match[2], (int) $match[3], $name];
                 }
@@ -75,8 +75,8 @@ final class BglMapTiles
             || preg_match(self::NAME, $name) !== 1) {
             return null;
         }
-        $dir = realpath(self::directory($mapId, $baseRoot));
-        if ($dir === false || !is_dir($dir)) {
+        $dir = self::resolvedDirectory($mapId, $baseRoot, false);
+        if ($dir === null) {
             return null;
         }
         $candidate = $dir . DIRECTORY_SEPARATOR . $name;
@@ -119,8 +119,8 @@ final class BglMapTiles
             || !str_starts_with($bytes, "\xFF\xD8\xFF")) {
             return 'refused';
         }
-        $target = self::directory($mapId, $baseRoot);
-        if (!is_dir($target) && !@mkdir($target, 0775, true) && !is_dir($target)) {
+        $target = self::resolvedDirectory($mapId, $baseRoot, true);
+        if ($target === null) {
             return 'refused';
         }
         $name = "{$level}.{$x}.{$y}.{$sig}.jpg";
@@ -132,13 +132,13 @@ final class BglMapTiles
         if (!isset($stored[$key]) && count($stored) >= self::MAX_TILES) {
             return 'refused';
         }
-        $partial = $target . '/' . $name . '.part.' . bin2hex(random_bytes(4));
-        if (@file_put_contents($partial, $bytes) !== strlen($bytes) || !@rename($partial, $target . '/' . $name)) {
+        $partial = $target . DIRECTORY_SEPARATOR . $name . '.part.' . bin2hex(random_bytes(4));
+        if (@file_put_contents($partial, $bytes) !== strlen($bytes) || !@rename($partial, $target . DIRECTORY_SEPARATOR . $name)) {
             @unlink($partial);
             return 'refused';
         }
         if (isset($stored[$key])) {
-            @unlink($target . '/' . $stored[$key]);
+            @unlink($target . DIRECTORY_SEPARATOR . $stored[$key]);
         }
 
         return 'stored';
@@ -154,8 +154,8 @@ final class BglMapTiles
         if (!is_dir($source)) {
             throw new InvalidArgumentException('The source folder does not exist.');
         }
-        $target = self::directory($mapId, $baseRoot);
-        if (!is_dir($target) && !mkdir($target, 0775, true) && !is_dir($target)) {
+        $target = self::resolvedDirectory($mapId, $baseRoot, true);
+        if ($target === null) {
             throw new InvalidArgumentException('The tile folder could not be created.');
         }
         $stored = self::storedByPlace($target);
@@ -194,6 +194,54 @@ final class BglMapTiles
         }
 
         return $counts;
+    }
+
+    /**
+     * Resolves `<baseRoot>/<mapId>/terrain`, rejecting symlinks and paths escaping `<baseRoot>`.
+     */
+    private static function resolvedDirectory(string $mapId, ?string $baseRoot, bool $create): ?string
+    {
+        $root = $baseRoot !== null ? rtrim($baseRoot, '/\\') : dirname(__DIR__, 2) . '/data/bgl-maps';
+        if ($create && !is_dir($root) && !@mkdir($root, 0775, true) && !is_dir($root)) {
+            return null;
+        }
+        if (is_link($root) || !is_dir($root)) {
+            return null;
+        }
+        $realRoot = realpath($root);
+        if ($realRoot === false) {
+            return null;
+        }
+        $mapDir = $root . DIRECTORY_SEPARATOR . $mapId;
+        if (is_link($mapDir)) {
+            return null;
+        }
+        if ($create && !is_dir($mapDir) && !@mkdir($mapDir, 0775, true) && !is_dir($mapDir)) {
+            return null;
+        }
+        if (!is_dir($mapDir)) {
+            return null;
+        }
+        $realMap = realpath($mapDir);
+        if ($realMap === false || dirname($realMap) !== $realRoot) {
+            return null;
+        }
+        $terrainDir = $mapDir . DIRECTORY_SEPARATOR . 'terrain';
+        if (is_link($terrainDir)) {
+            return null;
+        }
+        if ($create && !is_dir($terrainDir) && !@mkdir($terrainDir, 0775, true) && !is_dir($terrainDir)) {
+            return null;
+        }
+        if (!is_dir($terrainDir)) {
+            return null;
+        }
+        $realTerrain = realpath($terrainDir);
+        if ($realTerrain === false || dirname($realTerrain) !== $realMap) {
+            return null;
+        }
+
+        return $realTerrain;
     }
 
     /**

@@ -189,13 +189,14 @@ if (!isset($route, $method)) {
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
         $playthroughs = AiQuest::playthroughs();
         $known = array_column($playthroughs, 'playthrough_id');
+        $loaded = AiQuest::loadedPlaythroughId();
+        $chosen = in_array($pt, $known, true) ? $pt : (in_array($loaded, $known, true) ? $loaded : ($known[0] ?? null));
         if ($view === 'player') {
-            synthApiSend(200, ['ok' => true, 'player' => in_array($pt, $known, true) ? BglMap::player($pt) : null]);
+            $targetPt = $pt === 'current' ? $chosen : (in_array($pt, $known, true) ? $pt : null);
+            synthApiSend(200, ['ok' => true, 'player' => $targetPt !== null ? BglMap::player($targetPt) : null]);
             return;
         }
         if ($read) {
-            $loaded = AiQuest::loadedPlaythroughId();
-            $chosen = in_array($pt, $known, true) ? $pt : (in_array($loaded, $known, true) ? $loaded : ($known[0] ?? null));
             if ($view === 'history') {
                 if ($pt !== 'current' && !in_array($pt, $known, true)) {
                     synthApiRefuse(404, 'The playthrough was not found.', 'unknown_playthrough');
@@ -243,35 +244,7 @@ if (!isset($route, $method)) {
             return;
         }
         if (!in_array($pt, $known, true)) {
-            if ($operation === 'inception') {
-            $outcome = BglInception::plant($pt, $body['form_id'], $body['thought']);
-            if (is_string($outcome)) {
-                synthApiRefuse($outcome === 'bad_thought' ? 400 : 409, match ($outcome) {
-                    'bad_thought' => 'A thought must be 1 to ' . BglInception::MAX_LENGTH . ' characters.',
-                    'not_on_roster' => 'That NPC is not on the roster.',
-                    'no_game_time' => 'The playthrough has no game time yet. Play a little first.',
-                    default => 'Background Life inner life is off (Settings › World & Lore).',
-                }, $outcome);
-                return;
-            }
-            synthApiSend(202, ['ok' => true, 'thought' => $outcome['thought'], 'queued' => $outcome['request_id'], 'created' => $outcome['created']]);
-            return;
-        }
-        if ($operation === 'drive') {
-            $outcome = BglDrive::command($pt, $body['form_id'], $body['operation']);
-            if (is_string($outcome)) {
-                synthApiRefuse($outcome === 'bad_operation' ? 400 : 409, match ($outcome) {
-                    'not_on_roster' => 'That NPC is not on the roster.',
-                    'no_game_time' => 'The playthrough has no game time yet. Play a little first.',
-                    'not_driven' => 'This NPC has no active travel or stay to resend or release.',
-                    default => 'The drive command could not run.',
-                }, $outcome);
-                return;
-            }
-            synthApiSend(200, ['ok' => true] + $outcome);
-            return;
-        }
-        if ($operation === 'run') {
+            if ($operation === 'run') {
                 synthApiRefuse(409, 'The playthrough was not found.', 'no_playthrough');
                 return;
             }

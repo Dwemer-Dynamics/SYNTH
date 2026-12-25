@@ -178,4 +178,27 @@ final class BglMapTilesAndRegistryTest extends TestCase
         $cwCounted = array_values(array_filter($counted, static fn (array $m): bool => $m['id'] === 'commonwealth'))[0];
         self::assertSame(1, $cwCounted['tiles']);
     }
+
+    public function testTileStorageRejectsSymlinkedMapOrTerrainDirectories(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('POSIX symlink test runs on Linux/WSL.');
+        }
+        $root = $this->tmpDir . '/symlink-root';
+        $outside = $this->tmpDir . '/outside-target';
+        mkdir($root . '/commonwealth', 0775, true);
+        mkdir($outside, 0775, true);
+        $sig = 'abcdef0123456789';
+        file_put_contents($outside . "/16.0.0.{$sig}.jpg", $this->fakeJpeg('escape'));
+
+        symlink($outside, $root . '/commonwealth/terrain');
+
+        self::assertSame([], BglMapTiles::list('commonwealth', $root));
+        self::assertNull(BglMapTiles::path('commonwealth', "16.0.0.{$sig}.jpg", $root));
+        self::assertSame('refused', BglMapTiles::store('commonwealth', 16, 1, 1, $sig, $this->fakeJpeg('new'), $root));
+
+        symlink($outside, $root . '/far-harbor');
+        self::assertSame([], BglMapTiles::list('far-harbor', $root));
+        self::assertSame('refused', BglMapTiles::store('far-harbor', 16, 1, 1, $sig, $this->fakeJpeg('new'), $root));
+    }
 }

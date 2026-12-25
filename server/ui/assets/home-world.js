@@ -14,6 +14,12 @@
     if (!root) return;
     const apiRoot = root.dataset.apiRoot;
     const uiBase = root.dataset.uiBase;
+    const appBase = String(uiBase ?? '').replace(/\/ui\/?$/, '');
+    const toAppUrl = raw => {
+        if (!raw) return '';
+        const text = String(raw);
+        return /^(?:https?:)?\//i.test(text) ? text : (appBase + '/' + text.replace(/^\/+/, ''));
+    };
     const controller = new AbortController();
     let embeddedMap = null;
     window.addEventListener('pagehide', () => {
@@ -262,14 +268,16 @@
 
     // ---- 4. Latest Player Diary Entry ----
     const showPlayerDiary = entry => {
-        if (!entry || !entry.text) return;
+        const body = entry ? String(entry.content ?? entry.text ?? '').trim() : '';
+        if (!body) return;
         const section = block('diary');
         if (!section) return;
         const dateEl = section.querySelector('[data-home-diary-date]');
         const textEl = section.querySelector('[data-home-diary-text]');
-        if (dateEl) dateEl.textContent = [entry.date, entry.location].filter(Boolean).join(' · ');
-        const raw = String(entry.text).trim();
-        if (textEl) textEl.textContent = raw.length > 420 ? raw.slice(0, 420) + '…' : raw;
+        const rawDate = entry.written_at ?? entry.date ?? '';
+        const shownDate = rawDate ? (window.SynthUi?.formatLocalTime?.(rawDate) || String(rawDate)) : '';
+        if (dateEl) dateEl.textContent = [shownDate, entry.location].filter(Boolean).join(' · ');
+        if (textEl) textEl.textContent = body.length > 420 ? body.slice(0, 420) + '…' : body;
         section.hidden = false;
     };
 
@@ -278,11 +286,11 @@
         const params = {limit: '4', offset: '0', status: 'live,pending'};
         if (scope) params.playthrough = scope;
         const data = await get(apiRoot + '/edit/worldknowledge/rumor?' + query(params));
-        counted('rumors', data.summary?.states?.live ?? data.total ?? 0);
+        counted('rumors', data.summary?.live ?? data.summary?.states?.live ?? data.total ?? 0);
         const items = Array.isArray(data.items) ? data.items : [];
         if (!items.length) return;
         fill('rumors', `<ul class="hd-rumors">${items.slice(0, 4).map(item => {
-            const meta = [item.place || item.region, item.severity, item.status].filter(Boolean);
+            const meta = [item.where || item.place || item.region, item.severity, item.state || item.status].filter(Boolean);
             return `<li><span class="hd-rumor-text">${escape(item.text || item.summary || '')}</span>`
                 + (meta.length ? `<span class="hd-rumor-meta">${escape(meta.join(' · '))}</span>` : '')
                 + '</li>';
@@ -325,14 +333,19 @@
         const data = await get(apiRoot + '/roleplay/pipvision');
         const items = Array.isArray(data.items) ? data.items : [];
         counted('pipvision', items.length);
-        const capture = items.find(item => !item.is_portrait && item.kind !== 'portrait' && (item.url || item.image_url || item.path));
+        const capture = items.find(item => item
+            && item.subject_type !== 'player_portrait'
+            && !item.is_portrait
+            && item.kind !== 'portrait'
+            && (item.image || item.url || item.image_url || item.path));
         if (!capture) return;
-        const src = capture.url || capture.image_url || capture.path;
-        const title = capture.subject || capture.location || capture.title || 'PipVision capture';
+        const src = toAppUrl(capture.image || capture.url || capture.image_url || capture.path);
+        const locationLabel = capture.location_name || capture.location || '';
+        const title = capture.subject_name || capture.subject || locationLabel || capture.title || 'PipVision capture';
         const caption = capture.description || capture.caption || '';
         fill('pipvision', `<figure class="hd-pipvision"><img src="${escape(src)}" alt="${escape(caption || title)}" loading="lazy">`
             + `<figcaption><b>${escape(title)}</b>`
-            + (capture.location && capture.location !== title ? ` · ${escape(capture.location)}` : '')
+            + (locationLabel && locationLabel !== title ? ` · ${escape(locationLabel)}` : '')
             + (caption ? `<span>${escape(String(caption).slice(0, 160))}</span>` : '')
             + '</figcaption></figure>');
     };
@@ -389,27 +402,32 @@
         window.setTimeout(() => resolve(summaryDetail), 12000);
     });
 
-    root.addEventListener('synthhome:playthrough', event => {
-        const scope = event.detail?.scope;
-        if (!scope || controller.signal.aborted) return;
+    root.addEventListener('synthhome:playthrough', async event => {
+        if (controller.signal.aborted) return;
+        const summary = await summaryReady;
+        if (controller.signal.aborted) return;
+        const rawScope = event.detail?.scope || summary?.active_playthrough_id || null;
+        const runtimeScope = typeof rawScope === 'string' && rawScope.trim() !== '' && rawScope !== 'current'
+            ? rawScope.trim()
+            : null;
 
-        showBoard(scope).catch(ignore);
+        showBoard(runtimeScope || 'current').catch(ignore);
         showTale().catch(ignore);
         showNpcDiary().catch(ignore);
-        showCommonwealthState(scope).catch(ignore);
+        showCommonwealthState(runtimeScope).catch(ignore);
+
+        if (summary) {
+            const c = summary.chronicle || {};
+            for (const key of ['days', 'npcs', 'lines', 'player_words', 'memories', 'player_diary', 'readables', 'deaths']) {
+                counted(key, c[key]);
+            }
+            showPlayerDiary(summary.latest_player_diary);
+        }
 
         const cardPromises = [
-            showRumors(scope).catch(ignore),
+            showRumors(runtimeScope).catch(ignore),
             showPipVision().catch(ignore),
-            showSong(scope).catch(ignore),
-            summaryReady.then(data => {
-                if (!data) return;
-                const c = data.chronicle || {};
-                for (const key of ['days', 'npcs', 'lines', 'player_words', 'memories', 'player_diary', 'readables', 'deaths']) {
-                    counted(key, c[key]);
-                }
-                showPlayerDiary(data.latest_player_diary);
-            }).catch(ignore),
+            showSong(runtimeScope).catch(ignore),
         ];
 
         Promise.allSettled(cardPromises).then(() => {

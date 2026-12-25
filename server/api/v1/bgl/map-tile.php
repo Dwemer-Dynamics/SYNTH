@@ -20,7 +20,8 @@ if (!isset($route, $method)) {
 }
 
 (static function (string $route, string $method): void {
-    if (PHP_SAPI !== 'cli' && !LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())) {
+    if (PHP_SAPI !== 'cli' && (!LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
+        || synthManagementRequestRefusal($_SERVER, 'browser') !== null)) {
         synthApiRefuse(403, 'Request not allowed', 'forbidden');
         return;
     }

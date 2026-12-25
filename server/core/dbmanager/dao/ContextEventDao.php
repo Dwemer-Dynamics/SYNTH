@@ -146,10 +146,30 @@ class ContextEventDao
         );
     }
 
-    /** Event counts per type, most frequent first (home dashboard). @return list<array<string, mixed>> */
-    public function dashboardTypeCounts(): array
+    /** Event counts per type, most frequent first, optionally scoped to one playthrough (home dashboard). @return list<array<string, mixed>> */
+    public function dashboardTypeCounts(?string $playthroughId = null): array
     {
-        return $this->connection()->fetchAllAssociative('SELECT type, COUNT(*) AS event_count FROM core_context_event GROUP BY type ORDER BY COUNT(*) DESC, type ASC');
+        if ($playthroughId === null || trim($playthroughId) === '') {
+            return $this->connection()->fetchAllAssociative(
+                'SELECT type, COUNT(*) AS event_count FROM public.core_context_event WHERE type IS NOT NULL GROUP BY type ORDER BY COUNT(*) DESC, type ASC'
+            );
+        }
+
+        return $this->connection()->fetchAllAssociative(
+            "SELECT e.type, COUNT(*) AS event_count
+               FROM public.core_context_event e
+               LEFT JOIN public.core_runtime_session rs ON rs.session_id = e.synth_session_id
+              WHERE e.type IS NOT NULL
+                AND (
+                    e.sess = :pt
+                    OR rs.playthrough_id = :pt
+                    OR e.context_metadata->>'playthrough_id' = :pt
+                    OR EXISTS (SELECT 1 FROM public.core_history_event h WHERE h.eventlog_rowid = e.rowid AND h.playthrough_id = :pt)
+                )
+              GROUP BY e.type
+              ORDER BY COUNT(*) DESC, e.type ASC",
+            ['pt' => trim($playthroughId)]
+        );
     }
 
     /** The newest world_context event, as a list of at most one row (home dashboard). @return list<array<string, mixed>> */

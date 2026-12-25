@@ -12,7 +12,7 @@ namespace Synth\Managers\ServerStatus;
 
 use Closure;
 use Synth\Core\DbManager\Characters\CoreProfile;
-use Synth\Core\DbManager\Connectors\LlmConnector;
+use Synth\Core\DbManager\Connectors\LLMConnector;
 use Synth\Drivers\Llm\LlmWrapper;
 use Synth\Managers\ConfigManager\ConfigManager;
 use Throwable;
@@ -169,7 +169,7 @@ final class ReplyModelTest
             $routes = $overrideRoutes;
         }
 
-        $connectorStore = $overrideConnectors === null ? new LlmConnector() : null;
+        $connectorStore = $overrideConnectors === null ? new LLMConnector() : null;
         $probeFn = $probe ?? self::probeConnector(...);
         $results = [];
 
@@ -234,7 +234,24 @@ final class ReplyModelTest
         if ($driverName === '' || !LlmWrapper::hasLegacyConnector($driverName)) {
             return ['status' => 'skip', 'message' => 'Unsupported or unconfigured driver.'];
         }
-        $provider = LlmWrapper::legacyConnector($driverName, $connector, false);
+        $keyStore = dirname(__DIR__, 2) . '/core/dbmanager/SharedApiKeyStore.php';
+        if (is_file($keyStore)) {
+            require_once $keyStore;
+        }
+        $llmConnector = new LLMConnector();
+        try {
+            $llmConnector->setOldGlobals($connector);
+        } catch (\DomainException) {
+            return ['status' => 'fail', 'message' => 'Connector configuration or API key is missing or invalid.'];
+        }
+        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $connector);
+        \Synth\Bootstrap::set('CURRENT_CONNECTOR', $driverName);
+        \Synth\Bootstrap::set('gameRequest', ['connector_test']);
+        \Synth\Bootstrap::set('COMMAND_PROMPT', '');
+        \Synth\Bootstrap::set('BASE_FUNCTIONS', []);
+        \Synth\Bootstrap::set('FORCE_MAX_TOKENS', 12);
+
+        $provider = $llmConnector->getConnector($connector);
         if (!method_exists($provider, 'fast_request')) {
             return ['status' => 'skip', 'message' => 'Driver does not support quick probe requests.'];
         }

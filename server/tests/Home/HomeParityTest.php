@@ -167,4 +167,52 @@ final class HomeParityTest extends TestCase
             self::assertNotNull($loaded, "Template {$template} should compile cleanly.");
         }
     }
+
+    public function testReplyModelTestUsesCaseAccurateLlmConnectorClass(): void
+    {
+        self::assertTrue(
+            class_exists(\Synth\Core\DbManager\Connectors\LLMConnector::class),
+            'LLMConnector class must resolve with exact case on Linux autoloaders.'
+        );
+        $source = file_get_contents(dirname(__DIR__, 2) . '/managers/ServerStatus/ReplyModelTest.php');
+        self::assertIsString($source);
+        self::assertStringNotContainsString('Connectors\\LlmConnector', $source);
+        self::assertStringNotContainsString('new LlmConnector(', $source);
+        self::assertStringContainsString('setOldGlobals(', $source);
+    }
+
+    public function testHomeAndBglRouteGuardsAndBodyLimitsAreConfigured(): void
+    {
+        $root = dirname(__DIR__, 2);
+
+        $indexSource = file_get_contents($root . '/api/index.php');
+        self::assertIsString($indexSource);
+        self::assertStringContainsString("'health/llm' => 64", $indexSource);
+        self::assertStringContainsString("'bgl/map-tiles' => 3145728", $indexSource);
+
+        $replyModelsSource = file_get_contents($root . '/api/v1/reply-models.php');
+        self::assertIsString($replyModelsSource);
+        self::assertStringContainsString('RequestBody::refusalStatus($_SERVER, 64)', $replyModelsSource);
+        self::assertStringContainsString("!== 'application/json'", $replyModelsSource);
+
+        $mapTilesSource = file_get_contents($root . '/api/v1/bgl/map-tiles.php');
+        self::assertIsString($mapTilesSource);
+        self::assertStringNotContainsString('$isBrowser', $mapTilesSource);
+        self::assertStringContainsString("synthManagementRequestRefusal(\$_SERVER, 'browser', true)", $mapTilesSource);
+
+        $mapTileSource = file_get_contents($root . '/api/v1/bgl/map-tile.php');
+        self::assertIsString($mapTileSource);
+        self::assertStringContainsString("synthManagementRequestRefusal(\$_SERVER, 'browser')", $mapTileSource);
+
+        $summarySource = file_get_contents($root . '/api/v1/home/summary.php');
+        self::assertIsString($summarySource);
+        self::assertStringNotContainsString('core_diary_result WHERE', $summarySource);
+        self::assertStringContainsString("DiaryResultDao::current()->browserCount(['role' => 'player'])", $summarySource);
+        self::assertStringContainsString("'active_playthrough_id'", $summarySource);
+
+        $bglRosterSource = file_get_contents($root . '/api/v1/editing/bgl-roster.php');
+        self::assertIsString($bglRosterSource);
+        self::assertSame(1, substr_count($bglRosterSource, 'BglInception::plant('), 'bgl-roster.php must not duplicate BglInception::plant().');
+        self::assertSame(1, substr_count($bglRosterSource, 'BglDrive::command('), 'bgl-roster.php must not duplicate BglDrive::command().');
+    }
 }

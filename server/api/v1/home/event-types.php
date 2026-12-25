@@ -99,7 +99,7 @@ if (!isset($route, $method)) {
             'load_stt_connector' => false,
         ]);
         Database::boot(\Synth\Bootstrap::db());
-        $rows = ContextEventDao::current()->dashboardTypeCounts();
+        $rows = ContextEventDao::current()->dashboardTypeCounts($playthroughId);
         synthApiSend(200, synthBuildHomeEventTypesPayload($rows, $playthroughId, (int) $limit, (int) $offset));
     } catch (\Throwable $error) {
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'home', 'event-types read failed: ' . get_class($error));

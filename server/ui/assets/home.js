@@ -15,6 +15,13 @@ SynthUi.page('home', ctx => {
     window.scrollTo(0, 0);
     const {root, h, api, status, signal, url} = ctx;
     const $ = selector => root.querySelector(selector);
+    const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui\/?$/, '');
+    const toAppUrl = raw => {
+        if (!raw) return '';
+        const text = String(raw);
+        return /^(?:https?:)?\//i.test(text) ? text : (appBase + '/' + text.replace(/^\/+/, ''));
+    };
+    let activeRuntimePlaythroughId = null;
     const number = value => (Number.isFinite(Number(value)) ? Number(value).toLocaleString() : '–');
     const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -282,7 +289,9 @@ SynthUi.page('home', ctx => {
         state.textContent = active.name || '';
         name.textContent = active.player_name || 'Player name not recorded';
         name.dataset.source = active.player_name ? 'configured' : 'none';
-        const scopeId = String(active.playthrough_id || active.id || 'current');
+        const scopeId = typeof active.playthrough_id === 'string' && active.playthrough_id.trim() !== ''
+            ? active.playthrough_id.trim()
+            : activeRuntimePlaythroughId;
         window.SynthHomeEventTypes?.select(scopeId);
         root.dispatchEvent(new CustomEvent('synthhome:playthrough', {detail: {scope: scopeId, active}}));
         return active;
@@ -349,9 +358,17 @@ SynthUi.page('home', ctx => {
                 : 'Request counts unavailable. Refresh request counts to retry.', 'error');
         }
         showLlm();
-        if (manual || !data) return;
+        if (manual) return;
+        if (!data) {
+            root.dispatchEvent(new CustomEvent('synthhome:summary', {detail: null}));
+            return;
+        }
 
         applyConnectorsSummary(data.connectors_summary);
+        if (typeof data.active_playthrough_id === 'string' && data.active_playthrough_id.trim() !== '') {
+            activeRuntimePlaythroughId = data.active_playthrough_id.trim();
+            window.SynthHomeEventTypes?.select(activeRuntimePlaythroughId);
+        }
         root.dispatchEvent(new CustomEvent('synthhome:summary', {detail: data}));
 
         // Hero player portrait (42x56) and race/level/day detail.
@@ -367,7 +384,7 @@ SynthUi.page('home', ctx => {
             const showPortrait = src => {
                 if (!src) return;
                 portraitNode.onerror = () => { portraitNode.hidden = true; };
-                portraitNode.src = src;
+                portraitNode.src = toAppUrl(src);
                 portraitNode.alt = ($('[data-home-character]')?.textContent || 'Player') + ' portrait';
                 portraitNode.hidden = false;
             };
@@ -376,7 +393,12 @@ SynthUi.page('home', ctx => {
             } else {
                 read(url.root('/player/portrait')).then(ans => {
                     const p = ans?.ok ? ans.data?.portrait : null;
-                    const urlStr = p?.selected_url || p?.url || (Array.isArray(p?.items) ? p.items.find(i => i?.selected || i?.is_selected)?.url : null);
+                    const pinned = Array.isArray(p?.items)
+                        ? p.items.find(i => i && p?.selected !== null && p?.selected !== undefined && String(i.id) === String(p.selected))
+                        : null;
+                    const mediaId = typeof pinned?.media_id === 'string' && /^media\/[a-f0-9]{64}$/.test(pinned.media_id)
+                        ? pinned.media_id : null;
+                    const urlStr = p?.selected_url || p?.url || (mediaId ? ('media.php/' + mediaId) : null);
                     if (urlStr) showPortrait(urlStr);
                 }).catch(() => {});
             }
@@ -881,17 +903,21 @@ SynthUi.page('home', ctx => {
         }
     };
     hideEmptyCheckbox?.addEventListener('change', applyEmptyFilter);
-    SynthSavePages(ctx, savesDialog, '-updated_at', p => {
+    SynthSavePages(ctx, savesDialog, '-created_at', p => {
         const rawUpdated = String(p.updated_at ?? p.created_at ?? '');
         const shownUpdated = SynthUi.formatLocalTime(rawUpdated) || rawUpdated.slice(0, 19).replace('T', ' ');
-        const ptScope = p.playthrough_id || p.id || '';
+        const ptScope = typeof p.playthrough_id === 'string' && p.playthrough_id.trim() !== ''
+            ? p.playthrough_id.trim()
+            : (p.is_active && activeRuntimePlaythroughId ? activeRuntimePlaythroughId : '');
+        const playerParams = ptScope ? {tab: 'player', playthrough: ptScope} : {tab: 'player'};
+        const eventsParams = ptScope ? {section: 'roleplay', tab: 'events', playthrough: ptScope} : {section: 'roleplay', tab: 'events'};
         const count = Number(p.eventlog_count ?? 0);
         const tr = h('tr', {'data-empty': String(count === 0)},
             h('td', {},
                 h('div', {text: p.name ?? ''}),
-                ptScope ? h('div', {class: 'hd-saves-links'},
-                    h('a', {href: url.ui('/configuration', {tab: 'player', playthrough: String(ptScope)}), text: 'Open In Player'}),
-                    h('a', {href: url.ui('/', {section: 'roleplay', tab: 'events', playthrough: String(ptScope)}), text: 'Events'})) : null),
+                (ptScope || p.is_active) ? h('div', {class: 'hd-saves-links'},
+                    h('a', {href: url.ui('/configuration', playerParams), text: 'Open In Player'}),
+                    h('a', {href: url.ui('/', eventsParams), text: 'Events'})) : null),
             h('td', {text: p.player_name ?? ''}),
             h('td', {text: number(count)}),
             h('td', {title: rawUpdated, text: shownUpdated}),

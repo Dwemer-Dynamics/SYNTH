@@ -24,6 +24,8 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 require_once dirname(__DIR__, 3) . '/managers/ConfigManager/ConfigManager.php';
 require_once dirname(__DIR__, 3) . '/managers/WorldKnowledgeManager/Fallout/fallout_stats.php';
 
+use Synth\Core\DbManager\Dao\DiaryResultDao;
+use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\AuditRequest;
 use Synth\Core\Entities\System\ContextEvent;
 use Synth\Core\Entities\System\DiaryResult;
@@ -110,7 +112,7 @@ if (!isset($route, $method)) {
                 $npcCount = (int) $conn->fetchOne('SELECT COUNT(*) FROM public.core_npc');
                 $memCount = (int) $conn->fetchOne('SELECT COUNT(*) FROM public.core_memory');
                 $playerDiary = DiaryResult::playerEntries(1);
-                $playerDiaryCount = (int) $conn->fetchOne("SELECT COUNT(*) FROM public.core_diary_result WHERE lower(COALESCE(people, '')) LIKE '%player%' OR lower(COALESCE(topic, '')) LIKE '%player%'");
+                $playerDiaryCount = DiaryResultDao::current()->browserCount(['role' => 'player']);
                 $answer['chronicle'] = [
                     'days' => $daysCount,
                     'npcs' => $npcCount,
@@ -125,6 +127,13 @@ if (!isset($route, $method)) {
             } catch (\Throwable) {
                 $answer['chronicle'] = [];
                 $answer['latest_player_diary'] = null;
+            }
+
+            try {
+                $loadedPt = AiQuest::loadedPlaythroughId();
+                $answer['active_playthrough_id'] = is_string($loadedPt) && trim($loadedPt) !== '' ? trim($loadedPt) : null;
+            } catch (\Throwable) {
+                $answer['active_playthrough_id'] = null;
             }
 
             try {
@@ -153,15 +162,29 @@ if (!isset($route, $method)) {
                 $race = is_array($pStats) && is_string($pStats['race'] ?? null) ? trim($pStats['race']) : '';
                 $level = is_array($pStats) && is_numeric($pStats['level'] ?? null) ? (int) $pStats['level'] : null;
                 $portrait = VisualContext::playerPortrait();
+                $selectedId = is_array($portrait) && is_string($portrait['selected'] ?? null) && $portrait['selected'] !== ''
+                    ? $portrait['selected'] : null;
+                $portraitMediaId = null;
+                if ($selectedId !== null && is_array($portrait['items'] ?? null)) {
+                    foreach ($portrait['items'] as $pItem) {
+                        if (is_array($pItem) && (string) ($pItem['id'] ?? '') === $selectedId) {
+                            $candidate = (string) ($pItem['media_id'] ?? '');
+                            if (preg_match('#^media/[a-f0-9]{64}$#D', $candidate) === 1) {
+                                $portraitMediaId = $candidate;
+                            }
+                            break;
+                        }
+                    }
+                }
                 $answer['player_hero'] = [
                     'race' => $race !== '' ? $race : null,
                     'level' => $level !== null && $level > 0 ? $level : null,
-                    'portrait_url' => is_array($portrait) && !empty($portrait['selected_url']) ? (string) $portrait['selected_url']
-                        : (is_array($portrait) && !empty($portrait['url']) ? (string) $portrait['url'] : null),
-                    'portrait_id' => is_array($portrait) && !empty($portrait['selected']) ? (string) $portrait['selected'] : null,
+                    'portrait_media_id' => $portraitMediaId,
+                    'portrait_url' => $portraitMediaId !== null ? ('media.php/' . $portraitMediaId) : null,
+                    'portrait_id' => $selectedId,
                 ];
             } catch (\Throwable) {
-                $answer['player_hero'] = ['race' => null, 'level' => null, 'portrait_url' => null, 'portrait_id' => null];
+                $answer['player_hero'] = ['race' => null, 'level' => null, 'portrait_media_id' => null, 'portrait_url' => null, 'portrait_id' => null];
             }
         } else {
             $voiceKeys = ['tts_connector_id', 'tts_voice_override', 'tts_elevenlabs_model_id', 'tts_elevenlabs_speed',

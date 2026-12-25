@@ -45,6 +45,20 @@ if (!isset($route, $method)) {
         synthApiRefuse(400, 'This route takes no query parameters.', 'unknown_parameter');
         return;
     }
+    $refusal = RequestBody::refusalStatus($_SERVER, 64);
+    if ($refusal !== null) {
+        synthApiRefuse(
+            $refusal,
+            $refusal === 411 ? 'Content-Length is required.' : 'The request body is too large.',
+            $refusal === 411 ? 'length_required' : 'too_large'
+        );
+        return;
+    }
+    $contentType = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));
+    if ($contentType !== 'application/json') {
+        synthApiRefuse(415, 'The request body must be application/json.', 'bad_body');
+        return;
+    }
     RequestBody::limit(64);
     $raw = RequestBody::read();
     if ($raw !== '{}' && trim((string) $raw) !== '{}') {

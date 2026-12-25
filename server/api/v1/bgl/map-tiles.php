@@ -31,9 +31,8 @@ if (!isset($route, $method)) {
         header('X-Content-Type-Options: nosniff');
     }
     if (PHP_SAPI !== 'cli') {
-        $localOk = LocalAccess::allows($_SERVER, synthManagementConfiguredHosts());
-        $isBrowser = isset($_SERVER['HTTP_ORIGIN']) || isset($_SERVER['HTTP_SEC_FETCH_SITE']);
-        if (!$localOk || ($isBrowser && synthManagementRequestRefusal($_SERVER, 'browser', true) !== null)) {
+        if (!LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
+            || synthManagementRequestRefusal($_SERVER, 'browser', true) !== null) {
             synthApiRefuse(403, 'Request not allowed', 'forbidden');
             return;
         }
