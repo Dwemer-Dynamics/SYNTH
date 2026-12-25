@@ -49,6 +49,13 @@
     const BUILDING_PX = 6;
     const STATE_NAMES = {travel: 'Travelling', stay: 'Staying', own: 'Own Routine'};
     const STATES = ['travel', 'stay', 'own'];
+    const TERRAIN = {levels: [32, 16, 8, 4], cell: 4096, tilePx: 256, slack: 1.5, loading: 12, townAlpha: 0.45};
+    const DEFAULT_GRIDS = {
+        commonwealth: {x0: -96, y0: -96},
+        'far-harbor': {x0: -73, y0: -59},
+        'nuka-world': {x0: -32, y0: -32},
+    };
+    const TILE_NAME_RE = /^(4|8|16|32)\.(-?\d{1,4})\.(-?\d{1,4})\.([0-9a-f]{16})\.jpg$/;
 
     // Where game coordinates fall on the frame, in map pixels.
     function project(x, y) {
@@ -82,12 +89,13 @@
         return taken.some(other => box.x < other.x + other.w && other.x < box.x + box.w && box.y < other.y + other.h && other.y < box.y + box.h);
     }
 
-    // options: onOpen(form) shows an NPC's roster row, onHistory(form) its History.
+    // options: onOpen(form) shows an NPC's roster row, onHistory(form) its History, onBuildTiles() rebuilds terrain tiles.
     function create(section, options) {
         // Canvas text uses the theme's font (--fo-font).
         let FONT = 'sans-serif';
         const onOpen = typeof options?.onOpen === 'function' ? options.onOpen : () => {};
         const onHistory = typeof options?.onHistory === 'function' ? options.onHistory : null;
+        const onBuildTiles = typeof options?.onBuildTiles === 'function' ? options.onBuildTiles : null;
         section.textContent = '';
         const layout = element('div', 'life-map-layout');
         const main = element('div', 'life-map-main');
@@ -114,11 +122,17 @@
             legend.append(item);
         }
         toolbar.append(legend);
+        const buildBtn = element('button', 'life-map-build-btn', 'Build Map Tiles');
+        buildBtn.type = 'button';
+        buildBtn.title = 'Extract Fallout 4 terrain LOD tiles from your local archives and upload them to the server';
+        buildBtn.hidden = !onBuildTiles;
+        const tileStatus = element('span', 'life-map-tile-status');
+        tileStatus.setAttribute('aria-live', 'polite');
         const zoomOut = element('button', '', '−'), zoomIn = element('button', '', '+'), fit = element('button', '', 'Fit');
         zoomOut.type = zoomIn.type = fit.type = 'button';
         zoomOut.setAttribute('aria-label', 'Zoom out');
         zoomIn.setAttribute('aria-label', 'Zoom in');
-        toolbar.append(zoomOut, zoomIn, fit);
+        toolbar.append(tileStatus, buildBtn, zoomOut, zoomIn, fit);
         main.append(toolbar);
         const frame = element('div', 'life-map-frame');
         const canvas = element('canvas', 'life-map-canvas');
@@ -162,6 +176,11 @@
         let width = 0, height = 0, ratio = 1;
         let focusIndex = -1, hoverTarget = null, drag = null, cardKey = '';
         let palette = {};
+        // Terrain tile state for the currently shown map: keyed by level -> Map("x,y" -> {level, x, y, name, src, img, state}).
+        let tileMap = new Map(TERRAIN.levels.map(lv => [lv, new Map()]));
+        let gridOrigin = {x0: -96, y0: -96};
+        let loadingTiles = 0, scriptSerial = 0, buildRunning = false;
+        let playerPoint = null;
 
         readPalette();
         // theme.js announces a new hue; the canvas reads its colours again.
@@ -276,6 +295,223 @@
         const toScreen = point => ({x: view.ox + point.x * view.s, y: view.oy + point.y * view.s});
         const townScreen = (x, y) => ({x: tview.ox + (x - box.x0) * tview.s, y: tview.oy + (box.y1 - y) * tview.s});
         const worldZoom = () => view.s / fitScale;
+
+        // ---- Terrain tiles (coarse 32 -> 16 -> 8 -> 4 with Fallout 4 .LOD grid snapping) ----
+
+        function resolveGrid(mapEntry) {
+            if (mapEntry && Number.isInteger(mapEntry.gridX) && Number.isInteger(mapEntry.gridY)) {
+                return {x0: mapEntry.gridX, y0: mapEntry.gridY};
+            }
+            if (mapEntry?.grid && Number.isInteger(mapEntry.grid.x0) && Number.isInteger(mapEntry.grid.y0)) {
+                return {x0: mapEntry.grid.x0, y0: mapEntry.grid.y0};
+            }
+            return DEFAULT_GRIDS[mapEntry?.id] || {x0: 0, y0: 0};
+        }
+
+        function resetTerrain() {
+            tileMap = new Map(TERRAIN.levels.map(lv => [lv, new Map()]));
+            loadingTiles = 0;
+        }
+
+        function ingestTerrainRows(rows, tileBase) {
+            if (!Array.isArray(rows) || !tileBase) return 0;
+            let added = 0;
+            for (const row of rows) {
+                let lv, tx, ty, name;
+                if (Array.isArray(row) && row.length >= 4) {
+                    [lv, tx, ty, name] = row;
+                } else if (typeof row === 'string') {
+                    const m = TILE_NAME_RE.exec(row);
+                    if (!m) continue;
+                    lv = Number(m[1]); tx = Number(m[2]); ty = Number(m[3]); name = row;
+                } else continue;
+                if (!tileMap.has(lv) || !Number.isInteger(tx) || !Number.isInteger(ty) || typeof name !== 'string' || !TILE_NAME_RE.test(name)) continue;
+                const key = tx + ',' + ty;
+                const bucket = tileMap.get(lv);
+                const existing = bucket.get(key);
+                const src = tileBase + name;
+                if (existing && existing.src === src) continue;
+                bucket.set(key, {level: lv, x: tx, y: ty, name, src, img: null, state: 'idle'});
+                added += 1;
+            }
+            return added;
+        }
+
+        function loadTerrainIndexScript(mapEntry) {
+            if (!mapEntry || !mapEntry.id) return;
+            const tileBase = typeof mapEntry.tileBase === 'string' && mapEntry.tileBase ? mapEntry.tileBase : ('cache/terrain/' + mapEntry.id + '/');
+            const scriptUrl = typeof mapEntry.tileScript === 'string' && mapEntry.tileScript ? mapEntry.tileScript : (tileBase + 'index.js');
+            const targetId = mapEntry.id;
+            const el = document.createElement('script');
+            el.async = true;
+            el.src = scriptUrl + '?v=' + (++scriptSerial);
+            el.onload = () => {
+                el.remove();
+                if (!shownMap || shownMap.id !== targetId) return;
+                const rows = window.__synthTerrainIndex?.[targetId];
+                if (Array.isArray(rows) && ingestTerrainRows(rows, tileBase) > 0) draw();
+            };
+            el.onerror = () => { el.remove(); };
+            document.head.append(el);
+        }
+
+        function hasAnyTerrain() {
+            for (const bucket of tileMap.values()) if (bucket.size > 0) return true;
+            return false;
+        }
+
+        function loadTile(tile) {
+            if (tile.state !== 'idle' || loadingTiles >= TERRAIN.loading) return;
+            tile.state = 'loading';
+            loadingTiles += 1;
+            const img = new Image();
+            img.decoding = 'async';
+            img.onload = () => { tile.img = img; tile.state = 'ready'; loadingTiles = Math.max(0, loadingTiles - 1); draw(); };
+            img.onerror = () => { tile.state = 'failed'; loadingTiles = Math.max(0, loadingTiles - 1); draw(); };
+            img.src = tile.src;
+        }
+
+        function visibleWorldBounds() {
+            if (mode === 'town' && box) {
+                return {
+                    x0: box.x0 - tview.ox / tview.s,
+                    x1: box.x0 + (width - tview.ox) / tview.s,
+                    y0: box.y1 - (height - tview.oy) / tview.s,
+                    y1: box.y1 + tview.oy / tview.s,
+                    perPx: 1 / tview.s,
+                };
+            }
+            const ux = (MAP.xMax - MAP.xMin) / MAP.width;
+            const uy = (MAP.yMax - MAP.yMin) / MAP.height;
+            const left = Math.max(0, -view.ox / view.s);
+            const right = Math.min(MAP.width, (width - view.ox) / view.s);
+            const top = Math.max(0, -view.oy / view.s);
+            const bottom = Math.min(MAP.height, (height - view.oy) / view.s);
+            return {
+                x0: MAP.xMin + left * ux,
+                x1: MAP.xMin + right * ux,
+                y0: MAP.yMax - bottom * uy,
+                y1: MAP.yMax - top * uy,
+                perPx: ux / view.s,
+            };
+        }
+
+        function wantedTerrainLevel(perPx) {
+            const device = perPx / ratio;
+            for (const lv of TERRAIN.levels) {
+                if (lv * TERRAIN.cell / TERRAIN.tilePx <= device * TERRAIN.slack) return lv;
+            }
+            return TERRAIN.levels[TERRAIN.levels.length - 1];
+        }
+
+        function drawTerrainLayer(alpha) {
+            if (!hasAnyTerrain()) return false;
+            const bounds = visibleWorldBounds();
+            const wanted = wantedTerrainLevel(bounds.perPx);
+            let drewAny = false;
+            context.save();
+            if (mode === 'world') {
+                context.beginPath();
+                context.rect(view.ox, view.oy, MAP.width * view.s, MAP.height * view.s);
+                context.clip();
+            }
+            context.globalAlpha = alpha;
+            context.imageSmoothingEnabled = true;
+            context.imageSmoothingQuality = 'high';
+            for (const lv of TERRAIN.levels) {
+                if (lv < wanted) break;
+                const bucket = tileMap.get(lv);
+                if (!bucket || !bucket.size) continue;
+                const size = lv * TERRAIN.cell;
+                const startX = Math.floor((bounds.x0 / TERRAIN.cell - gridOrigin.x0) / lv) * lv + gridOrigin.x0;
+                const startY = Math.floor((bounds.y0 / TERRAIN.cell - gridOrigin.y0) / lv) * lv + gridOrigin.y0;
+                for (let tx = startX; tx * TERRAIN.cell <= bounds.x1; tx += lv) {
+                    for (let ty = startY; ty * TERRAIN.cell <= bounds.y1; ty += lv) {
+                        const tile = bucket.get(tx + ',' + ty);
+                        if (!tile) continue;
+                        if (tile.state === 'idle') loadTile(tile);
+                        if (tile.state !== 'ready' || !tile.img) continue;
+                        const west = tx * TERRAIN.cell, east = west + size;
+                        const south = ty * TERRAIN.cell, north = south + size;
+                        const nw = mode === 'town' ? townScreen(west, north) : toScreen(project(west, north));
+                        const se = mode === 'town' ? townScreen(east, south) : toScreen(project(east, south));
+                        const left = Math.floor(nw.x), top = Math.floor(nw.y);
+                        context.drawImage(tile.img, left, top, Math.ceil(se.x) - left + 1, Math.ceil(se.y) - top + 1);
+                        drewAny = true;
+                    }
+                }
+            }
+            context.restore();
+            return drewAny;
+        }
+
+        function drawNpcRoutes() {
+            context.save();
+            context.strokeStyle = palette.travel;
+            context.globalAlpha = 0.85;
+            context.lineWidth = 2;
+            context.setLineDash([6, 4]);
+            for (const item of placed) {
+                const route = item.npc.pos?.route;
+                if (!Array.isArray(route) || route.length < 2) continue;
+                const nx = item.npc.pos.x, ny = item.npc.pos.y;
+                let nearest = 0, bestD = Infinity;
+                for (let i = 0; i < route.length; i++) {
+                    const d = Math.hypot(route[i][0] - nx, route[i][1] - ny);
+                    if (d < bestD) { bestD = d; nearest = i; }
+                }
+                const rest = route.slice(nearest + 1);
+                if (!rest.length) continue;
+                const start = toScreen(item.point);
+                context.beginPath();
+                context.moveTo(start.x, start.y);
+                for (const [rx, ry] of rest) {
+                    const p = toScreen(project(rx, ry));
+                    context.lineTo(p.x, p.y);
+                }
+                context.stroke();
+            }
+            context.restore();
+        }
+
+        function drawPlayerMarker(taken) {
+            if (!playerPoint || !Number.isFinite(playerPoint.x) || !Number.isFinite(playerPoint.y)) return;
+            const at = mode === 'town' ? townScreen(playerPoint.x, playerPoint.y) : toScreen(project(playerPoint.x, playerPoint.y));
+            if (at.x < -20 || at.y < -20 || at.x > width + 20 || at.y > height + 20) return;
+            if (window.SynthPlaceIcons?.drawPlayer) {
+                window.SynthPlaceIcons.drawPlayer(context, at.x, at.y, 8);
+            } else {
+                context.save();
+                context.beginPath();
+                context.moveTo(at.x, at.y - 8);
+                context.lineTo(at.x + 6, at.y + 6);
+                context.lineTo(at.x, at.y + 3);
+                context.lineTo(at.x - 6, at.y + 6);
+                context.closePath();
+                context.fillStyle = palette.accent;
+                context.strokeStyle = palette.halo;
+                context.lineWidth = 2.5;
+                context.stroke();
+                context.fill();
+                context.restore();
+            }
+            placeLabel('You', at.x, at.y, 9, '700 12px ' + FONT, palette.accent, taken);
+        }
+
+        function renderBuildProgress(prog) {
+            buildRunning = Boolean(prog && prog.running);
+            buildBtn.disabled = buildRunning;
+            buildBtn.textContent = buildRunning ? 'Building Tiles…' : 'Build Map Tiles';
+            if (prog && prog.running) {
+                tileStatus.textContent = prog.message || ('Building ' + (prog.done || 0) + ' / ' + (prog.total || 0) + '…');
+            } else if (prog && typeof prog.message === 'string' && prog.message && prog.done > 0) {
+                tileStatus.textContent = prog.message;
+            } else {
+                let count = 0;
+                for (const bucket of tileMap.values()) count += bucket.size;
+                tileStatus.textContent = count > 0 ? (count + ' terrain tiles') : '';
+            }
+        }
 
         function shown(tier) {
             if (tier === 'capital') return true;
@@ -543,38 +779,42 @@
             }
         }
 
-        // The ground: the map's bounds with a line every 8 cells (about 32,000 game units) and every cell close in.
+        // The ground: hill-shaded terrain tiles when available, falling back cleanly to the cell grid where none exist.
         function drawGround() {
             const left = view.ox, top = view.oy, w = MAP.width * view.s, h = MAP.height * view.s;
             context.fillStyle = palette.ground;
             context.fillRect(left, top, w, h);
-            const pxPerCell = CELL / (MAP.xMax - MAP.xMin) * MAP.width * view.s;
-            const step = pxPerCell >= 24 ? 1 : 8;
-            context.save();
-            context.beginPath();
-            context.rect(left, top, w, h);
-            context.clip();
-            context.lineWidth = 1;
-            context.strokeStyle = palette.grid;
-            context.beginPath();
-            for (let cell = Math.ceil(MAP.xMin / CELL / step) * step; cell * CELL <= MAP.xMax; cell += step) {
-                const x = Math.round(toScreen(project(cell * CELL, 0)).x) + 0.5;
-                context.moveTo(x, top);
-                context.lineTo(x, top + h);
+            const drewTerrain = drawTerrainLayer(1);
+            if (!drewTerrain) {
+                const pxPerCell = CELL / (MAP.xMax - MAP.xMin) * MAP.width * view.s;
+                const step = pxPerCell >= 24 ? 1 : 8;
+                context.save();
+                context.beginPath();
+                context.rect(left, top, w, h);
+                context.clip();
+                context.lineWidth = 1;
+                context.strokeStyle = palette.grid;
+                context.beginPath();
+                for (let cell = Math.ceil(MAP.xMin / CELL / step) * step; cell * CELL <= MAP.xMax; cell += step) {
+                    const x = Math.round(toScreen(project(cell * CELL, 0)).x) + 0.5;
+                    context.moveTo(x, top);
+                    context.lineTo(x, top + h);
+                }
+                for (let cell = Math.ceil(MAP.yMin / CELL / step) * step; cell * CELL <= MAP.yMax; cell += step) {
+                    const y = Math.round(toScreen(project(0, cell * CELL)).y) + 0.5;
+                    context.moveTo(left, y);
+                    context.lineTo(left + w, y);
+                }
+                context.stroke();
+                context.restore();
             }
-            for (let cell = Math.ceil(MAP.yMin / CELL / step) * step; cell * CELL <= MAP.yMax; cell += step) {
-                const y = Math.round(toScreen(project(0, cell * CELL)).y) + 0.5;
-                context.moveTo(left, y);
-                context.lineTo(left + w, y);
-            }
-            context.stroke();
-            context.restore();
             context.strokeStyle = palette.edge;
             context.strokeRect(Math.round(left) + 0.5, Math.round(top) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
         }
 
         function drawWorld() {
             drawGround();
+            drawNpcRoutes();
             spots = [];
             const labels = {capital: [], town: [], place: []};
             const markerSpots = [];
@@ -602,6 +842,7 @@
             clearMarkers(markerSpots);
             groups.forEach(drawPin);
             const taken = pinBoxes();
+            drawPlayerMarker(taken);
             for (const group of groups) placeLabel(labelOf(group), group.x, group.y, group.r, '600 13px ' + FONT, palette.accent, taken);
             for (const label of labels.capital) placeLabel(label.text, label.x, label.y, label.r, '600 14px ' + FONT, label.color, taken);
             for (const label of labels.town) placeLabel(label.text, label.x, label.y, label.r, '600 12px ' + FONT, label.color, taken);
@@ -611,6 +852,7 @@
         function drawTown() {
             context.fillStyle = palette.ground;
             context.fillRect(0, 0, width, height);
+            drawTerrainLayer(TERRAIN.townAlpha);
             spots = town.buildings.map(building => {
                 const at = townScreen(building.x, building.y);
                 return {x: at.x, y: at.y, r: BUILDING_PX + 4, building};
@@ -653,6 +895,7 @@
             buildTownGroups(townItems);
             groups.forEach(drawPin);
             const taken = pinBoxes().concat(spots.map(spot => ({x: spot.x - BUILDING_PX - 1, y: spot.y - BUILDING_PX - 1, w: BUILDING_PX * 2 + 2, h: BUILDING_PX * 2 + 2})));
+            drawPlayerMarker(taken);
             const occupied = spot => townItems.some(item => item.building === spot.building);
             const buildingLabel = spot => {
                 const font = '12.5px ' + FONT, color = spot.building.place.found ? palette.text : palette.place;
@@ -1054,6 +1297,14 @@
             leaveTown();
             canvas.focus();
         });
+        buildBtn.addEventListener('click', () => {
+            if (!onBuildTiles || buildRunning) return;
+            buildRunning = true;
+            buildBtn.disabled = true;
+            buildBtn.textContent = 'Building Tiles…';
+            tileStatus.textContent = 'Starting terrain tile build…';
+            onBuildTiles(shownMap?.id || '');
+        });
         zoomIn.addEventListener('click', () => zoomAt(ZOOM_STEP, width / 2, height / 2));
         zoomOut.addEventListener('click', () => {
             if (mode === 'town' && tview.s <= tview.fit * TOWN_MIN * 1.001) leaveTown();
@@ -1103,6 +1354,14 @@
             if (!next || shownMap?.id === next.id) return;
             shownMap = next;
             crumbMaps.value = next.id;
+            gridOrigin = resolveGrid(next);
+            playerPoint = Number.isFinite(next.playerX) && Number.isFinite(next.playerY) ? {x: next.playerX, y: next.playerY} : null;
+            resetTerrain();
+            const tileBase = typeof next.tileBase === 'string' && next.tileBase ? next.tileBase : ('cache/terrain/' + next.id + '/');
+            if (Array.isArray(next.tiles)) ingestTerrainRows(next.tiles, tileBase);
+            if (Array.isArray(window.__synthTerrainIndex?.[next.id])) ingestTerrainRows(window.__synthTerrainIndex[next.id], tileBase);
+            loadTerrainIndexScript(next);
+            renderBuildProgress(next.buildProgress);
             MAP.xMin = next.x0;
             MAP.xMax = next.x1;
             MAP.yMin = next.y0;
@@ -1179,6 +1438,12 @@
                 } else {
                     shownMap = next;
                     crumbMaps.value = next.id;
+                    gridOrigin = resolveGrid(next);
+                    playerPoint = Number.isFinite(next.playerX) && Number.isFinite(next.playerY) ? {x: next.playerX, y: next.playerY} : null;
+                    const tileBase = typeof next.tileBase === 'string' && next.tileBase ? next.tileBase : ('cache/terrain/' + next.id + '/');
+                    if (Array.isArray(next.tiles)) ingestTerrainRows(next.tiles, tileBase);
+                    loadTerrainIndexScript(next);
+                    renderBuildProgress(next.buildProgress);
                     placePlaces();
                     placeNpcs();
                     if (mode === 'town') {
@@ -1220,6 +1485,9 @@
                 markers = [];
                 towns = [];
                 shownMap = null;
+                playerPoint = null;
+                resetTerrain();
+                renderBuildProgress(null);
                 focusIndex = -1;
                 hoverTarget = null;
                 fitted = false;
@@ -1245,8 +1513,11 @@
                 return !!found;
             },
             state() {
+                let tileCount = 0;
+                for (const bucket of tileMap.values()) tileCount += bucket.size;
                 return {mode, map: shownMap?.id || null, town: town ? town.name : null, zoom: mode === 'town' ? tview.s / tview.fit : worldZoom(),
-                    towns: towns.map(entry => entry.name + ' (' + (entry.buildings.length - 1) + ')'), markers: markers.length, pins: placed.length};
+                    towns: towns.map(entry => entry.name + ' (' + (entry.buildings.length - 1) + ')'), markers: markers.length, pins: placed.length,
+                    tiles: tileCount, grid: {...gridOrigin}, buildRunning};
             }
         };
         section.synthLifeMap = api;

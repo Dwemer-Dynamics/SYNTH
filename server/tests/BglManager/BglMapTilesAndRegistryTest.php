@@ -161,15 +161,22 @@ final class BglMapTilesAndRegistryTest extends TestCase
         self::assertSame(1, $commonwealth['worldspace_id']);
         self::assertSame(1, $commonwealth['places']);
         self::assertSame('shipped', $commonwealth['source']);
+        self::assertSame(['x0' => -96, 'y0' => -96], $commonwealth['grid']);
+
+        $farHarbor = $registry->find('far-harbor');
+        self::assertNotNull($farHarbor);
+        self::assertSame(['x0' => -73, 'y0' => -59], $farHarbor['grid']);
 
         $auto = $registry->find('ws-custommod-00001a2b');
         self::assertNotNull($auto);
         self::assertSame('auto', $auto['source']);
         self::assertSame(2, $auto['places']);
+        self::assertSame(['x0' => 0, 'y0' => 0], $auto['grid']);
 
-        // Lookup by worldspace plugin + baseid or editor_id.
+        // Lookup by worldspace plugin + baseid, plugin + editor_id, or unique editor_id fallback.
         self::assertSame('commonwealth', $registry->findByWorldspace('Fallout4.esm', '0x0000003C')['id'] ?? null);
         self::assertSame('far-harbor', $registry->findByWorldspace('dlccoast.esm', null, 'DLC03FarHarbor')['id'] ?? null);
+        self::assertSame('far-harbor', $registry->findByWorldspace('', null, 'DLC03FarHarbor')['id'] ?? null);
         self::assertSame('ws-custommod-00001a2b', $registry->idForWorldspace(4));
 
         // Tile count projection attaches live tile counts.
@@ -177,6 +184,42 @@ final class BglMapTilesAndRegistryTest extends TestCase
         $counted = BglMapRegistry::withTileCounts($maps, $tilesRoot);
         $cwCounted = array_values(array_filter($counted, static fn (array $m): bool => $m['id'] === 'commonwealth'))[0];
         self::assertSame(1, $cwCounted['tiles']);
+    }
+
+    public function testShippedFalloutManifestsHaveExactLodGridsAndLanGuardAllowsNativeUploads(): void
+    {
+        $registry = new BglMapRegistry([], [], BglMapRegistry::shippedDirectory(), $this->tmpDir . '/empty-user');
+        $byId = [];
+        foreach ($registry->maps() as $map) {
+            $byId[$map['id']] = $map;
+        }
+        self::assertSame(['x0' => -96, 'y0' => -96], $byId['commonwealth']['grid'] ?? null);
+        self::assertSame(['x0' => -73, 'y0' => -59], $byId['far-harbor']['grid'] ?? null);
+        self::assertSame(['x0' => -32, 'y0' => -32], $byId['nuka-world']['grid'] ?? null);
+
+        require_once dirname(__DIR__, 2) . '/lib/management_request_guard.php';
+        // Native game client uploading from LAN IP literal must be allowed.
+        $lanNative = [
+            'REQUEST_METHOD' => 'POST',
+            'HTTP_HOST' => '192.168.1.50:8110',
+            'REMOTE_ADDR' => '192.168.1.42',
+            'HTTP_USER_AGENT' => 'SYNTH/1',
+            'CONTENT_TYPE' => 'application/json',
+        ];
+        self::assertNull(synthManagementRequestRefusal($lanNative, 'browser', true));
+
+        // Cross-origin browser POST must still be refused.
+        $crossOrigin = $lanNative + ['HTTP_ORIGIN' => 'http://evil.example'];
+        self::assertNotNull(synthManagementRequestRefusal($crossOrigin, 'browser', true));
+
+        // Unidentified browser POST must still be refused.
+        $unidentifiedBrowser = [
+            'REQUEST_METHOD' => 'POST',
+            'HTTP_HOST' => '192.168.1.50:8110',
+            'REMOTE_ADDR' => '192.168.1.42',
+            'HTTP_USER_AGENT' => 'Mozilla/5.0',
+        ];
+        self::assertNotNull(synthManagementRequestRefusal($unidentifiedBrowser, 'browser', true));
     }
 
     public function testTileStorageRejectsSymlinkedMapOrTerrainDirectories(): void

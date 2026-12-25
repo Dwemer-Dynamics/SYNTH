@@ -16,6 +16,7 @@
 
 #include "fallout/commonlib_capture.hpp"
 #include "core/location_catalog.hpp"
+#include "features/bgl/BglMapTileService.h"
 
 #include <RE/Fallout.h>
 
@@ -37,6 +38,8 @@ public:
         auto& state = instance();
         state.plugins = loaded_plugins();
         state.forms.clear();
+        // Kick off background terrain map tile extraction & server upload once per process off the game thread.
+        features::bgl::BglMapTileService::instance().start_auto_background();
         std::vector<core::PluginForm> result;
         auto* handler = RE::TESDataHandler::GetSingleton();
         if (handler == nullptr || state.plugins.empty()) return result;
@@ -187,7 +190,12 @@ private:
         if (!ref) return std::nullopt;
         core::CatalogWorldspace result;
         result.ref = std::move(*ref);
-        if (const auto* editor = space.GetFormEditorID(); editor != nullptr && core::catalog_editor_id(editor)) result.editor_id = editor;
+        if (const auto* editor = space.GetFormEditorID(); editor != nullptr && core::catalog_editor_id(editor)) {
+            result.editor_id = editor;
+            if (const auto lod = features::bgl::read_world_lod_cached(result.editor_id)) {
+                result.lod = core::CatalogWorldLod{lod->x0, lod->y0, lod->stride, lod->min_level, lod->max_level};
+            }
+        }
         result.name = utf8_label(space.GetFullName());
         if (space.parentWorld != nullptr) result.parent = decode(*space.parentWorld, plugins);
         result.uses_parent_map = result.parent.has_value() &&

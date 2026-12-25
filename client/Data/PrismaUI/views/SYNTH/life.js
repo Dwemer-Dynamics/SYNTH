@@ -22,7 +22,13 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
     // or list entry opens its NPC's roster row (mapRow) or History.
     const mapTab = byId('life-map-tab'), mapPanel = byId('life-map'), mapStatus = byId('life-map-status');
     // readSlot: the slot of the last native read, which the server button opens on the dashboard.
-    let onMap = false, mapPending = 0, mapRow = '', lifeGranted = false, readSlot = 0;
+    let onMap = false, mapPending = 0, mapRow = '', lifeGranted = false, readSlot = 0, mapPollTimer = 0;
+    function stopMapPoll() {
+        if (mapPollTimer) {
+            clearTimeout(mapPollTimer);
+            mapPollTimer = 0;
+        }
+    }
     const mapView = window.SynthLifeMap && mapTab && mapPanel ? window.SynthLifeMap.create(byId('life-map-view'), {
         onOpen: form => {
             if (!onMap || pending) return;
@@ -33,6 +39,10 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
             const index = shown.findIndex(row => row.form === form);
             if (!onMap || pending || index < 0 || !displayed || index >= actor.length) return;
             selectActor(index);
+        },
+        onBuildTiles: () => {
+            if (!onMap || panel.hidden || pending || writing) return;
+            showMap();
         }
     }) : null;
 
@@ -69,6 +79,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
 
     // Puts the roster or History panel back in place of the map; a map answer still on its way is dropped.
     function leaveMap() {
+        stopMapPoll();
         onMap = false;
         mapPending = 0;
         if (!mapPanel) return;
@@ -130,6 +141,14 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
         mapStatus.textContent = data.maps.length ? '' : 'No map yet. The server has no maps for this game.';
         mapView.set(data, shown.map(row => ({id: row.form, name: row.name, state: ['travel', 'stay', 'own'].includes(row.state) ? row.state : 'own',
             doing: typeof row.doing === 'string' ? row.doing : '', place: row.place || null, seen: row.seen || null})));
+        // While a background tile build is running, poll periodically so newly built tiles appear live on the map.
+        stopMapPoll();
+        if (onMap && !panel.hidden && mapView.state().buildRunning) {
+            mapPollTimer = setTimeout(() => {
+                mapPollTimer = 0;
+                if (onMap && !panel.hidden && !mapPending && !pending && !writing) showMap();
+            }, 3000);
+        }
     }
 
     // Keep only same-roster refreshes and confirmed earlier pages visible during a read.

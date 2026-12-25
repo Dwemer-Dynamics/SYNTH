@@ -15,7 +15,6 @@ require_once dirname(__DIR__, 3) . '/lib/RequestBody.php';
 require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
 use Synth\Core\DbManager\Database;
-use Synth\Lib\LocalAccess;
 use Synth\Lib\RequestBody;
 use Synth\Managers\BglManager\BglMapRegistry;
 use Synth\Managers\BglManager\BglMapTiles;
@@ -30,12 +29,9 @@ if (!isset($route, $method)) {
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
     }
-    if (PHP_SAPI !== 'cli') {
-        if (!LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
-            || synthManagementRequestRefusal($_SERVER, 'browser', true) !== null) {
-            synthApiRefuse(403, 'Request not allowed', 'forbidden');
-            return;
-        }
+    if (PHP_SAPI !== 'cli' && synthManagementRequestRefusal($_SERVER, 'browser', true) !== null) {
+        synthApiRefuse(403, 'Request not allowed', 'forbidden');
+        return;
     }
     if ($_GET !== []) {
         synthApiRefuse(400, 'This route takes no parameters.', 'unknown_parameter');

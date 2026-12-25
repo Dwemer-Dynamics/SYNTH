@@ -93,11 +93,13 @@ final class BglMapRegistry
             }
             $lod = is_array($row['lod'] ?? null) ? $row['lod'] : null;
             $cells = $manifest['cells'] ?? self::cellsOf($extent[$worldspaceId] ?? null, $lod);
+            $grid = $manifest['grid'] ?? self::gridOf($lod);
             $maps[] = $this->describe(
                 $manifest,
                 $worldspaceId,
                 $placed[$worldspaceId] ?? 0,
                 $cells,
+                $grid,
                 $manifest['levels'] ?? self::levelsOf($lod)
             );
         }
@@ -144,6 +146,7 @@ final class BglMapRegistry
                 $id,
                 $placed[$id],
                 self::cellsOf($extent[$id] ?? null, $lod),
+                self::gridOf($lod),
                 self::levelsOf($lod)
             );
         }
@@ -222,46 +225,54 @@ final class BglMapRegistry
     public function findByWorldspace(string $plugin, string|int|null $baseid = null, ?string $editorId = null): ?array
     {
         $plugin = strtolower(trim($plugin));
-        if ($plugin === '') {
-            return null;
-        }
         $normalizedBase = self::normalizeBaseId($baseid);
         $normalizedEditor = is_string($editorId) && trim($editorId) !== '' ? strtolower(trim($editorId)) : null;
+        if ($plugin === '' && $normalizedEditor === null) {
+            return null;
+        }
 
         $this->worldspaces ??= Location::allWorldspaces();
-        foreach ($this->worldspaces as $row) {
-            if (strtolower((string) ($row['plugin'] ?? '')) !== $plugin) {
-                continue;
-            }
-            $rowBase = self::normalizeBaseId($row['baseid'] ?? null);
-            $rowEditor = is_string($row['editor_id'] ?? null) ? strtolower(trim($row['editor_id'])) : null;
-            $matchesBase = $normalizedBase !== null && $rowBase === $normalizedBase;
-            $matchesEditor = $normalizedEditor !== null && $rowEditor === $normalizedEditor;
-            if (!$matchesBase && !$matchesEditor) {
-                continue;
-            }
-            $mapWorldspaceId = is_int($row['map_worldspace_id'] ?? null) ? $row['map_worldspace_id'] : null;
-            foreach ($this->maps() as $map) {
-                if ($mapWorldspaceId !== null && $map['worldspace_id'] === $mapWorldspaceId) {
-                    return $map;
+        if ($plugin !== '') {
+            foreach ($this->worldspaces as $row) {
+                if (strtolower((string) ($row['plugin'] ?? '')) !== $plugin) {
+                    continue;
+                }
+                $rowBase = self::normalizeBaseId($row['baseid'] ?? null);
+                $rowEditor = is_string($row['editor_id'] ?? null) ? strtolower(trim($row['editor_id'])) : null;
+                $matchesBase = $normalizedBase !== null && $rowBase === $normalizedBase;
+                $matchesEditor = $normalizedEditor !== null && $rowEditor === $normalizedEditor;
+                if (!$matchesBase && !$matchesEditor) {
+                    continue;
+                }
+                $mapWorldspaceId = is_int($row['map_worldspace_id'] ?? null) ? $row['map_worldspace_id'] : null;
+                foreach ($this->maps() as $map) {
+                    if ($mapWorldspaceId !== null && $map['worldspace_id'] === $mapWorldspaceId) {
+                        return $map;
+                    }
                 }
             }
         }
 
-        // Fallback to manifest matching when the catalog has not been populated yet.
+        // Fallback to manifest matching when the catalog has not been populated yet, or unique editor_id lookup.
+        $editorMatches = [];
         foreach ($this->maps() as $map) {
-            if (strtolower((string) ($map['worldspace']['plugin'] ?? '')) !== $plugin) {
-                continue;
-            }
+            $mPlugin = strtolower((string) ($map['worldspace']['plugin'] ?? ''));
             $mBase = self::normalizeBaseId($map['worldspace']['baseid'] ?? null);
             $mEditor = is_string($map['worldspace']['editor_id'] ?? null) ? strtolower(trim($map['worldspace']['editor_id'])) : null;
-            if (($normalizedBase !== null && $mBase === $normalizedBase)
-                || ($normalizedEditor !== null && $mEditor === $normalizedEditor)) {
-                return $map;
+            if ($plugin !== '') {
+                if ($mPlugin !== $plugin) {
+                    continue;
+                }
+                if (($normalizedBase !== null && $mBase === $normalizedBase)
+                    || ($normalizedEditor !== null && $mEditor === $normalizedEditor)) {
+                    return $map;
+                }
+            } elseif ($normalizedEditor !== null && $mEditor === $normalizedEditor) {
+                $editorMatches[] = $map;
             }
         }
 
-        return null;
+        return count($editorMatches) === 1 ? $editorMatches[0] : null;
     }
 
     /**
@@ -333,6 +344,13 @@ final class BglMapRegistry
                 return null;
             }
             $manifest['cells'] = $cells;
+        }
+        if (array_key_exists('grid', $value)) {
+            $grid = self::grid($value['grid']);
+            if ($grid === null) {
+                return null;
+            }
+            $manifest['grid'] = $grid;
         }
         if (array_key_exists('levels', $value)) {
             $levels = is_array($value['levels']) ? array_values(array_intersect(self::LEVELS, $value['levels'])) : [];
@@ -443,10 +461,11 @@ final class BglMapRegistry
     /**
      * @param array<string, mixed> $manifest
      * @param array{x0: int, y0: int, x1: int, y1: int} $cells
+     * @param array{x0: int, y0: int} $grid
      * @param list<int> $levels
      * @return array<string, mixed>
      */
-    private function describe(array $manifest, ?int $worldspaceId, int $places, array $cells, array $levels): array
+    private function describe(array $manifest, ?int $worldspaceId, int $places, array $cells, array $grid, array $levels): array
     {
         return [
             'id' => $manifest['id'],
@@ -456,12 +475,42 @@ final class BglMapRegistry
             'worldspace' => $manifest['worldspace'],
             'worldspace_id' => $worldspaceId,
             'cells' => $cells,
+            'grid' => $grid,
             'levels' => $levels,
             'regions' => $manifest['regions'],
             'attribution' => $manifest['attribution'],
             'places' => $places,
             'tiles' => null,
         ];
+    }
+
+    /**
+     * @return array{x0: int, y0: int}|null
+     */
+    private static function grid(mixed $grid): ?array
+    {
+        if (!is_array($grid)) {
+            return null;
+        }
+        if (!is_int($grid['x0'] ?? null) || !is_int($grid['y0'] ?? null)
+            || abs($grid['x0']) > BglMapTiles::MAX_CELL || abs($grid['y0']) > BglMapTiles::MAX_CELL) {
+            return null;
+        }
+
+        return ['x0' => $grid['x0'], 'y0' => $grid['y0']];
+    }
+
+    /**
+     * @param array<string, int>|null $lod
+     * @return array{x0: int, y0: int}
+     */
+    private static function gridOf(?array $lod): array
+    {
+        if ($lod !== null && is_int($lod['x0'] ?? null) && is_int($lod['y0'] ?? null)) {
+            return ['x0' => $lod['x0'], 'y0' => $lod['y0']];
+        }
+
+        return ['x0' => 0, 'y0' => 0];
     }
 
     /**

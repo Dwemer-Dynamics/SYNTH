@@ -91,7 +91,8 @@ if(SYNTH_BUILD_CORE_TESTS)
     media-fetch
     radio
     adapters
-    bgl-encounters)
+    bgl-encounters
+    bgl-map-tiles)
   set(_synth_test_sources
     "tests/native/native_tests.cpp"
     "tests/transport/transport_tests.cpp"
@@ -110,7 +111,8 @@ if(SYNTH_BUILD_CORE_TESTS)
     "tests/media_fetch/media_fetch_tests.cpp"
     "tests/radio/radio_tests.cpp"
     "tests/adapters/adapters_tests.cpp"
-    "tests/unit/bgl_encounters_test.cpp")
+    "tests/unit/bgl_encounters_test.cpp"
+    "tests/unit/bgl_map_tiles_test.cpp")
 
   set(_synth_protocol_native_source "${CMAKE_CURRENT_SOURCE_DIR}/tests/protocol_native/protocol_native_tests.cpp")
   if(EXISTS "${_synth_protocol_native_source}")

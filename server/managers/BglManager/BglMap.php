@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Synth\Managers\BglManager;
 
 use Synth\Core\Entities\System\BglLife;
+use Synth\Core\Entities\System\BglNavGraph;
 use Synth\Core\Entities\System\Location;
 use Synth\Core\Entities\System\NpcPlace;
 use Synth\Managers\LocationManager\LocationVicinity;
@@ -119,6 +120,46 @@ final class BglMap
         }
         $named = $reveal ? Location::mapPointsByName(null, array_values(array_filter(array_map(static fn (array $npc): ?string
             => $npc['trip']['place'] ?? null, $enrolled)))) : $visibleNames;
+        $mapsById = [];
+        foreach ($maps as $m) {
+            $mapsById[$m['id']] = $m;
+        }
+        try {
+            $navGraph = BglNavGraph::newest(null);
+        } catch (\Throwable) {
+            $navGraph = null;
+        }
+        $routeBetween = static function (?array $fromPos, ?array $toPos) use ($mapsById, $navGraph): ?array {
+            if (!is_array($fromPos) || !is_array($toPos) || ($fromPos['map'] ?? null) !== ($toPos['map'] ?? null)) {
+                return null;
+            }
+            $mapMeta = $mapsById[$fromPos['map']] ?? null;
+            $plugin = is_string($mapMeta['plugin'] ?? null) ? $mapMeta['plugin'] : null;
+            $baseid = is_string($mapMeta['baseid'] ?? null) ? ('0x' . strtoupper($mapMeta['baseid'])) : null;
+            $from = [
+                'interior' => false,
+                'x' => (float) $fromPos['x'],
+                'y' => (float) $fromPos['y'],
+                'z' => 0.0,
+                'cell_form_id' => null,
+                'cell_plugin' => null,
+                'worldspace_form_id' => $baseid,
+                'worldspace_plugin' => $plugin,
+            ];
+            $to = [
+                'interior' => false,
+                'x' => (float) $toPos['x'],
+                'y' => (float) $toPos['y'],
+                'z' => 0.0,
+                'cell_form_id' => null,
+                'cell_plugin' => null,
+                'worldspace_form_id' => $baseid,
+                'worldspace_plugin' => $plugin,
+            ];
+
+            return BglRoutes::polyline($from, $to, $navGraph);
+        };
+
         $markers = [];
         foreach ($enrolled as $npc) {
             $trip = $npc['trip'];
@@ -142,11 +183,14 @@ final class BglMap
                 $tripPoint = ($trip['with'] === null ? null : ($byName[mb_strtolower($trip['with'], 'UTF-8')] ?? null))
                     ?? self::catalogPoint($named[$destination] ?? null, $byWorldspace, 'place');
             }
+            $tripPos = $tripPoint === null ? null : ['map' => $tripPoint['map'], 'x' => $tripPoint['x'], 'y' => $tripPoint['y']];
+            $route = $routeBetween($points[$npc['form_id']], $tripPos);
             $markers[] = ['place_id' => $ids[$npc['form_id']], 'remembered' => $remembered,
                 'form_id' => $npc['form_id'], 'name' => $npc['name'], 'where' => $npc['where'],
                 'dead' => $npc['seen']['dead'] ?? false, 'position' => $points[$npc['form_id']],
+                'route' => $route,
                 'trip' => $trip === null ? null : ['place' => $trip['place'], 'with' => $trip['with'], 'date' => $trip['date'],
-                    'position' => $tripPoint === null ? null : ['map' => $tripPoint['map'], 'x' => $tripPoint['x'], 'y' => $tripPoint['y']]]];
+                    'position' => $tripPos]];
         }
 
         $markersByForm = [];
@@ -161,6 +205,12 @@ final class BglMap
         }
         unset($map);
         $scheduled = BglScheduledTrips::forPlaythrough($playthroughId, $byWorldspace, $markersByForm, $placesById, $reveal);
+        foreach ($scheduled['trips'] as &$scheduledTrip) {
+            if (!isset($scheduledTrip['route'])) {
+                $scheduledTrip['route'] = $routeBetween($scheduledTrip['from_position'] ?? null, $scheduledTrip['to_position'] ?? null);
+            }
+        }
+        unset($scheduledTrip);
 
         return [
             'maps' => $maps,
@@ -247,9 +297,11 @@ final class BglMap
                 'name' => $manifest['name'],
                 'order' => $manifest['order'],
                 'plugin' => $plugin,
+                'baseid' => $manifest['worldspace']['baseid'] ?? null,
                 'worldspace_id' => $row['worldspace_id'] ?? null,
                 'places' => $row['places'] ?? 0,
                 'cells' => $cells,
+                'grid' => $manifest['grid'] ?? ['x0' => 0, 'y0' => 0],
                 'levels' => $manifest['levels'] ?? BglMapRegistry::LEVELS,
                 'regions' => $manifest['regions'] ?? 'regions',
                 'bounds' => $bounds,
@@ -273,9 +325,11 @@ final class BglMap
                         'name' => $regMap['name'],
                         'order' => $regMap['order'],
                         'plugin' => $regMap['worldspace']['plugin'],
+                        'baseid' => $regMap['worldspace']['baseid'] ?? null,
                         'worldspace_id' => $regMap['worldspace_id'],
                         'places' => $regMap['places'],
                         'cells' => $c,
+                        'grid' => $regMap['grid'] ?? ['x0' => 0, 'y0' => 0],
                         'levels' => $regMap['levels'],
                         'regions' => $regMap['regions'],
                         'bounds' => [
@@ -402,9 +456,27 @@ final class BglMap
             }
         }
 
+        $grid = ['x0' => 0, 'y0' => 0];
+        if (is_array($manifest['grid'] ?? null)
+            && is_int($manifest['grid']['x0'] ?? null) && abs($manifest['grid']['x0']) <= 1024
+            && is_int($manifest['grid']['y0'] ?? null) && abs($manifest['grid']['y0']) <= 1024) {
+            $grid = ['x0' => $manifest['grid']['x0'], 'y0' => $manifest['grid']['y0']];
+        }
+        $levels = is_array($manifest['levels'] ?? null)
+            ? array_values(array_intersect(BglMapRegistry::LEVELS, $manifest['levels']))
+            : BglMapRegistry::LEVELS;
+        if ($levels === []) {
+            $levels = BglMapRegistry::LEVELS;
+        }
+        $regions = is_string($manifest['regions'] ?? null) && in_array($manifest['regions'], BglMapRegistry::REGIONS, true)
+            ? $manifest['regions']
+            : 'regions';
+
         return ['name' => mb_substr($manifest['name'], 0, 80, 'UTF-8'), 'order' => is_int($manifest['order'] ?? null) ? $manifest['order'] : 100,
-            'worldspace' => ['plugin' => $worldspace['plugin'], 'editor_id' => $worldspace['editor_id']],
-            'cells' => ['x0' => $cells['x0'], 'y0' => $cells['y0'], 'x1' => $cells['x1'], 'y1' => $cells['y1']]];
+            'worldspace' => ['plugin' => $worldspace['plugin'], 'editor_id' => $worldspace['editor_id'],
+                'baseid' => BglMapRegistry::normalizeBaseId($worldspace['baseid'] ?? null)],
+            'cells' => ['x0' => $cells['x0'], 'y0' => $cells['y0'], 'x1' => $cells['x1'], 'y1' => $cells['y1']],
+            'grid' => $grid, 'levels' => $levels, 'regions' => $regions];
     }
 
     /** @return array<string, mixed>|null */

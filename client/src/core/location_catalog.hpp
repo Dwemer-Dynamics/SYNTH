@@ -89,15 +89,29 @@ struct CatalogPoint final {
     });
 }
 
+struct CatalogWorldLod final {
+    std::int16_t x0{};
+    std::int16_t y0{};
+    std::int32_t stride{};
+    std::int32_t min_level{};
+    std::int32_t max_level{};
+    [[nodiscard]] bool valid() const noexcept {
+        const auto pow2 = [](std::int32_t v) noexcept { return v > 0 && v <= 256 && (v & (v - 1)) == 0; };
+        return stride > 0 && stride <= 1024 && pow2(min_level) && pow2(max_level) && min_level <= max_level;
+    }
+    bool operator==(const CatalogWorldLod&) const = default;
+};
+
 struct CatalogWorldspace final {
     PluginForm ref;
     std::string editor_id;
     std::string name;
     std::optional<PluginForm> parent;
     bool uses_parent_map{};
+    std::optional<CatalogWorldLod> lod;
     [[nodiscard]] bool valid() const noexcept {
         return ref.valid() && (editor_id.empty() || catalog_editor_id(editor_id)) && name.size() <= maximum_catalog_name_bytes &&
-            (!parent || parent->valid());
+            (!parent || parent->valid()) && (!lod || lod->valid());
     }
     bool operator==(const CatalogWorldspace&) const = default;
 };
