@@ -657,7 +657,7 @@
         card.append(element('h2', '', 'Plugin & Server'));
         for (const [label, value, help, note] of [
             ['SYNTH Plugin', rawBuild, 'The SYNTH plugin version you are running.'],
-            ['SYNTH Session', readiness, 'Whether SYNTH is ready in this game session. Refresh to check again.']
+            ['SYNTH Session', readiness, 'Whether SYNTH is ready in this game session.']
         ]) {
             const row = element('div', 'field mcm-row');
             row.dataset.help = help;

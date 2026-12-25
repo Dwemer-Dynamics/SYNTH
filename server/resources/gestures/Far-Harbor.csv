@@ -1,0 +1,5 @@
+id,name,category,mod,animation,gender,enabled
+FH_ApologyNod,Apology nod,positive_response,DLCCoast.esm,000496BE,any,true
+FH_Assuring,Assuring,positive_response,DLCCoast.esm,000496C0,any,true
+FH_HeadShaking,Head shaking,negative_response,DLCCoast.esm,000496BF,any,true
+FH_Remembering,Remembering,hand_on_chin,DLCCoast.esm,000509AA,any,true

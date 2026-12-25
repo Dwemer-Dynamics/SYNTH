@@ -24,7 +24,10 @@ A failure can end a job before every sample is processed.
   skipped and counted, never interpreted using guessed layouts. Texture archives are ignored.
 - Supported samples: FUZ v1/XWMA, XWM, WAV, OGG; maximum 8 MiB per entry. Conversion rejects
   samples shorter than three seconds and limits normalized output to fifteen seconds.
-- Candidates are selected by bounded size/length heuristics, not a reviewed transcript map.
+- Candidates are selected by bounded size/length heuristics, not a reviewed transcript map. A curated
+  in-archive path per voice type (`src/voice/voice_sample_list.hpp`, 519 of the 612 official voice types
+  with a clip of 3 s or more; picked offline by `server/tools/build-voice-catalog.py` metrics, not yet
+  listened to) wins when the file is present; other voice types keep the heuristics.
   Voice likeness, mod-specific content, and suitability still require listening in TTS Studio.
 - Cancellation/save invalidation stops new work. An already accepted server conversion may
   finish and keep its reusable sample; it cannot send a stale reply/action into the game.
