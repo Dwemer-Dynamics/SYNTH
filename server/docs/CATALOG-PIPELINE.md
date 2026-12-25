@@ -52,7 +52,18 @@ What it dumps:
 - **World**: QUST (name, object-window filter, stage indices), FACT, LCTN (with parent) and map-marker REFR
   (marker name, type and worldspace).
 - **Effects**: PERK (with description, level and ranks) and OMOD and MGEF (legendary ones are flagged).
-- **Lookups**: KYWD, RACE, VTYP, CLAS and WRLD, used to resolve names.
+- **Animation**: IDLE (editor ID, animation event, animation file, behaviour graph, parent and previous sibling,
+  and a compact conditions list).
+- **Ties**: RELA (parent and child actor, rank such as friend or lover, secret flag, association type).
+- **Dialogue metadata**: DIAL (quest, branch, category and subtype) and INFO (topic, quest, speaker, speaker and
+  listener idles, response count, and the conditions that say who speaks: GetIsID, GetIsVoiceType, GetInFaction,
+  GetIsRace, GetIsSex, GetIsClass, GetIsAliasRef, GetIsReference, HasKeyword, GetStage and GetStageDone). DIAL and
+  INFO never keep prompt or response text.
+- **Lookups**: KYWD, RACE, VTYP, CLAS, WRLD and ASTP, used to resolve names.
+
+Each condition is stored as `fn` (a name, or the raw function number when it has no name in `dump_records.py`),
+`op`, `value`, `param` (a `plugin|local` key when the function takes a form), `run_on`, and `alias`, `stage`,
+`reference` or `or` where they apply.
 
 Identity is the owning plugin plus the 8-hex local FormID, for example `Fallout4.esm|0001A4D7`. That is the
 same rule the content pack uses. Load-order prefixes are never stored.
@@ -64,11 +75,12 @@ python tools/catalog-sources/fetch_wiki.py --cache CACHE/wiki --kind characters 
 python tools/catalog-sources/fetch_wiki.py --cache CACHE/wiki --titles CACHE/candidates-run/wanted_titles/factions.txt
 ```
 
-- `--kind` walks a category set: characters, locations, creatures, items, quests or perks. Each set covers the
-  base game, Far Harbor, Nuka-World and Automatron. Add any other category with `--category "Name"`. Subcategories
-  are followed one level deep (`--depth`); dialogue, script, cut and mentioned-only categories are skipped.
-- `--titles` fetches exact page titles, for example the unmatched names the candidate step writes out. Faction
-  pages have no Fallout 4 category, so fetch them this way.
+- `--kind` walks a category set: characters, locations, creatures, factions, items, quests or perks. Each set
+  covers the base game and the add-ons that have such a category (Far Harbor, Nuka-World, Automatron and
+  Vault-Tec Workshop). Add any other category with `--category "Name"`. Subcategories are followed one level deep
+  by default (`--depth`); dialogue, script, cut and mentioned-only categories are skipped. A walk is cached per kind
+  in `categories/<host>/<kind>.json`; delete that file to walk again at another depth.
+- `--titles` fetches exact page titles, for example the unmatched names the candidate step writes out.
 - It uses only `api.php` on fallout.fandom.com. If Fandom refuses the request (HTTP 403), it falls back to
   fallout.wiki; turn that off with `--no-fallback`. It sends a descriptive User-Agent, makes at most one request per
   second, backs off on 429 and 5xx (honouring Retry-After), and sends `maxlag`.
@@ -107,6 +119,12 @@ World Knowledge topic or alias, or (for creatures) by race. Covered entities get
 | `items` | Playable WEAP, ARMO, ALCH (chem, drink, food), MISC, BOOK (magazine, book) and legendary OMOD names | K5 |
 | `quests` | Named QUST records, grouped by object-window filter | K6 |
 | `factions` | Named FACT records that are not internal script factions | K7 |
+| `perks` | Playable, named PERK records, by plugin | K15 |
+| `gestures` | IDLE records that official dialogue plays on the speaker, with their use count; covered when `managers/DialogueManager/GestureCatalog.php` or a `resources/gestures/*.csv` preset cues the FormID | K16 |
+| `ties` | RELA relationships, by association type; nothing ships yet, so all are missing | K17 |
+
+Each `bios` candidate also carries `facts.dialogue_lines`: the INFO records that name it as speaker or in a
+`GetIsID` condition. `gap_report.json` adds `bios.missing_speaking`, the missing bios with at least one line.
 
 Wiki pages are matched in this order:
 

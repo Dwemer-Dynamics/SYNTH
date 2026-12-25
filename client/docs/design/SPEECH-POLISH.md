@@ -152,7 +152,9 @@ Each cue is one standalone Fallout4.esm IDLE read from the game master (no paren
 graph): `positive_response` HeadShakeYes `0x038C7B`, `negative_response` HeadShakeNo `0x038C7A`, `shrug` Shrug
 `0x038C7C`, `laugh` ActionCustomLaughingStandingA `0x118013` (no own conditions, under the standing laugh branch),
 `hand_on_chin` IdleThinking `0x1E81AC`, `point_far` PointForward `0x1793E3`, `salute` Salute `0x1793E7`, `applause`
-IdleClapping `0x141F3C`.
+IdleClapping `0x141F3C`, `triumph` IdleFightWinner `0x10F9C0`, `admire` IdleBeautifulView `0x189201`, `explain`
+NewscasterPoseA `0x218566`. The last three are unproven in game. Far Harbor, Automatron and Fallout4.esm variants
+ship as Animations page presets (`server/resources/gestures/`).
 
 An explicit player toast and a reciprocal NPC toast take priority over mood. The only accepted `toast` pair
 names IdleCheeringStanding `0x10BA3A`. On flat with Nuka-World the client prefers the fixed local

@@ -1,0 +1,793 @@
+{
+ "schema": "synth.worldknowledge.ties.v1",
+ "_comment": "Who knows each person article subject personally, as person name tags. Built by tools/catalog-sources/apply_ties.py from Fallout 4 relationship records and shared factions, cells and quests, pruned by the catalog model and reviewed; read by tools/build-fallout-npc-articles.py.",
+ "ties": {
+  "alan_binet": [
+   "liam_binet",
+   "max_loken"
+  ],
+  "alice_thompson": [
+   "allie_filmore",
+   "eve",
+   "father",
+   "liam_binet",
+   "quentin_filmore"
+  ],
+  "allen_lee": [
+   "andre_michaud",
+   "cassie_dalton",
+   "small_bertha",
+   "tony"
+  ],
+  "allie_filmore": [
+   "father",
+   "nathan_filmore"
+  ],
+  "andre_michaud": [
+   "allen_lee",
+   "cassie_dalton",
+   "sandra_lee",
+   "small_bertha",
+   "tony"
+  ],
+  "anne_hargraves": [
+   "george_cooper"
+  ],
+  "arturo_rodriguez": [
+   "nina_rodriguez"
+  ],
+  "aster": [
+   "chase",
+   "cog",
+   "cole",
+   "dejen",
+   "faraday",
+   "jule",
+   "kasumi_nakano",
+   "miranda",
+   "naveen"
+  ],
+  "barnes": [
+   "winlock"
+  ],
+  "bert_riggs": [
+   "ezra_parker",
+   "julianna_riggs"
+  ],
+  "blythe": [
+   "dr_roslyn_chambers",
+   "manny"
+  ],
+  "bobby_de_luca": [
+   "old_rusty"
+  ],
+  "bosun": [
+   "lookout",
+   "mr_navigator"
+  ],
+  "brendan_volkert": [
+   "clayton_holdren",
+   "isaac_karlin"
+  ],
+  "brian_fitzgerald": [
+   "talia_mcgovern",
+   "ted_huntley"
+  ],
+  "brother_devin": [
+   "brother_kane",
+   "grand_zealot_richter",
+   "high_confessor_tektus",
+   "sister_aubert",
+   "sister_harriet",
+   "sister_mai",
+   "the_archemist",
+   "zealot_theil",
+   "zealot_ware"
+  ],
+  "brother_foster": [
+   "brother_griffith",
+   "brother_ogden",
+   "brother_ward",
+   "mother_isolde",
+   "sister_layla",
+   "sister_verena"
+  ],
+  "brother_griffith": [
+   "brother_foster",
+   "brother_ogden",
+   "brother_ward",
+   "mother_isolde",
+   "sister_layla",
+   "sister_verena"
+  ],
+  "brother_kane": [
+   "brother_devin",
+   "grand_zealot_richter",
+   "high_confessor_tektus",
+   "sister_aubert",
+   "sister_harriet",
+   "sister_mai",
+   "the_archemist",
+   "zealot_theil",
+   "zealot_ware"
+  ],
+  "brother_ogden": [
+   "brother_foster",
+   "brother_griffith",
+   "brother_ward",
+   "mother_isolde",
+   "sister_layla",
+   "sister_verena"
+  ],
+  "brother_ward": [
+   "brother_foster",
+   "brother_griffith",
+   "brother_ogden",
+   "mother_isolde",
+   "sister_layla",
+   "sister_verena"
+  ],
+  "bull": [
+   "gouger",
+   "yefim_bobrov"
+  ],
+  "captain_wes": [
+   "cruz"
+  ],
+  "caretaker": [
+   "doctor_amari"
+  ],
+  "carol_peabody": [
+   "billy",
+   "matt_peabody"
+  ],
+  "cassie_dalton": [
+   "allen_lee",
+   "andre_michaud",
+   "sandra_lee",
+   "small_bertha",
+   "tony"
+  ],
+  "cathy": [
+   "john"
+  ],
+  "cedric_hopton": [
+   "roger_warwick"
+  ],
+  "charlie": [
+   "clinton"
+  ],
+  "chase": [
+   "aster",
+   "cog",
+   "cole",
+   "dejen",
+   "jule",
+   "kasumi_nakano",
+   "miranda",
+   "naveen"
+  ],
+  "chip_morse": [
+   "mackenzie_bridgeman",
+   "shelbie_chase"
+  ],
+  "clayton_holdren": [
+   "brendan_volkert"
+  ],
+  "clinton": [
+   "charlie"
+  ],
+  "cog": [
+   "aster",
+   "chase",
+   "cole",
+   "dejen",
+   "dima",
+   "faraday",
+   "kasumi_nakano",
+   "miranda",
+   "naveen"
+  ],
+  "cole": [
+   "aster",
+   "cog",
+   "dejen",
+   "faraday",
+   "jule",
+   "kasumi_nakano",
+   "miranda",
+   "naveen"
+  ],
+  "cook_handy": [
+   "waitron"
+  ],
+  "crisp": [
+   "torte"
+  ],
+  "cruz": [
+   "captain_wes"
+  ],
+  "daisy": [
+   "aj"
+  ],
+  "danny": [
+   "mack"
+  ],
+  "deacon": [
+   "caretaker",
+   "doctor_amari",
+   "h2_22",
+   "helena",
+   "high_rise",
+   "k1_98",
+   "mister_tims",
+   "ricky_dalton",
+   "x9_27"
+  ],
+  "dejen": [
+   "aster",
+   "cog",
+   "cole",
+   "faraday",
+   "jule",
+   "kasumi_nakano",
+   "miranda",
+   "naveen"
+  ],
+  "desdemona": [
+   "caretaker",
+   "g9_81",
+   "h2_22",
+   "helena",
+   "high_rise",
+   "k1_98",
+   "mister_tims",
+   "ricky_dalton"
+  ],
+  "dima": [
+   "cole"
+  ],
+  "doctor_amari": [
+   "caretaker",
+   "deacon",
+   "kent_connolly"
+  ],
+  "doctor_carrington": [
+   "caretaker",
+   "h2_22",
+   "helena",
+   "high_rise",
+   "k1_98",
+   "mister_tims",
+   "ricky_dalton"
+  ],
+  "dr_roslyn_chambers": [
+   "manny"
+  ],
+  "drummer_boy": [
+   "caretaker",
+   "high_rise",
+   "mister_tims",
+   "ricky_dalton"
+  ],
+  "elder_arthur_maxson": [
+   "madison_li"
+  ],
+  "ellie_perkins": [
+   "piper_wright"
+  ],
+  "enrico_thompson": [
+   "alice_thompson",
+   "julia_thompson"
+  ],
+  "evan_watson": [
+   "janet_thompson",
+   "nathan_filmore"
+  ],
+  "ezra_parker": [
+   "bert_riggs",
+   "gilda_broscoe",
+   "julianna_riggs",
+   "keith_mckinney",
+   "santiago_avida"
+  ],
+  "f6_33": [
+   "z3_22"
+  ],
+  "faraday": [
+   "aster",
+   "cog",
+   "cole",
+   "dejen",
+   "jule",
+   "kasumi_nakano",
+   "miranda",
+   "naveen"
+  ],
+  "father": [
+   "allie_filmore",
+   "enrico_thompson",
+   "eve",
+   "liam_binet",
+   "quentin_filmore"
+  ],
+  "gilda_broscoe": [
+   "ezra_parker",
+   "julianna_riggs"
+  ],
+  "glory": [
+   "caretaker",
+   "h2_22",
+   "helena",
+   "high_rise",
+   "k1_98",
+   "mister_tims",
+   "ricky_dalton"
+  ],
+  "gouger": [
+   "bull"
+  ],
+  "grand_zealot_richter": [
+   "brother_devin",
+   "brother_kane",
+   "sister_aubert",
+   "sister_gwyneth",
+   "sister_harriet",
+   "sister_mai",
+   "zealot_ware"
+  ],
+  "h2_22": [
+   "x9_27"
+  ],
+  "ham": [
+   "robert_maccready"
+  ],
+  "high_confessor_tektus": [
+   "brother_devin",
+   "brother_kane",
+   "grand_zealot_richter",
+   "sister_aubert",
+   "sister_harriet",
+   "sister_mai",
+   "the_archemist",
+   "zealot_theil",
+   "zealot_ware"
+  ],
+  "high_rise": [
+   "doctor_carrington",
+   "drummer_boy",
+   "glory",
+   "tinker_tom",
+   "x9_27"
+  ],
+  "irma": [
+   "caretaker",
+   "kent_connolly"
+  ],
+  "isaac_karlin": [
+   "brendan_volkert"
+  ],
+  "joe_savoldi": [
+   "kay"
+  ],
+  "john": [
+   "cathy"
+  ],
+  "john_hancock": [
+   "whitechapel_charlie"
+  ],
+  "jule": [
+   "aster",
+   "chase",
+   "cole",
+   "dejen",
+   "dima",
+   "faraday",
+   "kasumi_nakano",
+   "miranda",
+   "naveen"
+  ],
+  "julianna_riggs": [
+   "ezra_parker",
+   "gilda_broscoe",
+   "keith_mckinney",
+   "maxwell",
+   "pearl",
+   "santiago_avida"
+  ],
+  "june_warwick": [
+   "roger_warwick"
+  ],
+  "kasumi_nakano": [
+   "aster",
+   "chase",
+   "cog",
+   "cole",
+   "dejen",
+   "dima",
+   "faraday",
+   "jule",
+   "miranda",
+   "naveen"
+  ],
+  "keith_mckinney": [
+   "ezra_parker",
+   "julianna_riggs"
+  ],
+  "kenji_nakano": [
+   "kasumi_nakano"
+  ],
+  "kent_connolly": [
+   "doctor_amari",
+   "irma"
+  ],
+  "kingpin": [
+   "lane",
+   "split",
+   "strike",
+   "tenpin"
+  ],
+  "knight_captain_cade": [
+   "elder_arthur_maxson",
+   "proctor_quinlan",
+   "proctor_teagan",
+   "senior_scribe_neriah"
+  ],
+  "lancer_captain_kells": [
+   "paladin_danse",
+   "senior_scribe_neriah"
+  ],
+  "lane": [
+   "kingpin",
+   "split",
+   "strike",
+   "tenpin"
+  ],
+  "lookout": [
+   "bosun",
+   "mr_navigator"
+  ],
+  "mack": [
+   "danny"
+  ],
+  "madison_li": [
+   "janet_thompson",
+   "nathan_filmore"
+  ],
+  "magnolia": [
+   "robert_maccready"
+  ],
+  "mags_black": [
+   "mason",
+   "nisha",
+   "porter_gage",
+   "shank"
+  ],
+  "manny": [
+   "dr_roslyn_chambers"
+  ],
+  "mason": [
+   "mags_black",
+   "nisha",
+   "porter_gage",
+   "shank",
+   "william_black"
+  ],
+  "matt_peabody": [
+   "billy",
+   "carol_peabody"
+  ],
+  "maxwell": [
+   "julianna_riggs"
+  ],
+  "miranda": [
+   "aster",
+   "chase",
+   "cog",
+   "cole",
+   "dejen",
+   "faraday",
+   "jule",
+   "kasumi_nakano",
+   "naveen"
+  ],
+  "mister_tims": [
+   "doctor_carrington",
+   "glory",
+   "tinker_tom"
+  ],
+  "mother_isolde": [
+   "brother_foster",
+   "brother_griffith",
+   "brother_ogden",
+   "brother_ward",
+   "sister_layla",
+   "sister_verena"
+  ],
+  "mr_donoghue": [
+   "mrs_donoghue"
+  ],
+  "mr_navigator": [
+   "bosun",
+   "lookout"
+  ],
+  "mrs_donoghue": [
+   "mr_donoghue"
+  ],
+  "nathan_filmore": [
+   "evan_watson",
+   "madison_li",
+   "rosalind_orman"
+  ],
+  "naveen": [
+   "aster",
+   "cog",
+   "cole",
+   "dejen",
+   "dima",
+   "faraday",
+   "jule",
+   "kasumi_nakano",
+   "miranda"
+  ],
+  "nick_valentine": [
+   "doctor_amari",
+   "geneva",
+   "irma",
+   "piper_wright"
+  ],
+  "nina_rodriguez": [
+   "arturo_rodriguez"
+  ],
+  "nisha": [
+   "mags_black",
+   "mason",
+   "porter_gage",
+   "shank",
+   "william_black"
+  ],
+  "old_longfellow": [
+   "captain_avery"
+  ],
+  "old_rusty": [
+   "bobby_de_luca",
+   "tina_de_luca"
+  ],
+  "one_eyed_ike": [
+   "the_giddyup_kid"
+  ],
+  "pearl": [
+   "julianna_riggs"
+  ],
+  "piper_wright": [
+   "nick_valentine"
+  ],
+  "porter_gage": [
+   "mags_black",
+   "mason",
+   "nisha",
+   "william_black"
+  ],
+  "proctor_ingram": [
+   "elder_arthur_maxson",
+   "knight_rhys",
+   "paladin_danse",
+   "scribe_haylen",
+   "senior_scribe_neriah"
+  ],
+  "proctor_quinlan": [
+   "elder_arthur_maxson",
+   "knight_captain_cade",
+   "scribe_haylen"
+  ],
+  "proctor_teagan": [
+   "elder_arthur_maxson",
+   "knight_captain_cade",
+   "senior_scribe_neriah"
+  ],
+  "quentin_filmore": [
+   "allie_filmore"
+  ],
+  "rei_nakano": [
+   "kasumi_nakano"
+  ],
+  "riley": [
+   "kyle"
+  ],
+  "rosalind_orman": [
+   "janet_thompson",
+   "nathan_filmore"
+  ],
+  "sandra_lee": [
+   "andre_michaud",
+   "cassie_dalton",
+   "small_bertha",
+   "tony"
+  ],
+  "santiago_avida": [
+   "ezra_parker",
+   "julianna_riggs"
+  ],
+  "scribe_haylen": [
+   "elder_arthur_maxson",
+   "knight_captain_cade",
+   "lancer_captain_kells",
+   "proctor_ingram",
+   "proctor_quinlan",
+   "proctor_teagan",
+   "senior_scribe_neriah"
+  ],
+  "senior_scribe_neriah": [
+   "elder_arthur_maxson",
+   "knight_captain_cade",
+   "lancer_captain_kells",
+   "proctor_ingram",
+   "proctor_teagan"
+  ],
+  "shank": [
+   "mags_black",
+   "mason",
+   "nisha",
+   "william_black"
+  ],
+  "shelbie_chase": [
+   "chip_morse",
+   "mackenzie_bridgeman"
+  ],
+  "sister_aubert": [
+   "brother_devin",
+   "brother_kane",
+   "grand_zealot_richter",
+   "high_confessor_tektus",
+   "sister_harriet",
+   "sister_mai",
+   "the_archemist",
+   "zealot_theil",
+   "zealot_ware"
+  ],
+  "sister_harriet": [
+   "brother_devin",
+   "brother_kane",
+   "grand_zealot_richter",
+   "high_confessor_tektus",
+   "sister_aubert",
+   "sister_mai",
+   "the_archemist",
+   "zealot_theil",
+   "zealot_ware"
+  ],
+  "sister_layla": [
+   "brother_foster",
+   "brother_griffith",
+   "brother_ogden",
+   "brother_ward",
+   "mother_isolde",
+   "sister_verena"
+  ],
+  "sister_mai": [
+   "brother_devin",
+   "brother_kane",
+   "grand_zealot_richter",
+   "high_confessor_tektus",
+   "sister_aubert",
+   "sister_harriet",
+   "the_archemist",
+   "zealot_theil",
+   "zealot_ware"
+  ],
+  "sister_verena": [
+   "brother_foster",
+   "brother_griffith",
+   "brother_ogden",
+   "brother_ward",
+   "mother_isolde",
+   "sister_layla"
+  ],
+  "small_bertha": [
+   "allen_lee",
+   "andre_michaud",
+   "cassie_dalton",
+   "sandra_lee"
+  ],
+  "split": [
+   "kingpin",
+   "lane",
+   "strike",
+   "tenpin"
+  ],
+  "strike": [
+   "kingpin",
+   "lane",
+   "split",
+   "tenpin"
+  ],
+  "talia_mcgovern": [
+   "brian_fitzgerald",
+   "ted_huntley"
+  ],
+  "ted_huntley": [
+   "brian_fitzgerald",
+   "talia_mcgovern"
+  ],
+  "tenpin": [
+   "kingpin",
+   "lane",
+   "split",
+   "strike"
+  ],
+  "the_archemist": [
+   "high_confessor_tektus",
+   "sister_aubert",
+   "sister_mai",
+   "zealot_theil",
+   "zealot_ware"
+  ],
+  "the_giddyup_kid": [
+   "one_eyed_ike"
+  ],
+  "the_mechanist": [
+   "sparks"
+  ],
+  "theodore_collins": [
+   "trader_rylee"
+  ],
+  "tinker_tom": [
+   "caretaker",
+   "h2_22",
+   "helena",
+   "high_rise",
+   "k1_98",
+   "mister_tims",
+   "ricky_dalton"
+  ],
+  "torte": [
+   "crisp"
+  ],
+  "trader_rylee": [
+   "theodore_collins"
+  ],
+  "vadim_bobrov": [
+   "bull",
+   "gouger"
+  ],
+  "waitron": [
+   "cook_handy"
+  ],
+  "whitechapel_charlie": [
+   "robert_maccready"
+  ],
+  "william_black": [
+   "porter_gage",
+   "shank"
+  ],
+  "winlock": [
+   "barnes",
+   "robert_maccready"
+  ],
+  "z3_22": [
+   "f6_33"
+  ],
+  "zealot_theil": [
+   "brother_devin",
+   "brother_kane",
+   "high_confessor_tektus",
+   "sister_aubert",
+   "sister_gwyneth",
+   "sister_harriet",
+   "sister_mai",
+   "the_archemist",
+   "zealot_ware"
+  ],
+  "zealot_ware": [
+   "brother_devin",
+   "brother_kane",
+   "grand_zealot_richter",
+   "high_confessor_tektus",
+   "sister_aubert",
+   "sister_harriet",
+   "sister_mai",
+   "the_archemist",
+   "zealot_theil"
+  ]
+ }
+}

@@ -21,6 +21,7 @@ from fallout_npc_articles import ENTRIES, UNCERTAIN  # noqa: E402
 
 CATALOG_VERSION = 'content-v8-2026-12-24'
 LORE_FILE = 'fallout_npc_lore_articles.jsonl'
+TIES_FILE = 'fallout_worldknowledge_ties.json'
 FIELDS = ['topic', 'aliases', 'topic_desc', 'knowledge_class', 'topic_desc_basic', 'knowledge_class_basic', 'tags', 'category']
 BASE_TAGS = ['fallout four', 'person knowledge']
 CLOSING = 'Present whereabouts and attitude toward a particular visitor come from the current encounter.'
@@ -384,6 +385,17 @@ def main():
     lore_rows, lore_sources, lore_bindings = build_lore_rows(lore_entries, base_rows + rows, vocabulary)
     rows += lore_rows
     sources += lore_sources
+    # Who knows whom (tools/catalog-sources/apply_ties.py): each acquaintance's name tag joins the advanced level.
+    ties = json.loads((data / TIES_FILE).read_text(encoding='utf-8'))['ties'] if (data / TIES_FILE).is_file() else {}
+    people = {row['topic'] for row in base_rows + rows if row['category'] == 'person'}
+    by_topic = {row['topic']: row for row in rows}
+    for topic, readers in ties.items():
+        row = by_topic.get(topic) or fail(f'ties name {topic}, which is not a generated person article')
+        advanced, basic = classes(row['knowledge_class']), set(classes(row['knowledge_class_basic']))
+        for reader in readers:
+            if reader not in people or reader == topic or reader in basic:
+                fail(f'{topic}: tie {reader} is not another person article outside its basic level')
+        row['knowledge_class'] = ','.join(advanced + [reader for reader in readers if reader not in advanced])
     bindings = sorted(set(pack_bindings(root) + lore_bindings))
     stream = io.StringIO()
     csv.writer(stream, lineterminator='\n').writerows([['plugin', 'formid', 'topic', 'reader_tags']] + [list(b) for b in bindings])
