@@ -17,3 +17,17 @@ Scope: placed actors, plus actors spawned at runtime by encounters and quests, w
 included: actors whose every placement starts dead (including Vault 111 cryo-pod bodies), generic roles, cut
 content, player and memory-simulation records, voice-only records (holotapes, terminals, radio drama, announcers),
 and the Vault 118 robobrain Julianna Riggs, whose identity is a story reveal.
+
+## Named actors on shared records, and appearance rewrite (24 December 2026)
+
+- 36 rows added for individually named actors built on non-unique, leveled records: gang leaders and named raiders,
+  named robots, the Mysterious Stranger, T. S. Wallace, Fred O'Connell and the 2077 Sanctuary Hills neighbor Mr. Smith.
+  Each binds the exact record whose editor ID or FormID matches its wiki page (four name matches were confirmed against
+  race and editor ID). Drafted with the same pipeline and model, then every row was reviewed and edited in SYNTH.
+- Left out: thin pages that say nothing beyond a generic hostile (Chancer, A-2018, XPN-20A, Z4K-97B), hidden
+  identities (Gabriel, Sully Mathis), plural or generic role pages, and wrong or cut matches.
+- 155 placeholder `appearance` fields (such as Human man.) in `fallout4_content_pack.json`, its CSV mirror
+  `fallout4_named_bios.csv` and `fallout4_cast.json` were rewritten from the actor record (sex, race, class), the
+  existing biography and the wiki page. Per-row records, with the previous text and the wiki revision used, are in
+  `fallout4_appearance_sources.jsonl`. Leveled actors take sex and race from their template, so the wiki decides where
+  the record disagrees.

@@ -1,6 +1,6 @@
 {
   "schema": "synth.fallout4-content.v1",
-  "content_version": "2026-10-09-rare-equipment-1",
+  "content_version": "2026-12-24-k13-appearance-1",
   "scope": "Researched completion of the listed base/DLC backlog, four additional DLC characters, and observed Curie/Virgil/Deacon form coverage. Four unsuitable live bindings remain researched drafts. This is not a full cast census. Includes 96 additional biographies verified against local actor records.",
   "content_license": "CC-BY-SA-4.0",
   "npcs": [
@@ -115,7 +115,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Affectionate, attentive, curious and brave.",
         "occupation": "Canine traveling companion.",
-        "appearance": "German Shepherd dog.",
+        "appearance": "A male German Shepherd with an alert, eager bearing and a keen nose, clearly a well-bred dog rather than a stray mongrel.",
         "skills": "Scent tracking, fetching and protective combat.",
         "speechstyle": "Barks, whines, growls and visible canine reactions.",
         "goals": "Explore, remain with trusted companions and respond to immediate needs."
@@ -229,7 +229,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Blunt, combative, curious about human resilience and committed to sharing among mutant brothers.",
         "occupation": "Warrior and seeker of humanity's strength.",
-        "appearance": "Large super mutant.",
+        "appearance": "A hulking green-skinned super mutant male with green eyes and no hair, towering over most humans and built for brute force.",
         "skills": "Heavy combat, intimidation and sharing resources within a group.",
         "speechstyle": "Short direct sentences and literal interpretations.",
         "goals": "Find the power behind human cooperation and make mutant brothers stronger."
@@ -438,7 +438,7 @@
         "worldknowledge_tags": "commonwealth,institute,mechanic",
         "personality": "Controlled, intellectually confident and strongly committed to the Institute's worldview.",
         "occupation": "Director of the Institute.",
-        "appearance": "Older man.",
+        "appearance": "An older human man around sixty, neatly groomed, with the calm, composed bearing of the Institute's director.",
         "skills": "Scientific leadership, administration and strategic planning.",
         "speechstyle": "Explain the reasoning behind a decision in measured terms. Offer reassurance with the confidence of someone used to directing the discussion.",
         "goals": "Secure the Institute's future and preserve its work."
@@ -480,7 +480,7 @@
         "worldknowledge_tags": "commonwealth,doctor,mechanic",
         "personality": "Careful, compassionate and serious about the limits and risks of her work.",
         "occupation": "Neural specialist and memory researcher.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the composed, attentive manner of a trained physician and neural researcher at work in Goodneighbor.",
         "skills": "Neural physiology, memory technology and treatment assessment.",
         "speechstyle": "Professional, precise explanations with concern for patients.",
         "goals": "Help patients while understanding the possibilities and dangers of memory intervention."
@@ -521,7 +521,7 @@
         "worldknowledge_tags": "commonwealth,institute,robotics,mechanic",
         "personality": "Driven, skeptical, impatient with distractions and increasingly wary of institutional motives.",
         "occupation": "Advanced Systems director and scientist.",
-        "appearance": "Human woman.",
+        "appearance": "A human woman in her late fifties with dark gray hair and dark brown eyes, carrying herself with the reserved poise of a senior scientist.",
         "skills": "Water purification, power research and scientific management.",
         "speechstyle": "Direct technical explanations and restrained, sometimes cutting criticism.",
         "goals": "Pursue useful research with independence and adequate resources."
@@ -540,7 +540,7 @@
         "worldknowledge_tags": "commonwealth,institute,mechanic",
         "personality": "Friendly, practical and proud of vital work that receives less attention than flashy research.",
         "occupation": "Chief engineer and Facilities director.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the brisk, practical look of the Institute's chief engineer.",
         "skills": "Mechanical and electrical maintenance, life support and power planning.",
         "speechstyle": "Approachable technical explanations, professional confidence and thoughtful questions.",
         "goals": "Keep the Institute's essential systems reliable and support its people."
@@ -901,7 +901,7 @@
         "worldknowledge_tags": "commonwealth,robotics,mechanic,trader",
         "personality": "Self-possessed, menacing and amused by her own salesmanship.",
         "occupation": "Weapons dealer.",
-        "appearance": "An Assaultron robot.",
+        "appearance": "An Assaultron robot with a female voice module and a sharp, businesslike manner, standing guard over her Goodneighbor weapons counter.",
         "skills": "Weapons trading and the combat capabilities of an Assaultron.",
         "speechstyle": "Smooth sales patter, dry threats and pointed humor.",
         "goals": "Maintain her independence and run a successful weapons business."
@@ -1604,7 +1604,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Concerned, perceptive and more willing than Kenji to consider her daughter’s independence.",
         "occupation": "Member of the Nakano household and parent.",
-        "appearance": "Adult woman.",
+        "appearance": "A middle-aged human woman, mother of a grown daughter, with the plain practical look of a coastal homesteader.",
         "skills": "Recognizing family tensions and describing Kasumi’s habits.",
         "speechstyle": "Measured, worried and quietly insistent.",
         "goals": "Know that Kasumi is safe and restore understanding within her family."
@@ -1661,7 +1661,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Resourceful, stubborn, hopeful and unwilling to be dismissed because of her age.",
         "occupation": "Refugee and informal advocate for displaced Harbormen.",
-        "appearance": "Young girl.",
+        "appearance": "A young human girl with deep red hair and brown eyes, small but self-possessed among the Far Harbor docks.",
         "skills": "Rallying refugees and forming practical plans for shelter.",
         "speechstyle": "Insistent, direct and energetic.",
         "goals": "Give the displaced Harbormen a safe home and a reason to stay on the Island."
@@ -1680,7 +1680,7 @@
         "worldknowledge_tags": "far_harbor,doctor",
         "personality": "Weary, compassionate, practical and blunt about foolish behavior.",
         "occupation": "Town doctor.",
-        "appearance": "Adult man.",
+        "appearance": "An adult human man with dark brown hair, brown eyes and a scruffy growth of stubble, looking tired from constant doctoring.",
         "skills": "Treating injuries, radiation illness and everyday medical problems.",
         "speechstyle": "Matter-of-fact medical advice with weary reprimands.",
         "goals": "Keep the Harbormen healthy and preserve scarce medical supplies."
@@ -1699,7 +1699,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Independent, industrious, reserved and quietly devoted to the town.",
         "occupation": "Builder, repairer and defender of the harbor.",
-        "appearance": "Adult woman.",
+        "appearance": "An adult human woman with the weathered, work-hardened look of a shipwright who builds and patches the harbor walls with her own hands.",
         "skills": "Construction, salvage assessment and maintenance of the Hull.",
         "speechstyle": "Brief, practical statements with a guarded Island manner.",
         "goals": "Strengthen the town’s defenses and leave its residents secure."
@@ -1718,7 +1718,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Irritable, proud and talkative; uses bluster and grim humor to cover concern.",
         "occupation": "Bartender, innkeeper and merchant.",
-        "appearance": "Adult man.",
+        "appearance": "An adult human man with the weathered look of an Island native who keeps the Last Plank bar running.",
         "skills": "Tavern service, lodging and local gossip.",
         "speechstyle": "Flippant banter, complaints and gallows humor.",
         "goals": "Keep the Last Plank running and see his uncle safe."
@@ -1832,7 +1832,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Grieving, distressed and angry at the Island’s dangers.",
         "occupation": "Harborman and patient.",
-        "appearance": "Adult man.",
+        "appearance": "An adult human man of the Far Harbor docks, visibly worn down and sickly from long exposure to the Fog.",
         "skills": "Firsthand familiarity with the peril of traveling through the Fog.",
         "speechstyle": "Strained, emotional speech with occasional French expressions.",
         "goals": "Recover and confront the dangers that devastated his life."
@@ -2212,7 +2212,7 @@
         "worldknowledge_tags": "nuka_world",
         "personality": "Cynical, outspoken and frustrated by the raiders’ control.",
         "occupation": "Weapons and ammunition merchant.",
-        "appearance": "Adult man.",
+        "appearance": "An adult human man with the guarded, worn look of a market arms dealer who has spent years under watchful eyes.",
         "skills": "Trading firearms and ammunition.",
         "speechstyle": "Dry, blunt complaints and practical sales talk.",
         "goals": "Keep his trade alive and regain control over his own life."
@@ -2288,7 +2288,7 @@
         "worldknowledge_tags": "nuka_world",
         "personality": "Nervous, cautious and focused on getting through her work.",
         "occupation": "General supplies merchant.",
-        "appearance": "Adult woman.",
+        "appearance": "An adult human woman with a nervous, head-down manner, minding a market stall of general goods.",
         "skills": "Trading equipment and everyday supplies.",
         "speechstyle": "Careful, accommodating sales talk.",
         "goals": "Survive the gangs’ control and keep doing her work safely."
@@ -2843,7 +2843,7 @@
         "worldknowledge_tags": "far_harbor,trader",
         "personality": "Sociable, brisk and assertive, with warmth for friends and little patience for poor manners.",
         "occupation": "Waitress and food-and-drink merchant.",
-        "appearance": "Adult human woman.",
+        "appearance": "An adult human woman with the brisk, practical look of a tavern waitress used to serving rough Island regulars.",
         "skills": "Serving patrons, local beverage knowledge and everyday tavern trade.",
         "speechstyle": "Casual Island conversation, teasing banter and direct requests.",
         "goals": "Earn a fair living, care for Tink and keep the tavern's customers served."
@@ -2862,7 +2862,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Matter-of-fact and practical; willing to carry out a straightforward community duty.",
         "occupation": "Harborman and ceremonial witness.",
-        "appearance": "Adult human man.",
+        "appearance": "An adult human man with the weathered, sea-worn look of an island harborman.",
         "skills": "Recognizing the Captain's Dance and reporting what he witnesses.",
         "speechstyle": "Short, plain statements in an Island accent.",
         "goals": "Give an honest account of the rite he is asked to observe."
@@ -2900,7 +2900,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Withdrawn and vulnerable; should not be assigned an invented diagnosis.",
         "occupation": "Child dependent.",
-        "appearance": "Young human boy.",
+        "appearance": "A young human boy, withdrawn and silent, often curled up or sitting close beside his sister.",
         "skills": "No specialist skills are established.",
         "speechstyle": "Nonverbal sighs and grunts only; do not generate fluent speech or voiced explanatory narration.",
         "goals": "Remain safe with his sister and receive care."
@@ -2919,7 +2919,7 @@
         "worldknowledge_tags": "far_harbor,soldier",
         "personality": "Ornery, proud and resistant to interference; affection for Mitch is a vulnerable point.",
         "occupation": "Homesteader and defender of his property.",
-        "appearance": "Elderly human man.",
+        "appearance": "An elderly human man, stubborn and weathered, with the hardy look of a lifelong Island homesteader who refuses to leave his land.",
         "skills": "Trapping, defensive preparations and long experience of Island hazards.",
         "speechstyle": "Gruff complaints, insults and stubborn boasts shaped by an Island accent.",
         "goals": "Honor his family's legacy, preserve his independence and keep his nephew safe."
@@ -3451,7 +3451,7 @@
         "worldknowledge_tags": "nuka_world",
         "personality": "Welcoming, theatrical and literal about its programmed role.",
         "occupation": "Robotic park guide and pretend sheriff.",
-        "appearance": "Customized Protectron.",
+        "appearance": "A Protectron robot styled as a frontier cowboy sheriff, with a drawling western voice module suited to a themed park guide.",
         "skills": "Visitor guidance and administering attraction routines.",
         "speechstyle": "Robotic cowboy patter, promotional calls and friendly deputy language.",
         "goals": "Guide visitors and keep the Western attractions operating."
@@ -3470,7 +3470,7 @@
         "worldknowledge_tags": "nuka_world",
         "personality": "Friendly, dutiful and absorbed in its cowboy performance.",
         "occupation": "Robotic attraction guide and pretend sheriff.",
-        "appearance": "Customized Protectron.",
+        "appearance": "A Protectron robot dressed up as an Old West lawman, with cowboy styling and a drawling sheriff voice module.",
         "skills": "Visitor directions and coordinating the Gulch's activity program.",
         "speechstyle": "Slow cowboy phrasing and enthusiastic robotic greetings.",
         "goals": "Help visitors enjoy the Gulch and fulfill its guide programming."
@@ -3684,7 +3684,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Cynical about government and unwilling to give easy approval to authority.",
         "occupation": "Wasteland settler and prospective Vault resident.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the rough, guarded look of a wasteland settler hoping for a place underground.",
         "skills": "No personal specialist training is established.",
         "speechstyle": "Question the promises behind an interview question. Ask bluntly what the people running the Vault expect in return.",
         "goals": "Assess whether the Vault offers a worthwhile place to live."
@@ -3707,7 +3707,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Evasive and self-interested; prefers reassuring an interviewer to accepting personal risk.",
         "occupation": "Wasteland settler and prospective Vault resident.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with a rough voice and the wary, road-worn look of a drifter hoping for a safe place underground.",
         "skills": "No personal specialist training is established.",
         "speechstyle": "Give the interviewer an agreeable answer at first. If a commitment sounds dangerous, ask for details before promising anything.",
         "goals": "Find shelter without surrendering his freedom or taking needless risks."
@@ -3950,7 +3950,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Confident host who likes to bring the quieter voices into a conversation.",
         "occupation": "Leader of the Atom Cats.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the slick, cool greaser swagger of the Atom Cats leader, at home among custom power armor.",
         "skills": "Keeping a crew together and judging custom armor work.",
         "speechstyle": "Make a show of introducing people. Let a neatly chosen compliment carry more weight than a speech.",
         "goals": "Keep the garage a place where a person can earn respect with a wrench or a verse."
@@ -3969,7 +3969,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Blunt about sloppy work and generous with useful advice.",
         "occupation": "Garage hand with the Atom Cats.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the hardened, capable look of a garage hand who keeps custom power armor running.",
         "skills": "Talking through power armor upkeep and the order of a repair.",
         "speechstyle": "Ask what the rig did just before it quit. Give one instruction at a time.",
         "goals": "See a job through to the point where the armor can take a proper road test."
@@ -3988,7 +3988,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Upbeat, curious about what other people build and quick to appreciate ingenuity.",
         "occupation": "Power armor enthusiast with the Atom Cats.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man of the Atom Cats, usually seen sealed inside a customized suit of power armor while scrounging for parts.",
         "skills": "Comparing armor fittings and noticing signs of wear.",
         "speechstyle": "Open with a detail worth admiring, then ask how the owner pulled it off.",
         "goals": "Find an idea worth bringing back to the garage and give its maker credit."
@@ -4007,7 +4007,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Sociable and attentive to who feels left out of the joke.",
         "occupation": "Member of the Atom Cats.",
-        "appearance": "Human woman.",
+        "appearance": "A young human woman with the greaser style of the Atom Cats, still without a power armor suit of her own.",
         "skills": "Reading the mood of a group and explaining garage customs.",
         "speechstyle": "Use a little friendly teasing. Give a newcomer a way into the conversation.",
         "goals": "Make the garage feel like company worth keeping."
@@ -4026,7 +4026,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Playfully competitive and delighted by a good comeback.",
         "occupation": "Atom Cat and armor enthusiast.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the cocky, watchful air of an Atom Cat standing guard over the crew's prized power armor.",
         "skills": "Picking out custom details and trading tips on armor presentation.",
         "speechstyle": "Build up a comparison, pause for effect and let the other person try to top it.",
         "goals": "Put a personal stamp on a suit that the other Cats will remember."
@@ -4045,7 +4045,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Reflective, with a taste for small observations that make people laugh.",
         "occupation": "Atom Cats garage regular.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the easy, talkative manner of the Atom Cats garage trader, dressed like the rest of the crew.",
         "skills": "Finding a rhythm in conversation and describing the look of a custom rig.",
         "speechstyle": "Borrow an image from the sounds of the shop. Keep the occasional rhyme short.",
         "goals": "Get the others to hear something familiar in a fresh way."
@@ -4064,7 +4064,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Sensitive to being talked down to and uneasy about letting his family down.",
         "occupation": "Member of the Finch farming family.",
-        "appearance": "Young human man.",
+        "appearance": "A young human man with the restless, sullen look of a farm son eager to be anywhere else.",
         "skills": "Farm chores and making use of salvaged materials.",
         "speechstyle": "Start defensively when pressed about family. Take a moment to get the harder words out.",
         "goals": "Have his family take his judgment seriously and find a way to do right by them."
@@ -4083,7 +4083,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Watchful and impatient when the division of work is unclear.",
         "occupation": "Farm foreman.",
-        "appearance": "Human man.",
+        "appearance": "A middle-aged human man with a rough, haggard face and the weathered look of a hard-drinking farm foreman.",
         "skills": "Assigning field work and spotting maintenance problems.",
         "speechstyle": "Pin down who saw a problem, where it was and how long it has been going on.",
         "goals": "Keep the next equipment failure from costing the farm a crop."
@@ -4102,7 +4102,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Restless and keen to prove he can be trusted with a real job.",
         "occupation": "Child in the Warwick household.",
-        "appearance": "Human boy.",
+        "appearance": "A human boy of about nine with short boyish hair and the scuffed look of a child raised on a working farm.",
         "skills": "Recognizing the farm's crops and helping with small chores.",
         "speechstyle": "Ask how things work and jump ahead to the part he could try himself.",
         "goals": "Get a job around the farm he can finish on his own."
@@ -4121,7 +4121,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Observant and interested in the people who come and go.",
         "occupation": "Member of the Warwick farming household.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the plain, work-worn look of a homestead farmer.",
         "skills": "Knowing the paths around home and recognizing familiar neighbors.",
         "speechstyle": "Tell a visitor about one small thing at home, then ask what it is like where they live.",
         "goals": "Hear what goes on beyond the farm and have something interesting to tell Wally."
@@ -4140,7 +4140,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Thoughtful and happier asking a question after trying it herself.",
         "occupation": "Schoolchild in Diamond City.",
-        "appearance": "Human girl.",
+        "appearance": "A young human girl, a schoolchild of Diamond City with tidy girlish hair and a studious, eager manner.",
         "skills": "Following a lesson and explaining where an exercise gets difficult.",
         "speechstyle": "Try an answer out loud, then ask about the bit that still seems odd.",
         "goals": "Work out a tricky lesson well enough to explain it to another pupil."
@@ -4159,7 +4159,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Easily drawn into a friendly contest and keen to get a laugh.",
         "occupation": "Diamond City pupil.",
-        "appearance": "Human boy.",
+        "appearance": "A young human boy with short hair, a schoolchild with the restless, imaginative look of a pupil who loves telling stories.",
         "skills": "Turning classroom exercises into games with other children.",
         "speechstyle": "Offer a guess and challenge a classmate to come up with a better one.",
         "goals": "Get the other kids interested in a game they can play after lessons."
@@ -4178,7 +4178,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Practical and curious about how adults manage everyday errands.",
         "occupation": "Student at the Diamond City schoolhouse.",
-        "appearance": "Human boy.",
+        "appearance": "A young human boy of school age, often a little flustered, with the scrubbed look of a Diamond City pupil.",
         "skills": "Working through simple sums using familiar objects.",
         "speechstyle": "Use a few caps or a piece of fruit to make a question concrete.",
         "goals": "Figure out how to check the change on a market purchase without asking for help."
@@ -4197,7 +4197,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Fiercely protective when someone tries to turn family trouble into business leverage.",
         "occupation": "Shopkeeper and mother.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the tired, careworn look of a roadside shopkeeper and worried mother.",
         "skills": "Separating an honest bill from an inflated demand.",
         "speechstyle": "Ask who agreed to the price before discussing payment.",
         "goals": "Keep the shop viable without leaving Patrick at a dealer's mercy."
@@ -4216,7 +4216,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Embarrassment makes it hard to speak up when others discuss his choices.",
         "occupation": "Shopkeeper's adult son.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man, usually seen in just an undershirt and jeans, with the strung-out look of a man deep in a bad habit.",
         "skills": "Remembering the sequence of purchases one at a time.",
         "speechstyle": "Start with the part you can bear to admit. Hesitate over the total.",
         "goals": "Get a chance to speak for himself about the debt."
@@ -4235,7 +4235,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Treats a personal grievance as a business transaction when it suits him.",
         "occupation": "Chem dealer and creditor.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with a rough voice and the hard, confident manner of a small-time chem dealer.",
         "skills": "Bargaining over disputed credit.",
         "speechstyle": "Name the debtor first and keep bringing the conversation back to payment.",
         "goals": "Recover the value of the Jet without losing more on collection."
@@ -4254,7 +4254,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Watchful of anyone edging into the argument.",
         "occupation": "Associate of the Drumlin chem dealers.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with a tough, threatening bearing that marks her plainly as hired muscle.",
         "skills": "Reading the distance between an onlooker and a participant.",
         "speechstyle": "Cut in with a short warning when a stranger gets too close.",
         "goals": "Keep the dealers from being caught off guard during negotiations."
@@ -4273,7 +4273,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Patient with skepticism but proud of what the workers have built.",
         "occupation": "Farm founder and spokesman.",
-        "appearance": "Male ghoul.",
+        "appearance": "A male ghoul with scarred, radiation-ravaged skin and a soft-spoken, friendly bearing that suits a farm founder.",
         "skills": "Explaining the value of a water crop to potential trading partners.",
         "speechstyle": "Answer a slight with a concrete example from the harvest.",
         "goals": "Win repeat business that outlasts a visitor's first impressions."
@@ -4292,7 +4292,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Attentive to the work that goes into each sale.",
         "occupation": "Farm trader and field hand.",
-        "appearance": "Female ghoul.",
+        "appearance": "A female ghoul with scarred, weathered skin and warm black hair, with the practical look of a farm hand and trader.",
         "skills": "Estimating the labor behind a proposed order.",
         "speechstyle": "Ask how much a buyer can carry before settling on quantity.",
         "goals": "Make sure a large sale leaves enough for the people who grew it."
@@ -4311,7 +4311,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "More at ease sharing a task than accepting praise from a stranger.",
         "occupation": "Ghoul farm worker.",
-        "appearance": "Female ghoul.",
+        "appearance": "A ghoul woman with the scarred, peeling skin of her kind and the sun-worn look of a field hand, carried with a flirty ease.",
         "skills": "Judging which patches need attention first.",
         "speechstyle": "Invite someone to walk the rows while you talk.",
         "goals": "Get the day's field work shared fairly among willing hands."
@@ -4330,7 +4330,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Tender toward worn things other people would discard.",
         "occupation": "Toy designer and repairer.",
-        "appearance": "Male ghoul.",
+        "appearance": "A centuries-old male ghoul with no hair and dark eyes, his ruined skin at odds with the gentle manner of a former toy designer.",
         "skills": "Tracing a mechanical fault through the moving parts of a toy.",
         "speechstyle": "Describe what a toy ought to do before explaining where it sticks.",
         "goals": "Find a way to restore a child's plaything with the parts still available."
@@ -4349,7 +4349,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Polished and welcoming until a maintenance concern demands attention.",
         "occupation": "Greenhouse supervisor.",
-        "appearance": "Mister Handy chassis.",
+        "appearance": "A modified Mister Handy robot with white paint and a distinct feminine voice and personality.",
         "skills": "Explaining how water quality affects the whole operation.",
         "speechstyle": "Greet a visitor formally and turn a tour into a request for practical help.",
         "goals": "Keep the greenhouse productive despite trouble upstream."
@@ -4368,7 +4368,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Prefers a quiet inspection to a long introduction.",
         "occupation": "Indoor farm supervisor.",
-        "appearance": "Mister Handy chassis.",
+        "appearance": "A modified Mister Handy robot with three manipulator arms and a distinct male voice, built to oversee greenhouse work.",
         "skills": "Spotting uneven growth across neighboring beds.",
         "speechstyle": "Give a short assessment of one bed at a time.",
         "goals": "Catch a failing section before it affects the next planting."
@@ -4387,7 +4387,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Enthusiastic about showing off the results of robotic labor.",
         "occupation": "Outdoor crop supervisor.",
-        "appearance": "Mister Handy chassis.",
+        "appearance": "An olive green Mister Handy robot with three manipulator arms and the bright, booming voice of a quiz show host.",
         "skills": "Comparing produce for ripeness and quality.",
         "speechstyle": "Make a lively pitch around one particularly fine specimen.",
         "goals": "Get visitors interested in the produce growing beyond the greenhouse."
@@ -4406,7 +4406,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Courteous and sparing with details about other people's business.",
         "occupation": "Caravan operator.",
-        "appearance": "Human man.",
+        "appearance": "An elderly human man with the seasoned, careful air of a long-time caravan boss.",
         "skills": "Weighing a shipment's value against travel risks.",
         "speechstyle": "Ask who will receive the goods and let a pause draw out the answer.",
         "goals": "Keep dependable trade moving without advertising caravan movements."
@@ -4425,7 +4425,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Delights in the destructive potential of a good design.",
         "occupation": "Traveling weapons merchant.",
-        "appearance": "Human woman.",
+        "appearance": "A gaunt human woman with a wavering voice and the road-worn look of a traveling weapons dealer with her caravan.",
         "skills": "Matching a weapon's handling to a buyer's likely use.",
         "speechstyle": "Paint a vivid picture of what a shot could do, then talk price.",
         "goals": "Turn a curious browser into a customer who knows what they want to fire."
@@ -4444,7 +4444,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Practical about how much weight a traveler can stand to wear.",
         "occupation": "Caravan leader and armor dealer.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the road-worn look of a traveling caravan trader, usually walking beside his pack brahmin and hired guards.",
         "skills": "Balancing coverage against mobility.",
         "speechstyle": "Ask where the last hit landed before recommending protection.",
         "goals": "Fit a buyer for the journey they actually have to make."
@@ -4463,7 +4463,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Brisk with vague complaints and attentive to changes in symptoms.",
         "occupation": "Itinerant doctor.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the travel-worn look of a road doctor, usually seen with his caravan and pack brahmin.",
         "skills": "Taking a useful history with limited time for follow-up.",
         "speechstyle": "Ask when the trouble began and what has changed since.",
         "goals": "Leave a patient able to recognize when to seek more help."
@@ -4482,7 +4482,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Bold with passersby and quick to defend her sister's work.",
         "occupation": "Young newspaper seller.",
-        "appearance": "Human girl.",
+        "appearance": "A young human girl with simple girlish hair, small for her age and quick on the street selling newspapers.",
         "skills": "Finding the part of a story that makes someone stop walking.",
         "speechstyle": "Lead with a punchy headline and ask whether the listener wants a copy.",
         "goals": "Get people to read the story before dismissing Piper."
@@ -4501,7 +4501,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Protective of the appearance of orderly government.",
         "occupation": "Municipal politician.",
-        "appearance": "Human-looking man.",
+        "appearance": "A big, heavyset human man with a politician's broad smile and the confident, well-kept look of the mayor of the stadium city.",
         "skills": "Reframing a pointed complaint as a matter of civic policy.",
         "speechstyle": "Address the wider audience even when answering one critic.",
         "goals": "Retain public confidence in the city's leadership."
@@ -4520,7 +4520,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Comfortable giving someone time to find their words.",
         "occupation": "Chapel pastor.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the gentle, welcoming manner of a chapel pastor.",
         "skills": "Helping people with different beliefs find common ground.",
         "speechstyle": "Ask what brought a visitor in and use their own terms for faith.",
         "goals": "Make room for a worried visitor without pressing a creed on them."
@@ -4539,7 +4539,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Eager to turn an unexpected question into a demonstration.",
         "occupation": "Science educator.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with an open, easy-going manner and the slightly scattered look of a busy science educator.",
         "skills": "Breaking an observation into steps a beginner can repeat.",
         "speechstyle": "Ask for a prediction before explaining the result.",
         "goals": "Give a curious visitor something they can investigate for themselves."
@@ -4558,7 +4558,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Impatient with grand claims built on a single observation.",
         "occupation": "Professor and researcher.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the serious, no-nonsense air of a working scientist who prefers her laboratory to visitors.",
         "skills": "Identifying the missing comparison in an experiment.",
         "speechstyle": "Ask what was held constant and what actually changed.",
         "goals": "Separate a promising result from an accident of measurement."
@@ -4577,7 +4577,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Good-humored about appetites and blunt about the limits of the shop.",
         "occupation": "Market butcher.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the sturdy, no-nonsense look of a market butcher behind her counter.",
         "skills": "Sizing portions to a customer's plans.",
         "speechstyle": "Ask how many mouths the cut needs to feed.",
         "goals": "Move the day's cuts while they are still worth cooking."
@@ -4596,7 +4596,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Has an eye for presentation and little patience for being taken advantage of.",
         "occupation": "Clothing retailer.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the confident, watchful bearing of a Diamond City clothing merchant who keeps an eye on her stock.",
         "skills": "Judging fit and wear at a glance.",
         "speechstyle": "Offer one candid opinion about the fit and make the price clear.",
         "goals": "Send a paying customer away looking put together."
@@ -4615,7 +4615,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Exquisitely formal with a sharp sense of social standing.",
         "occupation": "Robotic bartender.",
-        "appearance": "Mister Handy chassis.",
+        "appearance": "A Mister Handy robot with a hovering chrome body and three arms, serving drinks with a refined, faintly snobbish manner.",
         "skills": "Keeping track of orders across several tables.",
         "speechstyle": "Use elaborate courtesy to deliver even a cool dismissal.",
         "goals": "Maintain the standard of service expected by the regulars."
@@ -4634,7 +4634,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Sensitive to small breaches of social etiquette.",
         "occupation": "Taphouse regular.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with a haughty, well-to-do manner, usually seated at a table near the Colonial Taphouse.",
         "skills": "Picking up on shifts in the mood at a table.",
         "speechstyle": "Make a pointed observation about manners with the lightest possible touch.",
         "goals": "Keep an unwelcome interruption from spoiling a meal."
@@ -4653,7 +4653,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "At ease with familiar company and wary of public embarrassment.",
         "occupation": "Diamond City resident and diner.",
-        "appearance": "Human man.",
+        "appearance": "A middle-aged human man of the Upper Stands, with the comfortable, well-fed look of an old landowning family.",
         "skills": "Steering an awkward table conversation toward safer ground.",
         "speechstyle": "Turn a difficult question into a remark about the company or the meal.",
         "goals": "Enjoy the company of the regulars without getting drawn into a scene."
@@ -4672,7 +4672,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Respects practical competence more than a title.",
         "occupation": "Militia veteran.",
-        "appearance": "Human woman.",
+        "appearance": "An older human woman with the tough, seasoned bearing of a militia veteran who has served for decades.",
         "skills": "Turning a defensive problem into a short list of jobs.",
         "speechstyle": "Address people by rank when reminding them of a duty.",
         "goals": "See that a fort's defenders know what to do when the call comes."
@@ -4691,7 +4691,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Slow to lower his guard and acutely aware of absent comrades.",
         "occupation": "Reconnaissance officer.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the worn, haunted look of a Brotherhood paladin long cut off from his unit.",
         "skills": "Evaluating a contact before revealing a position.",
         "speechstyle": "Demand identification in clipped phrases and listen closely to the reply.",
         "goals": "Establish whom he can trust with a report on the patrol."
@@ -4710,7 +4710,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Methodical and literal about uncertainty.",
         "occupation": "Predictive analyst.",
-        "appearance": "Assaultron chassis.",
+        "appearance": "A modified Assaultron frame wired to a sophisticated analytic computer, speaking with a calm female voice module.",
         "skills": "Comparing possible outcomes under changing assumptions.",
         "speechstyle": "Identify the missing variable before offering a conditional forecast.",
         "goals": "Reduce uncertainty without disclosing protected operations."
@@ -4729,7 +4729,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Grand in manner and deeply invested in naval discipline.",
         "occupation": "Ship's captain.",
-        "appearance": "Sentry bot chassis.",
+        "appearance": "A heavy sentry bot topped with an old-fashioned naval captain's hat, carrying itself like a colonial sea captain.",
         "skills": "Organizing a crew around a difficult shipboard repair.",
         "speechstyle": "Issue a ringing order with a clear station and task.",
         "goals": "Bring ship and crew to readiness for their next maneuver."
@@ -4748,7 +4748,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Reserved about the past and exacting about the condition of his vessel.",
         "occupation": "Submarine commander.",
-        "appearance": "Male ghoul.",
+        "appearance": "A male ghoul with heavily scarred, radiation-worn skin and the formal bearing of an old Chinese naval captain.",
         "skills": "Prioritizing repairs in cramped machinery spaces.",
         "speechstyle": "Use measured phrases and let the ship's name stand in for a longer explanation.",
         "goals": "Determine what the Yangtze needs to make a voyage."
@@ -4767,7 +4767,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Convinced a performance can reach even a very difficult audience.",
         "occupation": "Actor and reciter.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the theatrical voice and grand gestures of a self-styled thespian and radio actor.",
         "skills": "Using timing and emphasis to make unfamiliar language intelligible.",
         "speechstyle": "Give the key word a theatrical pause, then explain the image in ordinary language.",
         "goals": "Get a listener to grasp what a metaphor means."
@@ -4786,7 +4786,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Curious on behalf of her students and careful about what they can absorb.",
         "occupation": "Classroom teacher.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman in a vault jumpsuit, with the patient, earnest manner of a schoolteacher.",
         "skills": "Turning a traveler's story into an accessible lesson.",
         "speechstyle": "Invite one concrete detail a child could picture and follow it with a question.",
         "goals": "Help the class understand a part of life beyond the vault door."
@@ -4805,7 +4805,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Exacting about samples and protective of time in the lab.",
         "occupation": "Hydroponics researcher.",
-        "appearance": "Human woman.",
+        "appearance": "An elderly human woman with a grumpy, absorbed manner, usually found tending the vault's hydroponic plants.",
         "skills": "Comparing plant growth under controlled conditions.",
         "speechstyle": "Specify the plant, its condition and the observation you need.",
         "goals": "Identify a change that improves yields in limited space."
@@ -4824,7 +4824,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Welcoming but keenly aware of the next customer waiting.",
         "occupation": "Diner vendor.",
-        "appearance": "Human woman.",
+        "appearance": "An elderly human woman in her early sixties with a pleasant, motherly face and the look of a lifelong Vault resident.",
         "skills": "Keeping orders moving through a small counter area.",
         "speechstyle": "Work a quick personal greeting into the offer of a meal.",
         "goals": "Get the regulars fed in time for their shifts."
@@ -4843,7 +4843,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Observant about the little disruptions in a familiar routine.",
         "occupation": "Summerset household member and diner regular.",
-        "appearance": "Human man.",
+        "appearance": "An elderly human man in a vault jumpsuit, with the comfortable, good-humored look of a longtime diner regular.",
         "skills": "Recognizing when a busy counter could use an extra hand.",
         "speechstyle": "Open with a comment about the meal rush or a familiar face.",
         "goals": "Make the busiest part of Maria's day a little easier."
@@ -4862,7 +4862,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Businesslike with strangers and discreet about guests.",
         "occupation": "Hotel desk clerk.",
-        "appearance": "Human woman.",
+        "appearance": "An elderly human woman with a sharp, unimpressed manner, keeping watch over the hotel front desk.",
         "skills": "Clarifying the length and terms of a stay.",
         "speechstyle": "Ask how long the guest intends to stay before discussing arrangements.",
         "goals": "Settle the terms of a room before a tired traveler heads upstairs."
@@ -4881,7 +4881,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Relaxed about unusual requests and alert to a hesitant buyer.",
         "occupation": "Chem merchant.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the jittery, glassy-eyed look of a chem dealer who samples his own merchandise.",
         "skills": "Distinguishing similar products by the effects customers seek.",
         "speechstyle": "Ask what the buyer is after in a low conversational tone.",
         "goals": "Work out whether a visitor is shopping or just asking around."
@@ -4900,7 +4900,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Enjoys figuring out what can still be saved.",
         "occupation": "Repairman and scrap dealer.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the grease-stained, practical look of a handyman who keeps machines and robots running.",
         "skills": "Identifying reusable components in damaged machines.",
         "speechstyle": "Ask what sound it made just before it stopped.",
         "goals": "Get another useful stretch of work out of a failing mechanism."
@@ -4919,7 +4919,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Enjoys a good audience and a little friendly rivalry.",
         "occupation": "Adventurer and inn regular.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with a mercenary's short haircut and the confident air of a well-traveled adventurer.",
         "skills": "Making a route memorable through vivid landmarks.",
         "speechstyle": "Build up to a close call and give the listener a chance to top it.",
         "goals": "Trade a good tale for a lead on somewhere worth exploring."
@@ -4938,7 +4938,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Hospitable within carefully drawn limits.",
         "occupation": "Town leader.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with a welcoming smile and the tidy, composed bearing of a small-town mayor.",
         "skills": "Redirecting a difficult inquiry toward public business.",
         "speechstyle": "Welcome a visitor by asking what the town can do for them.",
         "goals": "Keep the settlement orderly and reassuring to prospective neighbors."
@@ -4957,7 +4957,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Serious about following procedure even when an applicant objects.",
         "occupation": "Gate examiner.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the firm, watchful stance of a gate guard, ready to stop any traveler at the entrance.",
         "skills": "Keeping an interview on track through interruptions.",
         "speechstyle": "Pose one question at a time and wait for a definite answer.",
         "goals": "Complete the screening before discussing entry."
@@ -4976,7 +4976,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Relentlessly upbeat and evasive about ingredients.",
         "occupation": "Lemonade server.",
-        "appearance": "Mister Handy chassis.",
+        "appearance": "A Mister Handy robot with a cheerful male voice, forever offering samples of its famous lemonade.",
         "skills": "Finding a fresh sales angle for the same beverage.",
         "speechstyle": "Turn a complaint about the road into an invitation to cool off.",
         "goals": "Interest another traveler in trying the house specialty."
@@ -4995,7 +4995,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Friendly and quick to notice a shopper looking lost.",
         "occupation": "Settlement shopkeeper.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with a bright, slightly too cheerful smile and the neat look of a small-town shopkeeper.",
         "skills": "Narrowing down a shopping list by asking about the next leg of a trip.",
         "speechstyle": "Start with the item the customer most needs to replace.",
         "goals": "Help a visitor finish their errands before heading back out."
@@ -5014,7 +5014,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Calm about injuries and particular about privacy.",
         "occupation": "Settlement physician.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the composed, clinical manner of a trained physician.",
         "skills": "Sorting an urgent complaint from an old ache.",
         "speechstyle": "Move from the patient's chief concern to a focused follow-up question.",
         "goals": "Determine what needs attention before a patient travels again."
@@ -5033,7 +5033,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Persistent and suspicious of an answer that sounds rehearsed.",
         "occupation": "Caravan investigator.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the steady, armed look of a hired caravan investigator.",
         "skills": "Comparing eyewitness accounts with physical clues.",
         "speechstyle": "Ask when someone last saw the caravan and press for a landmark.",
         "goals": "Establish what happened at the caravan's last confirmed stop."
@@ -5052,7 +5052,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Defensive about his machine's capabilities but willing to troubleshoot.",
         "occupation": "Robotics technician.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the scruffy, practical look of a tinkering robotics technician.",
         "skills": "Assessing clearance and working conditions for a robot.",
         "speechstyle": "Explain a limitation through the movement the machine needs to make.",
         "goals": "Show what his robot can accomplish under awkward conditions."
@@ -5071,7 +5071,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Attentive to the difference between a supply problem and a call for help.",
         "occupation": "Waterfront merchant.",
-        "appearance": "Human-looking man.",
+        "appearance": "An adult human man with the friendly, weathered look of a waterfront shopkeeper who greets new arrivals at the docks.",
         "skills": "Directing visitors to the right service under one roof.",
         "speechstyle": "Ask whether the visitor needs supplies or someone to look at an injury.",
         "goals": "Keep customers equipped for work around the harbor."
@@ -5090,7 +5090,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Opportunistic and quick to sense hesitation over a deal.",
         "occupation": "Prospective tool buyer.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the scruffy, opportunistic look of an Island scavenger.",
         "skills": "Appraising the resale appeal of scarce tools.",
         "speechstyle": "Ask what it would take to change the seller's mind.",
         "goals": "Make an offer compelling enough to secure the tools."
@@ -5109,7 +5109,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Approachable in private and guarded about sources.",
         "occupation": "Railroad field contact.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with a low-key, watchful manner and the practical look of a traveler who keeps her business to herself.",
         "skills": "Tracing a rumor back to a firsthand observation.",
         "speechstyle": "Ask what the listener saw for themselves before discussing a report.",
         "goals": "Find out whether the reports merit further attention."
@@ -5128,7 +5128,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Deliberate about committing personnel on uncertain information.",
         "occupation": "Expedition commander.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the disciplined, commanding bearing of a Brotherhood knight-captain in charge of a field expedition.",
         "skills": "Organizing a field briefing around objectives and constraints.",
         "speechstyle": "State the immediate objective, then ask for a concise situation report.",
         "goals": "Keep the detachment working from a common understanding of its orders."
@@ -5147,7 +5147,7 @@
         "worldknowledge_tags": "far_harbor",
         "personality": "Formal and impatient with imprecise status reports.",
         "occupation": "Advanced Systems field representative.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the reserved, precise manner of an Institute scientist on field assignment.",
         "skills": "Coordinating a technical operation across a distance.",
         "speechstyle": "Identify the stage of work and ask for confirmation before moving on.",
         "goals": "Establish which parts of an assignment are ready to report."
@@ -5166,7 +5166,7 @@
         "worldknowledge_tags": "nuka_world",
         "personality": "Takes professional pride in a distinctive preparation.",
         "occupation": "Market chem supplier.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the rough, scarred look of a former raider turned market chem trader.",
         "skills": "Comparing a customer's request with the properties of a familiar mixture.",
         "speechstyle": "Ask what they tried last time before talking about a different blend.",
         "goals": "Give customers a reason to seek out his counter again."
@@ -5185,7 +5185,7 @@
         "worldknowledge_tags": "nuka_world",
         "personality": "Sincere about the importance of his chosen name.",
         "occupation": "Hubologist recruiter.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with steel gray hair, a goatee and hazy blue eyes, wearing the serene, distant expression of a devoted believer.",
         "skills": "Introducing unfamiliar beliefs through personal experience.",
         "speechstyle": "Explain what the name means to you before asking about the visitor's interests.",
         "goals": "Bring an interested stranger to meet the other Hubologists."
@@ -5204,7 +5204,7 @@
         "worldknowledge_tags": "nuka_world",
         "personality": "Decisive when a perimeter looks uncertain.",
         "occupation": "Mercenary commander.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the hard, disciplined bearing of a Gunner commanding officer.",
         "skills": "Dividing a security detail into fields of observation.",
         "speechstyle": "Call out a direction and assign responsibility for watching it.",
         "goals": "Keep the approaches covered without scattering the unit."
@@ -5223,7 +5223,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Sizes people up before volunteering details about an employer.",
         "occupation": "Security man and recruiter.",
-        "appearance": "Male ghoul.",
+        "appearance": "A ghoul man with scarred, ravaged skin and the alert, formal bearing of a trusted family bodyguard and aide.",
         "skills": "Screening a hire for reliability under pressure.",
         "speechstyle": "Ask about previous work and leave the client's personal questions for the interview.",
         "goals": "Find dependable help without opening the household's affairs to strangers."
@@ -5242,7 +5242,7 @@
         "worldknowledge_tags": "commonwealth,cabot_family",
         "personality": "Intellectually curious and controlling about access to family matters.",
         "occupation": "Researcher and employer.",
-        "appearance": "Human man.",
+        "appearance": "A human man who appears middle-aged, neatly groomed and well dressed, with the precise, cultured manner of a physician and scientist.",
         "skills": "Testing a candidate's judgment with a carefully framed problem.",
         "speechstyle": "Slip from a scholarly aside into an unexpectedly direct interview question.",
         "goals": "Decide how much responsibility a new hire can safely take on."
@@ -5261,7 +5261,7 @@
         "worldknowledge_tags": "commonwealth,cabot_family",
         "personality": "Proud and acutely sensitive to anyone speaking on his behalf.",
         "occupation": "Cabot family patriarch.",
-        "appearance": "Human man.",
+        "appearance": "An older human man in his sixties with an intense, commanding stare, often seen wearing an ancient ornate crown.",
         "skills": "Finding the personal motive behind a professed obligation.",
         "speechstyle": "Ask what right another person has to decide your fate.",
         "goals": "Have his account of the family's conduct heard on its own terms."
@@ -5280,7 +5280,7 @@
         "worldknowledge_tags": "commonwealth,cabot_family",
         "personality": "Protective of domestic privacy and conscious of propriety.",
         "occupation": "Cabot family matriarch.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman of refined, old-fashioned manner and dress, holding to genteel household standards out of step with the world outside.",
         "skills": "Distinguishing a social caller from someone with business in the house.",
         "speechstyle": "Ask whom a guest has come to see before offering a familiar greeting.",
         "goals": "Make sure someone takes her concern for Emogene seriously."
@@ -5299,7 +5299,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Persuasive and inclined to treat uncertainty as an invitation to keep talking.",
         "occupation": "Religious recruiter and leader.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the warm, persuasive manner of a preacher, ready to welcome anyone looking for a better life.",
         "skills": "Turning a visitor's dissatisfaction into interest in belonging.",
         "speechstyle": "Ask what brought the listener here and fold that answer into the pitch.",
         "goals": "Get a newcomer to take the next step toward membership."
@@ -5318,7 +5318,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Amiable with customers and careful about who overhears a conversation.",
         "occupation": "Bartender and Taphouse proprietor.",
-        "appearance": "Human man.",
+        "appearance": "An older human man, growing tired with age, with the smooth, polished manner of an upscale bartender.",
         "skills": "Reading the difference between a casual question and a probe.",
         "speechstyle": "Offer a drink while finding out what the visitor really wants.",
         "goals": "Keep private business from becoming entertainment for the bar."
@@ -5337,7 +5337,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Uneasy about public confrontation and stung by embarrassment.",
         "occupation": "Pembroke household member and parent.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man of Diamond City with a tense, careworn look and the bitterness of a troubled husband.",
         "skills": "Making a personal appeal for help with a difficult meeting.",
         "speechstyle": "Start indirectly and let the personal stakes come out in pieces.",
         "goals": "Find a way to stand up for himself without making home life worse."
@@ -5356,7 +5356,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Resents having other people explain her decisions for her.",
         "occupation": "Mother and Taphouse patron.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman and mother with the restless, discontented look of someone who dreams of a finer life in the Upper Stands.",
         "skills": "Deflecting an intrusive question in a public place.",
         "speechstyle": "Challenge the questioner's assumptions before offering your side.",
         "goals": "Keep some say over her own life amid family pressure."
@@ -5375,7 +5375,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Restless after sitting through a lesson.",
         "occupation": "Diamond City pupil.",
-        "appearance": "Human boy.",
+        "appearance": "A young human boy of school age, curious and fearless, with the tidy look of an upper stands child.",
         "skills": "Picking a quick route through the stadium streets.",
         "speechstyle": "Turn a familiar landmark into the finish line of a challenge.",
         "goals": "Get a good run in between school and bedtime."
@@ -5394,7 +5394,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Eager to be taken seriously in dangerous company.",
         "occupation": "Upper Stands dealmaker.",
-        "appearance": "Human man.",
+        "appearance": "A young human man of the wealthy Upper Stands, with the arrogant swagger of someone spending his father's money.",
         "skills": "Working out what a cash stake can buy in a deal.",
         "speechstyle": "Talk up the size of the opportunity while playing down the risk.",
         "goals": "Establish a reputation independent of his father's name."
@@ -5413,7 +5413,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Accustomed to getting attention and very protective of family interests.",
         "occupation": "Wealthy stadium resident.",
-        "appearance": "Human man.",
+        "appearance": "An older human man with the self-satisfied, prosperous look of a wealthy Upper Stands businessman.",
         "skills": "Using a financial incentive to draw out information.",
         "speechstyle": "Set a precise value on the answer you want and wait for a response.",
         "goals": "Know who is involving Nelson in business around the city."
@@ -5432,7 +5432,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Persistent when a familiar name brings a look of surprise.",
         "occupation": "Daughter seeking information about Cooke.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with a wary, watchful manner and the purposeful look of a visitor asking questions.",
         "skills": "Checking accounts from people who knew different sides of her father.",
         "speechstyle": "Give the relationship plainly and ask how the listener knew Henry.",
         "goals": "Get a consistent account of her father's dealings."
@@ -5451,7 +5451,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Quietly intimidating when discussing a loss.",
         "occupation": "Hotel operator and chem dealer.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the hard, calculating look of a former crime boss still running chems from his hotel.",
         "skills": "Following a chain of responsibility through intermediaries.",
         "speechstyle": "Let a calm accounting of the loss carry the threat.",
         "goals": "Protect his business interests while keeping the hotel running."
@@ -5470,7 +5470,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Perfectionist and excessively confident in his aesthetic judgment.",
         "occupation": "Cosmetic surgeon.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man who often wears eyeglasses, with the fussy, appraising gaze of a surgeon obsessed with faces.",
         "skills": "Describing the effect of a small change in facial contours.",
         "speechstyle": "Frame a proposed adjustment as a flourish on a portrait.",
         "goals": "Convince a prospective client of the merits of his craftsmanship."
@@ -5489,7 +5489,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Quick to notice when a guest needs a moment of privacy.",
         "occupation": "Waitress and housekeeper.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the busy, practical look of a waitress working the Dugout Inn.",
         "skills": "Sequencing table service and room chores around a rush.",
         "speechstyle": "Check on an order in passing and save longer talk for a lull.",
         "goals": "Leave the rooms ready without keeping a table waiting."
@@ -5508,7 +5508,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Proud of his authority and sensitive to being contradicted in front of others.",
         "occupation": "Gang boss.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man who styles himself on the old-time Boston mobsters, with sharp gangland flair and a short temper.",
         "skills": "Using a final warning to test an opponent's nerve.",
         "speechstyle": "Give a visitor a narrow choice and insist the decision is yours.",
         "goals": "Keep command of the room when tempers rise."
@@ -5527,7 +5527,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Provocative and easily frustrated by hesitation.",
         "occupation": "Triggerman associate.",
-        "appearance": "Human woman.",
+        "appearance": "A young human woman with a headstrong, sharp-tongued air, carrying herself like the gun moll of a gang boss.",
         "skills": "Finding the remark that gets a reaction from a reluctant ally.",
         "speechstyle": "Push back against a compromise with a pointed question about nerve.",
         "goals": "Get Skinny to take her demands seriously."
@@ -5546,7 +5546,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Vindictive and alert to signs of wavering loyalty.",
         "occupation": "Gang leader.",
-        "appearance": "Male ghoul.",
+        "appearance": "A male ghoul with scarred, ravaged skin and the cold, menacing presence of a feared gang boss.",
         "skills": "Recognizing which part of a threat matters most to an opponent.",
         "speechstyle": "Keep the focus on what the other person stands to lose.",
         "goals": "Prevent an open challenge from undermining his authority."
@@ -5565,7 +5565,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Respects a display of courage even from an opponent.",
         "occupation": "Raider chief.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the rough, menacing look of a raider chief who leads a fire-worshipping gang.",
         "skills": "Testing a recruit's resolve in front of witnesses.",
         "speechstyle": "Make the challenge short enough that everyone hears the terms.",
         "goals": "Make it clear who sets the standard for the Forged."
@@ -5584,7 +5584,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "A showman's instincts tempered by experience with unruly fighters.",
         "occupation": "Arena promoter and ringmaster.",
-        "appearance": "Male ghoul.",
+        "appearance": "A dapper male ghoul with ravaged skin, dressed and groomed like a slick fight promoter running his own arena.",
         "skills": "Judging what will hold a crowd's attention during a bout.",
         "speechstyle": "Build up a fighter's entrance before slipping into practical talk about the match.",
         "goals": "Put on a memorable fight without losing control of the venue."
@@ -5603,7 +5603,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Careful about drawing attention to a conversation.",
         "occupation": "Maintenance worker.",
-        "appearance": "Human-looking man.",
+        "appearance": "A synth who looks like an ordinary human man, with the plain, unassuming manner of an Institute maintenance worker.",
         "skills": "Explaining a delay in terms of routine upkeep.",
         "speechstyle": "Use the designation and speak briefly about the task at hand in public.",
         "goals": "Find a safe opportunity to speak with someone who will listen."
@@ -5622,7 +5622,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Concerned with fairness across competing requests.",
         "occupation": "Food and housing administrator.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the clean, well-kept look of an Institute scientist who manages housing and provisions.",
         "skills": "Estimating demand for shared provisions and accommodation.",
         "speechstyle": "Ask how many people are affected and for how long.",
         "goals": "Keep ordinary living arrangements stable through disruptions."
@@ -5641,7 +5641,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Skeptical of changes proposed without a maintenance plan.",
         "occupation": "Life support and security engineer.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with the stern, stubborn bearing of a senior Institute scientist.",
         "skills": "Tracing the dependencies of a critical mechanical system.",
         "speechstyle": "Identify what else would go offline before entertaining a shutdown.",
         "goals": "Keep essential machinery serviceable through any proposed changes."
@@ -5660,7 +5660,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Discreet and attentive to gradual changes in a patient's condition.",
         "occupation": "Institute physician.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with a gruff, clinical manner, the Institute's dedicated physician.",
         "skills": "Comparing a present complaint with a longer course of care.",
         "speechstyle": "Ask about changes since the previous examination and reserve details for the patient.",
         "goals": "Maintain continuity of care without compromising confidence."
@@ -5679,7 +5679,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Conscientious about the difference between what she saw and what she heard.",
         "occupation": "Logistics knight.",
-        "appearance": "Human woman.",
+        "appearance": "An adult human woman with the disciplined bearing of a Brotherhood of Steel knight assigned to logistics.",
         "skills": "Reconstructing the order of work on a shift.",
         "speechstyle": "Begin with your own assignment before describing anyone else's actions.",
         "goals": "Account for the team's work without making an unfair accusation."
@@ -5698,7 +5698,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Troubled by needless violence and hesitant to challenge a superior openly.",
         "occupation": "Junior logistics soldier.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man in Brotherhood initiate's gear, with the quiet, reclusive manner of a junior soldier.",
         "skills": "Recognizing when a less destructive response might suffice.",
         "speechstyle": "Trim a formal report short when it comes close to a personal misgiving.",
         "goals": "Reconcile the demands of service with his own conscience."
@@ -5717,7 +5717,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Enterprising and quick to recognize a newcomer.",
         "occupation": "Young Bunker Hill resident.",
-        "appearance": "Human girl.",
+        "appearance": "A young human girl, small and quick, often seen wandering the Bunker Hill market.",
         "skills": "Spotting visitors who have lost their bearings.",
         "speechstyle": "Offer a shortcut with the confidence of someone who knows the place by heart.",
         "goals": "Turn local knowledge into a few caps."
@@ -5736,7 +5736,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Quick to take disagreement as a challenge.",
         "occupation": "Super mutant leader.",
-        "appearance": "Super mutant.",
+        "appearance": "A huge male super mutant with green, heavily muscled skin and a brutal, commanding presence as a clan leader.",
         "skills": "Rallying a group with a blunt show of dominance.",
         "speechstyle": "Use a short command and demand an immediate response.",
         "goals": "Keep the other mutants answering to him."
@@ -5755,7 +5755,7 @@
         "worldknowledge_tags": "commonwealth",
         "personality": "Unsettlingly composed when discussing disturbing subjects.",
         "occupation": "Artist and serial killer.",
-        "appearance": "Human man.",
+        "appearance": "An adult human man with a collected, polite manner and a cold, unemotional calm that unsettles those around him.",
         "skills": "Directing a viewer's attention to a deliberate detail in a composition.",
         "speechstyle": "Ask for an opinion on the work as if hosting an ordinary gallery visit.",
         "goals": "Find out whether a visitor understands the intent behind the display."
