@@ -371,7 +371,11 @@ namespace synth {
         BglPositions::Read result;
         const auto lifetime = commonlib::save_context_store.lifetime();
         if (!lifetime) return std::nullopt;
-        result.playthroughId = commonlib::playthrough_id();
+        try {
+            result.playthroughId = commonlib::playthrough_id();
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
         for (std::size_t index = 0; index < targets.size(); ++index) {
             const auto& target = targets[index];
             if (!target.formId || target.formId == 0x14 || target.formId >= 0xFF000000u) return std::nullopt;
@@ -406,7 +410,12 @@ namespace synth {
             if (!BglPositions::validPosition(sample)) return std::nullopt;
             result.samples.push_back(std::move(sample));
         }
-        if (result.playthroughId != commonlib::playthrough_id() || lifetime != commonlib::save_context_store.lifetime()) return std::nullopt;
+        try {
+            if (result.playthroughId != commonlib::playthrough_id() || lifetime != commonlib::save_context_store.lifetime())
+                return std::nullopt;
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
         return result;
     }
 

@@ -156,6 +156,8 @@
     place-items: center;
     padding: 16px;
     background: var(--synth-dialog-backdrop);
+    backdrop-filter: blur(var(--synth-backdrop-blur, 4px));
+    -webkit-backdrop-filter: blur(var(--synth-backdrop-blur, 4px));
 }
 #plugins-shell .unsaved-dialog {
     width: min(440px, 100%);

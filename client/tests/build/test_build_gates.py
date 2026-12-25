@@ -2093,6 +2093,43 @@ console.log('js-runtime-ok');
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("js-runtime-ok", proc.stdout)
 
+    def test_flat_perception_avoids_buggy_commonlib_get_ni_av_object(self) -> None:
+        scan = read("src/fallout/flat/FlatPerceptionScan.cpp")
+        self.assertNotIn("GetNiAVObject(", scan)
+        self.assertIn("RE::bhkUtilFunctions::GetAVObjectFromBodyID", scan)
+        self.assertIn("bodyId.m_value >= 0x7FFFFFFFu", scan)
+        self.assertIn("world->m_bodyManager.m_bodies", scan)
+        self.assertIn("if (!argCell.GetbhkWorld()) return std::nullopt;", scan)
+        for folder in ("src/fallout/flat", "src/flat"):
+            for path in sorted((ROOT / folder).rglob("*")):
+                if path.is_file() and path.suffix in {".cpp", ".h", ".hpp"}:
+                    self.assertNotIn(
+                        "GetNiAVObject(",
+                        path.read_text(encoding="utf-8"),
+                        f"CommonLibF4 bhkPickData::GetNiAVObject (ID 2277764) faults on Flat: {path}",
+                    )
+
+    def test_prisma_backdrops_use_light_tint_and_slight_blur(self) -> None:
+        theme = read("Data/PrismaUI/views/SYNTH/theme/default.css")
+        self.assertIn("--synth-backdrop-blur:", theme)
+        self.assertIn("--synth-wheel-blur:", theme)
+        for token in (
+            "--synth-backdrop",
+            "--synth-wheel-backdrop",
+            "--synth-dialog-backdrop",
+            "--synth-dialog-backdrop-soft",
+        ):
+            match = re.search(rf"{re.escape(token)}:\s*rgba\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)", theme)
+            self.assertIsNotNone(match, f"{token} must use translucent rgba() tint")
+            self.assertLessEqual(float(match.group(1)), 0.30, f"{token} is too dark")
+        for css in (
+            "Data/PrismaUI/views/SYNTH/menu.css",
+            "Data/PrismaUI/views/SYNTH/confirmation.css",
+            "Data/PrismaUI/views/SYNTH/config_manager.css",
+            "Data/PrismaUI/views/SYNTH/plugins.css",
+        ):
+            self.assertIn("backdrop-filter: blur(", read(css), f"{css} missing subtle backdrop blur")
+
 
 if __name__ == "__main__":
     unittest.main()

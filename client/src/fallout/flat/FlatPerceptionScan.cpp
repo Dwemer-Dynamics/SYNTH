@@ -4,9 +4,13 @@
 
 #include "fallout/commonlib_capture.hpp"
 
+#include <RE/B/bhkUtilFunctions.h>
+#include <RE/H/hknpBSWorld.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <exception>
 #include <limits>
 #include <stdexcept>
@@ -39,10 +43,36 @@ namespace synth {
             return {argValue.x, argValue.y, argValue.z};
         }
 
+        // CommonLibF4's ID::bhkPickData::GetNiAVObject (2277764) resolves the two-argument
+        // overload expecting const hknpCollisionResult* in rdx and faults at +0x1878A02 reading
+        // [rdx+0x40]. Resolve via bhkUtilFunctions::GetAVObjectFromBodyID (2278085), matching
+        // the one-argument engine entry at ID 2277763 (+0x18789A0), with bounds validation on
+        // the physics world's body array before indexing.
+        RE::NiAVObject* pickHitObject(const RE::bhkPickData& argPick) noexcept {
+            static_assert(offsetof(RE::bhkPickData, result) == 0x60);
+            static_assert(offsetof(RE::bhkPickData, castWorld) == 0xC0);
+            static_assert(offsetof(RE::hknpCollisionResult, hitBodyInfo) == 0x40);
+            static_assert(offsetof(RE::hknpCollisionResult::BodyInfo, bodyId) == 0x00);
+            static_assert(sizeof(RE::hknpBSWorld) == 0x730);
+            static_assert(sizeof(RE::hknpBodyManager) == 0xC8);
+            if (!argPick.HasHit()) return nullptr;
+            const auto* world = argPick.castWorld.get();
+            if (!world) return nullptr;
+            const auto bodyId = argPick.result.hitBodyInfo.bodyId;
+            const auto bodyCount = world->m_bodyManager.m_bodies.size();
+            if (bodyId.m_value >= 0x7FFFFFFFu || bodyCount <= 0 ||
+                !world->m_bodyManager.m_bodies.data() ||
+                bodyId.m_value >= static_cast<std::uint32_t>(bodyCount)) {
+                return nullptr;
+            }
+            return RE::bhkUtilFunctions::GetAVObjectFromBodyID(world, bodyId);
+        }
+
         // A miss reaches the endpoint. A first hit must belong to this exact placed object's 3D tree.
         std::optional<bool> objectVisible(RE::TESObjectCELL& argCell, const RE::NiPoint3& argEye,
                                           const RE::NiPoint3& argTarget, RE::NiAVObject* argRoot,
                                           RE::NiAVObject* argObserver) {
+            if (!argCell.GetbhkWorld()) return std::nullopt;
             RE::bhkPickData pick;
             pick.SetStartEnd(argEye, argTarget);
             RE::CFilter filter{};
@@ -53,7 +83,7 @@ namespace synth {
             if (!pick.HasHit()) return true;
             const auto fraction = pick.GetHitFraction();
             if (!std::isfinite(fraction) || fraction < 0.0F || fraction > 1.0F) return std::nullopt;
-            auto* hit = pick.GetNiAVObject();
+            auto* hit = pickHitObject(pick);
             if (!hit) return std::nullopt;
             for (unsigned depth = 0; hit && depth < 64; ++depth, hit = hit->parent) {
                 // A ray stopped by the observer cannot establish what lies beyond it.

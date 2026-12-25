@@ -31,10 +31,12 @@
     --synth-panel-strong: rgba(1, 8, 4, .95);
     --synth-panel-soft: #020c06;
     --synth-panel-raised: #03120a;
-    --synth-backdrop: #000a04d9;
-    --synth-wheel-backdrop: rgba(0, 5, 2, .58);
-    --synth-dialog-backdrop: rgba(0, 4, 2, .72);
-    --synth-dialog-backdrop-soft: rgba(0, 4, 2, .66);
+    --synth-backdrop: rgba(0, 10, 4, .18);
+    --synth-wheel-backdrop: rgba(0, 6, 3, .14);
+    --synth-dialog-backdrop: rgba(0, 6, 3, .24);
+    --synth-dialog-backdrop-soft: rgba(0, 6, 3, .20);
+    --synth-backdrop-blur: 4px;
+    --synth-wheel-blur: 3px;
     --synth-portrait: #04180c;
     --synth-button-top: #293931;
     --synth-button-bottom: #18231e;
