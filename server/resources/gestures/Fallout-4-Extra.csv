@@ -1,3 +1,4 @@
 id,name,category,mod,animation,gender,enabled
 FO4_IdlePointing,Pointing,point_far,Fallout4.esm,0013A445,any,true
 FO4_IdleLookUpInspecting,Look up and inspect,hand_on_chin,Fallout4.esm,00165773,any,true
+FO4_NewscasterPoseB,Newscaster talking,explain,Fallout4.esm,00218567,any,true
