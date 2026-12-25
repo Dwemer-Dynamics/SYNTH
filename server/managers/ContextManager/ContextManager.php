@@ -49,6 +49,9 @@ final class ContextManager
         if ($vicinity['about'] !== '') $situation['location_about'] = $vicinity['about'];
         if ($vicinity['near'] !== '') $situation['nearby'] = $vicinity['near'];
         if ($vicinity['named'] !== '') $situation['named_place'] = $vicinity['named'];
+        // The settlement the player is in (context.settlements.v1): its name and workshop ratings.
+        $settlement = \Synth\Managers\WorldManager\SettlementContext::promptLine(is_array($payload) ? $payload : null);
+        if ($settlement !== '') $situation['settlement'] = $settlement;
         // Only this snapshot's rows for the exact player and responder; never a name match or an older value.
         $situation['condition'] = \synth_condition_prompt(is_array($payload) ? $payload : [],
             is_array($request->context['player'] ?? null) ? $request->context['player'] : [],

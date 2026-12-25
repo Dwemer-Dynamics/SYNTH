@@ -184,6 +184,9 @@ public:
     void set_ways_out_provider(ContextPublication::WaysOutProvider provider) {
         context_.set_ways_out_provider(std::move(provider));
     }
+    void set_settlements_provider(ContextPublication::SettlementsProvider provider) {
+        context_.set_settlements_provider(std::move(provider));
+    }
 
     // Return greetings queue (game thread): queued when an NPC returns after separation and drained
     // once LOS, distance, idle state and load grace permit.
@@ -269,7 +272,7 @@ public:
                           configuration_.vr_context.hypnosis,
                           configuration_.vr_context.detail_events && core::vr_native_context::detail_events.load(),
                           configuration_.vr_context.location_catalog && core::vr_native_context::location_catalog.load(),
-                          core::vr_native_context::object_npcs.load()),
+                          core::vr_native_context::object_npcs.load(), true),
                       .request_timeout_ms = SynthClient::effective_llm_reply_timeout_ms(
                           configuration_.behavior.ai_response_timeout_seconds * 1000U),
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
@@ -1476,6 +1479,7 @@ public:
     [[nodiscard]] bool observed_dialogue_ready() const noexcept { return observations_.observed_dialogue_ready(); }
     [[nodiscard]] bool dialogue_topic_ready() const noexcept { return client_.dialogue_topic_ready(); }
     [[nodiscard]] bool nearby_equipment_ready() const noexcept { return client_.nearby_equipment_ready(); }
+    [[nodiscard]] bool settlements_ready() const noexcept { return client_.settlements_ready(); }
     [[nodiscard]] bool observed_dialogue_capture_ready() const noexcept { return observations_.observed_dialogue_capture_ready(); }
     [[nodiscard]] std::uint64_t dropped_observed_dialogue() const noexcept { return observations_.dropped_observed_dialogue(); }
     [[nodiscard]] std::uint64_t next_observed_dialogue_serial() noexcept { return observations_.next_observed_dialogue_serial(); }

@@ -893,6 +893,12 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
 #else
         return FlatNpcAction::apply(*actor, request);
 #endif
+    case runtime::RuntimeActionName::send_to_settlement:
+#if defined(SYNTH_WITH_F4SEVR)
+        return {runtime::RuntimeActionStatus::unsupported_runtime, "Send To Settlement requires the flat adapter"};
+#else
+        return FlatNpcAction::apply(*actor, request);
+#endif
     case runtime::RuntimeActionName::interact_recipe:
 #if defined(SYNTH_WITH_F4SEVR)
         return {runtime::RuntimeActionStatus::unsupported_runtime, "Interact Recipe requires the flat adapter"};

@@ -821,6 +821,10 @@
       "$comment": "context.item_effects.v1 (flat): equipped weapon and armor rows of later actor states may carry mod_form_ids",
       "const": true
     },
+    "settlements": {
+      "$comment": "context.settlements.v1 (flat and VR): later contexts may carry the player's settlements",
+      "const": true
+    },
     "isolated_render": {
       "$comment": "synth.isolated_render.v1 grants flat manual NPC portraits only",
       "const": true

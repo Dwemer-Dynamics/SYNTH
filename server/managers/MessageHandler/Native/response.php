@@ -438,6 +438,15 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     $place = $capability === 'action.go_to_place'
         ? \Synth\Managers\NpcTaskManager\NpcTaskActions::wireArguments($db, $actor, $targetName) : null;
     if ($capability === 'action.go_to_place' && $place === null) return null;
+    // Send_To_Settlement names one settlement the player owns in this turn's context; the game gets its location, never a
+    // free name, and checks ownership and the settler rules again itself.
+    if ($capability === \Synth\Managers\WorldManager\SettlementContext::ACTION_CAPABILITY) {
+        if (!\Synth\Managers\WorldManager\SettlementContext::actionSupported($event)) return null;
+        $captured = $captured ?? synth_protocol_current_context($db, $event);
+        $place = \Synth\Managers\WorldManager\SettlementContext::wireArguments(
+            is_array($captured['payload'] ?? null) ? $captured['payload'] : null, $targetName);
+        if ($place === null) return null;
+    }
     // Interact_Recipe names one switched-on recipe; the game gets that recipe's stored steps, never a free effect.
     $recipe = $capability === \Synth\Managers\ActionsManager\InteractRecipe::CAPABILITY
         ? \Synth\Managers\ActionsManager\InteractRecipe::wireArguments($db, $targetName) : null;
@@ -1005,6 +1014,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && in_array('context.item_effects.v1', $event['capabilities'] ?? [], true)) $statusPayload['item_effects'] = true;
+    // The player's settlements (context.settlements.v1): a flat or VR v2 init that listed it may add them to later contexts.
+    if (($event['type'] ?? '') === 'init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && \Synth\Managers\WorldManager\SettlementContext::supported($event)) $statusPayload['settlements'] = true;
     if (\Synth\Managers\VisualContext\CaptureProcessor::supportsIsolatedRender($event, $status)) {
         $statusPayload['isolated_render'] = true;
     }

@@ -89,7 +89,7 @@ def canonical(data, vr=False):
             'CurrentNpcAction', 'FinishedNpcAction', 'ComeCloserByFormId', 'MoveToActorByFormIds', 'SurrenderByFormId', 'ReturnHomeByFormIds',
             'SleepByFormIds', 'MakeFollowerByFormId', 'PickupByFormIds', 'MeetArriveByFormIds', 'CurrentTravel',
             'FinishedTravel', 'TravelByFormIds', 'GestureByFormIds', 'RoomWatch', 'ObserveRoom', 'CurrentCreation', 'FinishedCreation',
-            'CreateCharacterByFormIds'}
+            'CreateCharacterByFormIds', 'FinishedSettlementMove', 'SendToSettlementByFormIds'}
     if not required.issubset(strings) or (vr and 'ApplyByFormIds' in strings):
         raise ValueError('missing wait entry points')
     header = data[:8] + bytes(8)
