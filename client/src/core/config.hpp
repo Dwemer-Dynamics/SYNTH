@@ -252,7 +252,7 @@ struct VrFrikConfig {
 // Fallout 4 VR context from native addresses that are verified but never run in a headset: off until opted in.
 struct VrContextConfig {
     bool operator==(const VrContextConfig&) const = default;
-    bool reading_text{};      // Book, magazine, terminal and terminal holotape text read from verified VR forms/menus.
+    bool reading_text{};      // Book, magazine, terminal and holotape text read from verified VR forms/menus.
     bool save_rollback{};     // The Keep or Delete question in the game's message box after loading an older save.
     bool combat_awareness{};  // Combat contacts, enemy awareness and Attack from mapped native IDs.
     bool detail_events{};     // Lock, terminal hack, crafting, settlement building, perks, illness, addiction and pickups.

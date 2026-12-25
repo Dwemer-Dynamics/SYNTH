@@ -111,13 +111,22 @@ final class ReadingEvent
     }
 
     /**
-     * Writes the sentence the prompt history shows, quoting the game text as content.
+     * Writes the sentence the prompt history shows, quoting the game text as content. A holotape is played, not read: its
+     * text is the transcript its forms hold, and one with none (a sound-only tape or a Pip-Boy game) is its title alone.
      *
      * @param array<string, mixed> $reading A validated reading.
      * @param string $playerName The player's display name, already stripped of the people separator.
      */
     public static function describe(array $reading, string $playerName): string
     {
+        if ($reading['kind'] === 'holotape') {
+            $text = $playerName . ' played the holotape "' . self::quote($reading['title']) . '".';
+            if (!array_key_exists('text', $reading)) {
+                return $text;
+            }
+            return $text . ' Its recording says: "' . self::quote($reading['text']) . '"'
+                . ($reading['text_truncated'] ? ' [text truncated]' : '');
+        }
         $text = $playerName . ' read the ' . $reading['kind'] . ' "' . self::quote($reading['title']) . '".';
         if (array_key_exists('text', $reading)) {
             return $text . ' It reads: "' . self::quote($reading['text']) . '"'

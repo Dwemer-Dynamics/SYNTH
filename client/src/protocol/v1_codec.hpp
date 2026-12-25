@@ -377,7 +377,7 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool actor_resurrections{};
     bool observed_deaths{};
     bool vr_player_events{};
-    // context.vr_reading_text.v1 (VR 1.2.72): book, magazine, terminal and terminal holotape text, with the reading grant.
+    // context.vr_reading_text.v1 (VR 1.2.72): book, magazine, terminal and holotape text, with the reading grant.
     bool vr_reading_text{};
     // context.world_events.vr_detail.v1 (VR 1.2.72): lock, terminal hack, craft, settlement built, perk, illness, addiction, pickup and cleared events.
     bool vr_detail_events{};
