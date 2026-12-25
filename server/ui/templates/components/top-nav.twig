@@ -13,7 +13,7 @@
 {% import _self as top %}
 <div class="synth-navbar-wrapper"><nav class="synth-navbar synth-top-nav" aria-label="Main navigation">
     {% include 'components/distro-assistant.twig' %}
-    <a class="synth-top-brand" href="{{ ui_base_path|e }}/?section=home" title="SYNTH Home"><img src="{{ ui_base_path|e }}/images/synth-navbar.png" alt="SYNTH Home" width="40" height="40"><span class="synth-brand-wordmark" aria-hidden="true">SYNTH{{ synth_dev_build|default(false) ? ' DEV' : '' }}</span></a>
+    <a class="synth-top-brand" href="{{ ui_base_path|e }}/?section=home" title="SYNTH Home"><img src="{{ ui_base_path|e }}/images/synth-navbar.png" alt="SYNTH Home" width="46" height="46"><span class="synth-brand-wordmark" aria-hidden="true">SYNTH{{ synth_dev_build|default(false) ? ' DEV' : '' }}</span></a>
     <ul class="synth-top-menus">
 {% for menu in nav.menus %}
         <li>{{ top.menu(menu, menu.key == nav_menu ? nav_current : null, menu.key == nav_menu, ui_base_path, scope, loop.index0 >= 1 ? 'synth-top-panel-end' : '') }}</li>
