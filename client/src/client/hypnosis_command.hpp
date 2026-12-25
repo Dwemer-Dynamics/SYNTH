@@ -65,28 +65,30 @@ public:
     HypnosisCommand(const HypnosisCommand&) = delete;
     HypnosisCommand& operator=(const HypnosisCommand&) = delete;
 
-    // `/hypnosis undo`, or `/hypnosis ` and an instruction of 1 to 500 characters of UTF-8 text without control characters.
-    // Anything else starting with the `/hypnosis` word is malformed; text that does not is not a command.
-    [[nodiscard]] static std::optional<Command> parse(std::string_view text) {
-        constexpr std::string_view space{" \t\r\n\v\f"}, token{"/hypnosis"};
-        const auto begin = text.find_first_not_of(space);
-        if (begin == std::string_view::npos) return std::nullopt;
-        text = text.substr(begin, text.find_last_not_of(space) - begin + 1);
-        if (!text.starts_with(token) || (text.size() > token.size() && space.find(text[token.size()]) == std::string_view::npos))
-            return std::nullopt;
-        auto rest = text.substr(token.size());
-        const auto start = rest.find_first_not_of(space);
-        rest = start == std::string_view::npos ? std::string_view{} : rest.substr(start);
-        if (rest == "undo") return Command{Kind::undo, {}};
-        if (rest.empty() || !json::detail::valid_utf8(rest)) return Command{};
+    // Validate one direct UI instruction (1 to 500 UTF-8 characters without control characters).
+    [[nodiscard]] static Command make_apply_command(std::string_view instruction) {
+        constexpr std::string_view space{" \t\r\n\v\f"};
+        const auto begin = instruction.find_first_not_of(space);
+        if (begin == std::string_view::npos) return Command{};
+        const auto trimmed = instruction.substr(begin, instruction.find_last_not_of(space) - begin + 1);
+        if (trimmed.empty() || !json::detail::valid_utf8(trimmed)) return Command{};
         std::size_t characters{};
-        for (const auto ch : rest) {
+        for (const auto ch : trimmed) {
             const auto byte = static_cast<unsigned char>(ch);
             if (byte < 0x20 || byte == 0x7F) return Command{};
             if ((byte & 0xC0) != 0x80) ++characters;
         }
         if (characters > max_instruction_characters) return Command{};
-        return Command{Kind::apply, std::string{rest}};
+        return Command{Kind::apply, std::string{trimmed}};
+    }
+
+    // Direct native UI entry points (no `/hypnosis` chat string parsing).
+    void apply(Snapshot snapshot, std::string_view instruction, std::optional<protocol_native::Identity> actor) {
+        start(std::move(snapshot), make_apply_command(instruction), std::move(actor));
+    }
+
+    void undo(Snapshot snapshot) {
+        start(std::move(snapshot), Command{Kind::undo, {}}, std::nullopt);
     }
 
     // Game thread: start one confirmed request for `actor`, the NPC an ordinary typed turn would address now. The
@@ -94,7 +96,7 @@ public:
     void start(Snapshot snapshot, Command command, std::optional<protocol_native::Identity> actor) {
         std::string refusal;
         if (command.kind == Kind::malformed)
-            refusal = "Use /hypnosis <instruction> (up to 500 characters) or /hypnosis undo";
+            refusal = "Hypnosis instruction must be 1 to 500 characters";
         else if (!client_.uses_npc_hypnosis_contract() || !actions::confirm::prompt().installed())
             refusal = "SYNTH Hypnosis is not available in this game version";
         else if (!client_.npc_hypnosis_ready() || terminal_.load(std::memory_order_acquire))
@@ -220,7 +222,7 @@ private:
             }
             if (!result->undo) return name + " is unchanged; the answer matched the current profile";
             last_ = Applied{actor, *result->undo};
-            return name + " was hypnotised. /hypnosis undo puts the old profile back";
+            return name + " was hypnotised. Use Undo Hypnosis in the menu to restore the previous profile";
         }
         const auto code = status ? std::string_view{status->code} : std::string_view{};
         if (code == "disabled") return "SYNTH Hypnosis is off. Turn on NPC Hypnosis in the server Settings";

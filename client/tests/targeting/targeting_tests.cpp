@@ -244,7 +244,7 @@ int main() {
             const auto at=core::SnapshotClock::now();
             AmbientState dead,no_area,other_save;dead.alive=false;dead.life="dead";no_area.area=false;other_save.save="other-save";
             const auto piper=ambient_actor(0x2F1,{150,0,0}),nick=ambient_actor(0x2F2,{200,0,0});
-            const auto scene=ambient_scene({ambient_actor(0x2F3,{1000,0,0}),ambient_actor(0x2F4,{200.01,0,0}),
+            const auto scene=ambient_scene({ambient_actor(0x2F3,{1000,0,0}),ambient_actor(0x2F4,{400.0,0,0}),
                 ambient_actor(0x2F5,{50,0,0},dead),ambient_actor(0x2F6,{60,0,0},no_area),
                 ambient_actor(0x2F7,{70,0,0},other_save),nick,piper},at);
             const auto ids=[](const auto& packet){std::vector<std::uint32_t> out;
@@ -269,7 +269,7 @@ int main() {
                     bool rejected{};
                     try{(void)targeting::context_participants(scene,1050,selected_id(refused),mode);}
                     catch(const std::invalid_argument&){rejected=true;}
-                    CHECK(rejected); // Out of 200, dead, no area proof, foreign save or absent: fail closed.
+                    CHECK(rejected); // Out of proportional Whisper/Close range, dead, no area proof, foreign save or absent: fail closed.
                 }
             }
             CHECK(ids(targeting::context_participants(scene,1050,selected_id(0x2F6)))==
@@ -284,16 +284,16 @@ int main() {
             CHECK((ids(targeting::context_participants(walls,1050,selected_id(0x2FA)))==
                 std::vector<std::uint32_t>{0x2FA,0x2FB,0x2FD,0x2FC}));
             CHECK(ids(targeting::context_participants(walls,2100,{},"SHOUT")).size()==4); // Inside half of the Shout range.
-            // Simulated VR geometry only: the HMD leans 100 units toward an actor the body cannot reach in 200.
-            const auto hmd=core::TimedPose{pose({100,0,0}),at,50ms,4};
-            const auto vr=ambient_scene({ambient_actor(0x2F8,{250,0,0}),ambient_actor(0x2F9,{-200,0,0})},
+            // Simulated VR geometry only: the HMD leans 200 units toward an actor the body cannot reach in Whisper/Close range.
+            const auto hmd=core::TimedPose{pose({200,0,0}),at,50ms,4};
+            const auto vr=ambient_scene({ambient_actor(0x2F8,{450,0,0}),ambient_actor(0x2F9,{-200,0,0})},
                 at,core::RuntimeVariant::vr,hmd);
             const auto any=[](const core::ActorSnapshot&){return true;};
             const auto body_within=[&](const core::ActorSnapshot& actor){
-                return targeting::distance(vr.player_pose().position(),actor.position())<=200;};
+                return targeting::distance(vr.player_pose().position(),actor.position())<=367.5;};
             const context::PlaythroughIdentity vr_save{"save-a"};
-            CHECK(targeting::select_conversation(vr,vr_save,at,{200,75},any,any).target->identity().form().form_id()==0x2F8);
-            CHECK(!targeting::select_conversation(vr,vr_save,at,{200,75},body_within,body_within).target);
+            CHECK(targeting::select_conversation(vr,vr_save,at,{367.5,75},any,any).target->identity().form().form_id()==0x2F8);
+            CHECK(!targeting::select_conversation(vr,vr_save,at,{367.5,75},body_within,body_within).target);
             for(const auto mode:{"WHISPER","CLOSE"}) {
                 bool rejected{};
                 try{(void)targeting::context_participants(vr,1050,selected_id(0x2F8),mode);}
@@ -411,10 +411,18 @@ int main() {
         CHECK(!targeting::automatic_actor_class_supported("FeralGhoulRace",false));
         CHECK(!targeting::automatic_actor_class_supported("DogmeatRace",false));
         CHECK(targeting::automatic_actor_class_supported("DogmeatRace",true));
-        CHECK(targeting::conversation_range(1050, "STANDARD") == 1050);
-        CHECK(targeting::conversation_range(1050, "SHOUT") == 2100);
-        CHECK(targeting::conversation_range(1050, "WHISPER") == 200);
-        CHECK(targeting::conversation_range(1750, "CLOSE") == 200);
+        CHECK(targeting::conversation_range(1050, "STANDARD") == 1050.0);
+        CHECK(targeting::conversation_range(1050, "SHOUT") == 2100.0);
+        CHECK(std::abs(targeting::conversation_range(1050, "WHISPER") - 367.5) < 1e-6);
+        CHECK(std::abs(targeting::conversation_range(1750, "CLOSE") - 350.0) < 1e-6);
+        CHECK(std::abs(targeting::conversation_range(1050, "STANDARD", true) - 525.0) < 1e-6);
+        CHECK(std::abs(targeting::conversation_range(1050, "WHISPER", true) - 183.75) < 1e-6);
+        CHECK(std::abs(targeting::conversation_range(1050, "SHOUT", true) - 1050.0) < 1e-6);
+        // Wall-occlusion halving in player_speech_audible: inside half range always audible; beyond half requires LOS.
+        CHECK(targeting::player_speech_audible(1000, 500, false));
+        CHECK(!targeting::player_speech_audible(1000, 501, false));
+        CHECK(targeting::player_speech_audible(1000, 900, true));
+        CHECK(targeting::player_speech_audible(1000, 900, std::nullopt));
         CHECK(targeting::nearby_conversation_audible(1050, 784, 784, std::nullopt));
         CHECK(!targeting::nearby_conversation_audible(1050, 784, 785, std::nullopt));
         CHECK(targeting::nearby_conversation_audible(1050, 784, 900, true));

@@ -67,6 +67,17 @@ class FlatDrunkStumble final {
         }
     }
 
+    // Allow bipedal humanoid races (Human, Ghoul, Synth — e.g. Hancock, Nick Valentine) via ActorTypeNPC
+    // keyword instead of restricting strictly to 0x13746 HumanRace.
+    [[nodiscard]] static bool is_bipedal_humanoid(const RE::Actor& actor) {
+        if (!actor.race) return false;
+        if (actor.race->HasKeywordString("ActorTypeNPC")) return true;
+        if (const auto* npc = actor.GetNPC(); npc && npc->HasKeywordString("ActorTypeNPC")) return true;
+        const auto race_id = actor.race->GetFormID();
+        return race_id == 0x00013746U || race_id == 0x000EAFB6U || // HumanRace, GhoulRace
+               race_id == 0x000E8D09U || race_id == 0x0010BD65U;   // SynthGen1Race, SynthGen2Race
+    }
+
     // The reviewed Fallout4.esm standing idle only. Leave combat, movement, scenes and other idles alone.
     static void attempt(RE::Actor& actor, RE::PlayerCharacter& player) {
         const auto* process = actor.currentProcess ? actor.currentProcess->middleHigh : nullptr;
@@ -137,7 +148,7 @@ public:
             auto* actor = RE::TESForm::GetFormByID<RE::Actor>(owner.form_id);
             if (!player || owner.session.is_cancelled() || ticks >= entry.until || save != owner.playthrough_id ||
                 !actor || actor == player || actor->IsDeleted() || actor->IsDisabled() || actor->IsDead(false) ||
-                !actor->Get3D() || !actor->race || actor->race->GetFormID() != 0x13746 ||
+                !actor->Get3D() || !is_bipedal_humanoid(*actor) ||
                 !plugin_name_equal(origin_plugin(*actor), owner.origin_plugin)) {
                 it = entries_.erase(it);
                 continue;

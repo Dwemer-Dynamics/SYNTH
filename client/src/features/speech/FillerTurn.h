@@ -18,6 +18,7 @@ class FillerTurn final {
     core::CancellationSource stop;
     std::string key;
     Clock::time_point submitted{Clock::now()};
+    Clock::time_point due{};
     std::atomic_bool attempted{}, ready{};
     Samples samples;
 
@@ -31,7 +32,7 @@ class FillerTurn final {
 
 public:
     const core::CancellationToken token{stop.token()};
-    const Clock::time_point deadline{submitted + std::chrono::seconds{3}};
+    const Clock::time_point deadline{submitted + std::chrono::seconds{4}};
 
     static std::shared_ptr<FillerTurn> prepare(std::string_view argWire, std::string_view argSession,
         std::string_view argRequest, std::string_view argTurn, std::uint64_t argSequence,

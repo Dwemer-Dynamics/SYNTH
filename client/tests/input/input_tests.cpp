@@ -5,6 +5,9 @@
 #include "integration/papyrus_requests.hpp"
 #include "client/social_task_input.hpp"
 #include "client/private_narrator.hpp"
+#include "client/hypnosis_command.hpp"
+#include "client/named_place_command.hpp"
+#include "client/object_npcs.hpp"
 #include "client/menu_bridge_codec.hpp"
 #include <filesystem>
 #include <fstream>
@@ -19,9 +22,16 @@ static_assert(sizeof(SynthExternalRequestV1)==1032 && offsetof(SynthExternalRequ
               offsetof(SynthExternalRequestV1,text)==24 && sizeof(SynthExternalAPIV1)==24);
 #define CHECK(x) do { if (!(x)) throw std::runtime_error{#x}; } while(false)
 int main() try {
-    CHECK(!synth::client::PrivateNarrator::parse("ordinary NPC text"));
-    CHECK(synth::client::PrivateNarrator::parse("/narrator select 1")->command == synth::client::PrivateNarrator::Command::select);
-    CHECK(synth::client::PrivateNarrator::parse("/narrator cancel")->command == synth::client::PrivateNarrator::Command::cancel);
+    // Direct native builders replace invented `/slash` chat command parsing.
+    CHECK(synth::client::HypnosisCommand::make_apply_command("be cheerful").kind ==
+          synth::client::HypnosisCommand::Kind::apply);
+    CHECK(synth::client::HypnosisCommand::make_apply_command("   ").kind ==
+          synth::client::HypnosisCommand::Kind::malformed);
+    CHECK(!synth::client::NamedPlaceCommand::make_command("Red Rocket", "Old gas station").help);
+    CHECK(synth::client::NamedPlaceCommand::make_command("", "Missing name").help);
+    const auto obj_ok = synth::client::ObjectNpcs::menu_command("Skully", "Grinning skull", true, "maleboston");
+    CHECK(obj_ok && !obj_ok->malformed);
+    CHECK(!synth::client::ObjectNpcs::menu_command("", "Missing name", false, "").has_value());
     {
         std::ifstream stream{std::filesystem::path{__FILE__}.parent_path()/"social-task-commands.json"};
         CHECK(stream.good());

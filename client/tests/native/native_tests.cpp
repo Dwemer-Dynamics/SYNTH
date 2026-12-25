@@ -9,12 +9,20 @@
 #define NOMINMAX
 #endif
 #include "client/context_publication.hpp"
+#include "client/isolated_portrait.hpp"
+#include "client/player_dialogue.hpp"
+#include "client/visual_capture.hpp"
 #include "net/winhttp_notify_transport.hpp"
 #endif
+#include "client/auto_portraits.hpp"
+#include "client/conversation_holds.hpp"
 #include "client/object_npcs.hpp"
 #include "client/order_action.hpp"
 #include "client/private_narrator.hpp"
 #include "client/synth_client.hpp"
+#include "features/speech/FillerAdmission.h"
+#include "features/speech/OpenMicRules.h"
+#include "features/speech/VoiceMuteHold.h"
 #include "core/cancellation.hpp"
 #include "core/config.hpp"
 #include "core/event_witness.hpp"
@@ -691,41 +699,27 @@ void test_object_npc_parse_and_privacy() {
     namespace protocol_native = synth::protocol_native;
     namespace tasks = synth::tasks;
 
-    // 1. Parse existing syntax and new optional leading flags.
-    CHECK(!ObjectNpcs::parse("hello world").has_value());
-    CHECK(!ObjectNpcs::parse("/npcstuff make Foo").has_value());
-
-    const auto plain = ObjectNpcs::parse("/npc make Skully | A grinning skull");
+    // 1. Validate direct native Item NPC UI command builder (no `/npc make` chat parser).
+    const auto plain = ObjectNpcs::menu_command("Skully", "A grinning skull", false, "");
     CHECK(plain && !plain->malformed && plain->name == "Skully" && plain->bio == "A grinning skull" &&
           !plain->is_private && plain->voice_id.empty());
 
-    const auto priv_only = ObjectNpcs::parse("/npc make --private Quiet Skull | Only I hear you");
+    const auto priv_only = ObjectNpcs::menu_command("Quiet Skull", "Only I hear you", true, "");
     CHECK(priv_only && !priv_only->malformed && priv_only->name == "Quiet Skull" &&
           priv_only->bio == "Only I hear you" && priv_only->is_private && priv_only->voice_id.empty());
 
-    const auto voice_only = ObjectNpcs::parse("/npc make --voice maleboston Boston Skull");
+    const auto voice_only = ObjectNpcs::menu_command("Boston Skull", "", false, "maleboston");
     CHECK(voice_only && !voice_only->malformed && voice_only->name == "Boston Skull" &&
           voice_only->bio.empty() && !voice_only->is_private && voice_only->voice_id == "maleboston");
 
-    const auto both_ci = ObjectNpcs::parse("/npc make --VOICE FemaleRough --PRIVATE Rusty Tin | Secret tin");
+    const auto both_ci = ObjectNpcs::menu_command("Rusty Tin", "Secret tin", true, "FemaleRough");
     CHECK(both_ci && !both_ci->malformed && both_ci->name == "Rusty Tin" &&
           both_ci->bio == "Secret tin" && both_ci->is_private && both_ci->voice_id == "FemaleRough");
 
-    for (const std::string_view bad : {
-             std::string_view{"/npc"},
-             std::string_view{"/npc make"},
-             std::string_view{"/npc make --private"},
-             std::string_view{"/npc make --private | bio only"},
-             std::string_view{"/npc make --private --private Skully"},
-             std::string_view{"/npc make --voice"},
-             std::string_view{"/npc make --voice --private Skully"},
-             std::string_view{"/npc make --voice bad..id Skully"},
-             std::string_view{"/npc make --voice maleboston --voice maleold Skully"},
-             std::string_view{"/npc make --unknown Skully"},
-         }) {
-        const auto parsed = ObjectNpcs::parse(bad);
-        CHECK(parsed && parsed->malformed);
-    }
+    CHECK(!ObjectNpcs::menu_command("", "bio only", true, "").has_value());
+    CHECK(!ObjectNpcs::menu_command("   ", "", false, "").has_value());
+    CHECK(!ObjectNpcs::menu_command("Skully", "", false, "bad..id").has_value());
+    CHECK(!ObjectNpcs::menu_command("Skully", "", false, "bad/voice").has_value());
 
     // 2. End-to-end ObjectNpcs registration + list hydration + aimed/locate/is_private_actor.
     class ObjectNpcWireStub final : public client::IHttpTransport {
@@ -1081,7 +1075,7 @@ void test_object_npc_travel_drop_and_settings_refresh() {
     // 3. Registration invokes creation hook on pump() and stores record.
     const auto initial_world = make_snapshot({}, {
         make_world_item(0x0001F2A3U, "Fallout4.esm", 0x00059B02U, "Skull", 85.0, true)});
-    const auto cmd = ObjectNpcs::parse("/npc make Skully | A talkative skull");
+    const auto cmd = ObjectNpcs::menu_command("Skully", "A talkative skull", false, "");
     CHECK(cmd && !cmd->malformed);
     object_npcs.make(initial_world, *cmd, {});
     wait_idle();
@@ -1804,9 +1798,9 @@ void test_object_npc_all_kinds_presence_lifecycle_and_cancel() {
         created_ref = ref_id;
         if (prev_out && prev_out->empty()) *prev_out = "Vault-Tec Terminal";
     });
-    // /npc make works on the 500u aimed terminal (not rejected as non-item!).
-    const auto make_cmd = ObjectNpcs::parse("/npc make Console Nine | Helpful vault computer");
-    CHECK(make_cmd.has_value() && !make_cmd->malformed);
+    // Direct Item NPC creation works on the 500u aimed terminal (not rejected as non-item!).
+    const auto make_cmd = ObjectNpcs::menu_command("Console Nine", "Helpful vault computer", false, "");
+    CHECK(make_cmd && !make_cmd->malformed);
     object_npcs.make(all_snap, *make_cmd, {});
     for (int i = 0; i < 40 && notices.empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds{5});
     CHECK(!notices.empty() && notices.back().find("Console Nine") != std::string::npos);
@@ -2598,11 +2592,7 @@ void test_a108_4_vr_talking_objects_and_diary_audio() {
         CHECK(protocol_native::text(parsed_reg, "type") == "npc_add");
     }
 
-    // 3. PrivateNarrator: /narrator update parses to update_profile; /narrator object guides player to Item NPCs.
-    const auto update_cmd = client::PrivateNarrator::parse("/narrator update");
-    CHECK(update_cmd.has_value() && update_cmd->command == client::PrivateNarrator::Command::update_profile);
-    const auto retired_cmd = client::PrivateNarrator::parse("/narrator object");
-    CHECK(retired_cmd.has_value() && retired_cmd->command == client::PrivateNarrator::Command::object);
+    // 3. PrivateNarrator: direct native methods (object_command guides player to Item NPCs without slash parsing).
     {
         tasks::TaskLanes lanes{{tasks::LaneConfig{"network", 4, 1, 2}}, 1};
         std::atomic_bool terminal{false};
@@ -3843,6 +3833,195 @@ void test_p5_saves_popups_rollback_uuid_and_confirmation() {
     }
 }
 
+void test_p5_convo_portraits_and_guards() {
+    using namespace synth;
+    using namespace std::chrono_literals;
+
+    // 1. Afterglow AutoPortraits queue: nearby non-crosshair NPCs (e.g. Marcy Long) queued, standing-idle preferred,
+    //    manual refresh prioritized, MAX_ATTEMPTS=3 enforced, on_face_changed invalidates player portrait, never raw screen capture.
+    {
+        client::AutoPortraits portraits;
+        const auto t0 = core::SnapshotClock::now();
+        portraits.enable(true, t0);
+        CHECK(portraits.enabled());
+        CHECK(!portraits.ready(t0 + 60s)); // Raw window capture is permanently disabled.
+
+        core::CancellationSource session{core::RuntimeGeneration::initial()};
+        core::WorldState world{"Sanctuary Hills", "SanctuaryExt", "Commonwealth", "Clear", false, 100};
+        world.scene = core::SceneIdentity{0x0000DD77U, 0x0000003CU, "Fallout4.esm", "Fallout4.esm"};
+        const core::ActorSnapshot player{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:p5"};
+        const core::ActorSnapshot marcy_seated{
+            0x0001A4DAU, "Marcy Long", {500, 0, 0}, "Fallout4.esm", "save:p5", true, false, false, false, false, 10,
+            "HumanRace", "female", "FemaleBoston", false, 100.0, 100.0, {}, true, {}, "unavailable",
+            "alive", "sitting", false, 0.0, false, false, false, std::nullopt, 0x0001A4D9U, "Fallout4.esm"};
+        const core::ActorSnapshot sturges_standing{
+            0x0001A4D8U, "Sturges", {900, 0, 0}, "Fallout4.esm", "save:p5", true, false, false, false, false, 10,
+            "HumanRace", "male", "MaleBoston", false, 100.0, 100.0, {}, true, {}, "unavailable",
+            "alive", "normal", false, 0.0, false, false, false, std::nullopt, 0x0001A4D7U, "Fallout4.esm"};
+        const core::ActorSnapshot far_settler{
+            0x0002B100U, "Far Settler", {5000, 0, 0}, "Fallout4.esm", "save:p5", true, false, false, false, false, 10,
+            "HumanRace", "male", "MaleBoston", false, 100.0, 100.0, {}, true, {}, "unavailable",
+            "alive", "normal", false, 0.0, false, false, false, std::nullopt, 0x0002B0FFU, "Fallout4.esm"};
+        const core::RuntimeSnapshot snap{
+            core::Game::fallout4, core::RuntimeVariant::flat, session.token().generation(), 1, t0,
+            core::WorldPose{{0, 0, 0}, core::UnitVector3::from({1, 0, 0}), core::UnitVector3::from({0, 0, 1})},
+            std::nullopt, std::nullopt, std::nullopt, player, {marcy_seated, sturges_standing, far_settler},
+            100, world};
+
+        // No crosshair pick required: both Marcy Long (500u) and Sturges (900u) are enrolled; far_settler (>4096u) is ignored.
+        auto check1 = portraits.observe(snap, t0, session.token());
+        CHECK(check1 && check1->actor.form == 0x0001A4DAU);
+        CHECK(portraits.waiting_count() == 2);
+        CHECK(!portraits.matches(snap, t0 + 60s));
+        check1->missing.store(true, std::memory_order_release);
+
+        // Second observe absorbs Marcy missing and checks Sturges next.
+        auto check2 = portraits.observe(snap, t0 + 1s, session.token());
+        CHECK(check2 && check2->actor.form == 0x0001A4D8U);
+        check2->missing.store(true, std::memory_order_release);
+        CHECK(!portraits.observe(snap, t0 + 2s, session.token()));
+
+        // Without Afterglow installed, next_render_candidate cleanly no-ops.
+        CHECK(!portraits.next_render_candidate(snap, t0 + 20s, session.token(), false).has_value());
+
+        // With Afterglow installed, standing idle Sturges is preferred over seated Marcy Long!
+        const auto cand1 = portraits.next_render_candidate(snap, t0 + 20s, session.token(), true);
+        CHECK(cand1 && cand1->actor.form == 0x0001A4D8U && !cand1->refresh);
+        portraits.finish_render(cand1->key, true, "img-sturges", t0 + 20s);
+        CHECK(portraits.image_for(cand1->key) == "img-sturges");
+        CHECK(portraits.waiting_count() == 1);
+
+        // After AUTOMATIC_PAUSE (15s), Marcy Long is picked next; 3 failures exhaust MAX_ATTEMPTS.
+        const auto cand2 = portraits.next_render_candidate(snap, t0 + 36s, session.token(), true);
+        CHECK(cand2 && cand2->actor.form == 0x0001A4DAU);
+        portraits.finish_render(cand2->key, false, {}, t0 + 36s);
+        const auto cand3 = portraits.next_render_candidate(snap, t0 + 52s, session.token(), true);
+        CHECK(cand3 && cand3->actor.form == 0x0001A4DAU);
+        portraits.finish_render(cand3->key, false, {}, t0 + 52s);
+        const auto cand4 = portraits.next_render_candidate(snap, t0 + 68s, session.token(), true);
+        CHECK(cand4 && cand4->actor.form == 0x0001A4DAU);
+        portraits.finish_render(cand4->key, false, {}, t0 + 68s);
+        CHECK(!portraits.next_render_candidate(snap, t0 + 90s, session.token(), true).has_value());
+
+        // Manual refresh runs immediately ahead of automatic throttle.
+        const auto marcy_key = client::AutoPortraits::actor_key(marcy_seated);
+        portraits.request_refresh(marcy_key, t0 + 92s);
+        const auto refresh_cand = portraits.next_render_candidate(snap, t0 + 94s, session.token(), true);
+        CHECK(refresh_cand && refresh_cand->actor.form == 0x0001A4DAU && refresh_cand->refresh);
+
+        // on_managed queues empty image_id and marks non-empty image_id as present.
+        portraits.on_managed("save:p5|Fallout4.esm|0x00012345", "sess-1", "", t0 + 100s);
+        CHECK(portraits.image_for("save:p5|Fallout4.esm|0x00012345").empty());
+        portraits.on_managed("save:p5|Fallout4.esm|0x00012345", "sess-1", "img-123", t0 + 101s);
+        CHECK(portraits.image_for("save:p5|Fallout4.esm|0x00012345") == "img-123");
+
+        // LooksMenu close invalidation flag (on_face_changed / consume_face_changed).
+        CHECK(!portraits.face_changed());
+        portraits.on_face_changed(t0 + 105s);
+        CHECK(portraits.face_changed());
+        CHECK(!portraits.consume_face_changed(t0 + 106s, true)); // Not settled yet when require_settle=true.
+        CHECK(portraits.consume_face_changed(t0 + 116s, true));
+        CHECK(!portraits.face_changed());
+    }
+
+#if defined(_WIN32)
+    // 2. Player 0x14 IsolatedPortrait::player_model_ready() guards (prevents Afterglow "Missing or oversized actor model").
+    {
+        using State = client::IsolatedPortrait::PlayerModelState;
+        const State valid{true, false, false, false, false, false, true, true, 64.0F};
+        CHECK(client::IsolatedPortrait::player_model_ready(valid));
+        auto s = valid; s.in_first_person = true; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        s = valid; s.in_power_armor = true; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        s = valid; s.third_person_3d_loaded = false; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        s = valid; s.active_3d_matches_third_person = false; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        s = valid; s.bound_radius = 0.0F; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        s = valid; s.bound_radius = 12.0F; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        s = valid; s.bound_radius = 400.0F; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        s = valid; s.bound_radius = std::numeric_limits<float>::quiet_NaN(); CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        s = valid; s.in_combat = true; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        s = valid; s.alive = false; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+    }
+#endif
+
+    // 3. FillerAdmission enabled for both Flat and VR.
+    CHECK(client::FillerAdmission::available(core::RuntimeVariant::flat));
+    CHECK(client::FillerAdmission::available(core::RuntimeVariant::vr));
+
+    // 4. ConversationHolds (hold_for_chat, hold_for_ptt, on_chat_closed, on_ptt_ended, walk-away, combat) & VoiceMuteHold.
+    {
+        client::ConversationHolds holds;
+        const auto gen = core::RuntimeGeneration::initial();
+        core::CancellationSource src{gen};
+        const auto now = core::SnapshotClock::now();
+        const runtime::RuntimeActorIdentity piper{0x00002F1FU, "Fallout4.esm", "save:p5"};
+
+        holds.hold_for_chat(piper, src.token(), now);
+        CHECK(holds.frame(false, gen, now).size() == 1); // Held while typing even when pipeline is idle.
+        holds.on_chat_closed(false);
+        CHECK(holds.frame(false, gen, now).empty()); // Released immediately when chat closes without sending.
+
+        holds.hold_for_chat(piper, src.token(), now);
+        holds.on_chat_closed(true);
+        CHECK(holds.frame(true, gen, now).size() == 1); // Promoted to active reply hold when sent.
+        holds.release_for_walk_away(piper, 512.0);
+        CHECK(holds.frame(true, gen, now).size() == 1); // Within WALK_AWAY_DISTANCE (1024u).
+        holds.release_for_walk_away(piper, 1200.0);
+        CHECK(holds.frame(true, gen, now).empty()); // Released beyond 1024u.
+
+        holds.hold_for_ptt(piper, src.token(), now);
+        CHECK(holds.frame(false, gen, now).size() == 1);
+        holds.release_for_combat();
+        CHECK(holds.frame(false, gen, now).empty()); // Combat releases holds immediately.
+
+        VoiceMuteHold mute;
+        const auto mnow = VoiceMuteHold::Clock::now();
+        mute.holdForReply(piper, mnow);
+        CHECK(mute.active(mnow + 10s).size() == 1);
+        CHECK(mute.active(mnow + 46s).empty()); // Expires after REPLY_WAIT (45s).
+        mute.holdForReply(piper, mnow);
+        mute.release(piper);
+        CHECK(mute.active(mnow + 1s).empty());
+        // Player (0x14) is never held.
+        mute.holdForReply({0x14, "Fallout4.esm", "save:p5"}, mnow);
+        CHECK(mute.active(mnow).empty());
+    }
+
+    // 5. PTT accidental-tap & silence-peak guards + Open Mic NPC_TAIL echo guard & loudnessSpeechMode.
+    {
+        auto make_wav = [](std::int16_t amp) {
+            std::vector<std::byte> wav(44 + 320 * 2, std::byte{0});
+            const std::uint16_t pcm_fmt = 1, ch = 1, bits = 16;
+            std::memcpy(wav.data() + 20, &pcm_fmt, 2);
+            std::memcpy(wav.data() + 22, &ch, 2);
+            std::memcpy(wav.data() + 34, &bits, 2);
+            for (std::size_t i = 0; i < 320; ++i) {
+                const std::int16_t s = (i % 2 == 0) ? amp : static_cast<std::int16_t>(-amp);
+                std::memcpy(wav.data() + 44 + i * 2, &s, 2);
+            }
+            return wav;
+        };
+        const auto quiet_wav = make_wav(100);
+        const auto loud_wav = make_wav(12000);
+#if defined(_WIN32)
+        CHECK(client::PlayerDialogue::ptt_recording_too_short(299ms));
+        CHECK(!client::PlayerDialogue::ptt_recording_too_short(300ms));
+        CHECK(client::PlayerDialogue::wave_peak_amplitude(quiet_wav) == 100);
+        CHECK(client::PlayerDialogue::wave_below_silence_peak(quiet_wav));
+        CHECK(client::PlayerDialogue::wave_peak_amplitude(loud_wav) == 12000);
+        CHECK(!client::PlayerDialogue::wave_below_silence_peak(loud_wav));
+#endif
+
+        // Open Mic loudness speech mode: +-8 dB vs calibrated speech level (-20 dBFS).
+        CHECK(OpenMicRules::NPC_TAIL == 300ms);
+        CHECK(OpenMicRules::classifyLoudnessSpeechMode(-30.0F, -20.0F, true) == "WHISPER");
+        CHECK(OpenMicRules::classifyLoudnessSpeechMode(-10.0F, -20.0F, true) == "SHOUT");
+        CHECK(OpenMicRules::classifyLoudnessSpeechMode(-20.0F, -20.0F, true).empty());
+        CHECK(OpenMicRules::classifyLoudnessSpeechMode(-30.0F, -20.0F, false).empty());
+        CHECK(OpenMicRules::waveRmsDbfs(loud_wav) > -12.0F);
+        CHECK(OpenMicRules::waveRmsDbfs(quiet_wav) < -45.0F);
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -3872,6 +4051,7 @@ int main() {
         test_fo11_merchant_stock();
         test_fo12_power_armor_detail_and_player_stats();
         test_p5_saves_popups_rollback_uuid_and_confirmation();
+        test_p5_convo_portraits_and_guards();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

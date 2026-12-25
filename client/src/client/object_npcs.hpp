@@ -122,65 +122,13 @@ public:
         on_cancel_reply_ = std::move(hook);
     }
 
-    // `/npc make [--private] [--voice <voice_id>] <name>` or `... <name> | <bio>`: a name of 1 to 64 and a bio of up to
-    // 1000 characters of UTF-8 text without control characters. Optional leading flags are case-insensitive; voice_id is
-    // validated token text (`[A-Za-z0-9_.-]+`, 1-128 chars, no `..`). Anything else starting with `/npc` is malformed.
-    [[nodiscard]] static std::optional<Command> parse(std::string_view text) {
-        constexpr std::string_view space{" \t\r\n\v\f"}, token{"/npc"};
-        const auto trim = [&](std::string_view value) {
-            const auto begin = value.find_first_not_of(space);
-            return begin == std::string_view::npos ? std::string_view{} : value.substr(begin, value.find_last_not_of(space) - begin + 1);
-        };
-        const auto lower = [](std::string_view value) {
-            std::string out;
-            out.reserve(value.size());
-            for (const unsigned char ch : value) out.push_back(static_cast<char>(std::tolower(ch)));
-            return out;
-        };
-        text = trim(text);
-        if (!text.starts_with(token) || (text.size() > token.size() && space.find(text[token.size()]) == std::string_view::npos))
-            return std::nullopt;
-        auto rest = trim(text.substr(token.size()));
-        if (!rest.starts_with("make") || (rest.size() > 4 && space.find(rest[4]) == std::string_view::npos)) return Command{};
-        rest = trim(rest.substr(4));
-        bool is_private{};
-        bool saw_private{}, saw_voice{};
-        std::string voice_id;
-        while (rest.starts_with("--")) {
-            const auto sep = rest.find_first_of(space);
-            const auto flag = lower(sep == std::string_view::npos ? rest : rest.substr(0, sep));
-            rest = sep == std::string_view::npos ? std::string_view{} : trim(rest.substr(sep));
-            if (flag == "--private") {
-                if (saw_private) return Command{};
-                saw_private = true;
-                is_private = true;
-            } else if (flag == "--voice") {
-                if (saw_voice || rest.empty()) return Command{};
-                const auto vsep = rest.find_first_of(space);
-                const auto value = vsep == std::string_view::npos ? rest : rest.substr(0, vsep);
-                if (value.starts_with("--") || value.find('|') != std::string_view::npos ||
-                    !protocol_native::valid_object_npc_voice_id(value))
-                    return Command{};
-                saw_voice = true;
-                voice_id = std::string{value};
-                rest = vsep == std::string_view::npos ? std::string_view{} : trim(rest.substr(vsep));
-            } else {
-                return Command{};
-            }
-        }
-        const auto bar = rest.find('|');
-        const auto name = trim(rest.substr(0, bar));
-        const auto bio = bar == std::string_view::npos ? std::string_view{} : trim(rest.substr(bar + 1));
-        if (name.empty() || !clean(name, max_name_characters) || !clean(bio, max_bio_characters)) return Command{};
-        return Command{false, std::string{name}, std::string{bio}, is_private, std::move(voice_id)};
-    }
-
-    // Game thread: register the aimed or held item. Actors are never candidates, stacks and runtime-created (0xFF) items are
-    // refused, and so is an item that already is a talking object or an object NPC.
+    // Game thread: register the aimed or held item via direct native Command (e.g. ObjectNpcs::menu_command).
+    // Actors are never candidates, stacks and runtime-created (0xFF) items are refused, and so is an item that
+    // already is a talking object or an object NPC.
     void make(Snapshot snapshot, Command command, const std::vector<protocol_native::NarratorObjectRef>& talking_objects) {
         std::string refusal;
         if (command.malformed)
-            refusal = "Use /npc make [--private] [--voice <voice_id>] <name> | <short bio> while looking at one item";
+            refusal = "Use the Item NPC panel to choose a name (1-64 characters) and optional bio while looking at one item";
         else if (!client_.uses_object_npc_contract()) refusal = "SYNTH object NPCs are not available in this game version";
         else if (!client_.object_npcs_ready() || terminal_.load(std::memory_order_acquire))
             refusal = "SYNTH object NPCs are not available on this server";

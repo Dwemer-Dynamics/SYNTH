@@ -1,20 +1,29 @@
 #pragma once
 
-// Flat PipVision scheduling. The game thread owns registration and framing. A worker may publish
-// one availability result, never a game object. Session retirement cancels both reads and uploads.
+// Automatic NPC headshots via Afterglow (IsolatedPortrait) and player portrait invalidation.
+// Queue model: every managed/nearby eligible NPC lacking a portrait is queued (bounded to MAX_WAITING),
+// checked against the server, and rendered via Afterglow (IsolatedPortrait) — never via raw world window
+// screenshots. Standing idle actors are preferred over busy/seated ones; manual refreshes take priority.
 #include "core/cancellation.hpp"
 #include "core/menu_bridge.hpp"
+#include "core/runtime_actors.hpp"
 #include "core/snapshot.hpp"
 #include "targeting/targeting.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace synth::client {
 
@@ -22,9 +31,20 @@ class AutoPortraits final {
 public:
     using Clock = core::SnapshotClock;
     using Actor = core::MenuBridge::Actor;
-    static constexpr auto pause = std::chrono::seconds{15};
+
+    // AutoPortraits queue bounds and cadence.
+    static constexpr std::size_t MAX_WAITING = 512;
+    static constexpr int MAX_ATTEMPTS = 3;
+    static constexpr double MAX_DISTANCE = 4096.0;
+    static constexpr auto CHECK_INTERVAL = std::chrono::milliseconds{1000};
+    static constexpr auto AUTOMATIC_PAUSE = std::chrono::seconds{15};
+    static constexpr auto pause = AUTOMATIC_PAUSE;
+    static constexpr std::size_t BATCH_SIZE = 8;
+    static constexpr auto REFRESH_TIMEOUT = std::chrono::seconds{30};
+    static constexpr auto FACE_CHANGE_SETTLE = std::chrono::seconds{10};
 
     struct Check final {
+        std::string key;
         Actor actor;
         core::SceneIdentity scene;
         Clock::time_point deadline;
@@ -32,106 +52,339 @@ public:
         std::atomic_bool missing{}, present{};
     };
 
-    // Apply a settings reload without changing configuration borrowed by workers.
-    void enable(bool value) {
-        if (value == enabled_) return;
-        cancel();
-        entries_.clear();
-        enabled_ = value;
+    struct Candidate final {
+        std::string key;
+        Actor actor;
+        bool refresh{};
+    };
+
+    // Canonical SYNTH actor key: playthrough|plugin|0xFFFFFFFF.
+    [[nodiscard]] static std::string actor_key(const core::ActorSnapshot& actor) {
+        char form[16]{};
+        std::snprintf(form, sizeof(form), "0x%08X", actor.form_id());
+        return actor.playthrough_id() + "|" + actor.origin_plugin() + "|" + form;
     }
 
-    [[nodiscard]] bool enabled() const noexcept { return enabled_; }
+    // Apply a settings reload without changing configuration borrowed by workers.
+    void enable(bool value, Clock::time_point now = Clock::now()) {
+        std::scoped_lock lock{mutex_};
+        if (value == enabled_) return;
+        cancel_locked();
+        enabled_ = value;
+        next_automatic_ = now + AUTOMATIC_PAUSE;
+    }
 
-    // A manual operation or settings change retires even an already queued automatic upload.
+    [[nodiscard]] bool enabled() const noexcept {
+        std::scoped_lock lock{mutex_};
+        return enabled_;
+    }
+
+    // A manual operation or settings change retires any in-flight availability check.
     void cancel() noexcept {
-        if (source_) source_->cancel();
-        source_.reset();
-        check_.reset();
+        std::scoped_lock lock{mutex_};
+        cancel_locked();
     }
 
     // Manual portraits bypass the timers but still space out subsequent automatic work.
     void captured(Clock::time_point now) noexcept {
-        next_ = now + pause;
+        std::scoped_lock lock{mutex_};
+        next_automatic_ = now + AUTOMATIC_PAUSE;
         check_.reset();
     }
 
-    // Give each placed actor its own settle time. Only a real crosshair pick can use a check slot.
-    // A bounded current-scene set avoids a per-frame crowd scan and retires actors that have left.
-    [[nodiscard]] std::shared_ptr<Check> observe(const core::RuntimeSnapshot& snapshot, Clock::time_point now,
-                                                const core::CancellationToken& session) {
-        if (!enabled_ || snapshot.player().in_combat() || session.is_cancelled() || snapshot.generation() != session.generation() ||
-            snapshot.variant() != core::RuntimeVariant::flat || !snapshot.world() || !snapshot.world()->scene) return {};
-        if (check_ && check_->present.load(std::memory_order_acquire)) {
-            // Avoid polling an existing portrait while the actor remains in the scene.
-            if (auto it = entries_.find(check_->actor.form); it != entries_.end() && it->second.actor == check_->actor)
-                it->second.ready = Clock::time_point::max();
-            cancel();
+    // Any thread: record a managed NPC's known portrait ID from the server, or empty to queue
+    // it for automatic Afterglow capture.
+    void on_managed(const std::string& key, const std::string& session_id, const std::string& image_id,
+                    Clock::time_point now = Clock::now()) {
+        if (key.empty()) return;
+        std::scoped_lock lock{mutex_};
+        if (session_id != session_id_) {
+            session_id_ = session_id;
+            images_.clear();
+            waiting_.clear();
+            last_checked_.clear();
+            refreshes_.clear();
+            cancel_locked();
         }
-        if (check_ && now >= check_->deadline) cancel();
-        std::erase_if(entries_, [&](const auto& item) { return now - item.second.seen > std::chrono::minutes{1}; });
-        Entry* picked = nullptr;
+        if (!image_id.empty()) {
+            images_[key] = image_id;
+            waiting_.erase(key);
+        } else if (!images_.contains(key)) {
+            if (auto it = waiting_.find(key); it != waiting_.end()) {
+                it->second.confirmed_missing = true;
+            } else if (waiting_.size() < MAX_WAITING) {
+                waiting_.emplace(key, PendingPortrait{0, now + AUTOMATIC_PAUSE, true, {}});
+            }
+        }
+    }
+
+    // Game thread: prioritize replacing an NPC's portrait next (manual refresh).
+    void request_refresh(const std::string& key, Clock::time_point now = Clock::now()) {
+        if (key.empty()) return;
+        std::scoped_lock lock{mutex_};
+        if (std::none_of(refreshes_.begin(), refreshes_.end(),
+                         [&](const auto& queued) { return queued.first == key; })) {
+            refreshes_.emplace_back(key, now + REFRESH_TIMEOUT);
+        }
+    }
+
+    // Any thread: known portrait ID for key in the current session, or empty.
+    [[nodiscard]] std::string image_for(const std::string& key) const {
+        std::scoped_lock lock{mutex_};
+        const auto found = images_.find(key);
+        return found != images_.end() ? found->second : std::string{};
+    }
+
+    // Game thread: LooksMenu closed or player appearance changed — invalidate cached player portrait.
+    void on_face_changed(Clock::time_point now = Clock::now()) noexcept {
+        std::scoped_lock lock{mutex_};
+        face_changed_ = true;
+        face_settled_at_ = now + FACE_CHANGE_SETTLE;
+    }
+
+    [[nodiscard]] bool face_changed() const noexcept {
+        std::scoped_lock lock{mutex_};
+        return face_changed_;
+    }
+
+    // Game thread: returns true once after on_face_changed() has settled (or immediately when settle_wait=false).
+    [[nodiscard]] bool consume_face_changed(Clock::time_point now = Clock::now(), bool require_settle = false) noexcept {
+        std::scoped_lock lock{mutex_};
+        if (!face_changed_) return false;
+        if (require_settle && now < face_settled_at_) return false;
+        face_changed_ = false;
+        return true;
+    }
+
+    // Game thread: enroll every eligible nearby NPC (not just the crosshair target) into the
+    // waiting queue, absorb completed server presence checks, and return at most one check job
+    // for an unchecked actor so we can verify whether it lacks a portrait on the server.
+    [[nodiscard]] std::shared_ptr<Check> observe(const core::RuntimeSnapshot& snapshot, Clock::time_point now,
+                                                 const core::CancellationToken& session) {
+        std::scoped_lock lock{mutex_};
+        if (!enabled_ || snapshot.player().in_combat() || session.is_cancelled() ||
+            snapshot.generation() != session.generation() ||
+            snapshot.variant() != core::RuntimeVariant::flat || !snapshot.world() || !snapshot.world()->scene) {
+            return {};
+        }
+
+        // Absorb completed server check before scheduling another.
+        if (check_) {
+            if (check_->present.load(std::memory_order_acquire)) {
+                images_[check_->key] = "present";
+                waiting_.erase(check_->key);
+                cancel_locked();
+            } else if (check_->missing.load(std::memory_order_acquire)) {
+                if (auto it = waiting_.find(check_->key); it != waiting_.end()) {
+                    it->second.confirmed_missing = true;
+                }
+                cancel_locked();
+            } else if (now >= check_->deadline) {
+                cancel_locked();
+            }
+        }
+
+        // Enroll all eligible nearby placed NPCs within MAX_DISTANCE (e.g. Marcy Long in Sanctuary).
+        const auto& player_pos = snapshot.player_pose().position();
         for (const auto& actor : snapshot.actors()) {
             if (!eligible(actor) || actor.playthrough_id() != snapshot.player().playthrough_id()) continue;
-            auto it = entries_.find(actor.form_id());
-            if (it == entries_.end() && entries_.size() >= 256) continue;
+            if (targeting::distance(player_pos, actor.position()) > MAX_DISTANCE) continue;
+            const auto key = actor_key(actor);
+            if (images_.contains(key)) continue;
             Actor id{actor.form_id(), actor.base_form_id(), actor.origin_plugin(), actor.base_origin_plugin(), {}};
-            auto& entry = entries_[actor.form_id()];
-            if (entry.actor != id) entry = Entry{std::move(id), now + pause, now};
-            entry.seen = now;
-            if (snapshot.picked_actor_form_id() == actor.form_id()) picked = &entry;
+            auto it = waiting_.find(key);
+            if (it == waiting_.end()) {
+                if (waiting_.size() >= MAX_WAITING) continue;
+                waiting_.emplace(key, PendingPortrait{0, now + AUTOMATIC_PAUSE, false, std::move(id)});
+            } else {
+                if (it->second.actor != id) {
+                    it->second.actor = std::move(id);
+                }
+            }
         }
-        if (!picked || check_ || now < next_ || now < picked->ready || picked->attempts >= 3) return {};
-        ++picked->attempts;
-        picked->ready = now + pause;
+
+        // Only one server missing-check runs at a time.
+        if (check_) return {};
+
+        // Pick one nearby actor in waiting_ whose portrait status hasn't been checked with the server yet.
+        // Prefer the crosshair target if unchecked, otherwise the nearest unchecked waiting actor.
+        const core::ActorSnapshot* to_check = nullptr;
+        double best_dist = MAX_DISTANCE + 1.0;
+        for (const auto& actor : snapshot.actors()) {
+            if (!eligible(actor) || actor.playthrough_id() != snapshot.player().playthrough_id()) continue;
+            const double dist = targeting::distance(player_pos, actor.position());
+            if (dist > MAX_DISTANCE) continue;
+            const auto key = actor_key(actor);
+            const auto it = waiting_.find(key);
+            const bool check_due = it != waiting_.end() && !it->second.confirmed_missing &&
+                it->second.attempts < MAX_ATTEMPTS &&
+                (it->second.checked_at == Clock::time_point{} || now >= it->second.checked_at + std::chrono::seconds{20});
+            if (!check_due) {
+                continue;
+            }
+            const bool picked = snapshot.picked_actor_form_id() == actor.form_id();
+            if (picked || dist < best_dist) {
+                to_check = &actor;
+                best_dist = picked ? -1.0 : dist;
+            }
+        }
+        if (!to_check) return {};
+
+        const auto key = actor_key(*to_check);
+        waiting_[key].checked_at = now;
         source_.emplace(session);
         check_ = std::make_shared<Check>();
-        check_->actor = picked->actor;
+        check_->key = key;
+        check_->actor = Actor{to_check->form_id(), to_check->base_form_id(),
+                              to_check->origin_plugin(), to_check->base_origin_plugin(), {}};
         check_->scene = *snapshot.world()->scene;
         check_->playthrough = snapshot.player().playthrough_id();
         check_->deadline = now + std::chrono::seconds{8};
         return check_;
     }
 
-    // The worker has no authority to capture. Its answer expires even when the pump is paused.
-    [[nodiscard]] bool ready(Clock::time_point now) const noexcept {
-        return enabled_ && check_ && now < check_->deadline && now >= next_ &&
-               !source_->is_cancelled() && check_->missing.load(std::memory_order_acquire);
+    // Game thread: select the next NPC to render via Afterglow (IsolatedPortrait).
+    // Manual refreshes run first; automatic candidates scan up to BATCH_SIZE round-robin entries
+    // and prefer standing idle actors over seated/moving/busy ones.
+    [[nodiscard]] std::optional<Candidate> next_render_candidate(
+        const core::RuntimeSnapshot& snapshot, Clock::time_point now, const core::CancellationToken& session,
+        bool afterglow_installed) {
+        std::scoped_lock lock{mutex_};
+        if (!afterglow_installed || snapshot.player().in_combat() || session.is_cancelled() ||
+            snapshot.generation() != session.generation() ||
+            snapshot.variant() != core::RuntimeVariant::flat) {
+            return std::nullopt;
+        }
+        if (now < next_check_) return std::nullopt;
+        next_check_ = now + CHECK_INTERVAL;
+
+        const auto& player_pos = snapshot.player_pose().position();
+        const auto find_live = [&](const std::string& key) -> const core::ActorSnapshot* {
+            for (const auto& actor : snapshot.actors()) {
+                if (actor.playthrough_id() != snapshot.player().playthrough_id()) continue;
+                if (actor_key(actor) != key) continue;
+                if (!eligible(actor) || targeting::distance(player_pos, actor.position()) > MAX_DISTANCE) return nullptr;
+                return &actor;
+            }
+            return nullptr;
+        };
+
+        // Drop timed-out manual refreshes, then serve the oldest ready manual refresh first.
+        while (!refreshes_.empty() && refreshes_.front().second < now) {
+            refreshes_.pop_front();
+        }
+        if (!refreshes_.empty()) {
+            const auto key = refreshes_.front().first;
+            if (const auto* live = find_live(key)) {
+                refreshes_.pop_front();
+                return Candidate{key, Actor{live->form_id(), live->base_form_id(),
+                                            live->origin_plugin(), live->base_origin_plugin(), {}}, true};
+            }
+            return std::nullopt;
+        }
+
+        if (!enabled_ || now < next_automatic_ || waiting_.empty()) return std::nullopt;
+
+        std::vector<std::string> batch;
+        auto entry = waiting_.upper_bound(last_checked_);
+        const auto count = std::min(BATCH_SIZE, waiting_.size());
+        for (std::size_t index = 0; index < count; ++index) {
+            if (entry == waiting_.end()) entry = waiting_.begin();
+            last_checked_ = entry->first;
+            if (entry->second.confirmed_missing && entry->second.attempts < MAX_ATTEMPTS && now >= entry->second.ready_at) {
+                batch.push_back(last_checked_);
+            }
+            ++entry;
+        }
+        if (batch.empty()) return std::nullopt;
+
+        // Prefer standing idle actors first.
+        const auto standing = std::find_if(batch.begin(), batch.end(), [&](const std::string& key) {
+            const auto* live = find_live(key);
+            return live && is_standing_idle(*live);
+        });
+        if (standing != batch.end()) {
+            std::iter_swap(batch.begin(), standing);
+        }
+
+        for (const auto& key : batch) {
+            if (const auto* live = find_live(key)) {
+                return Candidate{key, Actor{live->form_id(), live->base_form_id(),
+                                            live->origin_plugin(), live->base_origin_plugin(), {}}, false};
+            }
+        }
+        return std::nullopt;
     }
 
-    // Recheck the fresh pick and physical scene after hiding the HUD. Never substitute a nearby actor.
-    [[nodiscard]] bool matches(const core::RuntimeSnapshot& snapshot, Clock::time_point now) const {
-        if (!ready(now) || snapshot.player().in_combat() || snapshot.variant() != core::RuntimeVariant::flat ||
-            snapshot.generation() != token().generation() || !snapshot.world() || snapshot.world()->scene != check_->scene ||
-            snapshot.player().playthrough_id() != check_->playthrough || snapshot.picked_actor_form_id() != check_->actor.form ||
-            std::ranges::count(snapshot.actors(), check_->actor.form, &core::ActorSnapshot::form_id) != 1) return false;
-        return std::ranges::any_of(snapshot.actors(), [&](const auto& actor) {
-            return eligible(actor) && actor.playthrough_id() == snapshot.player().playthrough_id() &&
-                actor.form_id() == check_->actor.form && actor.base_form_id() == check_->actor.base &&
-                actor.origin_plugin() == check_->actor.plugin && actor.base_origin_plugin() == check_->actor.base_plugin;
-        });
+    // Record the outcome of an Afterglow automatic or refresh headshot attempt.
+    void finish_render(const std::string& key, bool succeeded, std::string image_id = {},
+                       Clock::time_point now = Clock::now()) {
+        std::scoped_lock lock{mutex_};
+        next_automatic_ = now + AUTOMATIC_PAUSE;
+        if (succeeded) {
+            images_[key] = image_id.empty() ? std::string{"stored"} : std::move(image_id);
+            waiting_.erase(key);
+        } else if (auto it = waiting_.find(key); it != waiting_.end()) {
+            ++it->second.attempts;
+            it->second.ready_at = now + AUTOMATIC_PAUSE;
+        }
     }
+
+    // Never authorize raw world window screenshots for automatic portraits.
+    [[nodiscard]] bool ready(Clock::time_point) const noexcept { return false; }
+    [[nodiscard]] bool matches(const core::RuntimeSnapshot&, Clock::time_point) const noexcept { return false; }
 
     [[nodiscard]] core::CancellationToken token() const noexcept {
+        std::scoped_lock lock{mutex_};
         return source_ ? source_->token() : core::CancellationToken{};
     }
 
-private:
-    // Skip transient identities, hostiles and actors unavailable for a portrait.
-    static bool eligible(const core::ActorSnapshot& actor) {
-        return actor.form_id() != 0x14 && !core::runtime_form_id(actor.form_id()) &&
-            !actor.in_combat() && !actor.hostile_to_player() && targeting::dialogue_actor_available(actor);
+    [[nodiscard]] std::size_t waiting_count() const noexcept {
+        std::scoped_lock lock{mutex_};
+        return waiting_.size();
     }
 
-    struct Entry final {
+    [[nodiscard]] static bool is_standing_idle(const core::ActorSnapshot& actor) noexcept {
+        return (actor.posture() == "normal" || actor.posture() == "standing" || actor.posture() == "unknown") &&
+               !actor.weapon_drawn() && !actor.in_combat() && !actor.sneaking() &&
+               std::abs(actor.movement_speed()) <= 0.1;
+    }
+
+private:
+    struct PendingPortrait final {
+        int attempts{};
+        Clock::time_point ready_at{};
+        bool confirmed_missing{};
         Actor actor;
-        Clock::time_point ready{}, seen{};
-        unsigned attempts{};
+        Clock::time_point checked_at{};
     };
+
+    void cancel_locked() noexcept {
+        if (source_) source_->cancel();
+        source_.reset();
+        check_.reset();
+    }
+
+    // Skip player, transient 0xFF identities, hostiles, combatants, and actors unavailable for a portrait.
+    static bool eligible(const core::ActorSnapshot& actor) {
+        return actor.form_id() != 0 && actor.form_id() != 0x14 && !core::runtime_form_id(actor.form_id()) &&
+               actor.base_form_id() != 0 && !actor.origin_plugin().empty() &&
+               !actor.in_combat() && !actor.hostile_to_player() && targeting::dialogue_actor_available(actor);
+    }
+
+    mutable std::mutex mutex_;
     bool enabled_{};
-    Clock::time_point next_{};
-    std::map<std::uint32_t, Entry> entries_;
+    std::string session_id_;
+    std::unordered_map<std::string, std::string> images_;
+    std::map<std::string, PendingPortrait> waiting_;
+    std::string last_checked_;
+    Clock::time_point next_automatic_{};
+    Clock::time_point next_check_{};
+    std::deque<std::pair<std::string, Clock::time_point>> refreshes_;
     std::optional<core::CancellationSource> source_;
     std::shared_ptr<Check> check_;
+    bool face_changed_{};
+    Clock::time_point face_settled_at_{};
 };
 
 }  // namespace synth::client

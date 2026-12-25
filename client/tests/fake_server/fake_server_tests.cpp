@@ -552,12 +552,7 @@ int main() {
             CHECK(!negotiated("vr",note_caps,true));
             CHECK(!negotiated("flat",{"note.read.v1","context.saved_anchor","context.loaded_plugins"},true));
             CHECK(!negotiated("flat",{"note.read.v1","note.share.v1","context.loaded_plugins"},true));
-            using Command=client::ReadableNotes::Command;
-            CHECK(client::ReadableNotes::parse(" /share-note \n")==Command::share);
-            CHECK(client::ReadableNotes::parse("/share-note Piper")==Command::malformed);
-            CHECK(client::ReadableNotes::parse("/share-notes")==Command::none && client::ReadableNotes::parse("share-note")==Command::none);
-            for (const auto* argument:{"/share-note\nPiper","/share-note\r\nhello there","/share-note\tPiper","/share-note\vx","/share-note\fx"})
-                CHECK(client::ReadableNotes::parse(argument)==Command::malformed);
+            // ReadableNotes::share() is invoked directly by the UI (no `/share-note` slash parser).
 
             BindingEchoTransport wire; wire.readable_notes_support=true;
             client::SynthClient notes_client{wire,client::SessionOptions{.runtime_session_id="notes:flat",.runtime_variant="flat",
@@ -3157,15 +3152,34 @@ int main() {
                     CHECK(typed_auto && typed_auto->controls.mode == "AUTOCHAT" && typed_auto->controls.model_slot == 2 &&
                           form(typed_auto->target) == 0xA2 && typed_auto->intent == protocol_native::TextIntent::unmarked);
                     const auto before_talk = wire.requests.size();
-                    for (const auto* retained : {&autochat_draft, static_cast<const integration::PromptTarget*>(nullptr)}) {
-                        notices.clear();
-                        CHECK(!dialogue.admit_text(scene_of({nearest}, nearest), "/talk hello", retained, true, autochat_controls));
-                        CHECK(notices.size() == 1 && notices[0].find("not available in Auto Chat") != std::string::npos);
+                    // Leading '/' lines are never parsed as invented slash commands; they pass verbatim as speech.
+                    const auto slash_verbatim = dialogue.admit_text(scene_of({nearest}, nearest), "/talk hello", nullptr, true, standard_controls);
+                    CHECK(slash_verbatim && slash_verbatim->intent == protocol_native::TextIntent::unmarked &&
+                          slash_verbatim->controls.mode == "STANDARD" && slash_verbatim->text == "/talk hello");
+                    for (const auto* slash_line : {"/hypnosis obey", "/place Home | Nice", "/npc make Skully",
+                                                   "/share-note", "/diary", "/diary player", "/diary narrator", "/narrator help"}) {
+                        const auto admitted_slash = dialogue.admit_text(scene_of({nearest}, nearest), slash_line, nullptr, true, standard_controls);
+                        CHECK(admitted_slash && admitted_slash->command == client::PlayerDialogue::TextCommand::text &&
+                              admitted_slash->text == slash_line && admitted_slash->controls.mode == "STANDARD");
                     }
+                    // Per-line speech mode override & shortcuts (#, **, >) override only that turn without mutating server controls.
+                    const auto whisper_once = dialogue.admit_text(scene_of({nearest}, nearest), "stay low", nullptr, true, standard_controls, "whisper");
+                    CHECK(whisper_once && whisper_once->controls.mode == "WHISPER" && whisper_once->text == "stay low");
+                    const auto close_actor = npc(0xA3, {150, 0, 0});
+                    const auto close_once = dialogue.admit_text(scene_of({close_actor}, close_actor), "lean in", nullptr, true, standard_controls, "close");
+                    CHECK(close_once && close_once->controls.mode == "CLOSE");
+                    // At 400u (> 1750 * 0.20 = 350u), CLOSE correctly refuses out-of-range actor.
+                    CHECK(!dialogue.admit_text(scene_of({nearest}, nearest), "too far for close", nullptr, true, standard_controls, "close"));
+                    const auto shout_once = dialogue.admit_text(scene_of({nearest}, nearest), "watch out", nullptr, true, standard_controls, "shout");
+                    CHECK(shout_once && shout_once->controls.mode == "SHOUT");
+                    const auto cheat_line = dialogue.admit_text(scene_of({nearest}, nearest), "# drop the gun", nullptr, true, standard_controls);
+                    CHECK(cheat_line && cheat_line->controls.mode == "CHEATMODE" && cheat_line->text == "drop the gun" && cheat_line->hide_subtitle);
+                    const auto autochat_shortcut = dialogue.admit_text(scene_of({nearest}, nearest), "** ask about Sanctuary", nullptr, true, standard_controls);
+                    CHECK(autochat_shortcut && autochat_shortcut->controls.mode == "AUTOCHAT" && autochat_shortcut->text == "ask about Sanctuary");
+                    const auto director_shortcut = dialogue.admit_text(scene_of({nearest}, nearest), "> make it tense", nullptr, true, standard_controls);
+                    CHECK(director_shortcut && director_shortcut->controls.mode == "DIRECTOR" && director_shortcut->text == "make it tense");
+                    CHECK(standard_controls().mode == "STANDARD");
                     CHECK(wire.requests.size() == before_talk);
-                    const auto standard_talk = dialogue.admit_text(scene_of({nearest}, nearest), "/talk hello", nullptr, true, standard_controls);
-                    CHECK(standard_talk && standard_talk->intent == protocol_native::TextIntent::conversation &&
-                          standard_talk->controls.mode == "STANDARD");
                     const auto voice_anchor = dialogue.prepare_chat_target(std::make_shared<const core::RuntimeSnapshot>(
                         scene_of({distant, nearest}, nearest)), autochat_controls);
                     CHECK(prompt(voice_anchor) == 0xA2 && voice_anchor->conversation_mode == "AUTOCHAT" &&

@@ -91,18 +91,6 @@ public:
     ReadableNotes(const ReadableNotes&) = delete;
     ReadableNotes& operator=(const ReadableNotes&) = delete;
 
-    // `/share-note` alone shares; anything after it and any whitespace is refused, never read as a recipient, a note
-    // name or speech.
-    [[nodiscard]] static Command parse(std::string_view text) noexcept {
-        constexpr std::string_view space{" \t\r\n\v\f"}, token{"/share-note"};
-        const auto begin = text.find_first_not_of(space);
-        if (begin == std::string_view::npos) return Command::none;
-        text = text.substr(begin, text.find_last_not_of(space) - begin + 1);
-        if (!text.starts_with(token)) return Command::none;
-        if (text.size() == token.size()) return Command::share;
-        return space.find(text[token.size()]) != std::string_view::npos ? Command::malformed : Command::none;
-    }
-
     [[nodiscard]] bool ready() const noexcept {
         return client_.readable_notes_ready() && !terminal_.load(std::memory_order_acquire);
     }
@@ -166,8 +154,8 @@ public:
         std::string_view refusal;
         if (!client_.uses_readable_notes_contract()) refusal = "SYNTH note sharing is not available in this game version";
         else if (!ready()) refusal = "SYNTH note sharing is unavailable on this server";
-        else if (narrator) refusal = "Notes are not shared with the private narrator; use /narrator npcs first";
-        else if (controls_pending) refusal = "SYNTH conversation mode is still changing; try /share-note again";
+        else if (narrator) refusal = "Notes are not shared with the private narrator; switch back to NPC chat first";
+        else if (controls_pending) refusal = "SYNTH conversation mode is still changing; try sharing the note again";
         else if (!recipient) refusal = "Choose one listener first";
         else if (!normal_audience(recipient->controls)) refusal = "Notes are shared with one listener; switch the audience to Normal first";
         else if (mode != "STANDARD" && mode != "WHISPER" && mode != "CLOSE")
@@ -347,7 +335,7 @@ private:
         if (code == "note_share_target_unplaced") return "Notes cannot be shared with that listener";
         if (code == "note_share_mode_unsupported" || code == "note_share_mode_mismatch")
             return "Notes can only be shared in Standard, Whisper or Close mode";
-        if (code == "note_share_context_stale") return "The scene changed; try /share-note again";
+        if (code == "note_share_context_stale") return "The scene changed; try sharing the note again";
         return "SYNTH could not share the note";
     }
 

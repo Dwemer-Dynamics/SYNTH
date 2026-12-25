@@ -53,6 +53,8 @@
 #include "client/npc_vision.hpp"
 #include "client/place_vision.hpp"
 #include "client/auto_portraits.hpp"
+#include "client/isolated_portrait.hpp"
+#include "features/speech/VoiceMuteHold.h"
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
 #include "client/readable_notes.hpp"
@@ -322,7 +324,10 @@ public:
                      [this](const RequestOutcome& outcome) {
                          // A failed player request never gets its reply: the addressed NPC stops looking.
                          // A cancelled request is covered by its turn token and must not clear a newer turn's slot.
-                         if (outcome.status != RequestStatus::complete && outcome.status != RequestStatus::cancelled) attention_.clear();
+                         if (outcome.status != RequestStatus::complete && outcome.status != RequestStatus::cancelled) {
+                             attention_.clear();
+                             clear_pre_reply_voice_holds();
+                         }
                          return social_.notify_input(outcome);
                      },
                      [this](std::string message) { push_notification(std::move(message)); },
@@ -525,6 +530,8 @@ public:
     PluginSession& operator=(const PluginSession&) = delete;
 
     ~PluginSession() {
+        auto_isolated_portrait_.reset();
+        auto_portrait_pending_.reset();
         rpc_reads_stopping_.store(true, std::memory_order_release); // A game read waiting on the channel thread gives up at once.
         notify_channel_.shutdown();
         request_stop();
@@ -626,6 +633,15 @@ public:
     // Game thread, once per plugin frame: what game.state reports to the server (menu mode and this session's own pause).
     void observe_game_frame(bool menu_open) noexcept {
         if (menu_open || runtime_paused()) vision_.cancel_isolated_upload();
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+        if (const auto* ui = RE::UI::GetSingleton()) {
+            const bool looks_open = ui->GetMenuOpen("LooksMenu");
+            if (looks_menu_was_open_ && !looks_open) {
+                on_face_changed();
+            }
+            looks_menu_was_open_ = looks_open;
+        }
+#endif
         menu_open_.store(menu_open, std::memory_order_release);
         game_state_.observe_frame(transport::GameStateProbe::Clock::now(), menu_open, runtime_paused());
     }
@@ -784,22 +800,16 @@ public:
     }
 
     // Game thread: a line typed in the menu chat opened with no NPC. It goes only to the private narrator while Talk is
-    // on, through the same route as a typed line to the narrator; a slash command other than `/narrator` needs an NPC.
+    // on, through the same route as a typed line to the narrator. Leading '/' is never parsed as a slash command.
     [[nodiscard]] bool submit_narrator_text(Snapshot snapshot, std::string text) {
-        const auto first = text.find_first_not_of(" \t\r\n\v\f");
-        const auto command = PrivateNarrator::parse(text);
-        if (!narrator_menu_ready() || !narrator_.talking() || (first != std::string::npos && text[first] == '/' && !command) ||
+        if (!narrator_menu_ready() || !narrator_.talking() ||
             !snapshot || !PlayerDialogue::text_within_bounds(text) ||
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire)) return false;
         if (!client_.ready()) {
             push_notification("SYNTH is still connecting; try your message again when connected");
             return false;
         }
-        // The private narrator branch of submit_text, taken directly: there is no NPC fallback if Talk ends meanwhile.
-        const auto view = narrator_.view();
-        if (!command || (command->command == PrivateNarrator::Command::scene && view.available && view.loaded &&
-                         view.state.selected.has_value()))
-            (void)begin_player_turn({}, false, actions::confirm::Interrupt::new_line);
+        (void)begin_player_turn({}, false, actions::confirm::Interrupt::new_line);
         mark_activity();
         return narrator_.handle_text(std::move(snapshot), text);
     }
@@ -1372,6 +1382,8 @@ public:
     void request_stop() noexcept {
         trace_->record(diagnostics::ConversationStage::session_retired,cancellation_.token().generation().value());
         terminal_.store(true, std::memory_order_release);
+        cancel_auto_portrait();
+        clear_pre_reply_voice_holds();
         speech_.cancel_filler();
         dialogue_.cancel_microphone();
         dialogue_.reset_group();
@@ -1585,9 +1597,13 @@ public:
                                              action);
     }
 
-    // Combat cancels one response owner, not the session or its observation/activation state.
+    // Combat cancels one response owner (respecting combat-dialogue policy), releasing holds and pending rechat.
     void interrupt_dialogue_for_combat() {
+        if (!cancels_dialogue_on_combat()) return;
         cancel_voice_capture();
+        conversation_holds_.release_for_combat();
+        clear_pre_reply_voice_holds();
+        speech_.cancel_filler();
         auto actor = dialogue_.external_owner();
         // An interrupted unfinished microphone turn must not retain an unresolved target lock.
         if (actor && actor->empty()) actor.reset();
@@ -1598,7 +1614,8 @@ public:
     }
 
     void hard_halt() noexcept {
-        portraits_.cancel();
+        cancel_auto_portrait();
+        clear_pre_reply_voice_holds();
         terminal_.store(true, std::memory_order_release);
         attention_.clear();
         observations_.clear_enemy_awareness();
@@ -1637,7 +1654,8 @@ public:
     // running, and the next player request starts a new conversation. Needs the negotiated dialogue.conversation
     // capability; without it nothing happens, so the released halt and interrupt behaviour is unchanged.
     void cancel_conversation() noexcept {
-        portraits_.cancel();
+        cancel_auto_portrait();
+        clear_pre_reply_voice_holds();
         try {
             // The id is retired and captured here, on the game thread at the key press; the network task only names it.
             auto ended = client_.end_conversation_for_cancel();
@@ -2167,9 +2185,15 @@ public:
     }
 
     void set_composing(bool composing) {
-        if (composing && configuration_.behavior.companion_combat_comments) {
-            observations_.discard_combat_reactions();
-            cancel_companion_remark();
+        if (composing) {
+            line_sent_while_composing_ = false;
+            if (configuration_.behavior.companion_combat_comments) {
+                observations_.discard_combat_reactions();
+                cancel_companion_remark();
+            }
+        } else {
+            conversation_holds_.on_chat_closed(line_sent_while_composing_);
+            line_sent_while_composing_ = false;
         }
         composing_.store(composing, std::memory_order_release);
         speech_.set_paused(composing || runtime_paused());
@@ -2193,6 +2217,7 @@ public:
     // Dialogue-only interruption leaves the connection and runtime session alive.
     void stop_dialogue() {
         if (terminal_.load(std::memory_order_acquire)) return;
+        clear_pre_reply_voice_holds();
         speech_.stop_dub();
         speech_.clear_player_echo();
         silent_lines_.clear();
@@ -2216,7 +2241,7 @@ public:
         // Menu pause drops any in-flight capture; resuming moves the bored clock past the paused span.
         const auto now = core::SnapshotClock::now();
         if (paused) {
-            portraits_.cancel();
+            cancel_auto_portrait();
             runtime_paused_since_.store(now.time_since_epoch().count(), std::memory_order_release);
             cancel_voice_capture();
         } else {
@@ -2574,6 +2599,7 @@ public:
         }
         const bool holding = !external_ready() || !speech_.captions_idle();
         runtime.update_conversation_holds(conversation_holds_.frame(holding,runtime.generation()));
+        pump_auto_portrait(generation, runtime);
         // The Spectator barrier: a newer policy revision withdraws stale replies before speech and actions run this frame.
         spectator_.pump();
         speech_.pump(generation, runtime, menu_open_.load(std::memory_order_acquire));
@@ -2675,14 +2701,22 @@ public:
         if (dialogue_.recording()) return false;
         private_voice_state_ = narrator_.talking() ? std::optional{narrator_.view().state.state_id} : std::nullopt;
         speech_.cancel_filler();
-        return dialogue_.begin_voice_capture(snapshot,
+        const bool started = dialogue_.begin_voice_capture(snapshot,
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire),
             [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::push_to_talk); }, [this] { mark_activity(); }, voice_controls());
+        if (started && !private_voice_state_) {
+            if (const auto& target = dialogue_.voice_target(); target && target->form_id != 0) {
+                conversation_holds_.hold_for_ptt({target->form_id, target->origin_plugin, target->playthrough_id},
+                                                 current_turn_token());
+            }
+        }
+        return started;
     }
 
     void cancel_voice_capture() {
         private_voice_state_.reset();
         set_open_mic_duck(false);
+        conversation_holds_.on_ptt_ended(false);
         dialogue_.cancel_voice_capture();
     }
 
@@ -2690,6 +2724,12 @@ public:
     void bind_voice_target(const Snapshot& snapshot) {
         private_voice_state_ = narrator_.talking() ? std::optional{narrator_.view().state.state_id} : std::nullopt;
         dialogue_.bind_voice_target(snapshot, voice_controls());
+        if (!private_voice_state_) {
+            if (const auto& target = dialogue_.voice_target(); target && target->form_id != 0) {
+                conversation_holds_.hold_for_ptt({target->form_id, target->origin_plugin, target->playthrough_id},
+                                                 current_turn_token());
+            }
+        }
     }
 
     [[nodiscard]] std::uint32_t voice_target_form_id() const noexcept {
@@ -2702,8 +2742,12 @@ public:
             return runtime_paused_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
                    (current && !current());
         });
-        if (!voice) return false;
+        if (!voice) {
+            conversation_holds_.on_ptt_ended(false);
+            return false;
+        }
         if (expected) {
+            conversation_holds_.on_ptt_ended(false);
             if (!narrator_.talking() || narrator_.view().state.state_id != *expected) {
                 push_notification("Private narrator changed during recording; try again");
                 return false;
@@ -2715,10 +2759,16 @@ public:
         if (voice->object_npc_private || (voice->object_npc && object_npcs_.is_private_actor(target)))
             dialogue_.mark_private_object_capture(voice->turn, true);
         // An object NPC is an item: there is no actor to capture (npc.object.v1).
-        if (voice->target && !voice->object_npc && !enrich_selected_actor(snapshot, target)) return false;
+        if (voice->target && !voice->object_npc && !enrich_selected_actor(snapshot, target)) {
+            conversation_holds_.on_ptt_ended(false);
+            return false;
+        }
         const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
-        if (current && !current()) return false;
+        if (current && !current()) {
+            conversation_holds_.on_ptt_ended(false);
+            return false;
+        }
         {
             std::scoped_lock lock{speech_retarget_mutex_};
             speech_retarget_.reset();
@@ -2737,9 +2787,22 @@ public:
                 }
             }
         }
+        if (voice->target && !voice->object_npc && filler_admissible(controls, actor_key(target))) {
+            try {
+                if (auto admission = FillerAdmission::retain(admitted, target, voice->turn, filler_variant_)) {
+                    note_filler_actor(actor_key(target));
+                    speech_.retain_filler(std::move(admission));
+                }
+            } catch (...) { /* Optional admission cannot discard player input. */ }
+        }
         if (!requests_.submit_voice(std::move(snapshot), std::move(voice->wave), target, controls, deadline, voice->turn,
-                                    std::move(voice->name_candidates)))
+                                    std::move(voice->name_candidates))) {
+            if (current_turn_token().same_owner(voice->turn)) speech_.cancel_filler();
+            conversation_holds_.on_ptt_ended(false);
             return false;
+        }
+        conversation_holds_.on_ptt_ended(true);
+        if (voice->target && !voice->object_npc) arm_pre_reply_voice_hold(target);
         {
             std::scoped_lock lock{hide_subtitle_mutex_};
             hide_subtitle_turn_ = PlayerDialogue::should_hide_player_subtitle(controls)
@@ -2839,12 +2902,88 @@ public:
     }
 
     // Retain only identity before opening the pausing UI, never the old world snapshot.
+    // Also arms ConversationHolds::hold_for_chat so the addressed NPC stays put while the player types.
     [[nodiscard]] std::optional<integration::PromptTarget> prepare_chat_target(const Snapshot& snapshot,
                                                                                bool allow_direct_deactivated = true) {
         if (snapshot) dialogue_.refresh_group(*snapshot, current_controls()());
         auto target = dialogue_.prepare_chat_target(snapshot, current_controls(), allow_direct_deactivated);
-        if (target && snapshot) target->activation_confirmed = activation_.activation_confirmed(*snapshot, *target);
+        if (target && snapshot) {
+            target->activation_confirmed = activation_.activation_confirmed(*snapshot, *target);
+            if (target->form_id != 0 && !target->origin_plugin.empty() && !target->playthrough_id.empty()) {
+                conversation_holds_.hold_for_chat({target->form_id, target->origin_plugin, target->playthrough_id},
+                                                  current_turn_token());
+            }
+        }
         return target;
+    }
+
+    // Explicit conversation-hold helpers for chat/PTT UI and tests.
+    void hold_for_chat(const integration::PromptTarget& target, core::SnapshotClock::time_point now = core::SnapshotClock::now()) {
+        if (target.form_id == 0) return;
+        conversation_holds_.hold_for_chat({target.form_id, target.origin_plugin, target.playthrough_id},
+                                          current_turn_token(), now);
+    }
+    void hold_for_ptt(const integration::PromptTarget& target, core::SnapshotClock::time_point now = core::SnapshotClock::now()) {
+        if (target.form_id == 0) return;
+        conversation_holds_.hold_for_ptt({target.form_id, target.origin_plugin, target.playthrough_id},
+                                         current_turn_token(), now);
+    }
+    void release_conversation_hold_for_walk_away(const runtime::RuntimeActorIdentity& actor, double distance) {
+        conversation_holds_.release_for_walk_away(actor, distance);
+    }
+
+    // Active pre-reply vanilla voice mute holds (armed immediately when a player line is sent).
+    [[nodiscard]] std::vector<VoiceMuteHold::Held> pre_reply_voice_holds(
+        VoiceMuteHold::Clock::time_point now = VoiceMuteHold::Clock::now()) {
+        std::scoped_lock lock{pre_reply_voice_hold_mutex_};
+        const auto active = pre_reply_voice_hold_.active(now);
+        return {active.begin(), active.end()};
+    }
+
+    // Per-line speech mode override ("whisper", "close", "normal", "shout", "obey"/"CHEATMODE", "AUTOCHAT", "DIRECTOR").
+    // Applies to the next submitted line only and never permanently mutates persistent server controls.
+    void set_next_speech_mode(std::string mode) {
+        next_speech_mode_ = std::move(mode);
+    }
+    [[nodiscard]] const std::string& next_speech_mode() const noexcept { return next_speech_mode_; }
+
+    // Direct native UI actions (replacing invented chat `/slash` command parsing).
+    [[nodiscard]] bool hypnosis_apply(Snapshot snapshot, std::string_view instruction,
+                                      const integration::PromptTarget* retained = nullptr) {
+        if (!snapshot || !client_.ready() || terminal_.load(std::memory_order_acquire) ||
+            runtime_paused_.load(std::memory_order_acquire)) return false;
+        return start_hypnosis(std::move(snapshot), retained, HypnosisCommand::make_apply_command(instruction));
+    }
+
+    [[nodiscard]] bool hypnosis_undo(Snapshot snapshot) {
+        if (!snapshot || !client_.ready() || terminal_.load(std::memory_order_acquire) ||
+            runtime_paused_.load(std::memory_order_acquire)) return false;
+        return start_hypnosis(std::move(snapshot), nullptr, HypnosisCommand::Command{HypnosisCommand::Kind::undo, {}});
+    }
+
+    [[nodiscard]] bool share_recent_note(const core::RuntimeSnapshot& snapshot,
+                                         const integration::PromptTarget* retained = nullptr) {
+        if (!client_.ready() || terminal_.load(std::memory_order_acquire) ||
+            runtime_paused_.load(std::memory_order_acquire)) return false;
+        return share_note(snapshot, retained, ReadableNotes::Command::share);
+    }
+
+    [[nodiscard]] bool name_current_place(std::string_view name, std::string_view description) {
+        if (!client_.ready() || terminal_.load(std::memory_order_acquire) ||
+            runtime_paused_.load(std::memory_order_acquire)) return false;
+        named_places_.name_here(name, description);
+        return true;
+    }
+
+    [[nodiscard]] bool smart_wait_hold(std::string_view description) {
+        if (!client_.ready() || terminal_.load(std::memory_order_acquire) ||
+            runtime_paused_.load(std::memory_order_acquire)) return false;
+        return narrator_.hold_wait(description);
+    }
+
+    // Optional per-session Open Mic loudness speech mode (±8 dB vs calibrated level -> WHISPER / SHOUT).
+    void set_loudness_speech_mode(bool enabled, std::optional<float> speech_level_dbfs = std::nullopt) noexcept {
+        dialogue_.set_loudness_speech_mode(enabled, speech_level_dbfs);
     }
 
     // The master menu opened with no NPC binds the same session token a chat target carries.
@@ -2890,11 +3029,14 @@ public:
     [[nodiscard]] bool submit_text(Snapshot snapshot, std::string text,
                                   const integration::PromptTarget* retained = nullptr,
                                   bool (*chat_composing)() noexcept = nullptr, bool suggested = false,
-                                  const protocol_native::PlayerAction* action = nullptr) {
+                                  const protocol_native::PlayerAction* action = nullptr,
+                                  std::string_view speech_override = {}) {
+        const auto queued_override = std::exchange(next_speech_mode_, {});
+        const std::string_view effective_override = !speech_override.empty() ? speech_override : std::string_view{queued_override};
         if (suggested && (!retained || narrator_.talking() || text.empty() || text.front() == '/')) return false;
-        // A described Interact action is never a slash command or private narrator line.
+        // A described Interact action is never a private narrator line or blank text.
         if (action && (suggested || !retained || narrator_.talking() || !client_.player_action_ready() ||
-            text.find_first_not_of(" \t\r\n\v\f") == std::string::npos || text[text.find_first_not_of(" \t\r\n\v\f")] == '/'))
+            text.find_first_not_of(" \t\r\n\v\f") == std::string::npos))
             return false;
         if (!snapshot || !PlayerDialogue::text_within_bounds(text) ||
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire)) {
@@ -2904,35 +3046,16 @@ public:
             push_notification("SYNTH is still connecting; try your message again when connected");
             return false;
         }
-        // Checked before narrator routing and text admission: the command is never player speech or history.
-        if (const auto command = ReadableNotes::parse(text); command != ReadableNotes::Command::none)
-            return share_note(*snapshot, retained, command);
-        if (auto command = HypnosisCommand::parse(text)) return start_hypnosis(std::move(snapshot), retained, std::move(*command));
-        if (auto command = ObjectNpcs::parse(text)) {
-            std::vector<protocol_native::NarratorObjectRef> talking;
-            for (const auto& bound : narrator_.view().state.objects) talking.push_back(bound.object);
-            object_npcs_.make(std::move(snapshot), std::move(*command), talking);
-            return true;
-        }
-        if (auto command = NamedPlaceCommand::parse(text)) {
-            named_places_.start(std::move(*command));
-            return true;
-        }
-        if (const auto command = PrivateNarrator::parse(text); command || narrator_.talking()) {
-            // Only private speech and a scene request are new player turns. Viewing and routing controls leave live
-            // playback alone; select and cancel retire just the private lane themselves. A scene without a loaded
-            // selection only asks the player to select first, so it must not interrupt NPC speech either.
-            const auto scene_ready = [this] {
-                const auto view = narrator_.view();
-                return view.available && view.loaded && view.state.selected.has_value();
-            };
-            if (!command || (command->command == PrivateNarrator::Command::scene && scene_ready()))
-                (void)begin_player_turn({}, false, actions::confirm::Interrupt::new_line);
+        // Invented `/slash` command strings are never parsed from typed chat text: a normal line starting
+        // with `/` goes straight through as speech. UI buttons call hypnosis_apply/undo, share_recent_note,
+        // name_current_place, make_item_npc, request_diary, smart_wait_hold, and narrator_menu_press directly.
+        if (narrator_.talking()) {
+            (void)begin_player_turn({}, false, actions::confirm::Interrupt::new_line);
             mark_activity();
             return narrator_.handle_text(std::move(snapshot), text);
         }
         auto turn = dialogue_.admit_text(*snapshot, std::move(text), retained, client_.native_turn_ready(),
-                                         current_controls());
+                                         current_controls(), effective_override);
         if (!turn) return false;
         // A described action goes only to its exact wheel recipient, in a spoken mode, as an action turn.
         if (action) {
@@ -2955,12 +3078,6 @@ public:
             turn->controls.mode != "AUTOCHAT" || turn->intent != protocol_native::TextIntent::unmarked ||
             turn->target->identity().form().form_id() != retained->form_id)) return false;
         if (suggested) turn->intent = protocol_native::TextIntent::suggestion;
-        switch (turn->command) {
-        case PlayerDialogue::TextCommand::diary_npc: return request_npc_diary(std::move(snapshot), retained);
-        case PlayerDialogue::TextCommand::diary_narrator: return request_diary(std::move(snapshot), protocol_native::DiaryRole::narrator);
-        case PlayerDialogue::TextCommand::diary_player: return request_diary(std::move(snapshot), protocol_native::DiaryRole::player);
-        case PlayerDialogue::TextCommand::text: break;
-        }
         const auto player = snapshot->player();
         const auto target = turn->target ? identity(*turn->target) : identity(player);
         // Use the final retained mode at Send. External Ask bypasses this admission.
@@ -3034,10 +3151,6 @@ public:
     [[nodiscard]] bool submit_prompt(Snapshot snapshot, const integration::PromptTarget& target, std::string text) {
         if (target.session.is_cancelled() || target.session.generation()!=cancellation_.token().generation() ||
             !PlayerDialogue::text_within_bounds(text)) return false;
-        if (const auto command = ReadableNotes::parse(text); command != ReadableNotes::Command::none)
-            return snapshot && client_.ready() && share_note(*snapshot, &target, command);
-        if (auto command = HypnosisCommand::parse(text))
-            return snapshot && client_.ready() && start_hypnosis(std::move(snapshot), &target, std::move(*command));
         const auto current=prepare_external_prompt(snapshot,target.form_id);
         if (!current || current->origin_plugin!=target.origin_plugin || current->base_form_id!=target.base_form_id ||
             current->base_origin_plugin!=target.base_origin_plugin || current->playthrough_id!=target.playthrough_id) return false;
@@ -3137,13 +3250,13 @@ private:
                 ? owner : core::CancellationToken{};
         }
         if (private_object) dialogue_.mark_private_object_capture(owner, true);
-        if (FillerAdmission::available(filler_variant_) && retained_controls && intent == protocol_native::TextIntent::conversation &&
-            controls.mode == "STANDARD" && controls.audience == protocol_native::AudienceIntent::normal &&
+        if (retained_controls && !object_npc && filler_admissible(controls, actor_key(target)) &&
             (!chat_composing || !chat_composing()) && filler_quiet(chat_composing != nullptr)) {
             try {
                 if (auto admission = FillerAdmission::retain(admitted, target, owner, filler_variant_)) {
                     // Only the consumed Send can still own the host's pause. Never unpause ordinary audio here.
                     admission->drainedSubmission = chat_composing && composing_.load();
+                    note_filler_actor(actor_key(target));
                     speech_.retain_filler(std::move(admission));
                 }
             } catch (...) { /* Optional admission cannot discard player input. */ }
@@ -3152,6 +3265,10 @@ private:
             if (current_turn_token().same_owner(owner)) speech_.cancel_filler();
             return false;
         }
+        line_sent_while_composing_ = true;
+        conversation_holds_.on_chat_closed(true);
+        if (!object_npc && controls.mode != "NARRATOR" && controls.mode != "INJECTION_LOG")
+            arm_pre_reply_voice_hold(target);
         if (object_npc && admitted) {
             if (const auto presence = object_npcs_.find_speaker(*admitted, target)) {
                 object_npcs_.watch_reply(presence->speaker_form_id, presence->base_form_id,
@@ -3362,12 +3479,20 @@ public:
     }
 
     // Game thread: checks periodically on the network lane whether the server needs an automatic Afterglow player
-    // portrait (missing on load, or queued via Web UI "Refresh portrait"), returning true once when ready to capture.
+    // portrait (missing on load, LooksMenu close, or Web UI "Refresh portrait"). Parks cleanly while the player is
+    // in 1st-person camera or Power Armor so Afterglow never fails with "Missing or oversized actor model".
     [[nodiscard]] bool player_portrait_due(core::SnapshotClock::time_point now, const std::string& playthrough_id) {
-        if (playthrough_id.empty() || !isolated_portrait_ready()) return false;
-        if (player_portrait_needed_.exchange(false, std::memory_order_acq_rel)) {
-            player_portrait_next_probe_ = now + std::chrono::seconds{20};
-            return true;
+        if (portraits_.consume_face_changed(now)) {
+            player_portrait_needed_.store(true, std::memory_order_release);
+        }
+        if (playthrough_id.empty() || !isolated_portrait_ready() ||
+            auto_portrait_pending_ || auto_isolated_portrait_.active()) return false;
+        if (player_portrait_needed_.load(std::memory_order_acquire)) {
+            if (!IsolatedPortrait::player_ready()) return false;
+            if (player_portrait_needed_.exchange(false, std::memory_order_acq_rel)) {
+                player_portrait_next_probe_ = now + std::chrono::seconds{20};
+                return true;
+            }
         }
         if (player_portrait_probing_.load(std::memory_order_acquire) || now < player_portrait_next_probe_) return false;
         player_portrait_next_probe_ = now + std::chrono::seconds{15};
@@ -3394,6 +3519,23 @@ public:
         return false;
     }
 
+    // Invalidate the cached player portrait (called on LooksMenu close or explicit appearance change).
+    void on_face_changed(core::SnapshotClock::time_point now = core::SnapshotClock::now()) noexcept {
+        portraits_.on_face_changed(now);
+    }
+
+    // Queue or mark a managed NPC's portrait status in AutoPortraits.
+    void on_npc_managed(const std::string& key, const std::string& image_id,
+                        core::SnapshotClock::time_point now = core::SnapshotClock::now()) {
+        portraits_.on_managed(key, client_.runtime_session_id(), image_id, now);
+    }
+
+    // Prioritize an automatic Afterglow portrait refresh for a managed NPC.
+    void request_portrait_refresh(const std::string& key,
+                                  core::SnapshotClock::time_point now = core::SnapshotClock::now()) {
+        portraits_.request_refresh(key, now);
+    }
+
     // Submit an Afterglow isolated headshot for the player character (interaction_mode = "player_portrait").
     [[nodiscard]] bool submit_player_portrait(Snapshot snapshot, VisualCapture::IsolatedFrame isolated) {
         return vision_.submit(std::move(snapshot), "player_portrait",
@@ -3411,6 +3553,7 @@ public:
     // Pin the manual recipient and turn until the renderer completes on a later frame.
     [[nodiscard]] std::optional<integration::PromptTarget> prepare_manual_portrait(
         const Snapshot& snapshot, const integration::PromptTarget* retained) {
+        cancel_auto_portrait();
         const auto turn = dialogue_.current_turn();
         if (!snapshot || turn.is_cancelled() || snapshot->generation() != turn.generation()) return {};
         const auto target = retained ? dialogue_.selected_target(*snapshot, false, retained)
@@ -3435,7 +3578,7 @@ public:
     [[nodiscard]] bool submit_visual_capture(Snapshot snapshot, std::string interaction_mode,
                                              const integration::PromptTarget* retained = nullptr,
                                              VisualCapture::IsolatedFrame isolated = {}, bool crosshair_portrait = false) {
-        if (interaction_mode != "place_describe") portraits_.cancel();
+        if (interaction_mode != "place_describe") cancel_auto_portrait();
         if (interaction_mode == "npc_portrait") portraits_.captured(core::SnapshotClock::now());
         return vision_.submit(std::move(snapshot), std::move(interaction_mode),
             [this, retained, crosshair_portrait](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
@@ -3465,63 +3608,71 @@ public:
     }
 
     // Flat Settings can withdraw consent while an availability check or upload is queued.
-    void set_auto_portraits(bool enabled) { portraits_.enable(enabled); }
+    void set_auto_portraits(bool enabled) {
+        if (!enabled) cancel_auto_portrait();
+        portraits_.enable(enabled);
+    }
 
-    // Manual PipVision takes priority over any pending automatic framing or network work.
-    void cancel_auto_portrait() noexcept { portraits_.cancel(); }
+    // Manual PipVision takes priority over any pending automatic framing, Afterglow render, or network check.
+    void cancel_auto_portrait() noexcept {
+        auto_isolated_portrait_.reset();
+        auto_portrait_pending_.reset();
+        portraits_.cancel();
+    }
 
-    // Periodic flat snapshots register candidates. Ask the paired server only about a settled pick.
+    // Periodic flat snapshots enroll every eligible nearby NPC (e.g. Marcy Long) lacking a portrait,
+    // verify missing status on the server, and start an isolated Afterglow render — never raw screen capture.
+    // Cleanly no-ops when Afterglow.dll is not installed.
     void observe_portraits(const Snapshot& snapshot, core::SnapshotClock::time_point now) {
-        if (!portraits_.enabled() || !snapshot || !background_camera_idle() || !client_.paired_menu_routes_ready(true)) return;
-        auto check = portraits_.observe(*snapshot, now, cancellation_.token());
-        if (!check) return;
-        const auto token = portraits_.token();
-        const auto submitted = network_.try_submit("network", tasks::TaskClass::background, check->deadline, token,
-            [this, check, token, snapshot](const core::CancellationToken&) {
-                try {
-                    using Panels = MenuPanels<SynthClient::ContextReceipt>;
-                    const auto receipt = menu_portrait_receipt(token);
-                    const auto& actor = check->actor;
-                    if (!Panels::matches(receipt, *snapshot) || !Panels::placed(receipt, actor)) return;
-                    std::optional<bool> missing;
-                    const auto current = [&] {
-                        return core::SnapshotClock::now() < check->deadline && menu_portrait_receipt(token) == receipt;
-                    };
-                    MenuProfileRequest::portrait({receipt->session_id, receipt->playthrough_id, receipt->context_request_id,
-                        receipt->generation, receipt->sequence, check->scene, actor}, {receipt->generation, receipt->sequence}, 1,
-                        current, [&](std::string_view route, std::string body) {
-                            return client_.post_chat_panel(route, std::move(body), receipt, token);
-                        }, &missing);
-                    if (missing && current()) {
-                        if (*missing) check->missing.store(true, std::memory_order_release);
-                        else check->present.store(true, std::memory_order_release);
+        if (!portraits_.enabled() || !IsolatedPortrait::installed() || !snapshot ||
+            !background_camera_idle() || !client_.paired_menu_routes_ready(true) ||
+            !client_.isolated_portrait_ready()) return;
+        if (auto check = portraits_.observe(*snapshot, now, cancellation_.token())) {
+            const auto token = portraits_.token();
+            const auto submitted = network_.try_submit("network", tasks::TaskClass::background, check->deadline, token,
+                [this, check, token, snapshot](const core::CancellationToken&) {
+                    try {
+                        using Panels = MenuPanels<SynthClient::ContextReceipt>;
+                        const auto receipt = menu_portrait_receipt(token);
+                        const auto& actor = check->actor;
+                        if (!Panels::matches(receipt, *snapshot) || !Panels::placed(receipt, actor)) return;
+                        std::optional<bool> missing;
+                        const auto current = [&] {
+                            return core::SnapshotClock::now() < check->deadline && menu_portrait_receipt(token) == receipt;
+                        };
+                        MenuProfileRequest::portrait({receipt->session_id, receipt->playthrough_id, receipt->context_request_id,
+                            receipt->generation, receipt->sequence, check->scene, actor}, {receipt->generation, receipt->sequence}, 1,
+                            current, [&](std::string_view route, std::string body) {
+                                return client_.post_chat_panel(route, std::move(body), receipt, token);
+                            }, &missing);
+                        if (missing && current()) {
+                            if (*missing) check->missing.store(true, std::memory_order_release);
+                            else check->present.store(true, std::memory_order_release);
+                        }
+                    } catch (const std::exception&) {
+                        // An older server, stale receipt or malformed answer never authorizes an image.
                     }
-                } catch (const std::exception&) {
-                    // An older server, stale receipt or malformed answer never authorizes an image.
-                }
-            });
-        if (submitted != tasks::SubmitResult::accepted) portraits_.cancel();
-    }
-
-    // Flat pump checks combat, menus and focus separately before changing presentation.
-    [[nodiscard]] bool portrait_due(core::SnapshotClock::time_point now) const {
-        return portraits_.ready(now) && background_camera_idle() && client_.paired_menu_routes_ready(true);
-    }
-
-    // Freeze only after rechecking the exact target on a fresh game-thread snapshot.
-    void capture_auto_portrait(Snapshot snapshot, media_capture::WindowReader read_window) {
-        const auto now = core::SnapshotClock::now();
-        const auto target = snapshot ? PlayerDialogue::pointed_subject(*snapshot) : std::nullopt;
-        if (!target || !portrait_due(now) || !portraits_.matches(*snapshot, now)) {
-            portraits_.cancel();
-            return;
+                });
+            if (submitted != tasks::SubmitResult::accepted) portraits_.cancel();
         }
-        const auto token = portraits_.token();
-        portraits_.captured(now);
-        (void)vision_.submit(std::move(snapshot), "npc_portrait",
-            [&target](const core::RuntimeSnapshot&) { return std::optional{identity(*target)}; },
-            [](std::string) { return core::CancellationToken{}; }, token, read_window);
+        if (auto_portrait_pending_ || auto_isolated_portrait_.active() || !isolated_portrait_ready()) return;
+        if (const auto candidate = portraits_.next_render_candidate(*snapshot, now, cancellation_.token(), true)) {
+            if (auto_isolated_portrait_.begin(candidate->actor.form, candidate->actor.base,
+                                              candidate->refresh ? 1U : 0U)) {
+                auto_portrait_pending_ = PendingAutoPortrait{
+                    candidate->key, candidate->actor, snapshot,
+                    cancellation_.token().generation().value(), now + std::chrono::seconds{11}, {}};
+            } else {
+                portraits_.finish_render(candidate->key, false, {}, now);
+            }
+        }
     }
+
+    // Automatic NPC portraits use Afterglow exclusively (pumped in PluginSession::pump), never raw window capture.
+    [[nodiscard]] bool portrait_due(core::SnapshotClock::time_point) const { return false; }
+
+    // Retained for host binary/source compatibility; automatic portraits never take raw screen captures.
+    void capture_auto_portrait(Snapshot, media_capture::WindowReader) { portraits_.cancel(); }
 
     // Background place looks (flat): [PipVision] BackgroundPlaces and the init's place_vision grant.
     [[nodiscard]] bool place_vision_ready() const noexcept {
@@ -3569,9 +3720,11 @@ public:
     }
 
     // Game thread, from the periodic background snapshot: who is in view while the player stands still.
+    // Also invalidates BackgroundVision caches for any follower whose equipped gear or Power Armor changed.
     void observe_npc_vision(const Snapshot& snapshot, core::SnapshotClock::time_point now) {
         if (!snapshot || snapshot->generation() != cancellation_.token().generation() || !npc_vision_ready()) return;
         if (auto known = client_.take_npc_vision_known()) npcs_.seed(*known);
+        for (const auto& changed : vision_.observe_follower_equipment(*snapshot)) npcs_.invalidate(changed);
         std::vector<std::string> replied;
         {
             std::scoped_lock lock{npc_replies_mutex_};
@@ -3908,11 +4061,16 @@ private:
             return;
         }
         if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload)) {
+            // Cancel any pending/playing filler immediately as soon as the real TTS reply begins.
+            speech_.cancel_filler();
             // A87-1: once an NPC's end_conversation arrived in this turn, its remaining lines are not spoken.
             if (const auto* speaker = std::get_if<protocol_native::Identity>(&dialogue->speaker); speaker && allow_followup) {
                 std::scoped_lock lock{ended_speakers_mutex_};
                 if (ended_turn_.same_owner(owner) && std::ranges::find(ended_speakers_, actor_key(*speaker)) != ended_speakers_.end())
                     return;
+            }
+            if (const auto* reply_actor = std::get_if<protocol_native::Identity>(&dialogue->speaker)) {
+                release_pre_reply_voice_hold(*reply_actor);
             }
             // An enrolled line has no emission-time server history; only its accepted heard receipt raises the frontier.
             if (!dialogue->receipt_required) context_.note_dialogue_history(snapshot->variant(), owner);
@@ -4035,6 +4193,7 @@ private:
             const runtime::RuntimeActorIdentity runtime_actor{*form, actor.origin_plugin, actor.playthrough_id};
             conversation_holds_.release(runtime_actor);
             attention_.release(runtime_actor);
+            release_pre_reply_voice_hold(actor);
         }
     }
 
@@ -4302,7 +4461,129 @@ private:
     std::vector<std::string> npc_replies_;
     std::mutex hide_subtitle_mutex_;
     core::CancellationToken hide_subtitle_turn_;
+    // Game-thread Afterglow pump for automatic NPC portraits (never takes raw window screenshots).
+    void pump_auto_portrait(std::uint64_t generation, runtime::IFalloutRuntime& runtime) noexcept {
+        if (!auto_portrait_pending_) return;
+        const auto now = core::SnapshotClock::now();
+        const auto abort = [&](bool succeeded = false) {
+            const auto key = auto_portrait_pending_->key;
+            auto_isolated_portrait_.reset();
+            auto_portrait_pending_.reset();
+            portraits_.finish_render(key, succeeded, {}, now);
+        };
+        if (terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire) ||
+            halting_.load(std::memory_order_acquire) || menu_open_.load(std::memory_order_acquire) ||
+            auto_portrait_pending_->generation != generation || now >= auto_portrait_pending_->deadline) {
+            abort(false);
+            return;
+        }
+        try {
+            if (!auto_portrait_pending_->encoded.valid()) {
+                media_capture::CapturedPixels pixels;
+                const auto state = auto_isolated_portrait_.poll(pixels);
+                if (state == IsolatedPortrait::State::pending) return;
+                if (state != IsolatedPortrait::State::ready) {
+                    abort(false);
+                    return;
+                }
+                auto_portrait_pending_->encoded = encode_isolated_portrait(
+                    std::move(pixels), dialogue_.background_turn(), auto_portrait_pending_->deadline);
+                if (!auto_portrait_pending_->encoded.valid()) abort(false);
+                return;
+            }
+            if (auto_portrait_pending_->encoded.wait_for(std::chrono::seconds{0}) != std::future_status::ready) return;
+            auto image = auto_portrait_pending_->encoded.get();
+            if (!image || !auto_isolated_portrait_.current() || !isolated_portrait_ready()) {
+                abort(false);
+                return;
+            }
+            auto snapshot = runtime.capture_snapshot(now);
+            if (!snapshot || snapshot->generation().value() != generation) snapshot = auto_portrait_pending_->snapshot;
+            const auto& target_actor = auto_portrait_pending_->actor;
+            std::optional<protocol_native::Identity> subject;
+            if (snapshot) {
+                for (const auto& actor : snapshot->actors()) {
+                    if (actor.form_id() == target_actor.form && actor.origin_plugin() == target_actor.plugin) {
+                        subject = identity(actor);
+                        break;
+                    }
+                }
+            }
+            bool submitted{};
+            if (subject) {
+                VisualCapture::IsolatedFrame frame;
+                frame.image = std::move(image);
+                frame.current = [this] { return auto_isolated_portrait_.current(); };
+                submitted = vision_.submit(std::move(snapshot), "npc_portrait",
+                    [&subject](const core::RuntimeSnapshot&) { return subject; },
+                    [](std::string) { return core::CancellationToken{}; },
+                    dialogue_.background_turn(), nullptr, std::move(frame));
+            }
+            abort(submitted);
+        } catch (...) {
+            abort(false);
+        }
+    }
+
+    static constexpr auto filler_actor_cooldown = std::chrono::seconds{30};
+
+    [[nodiscard]] bool filler_admissible(const protocol_native::ControlSelection& controls,
+                                         const std::string& key,
+                                         core::SnapshotClock::time_point now = core::SnapshotClock::now()) {
+        if (!FillerAdmission::available(filler_variant_) || configuration_.audio.voice_volume_percent == 0)
+            return false;
+        const bool spoken_mode = controls.mode == "STANDARD" || controls.mode == "WHISPER" ||
+                                 controls.mode == "CLOSE" || controls.mode == "SHOUT";
+        if (!spoken_mode || controls.audience != protocol_native::AudienceIntent::normal) return false;
+        std::scoped_lock lock{filler_cooldown_mutex_};
+        std::erase_if(filler_actor_cooldowns_, [now](const auto& entry) { return entry.second <= now; });
+        return !filler_actor_cooldowns_.contains(key);
+    }
+
+    void note_filler_actor(const std::string& key,
+                           core::SnapshotClock::time_point now = core::SnapshotClock::now()) {
+        std::scoped_lock lock{filler_cooldown_mutex_};
+        filler_actor_cooldowns_[key] = now + filler_actor_cooldown;
+    }
+
+    void arm_pre_reply_voice_hold(const protocol_native::Identity& actor,
+                                  VoiceMuteHold::Clock::time_point now = VoiceMuteHold::Clock::now()) {
+        const auto form = confirm::detail::parse_form_id(actor.form_id);
+        if (!form || *form == 0 || *form == 0x14 || actor.origin_plugin.empty() || actor.playthrough_id.empty()) return;
+        std::scoped_lock lock{pre_reply_voice_hold_mutex_};
+        pre_reply_voice_hold_.holdForReply({*form, actor.origin_plugin, actor.playthrough_id}, now);
+    }
+
+    void release_pre_reply_voice_hold(const protocol_native::Identity& actor) noexcept {
+        const auto form = confirm::detail::parse_form_id(actor.form_id);
+        if (!form) return;
+        std::scoped_lock lock{pre_reply_voice_hold_mutex_};
+        pre_reply_voice_hold_.release({*form, actor.origin_plugin, actor.playthrough_id});
+    }
+
+    void clear_pre_reply_voice_holds() noexcept {
+        std::scoped_lock lock{pre_reply_voice_hold_mutex_};
+        pre_reply_voice_hold_.clear();
+    }
+
     AutoPortraits portraits_;
+    struct PendingAutoPortrait final {
+        std::string key;
+        AutoPortraits::Actor actor;
+        Snapshot snapshot;
+        std::uint64_t generation{};
+        core::SnapshotClock::time_point deadline{};
+        std::future<std::shared_ptr<const media_capture::CapturedImage>> encoded;
+    };
+    IsolatedPortrait auto_isolated_portrait_;
+    std::optional<PendingAutoPortrait> auto_portrait_pending_;
+    bool looks_menu_was_open_{};
+    bool line_sent_while_composing_{};
+    std::string next_speech_mode_;
+    std::mutex filler_cooldown_mutex_;
+    std::unordered_map<std::string, core::SnapshotClock::time_point> filler_actor_cooldowns_;
+    std::mutex pre_reply_voice_hold_mutex_;
+    VoiceMuteHold pre_reply_voice_hold_;
     std::atomic_bool player_portrait_probing_{};
     std::atomic_bool player_portrait_needed_{};
     core::SnapshotClock::time_point player_portrait_next_probe_{};
