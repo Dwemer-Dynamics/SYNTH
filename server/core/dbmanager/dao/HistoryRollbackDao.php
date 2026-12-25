@@ -88,24 +88,68 @@ final class HistoryRollbackDao
     }
 
     /**
-     * Whether the newest later event is under SAVE_ROLLBACK_PROMPT_DAYS game days past the loaded save, so the load does not
-     * ask. An event without a game time always asks.
+     * Computes rollback span, memory count, and whether SAVE_ROLLBACK_PROMPT_DAYS says to delete silently.
+     * Threshold == 0 always deletes silently; span < threshold deletes silently;
+     * span >= threshold (or missing game time when threshold > 0) offers the prompt.
+     *
+     * @return array{silent_delete: bool, days: float, memories: int}
      */
-    private function tooRecentToAsk(string $sessionId, int $generation, string $playthroughId, string $runtimeVariant, array $anchor): bool
+    private function rollbackSummary(string $sessionId, int $generation, string $playthroughId, string $runtimeVariant, array $anchor, int $through): array
     {
-        $days = (int) (ConfigManager::shared()->effective('SAVE_ROLLBACK_PROMPT_DAYS') ?? 0);
-        if ($days < 1) return false;
-        $gamets = static fn (string $row): string => "CASE WHEN {$row}.event_payload->>'gamets' ~ '^[0-9]{1,16}$' THEN ({$row}.event_payload->>'gamets')::bigint END";
+        $configured = ConfigManager::shared()->effective('SAVE_ROLLBACK_PROMPT_DAYS');
+        $thresholdDays = max(0.0, is_numeric($configured) ? (float) $configured : 1.0);
+        $thresholdTicks = (int) round($thresholdDays * self::GAMETS_PER_DAY);
+        $gamets = static fn (string $row): string => "CASE WHEN {$row}.event_payload->>'gamets' ~ '^[0-9]{1,18}$' THEN ({$row}.event_payload->>'gamets')::bigint END";
+        $savedId = (int) json_decode($anchor['anchor'], true, 4, JSON_THROW_ON_ERROR)[4];
+        $params = [
+            'saved' => $savedId,
+            'variant' => $runtimeVariant,
+            'playthrough' => $playthroughId,
+            'frontier' => $anchor['frontier'],
+            'through' => $through,
+            'session' => $sessionId,
+            'generation' => $generation,
+        ];
         $span = $this->connection()->fetchOne(
             "SELECT max({$gamets('h')}) - (SELECT {$gamets('saved')} FROM public.core_history_event saved WHERE saved.id = :saved)
                FROM public.core_history_event h
                JOIN public.core_runtime_session s ON s.session_id = h.session_id AND s.runtime_variant = :variant
-              WHERE h.playthrough_id = :playthrough AND h.id > :frontier AND NOT (h.session_id = :session AND h.generation = :generation)",
-            ['saved' => (int) json_decode($anchor['anchor'], true, 4, JSON_THROW_ON_ERROR)[4], 'variant' => $runtimeVariant,
-                'playthrough' => $playthroughId, 'frontier' => $anchor['frontier'], 'session' => $sessionId, 'generation' => $generation]
+              WHERE h.playthrough_id = :playthrough AND h.id > :frontier AND h.id <= :through
+                AND NOT (h.session_id = :session AND h.generation = :generation)",
+            $params
+        );
+        $hasSpan = is_numeric($span);
+        $spanTicks = $hasSpan ? (int) $span : null;
+        $days = ($spanTicks !== null && $spanTicks > 0) ? round($spanTicks / self::GAMETS_PER_DAY, 1) : 0.0;
+        $silentDelete = $thresholdTicks <= 0 || ($spanTicks !== null && $spanTicks < $thresholdTicks);
+        if ($silentDelete) {
+            return ['silent_delete' => true, 'days' => $days, 'memories' => 0];
+        }
+        $memories = (int) $this->connection()->fetchOne(
+            "SELECT count(DISTINCT b.id)
+               FROM public.core_memory_batch b
+               JOIN public.core_runtime_session sr ON sr.session_id = b.session_id AND sr.runtime_variant = :variant
+              WHERE b.playthrough_id = :playthrough
+                AND EXISTS (SELECT 1 FROM public.core_memory_summary ms WHERE ms.batch_id = b.id)
+                AND EXISTS (
+                    SELECT 1 FROM public.core_memory_batch_source d
+                    JOIN public.core_history_event h ON h.id = d.history_event_id
+                    JOIN public.core_runtime_session s ON s.session_id = h.session_id AND s.runtime_variant = :variant
+                   WHERE d.batch_id = b.id
+                     AND h.playthrough_id = :playthrough AND h.id > :frontier AND h.id <= :through
+                     AND NOT (h.session_id = :session AND h.generation = :generation)
+                )",
+            [
+                'variant' => $runtimeVariant,
+                'playthrough' => $playthroughId,
+                'frontier' => $anchor['frontier'],
+                'through' => $through,
+                'session' => $sessionId,
+                'generation' => $generation,
+            ]
         );
 
-        return is_numeric($span) && (int) $span < $days * self::GAMETS_PER_DAY;
+        return ['silent_delete' => false, 'days' => $days, 'memories' => max(0, $memories)];
     }
 
     /** Raises the playthrough's Keep watermark to $through; a lower value never replaces a higher one. */
@@ -338,18 +382,50 @@ final class HistoryRollbackDao
             }
             if ($decision === 'check') {
                 if (!$sameGeneration) {
-                    if ($this->tooRecentToAsk($sessionId, $generation, $playthroughId, $runtimeVariant, $anchor)) {
-                        return ['status' => 'no_later_history'];
+                    $summary = $this->rollbackSummary($sessionId, $generation, $playthroughId, $runtimeVariant, $anchor, $selection['through']);
+                    if ($summary['silent_delete']) {
+                        if ($connection->fetchOne('SHOW transaction_isolation') !== 'read committed') {
+                            return ['status' => 'stale'];
+                        }
+                        $connection->executeStatement("SET LOCAL lock_timeout = '10s'");
+                        $connection->executeStatement("SET LOCAL statement_timeout = '60s'");
+                        $locked = $this->selection($sessionId, $generation, $playthroughId, $runtimeVariant, $anchor['frontier'], $selection['through'], 'delete');
+                        if ($locked['events'] === 0) return ['status' => 'no_later_history'];
+                        if ($locked['events'] > self::MAX_DELETED_ROWS) return ['status' => 'too_large'];
+                        $deleted = $this->deleteSelected($playthroughId, $runtimeVariant, $locked['events'], static fn (): bool => true);
+                        if ($deleted['status'] === 'deleted') {
+                            return ['status' => 'auto_deleted', 'events' => $locked['events'], 'deleted' => $deleted['deleted']];
+                        }
+                        return $deleted;
                     }
-                    $value = ['generation' => $generation, 'owner' => $owner, 'selection' => $selection];
+                    $value = [
+                        'generation' => $generation,
+                        'owner' => $owner,
+                        'selection' => $selection,
+                        'days' => $summary['days'],
+                        'memories' => $summary['memories'],
+                    ];
                     $connection->executeStatement(
                         "INSERT INTO public.core_config_setting (scope, config_key, config_value, updated_at)
                          VALUES (?, ?, ?, clock_timestamp() AT TIME ZONE 'UTC')
                          ON CONFLICT (scope, config_key) DO UPDATE SET config_value = EXCLUDED.config_value, updated_at = EXCLUDED.updated_at",
                         [self::OFFER_SCOPE, $sessionId, json_encode($value, JSON_THROW_ON_ERROR)]
                     );
+                    return [
+                        'status' => 'offered',
+                        'events' => $selection['events'],
+                        'through' => $selection['through'],
+                        'days' => $summary['days'],
+                        'memories' => $summary['memories'],
+                    ];
                 }
-                return ['status' => 'offered', 'events' => $selection['events'], 'through' => $selection['through']];
+                return [
+                    'status' => 'offered',
+                    'events' => $selection['events'],
+                    'through' => $selection['through'],
+                    'days' => (float) ($offer['days'] ?? 0.0),
+                    'memories' => (int) ($offer['memories'] ?? 0),
+                ];
             }
 
             if ($decision === 'keep') {
@@ -389,6 +465,71 @@ final class HistoryRollbackDao
             $row = array_values(array_filter(TimelineBranchDao::using($this->entityManager)->surplus($keep), static fn (array $row): bool =>
                 [$row['playthrough_id'], $row['runtime_variant'], $row['id']] === [$playthroughId, $runtimeVariant, $line]))[0] ?? null;
             if ($row === null) return ['status' => 'stale'];
+
+            $set = self::setName('core_history_event');
+            $connection->executeStatement('CREATE TEMP TABLE '.$set.' (row_id tid PRIMARY KEY, id bigint UNIQUE NOT NULL) ON COMMIT DROP');
+            $events = (int) $connection->executeStatement('INSERT INTO '.$set.' (row_id, id)
+                SELECT h.ctid, h.id FROM public.core_history_event h
+                JOIN jsonb_to_recordset(CAST(:parts AS jsonb)) AS part(s text, g bigint, event bigint)
+                    ON h.session_id = part.s AND h.generation = part.g AND h.id > part.event
+                WHERE h.playthrough_id = :playthrough AND h.id <= :through
+                ORDER BY h.id LIMIT '.(self::MAX_DELETED_ROWS + 1).' FOR UPDATE OF h',
+                ['parts' => json_encode($row['parts'], JSON_THROW_ON_ERROR), 'playthrough' => $playthroughId, 'through' => $row['through']]);
+            if ($events === 0) return ['status' => 'stale'];
+            if ($events > self::MAX_DELETED_ROWS) return ['status' => 'too_large'];
+
+            return $this->deleteSelected($playthroughId, $runtimeVariant, $events, static fn (): bool => true,
+                array_map(static fn (array $part): string => $part['s'].'/'.$part['g'], $row['parts']));
+        });
+    }
+
+    /**
+     * Marks a specific abandoned timeline line as kept in Control Panel > Other Timelines by raising the playthrough's
+     * Keep watermark to the line's newest event.
+     *
+     * @return array{status: string, id?: string, playthrough_id?: string, through?: int}
+     */
+    public function keepTimeline(string $playthroughId, string $runtimeVariant, string $line): array
+    {
+        $connection = $this->connection();
+
+        return $this->inTransaction(function () use ($connection, $playthroughId, $runtimeVariant, $line): array {
+            $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-save-rollback:' || ?, 0))", [$playthroughId]);
+            $row = TimelineBranchDao::using($this->entityManager)->findLine($playthroughId, $runtimeVariant, $line);
+            if ($row === null) return ['status' => 'not_found'];
+            $through = (int) $row['through'];
+            $this->keep($playthroughId, $through);
+
+            return ['status' => 'kept', 'id' => $line, 'playthrough_id' => $playthroughId, 'through' => $through];
+        });
+    }
+
+    /**
+     * Deletes a specific abandoned timeline line from Control Panel > Other Timelines, reusing the exact reference-closure
+     * deletion used by Delete and prune(). Refuses if the line is no longer abandoned, has a selected bookmark, or the
+     * playthrough has an open in-game rollback offer.
+     *
+     * @return array{status: string, deleted?: array<string, int>}
+     */
+    public function deleteTimeline(string $playthroughId, string $runtimeVariant, string $line): array
+    {
+        $connection = $this->connection();
+
+        return $this->inTransaction(function () use ($connection, $playthroughId, $runtimeVariant, $line): array {
+            if ($connection->fetchOne('SHOW transaction_isolation') !== 'read committed') {
+                return ['status' => 'stale'];
+            }
+            $connection->executeStatement("SET LOCAL lock_timeout = '5s'");
+            $connection->executeStatement("SET LOCAL statement_timeout = '60s'");
+            $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-save-rollback:' || ?, 0))", [$playthroughId]);
+            if ($connection->fetchOne("SELECT 1 FROM public.core_config_setting WHERE scope = ?
+                AND updated_at > (clock_timestamp() AT TIME ZONE 'UTC') - INTERVAL '1 hour'
+                AND config_value LIKE '{%' AND config_value::jsonb#>>'{owner,playthrough}' = ? LIMIT 1", [self::OFFER_SCOPE, $playthroughId])) {
+                return ['status' => 'stale'];
+            }
+            $row = TimelineBranchDao::using($this->entityManager)->findLine($playthroughId, $runtimeVariant, $line);
+            if ($row === null) return ['status' => 'not_found'];
+            if (!empty($row['selected'])) return ['status' => 'in_use'];
 
             $set = self::setName('core_history_event');
             $connection->executeStatement('CREATE TEMP TABLE '.$set.' (row_id tid PRIMARY KEY, id bigint UNIQUE NOT NULL) ON COMMIT DROP');

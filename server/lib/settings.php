@@ -428,7 +428,7 @@ if (!function_exists('synthPrettySettingLabel')) {
             'MEMORY_RECALL_LIMIT' => 'Memories Recalled Per Reply',
             'MIDDLE_TERM_MEMORY_ENABLED' => 'Recollections',
             'MIDDLE_TERM_MEMORY_MIN_MEMORIES' => 'Memories Per Refresh',
-            'SAVE_ROLLBACK_PROMPT_DAYS' => 'Ask On Loads Older Than',
+            'SAVE_ROLLBACK_PROMPT_DAYS' => 'Keep Rollbacks Of At Least',
             'SAVED_TIMELINES_KEPT' => 'Saved Timelines Per Playthrough',
             'LOCATION_VICINITY' => 'Name The Current Place',
             'LOCATION_BESIDE_METRES' => 'Near Distance',

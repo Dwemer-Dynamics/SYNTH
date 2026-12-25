@@ -1,16 +1,16 @@
 {#
-  Control Panel > Data & Tools > Manage Saves (/ui/?section=control&tab=storage), in CHIM 4's sections: Make A Copy, Saves,
-  Copies, Recovery, Other Timelines and Delete A Save. Saves are the playthrough profiles (edit API playthrough-profile);
-  copies are SYNTH's inactive timeline archives (/api/v1/control/timeline). As in CHIM, a section with nothing in it shows
-  only its empty line: no saves hides the copy form, no copies hides their table. A deleted copy moves to Recovery and can be
-  put back. Browse Save Points lists when the game was saved (entity save-point). Other Timelines is worked out from the save anchors: history an older load left behind stays stored, and a history
-  bookmark in it can switch a save back to it. An inactive runtime playthrough's AI data can be deleted after a typed confirmation and a verified safety
-  backup (POST api/v1/control/playthrough-delete with the session token data-csrf). ui/assets/playthroughs.js fills it.
+  Control Panel > Data & Tools > Manage Saves (/ui/?section=control&tab=storage): Make A Copy, Saves, Copies,
+  Recovery, Other Timelines and Delete A Save. Saves are the playthrough profiles (edit API playthrough-profile) with
+  friendly rename support; copies and Other Timelines use POST /api/v1/control/timeline. An empty section shows only its
+  empty line. A deleted copy moves to Recovery and can be put back. Browse Save Points lists when the game was saved.
+  Other Timelines lists history left behind by older saves with Keep, Delete, and bookmark Switch controls. Delete A Save
+  lists inactive saves in a per-save table and deletes one after a typed confirmation and a verified safety backup
+  (POST api/v1/control/playthrough-delete with data-csrf). ui/assets/playthroughs.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'playthroughs', class: 'control-view playthroughs-page', title: 'Manage Saves', note: 'Copy and restore saves, manage kept timelines and delete old saves'} %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css?v=wp7"><link rel="stylesheet" href="{{ ui_base_path }}/assets/playthroughs.css?v=wp19">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css?v=wp7"><link rel="stylesheet" href="{{ ui_base_path }}/assets/playthroughs.css?v=wp20">{% endblock %}
 {% block page_body %}
 <div class="synth-card playthroughs-panel" data-timeline>
 <p class="pt-copy-intro">Make a named copy of a save and restore it later, while you are not playing that save. Deleted copies move to Recovery.</p>
@@ -61,7 +61,7 @@
     <p class="pt-copy-empty" data-saves-status data-empty-text="No saves." role="status">Loading saves…</p>
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saves" data-saves-region hidden>
         <table class="synth-table control-table">
-            <thead><tr><th scope="col">Save</th><th scope="col">Saved</th><th scope="col">Contents</th><th scope="col">Notes</th></tr></thead>
+            <thead><tr><th scope="col">Save</th><th scope="col">Saved</th><th scope="col">Contents</th><th scope="col">Notes</th><th scope="col">Actions</th></tr></thead>
             <tbody data-rows></tbody>
         </table>
     </div>
@@ -111,7 +111,8 @@
 
 <section class="pt-copy-section" aria-labelledby="pt-timelines-title">
     <h2 id="pt-timelines-title" class="pt-copy-heading">Other Timelines</h2>
-    <p class="pt-copy-intro">When you load an older save, what happened after that save is kept here as another timeline instead of being deleted. NPCs only know the timeline you loaded. Load a later save from a kept timeline and SYNTH puts it back, or switch to its history bookmark. To delete a timeline for good, answer Delete when the game asks after loading the older save.</p>
+    <p class="pt-copy-intro">When you load a save from long before your latest play, what happened after that save is kept here as another timeline instead of being deleted. NPCs only know the timeline you loaded. Load a later save from a kept timeline and SYNTH puts it back, or switch to its history bookmark. Delete a timeline to remove it for good.</p>
+    <p class="pt-copy-intro pt-tl-threshold" data-branches-threshold hidden></p>
     <p class="pt-copy-empty" data-branches-empty role="status">Loading timelines…</p>
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Other timelines" data-branches-region hidden>
         <table class="synth-table control-table">
@@ -125,15 +126,33 @@
 
 <section class="pt-copy-section" data-impact aria-labelledby="impact-title">
     <h2 id="impact-title" class="pt-copy-heading">Delete A Save</h2>
-    <p class="pt-copy-intro">Deletes a save you are not playing and everything that belongs to it: its events, memories, diaries, facts and Background Life. A verified safety backup is made first, which you can restore from Control Panel › Database. The game save files stay on disk.</p>
+    <p class="pt-copy-intro">Deletes a save you are not playing and everything that belongs to it: its events, memories, diaries, NPC states, save points, timelines, sentiments and Background Life. Nothing else changes. A verified safety backup is made first, which you can restore from Control Panel › Database. The game save files stay on disk: loading one of them later starts this save again, empty, without its memories.</p>
     <details>
         <summary>Deletable Saves</summary>
-        <p class="pt-copy-intro">Uses the save chosen under Make A Copy. Counts cover rows tagged with the save and combine flat and VR; deleting also removes the rows that depend on them.</p>
-        <dl data-impact-counts></dl>
-        <button type="button" class="btn-danger" data-delete hidden>Delete This Save…</button>
+        <p class="synth-status" role="status" data-sd-status></p>
+        <p class="pt-copy-empty" data-sd-empty hidden>No saves to delete. The save you are playing now is never listed.</p>
+        <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saves that can be deleted" data-sd-region hidden>
+            <table class="synth-table control-table">
+                <thead><tr><th scope="col">Save</th><th scope="col">Last Played</th><th scope="col">Reached</th><th scope="col">Would Lose</th><th scope="col">Save Points</th><th scope="col">Delete</th></tr></thead>
+                <tbody data-sd-rows></tbody>
+            </table>
+        </div>
+        <div class="pt-copy-pager"><button type="button" data-sd-more hidden>Load more</button></div>
     </details>
 </section>
 </div>
+<dialog class="playthrough-dialog" data-rename-dialog aria-labelledby="rename-dialog-title">
+    <form method="dialog" data-rename-form>
+        <div class="synth-dialog-head">
+            <h2 id="rename-dialog-title" class="synth-keep-case">Rename save</h2>
+            <button type="button" class="synth-dialog-close" data-rename-close aria-label="Close">×</button>
+        </div>
+        <p class="pt-copy-intro">Give this save a friendly name (up to 80 characters), or leave it blank to clear the custom name.</p>
+        <label class="playthrough-confirm synth-keep-case"><span>Save name</span><input type="text" maxlength="80" autocomplete="off" spellcheck="false" data-rename-input></label>
+        <p class="synth-status" role="status" data-rename-status></p>
+        <div class="synth-toolbar playthrough-dialog-actions synth-dialog-foot"><button type="button" data-rename-cancel>Cancel</button><button type="submit" class="btn-primary" data-rename-ok>Save Name</button></div>
+    </form>
+</dialog>
 <dialog class="playthrough-dialog" data-delete-dialog aria-labelledby="playthrough-dialog-title">
     <form method="dialog" data-delete-form>
         <div class="synth-dialog-head">
@@ -141,10 +160,10 @@
             <button type="button" class="synth-dialog-close" data-delete-close aria-label="Close">×</button>
         </div>
         <div data-delete-body>
-            <p>This deletes runtime AI data for inactive save <code data-delete-id></code>: the rows counted below and what depends on them (history, memories, diaries, facts, Background Life). A verified safety backup is made first; nothing is deleted if it fails.</p>
+            <p>Deleting <strong data-delete-label></strong> (<code data-delete-id></code>) removes the rows counted below and what depends on them (history, memories, diaries, facts, Background Life). A verified safety backup is made first; nothing is deleted if it fails.</p>
             <dl class="playthrough-dialog-counts" data-delete-counts></dl>
-            <p class="snapshot-note"><strong>Kept:</strong> settings, profiles, connectors and keys, registered NPCs (scoped profiles too) and the actor identities they are bound to, World Knowledge articles, the location catalog, prompts, extensions, saved profiles, timeline snapshots, copies and backups.</p>
-            <label class="playthrough-confirm synth-keep-case"><span>Type <code data-delete-word></code> to confirm</span><input type="text" autocomplete="off" spellcheck="false" data-delete-confirm></label>
+            <p class="snapshot-note"><strong>Kept:</strong> settings, profiles, connectors and keys, registered NPCs (scoped profiles too) and the actor identities they are bound to, World Knowledge articles, the location catalog, prompts, extensions, timeline snapshots, copies and backups.</p>
+            <label class="playthrough-confirm synth-keep-case"><span>Type <strong data-delete-word></strong> to confirm</span><input type="text" autocomplete="off" spellcheck="false" data-delete-confirm></label>
         </div>
         <p class="synth-status" role="status" data-delete-status></p>
         <dl class="playthrough-dialog-counts" data-delete-result hidden></dl>
@@ -166,4 +185,4 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ ui_base_path }}/assets/save-pages.js?v=saves-1" defer></script>
-<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-11" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-12" defer></script>{% endblock %}

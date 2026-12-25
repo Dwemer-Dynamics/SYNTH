@@ -9,7 +9,7 @@ use Synth\Core\DbManager\Dao\HistoryRollbackDao;
 /** A saved load's one offer and the decision made against it. No mapped row. */
 final class HistoryRollback
 {
-    /** @return array{status: string, events?: int, through?: int, deleted?: array<string, int>} */
+    /** @return array{status: string, events?: int, through?: int, days?: float, memories?: int, deleted?: array<string, int>} */
     public static function resolve(string $sessionId, int $generation, string $playthroughId, string $runtimeVariant,
         string $decision, ?int $through): array
     {
@@ -26,5 +26,17 @@ final class HistoryRollback
     public static function prune(string $playthroughId, string $runtimeVariant, string $line, int $keep): array
     {
         return HistoryRollbackDao::current()->prune($playthroughId, $runtimeVariant, $line, $keep);
+    }
+
+    /** Marks one specific abandoned timeline line as kept in Control Panel > Other Timelines. */
+    public static function keepTimeline(string $playthroughId, string $runtimeVariant, string $line): array
+    {
+        return HistoryRollbackDao::current()->keepTimeline($playthroughId, $runtimeVariant, $line);
+    }
+
+    /** Deletes one specific abandoned timeline line from Control Panel > Other Timelines. */
+    public static function deleteTimeline(string $playthroughId, string $runtimeVariant, string $line): array
+    {
+        return HistoryRollbackDao::current()->deleteTimeline($playthroughId, $runtimeVariant, $line);
     }
 }

@@ -1487,7 +1487,8 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     case F4SE::MessagingInterface::kPreLoadGame:
         synth::PluginSync::get().clear_cache();
         synth::core::object_npc_store().clear();
-        synth::adapters::commonlib::save_context_store.begin_load();
+        synth::adapters::commonlib::save_context_store.begin_load(
+            synth::core::extract_save_filename(message->data, message->dataLen));
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
     case F4SE::MessagingInterface::kPostLoadGame: {

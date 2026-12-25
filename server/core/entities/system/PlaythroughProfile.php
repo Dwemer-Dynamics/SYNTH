@@ -45,6 +45,18 @@ final class PlaythroughProfile extends AbstractPlaythroughProfile
         return \Synth\Core\DbManager\Dao\TimelineBranchDao::shared()->hidden();
     }
 
+    /** Friendly save labels keyed by playthrough_id. */
+    public static function saveLabels(): array
+    {
+        return \Synth\Core\DbManager\Dao\PlaythroughProfileDao::shared()->saveLabels();
+    }
+
+    /** Sets or clears a friendly save name for a playthrough. */
+    public static function renameSave(string $playthroughId, string $saveName): ?array
+    {
+        return \Synth\Core\DbManager\Dao\PlaythroughProfileDao::shared()->renameSave($playthroughId, $saveName);
+    }
+
     /** Read one page of archived replies. */
     public static function timelineEntries(string $id, int $offset): array {
         return \Synth\Core\DbManager\Dao\TimelineArchiveDao::shared()->read($id, $offset);

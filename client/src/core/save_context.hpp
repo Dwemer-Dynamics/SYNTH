@@ -107,6 +107,67 @@ using PlaythroughOwner = std::array<std::uint8_t, 129>;
     return std::string(owner.begin(), owner.begin() + 36);
 }
 
+// Deterministic UUID derived from a name (two 64-bit FNV-1a hashes with v4/RFC 9562 variant bits),
+// so every check that accepts a random v4 UUID accepts it identically.
+[[nodiscard]] constexpr PlaythroughUuid uuid_from_name(std::string_view name) noexcept {
+    const auto fnv1a = [](std::string_view text, std::uint64_t seed) constexpr noexcept {
+        std::uint64_t value = seed;
+        for (const char ch : text) {
+            value = (value ^ static_cast<std::uint64_t>(static_cast<unsigned char>(ch))) * 0x100000001B3ULL;
+        }
+        return value;
+    };
+    const auto high = fnv1a(name, 0xCBF29CE484222325ULL);
+    const auto low = fnv1a(name, 0x84222325CBF29CE4ULL);
+    PlaythroughUuid bytes{};
+    for (std::size_t i = 0; i < 8; ++i) {
+        bytes[i] = static_cast<std::uint8_t>((high >> ((7 - i) * 8)) & 0xFFU);
+        bytes[8 + i] = static_cast<std::uint8_t>((low >> ((7 - i) * 8)) & 0xFFU);
+    }
+    return uuid_v4(bytes);
+}
+
+// Normalizes a save path/filename to a bounded lowercase basename (stripping any directory prefix across
+// '\\' or '/' and trimming surrounding ASCII whitespace). Returns empty when no basename remains.
+[[nodiscard]] inline std::string normalize_save_filename(std::string_view raw) {
+    constexpr std::size_t max_scan = 4096;
+    constexpr std::size_t max_bytes = 256;
+    if (raw.size() > max_scan) raw = raw.substr(0, max_scan);
+    if (const auto nul = raw.find('\0'); nul != std::string_view::npos) raw = raw.substr(0, nul);
+    const auto sep = raw.find_last_of("\\/");
+    if (sep != std::string_view::npos) raw = raw.substr(sep + 1);
+    while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t' || raw.front() == '\r' || raw.front() == '\n'))
+        raw.remove_prefix(1);
+    while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\t' || raw.back() == '\r' || raw.back() == '\n'))
+        raw.remove_suffix(1);
+    if (raw.empty()) return {};
+    if (raw.size() > max_bytes) raw = raw.substr(0, max_bytes);
+    std::string out;
+    out.reserve(raw.size());
+    for (const unsigned char ch : raw) {
+        out.push_back((ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : static_cast<char>(ch));
+    }
+    return out;
+}
+
+// Deterministic ID for pre-SYNTH unstamped saves when the save filename is known ("synth-save:" + normalized basename).
+[[nodiscard]] inline PlaythroughUuid deterministic_legacy_save_uuid(std::string_view filename) {
+    const auto normalized = normalize_save_filename(filename);
+    std::string key;
+    key.reserve(11 + normalized.size());
+    key.append("synth-save:");
+    key.append(normalized);
+    return uuid_from_name(key);
+}
+
+// Extracts and normalizes the save filename carried by F4SE kPreLoadGame (scans up to 4096 bytes to first NUL,
+// then takes the lowercase basename bounded to 256 bytes).
+[[nodiscard]] inline std::string extract_save_filename(const void* data, std::uint32_t length) {
+    if (!data || length == 0) return {};
+    constexpr std::size_t max_scan = 4096;
+    return normalize_save_filename(std::string_view{static_cast<const char*>(data), std::min<std::size_t>(length, max_scan)});
+}
+
 // Optional flat co-save record, independent of the SCTX wire format.
 inline constexpr std::uint32_t vanilla_dialogue_record_type = 0x56444C47; // VDLG
 inline constexpr std::uint32_t vanilla_dialogue_record_version = 1;
@@ -234,11 +295,13 @@ public:
     explicit SaveContextStore(RuntimeVariant lane = RuntimeVariant::flat) noexcept : lane_{lane} {}
 
     // PreLoadGame: revoke the old world and open a load transaction for native callbacks to stage into.
-    void begin_load() {
+    // save_file (optional) is the F4SE save filename used to derive a deterministic UUID for pre-SYNTH unstamped saves.
+    void begin_load(std::string_view save_file = {}) {
         std::scoped_lock lock{mutex_};
         revoke_locked();
         transaction_ = Transaction::loading;
         ticket_ = ++tickets_;
+        loading_save_file_ = normalize_save_filename(save_file);
     }
 
     // Load callback entry, before any record is read. A second entry in one load is a duplicate block.
@@ -290,6 +353,14 @@ public:
                 return {IdentityResolution::restored, LoadedIdentity::restored};
             }
             if (cause == LoadedIdentity::restored) cause = LoadedIdentity::malformed;
+            // Pre-SYNTH unstamped save with a known filename: derive a deterministic UUID so reloading the
+            // same unstamped save keeps one playthrough instead of minting a fresh random UUID each time.
+            if (cause == LoadedIdentity::missing && !loading_save_file_.empty()) {
+                const auto derived = deterministic_legacy_save_uuid(loading_save_file_);
+                commit_locked(derived, std::nullopt);
+                staged_ = {};
+                return {IdentityResolution::separated, LoadedIdentity::missing};
+            }
             resolving_locked();
             serial = serial_;
         }
@@ -438,6 +509,7 @@ private:
         callbacks_ = 0;
         reading_ = 0;
         contradicted_ = false;
+        loading_save_file_.clear();
     }
 
     // The load (or NewGame) is consumed: no callback stages, no second finish resolves, and any later
@@ -446,6 +518,7 @@ private:
         transaction_ = Transaction::resolving;
         ticket_ = 0;
         staged_ = {};
+        loading_save_file_.clear();
     }
 
     void commit_locked(const PlaythroughUuid& uuid, std::optional<SavedContextBytes> anchor) noexcept {
@@ -457,6 +530,7 @@ private:
         owner_ = uuid_owner(uuid);
         latest_ = std::move(anchor);
         transaction_ = Transaction::none;
+        loading_save_file_.clear();
     }
 
     template <class Random>
@@ -489,6 +563,7 @@ private:
     std::optional<PlaythroughUuid> identity_, stamp_;
     PlaythroughOwner owner_{};
     std::optional<SavedContextBytes> latest_;
+    std::string loading_save_file_;
 };
 
 // Interface-shaped helpers allow hostile/truncated co-save records to be tested without Fallout.

@@ -26,12 +26,14 @@
 #include "core/snapshot.hpp"
 #include "core/world_event.hpp"
 #include "fallout/fake_fallout_runtime.hpp"
+#include "fallout/flat/flat_confirmation_view.hpp"
 #include "fallout/musician_performance.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
 #include "features/bgl/BglMerchantRestock.h"
 #include "features/bgl/BglPositions.h"
 #include "features/books/PhysicalDiaries.h"
 #include "features/diary/DiaryAudioPlayer.h"
+#include "features/saves/RollbackPrompt.h"
 #include "features/settings/NativeProfiles.h"
 #include "features/speech/LineTiming.h"
 #include "integration/native_api.hpp"
@@ -3549,6 +3551,195 @@ void test_fo12_power_armor_detail_and_player_stats() {
     }
 }
 
+void test_p5_saves_popups_rollback_uuid_and_confirmation() {
+    using namespace synth;
+    using namespace synth::core;
+    using Kind = synth::adapters::flat_confirmation_view::Kind;
+
+    // 1. flat_confirmation_view::pauses_game(): true for warning kinds, false for gameplay kinds.
+    CHECK(synth::adapters::flat_confirmation_view::pauses_game(Kind::version));
+    CHECK(synth::adapters::flat_confirmation_view::pauses_game(Kind::incompatible));
+    CHECK(synth::adapters::flat_confirmation_view::pauses_game(Kind::connection));
+    CHECK(synth::adapters::flat_confirmation_view::pauses_game(Kind::plugin_issues));
+    CHECK(!synth::adapters::flat_confirmation_view::pauses_game(Kind::trade));
+    CHECK(!synth::adapters::flat_confirmation_view::pauses_game(Kind::payment));
+    CHECK(!synth::adapters::flat_confirmation_view::pauses_game(Kind::action));
+    CHECK(!synth::adapters::flat_confirmation_view::pauses_game(Kind::rollback));
+    CHECK(!synth::adapters::flat_confirmation_view::pauses_game(Kind::rollback_delete));
+
+    // 2. Deterministic legacy save UUID from normalized basename ("synth-save:" + basename) for unstamped saves.
+    {
+        const auto a1 = deterministic_legacy_save_uuid("Save1_A1B2C3_Sanctuary.fos");
+        const auto a2 = deterministic_legacy_save_uuid("save1_a1b2c3_sanctuary.fos");
+        const auto a3 = deterministic_legacy_save_uuid(R"(C:\Users\Player\Documents\My Games\Fallout4\Saves\Save1_A1B2C3_Sanctuary.fos)");
+        const auto a4 = deterministic_legacy_save_uuid("Saves/Save1_A1B2C3_Sanctuary.fos");
+        const auto b1 = deterministic_legacy_save_uuid("Save2_A1B2C3_Concord.fos");
+        CHECK(valid_uuid_v4(a1));
+        CHECK(valid_uuid_v4(b1));
+        CHECK(a1 == a2);
+        CHECK(a1 == a3);
+        CHECK(a1 == a4);
+        CHECK(a1 != b1);
+        const char raw_name[] = "C:\\VeryLongDir\\Saves\\Save3_Test.fos\0garbage";
+        CHECK(extract_save_filename(raw_name, sizeof(raw_name)) == "save3_test.fos");
+        // Long path (>256 bytes) still extracts the final basename cleanly before bounding.
+        const std::string deep_path = std::string(300, 'x') + "\\Save4_Deep.fos";
+        CHECK(extract_save_filename(deep_path.data(), static_cast<std::uint32_t>(deep_path.size())) == "save4_deep.fos");
+        CHECK(extract_save_filename(nullptr, 10).empty());
+        CHECK(normalize_save_filename("Saves\\").empty());
+        CHECK(normalize_save_filename("/").empty());
+        CHECK(normalize_save_filename("   \t ").empty());
+
+        SaveContextStore store1{RuntimeVariant::flat};
+        SaveContextStore store2{RuntimeVariant::flat};
+        int random_calls = 0;
+        auto rng = [&]() -> std::optional<PlaythroughUuid> {
+            ++random_calls;
+            PlaythroughUuid out{};
+            out[0] = static_cast<std::uint8_t>(random_calls);
+            return out;
+        };
+        store1.begin_load(R"(C:\Users\Player\Saves\Save1_Unstamped.fos)");
+        const auto res1 = store1.finish_load(true, rng);
+        CHECK(res1.resolution == IdentityResolution::separated && res1.cause == LoadedIdentity::missing);
+        CHECK(random_calls == 0);
+        store2.begin_load("saves/save1_unstamped.fos");
+        const auto res2 = store2.finish_load(true, rng);
+        CHECK(res2.resolution == IdentityResolution::separated && res2.cause == LoadedIdentity::missing);
+        CHECK(random_calls == 0);
+        CHECK(store1.playthrough_id() == store2.playthrough_id());
+        CHECK(store1.playthrough_id() == uuid_text(deterministic_legacy_save_uuid("Save1_Unstamped.fos")));
+
+        // Without filename or with empty basename (trailing separator / whitespace), falls back to random UUID.
+        store2.begin_load();
+        const auto res3 = store2.finish_load(true, rng);
+        CHECK(res3.resolution == IdentityResolution::separated && res3.cause == LoadedIdentity::missing);
+        CHECK(random_calls == 1);
+        store2.begin_load("Saves\\");
+        const auto res4 = store2.finish_load(true, rng);
+        CHECK(res4.resolution == IdentityResolution::separated && res4.cause == LoadedIdentity::missing);
+        CHECK(random_calls == 2);
+        store2.begin_load("   ");
+        const auto res5 = store2.finish_load(true, rng);
+        CHECK(res5.resolution == IdentityResolution::separated && res5.cause == LoadedIdentity::missing);
+        CHECK(random_calls == 3);
+    }
+
+    // 3. save_rollback_offer parses days + memories alongside events + through (and remains backwards-compatible).
+    {
+        protocol_native::Status legacy{};
+        legacy.code = "save_rollback_offered";
+        legacy.detail = R"({"events":12,"through":500})";
+        const auto parsed_legacy = protocol_native::save_rollback_offer(legacy);
+        CHECK(parsed_legacy.has_value());
+        CHECK(parsed_legacy->events == 12 && parsed_legacy->through == 500 && parsed_legacy->days == 0.0 && parsed_legacy->memories == 0);
+
+        protocol_native::Status rich{};
+        rich.code = "save_rollback_offered";
+        rich.detail = R"({"events":41,"through":9001,"days":2.5,"memories":3})";
+        const auto parsed_rich = protocol_native::save_rollback_offer(rich);
+        CHECK(parsed_rich.has_value());
+        CHECK(parsed_rich->events == 41 && parsed_rich->through == 9001 && std::abs(parsed_rich->days - 2.5) < 1e-6 && parsed_rich->memories == 3);
+
+        protocol_native::Status bad_days{};
+        bad_days.code = "save_rollback_offered";
+        bad_days.detail = R"({"events":4,"through":90,"days":-1.0,"memories":0})";
+        CHECK(!protocol_native::save_rollback_offer(bad_days).has_value());
+    }
+
+    // 4. RollbackPrompt copy, Stage machine, withdraw_busy (no retry spent + step-2 reset), MAX_OPENINGS = 3.
+    {
+        CHECK(RollbackPrompt::MAX_OPENINGS == 3);
+        RollbackPrompt::Offer o1{7, 41, 900, false, 2.5, 3};
+        CHECK(RollbackPrompt::title(o1) == "Timeline Warning");
+        const auto msg1 = RollbackPrompt::message(o1);
+        CHECK(msg1.find("You went back 2.5 in-game days.") != std::string::npos);
+        CHECK(msg1.find("41 events") != std::string::npos);
+        CHECK(msg1.find("3 memories") != std::string::npos);
+        CHECK(msg1.find("NPCs follow your save either way.") != std::string::npos);
+
+        RollbackPrompt::Offer o_short{7, 1, 901, false, 0.3, 1};
+        const auto msg_short = RollbackPrompt::message(o_short);
+        CHECK(msg_short.find("less than an in-game day") != std::string::npos);
+        CHECK(msg_short.find("1 event") != std::string::npos);
+        CHECK(msg_short.find("1 memory") != std::string::npos);
+
+        RollbackPrompt::Offer o_confirm{7, 41, 900, true, 2.5, 3};
+        CHECK(RollbackPrompt::title(o_confirm) == "Delete History?");
+        CHECK(RollbackPrompt::message(o_confirm) == "This cannot be undone.\nYour game save is not affected.");
+
+        RollbackPrompt prompt;
+        const auto t0 = RollbackPrompt::Clock::now();
+        prompt.offer(o1, t0);
+        CHECK(prompt.stage() == RollbackPrompt::Stage::WAITING);
+        // Settle timer requires SETTLE_TIME of clear world.
+        CHECK(!prompt.poll(7, true, t0).has_value());
+        CHECK(!prompt.poll(7, true, t0 + std::chrono::seconds(2)).has_value());
+        const auto shown1 = prompt.poll(7, true, t0 + RollbackPrompt::SETTLE_TIME);
+        CHECK(shown1.has_value() && !shown1->confirming);
+        prompt.mark_shown(RollbackPrompt::Stage::IN_VIEW);
+        CHECK(prompt.stage() == RollbackPrompt::Stage::IN_VIEW);
+        CHECK(prompt.openings_count() == 1);
+
+        // User clicks Delete History -> queues step-2 (confirming=true) immediately on next clear frame.
+        prompt.answered(*shown1, RollbackPrompt::BUTTON_DELETE);
+        CHECK(prompt.stage() == RollbackPrompt::Stage::WAITING);
+        CHECK(!prompt.poll(7, true, t0 + std::chrono::seconds(4)).has_value()); // sets clearSince
+        const auto shown2 = prompt.poll(7, true, t0 + std::chrono::seconds(4));
+        CHECK(shown2.has_value() && shown2->confirming);
+        prompt.mark_shown(RollbackPrompt::Stage::IN_VIEW);
+        CHECK(prompt.openings_count() == 1); // step-2 does not spend an opening
+
+        // Combat/death during step-2 withdraws cleanly WITHOUT spending an opening retry and resets to step-1!
+        CHECK(prompt.withdraw_busy(7));
+        CHECK(prompt.stage() == RollbackPrompt::Stage::WAITING);
+        CHECK(prompt.openings_count() == 0);
+        CHECK(!prompt.poll(7, true, t0 + std::chrono::seconds(5)).has_value());
+        const auto re_asked = prompt.poll(7, true, t0 + std::chrono::seconds(5) + RollbackPrompt::SETTLE_TIME);
+        CHECK(re_asked.has_value() && !re_asked->confirming);
+        prompt.mark_shown(RollbackPrompt::Stage::IN_VIEW);
+        CHECK(prompt.openings_count() == 1);
+
+        // Interruption retries up to MAX_OPENINGS (3), then drops.
+        prompt.interrupted(*re_asked); // openings=1 < 3 -> re-queued
+        CHECK(prompt.stage() == RollbackPrompt::Stage::WAITING);
+        CHECK(!prompt.poll(7, true, t0 + std::chrono::seconds(10)).has_value());
+        const auto open2 = prompt.poll(7, true, t0 + std::chrono::seconds(10) + RollbackPrompt::SETTLE_TIME);
+        CHECK(open2.has_value() && prompt.openings_count() == 2);
+        prompt.mark_shown(RollbackPrompt::Stage::IN_VIEW);
+        prompt.interrupted(*open2); // openings=2 < 3 -> re-queued
+        CHECK(!prompt.poll(7, true, t0 + std::chrono::seconds(15)).has_value());
+        const auto open3 = prompt.poll(7, true, t0 + std::chrono::seconds(15) + RollbackPrompt::SETTLE_TIME);
+        CHECK(open3.has_value() && prompt.openings_count() == 3);
+        prompt.mark_shown(RollbackPrompt::Stage::IN_VIEW);
+        prompt.interrupted(*open3); // openings=3 >= MAX_OPENINGS -> dropped
+        CHECK(!prompt.poll(7, true, t0 + std::chrono::seconds(20)).has_value());
+        CHECK(!prompt.poll(7, true, t0 + std::chrono::seconds(25)).has_value());
+
+        // Step-1 Keep -> Decision::keep
+        prompt.offer(o1, t0);
+        CHECK(!prompt.poll(7, true, t0).has_value());
+        const auto keep_show = prompt.poll(7, true, t0 + RollbackPrompt::SETTLE_TIME);
+        CHECK(keep_show.has_value());
+        prompt.answered(*keep_show, RollbackPrompt::BUTTON_KEEP);
+        const auto keep_ans = prompt.take_answer(7);
+        CHECK(keep_ans.has_value() && keep_ans->decision == RollbackPrompt::Decision::keep);
+
+        // Step-1 Delete -> Step-2 Delete -> Decision::discard
+        prompt.offer(o1, t0);
+        CHECK(!prompt.poll(7, true, t0).has_value());
+        const auto del1 = prompt.poll(7, true, t0 + RollbackPrompt::SETTLE_TIME);
+        CHECK(del1.has_value());
+        prompt.answered(*del1, RollbackPrompt::BUTTON_DELETE);
+        CHECK(!prompt.poll(7, true, t0 + std::chrono::seconds(5)).has_value());
+        const auto del2 = prompt.poll(7, true, t0 + std::chrono::seconds(5));
+        CHECK(del2.has_value() && del2->confirming);
+        prompt.answered(*del2, RollbackPrompt::BUTTON_DELETE);
+        const auto del_ans = prompt.take_answer(7);
+        CHECK(del_ans.has_value() && del_ans->decision == RollbackPrompt::Decision::discard);
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -3576,6 +3767,7 @@ int main() {
         test_p3_c1_client_polish_and_lifecycle();
         test_fo11_merchant_stock();
         test_fo12_power_armor_detail_and_player_stats();
+        test_p5_saves_popups_rollback_uuid_and_confirmation();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

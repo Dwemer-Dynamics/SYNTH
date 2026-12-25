@@ -1935,7 +1935,7 @@ class PrismaControlMenuGates(unittest.TestCase):
 
 class PrismaInfoAndConfirmationGates(unittest.TestCase):
     def test_info_hud_and_confirmation_views_are_flat_only_and_leak_free(self) -> None:
-        forbidden = ("CH" + "IM", "Sky" + "rim", "Tam" + "riel", "SK" + "SE")
+        forbidden = ("CH" + "IM", "Sky" + "rim", "Tam" + "riel", "SK" + "SE", "Dragon " + "Break", "Sep" + "tims")
         for name in (
             "status_hud.html", "status_hud.css", "status_hud.js",
             "confirmation.html", "confirmation.css", "confirmation.js",
@@ -1957,15 +1957,20 @@ class PrismaInfoAndConfirmationGates(unittest.TestCase):
             self.assertIn(token, status_js)
 
         confirm_js = read("Data/PrismaUI/views/SYNTH/confirmation.js")
-        for token in ("window.synthConfirmationVersion = 1", "window.synthConfirmationSetState",
+        for token in ("window.synthConfirmationVersion = 2", "window.synthConfirmationSetState",
                       "window.synthConfirmationAnswer", "ARM_DELAY_MS = 400", "Give Caps", "Allow Action?",
-                      "Confirm Purchase"):
+                      "Confirm Purchase", "Timeline Warning", "Delete History?", "Decide Later",
+                      "Delete History", "Keep History", "Version Mismatch", "Incompatible Versions",
+                      "SYNTH Connection Warning", "SYNTH Plugin Warning"):
             self.assertIn(token, confirm_js)
 
         confirm_hdr = read("src/fallout/flat/flat_confirmation_view.hpp")
         confirm_cpp = read("src/fallout/flat/flat_confirmation_view.cpp")
         for src in (confirm_hdr, confirm_cpp):
             self.assertIn("#if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)", src)
+        self.assertIn('kPageVersion = "2"', confirm_cpp)
+        self.assertIn("SetViewRole(view, api::ViewRole::kPanel)", confirm_cpp)
+        self.assertIn("bool pauses_game(", confirm_hdr)
         self.assertIn("trade::prompt().set_installed(true)", confirm_cpp)
         self.assertIn("actions::confirm::prompt().set_installed(true)", confirm_cpp)
         self.assertIn("prisma_confirmation_owned", confirm_cpp)
@@ -2043,25 +2048,34 @@ function makeEl(id, doc) {{
     if (!els['voice-badge'].hidden) throw new Error('speaking badge should hide');
     if (els['mode-badge'].textContent !== '\\u2014') throw new Error('bad dash');
 }}
-// Test 2: confirmation.js (arm delay, Cancel focus, Escape dismiss, trade/action/payment)
+// Test 2: confirmation.js (arm delay, resting focus, Escape dismiss, all 9 kinds)
 {{
     const els = {{}};
     const docListeners = {{}};
     let nowMs = 1000;
     const answers = [];
+    function makeRichEl(id) {{
+        const base = makeEl(id, doc);
+        base.children = [];
+        base.appendChild = node => {{ base.children.push(node); return node; }};
+        return base;
+    }}
     const doc = {{
         activeElement: null,
         getElementById: id => els[id],
-        addEventListener(ev, fn) {{ (docListeners[ev] = docListeners[ev] || []).push(fn); }}
+        addEventListener(ev, fn) {{ (docListeners[ev] = docListeners[ev] || []).push(fn); }},
+        createElement(tag) {{ return {{ tagName: tag.toUpperCase(), textContent: '' }}; }},
+        createTextNode(text) {{ return {{ nodeType: 3, textContent: String(text) }}; }}
     }};
     for (const id of ['synth-confirmation','confirmation-title','confirmation-message','confirmation-cancel',
-                      'confirmation-accept','confirmation-give','confirmation-allow','confirmation-close']) els[id] = makeEl(id, doc);
+                      'confirmation-accept','confirmation-give','confirmation-delete','confirmation-keep',
+                      'confirmation-allow','confirmation-close']) els[id] = makeRichEl(id);
     els['synth-confirmation'].hidden = true;
     const FakeDate = {{ now: () => nowMs }};
     const ctx = {{ window: {{}}, document: doc, Date: FakeDate, synthConfirmationAnswer: raw => answers.push(JSON.parse(raw)) }};
     ctx.window = ctx;
     vm.runInNewContext(fs.readFileSync('{views_dir}/confirmation.js', 'utf8'), ctx);
-    if (ctx.synthConfirmationVersion !== 1) throw new Error('bad confirm version');
+    if (ctx.synthConfirmationVersion !== 2) throw new Error('bad confirm version');
     ctx.synthConfirmationSetState(JSON.stringify({{ opening: '1', status: 'open', kind: 'trade', message: 'Buy Stimpak?' }}));
     if (els['synth-confirmation'].hidden) throw new Error('confirm should be open');
     if (doc.activeElement !== els['confirmation-cancel']) throw new Error('Cancel must have initial focus');
@@ -2086,6 +2100,43 @@ function makeEl(id, doc) {{
     nowMs = 3500;
     els['confirmation-allow'].click();
     if (answers.length !== 3 || answers[2].answer !== 'allow' || answers[2].opening !== '3') throw new Error('allow failed');
+    // Rollback (Timeline Warning): Decide Later focus, bold lead line, arm delay on Delete History & Keep History
+    nowMs = 4000;
+    els['confirmation-message'].children = [];
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '4', status: 'open', kind: 'rollback', message: 'You went back 2 in-game days.\\n5 events came after.' }}));
+    if (els['confirmation-title'].textContent !== 'Timeline Warning') throw new Error('bad rollback title');
+    if (els['confirmation-cancel'].textContent !== 'Decide Later') throw new Error('bad rollback cancel label');
+    if (els['confirmation-delete'].hidden || els['confirmation-delete'].textContent !== 'Delete History') throw new Error('bad rollback delete btn');
+    if (els['confirmation-keep'].hidden || doc.activeElement !== els['confirmation-cancel']) throw new Error('bad rollback focus/keep');
+    if (els['confirmation-message'].children.length < 2 || els['confirmation-message'].children[0].tagName !== 'STRONG') throw new Error('missing bold lead');
+    nowMs = 4100;
+    els['confirmation-keep'].click();
+    if (answers.length !== 3) throw new Error('rollback arm delay failed');
+    nowMs = 4500;
+    els['confirmation-delete'].click();
+    if (answers.length !== 4 || answers[3].answer !== 'delete' || answers[3].opening !== '4') throw new Error('rollback delete failed');
+    // RollbackDelete (Delete History?): Cancel focus, Delete button sends confirmDelete after arm delay
+    nowMs = 5000;
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '5', status: 'open', kind: 'rollbackDelete', message: 'This cannot be undone.\\nYour game save is not affected.' }}));
+    if (els['confirmation-title'].textContent !== 'Delete History?' || els['confirmation-delete'].textContent !== 'Delete' || !els['confirmation-keep'].hidden) throw new Error('bad rollbackDelete');
+    nowMs = 5100;
+    els['confirmation-delete'].click();
+    if (answers.length !== 4) throw new Error('rollbackDelete arm delay failed');
+    nowMs = 5450;
+    els['confirmation-delete'].click();
+    if (answers.length !== 5 || answers[4].answer !== 'confirmDelete' || answers[4].opening !== '5') throw new Error('confirmDelete failed');
+    // Warning kinds: version, incompatible, connection, pluginIssues
+    let op = 6;
+    for (const [k, expectedTitle] of [['version','Version Mismatch'],['incompatible','Incompatible Versions'],['connection','SYNTH Connection Warning'],['pluginIssues','SYNTH Plugin Warning']]) {{
+        nowMs += 1000;
+        ctx.synthConfirmationSetState(JSON.stringify({{ opening: String(op), status: 'open', kind: k, message: expectedTitle + '\\nDetails here.' }}));
+        if (els['confirmation-title'].textContent !== expectedTitle) throw new Error('bad warning title ' + k);
+        if (els['confirmation-cancel'].textContent !== 'OK' || !els['confirmation-delete'].hidden || !els['confirmation-keep'].hidden) throw new Error('bad warning buttons ' + k);
+        if (els['confirmation-message'].textContent !== 'Details here.') throw new Error('duplicate lead line not trimmed for ' + k);
+        els['confirmation-cancel'].click();
+        if (answers[answers.length - 1].answer !== 'dismiss') throw new Error('warning dismiss failed ' + k);
+        op += 1;
+    }}
 }}
 console.log('js-runtime-ok');
 """

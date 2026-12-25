@@ -27,11 +27,15 @@ SynthUi.page('playthroughs', ctx => {
     const formatLocalTime = value => window.SynthUi?.formatLocalTime?.(value) ?? formatLocalTimeFallback(value);
 
     const details = root.querySelector('[data-impact] details');
-    // The save picker and its status sit in Make A Copy (CHIM 4's layout); Delete A Save and the copy tools share them.
+    // The save picker and its status sit in Make A Copy; copy tools and Delete A Save share the friendly labels.
     const picker = root.querySelector('[data-impact-id]');
     const more = root.querySelector('[data-impact-more]');
     const message = root.querySelector('[data-impact-status]');
-    const counts = details.querySelector('[data-impact-counts]');
+    const sdStatus = details.querySelector('[data-sd-status]');
+    const sdEmpty = details.querySelector('[data-sd-empty]');
+    const sdRegion = details.querySelector('[data-sd-region]');
+    const sdRows = details.querySelector('[data-sd-rows]');
+    const sdMore = details.querySelector('[data-sd-more]');
     const endpoint = url.root('/control/playthrough-impact');
     const labels = {
         "runtime_session": "Session bindings",
@@ -62,18 +66,38 @@ SynthUi.page('playthroughs', ctx => {
         return;
     }
     let revision = 0;
-    const deleteButton = details.querySelector('[data-delete]');
-    // The last count read: the only playthrough the delete dialog may act on.
+    // The last count read: the only playthrough the copy tools may act on.
     let checked = null;
+    // Friendly save labels keyed by playthrough_id, loaded from POST /api/v1/control/timeline {action: 'save_labels'}.
+    const saveLabels = new Map();
+    const saveNameOf = id => {
+        const key = String(id || '');
+        const entry = saveLabels.get(key);
+        if (entry && typeof entry.label === 'string' && entry.label.trim() !== '') return entry.label.trim();
+        return key ? 'Save ' + key.slice(0, 8) : 'Save';
+    };
+    const saveFullOf = id => {
+        const key = String(id || '');
+        const entry = saveLabels.get(key);
+        if (!entry) return key ? 'Save ' + key.slice(0, 8) : 'Save';
+        const parts = [entry.label || ('Save ' + key.slice(0, 8))];
+        if (entry.label_detail) parts.push(entry.label_detail);
+        return parts.join(' · ') + (entry.active ? ' (playing now)' : '');
+    };
+    const refreshPickerLabels = () => {
+        for (const option of picker.options) {
+            if (!option.value) continue;
+            option.textContent = saveFullOf(option.value);
+            option.title = 'Save ID ' + option.value;
+        }
+    };
 
-    // Discard late replies after another selection, a refresh or a collapse.
+    // Discard late replies after another selection or a refresh.
     async function inspect(mode) {
         const current = ++revision;
         const paging = mode === 'more' && document.activeElement === more;
-        counts.replaceChildren();
         checked = null;
         resetTimeline();
-        deleteButton.hidden = true;
         if (mode === 'refresh') {
             picker.replaceChildren();
             more.hidden = true;
@@ -81,12 +105,12 @@ SynthUi.page('playthroughs', ctx => {
         const id = picker.value;
         if (mode === 'read' && !id) {
             more.disabled = false;
-            status(message, 'Select a runtime ID.');
+            status(message, 'Select a save.');
             return;
         }
         picker.disabled = mode !== 'read';
         more.disabled = true;
-        status(message, mode === 'read' ? 'Checking inactivity and counting rows…' : 'Loading inactive IDs…');
+        status(message, mode === 'read' ? 'Checking inactivity and counting rows…' : 'Loading inactive saves…');
         try {
             const query = mode === 'read' ? '?id=' + encodeURIComponent(id)
                 : mode === 'more' ? '?after=' + encodeURIComponent(picker.lastElementChild.value) : '';
@@ -96,21 +120,18 @@ SynthUi.page('playthroughs', ctx => {
                 if (data.id !== id || !Object.keys(labels).every(key => Number.isSafeInteger(data.counts?.[key]) && data.counts[key] >= 0)) {
                     throw new Error('Incomplete counts. Refresh the list.');
                 }
-                counts.replaceChildren(...Object.entries(labels).flatMap(([key, title]) => [
-                    h('dt', {text: title}), h('dd', {text: data.counts[key].toLocaleString()})
-                ]));
-                status(message, 'Rows tagged with ' + id + ' at the last check.');
+                status(message, 'Ready for ' + saveNameOf(id) + '.');
                 if (typeof data.digest === 'string') {
                     checked = {id, digest: data.digest, counts: data.counts};
-                    deleteButton.hidden = false;
                     updateTimelineButtons();
                 }
             } else {
                 if (mode === 'refresh' && data.ids.length) picker.append(h('option', {value: '', text: 'Choose a save'}));
-                picker.append(...data.ids.filter(value => ![...picker.options].some(option => option.value === value)).map(value => h('option', {value, text: value})));
+                picker.append(...data.ids.filter(value => ![...picker.options].some(option => option.value === value))
+                    .map(value => h('option', {value, text: saveFullOf(value), title: 'Save ID ' + value})));
                 picker.value = '';
                 more.hidden = !data.more;
-                status(message, picker.options.length ? (picker.options.length - 1) + ' inactive IDs loaded.' : 'No inactive sessions found.');
+                status(message, picker.options.length ? (picker.options.length - 1) + ' inactive saves loaded.' : 'No inactive sessions found.');
             }
         } catch (error) {
             if (current === revision && error?.name !== 'AbortError') {
@@ -121,22 +142,87 @@ SynthUi.page('playthroughs', ctx => {
             if (current === revision) {
                 picker.disabled = !picker.options.length;
                 more.disabled = false;
-                if (paging && details.open && !signal.aborted && document.activeElement === document.body) {
+                if (paging && !signal.aborted && document.activeElement === document.body) {
                     (more.hidden ? picker : more).focus();
                 }
             }
         }
     }
-    details.addEventListener('toggle', () => {
-        if (details.open) inspect('refresh');
-        else {
-            revision++;
-            checked = null;
-            resetTimeline();
-            counts.replaceChildren();
-            picker.replaceChildren();
+
+    let deletableRevision = 0;
+    let deletableAfter = '';
+    const deletableList = [];
+    const deletableDay = gamets => (Number.isFinite(Number(gamets)) && Number(gamets) >= 0 && gamets !== null
+        ? 'Day ' + (Math.floor(Number(gamets) / 10000000) + 1) : 'Not saved yet');
+    const deletablePlural = (n, one, many) => Number(n).toLocaleString() + ' ' + (Number(n) === 1 ? one : many);
+    const renderDeletableTable = () => {
+        sdRows.replaceChildren(...deletableList.map(save => {
+            const label = save.label || saveNameOf(save.playthrough_id);
+            const detail = typeof save.label_detail === 'string' ? save.label_detail.trim() : '';
+            const removeBtn = h('button', {
+                type: 'button',
+                class: 'btn-danger',
+                'aria-label': 'Delete ' + label + ' (' + save.short_id + ')',
+                text: 'Delete…',
+            });
+            removeBtn.addEventListener('click', () => openDeleteForSave(save, removeBtn));
+            return h('tr', {},
+                h('th', {scope: 'row', class: 'synth-keep-case'},
+                    h('span', {text: label, title: 'Save ID ' + save.short_id}),
+                    save.empty ? h('span', {class: 'synth-pill sd-empty', text: 'Empty'}) : '',
+                    detail ? h('div', {class: 'sd-detail', text: detail}) : ''),
+                h('td', {}, save.last_played_at ? h('time', {class: 'control-time', datetime: save.last_played_at, title: save.last_played_at, text: formatLocalTime(save.last_played_at)}) : '—'),
+                h('td', {text: deletableDay(save.last_gamets)}),
+                h('td', {text: deletablePlural(save.events, 'event', 'events') + ', ' + deletablePlural(save.memories, 'memory', 'memories') + ', ' + deletablePlural(save.diaries, 'diary entry', 'diary entries')}),
+                h('td', {text: Number(save.save_points || 0).toLocaleString()}),
+                h('td', {}, removeBtn));
+        }));
+        sdRegion.hidden = deletableList.length === 0;
+        sdEmpty.hidden = deletableList.length > 0;
+    };
+    async function loadDeletable(append = false) {
+        const current = ++deletableRevision;
+        if (!append) {
+            deletableList.length = 0;
+            deletableAfter = '';
+            sdRows.replaceChildren();
+            sdRegion.hidden = true;
+            sdEmpty.hidden = true;
+            sdMore.hidden = true;
         }
+        sdMore.disabled = true;
+        status(sdStatus, 'Loading saves…');
+        try {
+            const query = append && deletableAfter ? '?after=' + encodeURIComponent(deletableAfter) : '';
+            const data = await api.json(endpoint + query, {signal});
+            if (current !== deletableRevision || signal.aborted) return;
+            const incoming = Array.isArray(data.saves) ? data.saves : [];
+            const seen = new Set(deletableList.map(item => item.playthrough_id));
+            for (const save of incoming) {
+                if (!seen.has(save.playthrough_id)) {
+                    deletableList.push(save);
+                    seen.add(save.playthrough_id);
+                }
+            }
+            if (Array.isArray(data.ids) && data.ids.length) {
+                deletableAfter = data.ids[data.ids.length - 1];
+            }
+            sdMore.hidden = !data.more;
+            status(sdStatus, '');
+            renderDeletableTable();
+        } catch (error) {
+            if (current === deletableRevision && error?.name !== 'AbortError') {
+                status(sdStatus, error.message || 'Saves could not be loaded.', 'error');
+            }
+        } finally {
+            if (current === deletableRevision) sdMore.disabled = false;
+        }
+    }
+    details.addEventListener('toggle', () => {
+        if (details.open) loadDeletable(false);
+        else deletableRevision++;
     });
+    sdMore.addEventListener('click', () => loadDeletable(true));
     picker.addEventListener('change', () => inspect('read'));
     more.addEventListener('click', () => inspect('more'));
     root.querySelector('[data-impact-refresh]').addEventListener('click', () => inspect('refresh'));
@@ -228,7 +314,7 @@ SynthUi.page('playthroughs', ctx => {
     const kindName = row => ({history: 'History bookmark', branch: 'Server branch', state: 'State copy'}[row.kind] || 'Transcript') +
         (!row.snapshot_id ? '' : row.kind === 'transcript' ? ' copy' : ' undo');
     const time = value => h('time', {class: 'control-time', datetime: value || '', title: value || '', text: formatLocalTime(value)});
-    const saveCell = row => h('td', {}, h('code', {text: row.source_scope}));
+    const saveCell = row => h('td', {}, h('span', {title: 'Save ID ' + row.source_scope, text: saveNameOf(row.source_scope)}));
     const nameCell = row => h('td', {}, h('strong', {text: row.label}), h('div', {class: 'synth-muted', text: kindName(row)}));
     function act(text, label, run, attributes = {}) {
         const button = h('button', {type: 'button', 'data-act': '', 'aria-label': text + ' ' + label, ...attributes, text});
@@ -434,7 +520,14 @@ SynthUi.page('playthroughs', ctx => {
     field('clear-picked').addEventListener('click', () => { picked.clear(); showPicked(); });
     field('remove-picked').addEventListener('click', () => openRemove(newest().filter(row => picked.has(row.archive_id))));
     field('next').addEventListener('click', () => readArchive(lines.childElementCount));
-    field('refresh').addEventListener('click', () => { listArchives(''); listDeleted(''); listBranches(); });
+    field('refresh').addEventListener('click', () => {
+        loadSaveLabels().then(() => {
+            listArchives('');
+            listDeleted('');
+            listBranches();
+            if (details.open) loadDeletable(false);
+        });
+    });
     field('more').addEventListener('click', () => listArchives(after));
     snapshotButton.addEventListener('click', () => previewTimeline(false));
     field('cancel').addEventListener('click', resetTimeline);
@@ -448,8 +541,6 @@ SynthUi.page('playthroughs', ctx => {
         if (restore) {
             revision++;
             checked = null;
-            deleteButton.hidden = true;
-            counts.replaceChildren();
             details.inert = true;
             status(message, 'Restoring server state…');
         }
@@ -472,13 +563,11 @@ SynthUi.page('playthroughs', ctx => {
             // Retire count requests even when the commit response was lost.
             revision++;
             checked = null;
-            deleteButton.hidden = true;
-            counts.replaceChildren();
             picker.value = '';
             picker.disabled = !picker.options.length;
             more.disabled = false;
             details.inert = false;
-            status(message, 'Refresh inactive IDs to check the new counts.');
+            status(message, 'Refresh inactive saves to check the new counts.');
         }
         saving = false;
         for (const control of [name, field('refresh'), field('more'), field('next')]) control.disabled = false;
@@ -499,7 +588,7 @@ SynthUi.page('playthroughs', ctx => {
         removePart('text').textContent = (one ? 'This copy moves' : 'These ' + rows.length + ' copies move') +
             ' to Recovery on the server. Nothing is permanently removed, and you can recover ' + (one ? 'it' : 'them') + ' from the Recovery list.';
         removePart('list').replaceChildren(...rows.map(row => h('li', {}, h('strong', {text: row.label}), ' ',
-            h('span', {class: 'synth-muted', text: kindName(row) + ' · ' + row.source_scope + ' · ' + formatLocalTime(row.created_at)}))));
+            h('span', {class: 'synth-muted', text: kindName(row) + ' · ' + saveNameOf(row.source_scope) + ' · ' + formatLocalTime(row.created_at)}))));
         removePart('ok').disabled = true;
         removePart('ok').textContent = one ? 'Delete Copy' : 'Delete ' + rows.length + ' Copies';
         status(removePart('status'), 'Checking…');
@@ -582,20 +671,71 @@ SynthUi.page('playthroughs', ctx => {
     field('recovery-more').addEventListener('click', () => listDeleted(deletedAfter));
 
     const plural = (count, one, many) => Number(count).toLocaleString() + ' ' + (Number(count) === 1 ? one : many);
+    let timelineBusy = false;
+    async function decideBranch(row, decision) {
+        if (timelineBusy) return;
+        if (decision === 'delete_timeline' && !window.confirm(
+            'Delete this timeline for good? ' + plural(row.events, 'event', 'events') + ' and ' +
+            plural(row.memories, 'memory', 'memories') + ' from it cannot be brought back. Your current game is not changed.')) {
+            return;
+        }
+        timelineBusy = true;
+        status(field('branches-status'), decision === 'keep_timeline' ? 'Keeping timeline…' : 'Deleting timeline…');
+        try {
+            await send({
+                action: decision,
+                playthrough_id: row.playthrough_id,
+                runtime_variant: row.runtime_variant,
+                line: row.id,
+            });
+            await listBranches();
+            status(field('branches-status'), decision === 'keep_timeline' ? 'The timeline is kept.' : 'The timeline was deleted.', 'ok');
+        } catch (error) {
+            if (error?.name !== 'AbortError') {
+                status(field('branches-status'), error.message || 'Could not update timeline.', 'error');
+            }
+        } finally {
+            timelineBusy = false;
+        }
+    }
+
     async function listBranches() {
         try {
             const data = await send({action: 'timelines'});
-            field('branches').replaceChildren(...data.rows.map(row => h('tr', {},
-                h('td', {}, time(row.made)),
-                h('td', {}, h('code', {text: row.playthrough_id}), row.playing ? ' (playing now)' : '',
-                    h('div', {class: 'synth-muted', text: row.runtime_variant === 'vr' ? 'VR' : 'Flat'})),
-                h('td', {text: row.days === null ? '—' : plural(row.days, 'in-game day', 'in-game days')}),
-                h('td', {text: plural(row.events, 'event', 'events') + ', ' + plural(row.memories, 'memory', 'memories')}),
-                h('td', {}, h('span', {class: 'synth-pill' + (row.kept ? ' is-ok' : ''), text: row.kept ? 'Kept' : 'Not answered'})),
-                h('td', {}, row.selected ? 'Chosen. Load its save to switch.'
-                    : row.bookmark ? act('Switch…', 'to ' + row.bookmark.label, () => openRestore({archive_id: row.bookmark.id, label: row.bookmark.label,
-                        kind: 'history', snapshot_id: null, source_scope: row.playthrough_id}, field('work-branches')))
-                        : 'Load a later save from it.'))));
+            const thresholdNode = field('branches-threshold');
+            if (thresholdNode && Number.isFinite(Number(data.threshold_days))) {
+                const days = Number(data.threshold_days);
+                thresholdNode.textContent = days > 0
+                    ? `Rollbacks of ${days} in-game day${days === 1 ? '' : 's'} or more are kept here until you answer them (History setting “Keep Rollbacks Of At Least”).`
+                    : 'Rollbacks are deleted without asking (threshold 0).';
+                thresholdNode.hidden = false;
+            }
+            field('branches').replaceChildren(...data.rows.map(row => {
+                const actions = h('div', {class: 'pt-copy-row-actions'});
+                if (!row.kept) {
+                    actions.append(act('Keep', 'timeline from ' + saveNameOf(row.playthrough_id), () => decideBranch(row, 'keep_timeline')));
+                }
+                if (!row.selected) {
+                    actions.append(act('Delete…', 'timeline from ' + saveNameOf(row.playthrough_id), () => decideBranch(row, 'delete_timeline'), {class: 'btn-danger'}));
+                }
+                if (row.selected) {
+                    actions.append(h('span', {class: 'synth-muted', text: 'Chosen. Load its save to switch.'}));
+                } else if (row.bookmark) {
+                    actions.append(act('Switch…', 'to ' + row.bookmark.label, () => openRestore({
+                        archive_id: row.bookmark.id, label: row.bookmark.label,
+                        kind: 'history', snapshot_id: null, source_scope: row.playthrough_id,
+                    }, field('work-branches'))));
+                }
+                return h('tr', {},
+                    h('td', {}, time(row.made)),
+                    h('td', {}, h('span', {title: 'Save ID ' + row.playthrough_id, text: saveNameOf(row.playthrough_id)}),
+                        row.playing ? ' (playing now)' : '',
+                        h('div', {class: 'synth-muted', text: row.runtime_variant === 'vr' ? 'VR' : 'Flat'})),
+                    h('td', {text: row.days === null ? '—' : plural(row.days, 'in-game day', 'in-game days')}),
+                    h('td', {text: plural(row.events, 'event', 'events') + ', ' + plural(row.memories, 'memory', 'memories')}),
+                    h('td', {}, h('span', {class: 'synth-pill' + (row.kept ? ' is-ok' : ''), text: row.kept ? 'Kept' : 'Not answered'})),
+                    h('td', {}, actions));
+            }));
             field('branches-region').hidden = !data.rows.length;
             field('branches-empty').hidden = !!data.rows.length;
             field('branches-empty').textContent = 'No other timelines.';
@@ -607,9 +747,76 @@ SynthUi.page('playthroughs', ctx => {
             }
         }
     }
-    listArchives('');
-    listDeleted('');
-    listBranches();
+
+    async function loadSaveLabels() {
+        try {
+            const data = await send({action: 'save_labels'});
+            if (data?.saves && typeof data.saves === 'object') {
+                saveLabels.clear();
+                Object.entries(data.saves).forEach(([id, entry]) => saveLabels.set(id, entry));
+                refreshPickerLabels();
+                if (catalogue.size > 0) showCopies();
+            }
+        } catch { /* Fall back to short IDs if save labels cannot be read. */ }
+    }
+    loadSaveLabels().then(() => {
+        listArchives('');
+        listDeleted('');
+        listBranches();
+    });
+
+    const renameDialog = root.querySelector('[data-rename-dialog]');
+    const renameForm = renameDialog?.querySelector('[data-rename-form]');
+    const renameInput = renameDialog?.querySelector('[data-rename-input]');
+    const renameStatus = renameDialog?.querySelector('[data-rename-status]');
+    const renameOk = renameDialog?.querySelector('[data-rename-ok]');
+    const renameCancel = renameDialog?.querySelector('[data-rename-cancel]');
+    let renameTargetId = '';
+    let renaming = false;
+    function openRenameDialog(playthroughId) {
+        if (!renameDialog || renaming) return;
+        renameTargetId = String(playthroughId || '');
+        const existing = saveLabels.get(renameTargetId);
+        renameInput.value = existing?.save_name || '';
+        status(renameStatus, '');
+        renameOk.disabled = false;
+        renameDialog.showModal();
+        renameInput.focus();
+        renameInput.select();
+    }
+    const closeRename = () => { if (!renaming) renameDialog?.close(); };
+    renameCancel?.addEventListener('click', closeRename);
+    renameDialog?.querySelector('[data-rename-close]')?.addEventListener('click', closeRename);
+    renameDialog?.addEventListener('cancel', event => { if (renaming) event.preventDefault(); });
+    renameForm?.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!renameTargetId || renaming) return;
+        const nextName = renameInput.value.trim();
+        if ([...nextName].length > 80) {
+            status(renameStatus, 'Use at most 80 characters for the save name.', 'error');
+            return;
+        }
+        renaming = true;
+        renameOk.disabled = true;
+        status(renameStatus, 'Saving…');
+        try {
+            await send({action: 'rename_save', playthrough_id: renameTargetId, save_name: nextName});
+            renameDialog.close();
+            await loadSaveLabels();
+            listArchives('');
+            listDeleted('');
+            listBranches();
+            if (details.open) loadDeletable(false);
+            root.querySelector('[data-saves-refresh]')?.click();
+        } catch (error) {
+            if (error?.name !== 'AbortError') {
+                status(renameStatus, error.message || 'The save name could not be saved.', 'error');
+            }
+        } finally {
+            renaming = false;
+            renameOk.disabled = false;
+        }
+    });
 
     const dialog = root.querySelector('[data-delete-dialog]');
     const confirmInput = dialog.querySelector('[data-delete-confirm]');
@@ -621,35 +828,81 @@ SynthUi.page('playthroughs', ctx => {
     let target = null;
     let deleting = false;
     let finished = false;
-    deleteButton.addEventListener('click', () => {
-        if (!checked || saving) return;
-        target = checked;
-        finished = false;
-        const word = 'DELETE ' + target.id.slice(0, 8);
-        dialog.querySelector('[data-delete-id]').textContent = target.id;
-        dialog.querySelector('[data-delete-word]').textContent = word;
-        dialog.querySelector('[data-delete-counts]').replaceChildren(...Object.entries(labels).flatMap(([key, title]) => [
-            h('dt', {text: title}), h('dd', {text: target.counts[key].toLocaleString()})
-        ]));
-        dialogBody.hidden = false;
-        resultList.hidden = true;
-        resultList.replaceChildren();
-        confirmInput.value = '';
-        confirmInput.dataset.word = word;
-        okButton.hidden = false;
-        okButton.disabled = true;
-        cancelButton.textContent = 'Cancel';
-        status(dialogStatus, '');
-        dialog.showModal();
-        confirmInput.focus();
-    });
-    confirmInput.addEventListener('input', () => { okButton.disabled = deleting || confirmInput.value !== confirmInput.dataset.word; });
+    const acceptsDeleteConfirm = (meta, typed) => {
+        const value = typed.trim().toLowerCase();
+        if (!value || !meta) return false;
+        const candidates = [
+            meta.short_id,
+            meta.id,
+            'delete ' + meta.short_id,
+            (meta.save_name || '').trim(),
+            (meta.character_name || '').trim(),
+        ];
+        return candidates.some(name => name !== '' && name.toLowerCase() === value);
+    };
+    async function openDeleteForSave(save, opener) {
+        if (saving || deleting) return;
+        const id = save.playthrough_id;
+        status(sdStatus, 'Reading exact row counts for ' + (save.label || save.short_id) + '…');
+        if (opener) opener.disabled = true;
+        try {
+            const data = await api.json(endpoint + '?id=' + encodeURIComponent(id), {signal});
+            if (data.id !== id || typeof data.digest !== 'string'
+                || !Object.keys(labels).every(key => Number.isSafeInteger(data.counts?.[key]) && data.counts[key] >= 0)) {
+                throw new Error('Incomplete counts. Refresh the list.');
+            }
+            status(sdStatus, '');
+            const named = Boolean((save.save_name || '').trim() || (save.character_name || '').trim());
+            const word = named ? save.label : save.short_id;
+            target = {
+                id,
+                short_id: save.short_id || id.slice(0, 8),
+                label: save.label || saveNameOf(id),
+                save_name: save.save_name || '',
+                character_name: save.character_name || '',
+                digest: data.digest,
+                counts: data.counts,
+                word,
+            };
+            finished = false;
+            dialog.querySelector('[data-delete-label]').textContent = target.label;
+            dialog.querySelector('[data-delete-id]').textContent = target.id;
+            dialog.querySelector('[data-delete-word]').textContent = word;
+            dialog.querySelector('[data-delete-counts]').replaceChildren(...Object.entries(labels).flatMap(([key, title]) => [
+                h('dt', {text: title}), h('dd', {text: target.counts[key].toLocaleString()})
+            ]));
+            dialogBody.hidden = false;
+            resultList.hidden = true;
+            resultList.replaceChildren();
+            confirmInput.value = '';
+            okButton.hidden = false;
+            okButton.disabled = true;
+            cancelButton.textContent = 'Cancel';
+            status(dialogStatus, '');
+            dialog.showModal();
+            cancelButton.focus();
+        } catch (error) {
+            if (error?.name !== 'AbortError') {
+                status(sdStatus, error.message || 'Could not inspect save.', 'error');
+            }
+        } finally {
+            if (opener) opener.disabled = false;
+        }
+    }
+    confirmInput.addEventListener('input', () => { okButton.disabled = deleting || !acceptsDeleteConfirm(target, confirmInput.value); });
     // Escape cannot close the dialog while the backup and delete run, so their answer is always shown.
     dialog.addEventListener('cancel', event => { if (deleting) event.preventDefault(); });
     dialog.addEventListener('close', () => {
         if (finished) {
             finished = false;
-            if (details.open) inspect('refresh');
+            loadSaveLabels().then(() => {
+                if (details.open) loadDeletable(false);
+                inspect('refresh');
+                listArchives('');
+                listDeleted('');
+                listBranches();
+                root.querySelector('[data-saves-refresh]')?.click();
+            });
         }
     });
     const closeDelete = () => { if (!deleting) dialog.close(); };
@@ -657,7 +910,7 @@ SynthUi.page('playthroughs', ctx => {
     dialog.querySelector('[data-delete-close]')?.addEventListener('click', closeDelete);
     dialog.querySelector('[data-delete-form]').addEventListener('submit', async event => {
         event.preventDefault();
-        if (!target || deleting || confirmInput.value !== confirmInput.dataset.word) return;
+        if (!target || deleting || !acceptsDeleteConfirm(target, confirmInput.value)) return;
         deleting = true;
         okButton.disabled = true;
         cancelButton.disabled = true;
@@ -665,7 +918,7 @@ SynthUi.page('playthroughs', ctx => {
         status(dialogStatus, 'Making a safety backup, then deleting… This can take a few minutes.');
         try {
             const answer = await api.json(url.root('/control/playthrough-delete'), {method: 'POST', purpose: api.EDIT, signal, body: {
-                csrf_token: csrf, id: target.id, confirm: confirmInput.value, expected_counts_digest: target.digest,
+                csrf_token: csrf, id: target.id, confirm: confirmInput.value.trim(), expected_counts_digest: target.digest,
             }});
             const rows = Object.entries(answer.deleted_rows_by_table || {});
             resultList.replaceChildren(...rows.flatMap(([table, total]) => [
@@ -676,7 +929,7 @@ SynthUi.page('playthroughs', ctx => {
             okButton.hidden = true;
             cancelButton.textContent = 'Close';
             finished = true;
-            status(dialogStatus, 'Deleted ' + Number(answer.total || 0).toLocaleString() + ' rows. Safety backup: ' + answer.backup_label + '.', 'ok');
+            status(dialogStatus, 'Deleted ' + (answer.label || target.label) + ': ' + Number(answer.total || 0).toLocaleString() + ' rows. Safety backup: ' + answer.backup_label + '.', 'ok');
         } catch (error) {
             if (error?.name === 'AbortError') return;
             status(dialogStatus, error.message || 'The playthrough could not be deleted.', 'error');
@@ -688,7 +941,7 @@ SynthUi.page('playthroughs', ctx => {
             deleting = false;
             cancelButton.disabled = false;
             confirmInput.disabled = false;
-            okButton.disabled = confirmInput.value !== confirmInput.dataset.word;
+            okButton.disabled = !acceptsDeleteConfirm(target, confirmInput.value);
         }
     });
 
@@ -738,14 +991,16 @@ SynthUi.page('playthroughs', ctx => {
 
     SynthSavePages(ctx, root, '-last_gamets', item => {
         const pt = String(item.name || '');
+        const friendly = saveLabels.get(pt)?.label || pt || 'Unnamed';
         const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui$/, '');
         const thumb = pt && portraits[pt]
             ? h('img', {class: 'player-thumbnail', alt: '', width: '36', height: '48', loading: 'lazy',
                 src: appBase + '/' + String(portraits[pt]).replace(/^\/+/, '')})
             : null;
         if (thumb) thumb.onerror = () => thumb.remove();
+        const renameBtn = pt ? act('Rename', friendly, () => openRenameDialog(pt)) : '';
         return h('tr', {'data-save-pt': pt},
-        h('td', {'data-save-thumb': '1'}, thumb, h('strong', {text: item.name || 'Unnamed'}),
+        h('td', {'data-save-thumb': '1'}, thumb, h('strong', {text: friendly, title: pt ? 'Save ID ' + pt : ''}),
             item.is_active ? [' ', h('span', {class: 'synth-pill is-ok', text: 'Active'})] : '',
             h('div', {class: 'synth-muted', text: [item.player_name, item.game].filter(Boolean).join(' · ')})),
         h('td', {}, h('time', {class: 'control-time', datetime: item.created_at || '', title: item.created_at || '', text: formatLocalTime(item.created_at)}),
@@ -753,9 +1008,10 @@ SynthUi.page('playthroughs', ctx => {
         h('td', {}, 'Events: ' + Number(item.eventlog_count ?? 0).toLocaleString(),
             h('div', {text: 'World knowledge: ' + Number(item.worldknowledge_count ?? 0).toLocaleString()}),
             h('div', {class: 'synth-muted', text: size(item.size_bytes)})),
-        h('td', {text: item.notes ?? ''}));
+        h('td', {text: item.notes ?? ''}),
+        h('td', {}, renameBtn));
     }, refreshActive, total => {
-        // As in CHIM, Make A Copy shows its form only once a save is recorded; the save picker then loads.
+        // Make A Copy shows its form only once a save is recorded; the save picker then loads.
         const had = !field('make-form').hidden;
         field('make-empty').hidden = total > 0;
         field('make-form').hidden = total === 0;

@@ -121,6 +121,21 @@ final class PlaythroughDeleteDao
                     throw new RuntimeException($table . ' still holds rows of the playthrough; nothing was deleted.');
                 }
             }
+            // Clean up any matching inactive saved profile and per-save metadata so no orphaned profile remains.
+            $profilesDeleted = (int) $db->executeStatement(
+                'DELETE FROM public.core_playthrough_profile WHERE name = ? AND NOT is_active',
+                [$id]
+            );
+            if ($profilesDeleted > 0) {
+                $deleted['core_playthrough_profile'] = $profilesDeleted;
+            }
+            $settingsDeleted = (int) $db->executeStatement(
+                "DELETE FROM public.core_config_setting WHERE scope IN ('save_name', 'save_rollback') AND config_key = ?",
+                [$id]
+            );
+            if ($settingsDeleted > 0) {
+                $deleted['core_config_setting'] = $settingsDeleted;
+            }
             arsort($deleted);
 
             return ['deleted_rows_by_table' => $deleted, 'total' => array_sum($deleted)];
