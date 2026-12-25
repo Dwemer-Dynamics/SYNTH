@@ -18,6 +18,12 @@ with safe loopback defaults pointing to:
 For a server on another machine, add AllowRemote=true and BaseUrl to
 Data/F4SE/Plugins/SYNTH_custom.ini on the game PC (see section 7).
 
+DwemerDistro installs and updates SYNTH automatically: its launcher runs
+bin/distro-deploy.sh, which covers sections 2 to 6 and installs
+examples/services/synth-init as /etc/init.d/synth for the notification server
+and worker supervisor lanes. Follow this document for a server without
+DwemerDistro.
+
 
 1. Requirements
 ---------------
@@ -30,19 +36,28 @@ Install the following software:
 - PHP 8.4 (recommended; composer.json supports PHP 8.2+ at or above the patched
   runtime security floor enforced by tools/check-php-runtime-security.sh:
   8.2.35, 8.3.36, 8.4.27 or 8.5.12)
-- PHP extensions: php-pgsql, php-curl, php-mbstring, php-xml, php-gd (with
-  JPEG, PNG and WebP support for gallery conversions), php-ctype, php-intl
+- PHP extensions: php-pgsql, php-curl, php-mbstring, php-zip, php-xml (dom,
+  xmlwriter, also required by dev test tools), php-gd (with JPEG, PNG and WebP
+  support for gallery conversions), php-ctype, php-intl, plus pcntl and posix
+  for CLI workers (built into Debian's php-cli)
 - Apache 2.4 or newer (with mod_rewrite, plus mod_proxy, mod_proxy_http and
   mod_proxy_wstunnel if proxying the wake-up WebSocket)
 - Composer
 - PostgreSQL 17 with the pgvector extension (postgresql-17-pgvector) and pg_trgm
+- ffmpeg, used to convert voice samples to WAV, transcode TTS audio and render
+  music previews (without it, voice-sample conversion and TTS transcoding fail)
 
 On Debian 13 (trixie), PHP and Apache packages can be installed with:
 
     sudo apt-get update
     sudo apt-get install --yes apache2 composer \
         php8.4 php8.4-cli libapache2-mod-php8.4 \
-        php8.4-pgsql php8.4-curl php8.4-mbstring php8.4-xml php8.4-gd php8.4-intl
+        php8.4-pgsql php8.4-curl php8.4-mbstring php8.4-zip php8.4-xml \
+        php8.4-gd php8.4-intl
+
+and ffmpeg with:
+
+    sudo apt-get install --yes ffmpeg
 
 For PostgreSQL 17 and pgvector from the PostgreSQL apt repository (PGDG):
 
@@ -216,6 +231,14 @@ Never put provider API keys in client INI files or tracked repository files.
 
 The Fallout 4 PC and the SYNTH server can run on different machines (a second
 PC, Linux host, VM, or WSL 2 reached over the LAN).
+
+SYNTH itself does not enforce user authentication on every endpoint. Same-origin
+checks refuse cross-site requests on some routes, but not on every write route.
+
+Anyone who can reach port 8087 (or any proxy fronting /synth) has full control
+of SYNTH. They can change any setting, use the API keys saved in it and install
+server extensions, which run code on the server. Expose port 8087 only on a
+trusted network, bound and firewalled in Apache and the host firewall as below.
 
 1. Configure a TLS virtual host in Apache (mod_ssl + your LAN or public
    certificate) forwarding /synth to /var/www/html/synth, because SYNTH.dll and

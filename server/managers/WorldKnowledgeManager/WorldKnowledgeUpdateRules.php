@@ -3,8 +3,8 @@
 /**
  * Loads, validates, composes, and evaluates unified dynamic World Knowledge rules.
  *
- * Built directly on top of K6's shipped Fallout 4 quest-stage rule package
- * (server/data/fallout_quest_stage_rules.json, 196 rules across 121 quests, 334 appends via
+ * Built directly on top of K15's shipped Fallout 4 quest-stage rule package
+ * (server/data/fallout_quest_stage_rules.json, 244 rules across 153 quests, 539 appends via
  * QuestStageRules) without modifying it, layered with optional plugin-shipped rules and
  * DB-backed authored rules, overrides, and disables in public.core_worldknowledge_update_rule.
  *
@@ -101,7 +101,7 @@ final class WorldKnowledgeUpdateRules
     }
 
     /**
-     * Loads the shipped Fallout 4 stock rule package (196 K6 quest-stage rules).
+     * Loads the shipped Fallout 4 stock rule package (244 K15 quest-stage rules).
      */
     public static function load(?string $path = null): self
     {

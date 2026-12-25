@@ -19,7 +19,7 @@ final class GestureClip
     }
 
     /**
-     * Adds or updates one mod's rows, all or none. An existing row keeps its switch.
+     * Replaces one mod's rows, all or none. An existing row keeps its switch; omitted rows for that mod are removed.
      * @param array<string, array{id:string,name:string,category:string,mod:string,animation:string,gender:string,enabled:bool}> $rows
      */
     public static function import(?object $db, array $rows): void

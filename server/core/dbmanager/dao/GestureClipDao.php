@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\ParameterType;
 use Synth\Core\DbManager\Editor\EditError;
 
@@ -25,12 +26,35 @@ final class GestureClipDao
                 FROM public.core_gesture_clip ORDER BY mod, id LIMIT ' . self::MAX_CLIPS));
     }
 
-    /** One transaction, serialized with other imports; the limits are checked on the final table, so an oversized pack rolls back whole. */
+    /**
+     * Replaces one mod's clips in one transaction, serialized with other imports. IDs that stay keep the user's
+     * current switch; IDs of that mod absent from the file are removed. Limits are checked on the final table so an
+     * oversized pack rolls back whole.
+     */
     public function import(array $rows): void
     {
+        $first = reset($rows);
+        if ($first === false) {
+            return;
+        }
         $db = $this->connection();
-        $this->inTransaction(static function () use ($db, $rows): void {
+        $mod = $first['mod'];
+        $ids = array_values(array_column($rows, 'id'));
+        $this->inTransaction(static function () use ($db, $rows, $mod, $ids): void {
             $db->executeStatement('LOCK TABLE public.core_gesture_clip IN SHARE ROW EXCLUSIVE MODE');
+            if ($ids === []) {
+                $db->executeStatement(
+                    'DELETE FROM public.core_gesture_clip WHERE mod = ?',
+                    [$mod],
+                    [ParameterType::STRING]
+                );
+            } else {
+                $db->executeStatement(
+                    'DELETE FROM public.core_gesture_clip WHERE mod = ? AND id NOT IN (?)',
+                    [$mod, $ids],
+                    [ParameterType::STRING, ArrayParameterType::STRING]
+                );
+            }
             foreach ($rows as $row) {
                 $written = $db->executeStatement(
                     'INSERT INTO public.core_gesture_clip (id, name, category, mod, animation, gender, enabled) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -44,7 +68,7 @@ final class GestureClipDao
                 }
             }
             $counts = $db->fetchFirstColumn('SELECT count(*) FROM public.core_gesture_clip GROUP BY category');
-            if (array_sum($counts) > self::MAX_CLIPS || max($counts) > self::MAX_PER_CATEGORY) {
+            if ($counts !== [] && (array_sum($counts) > self::MAX_CLIPS || max($counts) > self::MAX_PER_CATEGORY)) {
                 throw EditError::conflict('Limit of 128 custom clips or 16 variants per category exceeded.');
             }
         });

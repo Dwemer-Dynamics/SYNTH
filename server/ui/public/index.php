@@ -78,6 +78,14 @@ $twigEnvironment->addGlobal('synth_theme_href', $synthAppBasePath . '/ui/css/syn
 require_once __DIR__ . '/navigation.php';
 $navigation = synth_nav();
 $twigEnvironment->addGlobal('nav', $navigation);
+$synthDistroHost = trim((string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? ''));
+if (preg_match('/^(\[[0-9A-Fa-f:]+\])(?::\d{1,5})?$/', $synthDistroHost, $synthDistroMatch) === 1
+    || preg_match('/^([A-Za-z0-9.-]+)(?::\d{1,5})?$/', $synthDistroHost, $synthDistroMatch) === 1) {
+    $synthDistroHost = $synthDistroMatch[1];
+} else {
+    $synthDistroHost = '127.0.0.1';
+}
+$twigEnvironment->addGlobal('distro_home_url', 'http://' . $synthDistroHost . ':8081/Dwemer-Dashboard/index.php');
 $twigEnvironment->addGlobal('synth_dev_build', synth_nav_dev_build());
 // The dashboard session token (lib/management_request_guard.php). It is created only when a template asks for it.
 $twigEnvironment->addFunction(new TwigFunction('csrf_token', static fn(): string => synthManagementCsrfToken()));

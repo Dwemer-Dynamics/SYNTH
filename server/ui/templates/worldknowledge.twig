@@ -15,7 +15,7 @@
     'dynamic': {key: 'worldknowledge-dynamic', class: 'worldknowledge-page wk-dynamic-page', title: 'World State', note: 'What has happened in this save\'s world, and the lore it adds to existing articles'}
 } %}
 {% set page = page_titles[view]|default(page_titles['articles']) %}
-{# As CHIM: the two transfer pages have no view tabs, only a way back to the library. #}
+{# The two transfer pages have no view tabs, only a way back to the library. #}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% if view in ['catalog-admin', 'authored-admin'] %}{% set back %}<a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge">&larr; Back To World Knowledge</a>{% endset %}{{ ui.page_head(page.title, page.note, {actions_html: back}) }}{% else %}{{ ui.page_head(page.title, page.note) }}{% endif %}{% endblock %}
 {% block page_tabs %}{% if view not in ['catalog-admin', 'authored-admin'] %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: view} %}{% endif %}{% endblock %}
 {% block styles %}
@@ -83,24 +83,24 @@
     </div>
 
     <section class="synth-card" id="legacy" aria-labelledby="wk-legacy-title">
-        <h2 id="wk-legacy-title">Legacy CSV / JSON Converter (Non-Mutating)</h2>
-        <p class="synth-muted">Convert older World Knowledge CSV or JSON exports into downloadable native <code>additions.json</code> and <code>review.json</code> files without modifying the database.</p>
+        <h2 id="wk-legacy-title">Convert an Older World Knowledge CSV or JSON File</h2>
+        <p class="synth-muted">Convert older World Knowledge CSV or JSON files into downloadable native <code>additions.json</code> and <code>review.json</code> files without modifying the database.</p>
         <div class="wk-inline-form">
             <label>Format
                 <select data-legacy-format>
-                    <option value="csv">CSV</option>
-                    <option value="json">JSON</option>
+                    <option value="csv">Named-column CSV</option>
+                    <option value="json">Older JSON</option>
                 </select>
             </label>
-            <label>Legacy file
+            <label>File to convert (up to 64 MiB)
                 <input type="file" accept=".csv,.json,text/csv,application/json" data-legacy-file>
             </label>
-            <label>Or paste legacy CSV / JSON text
+            <label>Or paste CSV / JSON text to convert
                 <textarea rows="4" data-legacy-paste placeholder="topic,topic_desc,knowledge_class,topic_desc_basic,knowledge_class_basic"></textarea>
             </label>
         </div>
         <div class="wk-btn-row">
-            <button type="button" class="btn-primary" data-legacy-convert>Convert &amp; Review Legacy File</button>
+            <button type="button" class="btn-primary" data-legacy-convert>Review Conversion</button>
         </div>
     </section>
 
@@ -242,7 +242,7 @@
         <p>Upload your entries:</p>
         <div class="library-files">
             <a class="button btn-save" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=authored-admin">Upload JSON</a>
-            <a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=authored-admin#wk-legacy-title">Convert Legacy CSV</a>
+            <a class="button" href="{{ ui_base_path }}/configuration?tab=worldknowledge&amp;view=authored-admin#wk-legacy-title">Convert Older CSV</a>
         </div>
         <p>Uploaded entries are listed as <strong>Custom</strong>, and entries you type here as <strong>Manual</strong>, beside the <strong>Stock</strong> catalog. Editing a stock topic adds your text after the stock article, which never changes.</p>
         <details class="wk-tip">

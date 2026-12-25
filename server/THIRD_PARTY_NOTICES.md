@@ -44,8 +44,8 @@ changes.
 | psr/http-server-middleware | 1.0.2 | MIT | https://github.com/php-fig/http-server-middleware |
 | psr/log | 3.0.2 | MIT | https://github.com/php-fig/log |
 | ralouphie/getallheaders | 3.0.3 | MIT | https://github.com/ralouphie/getallheaders |
-| slim/psr7 | 1.8.2 | MIT | https://github.com/slimphp/Slim-Psr7 |
-| slim/slim | 4.16.1 | MIT | https://github.com/slimphp/Slim |
+| slim/psr7 | 1.9.0 | MIT | https://github.com/slimphp/Slim-Psr7 |
+| slim/slim | 4.16.3 | MIT | https://github.com/slimphp/Slim |
 | slim/twig-view | 3.4.1 | MIT | https://github.com/slimphp/Twig-View |
 | symfony/console | v7.4.23 | MIT | https://github.com/symfony/console |
 | symfony/deprecation-contracts | v3.8.1 | MIT | https://github.com/symfony/deprecation-contracts |
@@ -60,9 +60,9 @@ changes.
 | symfony/stopwatch | v7.4.8 | MIT | https://github.com/symfony/stopwatch |
 | symfony/string | v7.4.22 | MIT | https://github.com/symfony/string |
 | symfony/var-exporter | v7.4.22 | MIT | https://github.com/symfony/var-exporter |
-| twig/twig | v3.31.1 | BSD-3-Clause | https://github.com/twigphp/Twig |
+| twig/twig | v3.32.1 | BSD-3-Clause | https://github.com/twigphp/Twig |
 
-The 26 development packages in `composer.lock` (PHPUnit 11 and its dependencies) are for tests only and are not
+The 27 development packages in `composer.lock` (PHPUnit 11 and its dependencies) are for tests only and are not
 shipped.
 
 ## Bundled web UI assets and fonts

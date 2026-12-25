@@ -179,7 +179,7 @@ final class WorldKnowledgePhase2DynamicGameplayTest extends \DatabaseTestCase
     }
 
     /**
-     * 1. K6's 196 Fallout 4 rules via reapply(), authored override/disable/import/export,
+     * 1. K15's 244 Fallout 4 rules via reapply(), authored override/disable/import/export,
      *    manual playthrough facts, dynamic tags, relative game-time prefixes, shadow isolation,
      *    and save-rewind FK cascade on core_quest_milestone.
      */
@@ -190,9 +190,9 @@ final class WorldKnowledgePhase2DynamicGameplayTest extends \DatabaseTestCase
         $day1 = 1 * GameplayKnowledge::GAMETS_PER_DAY;
         $day4 = 4 * GameplayKnowledge::GAMETS_PER_DAY;
 
-        // Stock K6 rules load cleanly with all 196 Fallout 4 rules intact.
+        // Stock K15 rules load cleanly with all 244 Fallout 4 rules intact.
         $stock = WorldKnowledgeUpdateRules::load();
-        self::assertCount(196, $stock->rules());
+        self::assertCount(244, $stock->rules());
         self::assertNotNull($stock->bundledRule('mq106.kellogg-killed-fort-hagen'));
         self::assertNotNull($stock->bundledRule('min02.castle-retaken'));
 
@@ -1250,7 +1250,7 @@ final class WorldKnowledgePhase2DynamicGameplayTest extends \DatabaseTestCase
         self::assertSame('fact', $ext['source_table']);
         $factRow = $conn->fetchAssociative('SELECT expires_gamets, renewed_gamets FROM public.core_worldknowledge_fact WHERE id = 99999');
         self::assertSame(10 * $day, (int) $factRow['renewed_gamets']);
-        self::assertSame(25 * $day, (int) $factRow['expires_gamets']);
+        self::assertSame(20 * $day, (int) $factRow['expires_gamets']);
         self::assertSame(0, (int) $conn->fetchOne("SELECT COUNT(*) FROM public.core_worldknowledge_update WHERE parent_update_id = 99999"));
 
         $conn->executeStatement(

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Imported gestures: CHIM 4's animation packs for Fallout 4. One CSV holds one mod's rows under CHIM's header, where `mod`
+ * Imported gestures: animation packs for Fallout 4. One CSV holds one mod's rows under the standard header, where `mod`
  * is the plugin file, `animation` the IDLE record's FormID inside it (eight hex digits, load order byte 00) and `category`
  * a GestureCatalog cue. Nothing is stored unless every row is valid and the running game says an NPC can play it
  * (GameRpc\GestureCheck). Stock gestures are not rows here, so an import never changes them.
@@ -18,7 +18,7 @@ final class GesturePack
 {
     private const HEADER = ['id', 'name', 'category', 'mod', 'animation', 'gender', 'enabled'];
     private const PRESETS = __DIR__ . '/../../resources/gestures/';
-    public const MAX_BYTES = 65536;
+    public const MAX_BYTES = 98304;
     private const PROBLEMS = [
         'plugin_missing' => 'the game has not loaded this plugin',
         'record_missing' => 'the plugin has no such record',
@@ -42,6 +42,13 @@ final class GesturePack
             case 'preview':
                 $rows = self::parse($value);
                 $existing = array_column(GestureClip::all($db), null, 'id');
+                $mod = reset($rows)['mod'];
+                $removed = [];
+                foreach ($existing as $id => $clip) {
+                    if ($clip['mod'] === $mod && !isset($rows[$id])) {
+                        $removed[] = ['id' => $clip['id'], 'name' => $clip['name'], 'category' => $clip['category']];
+                    }
+                }
                 foreach ($rows as $id => $row) {
                     if (isset($existing[$id]) && $existing[$id]['mod'] !== $row['mod']) {
                         throw EditError::conflict('An animation ID already belongs to another mod.');
@@ -50,7 +57,8 @@ final class GesturePack
                     $rows[$id]['enabled'] = $existing[$id]['enabled'] ?? $row['enabled'];
                 }
                 self::requirePlayable($rows, $check);
-                return ['rows' => array_values($rows)];
+                // Import replaces this mod's clips, so list the ones it would remove too.
+                return ['rows' => array_values($rows), 'removed' => $removed];
             case 'preset':
                 if (!in_array($value, self::presets(), true)) throw EditError::notFound('Unknown preset.');
                 return ['csv' => file_get_contents(self::PRESETS . $value)];
@@ -84,7 +92,7 @@ final class GesturePack
      */
     public static function parse(string $csv): array
     {
-        if (strlen($csv) > self::MAX_BYTES) throw EditError::invalid('The file is larger than 64 KiB.');
+        if (strlen($csv) > self::MAX_BYTES) throw EditError::invalid('The file is larger than 96 KiB.');
         $lines = preg_split('/\r\n?|\n/', rtrim($csv, "\r\n"));
         $header = preg_replace('/^\xEF\xBB\xBF/', '', array_shift($lines));
         if (str_getcsv($header, ',', '"', '') !== self::HEADER || !$lines || count($lines) > 128) {

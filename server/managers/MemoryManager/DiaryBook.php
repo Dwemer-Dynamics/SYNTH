@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Synth\Managers\MemoryManager;
 
 use Synth\Core\Entities\System\Memory;
+use Synth\Lib\CsvSafety;
 use Synth\Managers\ContextManager\AdventureJournal;
 
 final class DiaryBook
@@ -157,8 +158,11 @@ final class DiaryBook
             'location' => (string) ($row['location'] ?? ''), 'date' => $journal->dateTimeOf($row['gamets'] ?? null),
             'localts' => $row['localts'] === null ? null : (int) $row['localts']], Memory::diaryEntriesAll());
         foreach ($rows as $row) {
-            fputcsv($out, [$row['rowid'], $row['date'] ?? '', (int) ($row['localts'] ?? 0) > 0 ? gmdate('Y-m-d H:i:s', (int) $row['localts']) : '',
-                $row['people'] ?? $npc, $row['location'], $row['topic'], $row['text']], ',', '"', '');
+            fputcsv($out, array_map(
+                static fn (mixed $value): string => CsvSafety::guard((string) $value),
+                [$row['rowid'], $row['date'] ?? '', (int) ($row['localts'] ?? 0) > 0 ? gmdate('Y-m-d H:i:s', (int) $row['localts']) : '',
+                    $row['people'] ?? $npc, $row['location'], $row['topic'], $row['text']]
+            ), ',', '"', '');
         }
     }
 }

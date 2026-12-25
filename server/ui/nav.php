@@ -17,13 +17,21 @@
  */
 declare(strict_types=1);
 
+$distroHost = trim((string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? ''));
+if (preg_match('/^(\[[0-9A-Fa-f:]+\])(?::\d{1,5})?$/', $distroHost, $distroMatch) === 1
+    || preg_match('/^([A-Za-z0-9.-]+)(?::\d{1,5})?$/', $distroHost, $distroMatch) === 1) {
+    $distroHost = $distroMatch[1];
+} else {
+    $distroHost = '127.0.0.1';
+}
+
 $navigation = [
-    // Where the DwemerDistro Home link goes (the distro dashboard, outside this application).
-    'distro_home' => '/Dwemer-Dashboard/index.php',
+    // Where the DwemerDistro Home link goes (the distro dashboard on port 8081, outside this application).
+    'distro_home' => 'http://' . $distroHost . ':8081/Dwemer-Dashboard/index.php',
 
     // The Settings pages of /configuration: the Settings page (its five categories are the `settings` section of the
-    // menus below), then Profiles, Narrators and Player, which are their own pages. As in CHIM 4, the menus show
-    // Profiles under Settings, Narrators under Roleplay's Characters and Player under Roleplay's Playthrough.
+    // menus below), then Profiles, Narrators and Player, which are their own pages. The menus show Profiles under
+    // Settings, Narrators under Roleplay's Characters and Player under Roleplay's Playthrough.
     'settings' => [
         ['key' => 'globals', 'icon' => '🌐', 'label' => 'Settings', 'href' => '/configuration?tab=settings', 'route' => true],
         ['key' => 'profiles', 'icon' => '🗃️', 'label' => 'Profiles', 'href' => '/configuration?tab=profiles', 'route' => true],
@@ -33,8 +41,7 @@ $navigation = [
     ],
 ];
 
-// The /configuration tabs, in CHIM 4's hub groups and order. A tab without `route` opens its classic page.
-// Animations and Music are placeholders until their pages are ported.
+// The /configuration tabs, in hub groups and order. A tab without `route` opens its classic page.
 $navigation['hub'] = [
     ['key' => 'settings', 'label' => 'Settings', 'items' => [
         ...$navigation['settings'],
@@ -80,8 +87,7 @@ $navigation['studio'] = [
     ]],
 ];
 
-// The Control Panel tabs (/?section=control&tab=), in CHIM 4's groups and order. The bare Control Panel opens Server Logs.
-// Playthrough World Knowledge is a placeholder until its page is ported.
+// The Control Panel tabs (/?section=control&tab=). The bare Control Panel opens Server Logs.
 $navigation['control'] = [
     ['key' => 'diagnostics', 'label' => 'Diagnostics', 'aria' => 'Diagnostics pages', 'items' => [
         ['key' => 'srvlogs', 'icon' => '🌲', 'label' => 'Server Logs', 'href' => '/?section=control&tab=srvlogs', 'default' => true, 'route' => true],
@@ -100,7 +106,7 @@ $navigation['control'] = [
     ]],
 ];
 
-// The Roleplay tabs (/?section=roleplay&tab=), in CHIM 4's groups. Songs is a placeholder until its page is ported.
+// The Roleplay tabs (/?section=roleplay&tab=).
 $navigation['roleplay'] = [
     ['key' => 'activity-logs', 'label' => 'Activity & Logs', 'aria' => 'Activity and log pages', 'items' => [
         ['key' => 'events', 'icon' => '📝', 'label' => 'Events', 'href' => '/?section=roleplay&tab=events', 'default' => true, 'route' => true],
@@ -118,7 +124,7 @@ $navigation['roleplay'] = [
     ]],
 ];
 
-// The menus, as CHIM 4's `chim` sections: each belongs to a top bar menu (`menu`), Roleplay (`world`) or Settings.
+// The menus, grouped into Roleplay (`world`) and Settings (`settings`).
 // Control Panel is the third menu, built from `control`. `$pick` only regroups the lists above by key, so each tab
 // keeps one label, icon and href.
 $pick = static function (array $lists, array $keys) use (&$navigation): array {

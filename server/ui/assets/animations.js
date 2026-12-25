@@ -164,16 +164,23 @@
     };
     const showReview = async (csv, tell) => {
         tell('Checking the animations with the game…');
-        const {rows: clips} = await pack('preview', csv);
+        const {rows: clips, removed = []} = await pack('preview', csv);
         reviewed = csv;
-        review.querySelector('ol').replaceChildren(...clips.map(clip => {
+        const items = clips.map(clip => {
             const item = document.createElement('li');
             item.textContent = [(clip.update ? 'Update ' : 'Add ') + clip.name, clip.id, clip.category, clip.gender,
                 clip.enabled ? 'enabled' : 'disabled', clip.animation].join(' · ');
             return item;
-        }));
+        });
+        for (const clip of removed) {
+            const item = document.createElement('li');
+            item.textContent = ['Remove ' + clip.name, clip.id, clip.category].join(' · ');
+            items.push(item);
+        }
+        review.querySelector('ol').replaceChildren(...items);
         review.hidden = false;
-        tell(clips[0].mod + ' · ' + clips.length + (clips.length === 1 ? ' animation' : ' animations') + ' to review.');
+        tell(clips[0].mod + ' · ' + clips.length + (clips.length === 1 ? ' animation' : ' animations') + ' to review'
+            + (removed.length ? ', ' + removed.length + ' to remove.' : '.'));
     };
     const preset = root.querySelector('[data-preset]');
     const file = root.querySelector('[data-upload]');
@@ -183,7 +190,8 @@
             cancelReview();
             const chosen = file.files[0];
             if (!chosen) throw new Error('Select a CSV file first.');
-            if (chosen.size > 65536) throw new Error('The file is larger than 64 KiB.');
+            // A valid 128-row pack can approach 96 KiB once serialized; keep client and server limits aligned.
+            if (chosen.size > 98304) throw new Error('The file is larger than 96 KiB.');
             await showReview(await chosen.text(), tell);
         },
         preset: async tell => {

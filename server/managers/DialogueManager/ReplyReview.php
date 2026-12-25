@@ -17,6 +17,7 @@ namespace Synth\Managers\DialogueManager;
 use InvalidArgumentException;
 use Synth\Core\DbManager\Database;
 use Synth\Core\Entities\System\ReplyRating;
+use Synth\Lib\CsvSafety;
 use Synth\Managers\ServerLogs\ServerLogAssistant;
 
 final class ReplyReview
@@ -166,8 +167,11 @@ final class ReplyReview
             $rows = ReplyRating::exportBatch($before, 200);
             foreach ($rows as $row) {
                 $time = (int) ($row['localts'] ?? 0);
-                fputcsv($out, [$row['rowid'], $time > 0 ? gmdate('Y-m-d H:i:s', $time) : '', (string) ($row['response'] ?? ''),
-                    (string) ($row['prompt'] ?? ''), (string) ($row['url'] ?? ''), $row['score'] ?? '', (string) ($row['note'] ?? '')], ',', '"', '');
+                fputcsv($out, array_map(
+                    static fn (mixed $value): string => CsvSafety::guard((string) $value),
+                    [$row['rowid'], $time > 0 ? gmdate('Y-m-d H:i:s', $time) : '', (string) ($row['response'] ?? ''),
+                        (string) ($row['prompt'] ?? ''), (string) ($row['url'] ?? ''), $row['score'] ?? '', (string) ($row['note'] ?? '')]
+                ), ',', '"', '');
                 $before = (int) $row['rowid'];
             }
         } while (count($rows) === 200);

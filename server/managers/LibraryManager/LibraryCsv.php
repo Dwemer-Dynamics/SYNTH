@@ -15,6 +15,7 @@ use Synth\Core\Entities\System\ItemDescriptionCustom;
 use Synth\Core\Entities\System\LibraryRemoved;
 use Synth\Core\DbManager\Dao\NpcBiographyTemplateCustomDao;
 use Synth\Core\DbManager\Dao\WorldknowledgeArticleDao;
+use Synth\Lib\CsvSafety;
 use Synth\Managers\SentimentManager\SentimentSeed;
 
 require_once dirname(__DIR__) . '/WorldKnowledgeManager/Native/worldknowledge_topic.php';
@@ -166,7 +167,10 @@ final class LibraryCsv
     {
         fputcsv($out, self::COLUMNS[$this->kind], ',', '"', '');
         foreach ($this->exportRows() as $row) {
-            fputcsv($out, array_map(static fn(string $column): string => (string) ($row[$column] ?? ''), self::COLUMNS[$this->kind]), ',', '"', '');
+            fputcsv($out, array_map(
+                static fn(string $column): string => CsvSafety::guard((string) ($row[$column] ?? '')),
+                self::COLUMNS[$this->kind]
+            ), ',', '"', '');
         }
     }
 
@@ -324,8 +328,9 @@ final class LibraryCsv
         $delimiter = $this->kind === 'items' ? ',' : self::biographyDelimiter($text);
         $rows = $invalid = [];
         $header = null;
+        $headerlessRecords = null;
         foreach (self::records($text, $delimiter, count($columns)) as $number => $cells) {
-            if ($header === null) {
+            if ($header === null && $headerlessRecords === null) {
                 $names = array_map(static fn(string $cell): string => strtolower(trim($cell)), $cells);
                 // Reserve recognizable header rows so misspelled columns cannot become positional data.
                 if ($this->kind === 'items' || in_array('npc_name', $names, true)
@@ -339,8 +344,16 @@ final class LibraryCsv
                     $header = $names;
                     continue;
                 }
-                // Legacy biographies have no header. The first record fixes the positional width.
-                $header = array_slice($columns, 0, count($cells));
+                // Headerless biographies: collect rows so col 7 can be detected across the file after unguarding.
+                $headerlessRecords = [];
+            }
+            $cells = array_map(CsvSafety::unguard(...), $cells);
+            if ($headerlessRecords !== null) {
+                if (count($headerlessRecords) >= self::MAX_ROWS) {
+                    throw new \InvalidArgumentException('The file has more than ' . self::MAX_ROWS . ' rows. Split it and import the parts.');
+                }
+                $headerlessRecords[$number] = $cells;
+                continue;
             }
             if (count($rows) + count($invalid) >= self::MAX_ROWS) {
                 throw new \InvalidArgumentException('The file has more than ' . self::MAX_ROWS . ' rows. Split it and import the parts.');
@@ -350,6 +363,30 @@ final class LibraryCsv
             } catch (\InvalidArgumentException $error) {
                 $invalid[$number] = ['record' => $number, 'key' => null, 'status' => 'invalid',
                     'origin' => null, 'new_origin' => null, 'error' => $error->getMessage()];
+            }
+        }
+        if ($headerlessRecords !== null) {
+            $positional = $columns;
+            $hasSentimentsJson = false;
+            foreach ($headerlessRecords as $recordCells) {
+                if (isset($recordCells[6]) && str_starts_with(ltrim($recordCells[6]), '{')) {
+                    $hasSentimentsJson = true;
+                    break;
+                }
+            }
+            if (!$hasSentimentsJson) {
+                // Without a header, column 7 is sentiment seed JSON when any row starts it with '{', else donor relationships text.
+                $positional[6] = 'relationships';
+            }
+            $firstCells = reset($headerlessRecords);
+            $header = array_slice($positional, 0, is_array($firstCells) ? count($firstCells) : 0);
+            foreach ($headerlessRecords as $number => $recordCells) {
+                try {
+                    $rows[$number] = $this->authoredRow($header, $recordCells, "CSV record $number");
+                } catch (\InvalidArgumentException $error) {
+                    $invalid[$number] = ['record' => $number, 'key' => null, 'status' => 'invalid',
+                        'origin' => null, 'new_origin' => null, 'error' => $error->getMessage()];
+                }
             }
         }
         if (!$rows && !$invalid) {
@@ -538,7 +575,7 @@ final class LibraryCsv
                 $header[$key] = $index;
             }
         }
-        $cell = static fn(array $row, string $name, int $fallback): string => (string) ($row[$header[$name] ?? $fallback] ?? '');
+        $cell = static fn(array $row, string $name, int $fallback): string => CsvSafety::unguard((string) ($row[$header[$name] ?? $fallback] ?? ''));
         try {
             $aliasRows = $dao->effectiveAliasRows();
         } catch (\Throwable) {

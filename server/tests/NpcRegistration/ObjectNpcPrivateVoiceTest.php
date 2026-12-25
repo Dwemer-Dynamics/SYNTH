@@ -289,6 +289,7 @@ final class ObjectNpcPrivateVoiceTest extends DatabaseTestCase
             require_once $argv[1] . '/lib/autoload.php';
             require_once $argv[1] . '/lib/runtime_bootstrap.php';
             require_once $argv[1] . '/core/dbmanager/legacy_session.php';
+            require_once $argv[1] . '/managers/ListenerManager/Native/synth_ingress.php';
             require_once $argv[1] . '/managers/MessageHandler/Native/synth_protocol_state.php';
             require_once $argv[1] . '/managers/ContextManager/Native/synth_dialogue_policy.php';
             require_once $argv[1] . '/managers/Conversation/Rechat/synth_rechat_admission.php';
