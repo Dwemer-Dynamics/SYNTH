@@ -631,6 +631,10 @@ public:
         append_extended_order_capabilities(result, variant, orders_available, orders_available, orders_available,
                                            capabilities_max);
         append_power_armor_capabilities(result, variant, orders_available, capabilities_max);
+        // The player's live standing with the four major factions (flat and VR): sent only after the server's
+        // player_standing grant. Listed last, so a full manifest drops it instead of an existing capability.
+        if (result.size() < capabilities_max)
+            result.push_back("context.player_standing.v1");
         return result;
     }
 
@@ -1129,19 +1133,17 @@ public:
         }
         const std::optional<bool> group_roster_selected = controls.group_roster_selected
             ? std::optional<bool>{true} : std::nullopt;
+        std::optional<protocol_native::WorldState> world;
+        if (const auto& captured = snapshot.world()) {
+            world = protocol_native::WorldState{captured->location, captured->cell, captured->worldspace, captured->weather,
+                captured->interior, captured->game_time_ticks, captured->scene, captured->location_ref, captured->location_ancestry};
+            // The player's faction standing rides only after the server's player_standing grant.
+            if (client_.player_standing_ready()) world->player_standing = captured->player_standing;
+        }
         auto outcome = client_.publish_context(0, snapshot.player().playthrough_id(),
                                        identity(snapshot.player()),
                                        target,
-                                       audience, actor_states,
-                                       snapshot.world()
-                                           ? std::optional{protocol_native::WorldState{
-                                                 snapshot.world()->location, snapshot.world()->cell,
-                                                 snapshot.world()->worldspace, snapshot.world()->weather,
-                                                 snapshot.world()->interior,
-                                                 snapshot.world()->game_time_ticks, snapshot.world()->scene,
-                                                 snapshot.world()->location_ref,
-                                                 snapshot.world()->location_ancestry}}
-                                           : std::nullopt,
+                                       audience, actor_states, world,
                                        active_quests, nearby_items, points_of_interest,
                                        {}, cancellation, checkpoint_.binding().loaded_context, snapshot.active_quests_observation(),
                                        snapshot.nearby_items_observation(), snapshot.points_of_interest_observation(),

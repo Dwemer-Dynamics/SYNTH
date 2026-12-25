@@ -167,6 +167,9 @@ final class TurnPromptBuilder
         $nearbySections .= synth_protocol_current_combat_target_prompt($turnActorStates, $targetIdentity, $playerIdentity,
             synth_combat_contacts_supported(\Synth\Bootstrap::requestEvent()['json'] ?? []));
         $nearbySections .= synth_enemy_awareness_prompt(\Synth\Bootstrap::requestEvent()['json'] ?? [],$turnActorStates,$targetIdentity,$playerIdentity);
+        // The player's live standing with the four major factions, NPC answers and the narrator alike (context.player_standing.v1).
+        if (!$spectating) $nearbySections .= \Synth\Managers\ContextManager\PlayerStanding::promptSection($audienceSnapshot,
+            trim(strval($playerIdentity['display_name'] ?? '')) ?: 'The player');
         // What really happened to this NPC's recent actions (receipts and refusals), so it never claims one that did not.
         $nearbySections .= \Synth\Managers\ContextManager\NpcActionOutcomes::forCurrentRequest();
         // What the responding NPC can see from where it stands (game RPC actor.perception, flat only).

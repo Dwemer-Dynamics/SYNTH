@@ -88,7 +88,7 @@ synth::adapters::VrWorldEvents world_events;
 synth::adapters::VrDetailEvents detail_events;
 // [VRContext] LocationCatalog: location catalog export plus discovery/cleared 3s baseline diffing.
 synth::adapters::VrLocationCatalog location_catalog;
-// [VRContext] ReadingText: books, magazines, terminals and terminal holotapes read from verified VR forms/menus.
+// [VRContext] ReadingText: books, magazines, terminals and holotapes read from verified VR forms/menus.
 synth::adapters::VrBookReads book_reads;
 // Talking Objects / Item NPCs (npc.object.v1): rename, drop-tracking, object-change cancel and name restoration.
 synth::adapters::VrObjectNpcHooks object_npc_hooks;

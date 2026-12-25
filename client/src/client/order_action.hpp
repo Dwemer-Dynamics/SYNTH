@@ -95,7 +95,7 @@ inline void append_extended_order_capabilities(std::vector<std::string>& capabil
 }
 
 // Enter and Exit Power Armor (flat + VR) ride the same order gate; listed after the extended orders so a full manifest
-// drops them first.
+// drops them before any other order.
 inline void append_power_armor_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant,
                                             bool orders_ready, std::size_t capabilities_max = 256) {
     if ((variant != core::RuntimeVariant::flat && variant != core::RuntimeVariant::vr) || !orders_ready) return;

@@ -1,7 +1,7 @@
 # Player reading events
 
 On flat, negotiated `context.reading_events`: when the player reads a terminal entry or a magazine, a
-terminal launches a holotape, or (with mods) the player reads a book, the client copies its title and text (bounded) and publishes
+terminal or the Pip-Boy plays a holotape, or (with mods) the player reads a book, the client copies its title and text (bounded) and publishes
 it as one `payload.reading_event` on its own context. The server records it so **only the addressed
 (target) NPC** can recall it. It is copied game text and the fact that the player opened it. It never
 claims that anyone else read, heard or understood it.
@@ -17,7 +17,7 @@ terminal entries, shared notes and mod books are read aloud by the addressed NPC
 commented on, and a holotape (it already speaks) is a history mention with no stored text. The wire `kind`
 values below are unchanged.
 
-Source: `src/fallout/flat/flat_reading_events.hpp`, `src/core/reading_event.hpp`,
+Source: `src/fallout/flat/flat_reading_events.hpp`, `src/fallout/holotape_reading.hpp`, `src/core/reading_event.hpp`,
 `src/client/reading_event_delivery.hpp`; schema `protocol/v2/schemas/reading-event.schema.json`
 (its own names; it shares no schema, fixture or status flag with the readable-notes work).
 
@@ -29,7 +29,7 @@ Source: `src/fallout/flat/flat_reading_events.hpp`, `src/core/reading_event.hpp`
 - One reading per context: `event_id` `reading:<n>`, `kind` (`book`, `magazine`, `holotape`,
   `terminal`), `title` (at most 128 code points), `source` (form ID and origin plugin of the book,
   terminal or holotape), `text` (optional, at most 4000 code points), `text_truncated`, `age_ms`.
-  Audio holotapes and anything whose text could not be read carry the title only.
+  Sound-only and program (game) holotapes and anything whose text could not be read carry the title only.
 - The context carries the addressed actor as its `target` (the same default target an ordinary context
   would address). With nobody addressed, the reading is sent without a `target` only while the private
   narrator is granted (`status.private_narrator`), so `/narrator read` can read it aloud; the server stores
@@ -55,8 +55,17 @@ Source: `src/fallout/flat/flat_reading_events.hpp`, `src/core/reading_event.hpp`
   hook of the readable-notes design ([READABLE-NOTES.md](../READABLE-NOTES.md)): when that hook admits a fresh,
   visible read while the Pip-Boy is open, the same BOOK form and displayed body are also offered here, unless
   the record carries the note keyword. The note path is unchanged. An offer not polled within three seconds is
-  dropped. When the hook is not installed or not owned, inventory reads are missed, as before. Holotapes played
-  from the Pip-Boy are still not captured.
+  dropped. When the hook is not installed or not owned, inventory reads are missed, as before.
+- A holotape the player plays from the Pip-Boy (`fallout/holotape_reading.hpp`) is found by the player's current
+  holotape (`PlayerCharacter::currHolotape`) changing, and on flat also by the Pip-Boy's holotape load
+  (`PipboyManager::holotapeToLoad`); both are plain member reads of the pinned layouts, no hook or audio call. One
+  start reports once. A tape already current when a save loads, or a paused tape resumed, is not a new start, and
+  while a terminal is open the terminal entry owns the tape. The title comes from the note; the text, bounded like
+  any reading, is the terminal screen of a terminal tape or the subtitles of a scene tape's dialogue actions in
+  phase order, only from topics with exactly one response record (a conditional variant is left out, not guessed).
+  Sound-only voice tapes and program tapes (the Pip-Boy games) carry the title alone. Terminal-launched holotapes
+  use the same text. On VR this rides the reading text switch and its checked IDs; the Pip-Boy load signal is
+  flat only. Not confirmed on a running game.
 - A terminal entry is reported only when the terminal menu's own last-selection record names a
   text or holotape entry of the current list. The server keys a stored entry by its terminal and title
   (`#<title>`); an index-based key would survive duplicate titles but needs a Creation Kit check first. Anything else reports nothing rather than guessing. That
