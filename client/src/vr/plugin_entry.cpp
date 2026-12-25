@@ -32,6 +32,7 @@
 #include "fallout/commonlib_item_text.hpp"
 #include "fallout/commonlib_message_box.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
+#include "fallout/commonlib_settlements.hpp"
 #include "fallout/commonlib_external_requests.hpp"
 #include "fallout/commonlib_papyrus_api.hpp"
 #include "fallout/commonlib_save_context.hpp"
@@ -357,7 +358,15 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     session = std::move(result->session);
     if (!session) return;
     session->set_actor_enricher([](const auto& snapshot, std::uint32_t form_id) {
+        // Granted context.settlements.v1: the owned settlements and their ratings, rescanned at most every 20 seconds.
+        if (session && session->settlements_ready())
+            synth::adapters::commonlib::SettlementScan::refresh(synth::core::SnapshotClock::now());
         return runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
+    });
+    // A new session forgets the previous playthrough's settlements.
+    synth::adapters::commonlib::SettlementScan::clear();
+    session->set_settlements_provider([](const synth::core::RuntimeSnapshot& snapshot) {
+        return synth::adapters::commonlib::SettlementScan::settlements(snapshot);
     });
     session->set_object_npc_created_hook(
         [](std::uint32_t ref_form_id, const std::string& name, std::string* previous_name_out) {

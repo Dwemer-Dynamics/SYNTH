@@ -543,7 +543,13 @@ function buildWorldPrompt($gamets = 0)
     // The older lookups run only when the latest world_context payload has no location or weather.
     $fallbackLocation = trim($world->location()) === '' ? trim(DataLastKnownLocationHuman(false, false)) : '';
     $fallbackWeather = $world->weather() === '' ? trim(DataLastKnownWeatherHuman()) : '';
-    return $world->promptBlock($fallbackLocation, $fallbackWeather, synthWorldPlaceDetails());
+    $details = synthWorldPlaceDetails();
+    // The settlement the player is in (context.settlements.v1): its name and workshop ratings.
+    $db = \Synth\Bootstrap::db();
+    $snapshot = is_object($db) ? synth_protocol_prompt_snapshot($db) : null;
+    $settlement = \Synth\Managers\WorldManager\SettlementContext::promptLine(is_array($snapshot) ? $snapshot : null);
+    if ($settlement !== '') $details['settlement'] = $settlement;
+    return $world->promptBlock($fallbackLocation, $fallbackWeather, $details);
 }
 
 // The place details picked in Prompt Sections > World Details, by tag. All are off until picked.

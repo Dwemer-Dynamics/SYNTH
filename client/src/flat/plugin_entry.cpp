@@ -41,6 +41,7 @@
 #include "fallout/musician_performance.hpp"
 #include "fallout/commonlib_item_text.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
+#include "fallout/commonlib_settlements.hpp"
 #include "fallout/commonlib_external_requests.hpp"
 #include "fallout/flat/FlatCourierFee.h"
 #include "features/bgl/BglCourierFees.h"
@@ -662,6 +663,9 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     session->set_actor_enricher([](const auto& snapshot, std::uint32_t form_id) {
         auto enriched = runtime ? runtime->enrich_actor_snapshot(snapshot, form_id) : synth::client::PluginSession::Snapshot{};
         synth::adapters::commonlib::FlatLoadDoors::publish_for_actor(form_id);
+        // Granted context.settlements.v1: the owned settlements and their ratings, rescanned at most every 20 seconds.
+        if (session && session->settlements_ready())
+            synth::adapters::commonlib::SettlementScan::refresh(synth::core::SnapshotClock::now());
         // Granted context.nearby_equipment.v1: the same capture also carries nearby NPCs' equipped gear.
         if (enriched && session && session->nearby_equipment_ready())
             enriched = std::make_shared<const synth::core::RuntimeSnapshot>(
@@ -676,6 +680,9 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         if (parsed.ec != std::errc{} || parsed.ptr != target->form_id.data() + 10)
             return std::vector<synth::protocol_native::WayOut>{};
         return synth::adapters::commonlib::FlatLoadDoors::cached_ways_out(form_id);
+    });
+    session->set_settlements_provider([](const synth::core::RuntimeSnapshot& snapshot) {
+        return synth::adapters::commonlib::SettlementScan::settlements(snapshot);
     });
     session->set_object_npc_created_hook(
         [](std::uint32_t ref_form_id, const std::string& name, std::string* previous_name_out) {
@@ -2649,6 +2656,7 @@ void apply_lifecycle(LifecycleAction action) {
         reading_recents.clear();
         synth::adapters::FlatWorldEvents::reset();
         synth::adapters::commonlib::FlatLoadDoors::clear_cache();
+        synth::adapters::commonlib::SettlementScan::clear();
         synth::adapters::FlatDetailEvents::reset();
         synth::adapters::FlatActivationEvents::reset();
         synth::adapters::FlatPerkEvents::reset();

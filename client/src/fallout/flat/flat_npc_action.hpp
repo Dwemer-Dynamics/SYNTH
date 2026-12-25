@@ -5,6 +5,7 @@
 #include "fallout/social_task.hpp"
 #include "fallout/flat/flat_order_action.hpp"
 #include "fallout/flat/flat_conversation_approach.hpp"
+#include "fallout/commonlib_settlements.hpp"
 #include <RE/B/BGSRefAliasInstanceData.h>
 #include <RE/E/ExtraAliasInstanceArray.h>
 #include <RE/B/BSFurnitureMarker.h>
@@ -24,7 +25,9 @@ namespace synth::adapters::commonlib {
 // reports success only for what it observed. Like FlatAttackAction, one action is in flight at a time.
 class FlatNpcAction final {
     struct Job { std::string ticket, action; core::CancellationToken cancellation;
-        core::SnapshotClock::time_point deadline; bool done{}, success{}, consumed{}; };
+        core::SnapshotClock::time_point deadline; bool done{}, success{}, consumed{}; std::int32_t outcome{}; };
+    // Fallout4.esm WorkshopItemKeyword: a settler's link to the workbench of the settlement it lives at.
+    static constexpr std::uint32_t kWorkshopItemKeyword = 0x00054BA6;
     inline static std::mutex mutex_;
     inline static std::optional<Job> job_;
     // A furniture marker whose allowed animations include lying down marks a bed.
@@ -50,6 +53,34 @@ class FlatNpcAction final {
         std::scoped_lock lock{mutex_};
         if (job_ && job_->ticket==ticket && !job_->cancellation.is_cancelled() &&
             core::SnapshotClock::now()<job_->deadline) { job_->done=true;job_->success=success; }
+    }
+    // Send To Settlement's answer: 0 moved, else why the game refused (SYNTHWait SendToSettlementByFormIds).
+    static void finished_move(std::monostate,std::string_view ticket,std::int32_t outcome) {
+        std::scoped_lock lock{mutex_};
+        if (job_ && job_->ticket==ticket && !job_->cancellation.is_cancelled() &&
+            core::SnapshotClock::now()<job_->deadline) { job_->done=true;job_->success=outcome==0;job_->outcome=outcome; }
+    }
+    static const char* move_refusal(std::int32_t outcome) {
+        switch (outcome) {
+        case 2: return "not_a_settler: the game does not let this NPC live at a settlement";
+        case 3: return "not_movable: the game does not let this settler move";
+        case 4: return "not_owned: the player does not own that settlement";
+        case 5: return "already_there: the NPC already lives at that settlement";
+        default: return "blocked: the NPC is busy, in combat or gone";
+        }
+    }
+    // Send To Settlement's settlement: the request's BGSLocation, only when the named plugin defines it.
+    static RE::BGSLocation* request_location(const runtime::RuntimeActionRequest& request) {
+        auto* location=request.form!=0 ? RE::TESForm::GetFormByID<RE::BGSLocation>(request.form) : nullptr;
+        const auto* file=location ? location->GetFile(0) : nullptr;
+        const auto fold=[](unsigned char c){return c>='A'&&c<='Z'?c+('a'-'A'):c;};
+        return file && std::ranges::equal(file->GetFilename(),request.form_plugin,[&](unsigned char a,unsigned char b){return fold(a)==fold(b);})
+            ? location : nullptr;
+    }
+    // The workbench of the settlement the NPC lives at, by the link WorkshopParent sets.
+    static RE::TESObjectREFR* home_workbench(RE::Actor& actor) {
+        auto* keyword=RE::TESForm::GetFormByID<RE::BGSKeyword>(kWorkshopItemKeyword);
+        return keyword ? actor.GetLinkedRef(keyword) : nullptr;
     }
     static bool same_area(const RE::TESObjectREFR& a,const RE::TESObjectREFR& b) {
         const auto* x=a.GetParentCell();const auto* y=b.GetParentCell();
@@ -153,6 +184,13 @@ class FlatNpcAction final {
             return "the NPC set off for the place; arrival is not observed";
         case runtime::RuntimeActionName::go_through:
             return "the NPC headed through the load door";
+        case runtime::RuntimeActionName::send_to_settlement: {
+            auto* location=request_location(request);
+            auto* workbench=location ? SettlementScan::workbench_of(*location) : nullptr;
+            if (workbench && home_workbench(actor)==workbench)
+                return "moved: the NPC now lives at the settlement and travels there on its own";
+            return std::nullopt;
+        }
         case runtime::RuntimeActionName::sleep:
             if (sleeping(actor)) return "the NPC is lying down in a bed";
             return std::nullopt;
@@ -356,6 +394,7 @@ public:
     static bool bind(RE::BSScript::IVirtualMachine& vm) {
         bool ok=vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","CurrentNpcAction",current,false));
         ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","FinishedNpcAction",finished,false));
+        ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","FinishedSettlementMove",finished_move,false));
         ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","CurrentSchedule",current_schedule,false));
         ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","FinishedSchedule",finished_schedule,false));
         return ok;
@@ -396,7 +435,10 @@ public:
             if (!request.observe_place && job_ && job_->action==request.action_id) {
                 if (job_->cancellation.is_cancelled() || core::SnapshotClock::now()>=job_->deadline)
                     return {Status::timed_out,"the NPC action was started but its result was not observed in time"};
-                if (job_->done && !job_->success) { job_->consumed=true;return {Status::rejected,"the game refused the NPC action"}; }
+                if (job_->done && !job_->success) {
+                    job_->consumed=true;
+                    return {Status::rejected,request.name==Name::send_to_settlement ? move_refusal(job_->outcome) : "the game refused the NPC action"};
+                }
                 if (job_->done) {
                     if (auto seen=observed(actor,request)) {
                         job_->consumed=true;
@@ -522,6 +564,18 @@ public:
             auto* bed=nearest_bed(actor);
             if (!bed) return {Status::rejected,"there is no bed near the NPC"};
             function="SleepByFormIds";object=bed->GetFormID();
+            break;
+        }
+        case Name::send_to_settlement: {
+            // Only a settlement the player owns now; the script checks the settler rules and moves it the vanilla way.
+            auto* location=request_location(request);
+            auto* workbench=location ? SettlementScan::workbench_of(*location) : nullptr;
+            if (!workbench || workbench->IsDeleted()) return {Status::rejected,"not_a_settlement: that place has no workshop"};
+            auto* ownership=RE::TESForm::GetFormByID<RE::ActorValueInfo>(SettlementScan::player_ownership);
+            if (!ownership || !(workbench->GetActorValue(*ownership)>0.0F))
+                return {Status::rejected,"not_owned: the player does not own that settlement"};
+            if (home_workbench(actor)==workbench) return {Status::rejected,"already_there: the NPC already lives at that settlement"};
+            function="SendToSettlementByFormIds";object=workbench->GetFormID();
             break;
         }
         case Name::make_follower:

@@ -773,7 +773,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             $payload,
             ['playthrough_id', 'snapshot_sequence', 'player', 'audience', 'active_quests',
              'nearby_items', 'points_of_interest'],
-            $version === 2 ? ['target', 'actor_states', 'world', 'loaded_context', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation', 'quest_events', 'player_event', 'actor_events', 'observed_dialogue', 'reading_event', 'world_events', 'schedule_arrival', 'ways_out', 'player_standing']
+            $version === 2 ? ['target', 'actor_states', 'world', 'loaded_context', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation', 'quest_events', 'player_event', 'actor_events', 'observed_dialogue', 'reading_event', 'world_events', 'schedule_arrival', 'ways_out', 'player_standing', 'settlements']
                 : ['target', 'actor_states', 'world', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation'],
             'payload'
         );
@@ -887,6 +887,11 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
                 || count($waysOut) > \Synth\Managers\ActionsManager\GoThroughAction::MAX_TARGETS) {
                 synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.ways_out', 'issue' => 'invalid']]);
             }
+        }
+        // The player's settlements (context.settlements.v1), as context.schema.json allows them.
+        if (array_key_exists('settlements', $payload)) {
+            try {\Synth\Managers\WorldManager\SettlementContext::validate($payload['settlements']);}
+            catch (DomainException) {synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.settlements', 'issue' => 'invalid']]);}
         }
         if (array_key_exists('reading_event',$payload)) {
             require_once dirname(__DIR__, 3).'/lib'.'/../managers/ReadingManager/ReadingEvent.php';
@@ -1293,6 +1298,8 @@ function synth_protocol_validate_event(array $event): array
     }
     if ($event['type']==='context' && array_key_exists('location_ref',$event['payload']['world']??[]) && !isset($seen['context.location_identity']))
         synth_protocol_fail('invalid_payload',422,[['field'=>'payload.world.location_ref','issue'=>'location_identity_capability_required']]);
+    if ($event['type']==='context' && array_key_exists('settlements',$event['payload']) && !\Synth\Managers\WorldManager\SettlementContext::supported($event))
+        synth_protocol_fail('invalid_payload',422,[['field'=>'payload.settlements','issue'=>'settlements_capability_required']]);
     if ($event['type']==='context' && array_key_exists('location_ancestry',$event['payload']['world']??[]) && !synth_location_ancestry_supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'payload.world.location_ancestry','issue'=>'location_ancestry_capability_required']]);
     $vrWait = isset($seen['context.vr_wait_state.v1']) || isset($seen['action.vr_wait_verified.v1']);

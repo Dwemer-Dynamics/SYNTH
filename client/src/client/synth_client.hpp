@@ -429,6 +429,10 @@ public:
     [[nodiscard]] bool item_effects_ready() const noexcept {
         return item_effects_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // The player's settlements (context.settlements.v1): flat and VR v2, granted by an init that carried settlements.
+    [[nodiscard]] bool settlements_ready() const noexcept {
+        return settlements_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool isolated_portrait_ready() const noexcept {
         return isolated_render_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -830,6 +834,7 @@ public:
             name_targeting_negotiated_.store(false, std::memory_order_release);
             nearby_equipment_negotiated_.store(false, std::memory_order_release);
             item_effects_negotiated_.store(false, std::memory_order_release);
+            settlements_negotiated_.store(false, std::memory_order_release);
             isolated_render_negotiated_.store(false, std::memory_order_release);
             place_vision_negotiated_.store(false, std::memory_order_release);
             npc_vision_negotiated_.store(false, std::memory_order_release);
@@ -1038,6 +1043,10 @@ public:
             item_effects_negotiated_.store(supported_init && options_.runtime_variant == "flat" && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->item_effects &&
                 std::ranges::find(options_.capabilities, "context.item_effects.v1") != options_.capabilities.end(),
+                std::memory_order_release);
+            settlements_negotiated_.store((supported_init || vr_runtime) && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->settlements &&
+                std::ranges::find(options_.capabilities, "context.settlements.v1") != options_.capabilities.end(),
                 std::memory_order_release);
             isolated_render_negotiated_.store(supported_init && status->isolated_render &&
                 std::ranges::all_of(std::array{"synth.isolated_render.v1", "media.image.upload",
@@ -1376,7 +1385,8 @@ public:
         const std::vector<protocol_native::NativeWorldEvent>& world_events = {},
         const std::optional<protocol_native::ScheduleArrival>& schedule_arrival = std::nullopt,
         const std::vector<protocol_native::WayOut>& ways_out = {},
-        std::optional<bool> group_roster_selected = std::nullopt) {
+        std::optional<bool> group_roster_selected = std::nullopt,
+        const std::optional<protocol_native::Settlements>& settlements = std::nullopt) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -1539,7 +1549,8 @@ public:
                     typed_audience, negotiated_states, negotiated_world, negotiated_quests, nearby_items, points_of_interest, loaded_context,
                     active_quests_observation, nearby_items_observation,
                     points_of_interest_observation, audience_observation, quest_events, negotiated_player_event, actor_events,
-                    observed_dialogue, reading_event, world_events, schedule_arrival, ways_out, group_roster_selected);
+                    observed_dialogue, reading_event, world_events, schedule_arrival, ways_out, group_roster_selected,
+                    settlements_ready() ? settlements : std::nullopt);
                 if (body.size() <= 1'048'576) break;
             } catch (const json::ByteLimitError&) {
                 // The bounded writer stops before allocating an oversized body. Other errors propagate.
@@ -3899,6 +3910,7 @@ private:
     std::atomic_bool text_origin_negotiated_{};
     std::atomic_bool nearby_equipment_negotiated_{};
     std::atomic_bool item_effects_negotiated_{};
+    std::atomic_bool settlements_negotiated_{};
     std::atomic_bool isolated_render_negotiated_{};
     std::atomic_bool place_vision_negotiated_{};
     std::atomic_bool agents_deactivate_negotiated_{};

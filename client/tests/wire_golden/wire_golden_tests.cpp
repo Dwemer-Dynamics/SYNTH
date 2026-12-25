@@ -582,10 +582,24 @@ std::string encode_context(const json::Value& f, const pn::EventContext& c) {
     if (const auto* r = opt(p, "reading_event")) reading = reading_event(*r);
     std::vector<pn::NativeWorldEvent> world_list;
     if (const auto* w = opt(p, "world_events")) world_list = world_events(*w);
+    std::optional<pn::Settlements> settlements;
+    if (const auto* s = opt(p, "settlements")) {
+        const auto place = [](const json::Value& v) {
+            const auto& ref = req(v, "location_ref");
+            return pn::SettlementRef{str(v, "name"), str(ref, "form_id"), str(ref, "origin_plugin")};
+        };
+        settlements.emplace();
+        for (const auto& owned : req(*s, "owned").as_array()) settlements->owned.push_back(place(owned));
+        if (const auto* here = opt(*s, "current"))
+            settlements->current = pn::SettlementRatings{place(*here), static_cast<std::uint32_t>(u64(*here, "population")),
+                static_cast<std::uint32_t>(u64(*here, "happiness")), static_cast<std::uint32_t>(u64(*here, "food")),
+                static_cast<std::uint32_t>(u64(*here, "water")), static_cast<std::uint32_t>(u64(*here, "defense")),
+                static_cast<std::uint32_t>(u64(*here, "beds"))};
+    }
     return pn::encode_context(c, str(p, "playthrough_id"), u64(p, "snapshot_sequence"), player, target, identities(req(p, "audience")),
         states, world, quests, items, pois, loaded, str_or(p, "active_quests_observation"), str_or(p, "nearby_items_observation"),
         str_or(p, "points_of_interest_observation"), str_or(p, "audience_observation"), quest_batch, player_evt, actor_batch, dialogue,
-        reading, world_list);
+        reading, world_list, std::nullopt, {}, std::nullopt, settlements);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

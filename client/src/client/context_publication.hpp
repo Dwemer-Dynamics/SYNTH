@@ -88,6 +88,8 @@ public:
     using ObjectTargetPresent = std::function<bool(const core::RuntimeSnapshot&, const protocol_native::Identity&)>;
     // Flat-only nearby load doors for go_through (up to 12 ways out).
     using WaysOutProvider = std::function<std::vector<protocol_native::WayOut>(const core::RuntimeSnapshot&, const std::optional<protocol_native::Identity>&)>;
+    // The player's settlements (context.settlements.v1), copied on the game thread; flat and VR.
+    using SettlementsProvider = std::function<std::optional<protocol_native::Settlements>(const core::RuntimeSnapshot&)>;
 
     struct Dependencies final {
         const config::Config& configuration;
@@ -149,6 +151,12 @@ public:
         ways_out_provider_ = std::move(provider);
     }
 
+    // Any thread: install or replace the settlements provider for context settlements.
+    void set_settlements_provider(SettlementsProvider provider) {
+        std::scoped_lock lock{public_object_npcs_mutex_};
+        settlements_provider_ = std::move(provider);
+    }
+
     [[nodiscard]] static std::vector<std::string> capabilities(core::RuntimeVariant variant, bool rest_events_available,
                                                              bool quest_events_available, bool actor_events_available,
                                                              bool companion_comments = false,
@@ -187,7 +195,8 @@ public:
                                                              bool vr_hypnosis = false,
                                                              bool vr_pickup_events = false,
                                                              bool vr_discovery_events = false,
-                                                             bool vr_object_npcs = false) {
+                                                             bool vr_object_npcs = false,
+                                                             bool settlements = false) {
         bool vr_equipment_offered = false;
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
@@ -645,6 +654,13 @@ public:
         if ((variant == core::RuntimeVariant::flat || core::vr_native_context::survival_needs.load(std::memory_order_acquire)) &&
             capabilities_max >= 256 && std::ranges::contains(result, "context.actor_condition") && result.size() < capabilities_max)
             result.push_back("context.actor_condition.survival.v1");
+        // The player's settlements (context.settlements.v1, flat and VR) and Send To Settlement (flat): only for a server that
+        // took 256 capabilities, after every other tail entry, so a full manifest drops them first.
+        if (settlements && capabilities_max >= 256) {
+            if (result.size() < capabilities_max) result.push_back("context.settlements.v1");
+            if (variant == core::RuntimeVariant::flat && result.size() < capabilities_max)
+                result.push_back("action.send_to_settlement");
+        }
         return result;
     }
 
@@ -1142,6 +1158,15 @@ public:
                 if (ways_out.size() > 12) ways_out.resize(12);
             }
         }
+        std::optional<protocol_native::Settlements> settlements;
+        if (client_.settlements_ready()) {
+            SettlementsProvider provider;
+            {
+                std::scoped_lock lock{public_object_npcs_mutex_};
+                provider = settlements_provider_;
+            }
+            if (provider) settlements = provider(snapshot);
+        }
         const std::optional<bool> group_roster_selected = controls.group_roster_selected
             ? std::optional<bool>{true} : std::nullopt;
         std::optional<protocol_native::WorldState> world;
@@ -1169,7 +1194,7 @@ public:
                                        reading ? std::optional{protocol_native::NativeReadingEvent{
                                            reading->event, reading_age_ms(reading->event)}}
                                                : std::nullopt,
-                                       world_event_packet(world_events), arrival, ways_out, group_roster_selected);
+                                       world_event_packet(world_events), arrival, ways_out, group_roster_selected, settlements);
         if (!cancellation.is_cancelled() && !save_writer_current()) {
             outcome.status = RequestStatus::stale_response;
             outcome.detail = "save writer revoked";
@@ -1456,6 +1481,7 @@ private:
     PublicObjectNpcs public_object_npcs_;
     ObjectTargetPresent object_target_present_;
     WaysOutProvider ways_out_provider_;
+    SettlementsProvider settlements_provider_;
 };
 
 }  // namespace synth::client

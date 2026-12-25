@@ -133,6 +133,10 @@ by the server and never sent to the game. Each leaves one receipt (`applied`, or
 GoToPlace (`action.go_to_place`, flat only) is offered while the NPC remembers a place; the server replaces the model's
 place name with that place's `location`, `location_form_id` and `location_origin_plugin`, and drops the action when the
 NPC has no place by that name. Behaviour and limits: [NpcTaskManager](../NpcTaskManager/README.md).
+SendToSettlement (`action.send_to_settlement`, flat only) is offered while the turn's context lists a settlement the
+player owns (`context.settlements.v1`); the description names them, the server replaces the model's name with that
+settlement's location and drops the action when no owned settlement has that name. The game moves the NPC the vanilla
+way and refuses a non-settler. Details: [WorldManager](../WorldManager/README.md) and `client/docs/design/SETTLEMENTS.md`.
 
 ### Player-confirmed actions
 
