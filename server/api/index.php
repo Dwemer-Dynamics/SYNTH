@@ -156,7 +156,7 @@ if ($route === 'edit/factions' || str_starts_with($route, 'edit/factions/')) {
 }
 
 // Keep deletion tickets, private scene notes, profile edits, acknowledgements and the Spectator binding out of extension filters.
-if (in_array($route, ['settings/star', 'player/portrait'], true)) {
+if (in_array($route, ['settings/star', 'player/portrait', 'player/portrait/thumbnails', 'player/portrait/status', 'player/diary'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }

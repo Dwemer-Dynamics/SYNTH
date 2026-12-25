@@ -34,22 +34,38 @@ final class CaptureProcessor
             ) === [];
     }
 
-    // An isolated image belongs only to the frozen actor; never accept scenes or automatic writes.
+    // An isolated image belongs only to the frozen actor or player; never accept scenes or automatic NPC writes.
     public static function validateIsolatedPortrait(array $request, bool $native): void
     {
         if (($request['perspective'] ?? '') !== 'isolated') {
             return;
         }
+        $mode = $request['interaction_mode'] ?? '';
+        $isPlayer = $mode === 'player_portrait';
         if (!$native
-            || ($request['interaction_mode'] ?? '') !== 'npc_portrait'
+            || !in_array($mode, ['npc_portrait', 'player_portrait'], true)
             || array_key_exists('only_if_missing', $request)
             || ($request['media']['content_type'] ?? '') !== 'image/jpeg'
             || ($request['media']['size'] ?? 0) > 2097152
             || (array_key_exists('nearby_actors', $request) && $request['nearby_actors'] !== [])
-            || (array_key_exists('visual_type', $request) && $request['visual_type'] !== 'actor')
+            || (array_key_exists('visual_type', $request) && $request['visual_type'] !== ($isPlayer ? 'player' : 'actor'))
             || (array_key_exists('visual_key', $request) && $request['visual_key'] !== '')) {
-            throw new \SynthVisualRequestException(422, 'invalid_visual_request', 'Isolated images require a manual flat NPC portrait.');
+            throw new \SynthVisualRequestException(422, 'invalid_visual_request', 'Isolated images require a flat NPC or player portrait.');
         }
+    }
+
+    /** True on flat v2 init with isolated render support when the playthrough has no automatic player portrait yet or has a refresh queued. */
+    public static function playerPortraitNeeded(array $event, string $status): bool
+    {
+        if (!self::supportsIsolatedRender($event, $status)) {
+            return false;
+        }
+        $playthroughId = trim((string) ($event['playthrough_id'] ?? $event['player']['playthrough_id'] ?? ''));
+        if ($playthroughId === '') {
+            return false;
+        }
+
+        return PlayerPortraitMeta::needsCapture($playthroughId);
     }
 
     /** @param string $enginePath server root with a trailing separator */
@@ -208,6 +224,39 @@ final class CaptureProcessor
             'width' => $width,
             'height' => $height,
         ]);
+
+        if ($request['interaction_mode'] === 'player_portrait') {
+            $portraitBytes = self::portraitJpeg($media['path'], $width, $height);
+            synth_visual_validate_runtime($db, $request);
+            $portraitMedia = synth_media_publish_bytes($enginePath, $portraitBytes, 'image/jpeg');
+            synth_media_register($db, $portraitMedia, [
+                'request_id' => $request['request_id'],
+                'turn_id' => $request['turn_id'],
+                'generation' => $request['generation'],
+                'speaker_identity_id' => $actorIdentityId,
+            ]);
+            $portraitReference = [
+                'schema' => 'synth.media.v1',
+                'media_id' => $portraitMedia['media_id'],
+                'content_type' => $portraitMedia['content_type'],
+                'sha256' => $portraitMedia['sha256'],
+                'size' => $portraitMedia['size'],
+            ];
+            $playthroughId = (string) ($subject['playthrough_id'] ?? '');
+            $extra = [
+                'record_id' => $recordId,
+                'actor' => $subject,
+                'portrait_media' => $portraitReference,
+            ];
+            self::complete($request, $recordId, 200, true, $extra, ['media_id' => $portraitMedia['media_id']],
+                static function () use ($playthroughId, $recordId, $portraitMedia): void {
+                    if ($playthroughId !== '') {
+                        PlayerPortraitMeta::recordAutomatic($playthroughId, $recordId, (string) $portraitMedia['media_id']);
+                    }
+                });
+            \Logger::phaseEnd('itt', ['capture_id' => $request['capture_id'], 'record_id' => $recordId]);
+            return [200, true, $extra];
+        }
 
         if ($request['interaction_mode'] === 'npc_portrait') {
             $npcData = \Synth\Core\DbManager\Dao\NpcDao::current($db)->rowByActorIdentity((int)$actorIdentityId);

@@ -168,6 +168,10 @@ SynthUi.page('roleplay-events', ctx => {
             src = base + '/media.php/' + picture;
         }
         const image = h('img', {alt: '', width: 22, height: 22, loading: 'lazy', decoding: 'async'});
+        image.addEventListener('load', () => {
+            const isHeadshot = (image.naturalWidth === 768 || image.naturalWidth === 576 || image.naturalWidth === 512) && image.naturalHeight === 768;
+            image.classList.toggle('saved-headshot', isHeadshot);
+        });
         image.addEventListener('error', () => {
             if (src === fallback) image.remove();
             else image.src = src = fallback;

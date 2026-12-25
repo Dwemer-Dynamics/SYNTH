@@ -11,6 +11,7 @@
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css?v=activity-1">{% endblock %}
 {% block page_tabs %}{% include 'components/roleplay-views.twig' with {view: 'events'} %}{% endblock %}
 {% block page_body %}
+{% include 'components/portrait-matte.twig' %}
 {% import 'components/ui.twig' as ui %}
 <form id="activity-filters" class="event-log-toolbar" data-filters role="search" aria-label="Event filters">
     <label>Save<select name="playthrough" data-save><option value="">Choose a save</option></select></label>

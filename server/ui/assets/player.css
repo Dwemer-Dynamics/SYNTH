@@ -133,6 +133,16 @@ body .player-page .player-page-head { margin-bottom: 0; }
 }
 .player-page .player-photo-picker button { min-width: 0; height: auto; padding: .15rem !important; }
 .player-page .player-photo-picker img { width: 100%; aspect-ratio: 3 / 4; border-radius: 14% / 10.5%; object-fit: cover; }
+.player-page .player-photo-hint { margin: 0 0 .5rem; font-size: .82rem; }
+.player-page .player-photo-preview { margin-top: .65rem; padding: .75rem; border: 1px solid var(--synth-accent-line); border-radius: 10px; background: var(--synth-surface-2); }
+.player-page .player-photo-preview p { margin: 0 0 .6rem; font-size: .9rem; line-height: 1.45; white-space: pre-wrap; }
+.player-page .player-profile-tabs:not([hidden]) { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .75rem; }
+.player-page .player-profile-tabs button[aria-pressed="true"] { border-color: var(--synth-accent); color: var(--synth-accent); }
+.player-page .player-save-select { display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; }
+.player-page .player-diary-manual { margin: .85rem 0; padding-top: .75rem; border-top: 1px solid var(--synth-border); }
+.player-page .player-diary-manual h3 { margin: 0 0 .45rem; font-size: 1rem; }
+.player-page .player-diary-preview-box { margin-top: .55rem; padding: .65rem; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-2); max-height: 13rem; overflow: auto; font-size: .85rem; }
+.player-page .player-diary-preview-box ul { margin: .35rem 0 0; padding-left: 1.1rem; }
 .player-page .player-photo-picker p { grid-column: 1 / -1; margin: 0; }
 .player-page .player-thumbnail { width: 42px; height: 56px; border-radius: 6px; object-fit: cover; }
 .player-page .player-profile-content { min-width: 0; }

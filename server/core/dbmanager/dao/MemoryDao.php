@@ -306,6 +306,18 @@ class MemoryDao
             [$topic, $content, $rowid]);
     }
 
+    /** Inserts one manual player diary entry into core_memory (source_type = 'diary') and returns its rowid. */
+    public function insertManualDiaryEntry(string $author, string $topic, string $content, string $location, int $gamets, int $localts): int
+    {
+        $rowid = $this->connection()->fetchOne(
+            "INSERT INTO public.core_memory (source_type, topic, summary, companions, location, gamets, localts, tags, classifier)
+             VALUES ('diary', ?, ?, ?, ?, ?, ?, 'player_diary', 'diary') RETURNING rowid",
+            [$topic, $content, $author, $location, $gamets, $localts]
+        );
+
+        return $rowid === false ? 0 : (int) $rowid;
+    }
+
     private const SYNC_FILTER = " source_type='summary' AND summary IS NOT NULL";
     private const SYNC_MISSING = ' AND (embedding IS NULL OR native_vec IS NULL)';
 

@@ -719,8 +719,33 @@ SynthUi.page('playthroughs', ctx => {
         if (!signal.aborted && token === activeSequence) active.lastElementChild.textContent = name;
     }
 
-    SynthSavePages(ctx, root, '-last_gamets', item => h('tr', {},
-        h('td', {}, h('strong', {text: item.name || 'Unnamed'}),
+    let portraits = {};
+    api.json(url.root('/player/portrait/thumbnails'), {signal}).then(data => {
+        if (data?.ok && data.thumbnails && typeof data.thumbnails === 'object') {
+            portraits = data.thumbnails;
+            root.querySelectorAll('tr[data-save-pt]').forEach(row => {
+                const pt = row.dataset.savePt;
+                const slot = row.querySelector('[data-save-thumb]');
+                if (!pt || !slot || !portraits[pt] || slot.querySelector('img')) return;
+                const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui$/, '');
+                const img = h('img', {class: 'player-thumbnail', alt: '', width: '36', height: '48', loading: 'lazy',
+                    src: appBase + '/' + String(portraits[pt]).replace(/^\/+/, '')});
+                img.onerror = () => img.remove();
+                slot.prepend(img);
+            });
+        }
+    }).catch(() => {});
+
+    SynthSavePages(ctx, root, '-last_gamets', item => {
+        const pt = String(item.name || '');
+        const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui$/, '');
+        const thumb = pt && portraits[pt]
+            ? h('img', {class: 'player-thumbnail', alt: '', width: '36', height: '48', loading: 'lazy',
+                src: appBase + '/' + String(portraits[pt]).replace(/^\/+/, '')})
+            : null;
+        if (thumb) thumb.onerror = () => thumb.remove();
+        return h('tr', {'data-save-pt': pt},
+        h('td', {'data-save-thumb': '1'}, thumb, h('strong', {text: item.name || 'Unnamed'}),
             item.is_active ? [' ', h('span', {class: 'synth-pill is-ok', text: 'Active'})] : '',
             h('div', {class: 'synth-muted', text: [item.player_name, item.game].filter(Boolean).join(' · ')})),
         h('td', {}, h('time', {class: 'control-time', datetime: item.created_at || '', title: item.created_at || '', text: formatLocalTime(item.created_at)}),
@@ -728,7 +753,8 @@ SynthUi.page('playthroughs', ctx => {
         h('td', {}, 'Events: ' + Number(item.eventlog_count ?? 0).toLocaleString(),
             h('div', {text: 'World knowledge: ' + Number(item.worldknowledge_count ?? 0).toLocaleString()}),
             h('div', {class: 'synth-muted', text: size(item.size_bytes)})),
-        h('td', {text: item.notes ?? ''})), refreshActive, total => {
+        h('td', {text: item.notes ?? ''}));
+    }, refreshActive, total => {
         // As in CHIM, Make A Copy shows its form only once a save is recorded; the save picker then loads.
         const had = !field('make-form').hidden;
         field('make-empty').hidden = total > 0;

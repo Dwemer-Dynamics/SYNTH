@@ -40,18 +40,23 @@ final class Animate
      */
     public function run(string $path, string $hint): string
     {
+        return $this->runFile($this->gallery->resolve($path, ['jpg', 'jpeg', 'png']), $hint);
+    }
+
+    /** Animates one image file on disk (gallery upload or PipVision capture) and answers the new video's gallery path. */
+    public function runFile(string $file, string $hint): string
+    {
         if (mb_strlen($hint, 'UTF-8') > self::MAX_HINT) {
             throw new InvalidArgumentException('The hint must be at most ' . self::MAX_HINT . ' characters.');
         }
-        $file = $this->gallery->resolve($path, ['jpg', 'jpeg', 'png']);
-        if (filesize($file) > self::MAX_SOURCE) {
-            throw new InvalidArgumentException('The picture is larger than 20 MB.');
+        if (!is_file($file) || filesize($file) > self::MAX_SOURCE) {
+            throw new InvalidArgumentException('The picture is missing or larger than 20 MB.');
         }
         $bytes = (string) file_get_contents($file);
         $info = @getimagesizefromstring($bytes);
         $mime = is_array($info) ? ($info['mime'] ?? '') : '';
-        if (!in_array($mime, ['image/png', 'image/jpeg'], true)) {
-            throw new InvalidArgumentException('The file is not a JPEG or PNG picture.');
+        if (!in_array($mime, ['image/png', 'image/jpeg', 'image/webp'], true)) {
+            throw new InvalidArgumentException('The file is not a JPEG, PNG or WebP picture.');
         }
         $keys = [];
         foreach (['openrouter', 'replicate'] as $label) {

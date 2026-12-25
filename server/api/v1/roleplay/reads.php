@@ -99,7 +99,13 @@ if (!isset($route, $method)) {
             'roleplay/diaries' => $npc === null ? ['authors' => (new DiaryBook())->authors()] : (new DiaryBook())->book($npc),
             'roleplay/pipvision' => ['items' => (new PipVisionGallery(dirname(__DIR__, 3)))->items(),
                 'usage' => (new GalleryStorage(dirname(__DIR__, 3)))->usage()],
-            'roleplay/looks' => ['items' => (new VisionLooks())->items()],
+            'roleplay/looks' => [
+                'items' => (new VisionLooks())->items(),
+                'vision' => [
+                    'places_enabled' => VisionLooks::backgroundPlacesEnabled(),
+                    'npcs_enabled' => VisionLooks::backgroundNpcsEnabled(),
+                ],
+            ],
             'roleplay/perception' => NpcPerception::stored(),
             'roleplay/diary-calendar' => $date === null ? (new DiaryBook())->calendar() : (new DiaryBook())->calendarDay($date),
             // A thin call-through to the archive's legacy reads (frozen path), which validate the filters.

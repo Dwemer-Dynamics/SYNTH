@@ -24,7 +24,16 @@
 </style>
 {% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_head %}
+{% import 'components/ui.twig' as ui %}
+{% set actions %}
+<button type="button" class="btn-primary" data-npc-new>+ New NPC</button>
+<label class="button npcs-import-btn">Import NPC<input type="file" accept=".json,application/json" data-npc-import hidden></label>
+{% endset %}
+{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}
+{% endblock %}
 {% block page_body %}
+{% include 'components/portrait-matte.twig' %}
 {% import 'components/ui.twig' as ui %}
 <div class="npcs-toolbar">
     <form class="npcs-filters" data-filters role="search" aria-label="Filter NPCs">
@@ -133,7 +142,7 @@
     </form>
 </dialog>
 <dialog class="npcs-pictures" data-pictures aria-labelledby="npc-pictures-title">
-    <div class="npcs-editor-head"><h2 id="npc-pictures-title">Choose A Picture</h2><button type="button" data-pictures-close>Close</button></div>
+    <div class="npcs-editor-head"><h2 id="npc-pictures-title">Choose A Picture</h2><a class="button btn-sm" data-pictures-pipvision hidden>Open PipVision Gallery</a><button type="button" data-pictures-close>Close</button></div>
     <p class="synth-status" data-pictures-status role="status"></p>
     <div class="npcs-picture-grid" data-pictures-grid></div>
 </dialog>

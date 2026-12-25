@@ -2357,8 +2357,10 @@ void pump_runtime_impl(bool& dub_checked) {
         if (pip_vision_pending && pip_vision_pending->frames == 0) {
             if (pip_vision_pending->isolated) {
                 auto& pending = *pip_vision_pending;
+                const bool is_player = pending.mode == "player_portrait";
+                const bool retained_ok = is_player || (pending.retained && !pending.retained->session.is_cancelled());
                 auto state = IsolatedPortrait::State::stale;
-                if (session->isolated_portrait_ready() && !pending.retained->session.is_cancelled()) {
+                if (session->isolated_portrait_ready() && retained_ok) {
                     // The future comes from a packaged task. Dropping it never joins the encoder.
                     if (pending.encoded.valid()) {
                         state = IsolatedPortrait::State::pending;
@@ -2378,16 +2380,17 @@ void pump_runtime_impl(bool& dub_checked) {
                         state = isolated_portrait.poll(pixels);
                         if (state == IsolatedPortrait::State::ready) {
                             pending.deadline = now + std::chrono::seconds{2};
+                            const auto encode_turn = is_player ? session->background_turn() : pending.retained->session;
                             pending.encoded = session->encode_isolated_portrait(
-                                std::move(pixels), pending.retained->session, pending.deadline);
+                                std::move(pixels), encode_turn, pending.deadline);
                             state = pending.encoded.valid() ? IsolatedPortrait::State::pending : IsolatedPortrait::State::failed;
                         }
                     }
                 }
                 if (state == IsolatedPortrait::State::failed && !isolated_portrait.current())
                     state = IsolatedPortrait::State::stale;
-                if (state == IsolatedPortrait::State::stale) {
-                    REX::INFO("SYNTH PipVision: discarded stale isolated portrait");
+                if (state == IsolatedPortrait::State::stale || (is_player && state == IsolatedPortrait::State::failed)) {
+                    REX::INFO("SYNTH PipVision: discarded {} isolated portrait", is_player ? "player" : "stale");
                     drop_pip_vision_capture();
                 } else if (state == IsolatedPortrait::State::ready) {
                     pending.isolated = false;
@@ -2477,6 +2480,23 @@ void pump_runtime_impl(bool& dub_checked) {
                 pip_vision_pending = PendingPipVision{"npc_view", std::nullopt, session.get(),
                     runtime->generation().value(), 2, now + std::chrono::seconds{2}};
         }
+        if (!pip_vision_mode && !pip_vision_pending && background_view && !manual_vision &&
+            session->isolated_portrait_ready() && IsolatedPortrait::installed()) {
+            std::string active_playthrough;
+            try { active_playthrough = synth::adapters::commonlib::playthrough_id(); } catch (const std::exception&) {}
+            if (!active_playthrough.empty() && session->player_portrait_due(now, active_playthrough)) {
+                if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+                    const auto* base = player->GetNPC();
+                    const auto player_ref = player->GetFormID();
+                    const auto player_base = base ? base->GetFormID() : 0x00000007U;
+                    if (player_ref != 0 && player_base != 0 && isolated_portrait.begin(player_ref, player_base)) {
+                        REX::INFO("SYNTH PipVision: automatic isolated player portrait queued via Afterglow");
+                        pip_vision_pending = PendingPipVision{"player_portrait", std::nullopt, session.get(),
+                            runtime->generation().value(), 0, now + std::chrono::seconds{11}, false, true};
+                    }
+                }
+            }
+        }
         if (!pip_vision_mode && !pip_vision_pending && background_view && !manual_vision && session->portrait_due(now)) {
             // Only the guarded flat presentation adapter can hide the HUD for an automatic photo.
             if (const auto window = synth::adapters::FlatCapturePresentation::game_window();
@@ -2506,6 +2526,17 @@ void pump_runtime_impl(bool& dub_checked) {
             // The pixels are frozen inside submit, so the screen is restored right after it.
             if (automatic_portrait) {
                 session->capture_auto_portrait(std::move(snapshot), synth::adapters::FlatCapturePresentation::game_window);
+            } else if (*pip_vision_mode == "player_portrait") {
+                if (portrait_image) {
+                    synth::client::VisualCapture::IsolatedFrame frame;
+                    frame.image = std::move(portrait_image);
+                    frame.current = [&] {
+                        if (isolated_portrait.current()) return true;
+                        REX::INFO("SYNTH PipVision: discarded stale encoded player portrait");
+                        return false;
+                    };
+                    (void)session->submit_player_portrait(std::move(snapshot), std::move(frame));
+                }
             } else if (*pip_vision_mode == "npc_describe") {
                 session->capture_npc_look(std::move(snapshot));
             } else if (*pip_vision_mode == "npc_view") {

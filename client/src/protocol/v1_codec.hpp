@@ -3120,9 +3120,10 @@ inline std::string encode_visual_capture(
     const std::vector<Identity>& nearby_actors,
     std::string action_id = {}, bool only_if_missing = false) {
     if (perspective == "isolated" && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
-        only_if_missing || interaction_mode != "npc_portrait" || !subject || !nearby_actors.empty() ||
+        only_if_missing || (interaction_mode != "npc_portrait" && interaction_mode != "player_portrait") ||
+        !subject || !nearby_actors.empty() ||
         media.content_type != "image/jpeg" || media.size == 0 || media.size > 2U * 1024U * 1024U))
-        throw std::invalid_argument{"isolated capture requires a manual flat v2 NPC portrait in JPEG format"};
+        throw std::invalid_argument{"isolated capture requires a flat v2 NPC or player portrait in JPEG format"};
     if (only_if_missing && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
                             interaction_mode != "npc_portrait" || !subject))
         throw std::invalid_argument{"automatic portraits require a flat v2 subject"};
@@ -3158,7 +3159,7 @@ inline std::string encode_visual_capture(
         {"media", media_value(media)},
         {"world", std::move(world_value)},
         {"nearby_actors", json::Value{std::move(nearby)}},
-        {"visual_type", subject ? "actor" : "scene"},
+        {"visual_type", interaction_mode == "player_portrait" ? "player" : (subject ? "actor" : "scene")},
         {"visual_key", ""},
     });
     if (subject) root.emplace_back("subject", identity_value(*subject));

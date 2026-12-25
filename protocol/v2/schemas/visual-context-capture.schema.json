@@ -61,6 +61,7 @@
         "store_only",
         "describe",
         "npc_portrait",
+        "player_portrait",
         "action_describe",
         "place_describe",
         "npc_describe",
@@ -171,10 +172,10 @@
       "then": {
         "not": {"required": ["only_if_missing"]},
         "properties": {
-          "interaction_mode": {"const": "npc_portrait"},
+          "interaction_mode": {"enum": ["npc_portrait", "player_portrait"]},
           "runtime_variant": {"const": "flat"},
           "media": {"properties": {"content_type": {"const": "image/jpeg"}, "size": {"maximum": 2097152}}},
-          "visual_type": {"const": "actor"},
+          "visual_type": {"enum": ["actor", "player"]},
           "visual_key": {"const": ""},
           "nearby_actors": {"maxItems": 0}
         }
@@ -224,7 +225,7 @@
       "if": {
         "properties": {
           "interaction_mode": {
-            "enum": ["npc_portrait", "describe", "action_describe", "npc_describe", "npc_view"]
+            "enum": ["npc_portrait", "player_portrait", "describe", "action_describe", "npc_describe", "npc_view"]
           }
         }
       },
@@ -235,8 +236,8 @@
       }
     },
     {
-      "$comment": "vision.npc_background.v1 and vision.npc_view.v1: a background NPC look and an NPC view picture are flat only",
-      "if": {"properties": {"interaction_mode": {"enum": ["npc_describe", "npc_view"]}}},
+      "$comment": "vision.npc_background.v1, vision.npc_view.v1 and isolated player portraits are flat only",
+      "if": {"properties": {"interaction_mode": {"enum": ["npc_describe", "npc_view", "player_portrait"]}}},
       "then": {"properties": {"runtime_variant": {"const": "flat"}}}
     },
     {

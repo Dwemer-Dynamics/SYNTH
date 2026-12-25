@@ -64,7 +64,8 @@
         </div>
         <div class="pv-row" data-pv-portraits></div>
         <div class="pv-actions">
-            <button type="button" data-pv-player title="Show this capture as the player's portrait in the loaded playthrough">Use as player portrait</button>
+            <button type="button" data-pv-player title="Show this picture as the player's portrait in the loaded playthrough">Use as player portrait</button>
+            <button type="button" data-pv-copy-player hidden title="Save a permanent copy of this capture into the image gallery">Save a copy</button>
         </div>
         <label class="pv-field">NPC<input type="search" list="pv-npc-list" maxlength="128" placeholder="Type an NPC name" data-pv-npc autocomplete="off"><datalist id="pv-npc-list" data-pv-npc-list></datalist></label>
         <div class="pv-actions">
@@ -74,13 +75,15 @@
         <div class="pv-actions">
             <button type="button" data-pv-place title="Store this as the place's description and lock it across saves">Lock as place description</button>
         </div>
-        <label class="pv-field">Tools (paid third-party services)<select data-pv-tool>
+        <label class="pv-field">Tools (local ComfyUI or paid third-party services)<select data-pv-tool>
             <option value="">Choose a tool…</option>
             <option value="gpt">GPT Reimagine (openai key)</option>
             <option value="replicate">Replicate Reimagine (replicate key)</option>
             <option value="openrouter">OpenRouter Reimagine (openrouter key)</option>
+            <option value="comfyui">Local ComfyUI (localhost:8188)</option>
             <option value="animate">Animate (openrouter and replicate keys)</option>
         </select></label>
+        <label class="pv-check" title="Before reimagining, the vision (ITT) connector lists freckles, moles, scars, skin tone, eye colour and gaze, and unusual lip colour, and adds them to the prompt. One extra vision call."><input type="checkbox" data-pv-traits> Read distinctive traits first (ITT)</label>
         <div class="pv-actions">
             <button type="button" data-pv-run>Run tool</button>
             <a class="button pv-link" data-pv-open target="_blank" rel="noopener">Open</a>
@@ -104,6 +107,7 @@
         <button type="button" class="pv-filter" data-pv-kind="location" aria-pressed="false">Places</button>
     </div>
     <input type="search" class="pv-search" maxlength="200" placeholder="Search names and text" aria-label="Search descriptions" data-pv-search>
+    <a class="pv-status" data-pv-vision href="{{ ui_base_path }}/configuration?tab=settings&amp;settings_tab=world" title="Background Vision is in Settings → World &amp; Lore" aria-live="polite"></a>
 </div>
 <div role="alert" class="pv-alert" data-pv-alert hidden></div>
 <p class="pv-empty" data-pv-loading>Loading descriptions…</p>

@@ -56,7 +56,7 @@ if (!isset($route, $method)) {
         $body = is_string($raw) && strlen($raw) <= 4096 && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 4) : null;
         $allowed = ['csrf_token'];
         if ($bulk === null) {
-            $allowed[] = 'source';
+            array_push($allowed, 'source', 'capture_id');
         } else {
             if ($bulk === 'switch-profile') {
                 array_push($allowed, 'source_profile_id', 'target_profile_id', 'include_locked');
@@ -82,7 +82,13 @@ if (!isset($route, $method)) {
 
     try {
         if (!$isWrite && $templateId === null) {
-            synthApiSend(200, ['ok' => true, 'pictures' => NpcAdmin::galleryPictures($root)]);
+            synthRuntimeBootstrapIfNeeded($root, ['run_db_updates' => false]);
+            \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+            $captures = array_values(array_filter(
+                (new \Synth\Managers\VisualContext\PipVisionGallery($root))->items(),
+                static fn (array $item): bool => is_string($item['image'] ?? null) && $item['image'] !== ''
+            ));
+            synthApiSend(200, ['ok' => true, 'pictures' => NpcAdmin::galleryPictures($root), 'captures' => array_slice($captures, 0, 200)]);
             return;
         }
         synthRuntimeBootstrapIfNeeded($root, ['run_db_updates' => false]);
@@ -93,6 +99,14 @@ if (!isset($route, $method)) {
         }
         if ($bulk !== null) {
             synthApiSend(200, ['ok' => true] + NpcAdmin::bulk($bulk, $body, $preview, $key));
+            return;
+        }
+        if (isset($body['capture_id']) && preg_match('/\A[1-9][0-9]{0,17}\z/', (string) $body['capture_id']) === 1) {
+            $mediaId = (new \Synth\Managers\VisualContext\PipVisionGallery($root))->usePortrait((int) $body['capture_id'], (int) $pictureId);
+            if ($mediaId === null) {
+                throw new \InvalidArgumentException('No such capture.');
+            }
+            synthApiSend(200, ['ok' => true, 'media_id' => $mediaId]);
             return;
         }
         if (!is_string($body['source'] ?? null)) {
