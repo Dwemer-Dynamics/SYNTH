@@ -100,7 +100,7 @@ SynthUi.page('quickstart', ctx => {
     // Presets without a dedicated decision model use Small by default.
     function showRouter() {
         const note = find('[data-router-note]');
-        find('[data-router]').hidden = !routerSource || (provider() === 'nanogpt' && !find('[data-single]').checked);
+        find('[data-router]').hidden = !routerSource || provider() === 'openrouter';
         find('[data-router-entry]').hidden = !routerUse.checked || routerSource !== 'missing';
         note.classList.toggle('qs-connected', routerUse.checked && routerSource !== 'missing');
         note.textContent = !routerUse.checked

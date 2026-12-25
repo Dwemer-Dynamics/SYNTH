@@ -190,4 +190,55 @@ final class DistroSharedKeyBridgeTest extends DatabaseTestCase
             $db->close();
         }
     }
+
+    public function testSealedSharedKeyIsRecognizedWhenDistroBridgeIsAvailable(): void
+    {
+        $db = new sql();
+        Bootstrap::set('db', $db);
+        Database::reset();
+        Database::boot($db);
+
+        try {
+            $dao = new ApiBadgeDao($db);
+            foreach ($dao->listAll() as $existing) {
+                if ($existing->store() === 'shared' && $existing->provider() === 'openrouter') {
+                    $dao->delete($existing->ref());
+                }
+            }
+
+            $sharedDb = pg_connect(synthTestConnectionString('dwemer_unit_keys'), PGSQL_CONNECT_FORCE_NEW);
+            self::assertNotFalse($sharedDb);
+            $sealedId = '11111111-2222-4333-8444-555555555555';
+            pg_query_params(
+                $sharedDb,
+                "INSERT INTO public.api_keys (key_id, provider, label, origin, status, secret, nonce, ciphertext, revision)
+                 VALUES (\$1::uuid, 'openrouter', 'Sealed OpenRouter', 'https://openrouter.ai:443', 'active', NULL, decode('01020304', 'hex'), decode('05060708', 'hex'), 1)",
+                [$sealedId]
+            );
+            pg_close($sharedDb);
+
+            // Without the Distro bridge, a sealed row cannot be opened so hasKey() stays false.
+            SharedApiKeyStore::setDistroBridge(null, true);
+            $withoutBridge = $dao->defaultForProvider('OpenRouter');
+            self::assertNotNull($withoutBridge);
+            self::assertFalse($withoutBridge->hasKey());
+
+            // With the Distro bridge available, sealed rows report hasKey() = true and masked preview.
+            $fakeBridge = sys_get_temp_dir() . '/synth-fake-bridge-' . bin2hex(random_bytes(4)) . '.php';
+            file_put_contents($fakeBridge, "<?php\nif (!class_exists('DistroSharedKeys', false)) { final class DistroSharedKeys { public const CAPABILITIES = ['chim_badge_binding']; } }\n");
+            chmod($fakeBridge, 0644);
+            $this->tempFiles[] = $fakeBridge;
+            SharedApiKeyStore::setDistroBridge($fakeBridge, false, false);
+
+            $withBridge = $dao->defaultForProvider('OpenRouter');
+            self::assertNotNull($withBridge);
+            self::assertTrue($withBridge->hasKey());
+            self::assertSame('********', $withBridge->preview());
+            self::assertGreaterThanOrEqual(1, (new ApiKeyRowsDao($db))->countWithKeys());
+        } finally {
+            SharedApiKeyStore::resetDistroBridge();
+            Database::reset();
+            $db->close();
+        }
+    }
 }

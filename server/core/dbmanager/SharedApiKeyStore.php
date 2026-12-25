@@ -302,7 +302,9 @@ final class SharedApiKeyStore
     public function listActive(bool $withSecrets = false): array
     {
         try {
-            return array_map(self::texts(...), $this->db()->fetchAllAssociative('SELECT '.self::COLUMNS.($withSecrets ? ", coalesce(k.secret, '') AS secret" : '')
+            return array_map(self::texts(...), $this->db()->fetchAllAssociative('SELECT '.self::COLUMNS
+                .($withSecrets ? ", coalesce(k.secret, '') AS secret" : '')
+                .", CASE WHEN k.ciphertext IS NOT NULL AND k.nonce IS NOT NULL THEN '1' ELSE '0' END AS sealed"
                 ." FROM public.api_keys AS k WHERE k.status = 'active' ORDER BY k.created_at, k.key_id LIMIT ?", [self::ACTIVE_MAX]));
         } catch (\Throwable) {
             throw new SharedApiKeyException('shared key lookup failed');
@@ -319,7 +321,9 @@ final class SharedApiKeyStore
     {
         if (!self::idValid($id)) return null;
         try {
-            $row = $this->db()->fetchAssociative('SELECT '.self::COLUMNS.", coalesce(k.secret, '') AS secret FROM public.api_keys AS k WHERE k.key_id = ?::uuid", [$id]);
+            $row = $this->db()->fetchAssociative('SELECT '.self::COLUMNS
+                .", coalesce(k.secret, '') AS secret, CASE WHEN k.ciphertext IS NOT NULL AND k.nonce IS NOT NULL THEN '1' ELSE '0' END AS sealed"
+                ." FROM public.api_keys AS k WHERE k.key_id = ?::uuid", [$id]);
         } catch (\Throwable) {
             throw new SharedApiKeyException('shared key lookup failed');
         }

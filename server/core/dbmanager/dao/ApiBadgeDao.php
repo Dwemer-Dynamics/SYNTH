@@ -253,7 +253,11 @@ final class ApiBadgeDao
         // Sealed legacy row in the shared store: resolve through DwemerDistro's root-owned bridge if available.
         if ($ref->isShared() && trim($secret) === '') {
             $resolveEndpoint = trim($endpoint) !== '' ? $endpoint : ($row['origin'] ?? '');
-            $resolveKind = in_array($row['provider'], ['inworld', 'deepgram', 'elevenlabs', 'cartesia', 'azure', 'replicate'], true) ? 'tts' : 'llm';
+            $resolveKind = match (true) {
+                in_array($row['provider'], ['sunoapi', 'fal'], true) => 'music',
+                in_array($row['provider'], ['inworld', 'deepgram', 'elevenlabs', 'cartesia', 'azure', 'replicate'], true) => 'tts',
+                default => 'llm',
+            };
             if ($resolveEndpoint !== '') {
                 $bridged = SharedApiKeyStore::resolveViaDistroBridge($ref->id(), $row['provider'], $resolveKind, $resolveEndpoint);
                 if ($bridged !== null) {
@@ -356,7 +360,7 @@ final class ApiBadgeDao
             $keys = $requireComplete ? $shared->listActive(true) : $this->guard(fn() => $shared->listActive(true), []);
             foreach ($keys as $key) {
                 $out[] = ['id' => 'shared:'.$key['id'], 'store' => ApiKeyRef::SHARED, 'label' => $key['label'], 'provider' => $key['provider'],
-                    'origin' => $key['origin'], 'revision' => $key['revision'], 'secret' => $key['secret']];
+                    'origin' => $key['origin'], 'revision' => $key['revision'], 'secret' => $key['secret'], 'sealed' => $key['sealed'] ?? '0'];
             }
         }
         if ($store !== ApiKeyRef::SHARED) {
@@ -383,7 +387,7 @@ final class ApiBadgeDao
             $key = $shared === null ? null : $this->guard(fn() => $shared->find($ref->id()), null);
             if (!is_array($key) || $key['status'] !== 'active') return null;
             return ['id' => $ref->toString(), 'store' => ApiKeyRef::SHARED, 'label' => $key['label'], 'provider' => $key['provider'], 'origin' => $key['origin'],
-                'revision' => $key['revision'], 'secret' => $key['secret']];
+                'revision' => $key['revision'], 'secret' => $key['secret'], 'sealed' => $key['sealed'] ?? '0'];
         }
         try {
             $key = $this->connection()->executeQuery('SELECT id, label, api_key, xmin::text AS row_version FROM core_api_badge WHERE id = ?', [(int) $ref->id()])->fetchAssociative();
@@ -398,9 +402,15 @@ final class ApiBadgeDao
     private function entity(array $row): ApiBadge
     {
         $secret = trim($row['secret']);
-        $preview = $row['store'] === ApiKeyRef::SHARED && $secret !== '' ? '********' . (strlen($secret) >= 16 ? substr($secret, -4) : '') : '';
+        $sealed = $row['store'] === ApiKeyRef::SHARED
+            && ($row['sealed'] ?? '0') === '1'
+            && SharedApiKeyStore::distroBridgeState() === SharedApiKeyStore::BRIDGE_AVAILABLE;
+        $hasKey = $secret !== '' || $sealed;
+        $preview = $row['store'] === ApiKeyRef::SHARED && $hasKey
+            ? '********' . ($secret !== '' && strlen($secret) >= 16 ? substr($secret, -4) : '')
+            : '';
 
-        return new ApiBadge(ApiKeyRef::parse($row['id']), $row['label'], $row['provider'], $row['origin'], (int) $row['revision'], $secret !== '', $preview);
+        return new ApiBadge(ApiKeyRef::parse($row['id']), $row['label'], $row['provider'], $row['origin'], (int) $row['revision'], $hasKey, $preview);
     }
 
     /** Inserts a SYNTH-only key; the label is unique in exact case. */

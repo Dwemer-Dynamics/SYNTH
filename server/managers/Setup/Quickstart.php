@@ -553,7 +553,7 @@ final class Quickstart
             // 2. Create local badge(s) only when source === 'missing'. Global connectors store null (provider default).
             $createLocalBadge = static function (string $baseLabel, string $apiKey) use ($db, $connection): string {
                 $existing = $connection->fetchFirstColumn(
-                    'SELECT label FROM public.core_api_badge WHERE label = ? OR label LIKE ?',
+                    'SELECT label FROM core_api_badge WHERE label = ? OR label LIKE ?',
                     [$baseLabel, $baseLabel . ' %']
                 );
                 $taken = array_fill_keys(array_map('strval', $existing), true);
@@ -701,6 +701,9 @@ final class Quickstart
                 : [$openrouterPreset, $routerUrl, $routerConnectorKeyRef];
             if (isset($visionPreset['vision'])) {
                 $visionDriver = $visionUrl === $routerUrl ? 'openrouter' : 'openai';
+                if ($visionDriver === 'openai' && $visionKeyRef === null && $hasVision && $source === 'distro' && $keyRef !== null) {
+                    $visionKeyRef = $keyRef;
+                }
                 $visionId = $this->upsertIttConnector(
                     $visionDriver,
                     $visionUrl,
@@ -802,8 +805,8 @@ final class Quickstart
         $urls = array_map(static fn (string $b): string => $b . '/chat/completions', $bases);
         $linked = $connection->fetchAllAssociative(
             "SELECT DISTINCT b.id, b.label, c.url
-             FROM public.core_api_badge b
-             JOIN public.core_llm_connector c ON c.local_api_key_id = b.id
+             FROM core_api_badge b
+             JOIN core_llm_connector c ON c.local_api_key_id = b.id
              WHERE c.driver = ? AND c.url = ANY(CAST(? AS text[])) AND btrim(b.api_key) <> ''
              ORDER BY b.id ASC",
             [$spec['driver'], '{' . implode(',', $urls) . '}']
@@ -835,7 +838,7 @@ final class Quickstart
 
         // Also match an unlinked Quickstart-created local badge (or unique local badge named after the provider).
         $localBadges = $connection->fetchAllAssociative(
-            "SELECT id, label FROM public.core_api_badge
+            "SELECT id, label FROM core_api_badge
              WHERE btrim(api_key) <> '' AND (label = ? OR label LIKE ? OR lower(label) = ?)
              ORDER BY id ASC",
             [$label, $label . ' %', strtolower($spec['label'])]

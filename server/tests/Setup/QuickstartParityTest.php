@@ -350,4 +350,36 @@ final class QuickstartParityTest extends DatabaseTestCase
             ApiKeyRowsDao::useSharedStore(false);
         }
     }
+
+    public function testNanoGptDistroApplyBindsSharedKeyOnPipVisionConnector(): void
+    {
+        $dao = new ApiBadgeDao($this->db);
+        $nanoRef = $dao->create('shared', 'Nano-GPT Global', 'SYNTHKEY-distro-nanogpt', ['provider' => 'nano_gpt']);
+        self::assertNotNull($nanoRef);
+
+        $plan = $this->qs()->run(['action' => 'plan', 'provider' => 'nanogpt', 'size' => 'recommended', 'single_model' => false]);
+        $result = $this->qs()->run([
+            'action' => 'apply',
+            'provider' => 'nanogpt',
+            'source' => 'distro',
+            'size' => 'recommended',
+            'single_model' => false,
+            'speech' => false,
+            'router_use' => false,
+            'revision' => $plan['revision'],
+            'keep' => [],
+        ]);
+        self::assertTrue($result['ok']);
+
+        $ittId = (int) ConfigManager::shared()->get('general', 'GLOBAL_ITT_CONNECTOR_ID', '0');
+        self::assertGreaterThan(0, $ittId);
+        $itt = new \Synth\Core\DbManager\Connectors\ITTConnector();
+        $row = $itt->getById($ittId);
+        self::assertIsArray($row);
+        self::assertSame('openai', $row['driver']);
+        self::assertSame('https://nano-gpt.com/api/v1/chat/completions', $row['url']);
+        self::assertSame($nanoRef->toString(), $row['api_key_id']);
+        $itt->setOldGlobals($row);
+        self::assertSame('SYNTHKEY-distro-nanogpt', Bootstrap::config('ITT')['openai']['API_KEY'] ?? '');
+    }
 }
