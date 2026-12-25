@@ -109,7 +109,7 @@ require_once dirname(__DIR__, 2) . '/managers/ExtensionManager/ExtensionManager.
             }
             RequestBody::limit($limit);
             $raw = RequestBody::read();
-            if ($raw === false) {
+            if ($raw === false || strlen($raw) > $limit) {
                 synthApiRefuse(413, 'The request body is too large', 'too_large');
                 return;
             }
@@ -129,7 +129,7 @@ require_once dirname(__DIR__, 2) . '/managers/ExtensionManager/ExtensionManager.
                 return;
             }
 
-            $changed = $manager->saveSettings($id, $patch, $forGame);
+            $changed = $manager->saveSettings($id, $patch);
             $form = $manager->settingsForm($id, $forGame);
             $manifest = $manager->manifestFor($id) ?? [];
             $declarations = is_array($manifest['settings'] ?? null) ? $manifest['settings'] : [];

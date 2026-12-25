@@ -472,7 +472,7 @@ final class ExtensionManager
      * @throws \InvalidArgumentException When the extension is unknown or its manifest is invalid.
      * @throws SettingsInvalidException When any setting key or value is invalid (nothing is saved).
      */
-    public function saveSettings(string $id, array $patch, bool $forGame = false): array
+    public function saveSettings(string $id, array $patch): array
     {
         if (preg_match(self::ID_PATTERN, $id) !== 1) {
             throw new \InvalidArgumentException("Unknown extension: {$id}");

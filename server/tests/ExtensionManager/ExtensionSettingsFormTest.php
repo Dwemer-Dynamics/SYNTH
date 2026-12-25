@@ -465,4 +465,41 @@ PHP);
             NotifyHint::wake('extensions.settings_changed')
         );
     }
+
+    public function testManifestValidatorRejectsSymlinkedSubdirectories(): void
+    {
+        if (!function_exists('symlink')) {
+            self::markTestSkipped('symlink() unavailable');
+        }
+        $outside = $this->tmpDir . '/outside';
+        $extDir = $this->tmpDir . '/extensions/sym-ext';
+        mkdir($outside, 0777, true);
+        mkdir($extDir, 0777, true);
+        file_put_contents($outside . '/index.html', '<html>secret</html>');
+        file_put_contents($outside . '/icon.png', "\x89PNG\r\n\x1a\n");
+        file_put_contents($outside . '/index.php', '<?php echo 1;');
+
+        if (!@symlink($outside, $extDir . '/ingame')
+            || !@symlink($outside, $extDir . '/assets')
+            || !@symlink($outside, $extDir . '/web')) {
+            self::markTestSkipped('Filesystem does not allow directory symlinks');
+        }
+
+        $manifest = [
+            'id' => 'sym-ext',
+            'name' => 'Symlink Escape Extension',
+            'version' => '1.0.0',
+            'api' => '^1.4',
+            'entry' => 'Synth\\Extensions\\SymExt\\Plugin',
+            'autoload' => ['psr-4' => ['Synth\\Extensions\\SymExt\\' => 'src/']],
+            'ingame_page' => 'ingame/index.html',
+            'image' => 'assets/icon.png',
+            'page' => ['title' => 'Escape', 'url' => 'web/index.php'],
+        ];
+        $errors = ManifestValidator::validate($manifest, 'sym-ext', $extDir);
+        $joined = implode("\n", $errors);
+        self::assertStringContainsString('"ingame_page"', $joined);
+        self::assertStringContainsString('"image"', $joined);
+        self::assertStringContainsString('"page"', $joined);
+    }
 }

@@ -91,10 +91,13 @@ use Synth\Managers\ExtensionManager\ExtensionManager;
                 synthApiRefuse(404, 'Image not found', 'image_not_found');
                 return;
             }
-            $extRoot = realpath($root . '/extensions/' . $id);
-            $assetsRoot = $extRoot === false ? false : realpath($extRoot . DIRECTORY_SEPARATOR . 'assets');
-            $file = $extRoot === false ? false : realpath($extRoot . DIRECTORY_SEPARATOR . $image);
-            if ($file === false || $assetsRoot === false || !is_file($file) || !str_starts_with($file, $assetsRoot . DIRECTORY_SEPARATOR)) {
+            $extensionsBase = realpath($root . DIRECTORY_SEPARATOR . 'extensions');
+            $extPath = $extensionsBase === false ? '' : $extensionsBase . DIRECTORY_SEPARATOR . $id;
+            $extRoot = ($extensionsBase === false || is_link($extPath)) ? false : realpath($extPath);
+            $assetsPath = $extRoot === false ? '' : $extRoot . DIRECTORY_SEPARATOR . 'assets';
+            $assetsRoot = ($extRoot === false || $extRoot !== $extPath || is_link($assetsPath)) ? false : realpath($assetsPath);
+            $file = ($assetsRoot === false || $assetsRoot !== $assetsPath) ? false : realpath($extRoot . DIRECTORY_SEPARATOR . $image);
+            if ($file === false || !is_file($file) || !str_starts_with($file, $assetsRoot . DIRECTORY_SEPARATOR)) {
                 synthApiRefuse(404, 'Image not found', 'image_not_found');
                 return;
             }

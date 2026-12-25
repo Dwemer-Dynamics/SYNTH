@@ -73,6 +73,13 @@ if (preg_match('#^extensions/[^/]*/settings(?:/|$)#D', $route)) {
     return;
 }
 
+// Extension management routes (list/summary/sync, scan, enable/disable, icon) must never reach app.boot
+// or extension request/response filters, so no extension can block its own disable or tamper with sync/summary.
+if ($route === 'extensions' || str_starts_with($route, 'extensions/')) {
+    require __DIR__ . '/v1/extensions.php';
+    return;
+}
+
 $synthApiBodyLimits = [
     'speech/transcribe' => 16777216 + 65536, // a 16 MiB recording plus multipart framing
     'narrator/transcribe' => 16777216 + 65536, // the private narrator's recording, bounded like speech/transcribe

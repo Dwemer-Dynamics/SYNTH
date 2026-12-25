@@ -252,4 +252,92 @@ final class ExtensionSettingsApiTest extends TestCase
         self::assertSame(200, $status);
         self::assertFalse($body['extension']['enabled'] ?? true);
     }
+
+    public function testControlPlaneBypassesExtensionHooksAndBlocksSymlinkImageEscape(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $id = 'r831-probe-' . bin2hex(random_bytes(3));
+        $class = 'ProbeExt' . bin2hex(random_bytes(4));
+        $extDir = $root . '/extensions/' . $id;
+        $outside = sys_get_temp_dir() . '/synth-r831-outside-' . bin2hex(random_bytes(4));
+        $writeHeaders = [
+            'Content-Type: application/json',
+            'X-Synth-Request: plugins',
+            'Origin: ' . $this->base,
+        ];
+
+        mkdir($extDir . '/src', 0777, true);
+        mkdir($outside, 0777, true);
+        file_put_contents($outside . '/secret.png', "\x89PNG\r\n\x1a\nSECRET");
+        $linked = function_exists('symlink') && @symlink($outside, $extDir . '/assets');
+
+        try {
+            $manifest = [
+                'id' => $id,
+                'name' => 'Control Plane Probe',
+                'version' => '1.0.0',
+                'api' => '^1.4',
+                'entry' => "Synth\\Extensions\\{$class}\\Plugin",
+                'autoload' => ['psr-4' => ["Synth\\Extensions\\{$class}\\" => 'src/']],
+                'hooks' => ['api.request'],
+            ];
+            if ($linked) {
+                $manifest['image'] = 'assets/secret.png';
+            }
+            file_put_contents($extDir . '/extension.json', json_encode($manifest, JSON_PRETTY_PRINT));
+            file_put_contents($extDir . '/src/Plugin.php', <<<PHP
+<?php
+declare(strict_types=1);
+namespace Synth\Extensions\\{$class};
+use Synth\Managers\ExtensionManager\ExtensionInterface;
+use Synth\Managers\ExtensionManager\ExtensionRegistrar;
+use Synth\Managers\ExtensionManager\Hooks;
+final class Plugin implements ExtensionInterface {
+    public function register(ExtensionRegistrar \$registrar): void {
+        \$registrar->on(Hooks::API_REQUEST, static function (array &\$req): void {
+            if (str_starts_with((string) (\$req['route'] ?? ''), 'extensions')) {
+                \$req['respond'] = ['status' => 418, 'body' => ['ok' => false, 'hijacked' => true]];
+            }
+        });
+    }
+}
+PHP);
+
+            // Symlinked assets/ must be rejected (manifest invalid -> image route answers 404, never leaks outside bytes).
+            if ($linked) {
+                [$imgStatus] = $this->call('GET', "/api/v1/extensions/{$id}/image");
+                self::assertSame(404, $imgStatus);
+                unlink($extDir . '/assets');
+                unset($manifest['image']);
+                file_put_contents($extDir . '/extension.json', json_encode($manifest, JSON_PRETTY_PRINT));
+            }
+
+            // Enable the probe extension, then prove it cannot hijack summary/sync/scan/disable.
+            [$status, $body] = $this->call('POST', "/api/v1/extensions/{$id}/enable", '{}', $writeHeaders);
+            self::assertSame(200, $status);
+            self::assertTrue($body['extension']['enabled'] ?? false);
+
+            [$status, $body] = $this->call('GET', '/api/v1/extensions?fields=sync');
+            self::assertSame(200, $status);
+            self::assertTrue($body['ok'] ?? false);
+
+            [$status, $body] = $this->call('POST', '/api/v1/extensions/scan', '{}', $writeHeaders);
+            self::assertSame(200, $status);
+            self::assertTrue($body['ok'] ?? false);
+
+            [$status, $body] = $this->call('POST', "/api/v1/extensions/{$id}/disable", '{}', $writeHeaders);
+            self::assertSame(200, $status);
+            self::assertFalse($body['extension']['enabled'] ?? true);
+        } finally {
+            if (is_link($extDir . '/assets')) {
+                @unlink($extDir . '/assets');
+            }
+            foreach ([$extDir . '/src/Plugin.php', $extDir . '/extension.json', $outside . '/secret.png'] as $f) {
+                @unlink($f);
+            }
+            @rmdir($extDir . '/src');
+            @rmdir($extDir);
+            @rmdir($outside);
+        }
+    }
 }

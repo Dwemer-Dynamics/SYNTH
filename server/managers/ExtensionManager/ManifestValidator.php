@@ -33,7 +33,7 @@ final class ManifestValidator
     public const INGAME_FOLDER = 'ingame';
     public const WEB_FOLDER = 'web';
     private const INGAME_PAGE_PATTERN = '#\Aingame/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.html?\z#';
-    private const IMAGE_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(?:png|jpe?g|webp|gif)\z#i';
+    private const IMAGE_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(?:png|jpe?g|webp|gif)\z#';
     private const MAX_IMAGE_BYTES = 1048576;
     private const PAGE_FIELDS = ['title', 'url', 'icon', 'frame'];
     private const PAGE_FRAMES = ['shell', 'none'];
@@ -429,9 +429,10 @@ final class ManifestValidator
             return [];
         }
         $root = realpath($directory);
-        $folder = $root === false ? false : realpath($root . DIRECTORY_SEPARATOR . self::INGAME_FOLDER);
+        $folderPath = $root === false ? '' : $root . DIRECTORY_SEPARATOR . self::INGAME_FOLDER;
+        $folder = ($root === false || is_link($folderPath)) ? false : realpath($folderPath);
         $file = $root === false ? false : realpath($root . DIRECTORY_SEPARATOR . $page);
-        if ($file === false || $folder === false || !is_file($file) || !str_starts_with($file, $folder . DIRECTORY_SEPARATOR)) {
+        if ($file === false || $folder === false || $folder !== $folderPath || !is_file($file) || !str_starts_with($file, $folder . DIRECTORY_SEPARATOR)) {
             return ['"ingame_page" must name an .html file in the extension\'s ingame/ folder, such as "ingame/index.html".'];
         }
 
@@ -448,9 +449,10 @@ final class ManifestValidator
             return [];
         }
         $root = realpath($directory);
-        $assets = $root === false ? false : realpath($root . DIRECTORY_SEPARATOR . 'assets');
+        $assetsPath = $root === false ? '' : $root . DIRECTORY_SEPARATOR . 'assets';
+        $assets = ($root === false || is_link($assetsPath)) ? false : realpath($assetsPath);
         $file = $root === false ? false : realpath($root . DIRECTORY_SEPARATOR . $image);
-        if ($file === false || $assets === false || !is_file($file)
+        if ($file === false || $assets === false || $assets !== $assetsPath || !is_file($file)
             || !str_starts_with($file, $assets . DIRECTORY_SEPARATOR) || filesize($file) > self::MAX_IMAGE_BYTES) {
             return ['"image" must name a .png, .jpg, .jpeg, .webp or .gif file under assets/ of at most 1 MiB.'];
         }
@@ -479,9 +481,10 @@ final class ManifestValidator
             $errors[] = '"page" needs a "url" inside the extension\'s web/ folder, such as "web/index.php".';
         } elseif ($directory !== null) {
             $root = realpath($directory);
-            $webFolder = $root === false ? false : realpath($root . DIRECTORY_SEPARATOR . self::WEB_FOLDER);
+            $webPath = $root === false ? '' : $root . DIRECTORY_SEPARATOR . self::WEB_FOLDER;
+            $webFolder = ($root === false || is_link($webPath)) ? false : realpath($webPath);
             $target = $root === false ? false : realpath($root . DIRECTORY_SEPARATOR . rtrim($url, '/'));
-            if ($webFolder === false || $target === false || !is_dir($webFolder)
+            if ($webFolder === false || $webFolder !== $webPath || $target === false || !is_dir($webFolder)
                 || ($target !== $webFolder && !str_starts_with($target, $webFolder . DIRECTORY_SEPARATOR))) {
                 $errors[] = '"page" needs a "url" inside the extension\'s web/ folder, such as "web/index.php".';
             }
