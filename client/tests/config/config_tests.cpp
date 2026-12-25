@@ -201,7 +201,39 @@ void test_settings_catalog_matches_configuration() {
             }
         }
     }
-    CHECK(interactive == 70);
+    CHECK(interactive == 76);
+
+    const auto* camera_heading = find_setting("Audio", "CameraBasedAudio");
+    CHECK(camera_heading != nullptr && camera_heading->kind == SettingKind::toggle);
+    const auto* walls_block = find_setting("SpatialAudio", "WallsBlockHearing");
+    CHECK(walls_block != nullptr && walls_block->kind == SettingKind::toggle);
+    const auto* speech_gestures = find_setting("Speech", "Gestures");
+    CHECK(speech_gestures != nullptr && speech_gestures->kind == SettingKind::toggle);
+
+    // Extended MCM settings catalog (persisted in SYNTH_mcm.ini) covers Fallout 4 granular
+    // activation categories, perception, seat parameters, PipVision gestures, recording limit, and extra hotkeys.
+    CHECK(extended_settings.size() == 22);
+    for (const auto& ext : extended_settings) {
+        CHECK(ext.label != nullptr && *ext.label != 0);
+        CHECK(ext.help != nullptr && *ext.help != 0);
+        CHECK(!ext.section.empty() && !ext.key.empty());
+        CHECK(find_extended_setting(ext.section, ext.key) == &ext);
+        CHECK(ext.default_value >= ext.minimum && ext.default_value <= ext.maximum);
+        CHECK(!format_extended_value(ext, ext.default_value).empty());
+    }
+    CHECK(find_extended_setting("AutoActivate", "Humanoids") != nullptr);
+    CHECK(find_extended_setting("AutoActivate", "Ghouls") != nullptr);
+    CHECK(find_extended_setting("AutoActivate", "Synths") != nullptr);
+    CHECK(find_extended_setting("AutoActivate", "SuperMutants") != nullptr);
+    CHECK(find_extended_setting("AutoActivate", "Robots") != nullptr);
+    CHECK(find_extended_setting("AutoActivate", "NamedOnly") != nullptr);
+    CHECK(find_extended_setting("Perception", "Enabled") != nullptr);
+    CHECK(find_extended_setting("Seat", "SearchRadius") != nullptr);
+    CHECK(find_extended_setting("Seat", "GroundFallback") != nullptr);
+    CHECK(find_extended_setting("PipVision", "Gestures") != nullptr);
+    CHECK(find_extended_setting("Voice", "MaxRecordingSeconds") != nullptr);
+    CHECK(find_extended_setting("Hotkeys", "RecentContext") != nullptr);
+    CHECK(find_extended_setting("Hotkeys", "Utilities") != nullptr);
 
     const auto* expr_hold = find_setting("Audio", "ExpressionHoldSeconds");
     CHECK(expr_hold != nullptr && expr_hold->kind == SettingKind::integer &&

@@ -3,6 +3,7 @@
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
 #include "core/DefaultIni.h"
 #include "fallout/native_microphone.hpp"
+#include "net/winhttp_transport.hpp"
 #include "ui/prisma_settings.hpp"
 #include "ui/settings_store.hpp"
 #include "ui/hud_layout.hpp"
@@ -10,7 +11,7 @@
 namespace synth::adapters {
 
 // Include after the framework consumer header. Instantiate only on its render owner.
-// With no registered framework the INI remains authoritative for all eleven keys.
+// With no registered framework the INI remains authoritative for all twelve keys.
 class PrismaSettingsStore final {
 public:
     explicit PrismaSettingsStore(bool registry_ready) : registry_ready_(registry_ready) {}
@@ -53,6 +54,10 @@ public:
         return fallback;
     }
 
+    [[nodiscard]] std::map<std::string, double> load_extended() const {
+        return ui::read_extended_settings();
+    }
+
     // The Status tab's Server Address, checked and written the same way as the title page's.
     [[nodiscard]] ui::AddressSave save_address(std::string_view typed) const {
         return ui::save_server_address(load().server, typed);
@@ -74,10 +79,47 @@ public:
         return result;
     }
 
+    template<class Live>
+    [[nodiscard]] ui::PrismaSettings::ServerReply server_call(std::string_view target,
+                                                              std::string_view body,
+                                                              Live valid) const {
+        if (target != "/api/v1/settings/catalog") return {};
+        try {
+            const auto cfg = load();
+            client::WinHttpTransport transport{cfg.server.base_url,
+                                               std::min<std::uint32_t>(cfg.server.connect_timeout_ms, 2000U)};
+            client::HttpRequest req;
+            req.method = client::HttpMethod::post;
+            req.target = std::string{target};
+            req.content_type = "application/json; charset=utf-8";
+            req.accept = "application/json";
+            req.body = std::string{body};
+            req.timeout_ms = 4000;
+            req.maximum_response_bytes = 524288U;
+            req.request_marker = "edit-api";
+            req.send_server_origin = true;
+            const auto res = transport.send(req, [&] { return !valid(); });
+            if (!res.delivered()) return {};
+            return {res.response.status >= 200 && res.response.status < 500,
+                    res.response.status, res.response.body};
+        } catch (...) {
+            return {};
+        }
+    }
+
 private:
     friend class ui::PrismaSettings;
     bool registry_ready_;
     inline static const ui::HotkeyBinding* unresolved_{};
+
+    template<class Live>
+    std::string commit_extended(const ui::ExtendedSetting& row, double value, Live valid,
+                                std::map<std::string, double>& extCurrent) const {
+        if (!valid()) return "unavailable";
+        if (!ui::write_extended_setting(row, value)) return "writeFailed";
+        extCurrent = load_extended();
+        return {};
+    }
 
     // Only the catalog validator can reach persistence. Registry state may differ from the INI.
     template<class Live>

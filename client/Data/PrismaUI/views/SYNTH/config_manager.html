@@ -5,13 +5,13 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH Settings</title>
-    <link rel="stylesheet" href="config_manager.css?web=3">
+    <link rel="stylesheet" href="config_manager.css?web=4">
     <link rel="stylesheet" href="theme/layout.css">
     <link rel="stylesheet" href="theme/default.css">
     <link rel="stylesheet" href="theme/override.css">
     <script src="theme.js"></script>
     <script defer src="dropdown.js"></script>
-    <script defer src="config_manager.js?v=settings-common-3"></script>
+    <script defer src="config_manager.js?v=settings-p5-1"></script>
 </head>
 <body>
     <main id="settings-shell" class="settings-shell" aria-label="SYNTH settings">
@@ -35,7 +35,7 @@
             <button id="tab-npcs" class="top-tab" data-page="npcs" type="button" role="tab" aria-selected="false" disabled aria-controls="npcs-page" tabindex="-1">SYNTH NPCs</button>
             <button id="tab-mcm" class="top-tab active" data-page="mcm" type="button" role="tab" aria-selected="true" aria-controls="mcm-page">SYNTH MCM</button>
         </nav>
-        <!-- Shown only while it has something to say, as in CHIM 4. -->
+        <!-- Shown only while it has something to say. -->
         <div class="status-line">
             <span id="status-line" role="status" aria-live="polite">Loading settings...</span>
         </div>
@@ -45,7 +45,7 @@
                 Search
                 <input id="global-search" type="search" maxlength="64" placeholder="Find a setting" disabled>
                 <span id="global-count" role="status"></span>
-                <small>Configured server settings. Some require other settings to run.</small>
+                <small>Configured server settings. Hover any setting for details; Custom marks values changed from default.</small>
             </label>
             <div id="global-tabs" class="sub-tabs" role="tablist" aria-label="Setting groups">
                 <button id="global-common" class="sub-tab" type="button" role="tab" aria-selected="false" aria-controls="global-rows" hidden disabled>Common</button>
@@ -55,7 +55,8 @@
             </div>
             <div id="global-rows" class="settings-section settings-grid" role="tabpanel" aria-labelledby="global-chat"></div>
             <footer class="global-actions" hidden>
-                <button class="button" type="button" id="globals-discard" disabled>Discard</button>
+                <span id="globals-save-note" class="save-note" role="status" aria-live="polite"></span>
+                <button class="button secondary" type="button" id="globals-discard" disabled>Discard</button>
                 <button class="button" type="button" id="globals-save" disabled>Save</button>
             </footer>
         </section>
@@ -80,8 +81,8 @@
         <section id="npcs-page" class="page" role="tabpanel" aria-labelledby="tab-npcs" hidden>
             <section class="npc-toolbar" aria-label="NPC filters">
                 <div id="npc-scope" hidden class="scope-switch" role="group" aria-label="NPC scope">
-                    <button id="wheel" type="button" class="scope-button" aria-pressed="true">Wheel Group</button>
-                    <button type="button" id="known" class="scope-button" aria-pressed="false">Known NPCs</button>
+                    <button id="known" type="button" class="scope-button" aria-pressed="true">Known NPCs</button>
+                    <button id="wheel" type="button" class="scope-button" aria-pressed="false" title="Nearby NPCs in this menu's wheel group">Nearby</button>
                 </div>
                 <label class="filter-field search-field">
                     <span>Search</span>
@@ -124,7 +125,9 @@
     <dialog id="npc-editor" aria-labelledby="npc-editor-title">
         <header class="panel-header">
             <div class="npc-editor-identity">
-                <span id="npc-editor-initial" class="npc-initial" aria-hidden="true"></span>
+                <div id="editor-portrait" class="npc-initial npc-editor-portrait" aria-hidden="true">
+                    <span id="npc-editor-initial"></span>
+                </div>
                 <div>
                     <h2 id="npc-editor-title">NPC Profile</h2>
                     <p id="npc-editor-subtitle"></p>
@@ -153,13 +156,23 @@
             <section id="npc-tab-info" class="npc-editor-panel" role="tabpanel" hidden>
                 <p class="npc-editor-note">Gender, race and IDs are read from the game.</p>
                 <div id="npc-info-shown" class="npc-editor-grid"></div>
+                <div id="npc-voicefilter-field" class="npc-field"></div>
                 <div id="npc-info-fields"></div>
             </section>
             <section id="npc-tab-actions" class="npc-editor-panel" role="tabpanel" hidden>
-                <article class="npc-action-card"><p>Travel to this NPC.</p><button class="button secondary" type="button" data-move="visit">Go To NPC</button></article>
-                <article class="npc-action-card"><p>Bring this NPC to you.</p><button class="button secondary" type="button" data-move="teleport">Bring Here</button></article>
-                <article class="npc-action-card"><p>Send this NPC back to where they were.</p><button class="button secondary" type="button" data-move="return">Send Back</button></article>
-                <p class="npc-editor-note">Settings closes first. The result shows on screen.</p>
+                <article class="npc-action-card">
+                    <p>Travel to this NPC. Settings closes so the game can move you.</p>
+                    <button id="npc-visit" class="button secondary" type="button" data-move="visit">Go To NPC</button>
+                </article>
+                <article class="npc-action-card">
+                    <p>Bring this NPC to your current position.</p>
+                    <button id="npc-teleport" class="button secondary" type="button" data-move="teleport">Bring Here</button>
+                </article>
+                <article class="npc-action-card">
+                    <p>Send this NPC back to where they were before.</p>
+                    <button id="npc-return" class="button secondary" type="button" data-move="return">Send Back</button>
+                </article>
+                <p id="npc-move-status" class="npc-editor-note" role="status" aria-live="polite"></p>
             </section>
             <section id="npc-tab-schedules" class="npc-editor-panel" role="tabpanel" hidden>
                 <p class="npc-editor-note">Where this NPC goes each day.</p>
@@ -179,18 +192,25 @@
                     <button id="history-add" class="button" type="button" title="This NPC learns it now and remembers it.">Add Event</button>
                 </div>
                 <p id="history-note" class="npc-editor-note" role="status"></p>
-                <label class="npc-field history-filter">
-                    <span>Event Type</span>
-                    <select id="history-type">
-                        <option value="">All Types</option>
-                        <option value="dialogue">Dialogue</option>
-                        <option value="player.action">Player Action</option>
-                        <option value="npc.action">NPC Action</option>
-                        <option value="time.skip">Time Skip</option>
-                        <option value="editor.event">Editor Note</option>
-                        <option value="other">Other</option>
-                    </select>
-                </label>
+                <div class="history-toolbar">
+                    <label class="npc-field history-filter">
+                        <span>Event Type</span>
+                        <select id="history-type">
+                            <option value="">All Types</option>
+                            <option value="dialogue">Dialogue</option>
+                            <option value="ambient_dialogue">Ambient Dialogue</option>
+                            <option value="menu_dialogue">Menu Dialogue</option>
+                            <option value="location">Location</option>
+                            <option value="npc.action">NPC Action</option>
+                            <option value="player.action">Player Action</option>
+                            <option value="book.read">Book Read</option>
+                            <option value="time.skip">Time Skip</option>
+                            <option value="editor.event">Editor Note</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </label>
+                    <button id="history-delete-web" class="button secondary compact" type="button" hidden>Delete On Web</button>
+                </div>
                 <div id="history-list"></div>
                 <div class="history-paging" id="history-paging">
                     <button id="history-newer" class="button secondary compact" type="button">Newer</button>

@@ -102,6 +102,7 @@ $synthApiBodyLimits = [
     'narrator/native' => 49152,              // a narrator save: four text fields of at most 4000 characters
     'settings/favorites' => 512,
     'settings/globals' => 1024,
+    'settings/catalog' => 65536,
     'settings/star' => 1024,
     'settings/profiles' => 32768,            // NPC editor saves (profile editor 8 KiB); inspection and models stay within 1 KiB
     'settings/known' => 1024,
@@ -162,7 +163,7 @@ if (in_array($route, ['settings/star', 'player/portrait', 'player/portrait/thumb
     require __DIR__ . '/routes.php';
     return;
 }
-if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'diary/audio', 'narrator-diary/book', 'narrator-diary/settings', 'narrator-diary/preview', 'narrator-diary/request', 'character/creator', 'bgl/page', 'bgl/action', 'bgl/map', 'narrator/native', 'settings/globals', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
+if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'diary/audio', 'narrator-diary/book', 'narrator-diary/settings', 'narrator-diary/preview', 'narrator-diary/request', 'character/creator', 'bgl/page', 'bgl/action', 'bgl/map', 'narrator/native', 'settings/globals', 'settings/catalog', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }

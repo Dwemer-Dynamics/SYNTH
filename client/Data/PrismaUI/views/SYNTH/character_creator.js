@@ -1,4 +1,4 @@
-// Create Character (CHIM 4's character creator, Fallout 4 edition). The master menu owns focus, the opening and the
+// Create Character (Fallout 4 in-game character creator). The master menu owns focus, the opening and the
 // native bridge: send(operation, payload) posts one creator request and returns its ticket; receive() takes the reply.
 function createCharacterCreator(byId, send, back) {
     'use strict';
@@ -6,6 +6,90 @@ function createCharacterCreator(byId, send, back) {
     const message = byId('creator-message'), master = byId('master-modal');
     const requests = new Map();
     let open = false, selected = '', dirtyForm = null, discard = false;
+
+    // Curated Fallout 4 Commonwealth settlements & landmarks fallback if the server omits catalog.locations.
+    const FALLBACK_LOCATIONS = {
+        sanctuary_hills: 'Sanctuary Hills',
+        red_rocket: 'Red Rocket Truck Stop',
+        abernathy_farm: 'Abernathy Farm',
+        diamond_city: 'Diamond City Market',
+        goodneighbor: 'Goodneighbor',
+        bunker_hill: 'Bunker Hill',
+        vault_81: 'Vault 81',
+        covenant: 'Covenant',
+        the_castle: 'The Castle',
+        starlight_drive_in: 'Starlight Drive-In',
+        tenpines_bluff: 'Tenpines Bluff',
+        graygarden: 'Graygarden',
+        oberland_station: 'Oberland Station',
+        hangmans_alley: 'Hangmans Alley',
+        the_slog: 'The Slog',
+        finch_farm: 'Finch Farm',
+        county_crossing: 'County Crossing',
+        nordhagen_beach: 'Nordhagen Beach',
+        taffington_boathouse: 'Taffington Boathouse',
+        greentop_nursery: 'Greentop Nursery',
+        sunshine_tidings: 'Sunshine Tidings Co-op',
+        egret_tours_marina: 'Egret Tours Marina',
+        jamaica_plain: 'Jamaica Plain',
+        somerville_place: 'Somerville Place',
+        warwick_homestead: 'Warwick Homestead',
+        spectacle_island: 'Spectacle Island',
+        kingsport_lighthouse: 'Kingsport Lighthouse'
+    };
+
+    // Full-screen preview lightbox (#creator-zoom), mounted on document.body so it sits above the scrolling menu.
+    let zoomTrigger = null;
+    function ensureZoomModal() {
+        let viewer = byId('creator-zoom');
+        if (!viewer) {
+            viewer = document.createElement('div');
+            viewer.id = 'creator-zoom';
+            viewer.className = 'cc-zoom-backdrop';
+            viewer.hidden = true;
+            viewer.setAttribute('role', 'dialog');
+            viewer.setAttribute('aria-modal', 'true');
+            viewer.setAttribute('aria-labelledby', 'creator-zoom-title');
+            viewer.innerHTML = '<div class="cc-zoom-panel"><header class="cc-zoom-head"><h3 id="creator-zoom-title">Preview</h3><button type="button" id="creator-zoom-close" aria-label="Close Preview">&times;</button></header><div class="cc-zoom-body"></div></div>';
+            document.body.append(viewer);
+            const dismiss = viewer.querySelector('#creator-zoom-close');
+            dismiss.onclick = closeZoom;
+            viewer.onmousedown = event => { if (event.target !== dismiss) event.preventDefault(); };
+            viewer.onclick = event => { if (event.target === viewer) closeZoom(); };
+            viewer.onkeydown = event => {
+                if (event.key === 'Tab') { event.preventDefault(); dismiss.focus(); }
+                if (event.key === 'Escape' || event.keyCode === 27) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    closeZoom();
+                }
+            };
+        }
+        return viewer;
+    }
+
+    function openZoom(title, contentNode, trigger) {
+        const viewer = ensureZoomModal();
+        zoomTrigger = trigger || document.activeElement;
+        const heading = viewer.querySelector('#creator-zoom-title');
+        const body = viewer.querySelector('.cc-zoom-body');
+        if (heading) heading.textContent = title || 'Preview';
+        replaceContents(body, contentNode);
+        viewer.hidden = false;
+        viewer.querySelector('#creator-zoom-close')?.focus();
+    }
+
+    function closeZoom() {
+        const viewer = byId('creator-zoom');
+        if (!viewer || viewer.hidden) return;
+        viewer.hidden = true;
+        const body = viewer.querySelector('.cc-zoom-body');
+        if (body) body.textContent = '';
+        if (zoomTrigger && zoomTrigger.isConnected && !zoomTrigger.disabled) {
+            zoomTrigger.focus({ preventScroll: true });
+        }
+        zoomTrigger = null;
+    }
 
     // One promise per ticket. A reply for a closed or replaced opening is ignored.
     const request = (operation, payload = {}) => new Promise((resolve, reject) => {
@@ -40,12 +124,18 @@ function createCharacterCreator(byId, send, back) {
     }
 
     const mayLeave = () => {
+        const viewer = byId('creator-zoom');
+        if (viewer && !viewer.hidden) {
+            closeZoom();
+            return false;
+        }
         if (!dirtyForm?.() || discard) return true;
         discard = true;
         message.textContent = 'Unsaved changes. Press again to discard them.';
         return false;
     };
     function clear() {
+        closeZoom();
         open = false;
         for (const pending of requests.values()) {
             clearTimeout(pending.timer);
@@ -59,6 +149,7 @@ function createCharacterCreator(byId, send, back) {
         master.classList.remove('creating-character');
     }
     function choose(id, imported = {}, advanced = false) {
+        closeZoom();
         message.textContent = '';
         selected = list.value = String(id || '');
         discard = false;
@@ -92,14 +183,24 @@ function createCharacterCreator(byId, send, back) {
         back();
     };
     host.addEventListener('input', () => { discard = false; message.textContent = ''; });
+    panel.addEventListener('keydown', event => {
+        if (event.key === 'Escape' || event.keyCode === 27) {
+            const viewer = byId('creator-zoom');
+            if (viewer && !viewer.hidden) {
+                event.preventDefault();
+                event.stopPropagation();
+                closeZoom();
+            }
+        }
+    });
 
-    // Occupation words suggest a vanilla outfit; the first match that the catalog still has wins.
+    // Occupation words suggest a vanilla Fallout 4 outfit; the first match that the catalog still has wins.
     const suggestions = [
         [/doctor|medic|scientist|chemist/, '0F5D80'], [/mechanic|engineer|repair/, '0B2D9F'], [/farm|settler|laborer/, '0E7475'],
         [/merchant|trader|vendor|shop/, '0DC93A'], [/reporter|journalist|writer/, '09F253'], [/guard|security|watch/, '0BAD65'],
         [/mercenary|gunner|soldier|raider/, '0B29B2'], [/scavenger|drifter|wanderer|explorer/, '02184D'],
         [/hunter|trapper|ranger/, '021842'], [/mayor|boss|noble|mob|gangster/, '0DC93B'], [/preacher|priest|atom/, '0E7474'],
-        [/minute ?man|militia/, '04645B'], [/beggar|vagrant|prisoner/, '116F32']
+        [/minute ?man|militia/, '04645B'], [/vault/, '06D7BA'], [/beggar|vagrant|prisoner/, '116F32']
     ];
     const pick = values => values[Math.floor(Math.random() * values.length)];
     const button = (label, action) => {
@@ -127,9 +228,68 @@ function createCharacterCreator(byId, send, back) {
     const slots = mask => slotNames.filter((_, i) => mask & (1 << i)).join(', ') || 'Other Slot';
     const state = id => request('state', {id});
 
+    // Cached/Afterglow preview image helper: accepts safe data:image/* URIs if provided, else builds a Pip-Boy preview badge.
+    function previewImageUri(kind, key) {
+        const store = window.synthCreatorPreviews || {};
+        const uri = store[kind]?.[key];
+        return typeof uri === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(uri) ? uri : '';
+    }
+
+    function buildPortraitVisual(faceKey, catalog, large = false) {
+        const face = catalog.faces[faceKey];
+        const [race, sex, preset] = face || ['Unknown', '', ''];
+        const wrap = document.createElement('div');
+        wrap.className = 'cc-portrait-visual' + (large ? ' is-large' : '');
+        const uri = previewImageUri('faces', faceKey);
+        if (uri) {
+            const img = document.createElement('img');
+            img.src = uri;
+            img.alt = [race, sex, preset && 'Face ' + preset].filter(Boolean).join(' · ');
+            img.className = 'cc-preview-img';
+            wrap.append(img);
+        } else {
+            const badge = document.createElement('div');
+            badge.className = 'cc-preview-fallback';
+            const tag = document.createElement('strong');
+            tag.textContent = race === 'Ghoul' ? 'GH' : (sex === 'Female' ? 'F' : 'M') + (preset || '');
+            const sub = document.createElement('small');
+            sub.textContent = [race, sex, preset && 'Face ' + preset].filter(Boolean).join(' · ');
+            badge.append(tag, sub);
+            wrap.append(badge);
+        }
+        return wrap;
+    }
+
+    function buildOutfitVisual(outfitKey, recipe, catalog, large = false) {
+        const wrap = document.createElement('div');
+        wrap.className = 'cc-outfit-visual' + (large ? ' is-large' : '');
+        const label = outfitKey ? (catalog.outfits[outfitKey]?.[0] || 'Custom Outfit') : 'Custom Pieces';
+        const uri = outfitKey ? previewImageUri('outfits', outfitKey) : '';
+        if (uri) {
+            const img = document.createElement('img');
+            img.src = uri;
+            img.alt = label;
+            img.className = 'cc-preview-img';
+            wrap.append(img);
+        } else {
+            const pieces = outfitKey
+                ? (catalog.outfits[outfitKey]?.[1] || []).map(id => catalog.items[id]?.[0] || id)
+                : recipe.items.filter(r => r.equip).map(r => catalog.items[r.id]?.[0] || r.id);
+            const fallback = document.createElement('div');
+            fallback.className = 'cc-preview-fallback cc-outfit-fallback';
+            const heading = document.createElement('strong');
+            heading.textContent = label;
+            const listEl = document.createElement('small');
+            listEl.textContent = pieces.length ? pieces.join(' · ') : 'No armor or apparel worn.';
+            fallback.append(heading, listEl);
+            wrap.append(fallback);
+        }
+        return wrap;
+    }
+
     function mount(panelHost, id, imported, advanced) {
         panelHost.innerHTML = '<div class="char-create"><p role="status"></p><fieldset hidden></fieldset><div class="cc-actions"></div></div>';
-        // The action row follows the last field, so Save sits after everything it saves.
+        // The action row follows Placement, the last field, so Save sits after everything it saves.
         const root = panelHost.firstChild, status = root.firstChild, fields = root.children[1], actions = root.lastChild;
         const get = name => fields.querySelector('[data-' + name + ']');
         const identity = document.createElement('div');
@@ -144,7 +304,7 @@ function createCharacterCreator(byId, send, back) {
         tools.className = 'cc-generator';
         tools.innerHTML = '<div class="cc-mode"><button type="button" aria-pressed="true">Basic</button><button type="button" aria-pressed="false">Advanced</button></div>' +
             '<div class="cc-idea"><label>Describe Your Character<textarea rows="3" maxlength="1500" placeholder="A retired Diamond City reporter who runs a noodle stand and still chases leads at night..."></textarea></label>' +
-            '<small>Leave blank for a random character.</small></div>' +
+            '<small>Leave blank for a random Commonwealth character.</small></div>' +
             '<details class="cc-advanced"><summary>Regenerate With AI</summary>' +
             '<div class="cc-sections"><span>Regenerate</span></div><div class="cc-locks"></div></details>';
         root.insertBefore(tools, identity);
@@ -152,7 +312,7 @@ function createCharacterCreator(byId, send, back) {
         const locks = tools.querySelector('.cc-locks');
         const lockNames = {npc_name: 'Name', occupation: 'Occupation', npc_static_bio: 'Backstory', personality: 'Personality',
             speechstyle: 'Speech Style', goal: 'Current Goal', race: 'Race', sex: 'Sex', face: 'Face And Race/Sex', voiceid: 'Voice',
-            outfit: 'Outfit', inventory: 'Carried Items', disposition: 'Disposition'};
+            outfit: 'Outfit', inventory: 'Carried Items', disposition: 'Disposition', location: 'Starting Location'};
         for (const [key, label] of Object.entries(lockNames)) {
             const wrap = document.createElement('label'), box = document.createElement('input');
             box.type = 'checkbox';
@@ -164,12 +324,29 @@ function createCharacterCreator(byId, send, back) {
             openAdvanced();
             inputs.npc_name.focus();
         });
-        // Basic only presents a prompt and a read-only view of the same draft edited in Advanced.
+        const descriptions = Object.create(null);
+
+        function locationsMap() {
+            return catalog?.locations && Object.keys(catalog.locations).length ? catalog.locations : FALLBACK_LOCATIONS;
+        }
+
+        // Basic presents a prompt and a read-only summary with portrait & outfit preview cards.
         function showReview() {
             review.hidden = !inputs.npc_name?.value.trim();
-            if (review.hidden) return;
+            if (review.hidden || !catalog || !recipe) return;
             const [race, sex, preset] = catalog.faces[recipe.face] || ['Missing Face', '', ''];
-            const outfit = get('outfit').value;
+            const outfitKey = get('outfit')?.value || '';
+            const locs = locationsMap();
+            const portraitCard = document.createElement('div');
+            portraitCard.className = 'cc-review-portrait';
+            portraitCard.append(buildPortraitVisual(recipe.face, catalog, false));
+            const zoomFaceBtn = button('Zoom Portrait', () => {
+                openZoom((inputs.npc_name.value || 'Portrait') + ' · ' + [race, sex, preset && 'Face ' + preset].filter(Boolean).join(' '),
+                    buildPortraitVisual(recipe.face, catalog, true), zoomFaceBtn);
+            });
+            zoomFaceBtn.className = 'cc-zoom-btn';
+            portraitCard.append(zoomFaceBtn);
+
             const bio = document.createElement('div');
             const add = (tag, text) => {
                 if (!text) return;
@@ -184,15 +361,29 @@ function createCharacterCreator(byId, send, back) {
             heading.append(name, edit);
             bio.append(heading);
             add('strong', [race, sex, preset && 'Face ' + preset, inputs.occupation.value].filter(Boolean).join(' · '));
+            if (recipe.location || recipe.destination || recipe.background) {
+                const locParts = [];
+                if (recipe.location) locParts.push('Start: ' + (locs[recipe.location] || recipe.location));
+                if (recipe.destination) locParts.push('Travel To: ' + (locs[recipe.destination] || recipe.destination));
+                if (recipe.background) locParts.push('Background Life On');
+                add('small', locParts.join(' · '));
+            }
             add('p', inputs.npc_static_bio.value);
             add('p', inputs.personality.value);
             if (inputs.goal.value) add('p', inputs.goal.value);
+
             const clothing = document.createElement('div');
             clothing.className = 'cc-current';
             const heading2 = document.createElement('small');
             heading2.textContent = 'Outfit';
-            clothing.append(heading2, catalog.outfits[outfit]?.[0] || 'Custom Outfit');
-            replaceContents(review, bio, clothing);
+            clothing.append(heading2, buildOutfitVisual(outfitKey, recipe, catalog, false));
+            const zoomOutfitBtn = button('Enlarge', () => {
+                openZoom(catalog.outfits[outfitKey]?.[0] || 'Custom Outfit',
+                    buildOutfitVisual(outfitKey, recipe, catalog, true), zoomOutfitBtn);
+            });
+            zoomOutfitBtn.className = 'cc-zoom-btn';
+            clothing.append(zoomOutfitBtn);
+            replaceContents(review, portraitCard, bio, clothing);
         }
         const setMode = isAdvanced => {
             root.classList.toggle('cc-basic', !isAdvanced);
@@ -291,6 +482,20 @@ function createCharacterCreator(byId, send, back) {
         const dirty = () => { discard = false; changed = true; status.textContent = 'Unsaved changes. Press Save to keep them.'; update(); };
 
         const sortedOutfits = () => Object.entries(catalog.outfits).sort((a, b) => a[1][0].localeCompare(b[1][0]));
+
+        function renderCurrentPreview() {
+            const holder = get('current');
+            if (!holder || !catalog || !recipe) return;
+            const outfitKey = get('outfit')?.value || '';
+            const label = outfitKey ? (catalog.outfits[outfitKey]?.[0] || 'Custom Outfit') : 'Custom Pieces';
+            replaceContents(holder, buildOutfitVisual(outfitKey, recipe, catalog, false));
+            const zoomBtn = button('Enlarge Preview', () => {
+                openZoom(label, buildOutfitVisual(outfitKey, recipe, catalog, true), zoomBtn);
+            });
+            zoomBtn.className = 'cc-zoom-btn';
+            holder.append(zoomBtn);
+        }
+
         function inventory() {
             const rows = recipe.items.map((row, index) => {
                 const item = catalog.items[row.id];
@@ -298,6 +503,12 @@ function createCharacterCreator(byId, send, back) {
                 const label = document.createElement('span');
                 label.textContent = item ? item[0] + ' · ' + (item[2] ? slots(item[2]) : item[1]) : 'Unavailable item · ' + row.id;
                 label.title = row.id;
+                if (descriptions[row.id]) {
+                    const desc = document.createElement('small');
+                    desc.className = 'cc-item-desc';
+                    desc.textContent = descriptions[row.id];
+                    label.append(desc);
+                }
                 if (!item) line.className = 'cc-unavailable';
                 const count = document.createElement('input');
                 count.type = 'number';
@@ -331,6 +542,7 @@ function createCharacterCreator(byId, send, back) {
             const worn = recipe.items.filter(row => row.equip).map(row => row.id).sort().join();
             get('outfit').value = sortedOutfits().find(([, [, pieces]]) => [...pieces].sort().join() === worn)?.[0] || '';
             get('default').hidden = get('outfit').value === suggestion;
+            renderCurrentPreview();
             if (get('results').childElementCount) search(offset).catch(report);
             get('total').textContent = recipe.items.length + (recipe.items.length === 1 ? ' item' : ' items') + ' (max 64)';
             update();
@@ -360,20 +572,50 @@ function createCharacterCreator(byId, send, back) {
             const query = get('search').value.trim().toLowerCase(), category = get('category').value, slot = Number(get('slot').value);
             const matches = Object.entries(catalog.items).filter(([key, item]) =>
                 (!category || item[1] === category) && (slot < 0 || item[2] & (1 << slot)) &&
-                (!query || item[0].toLowerCase().includes(query) || key.toLowerCase().startsWith(query)))
+                (!query || item[0].toLowerCase().includes(query) || key.toLowerCase().startsWith(query) ||
+                    (descriptions[key] && descriptions[key].toLowerCase().includes(query))))
                 .sort((a, b) => a[1][0].localeCompare(b[1][0]));
             offset = Math.max(0, Math.min(from, Math.max(0, matches.length - 1)));
             const shown = matches.slice(offset, offset + pageSize);
             get('summary').textContent = matches.length ? (offset + 1) + '–' + (offset + shown.length) + ' of ' + matches.length : 'No items found';
+            get('summary').parentElement.hidden = !matches.length;
             get('prev').disabled = offset === 0;
             get('next').disabled = offset + pageSize >= matches.length;
             replaceContents(get('results'), ...shown.map(([key, item]) => {
                 const line = document.createElement('div');
                 const info = document.createElement('span');
-                // Weight and value are shown only where the catalog knows them.
-                info.textContent = [item[0], item[2] ? slots(item[2]) : item[1], item[3] > 0 && item[3] + ' wt', item[4] > 0 && item[4] + ' caps']
+                const summaryText = [item[0], item[2] ? slots(item[2]) : item[1], item[3] > 0 && item[3] + ' wt', item[4] > 0 && item[4] + ' caps']
                     .filter(Boolean).join(' · ');
+                info.textContent = summaryText;
                 info.title = key;
+                const descEl = document.createElement('small');
+                descEl.className = 'cc-item-desc';
+                if (descriptions[key]) descEl.textContent = descriptions[key];
+                else descEl.hidden = true;
+                info.append(descEl);
+
+                const infoBtn = button('Info', async () => {
+                    if (descriptions[key]) {
+                        descEl.hidden = !descEl.hidden;
+                        return;
+                    }
+                    infoBtn.disabled = true;
+                    descEl.hidden = false;
+                    descEl.textContent = 'Loading item details...';
+                    try {
+                        const res = await request('catalog', {item: key});
+                        descriptions[key] = (typeof res?.description === 'string' && res.description.trim())
+                            ? res.description.trim()
+                            : summaryText + ' · Form ID: ' + key + ' (Fallout4.esm)';
+                    } catch {
+                        descriptions[key] = summaryText + ' · Form ID: ' + key + ' (Fallout4.esm)';
+                    } finally {
+                        infoBtn.disabled = false;
+                        descEl.textContent = descriptions[key];
+                    }
+                });
+                infoBtn.setAttribute('aria-label', 'Item info for ' + item[0]);
+
                 const add = equip => {
                     if (recipe.items.length >= 64) {
                         status.textContent = 'A character carries at most 64 different items.';
@@ -393,7 +635,7 @@ function createCharacterCreator(byId, send, back) {
                     dirty();
                     inventory();
                 };
-                line.append(info, button('Add', () => add(false)));
+                line.append(info, infoBtn, button('Carry', () => add(false)));
                 if (item[2]) {
                     line.append(button(conflict(item[2]) ? 'Use Instead' : 'Wear', () => {
                         // A replaced worn piece stays with the character, carried.
@@ -452,7 +694,7 @@ function createCharacterCreator(byId, send, back) {
                 }
                 const transfer = document.createElement('details');
                 transfer.className = 'cc-advanced';
-                transfer.innerHTML = '<summary>Import</summary><textarea aria-label="Character Export" placeholder="Paste a character export"></textarea>';
+                transfer.innerHTML = '<summary>Import</summary><textarea aria-label="Character Export" placeholder="Paste a SYNTH character export"></textarea>';
                 transfer.append(button('Load Into Form', () => {
                     try {
                         // Text that is not JSON gets the same what-to-do message as a wrong export.
@@ -473,17 +715,38 @@ function createCharacterCreator(byId, send, back) {
                 return;
             }
             const faces = Object.entries(catalog.faces).sort(([, a], [, b]) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]) || a[2] - b[2]);
-            recipe = JSON.parse(JSON.stringify(saved.recipe)) || {face: faces[0][0], disposition: 'neutral', protection: 'normal', items: []};
-            fields.innerHTML = '<legend>Appearance</legend><div class="cc-options"><label>Race<select data-race></select></label><label>Sex<select data-sex></select></label><label>Face<select data-face></select></label><button type="button" data-random>Random Face</button><label>Disposition<select data-disposition></select></label><label>Protection<select data-protection></select></label></div>' +
+            recipe = JSON.parse(JSON.stringify(saved.recipe)) || {face: faces[0][0], disposition: 'neutral', protection: 'normal', location: null, destination: null, background: false, items: []};
+            if (!('location' in recipe)) recipe.location = null;
+            if (!('destination' in recipe)) recipe.destination = null;
+            if (!('background' in recipe)) recipe.background = false;
+
+            fields.innerHTML = '<legend>Appearance</legend><div class="cc-preview">' +
+                '<div class="cc-options"><label>Race<select data-race></select></label><label>Sex<select data-sex></select></label><label>Face<select data-face></select></label><button type="button" data-random>Random Face</button><label>Disposition<select data-disposition></select></label><label>Protection<select data-protection></select></label></div>' +
+                '<div class="cc-faces" data-portraits role="group" aria-label="Face presets"></div>' +
+                '<div class="cc-current" data-current></div></div>' +
+                '<small>Colours and armor fit may vary slightly in Fallout 4.</small>' +
                 '<div class="cc-advanced"><h3>Outfit & Inventory</h3><div class="cc-actions"><select aria-label="Outfit" data-outfit></select><button type="button" data-default></button><button type="button" data-shuffle>Random Outfit</button><button type="button" data-clear>Clear Worn</button></div>' +
                 '<div class="cc-list" data-inventory></div><small data-total></small>' +
-                '<div class="cc-actions"><input data-search type="search" aria-label="Find items" placeholder="Name or ID" maxlength="100"><select data-category aria-label="Category"></select><select data-slot aria-label="Wearable slot"></select></div><div class="cc-actions"><button type="button" data-prev>Previous</button><span data-summary></span><button type="button" data-next>Next</button></div><div class="cc-list" data-results></div></div>';
+                '<div class="cc-actions"><input data-search type="search" aria-label="Find items" placeholder="Name, Armor, Weapons or Form ID" maxlength="100"><select data-category aria-label="Category"></select><select data-slot aria-label="Wearable slot"></select></div><div class="cc-actions"><button type="button" data-prev>Previous</button><span data-summary></span><button type="button" data-next>Next</button></div><div class="cc-list" data-results></div>' +
+                '<h3>Placement</h3><div class="cc-grid"><label>Start Location<select data-location></select></label><label>Travel To<select data-destination></select></label></div>' +
+                '<small>Choose a Commonwealth settlement or leave Near Player. Placement is fixed once saved.</small>' +
+                '<label class="cc-check"><input type="checkbox" data-background> Start Background Life When Spawned</label></div>';
+
             const races = [...new Set(faces.map(([, face]) => face[0]))];
             for (const [field, values] of Object.entries({race: races, disposition: ['neutral', 'friendly', 'hostile'], protection: ['normal', 'protected', 'essential']})) {
                 options(get(field), values.map(value => [value, value]));
             }
             const sexes = () => [...new Set(faces.filter(([, face]) => face[0] === get('race').value).map(([, face]) => face[1]))];
             const faceList = () => faces.filter(([, face]) => face[0] === get('race').value && face[1] === get('sex').value);
+            const selectFace = key => {
+                if (!catalog.faces[key]) return;
+                recipe.face = get('face').value = key;
+                for (const card of get('portraits').querySelectorAll('[data-face-key]')) {
+                    card.setAttribute('aria-pressed', String(card.dataset.faceKey === key));
+                }
+                renderCurrentPreview();
+                dirty();
+            };
             const refresh = () => {
                 const sex = get('sex').value;
                 options(get('sex'), sexes().map(value => [value, value]));
@@ -496,11 +759,23 @@ function createCharacterCreator(byId, send, back) {
                     get('face').add(option);
                 }
                 get('random').disabled = choices.length < 2;
-            };
-            const selectFace = key => {
-                if (!catalog.faces[key]) return;
-                recipe.face = get('face').value = key;
-                dirty();
+                replaceContents(get('portraits'), ...choices.map(([key, face]) => {
+                    const card = document.createElement('div');
+                    card.className = 'cc-face-card';
+                    const pickBtn = button('Face ' + face[2], () => selectFace(key));
+                    pickBtn.className = 'cc-face-pick';
+                    pickBtn.dataset.faceKey = key;
+                    pickBtn.title = face[0] + ' ' + face[1] + ' · Face ' + face[2] + ' · ' + key;
+                    pickBtn.setAttribute('aria-pressed', String(key === recipe.face));
+                    pickBtn.prepend(buildPortraitVisual(key, catalog, false));
+                    const zoomBtn = button('Zoom', () => {
+                        openZoom(face[0] + ' ' + face[1] + ' · Face ' + face[2], buildPortraitVisual(key, catalog, true), zoomBtn);
+                    });
+                    zoomBtn.className = 'cc-face-zoom';
+                    zoomBtn.setAttribute('aria-label', 'Enlarge Face ' + face[2]);
+                    card.append(pickBtn, zoomBtn);
+                    return card;
+                }));
             };
             const current = catalog.faces[recipe.face] || faces[0][1];
             get('race').value = current[0];
@@ -516,12 +791,26 @@ function createCharacterCreator(byId, send, back) {
                 if (choices.length) selectFace(pick(choices));
                 else status.textContent = 'Only one face for this selection.';
             };
-            for (const field of ['disposition', 'protection']) {
-                get(field).value = recipe[field];
-                get(field).onchange = () => { recipe[field] = get(field).value; dirty(); };
+
+            const locs = locationsMap();
+            const locEntries = Object.entries(locs).sort((a, b) => a[1].localeCompare(b[1]));
+            for (const field of ['location', 'destination']) {
+                options(get(field), [['', field === 'location' ? 'Near Player' : 'Stay Here'], ...locEntries.map(([key, name]) => [key, name, key])]);
+                if (recipe[field] && !locs[recipe[field]]) {
+                    const opt = new Option('Unavailable Settlement', recipe[field]);
+                    opt.title = recipe[field];
+                    get(field).add(opt);
+                }
+            }
+            for (const field of ['disposition', 'protection', 'location', 'destination']) {
+                get(field).value = recipe[field] || '';
+                get(field).onchange = () => { recipe[field] = get(field).value || null; dirty(); };
             }
             get('face').value = recipe.face;
             get('face').onchange = () => selectFace(get('face').value);
+            get('background').checked = !!recipe.background;
+            get('background').onchange = () => { recipe.background = get('background').checked; dirty(); };
+
             const recommend = () => {
                 const role = String(inputs.occupation?.value ?? saved.occupation ?? '').toLowerCase();
                 suggestion = suggestions.find(([pattern, key]) => catalog.outfits[key] && pattern.test(role))?.[1]
@@ -544,6 +833,9 @@ function createCharacterCreator(byId, send, back) {
                     if (key === 'goal') goalEdited = true;
                 }
                 recipe = result.creation;
+                if (!('location' in recipe)) recipe.location = null;
+                if (!('destination' in recipe)) recipe.destination = null;
+                if (!('background' in recipe)) recipe.background = false;
                 const face = catalog.faces[recipe.face] || current;
                 get('race').value = face[0];
                 refresh();
@@ -552,6 +844,9 @@ function createCharacterCreator(byId, send, back) {
                 get('face').value = recipe.face;
                 get('disposition').value = recipe.disposition;
                 get('protection').value = recipe.protection;
+                get('location').value = recipe.location || '';
+                get('destination').value = recipe.destination || '';
+                get('background').checked = !!recipe.background;
                 get('outfit').value = recipe.outfit && catalog.outfits[recipe.outfit] ? recipe.outfit : '';
                 recommend();
                 inventory();
@@ -599,6 +894,9 @@ function createCharacterCreator(byId, send, back) {
             if (missingItems().length) throw new Error('Remove unavailable items before saving.');
             if (recipe.items.some(row => !Number.isInteger(row.count) || row.count < 1 || row.count > (row.id === '00000F' ? 1000000 : 1000))) throw new Error('Check item quantities.');
             recipe.outfit = get('outfit').value || null;
+            recipe.location = get('location')?.value || null;
+            recipe.destination = get('destination')?.value || null;
+            recipe.background = !!get('background')?.checked;
             if (!id) {
                 const doc = {export_version: '1.0', creation: recipe};
                 if (Array.isArray(imported.goals)) doc.goals = imported.goals.slice(0, 8);

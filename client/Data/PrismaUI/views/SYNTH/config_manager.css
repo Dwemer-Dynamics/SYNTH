@@ -132,7 +132,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .mcm-slider { flex: 1 1 120px; min-width: 0; accent-color: var(--accent); }
 :where(.synth-mcm) .mcm-status-value { color: var(--accent); font-size: .8rem; }
 :where(.synth-mcm) .mcm-status-value.off { color: var(--muted); }
-/* CHIM 4's Server Address field: the address takes the row's width beside Save; the save outcome sits under it. */
+/* Server Address field: the address takes the row's width beside Save; the save outcome sits under it. */
 :where(.synth-mcm) .mcm-address { flex: 1 1 220px; min-width: 0; }
 :where(.synth-mcm) .mcm-address-note { color: var(--accent); }
 :where(.synth-mcm) .mcm-address-note.error { color: var(--error); }
@@ -249,7 +249,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm .npc-copy strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .synth-mcm .npc-copy small { display: block; color: var(--muted); margin-top: 5px; font-size: .72rem; }
 .synth-mcm #npc-grid [aria-pressed=true] { color: var(--accent); background: var(--active-fill); border-color: var(--accent); }
-/* Known NPC cards (settings.known.page.v3), as CHIM 4: portrait, name, role, profile and flags. */
+/* Known NPC cards (settings.known.page.v3): portrait, name, role, profile and flags. */
 .synth-mcm #npc-grid { --known-cards-ready: 1; }
 .synth-mcm .npc-card .npc-initial { position: relative; }
 .synth-mcm .npc-card .npc-initial img {
@@ -549,7 +549,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm input::placeholder { color: rgba(var(--fo-rgb), .55); }
 .synth-mcm .common-intro small, .synth-mcm #npcs-page .filter-field { font-size: .75rem; }
 
-/* ---- CHIM 4 layout parity (V202) ------------------------------------------------------------------
+/* ---- Layout polish (V202) ------------------------------------------------------------------------
    Refresh sits in the header, an empty status row is hidden, the NPC count joins the paging bar and
    the MCM question is centred over a dimmed window. */
 .synth-mcm .header-actions { display: flex; align-items: center; gap: 8px; }
@@ -575,7 +575,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 /* An action row has one button; it lines up with the Default column. */
 .synth-mcm .mcm-control > .button:only-child { flex: none; min-width: 72px; margin-left: auto; }
 .synth-mcm #open-utilities { justify-self: end; }
-/* Profiles: the list and the detail scroll on their own, like the CHIM 4 sidebar and editor. */
+/* Profiles: the list and the detail scroll on their own, like a split sidebar and editor. */
 @media (min-width: 721px) and (min-height: 501px) {
     .synth-mcm #profiles-page:not([hidden]) { grid-template-rows: minmax(0, 1fr); align-items: stretch; overflow: hidden; }
     .synth-mcm #profiles-page > .settings-section:first-child { display: flex; flex-direction: column; min-height: 0; }
@@ -589,7 +589,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 }
 .synth-mcm #profile-detail > .button { margin: 4px 8px 8px 0; }
 .synth-mcm #profile-detail > .global-pages { margin: 0 0 10px; }
-/* Profile editor: CHIM 4's New/Delete sidebar, Profile, Connectors and Overrides cards, Save bar. */
+/* Profile editor: New/Delete sidebar, Presets bar, Profile, Inline Connectors and Overrides cards, Save bar. */
 .synth-mcm .profile-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 9px; }
 .synth-mcm .button.danger { border-color: var(--error); color: var(--error); }
 .synth-mcm .button.danger:is(:hover, :focus):enabled { background: var(--error); border-color: var(--error); color: var(--fo-ink); }
@@ -629,7 +629,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 @media (max-width: 950px) {
     .synth-mcm .profile-core-grid, .synth-mcm .override-field { grid-template-columns: minmax(0, 1fr); }
 }
-/* NPC editor: CHIM 4's header, six-slot tab bar, Roleplay and Details fields and Refresh/Close/Save footer. */
+/* NPC editor: header with portrait, tab bar, Roleplay/Details/Actions/Schedules/History and footer. */
 .synth-mcm #npc-editor {
     --npc-editor-ready: 1;
     z-index: 700;
@@ -682,6 +682,102 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm .history-inject { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .synth-mcm .history-paging:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 10px; color: var(--muted); font-size: .8rem; }
 .synth-mcm .history-inject .npc-field { margin-bottom: 0; }
-.synth-mcm .history-filter { max-width: 280px; }
+.synth-mcm .history-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.synth-mcm .history-filter { flex: 1 1 220px; max-width: 280px; margin-bottom: 0; }
 .synth-mcm .history-filter select { width: 100%; padding: 6px 8px; }
 .synth-mcm .npc-history-time { margin-right: 8px; color: var(--muted); font-size: .72rem; }
+
+/* Dynamic Global Settings catalog: Custom badges, per-setting Default reset, inline connectors, help tips. */
+.synth-mcm .changed-mark {
+    display: inline-block;
+    margin-left: 7px;
+    padding: 1px 6px;
+    border: 1px solid var(--accent-soft);
+    background: var(--active-fill);
+    color: var(--fo);
+    font-size: .66rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    vertical-align: middle;
+}
+.synth-mcm .global-setting-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 10px;
+}
+.synth-mcm .global-setting-row .global-setting-main { display: grid; gap: 4px; min-width: 0; }
+.synth-mcm .global-setting-row .global-setting-label {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+    color: var(--text); font-size: .8rem; font-weight: 600;
+}
+.synth-mcm .global-setting-row[data-help] .global-setting-label {
+    cursor: help; text-decoration: underline dotted; text-underline-offset: 4px;
+}
+.synth-mcm .global-setting-controls { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.synth-mcm .global-setting-controls > :first-child { flex: 1 1 auto; min-width: 0; }
+.synth-mcm .global-reset-btn { flex: none; min-width: 64px; }
+.synth-mcm .save-note { margin-right: auto; color: var(--muted); font-size: .78rem; }
+.synth-mcm .save-note.ok { color: var(--fo); }
+.synth-mcm .save-note.error { color: var(--error); }
+
+/* Profile Presets bar, Inline Connector grid, and per-override Copy To All. */
+.synth-mcm .profile-preset-row {
+    display: grid;
+    grid-template-columns: auto minmax(160px, 1fr) auto;
+    align-items: center;
+    gap: 8px 10px;
+    margin-bottom: 10px;
+    padding: 10px 11px;
+    border: 1px solid var(--line);
+    background: var(--panel-raised);
+}
+.synth-mcm .profile-preset-label {
+    color: var(--fo);
+    font-size: .76rem;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.synth-mcm .profile-preset-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.synth-mcm .profile-preset-row .profile-action-box,
+.synth-mcm .profile-preset-status { grid-column: 1 / -1; margin: 0; }
+.synth-mcm .profile-preset-status { color: var(--muted); font-size: .76rem; }
+.synth-mcm .profile-preset-status.ok { color: var(--fo); }
+.synth-mcm .profile-preset-status.error { color: var(--error); }
+.synth-mcm .connector-selection-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.synth-mcm .connector-selection-grid .field {
+    margin-bottom: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-soft);
+}
+.synth-mcm .override-copy-btn { justify-self: start; margin-top: 2px; }
+.synth-mcm .override-actions-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 950px) {
+    .synth-mcm .profile-preset-row { grid-template-columns: minmax(0, 1fr); }
+    .synth-mcm .connector-selection-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* NPC Editor portrait, conflict pills, and inline action status. */
+.synth-mcm .npc-editor-portrait { position: relative; }
+.synth-mcm .npc-editor-portrait img.npc-portrait-image {
+    position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+    object-fit: cover; object-position: center 20%;
+}
+.synth-mcm .npc-pill.warn { border-color: var(--error); color: var(--error); }
+.synth-mcm .npc-schedule-conflict { color: var(--error); font-size: .78rem; }
+.synth-mcm .npc-schedule-detail { color: var(--muted); font-size: .8rem; line-height: 1.4; }
+.synth-mcm #npc-move-status.ok { color: var(--fo); }
+.synth-mcm #npc-move-status.error { color: var(--error); }
+
+/* MCM Send All Factions note & granular activation selects. */
+.synth-mcm .mcm-field-note { grid-column: 1 / -1; margin: 2px 0 0; color: var(--muted); font-size: .76rem; }
+.synth-mcm .mcm-field-note.ok { color: var(--fo); }
+.synth-mcm .mcm-field-note.error { color: var(--error); }

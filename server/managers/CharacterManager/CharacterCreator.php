@@ -46,6 +46,40 @@ final class CharacterCreator
     private const CAPS = '00000F';
     private const DISPOSITIONS = ['neutral', 'friendly', 'hostile'];
     private const PROTECTIONS = ['normal', 'protected', 'essential'];
+    /** Curated Commonwealth settlements and landmarks available for Start Location and Travel To. */
+    public const COMMONWEALTH_LOCATIONS = [
+        'sanctuary_hills' => 'Sanctuary Hills',
+        'red_rocket' => 'Red Rocket Truck Stop',
+        'abernathy_farm' => 'Abernathy Farm',
+        'diamond_city' => 'Diamond City Market',
+        'goodneighbor' => 'Goodneighbor',
+        'bunker_hill' => 'Bunker Hill',
+        'vault_81' => 'Vault 81',
+        'covenant' => 'Covenant',
+        'the_castle' => 'The Castle',
+        'starlight_drive_in' => 'Starlight Drive-In',
+        'tenpines_bluff' => 'Tenpines Bluff',
+        'graygarden' => 'Graygarden',
+        'oberland_station' => 'Oberland Station',
+        'hangmans_alley' => 'Hangmans Alley',
+        'the_slog' => 'The Slog',
+        'finch_farm' => 'Finch Farm',
+        'county_crossing' => 'County Crossing',
+        'nordhagen_beach' => 'Nordhagen Beach',
+        'taffington_boathouse' => 'Taffington Boathouse',
+        'greentop_nursery' => 'Greentop Nursery',
+        'outpost_zimonja' => 'Outpost Zimonja',
+        'sunshine_tidings' => 'Sunshine Tidings Co-op',
+        'egret_tours_marina' => 'Egret Tours Marina',
+        'jamaica_plain' => 'Jamaica Plain',
+        'somerville_place' => 'Somerville Place',
+        'warwick_homestead' => 'Warwick Homestead',
+        'spectacle_island' => 'Spectacle Island',
+        'kingsport_lighthouse' => 'Kingsport Lighthouse',
+        'croup_manor' => 'Croup Manor',
+        'coastal_cottage' => 'Coastal Cottage',
+        'murkwater' => 'Murkwater Construction Site',
+    ];
     // Profile text the creator writes, with the longest text kept, in characters.
     private const TEXT = ['occupation' => 255, 'npc_static_bio' => 4000, 'personality' => 4000, 'speechstyle' => 4000, 'goal' => 4000];
     private const SPAWN_TIMEOUT_MS = 6000;
@@ -115,7 +149,9 @@ final class CharacterCreator
 
         return match ($input['operation']) {
             'list' => ['profiles' => CharacterCreation::listFor($load['playthrough_id'], 500)],
-            'catalog' => $catalog,
+            'catalog' => is_string($body['item'] ?? null)
+                ? self::itemDescription($body['item'], $catalog)
+                : $catalog,
             'state' => $this->state(self::id($body), $load),
             'generate' => $this->queueDraft($body, $catalog, $load),
             'generate_status' => self::draftStatus($body, $load),
@@ -156,7 +192,41 @@ final class CharacterCreator
         $categories = array_values(array_unique(array_map(static fn (array $item): string => (string) $item[1], self::$resource['items'])));
         sort($categories);
 
-        return self::$resource + ['categories' => $categories, 'voices' => $voices];
+        return self::$resource + [
+            'categories' => $categories,
+            'voices' => $voices,
+            'locations' => self::COMMONWEALTH_LOCATIONS,
+        ];
+    }
+
+    /** Return a human-readable description for a single catalog item (used by the Info button). */
+    public static function itemDescription(string $itemId, array $catalog): array
+    {
+        $item = $catalog['items'][$itemId] ?? null;
+        if (!is_array($item)) {
+            return ['description' => 'Item not found in the Commonwealth catalog.'];
+        }
+        $name = (string) ($item[0] ?? $itemId);
+        $category = (string) ($item[1] ?? 'Item');
+        $mask = (int) ($item[2] ?? 0);
+        $weight = isset($item[3]) && is_numeric($item[3]) ? (float) $item[3] : 0.0;
+        $value = isset($item[4]) && is_numeric($item[4]) ? (int) $item[4] : 0;
+        if (isset($item[5]) && is_string($item[5]) && trim($item[5]) !== '') {
+            return ['description' => trim($item[5])];
+        }
+        $parts = ["{$name} ({$category})"];
+        if ($mask > 0) {
+            $parts[] = 'Wearable apparel/armor piece';
+        }
+        if ($weight > 0) {
+            $parts[] = sprintf('Weight: %s', rtrim(rtrim(number_format($weight, 2, '.', ''), '0'), '.'));
+        }
+        if ($value > 0) {
+            $parts[] = sprintf('Base value: %d caps', $value);
+        }
+        $parts[] = "Form ID: {$itemId} (Fallout4.esm)";
+
+        return ['description' => implode(' · ', $parts)];
     }
 
     /** @param array{playthrough_id: string, session_id: string} $load @return array<string, mixed> */
@@ -193,6 +263,22 @@ final class CharacterCreator
         if ($outfit !== null && (!is_string($outfit) || !isset($catalog['outfits'][$outfit]))) {
             throw new DomainException('That outfit is not in the catalog.');
         }
+        $locations = $catalog['locations'] ?? self::COMMONWEALTH_LOCATIONS;
+        $location = $recipe['location'] ?? null;
+        if ($location === '') {
+            $location = null;
+        }
+        if ($location !== null && (!is_string($location) || !isset($locations[$location]))) {
+            throw new DomainException('Choose a valid Commonwealth start location.');
+        }
+        $destination = $recipe['destination'] ?? null;
+        if ($destination === '') {
+            $destination = null;
+        }
+        if ($destination !== null && (!is_string($destination) || !isset($locations[$destination]))) {
+            throw new DomainException('Choose a valid Commonwealth travel destination.');
+        }
+        $background = (bool) ($recipe['background'] ?? false);
         $items = [];
         $slots = 0;
         foreach ($recipe['items'] as $row) {
@@ -213,8 +299,16 @@ final class CharacterCreator
             $items[$id] = ['id' => $id, 'count' => $count, 'equip' => $equip];
         }
 
-        return ['face' => $recipe['face'], 'disposition' => $recipe['disposition'], 'protection' => $recipe['protection'],
-            'outfit' => $outfit, 'items' => array_values($items)];
+        return [
+            'face' => $recipe['face'],
+            'disposition' => $recipe['disposition'],
+            'protection' => $recipe['protection'],
+            'outfit' => $outfit,
+            'location' => $location,
+            'destination' => $destination,
+            'background' => $background,
+            'items' => array_values($items),
+        ];
     }
 
     /** @param array{playthrough_id: string, session_id: string} $load @return array<string, mixed> */

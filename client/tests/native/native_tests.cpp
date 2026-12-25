@@ -2805,6 +2805,109 @@ void test_p2_c1_prisma_settings_version_and_catalog_order() {
     CHECK(saw_npc_types_section);
 }
 
+struct ExtendedStubPrismaSettingsStore {
+    synth::config::Config current{};
+    std::map<std::string, double> extended{};
+    struct AddressSave { bool saved{}; std::string notice; };
+    std::string last_server_target;
+    std::string last_server_body;
+    std::string server_response{R"({"ok":true,"presets":[{"id":1,"name":"Combat"}]})"};
+
+    ExtendedStubPrismaSettingsStore() {
+        for (const auto& row : synth::ui::extended_settings) {
+            extended.emplace(std::string{row.section} + "." + std::string{row.key}, row.default_value);
+        }
+    }
+    std::vector<synth::ui::PrismaSettings::Device> devices() const { return {}; }
+    int lock() const noexcept { return 0; }
+    synth::config::Config load() const { return current; }
+    synth::config::Config defaults() const { return {}; }
+    std::map<std::string, double> load_extended() const { return extended; }
+    AddressSave save_address(const std::string&) { return {false, {}}; }
+    template<class Live>
+    std::string commit(const synth::ui::Setting& row, const std::string& text,
+                       const synth::ui::HotkeyBinding*, Live, synth::config::Config& out) {
+        synth::config::detail::apply(current, row.section, row.key, text);
+        out = current;
+        return {};
+    }
+    template<class Live>
+    std::string commit_extended(const synth::ui::ExtendedSetting& row, double value, Live,
+                                std::map<std::string, double>& out) {
+        extended[std::string{row.section} + "." + std::string{row.key}] = value;
+        out = extended;
+        return {};
+    }
+    template<class Live>
+    synth::ui::PrismaSettings::ServerReply server_call(std::string_view target, std::string_view body, Live) {
+        last_server_target = std::string{target};
+        last_server_body = std::string{body};
+        return {true, 200, server_response};
+    }
+};
+
+void test_p5_prisma_settings_extended_and_server_proxy() {
+    using namespace synth::ui;
+    namespace json = synth::json;
+
+    const PrismaSettings::PageToken page{7, 2};
+    PrismaSettings settings{page, true};
+    ExtendedStubPrismaSettingsStore store{};
+    auto live = [&]() -> std::optional<PrismaSettings::PageToken> { return page; };
+
+    // 1. Initial snapshot includes all 22 extended settings.
+    const auto initRaw = settings.dispatch("", store, live, true);
+    CHECK(!initRaw.empty());
+    const auto initDoc = json::parse(initRaw);
+    CHECK(initDoc.find("outcome")->as_string() == "ok");
+    const auto* extObj = initDoc.find("extended");
+    CHECK(extObj != nullptr && extObj->is_object() && extObj->as_object().size() == extended_settings.size());
+    CHECK(extObj->find("AutoActivate.Humanoids")->as_double() == 0.0);
+    CHECK(extObj->find("Seat.SearchRadius")->as_double() == 1400.0);
+    CHECK(extObj->find("Perception.Enabled")->as_bool() == true);
+
+    // 2. setExt persists an extended MCM setting and increments revision.
+    const auto setExtRaw = settings.dispatch(
+        R"({"schema":1,"opening":"7","generation":"2","request":1,"revision":"1","op":"setExt","setting":"AutoActivate.Synths","value":0})",
+        store, live, true);
+    const auto setExtDoc = json::parse(setExtRaw);
+    CHECK(setExtDoc.find("outcome")->as_string() == "ok");
+    CHECK(setExtDoc.find("revision")->as_string() == "2");
+    CHECK(setExtDoc.find("extended")->find("AutoActivate.Synths")->as_double() == 0.0);
+
+    // 3. Cross-table hotkey conflict: bind core Hotkeys.TalkToNPC to scan 35 (H), then reject Hotkeys.Interact = 35.
+    const auto bindCoreRaw = settings.dispatch(
+        R"({"schema":1,"opening":"7","generation":"2","request":2,"revision":"2","op":"set","setting":"Hotkeys.TalkToNPC","value":35})",
+        store, live, true);
+    CHECK(json::parse(bindCoreRaw).find("outcome")->as_string() == "ok");
+
+    const auto conflictRaw = settings.dispatch(
+        R"({"schema":1,"opening":"7","generation":"2","request":3,"revision":"3","op":"setExt","setting":"Hotkeys.Interact","value":35})",
+        store, live, true);
+    const auto conflictDoc = json::parse(conflictRaw);
+    CHECK(conflictDoc.find("outcome")->as_string() == "error");
+    CHECK(conflictDoc.find("code")->as_string() == "conflict");
+
+    // 4. defaultExt restores declared default.
+    const auto resetExtRaw = settings.dispatch(
+        R"({"schema":1,"opening":"7","generation":"2","request":4,"revision":"4","op":"defaultExt","setting":"AutoActivate.Synths"})",
+        store, live, true);
+    const auto resetExtDoc = json::parse(resetExtRaw);
+    CHECK(resetExtDoc.find("outcome")->as_string() == "ok");
+    CHECK(resetExtDoc.find("extended")->find("AutoActivate.Synths")->as_double() == 1.0);
+
+    // 5. Server proxy op routes to /api/v1/settings/catalog, increments revision, and returns parsed serverData.
+    const auto srvRaw = settings.dispatch(
+        R"({"schema":1,"opening":"7","generation":"2","request":5,"revision":"5","op":"server","payload":{"op":"profile.presets"}})",
+        store, live, true);
+    const auto srvDoc = json::parse(srvRaw);
+    CHECK(srvDoc.find("outcome")->as_string() == "ok");
+    CHECK(srvDoc.find("revision")->as_string() == "6");
+    CHECK(srvDoc.find("op")->as_string() == "server");
+    CHECK(store.last_server_target == "/api/v1/settings/catalog");
+    CHECK(srvDoc.find("serverData")->find("presets")->as_array().size() == 1);
+}
+
 void test_p2_c2_plugin_sync_external_api_v5_and_allowlist() {
     using namespace synth;
 
@@ -3572,6 +3675,7 @@ int main() {
         test_a107_5_parity_pack();
         test_a108_4_vr_talking_objects_and_diary_audio();
         test_p2_c1_prisma_settings_version_and_catalog_order();
+        test_p5_prisma_settings_extended_and_server_proxy();
         test_p2_c2_plugin_sync_external_api_v5_and_allowlist();
         test_p3_c1_client_polish_and_lifecycle();
         test_fo11_merchant_stock();

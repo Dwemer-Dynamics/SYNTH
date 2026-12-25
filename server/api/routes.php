@@ -44,6 +44,7 @@ $synthApiRoutes = [
     'settings/favorites' => [['GET', 'POST'], 'settings/favorites.php'],
     ...(is_file(__DIR__ . '/v1/settings/star.php') ? ['settings/star' => [['POST'], 'settings/star.php']] : []),
     'settings/globals' => [['POST'], 'settings/globals.php'],
+    'settings/catalog' => [['POST'], 'settings/catalog.php'],
     'settings/profiles' => [['POST'], 'settings/profiles.php'],
     'settings/known' => [['POST'], 'settings/known.php'],
     'bgl/page' => [['POST'], 'bgl/page.php'],

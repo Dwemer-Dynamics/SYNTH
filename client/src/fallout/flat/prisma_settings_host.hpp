@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include <windows.h>
@@ -104,12 +105,21 @@ inline std::optional<std::string> take(Page page) {
     return std::exchange(reply, std::nullopt);
 }
 
-// Never hold the mailbox lock during device discovery, registry calls or persistence.
+// Never hold the mailbox lock during device discovery, registry calls, HTTP calls or persistence.
+// Server catalog proxy operations are offloaded to a Windows threadpool callback when running on
+// the render thread so network I/O never stalls rendering.
 template<class Store>
 void dispatch() noexcept {
     static std::optional<Bridge> bridge;
     static std::optional<Page> current;
+    struct AsyncServerJob {
+        std::string raw;
+        std::chrono::steady_clock::time_point expires;
+        std::optional<bool> ready;
+        bool reg_ready{};
+    };
     std::unique_lock lock{mutex};
+    if (busy) return;
     for (;;) {
         if (current != focused) {
             if (bridge) bridge->retire();
@@ -135,6 +145,37 @@ void dispatch() noexcept {
         auto raw = std::move(*pending);
         pending.reset();
         busy = true;
+        const bool is_server_op = raw.find(R"("op":"server")") != std::string::npos;
+        if (is_server_op && owner.load() == Owner::render) {
+            auto* job = new (std::nothrow) AsyncServerJob{std::move(raw), expires, ready, registry_ready};
+            if (!job) {
+                busy = false;
+                focused.reset();
+                return;
+            }
+            const auto submitted = TrySubmitThreadpoolCallback(
+                [](PTP_CALLBACK_INSTANCE, void* ctx) noexcept {
+                    std::unique_ptr<AsyncServerJob> task{static_cast<AsyncServerJob*>(ctx)};
+                    Store store{task->reg_ready};
+                    auto data = bridge->dispatch(task->raw, store, [expires = task->expires]() -> std::optional<Page> {
+                        const auto page = live();
+                        return std::chrono::steady_clock::now() < expires ? page : std::nullopt;
+                    }, task->ready);
+                    std::scoped_lock done_lock{mutex};
+                    busy = false;
+                    if (current == focused) {
+                        if (!bridge->active()) focused.reset();
+                        else reply.emplace(std::move(data));
+                    }
+                },
+                job, nullptr);
+            if (!submitted) {
+                delete job;
+                busy = false;
+                focused.reset();
+            }
+            return;
+        }
         lock.unlock();
         Store store{registry_ready};
         // A delayed worker must recheck this command's original deadline before each mutation.
