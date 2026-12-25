@@ -11,11 +11,10 @@
 require_once dirname(__DIR__, 3).'/lib' . '/../lib/autoload.php';
 function synthBackgroundProcessorPort(): int
 {
-    // CHIM owns 12345 and Stobe owns 12346. Keep SYNTH isolated so
-    // one server cannot mistake another server's worker for its own.
-    // Dialectic owns 12347; SYNTH must not mistake its sibling's listener for its own manager.
-    $configuredPort = (int)(getenv('SYNTH_BACKGROUND_PORT') ?: 12348);
-    return ($configuredPort >= 1 && $configuredPort <= 65535) ? $configuredPort : 12348;
+    // Keep SYNTH's supervisor heartbeat inside its dedicated 8110-8119 block (8113)
+    // so it never collides with sibling DwemerDistro services.
+    $configuredPort = (int)(getenv('SYNTH_BACKGROUND_PORT') ?: 8113);
+    return ($configuredPort >= 1 && $configuredPort <= 65535) ? $configuredPort : 8113;
 }
 
 function synthBackgroundProcessorStartScriptPath(): string

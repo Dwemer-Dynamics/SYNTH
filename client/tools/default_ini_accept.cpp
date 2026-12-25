@@ -38,7 +38,7 @@ constexpr auto SAMPLE_DEFAULTS =
     "; SYNTH settings.\n"
     "[Server]\n"
     "; Server address.\n"
-    "BaseUrl=http://127.0.0.1:8087/synth/\n"
+    "BaseUrl=http://127.0.0.1:8110/synth/\n"
     "; Remote example.\n"
     ";AllowRemote=true\n"
     "\n"
@@ -62,10 +62,10 @@ int main() {
 
     // 1. Existing values in any case are kept byte-for-byte; missing keys and sections are added.
     const std::string player =
-        "[Server]\r\nBaseUrl=https://synth.lan:8087/synth/\r\n\r\n[autoactivate]\r\n childrenmode = 2\r\n";
+        "[Server]\r\nBaseUrl=https://synth.lan:8110/synth/\r\n\r\n[autoactivate]\r\n childrenmode = 2\r\n";
     expect(
         DefaultIni::addMissingKeys(player, SAMPLE_DEFAULTS, added) ==
-            "[Server]\r\nBaseUrl=https://synth.lan:8087/synth/\r\n\r\n[autoactivate]\r\n childrenmode = 2\r\n"
+            "[Server]\r\nBaseUrl=https://synth.lan:8110/synth/\r\n\r\n[autoactivate]\r\n childrenmode = 2\r\n"
             "Enabled=true\r\n\r\n[NewSection]\r\n; A later setting.\r\nThing=1\r\n",
         "missing keys added with CRLF, existing values kept");
     expect(added == std::vector<std::string>{"AutoActivate.Enabled", "NewSection.Thing"},
@@ -78,7 +78,7 @@ int main() {
         DefaultIni::addMissingKeys(lf, SAMPLE_DEFAULTS, added) ==
             "[AutoActivate]\n;ChildrenMode=0\nEnabled=false\n; 0 = Auto, 1 = Manual (default), 2 = Off.\n"
             "ChildrenMode=1\n\n[NewSection]\nThing=2\n\n[Server]\n; Server address.\n"
-            "BaseUrl=http://127.0.0.1:8087/synth/\n; Remote example.\n;AllowRemote=true\n",
+            "BaseUrl=http://127.0.0.1:8110/synth/\n; Remote example.\n;AllowRemote=true\n",
         "commented key treated as missing, new section copied whole, LF kept");
     expect(added == std::vector<std::string>{"Server.BaseUrl", "AutoActivate.ChildrenMode"},
            "added keys in default file order");
@@ -131,7 +131,7 @@ int main() {
     }
     expect(created == expectedCrlf, "created SYNTH.ini matches embedded default");
     const auto parsedDefaults = synth::config::load(iniPath);
-    expect(parsedDefaults.server.base_url == "http://127.0.0.1:8087/synth/", "default BaseUrl parsed");
+    expect(parsedDefaults.server.base_url == "http://127.0.0.1:8110/synth/", "default BaseUrl parsed");
     expect(parsedDefaults.activation.children_mode == ChildActivationMode::manual, "default ChildrenMode is Manual (1)");
     expect(parsedDefaults.audio.interior_dropoff_percent == 70, "default interior dropoff is 70");
     expect(parsedDefaults.audio.exterior_dropoff_percent == 70, "default exterior dropoff is 70");
@@ -148,7 +148,7 @@ int main() {
     const auto merged = readFile(iniPath);
     expect(merged.starts_with("[Server]\r\nBaseUrl=http://127.0.0.1:8085/synth/\r\n"),
            "existing BaseUrl preserved byte-for-byte");
-    expect(merged.find("\nBaseUrl=http://127.0.0.1:8087") == std::string::npos,
+    expect(merged.find("\nBaseUrl=http://127.0.0.1:8110") == std::string::npos,
            "default BaseUrl not duplicated");
     expect(merged.find("\r\nChildrenMode=2\r\n") != std::string::npos,
            "existing ChildrenMode preserved");

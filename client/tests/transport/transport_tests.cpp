@@ -465,7 +465,7 @@ void test_a_hint_wakes_the_poll_through_the_channel() {
         logs.emplace_back(line);
     }};
     const auto seen = signal.epoch();
-    channel.start("127.0.0.1", 8091);
+    channel.start("127.0.0.1", 8111);
     // A wake before the welcome is not trusted; the welcome itself wakes once (state may have changed while down).
     connection->push(wake_frame);
     connection->push(welcome_frame);
@@ -493,7 +493,7 @@ void test_absent_channel_leaves_polling_unchanged() {
     std::atomic_int logged{};
     NotifyChannel channel{transport, signal, [&](std::string_view) { ++logged; }, {1ms, 4ms}};
     const auto seen = signal.epoch();
-    channel.start("127.0.0.1", 8091);
+    channel.start("127.0.0.1", 8111);
     CHECK(eventually([&] { return transport.attempts().size() >= 4; }));
     CHECK(signal.epoch() == seen);
     CHECK(!signal.connected());
@@ -518,7 +518,7 @@ void test_reconnect_backs_off_and_does_not_spin() {
     FakeTransport transport;
     WakeSignal signal;
     NotifyChannel channel{transport, signal, {}, {20ms, 80ms}};
-    channel.start("127.0.0.1", 8091);
+    channel.start("127.0.0.1", 8111);
     std::this_thread::sleep_for(450ms);
     channel.stop();
     const auto attempts = transport.attempts();
@@ -536,7 +536,7 @@ void test_a_connection_that_never_welcomes_does_not_reset_the_backoff() {
     }
     WakeSignal signal;
     NotifyChannel channel{transport, signal, {}, {20ms, 80ms}};
-    channel.start("127.0.0.1", 8091);
+    channel.start("127.0.0.1", 8111);
     CHECK(eventually([&] { return transport.attempts().size() >= 4; }));
     channel.stop();
     const auto attempts = transport.attempts();
@@ -555,7 +555,7 @@ void test_a_dropped_channel_returns_to_plain_polling_and_reconnects() {
     WakeSignal signal;
     std::atomic_int logged{};
     NotifyChannel channel{transport, signal, [&](std::string_view) { ++logged; }, {5ms, 20ms}};
-    channel.start("127.0.0.1", 8091);
+    channel.start("127.0.0.1", 8111);
     first->push(welcome_frame);
     CHECK(eventually([&] { return signal.connected(); }));
     first->close_remote();
@@ -573,7 +573,7 @@ void test_stop_ends_a_blocked_receive_and_shutdown_refuses_restart() {
     transport.queue(connection);
     WakeSignal signal;
     NotifyChannel channel{transport, signal, {}, {5ms, 20ms}};
-    channel.start("127.0.0.1", 8091);
+    channel.start("127.0.0.1", 8111);
     connection->push(welcome_frame);
     CHECK(eventually([&] { return signal.connected(); }));
     const auto started = Clock::now();
@@ -582,7 +582,7 @@ void test_stop_ends_a_blocked_receive_and_shutdown_refuses_restart() {
     CHECK(!signal.connected());
     channel.shutdown();
     const auto attempts = transport.attempts().size();
-    channel.start("127.0.0.1", 8091);
+    channel.start("127.0.0.1", 8111);
     std::this_thread::sleep_for(30ms);
     CHECK(transport.attempts().size() == attempts);
 }
@@ -639,7 +639,7 @@ void test_the_channel_binds_rpc_after_the_welcome_and_answers_requests() {
     WakeSignal signal;
     NotifyChannel channel{transport, signal};
     channel.set_rpc(RpcBinding{"session:flat:test", rpc_token, basic_rpc_methods({"0.1.0", "flat", "1.11.0"}).handler()});
-    channel.start("127.0.0.1", 8091);
+    channel.start("127.0.0.1", 8111);
     // A request before the welcome and before the hello_ack is never answered.
     connection->push(ping_request_frame);
     connection->push(welcome_frame);
@@ -668,7 +668,7 @@ void test_without_a_binding_the_channel_never_sends() {
     transport.queue(connection);
     WakeSignal signal;
     NotifyChannel channel{transport, signal};
-    channel.start("127.0.0.1", 8091);
+    channel.start("127.0.0.1", 8111);
     connection->push(welcome_frame);
     CHECK(eventually([&] { return signal.connected(); }));
     connection->push(hello_ack_frame);
@@ -935,7 +935,7 @@ void test_a_slow_game_read_never_stops_wake_hints() {
     };
     channel.set_rpc(RpcBinding{"session:flat:test", rpc_token,
                                game_rpc_methods({"0.1.0", "flat", "1.11.0"}, {"session:flat:test", stuck, nullptr, {}}).handler()});
-    channel.start("127.0.0.1", 8091);
+    channel.start("127.0.0.1", 8111);
     connection->push(welcome_frame);
     CHECK(eventually([&] { return connection->sent().size() == 1; }));
     connection->push(hello_ack_frame);
@@ -1015,14 +1015,14 @@ void test_p2_c2_http_origin_patch_and_plugin_client() {
     CHECK(http_method_name(HttpMethod::patch) == "PATCH");
     CHECK(http_method_name(HttpMethod::delete_) == "DELETE");
 
-    CHECK(server_origin_from_base_url("http://127.0.0.1:8087/synth/") == "http://127.0.0.1:8087");
+    CHECK(server_origin_from_base_url("http://127.0.0.1:8110/synth/") == "http://127.0.0.1:8110");
     CHECK(server_origin_from_base_url("http://example.com:80/synth/") == "http://example.com");
     CHECK(server_origin_from_base_url("https://example.com:443/synth/") == "https://example.com");
     CHECK(server_origin_from_base_url("https://SYNTH.Local:8443/synth/") == "https://synth.local:8443");
-    CHECK(server_origin_from_base_url("http://[::1]:8087/synth/") == "http://[::1]:8087");
+    CHECK(server_origin_from_base_url("http://[::1]:8110/synth/") == "http://[::1]:8110");
     CHECK(server_origin_from_base_url("https://[::1]:443/synth/") == "https://[::1]");
-    CHECK(server_origin_from_base_url("http://user:pass@127.0.0.1:8087/synth/").empty());
-    CHECK(server_origin_from_base_url("ftp://127.0.0.1:8087/synth/").empty());
+    CHECK(server_origin_from_base_url("http://user:pass@127.0.0.1:8110/synth/").empty());
+    CHECK(server_origin_from_base_url("ftp://127.0.0.1:8110/synth/").empty());
     CHECK(server_origin_from_base_url("http://127.0.0.1:0/synth/").empty());
     CHECK(server_origin_from_base_url("http://127.0.0.1:70000/synth/").empty());
 

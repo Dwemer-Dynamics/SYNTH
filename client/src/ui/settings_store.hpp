@@ -94,7 +94,7 @@ struct AddressSave { bool saved{}; const char* notice{}; };
             if (!config::detail::is_loopback_host(url.host))
                 return {false, "A remote server needs an https:// address and AllowRemote=true under [Server] in SYNTH_custom.ini."};
         } catch (const config::ConfigError&) {}
-        return {false, "Enter a full address, like http://127.0.0.1:8087/synth/."};
+        return {false, "Enter a full address, like http://127.0.0.1:8110/synth/."};
     }
     std::scoped_lock lock{detail::settings_write_mutex};
     if (!write_setting("Server", "BaseUrl", candidate.server.base_url))

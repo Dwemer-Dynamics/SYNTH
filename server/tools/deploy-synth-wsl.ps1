@@ -146,4 +146,4 @@ if ($LASTEXITCODE -ne 0) {
     Write-Warning "The notification channel (bin/notify-server.php) did not answer its health check; see $Target/log/notify-server.log. The plugin falls back to polling."
 }
 
-Write-Host "SYNTH server deployed to $Target on http://127.0.0.1:8087/synth/."
+Write-Host "SYNTH server deployed to $Target on http://127.0.0.1:8110/synth/."

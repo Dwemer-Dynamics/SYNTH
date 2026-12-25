@@ -2,7 +2,7 @@
 # Installs or updates SYNTH on a DwemerDistro. Core runs it as root on install, update and repair, with
 # the repository checkout as the only argument and the product's port in SYNTH_HTTP_PORT:
 #
-#   SYNTH_HTTP_PORT=8087 bash <checkout>/server/bin/distro-deploy.sh <checkout>
+#   SYNTH_HTTP_PORT=8110 bash <checkout>/server/bin/distro-deploy.sh <checkout>
 #
 # It copies server/ (and protocol/ when present) to /var/www/html/synth, installs the Composer packages,
 # prepares the synth database, /var/lib/synth state folders and writable log/cache directories, runs
@@ -25,7 +25,7 @@ server_source="${source_root}/server"
 if [[ -z ${source_root} || ! -f ${server_source}/index.php || ! -f ${server_source}/composer.json ]]; then
     fail "Usage: server/bin/distro-deploy.sh <absolute SYNTH checkout path>" 2
 fi
-http_port=${SYNTH_HTTP_PORT:-8087}
+http_port=${SYNTH_HTTP_PORT:-8110}
 if [[ ! ${http_port} =~ ^[0-9]+$ ]] || (( http_port < 1024 || http_port > 65535 )); then
     fail "SYNTH_HTTP_PORT must be an integer from 1024 through 65535." 2
 fi
@@ -144,7 +144,7 @@ runuser -u postgres -- psql -q -v ON_ERROR_STOP=1 -d "${database_name}" -c 'CREA
 a2enmod rewrite proxy proxy_http proxy_wstunnel >/dev/null
 sed -e '/^# Safe loopback default\./,/^Listen[[:space:]]/d' \
     -e '/^Listen[[:space:]]/d' \
-    -e "s/<VirtualHost \*:8087>/<VirtualHost *:${http_port}>/" \
+    -e "s/<VirtualHost \*:8110>/<VirtualHost *:${http_port}>/" \
     -e "s/Require local/Require all granted/" \
     -e "/^<VirtualHost /a\\    <IfModule php_module>\\n        php_admin_value error_log ${deployed_root}/log/php-errors.log\\n    </IfModule>" \
     "${deployed_root}/examples/apache/synth-site.conf" > "/etc/apache2/sites-available/${site}"

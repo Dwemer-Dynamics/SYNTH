@@ -64,7 +64,7 @@ shipped.
 `SYNTH.ini` holds the shipped defaults. Put your changes in `SYNTH_custom.ini` in the same
 folder. Git ignores it, and the in-game pages write to it.
 
-- `[Server] BaseUrl=http://127.0.0.1:8087/synth/` is the default. `AllowRemote=false`
+- `[Server] BaseUrl=http://127.0.0.1:8110/synth/` is the default. `AllowRemote=false`
   keeps the client on loopback. `ConnectionNotice=true` shows one notice when the server stops
   answering and one when it returns ([docs/design/CONNECTION-NOTICE.md](docs/design/CONNECTION-NOTICE.md)).
 - `[Hotkeys]` takes DirectInput scan codes. All hotkeys are unbound by default.
@@ -86,7 +86,7 @@ Never put API keys or other secrets in either INI file. Provider keys belong in 
 
 ## Server
 
-The SYNTH server normally runs under Apache in WSL on `127.0.0.1:8087`, which matches the client
+The SYNTH server normally runs under Apache in WSL on `127.0.0.1:8110`, which matches the client
 default. Its standalone PHP development launcher defaults to port `8085`. If you use the
 launcher, set `BaseUrl` to match. Setup is described in [server/README.md](../server/README.md).
 

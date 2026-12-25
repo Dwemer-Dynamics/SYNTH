@@ -217,7 +217,7 @@ class ReleaseAuditTests(unittest.TestCase):
                 with self.subTest(lane=lane, forbidden=forbidden):
                     entries = [
                         Entry(f"Data/F4SE/Plugins/{LANES[lane]['artifact']}", b"dll"),
-                        Entry(forbidden, b"[Server]\nBaseUrl=http://127.0.0.1:8087/synth/\n"),
+                        Entry(forbidden, b"[Server]\nBaseUrl=http://127.0.0.1:8110/synth/\n"),
                     ]
                     with self.assertRaisesRegex(AuditError, "must not be shipped"):
                         audit_entries(entries, lane)

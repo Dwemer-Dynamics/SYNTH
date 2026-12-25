@@ -62,6 +62,16 @@ rm -rf "$stage"
 Keep `LICENSE`, `CREDITS.md`, `MIT-LICENSE`, `THIRD_PARTY_NOTICES.md`, `data/fonts/OFL.txt` and
 `ui/assets/vendor/bootstrap-icons/LICENSE` in every distributed server archive.
 
+## Default port allocation (`8110-8119`)
+
+SYNTH reserves a dedicated 10-port block on DwemerDistro (`8110-8119`):
+
+- `8110`: Apache HTTP (Web UI, `/synth/` API, `/synth/ws` WebSocket proxy, MCP endpoint, client default `BaseUrl=http://127.0.0.1:8110/synth/`).
+- `8111`: `notify-server.php` WebSocket wake-up & Game RPC backend (`SYNTH_NOTIFY_PORT`, loopback by default).
+- `8112`: `notify-server.php` internal publish API (`SYNTH_NOTIFY_INTERNAL_PORT`, loopback-only, no auth).
+- `8113`: Background supervisor heartbeat port (`SYNTH_BACKGROUND_PORT`, loopback-only).
+- `8114-8119`: Reserved for future SYNTH services.
+
 ## Manual upgrade steps
 
 1. Back up the database:
@@ -90,7 +100,7 @@ Keep `LICENSE`, `CREDITS.md`, `MIT-LICENSE`, `THIRD_PARTY_NOTICES.md`, `data/fon
    ```bash
    bash bin/synth-services.sh start
    bash bin/synth-services.sh status
-   curl -fsS http://127.0.0.1:8087/synth/health.php
+   curl -fsS http://127.0.0.1:8110/synth/health.php
    ```
 
 ## Recovery and rollback

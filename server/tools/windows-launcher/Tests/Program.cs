@@ -11,8 +11,8 @@ Sync("default configuration and canonical dashboard", () =>
 {
     var config = LauncherConfig.Parse("{}");
     Expect(config.Distro == "Ubuntu" && config.Project == "synth-stu" && config.StartTimeoutSeconds == 90);
-    Expect(config.HealthUri.AbsoluteUri == "http://127.0.0.1:8087/Synthserver/health.php");
-    Expect(config.DashboardUri.AbsoluteUri == "http://127.0.0.1:8087/Synthserver/ui/home.php");
+    Expect(config.HealthUri.AbsoluteUri == "http://127.0.0.1:8110/Synthserver/health.php");
+    Expect(config.DashboardUri.AbsoluteUri == "http://127.0.0.1:8110/Synthserver/ui/home.php");
     Expect(config.SpeechHealthUri.AbsoluteUri == "http://127.0.0.1:9876/health");
 });
 Sync("configuration accepts explicit local F4SE path", () =>
@@ -28,14 +28,14 @@ foreach (var (name, json) in new (string, string)[]
     ("duplicate containers", "{\"SpeechContainer\":\"synth-stu-db\"}"),
     ("duplicate volumes", "{\"ServerVolume\":\"synth-stu-db-data\"}"),
     ("remote host", "{\"BackendBaseUrl\":\"http://example.com/Synthserver/\"}"),
-    ("localhost spelling", "{\"BackendBaseUrl\":\"http://localhost:8087/Synthserver/\"}"),
-    ("short IP spelling", "{\"BackendBaseUrl\":\"http://127.1:8087/Synthserver/\"}"),
-    ("IPv6 spelling", "{\"BackendBaseUrl\":\"http://[::1]:8087/Synthserver/\"}"),
-    ("URL credentials", "{\"BackendBaseUrl\":\"http://user:secret-value@127.0.0.1:8087/Synthserver/\"}"),
-    ("URL query", "{\"BackendBaseUrl\":\"http://127.0.0.1:8087/Synthserver/?secret-value\"}"),
+    ("localhost spelling", "{\"BackendBaseUrl\":\"http://localhost:8110/Synthserver/\"}"),
+    ("short IP spelling", "{\"BackendBaseUrl\":\"http://127.1:8110/Synthserver/\"}"),
+    ("IPv6 spelling", "{\"BackendBaseUrl\":\"http://[::1]:8110/Synthserver/\"}"),
+    ("URL credentials", "{\"BackendBaseUrl\":\"http://user:secret-value@127.0.0.1:8110/Synthserver/\"}"),
+    ("URL query", "{\"BackendBaseUrl\":\"http://127.0.0.1:8110/Synthserver/?secret-value\"}"),
     ("URL fragment", "{\"SpeechHealthUrl\":\"http://127.0.0.1:9876/health#secret-value\"}"),
     ("HTTPS URL", "{\"SpeechHealthUrl\":\"https://127.0.0.1:9876/health\"}"),
-    ("missing base slash", "{\"BackendBaseUrl\":\"http://127.0.0.1:8087/Synthserver\"}"),
+    ("missing base slash", "{\"BackendBaseUrl\":\"http://127.0.0.1:8110/Synthserver\"}"),
     ("UNC game path", "{\"GameExecutable\":\"\\\\\\\\server\\\\f4se_loader.exe\"}"),
     ("arbitrary executable", "{\"GameExecutable\":\"C:\\\\Windows\\\\cmd.exe\"}"),
     ("game arguments", "{\"GameExecutable\":\"C:\\\\Games\\\\f4se_loader.exe -flag\"}"),
@@ -64,7 +64,7 @@ Test("read-only check is ready and never starts", async () =>
     Expect(f.Host.Calls.Count == 6 && f.Host.Starts.Count == 0);
     AssertCommandAllowlist(f.Host.Calls);
     Expect(f.Health.Calls.Select(u => u.AbsoluteUri).SequenceEqual(new[]
-    { "http://127.0.0.1:8087/Synthserver/health.php", "http://127.0.0.1:9876/health" }));
+    { "http://127.0.0.1:8110/Synthserver/health.php", "http://127.0.0.1:9876/health" }));
 });
 Test("already running start is idempotent", async () =>
 {
@@ -144,7 +144,7 @@ var mutations = new List<(string Name, Action<Fixture> Change)>
     ("public speech binding", f => f.Container("synth-stu-whisper")["Ports"]!["9876/tcp"]![0]!["HostIp"] = "::"),
     ("wrong backend port", f => f.Container("synth-stu-db")["Ports"]!["80/tcp"]![0]!["HostPort"] = "8088"),
     ("published database port", f => f.Container("synth-stu-db")["Ports"]!["5432/tcp"] = Fixture.Bindings(5432)),
-    ("backend own port binding", f => f.Container("synth-stu-server")["Ports"]!["80/tcp"] = Fixture.Bindings(8087)),
+    ("backend own port binding", f => f.Container("synth-stu-server")["Ports"]!["80/tcp"] = Fixture.Bindings(8110)),
     ("missing backend binding", f => f.Container("synth-stu-db")["Ports"] = new JsonObject()),
     ("missing speech binding", f => f.Container("synth-stu-whisper")["Ports"] = new JsonObject()),
     ("paused database", f => f.Container("synth-stu-db")["State"] = "paused"),
@@ -321,7 +321,7 @@ sealed class Fixture
     public LauncherCore Core { get; }
     public Fixture(bool running = true, LauncherConfig? config = null)
     {
-        Host.Resources["container:synth-stu-db"] = MakeContainer(DbId, running, "synth-stu-net", "synth-stu-db-data", "/var/lib/postgresql/data", "80/tcp", 8087);
+        Host.Resources["container:synth-stu-db"] = MakeContainer(DbId, running, "synth-stu-net", "synth-stu-db-data", "/var/lib/postgresql/data", "80/tcp", 8110);
         Host.Resources["container:synth-stu-server"] = MakeContainer(ServerId, running, "container:" + DbId, "synth-stu-server-data", "/var/www/html/Synthserver", null, 0);
         Host.Resources["container:synth-stu-whisper"] = MakeContainer(SpeechId, running, "synth-stu-net", null, null, "9876/tcp", 9876);
         Host.Resources["volume:synth-stu-db-data"] = new JsonObject { ["Name"] = "synth-stu-db-data", ["Project"] = "synth-stu" };
@@ -388,7 +388,7 @@ sealed class FakeHealth : IJsonHealthClient
     {
         cancellationToken.ThrowIfCancellationRequested(); Calls.Add(uri);
         if (Hang) return new TaskCompletionSource<JsonDocument?>().Task;
-        var json = uri.Port == 8087 ? Backend : Speech;
+        var json = uri.Port == 8110 ? Backend : Speech;
         if (UnreadyRounds > 0)
         {
             json = null;

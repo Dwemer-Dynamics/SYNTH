@@ -2972,14 +2972,14 @@ void test_p2_c2_plugin_sync_external_api_v5_and_allowlist() {
     mod_events.resetForTest();
 
     // 4. Flat server page URL allowlist: serverplugins removed, plugin web pages allowed, traversal rejected.
-    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/"));
-    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/configuration?tab=settings"));
-    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/configuration?tab=serverplugins"));
-    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/plugin/my-mod/web/index.php?synth_embed=1"));
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/"));
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/configuration?tab=settings"));
+    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/configuration?tab=serverplugins"));
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/plugin/my-mod/web/index.php?synth_embed=1"));
     CHECK(ui::is_frameable_server_page_url("https://synth.local:8443/synth/ui/extensions/my-mod/web/sub/page.html?synth_embed=1"));
-    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/plugin/my-mod/web/index.php"));
-    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/plugin/my-mod/web/../secret.php?synth_embed=1"));
-    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8087/synth/ui/plugin/BAD/web/index.php?synth_embed=1"));
+    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/plugin/my-mod/web/index.php"));
+    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/plugin/my-mod/web/../secret.php?synth_embed=1"));
+    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/plugin/BAD/web/index.php?synth_embed=1"));
 }
 
 void test_p3_c1_client_polish_and_lifecycle() {

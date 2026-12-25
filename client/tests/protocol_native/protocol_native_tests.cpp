@@ -896,8 +896,8 @@ void notify_wake_tests() {
     const auto status_line = [](const char* payload) {
         return std::string{R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"status","line_id":"r:status","request_id":"r","turn_id":"t","generation":2,"game":"fo4","runtime_variant":"flat","payload":)"} + payload + R"(,"context_sequence":0})";
     };
-    const auto granted = protocol_native::decode_line(status_line(R"({"code":"init_accepted","notify_wake":{"port":8091}})"));
-    require(std::get<protocol_native::Status>(granted.payload).notify_wake_port == 8091, "notify_wake port lost");
+    const auto granted = protocol_native::decode_line(status_line(R"({"code":"init_accepted","notify_wake":{"port":8111}})"));
+    require(std::get<protocol_native::Status>(granted.payload).notify_wake_port == 8111, "notify_wake port lost");
     const auto older = protocol_native::decode_line(status_line(R"({"code":"init_accepted"})"));
     require(std::get<protocol_native::Status>(older.payload).notify_wake_port == 0, "wake-up port invented for a server that sent none");
     const auto refused = [&](const char* payload) {
@@ -907,12 +907,12 @@ void notify_wake_tests() {
     require(refused(R"({"code":"init_accepted","notify_wake":{"port":80}})") &&
             refused(R"({"code":"init_accepted","notify_wake":{"port":70000}})") &&
             refused(R"({"code":"init_accepted","notify_wake":{}})") &&
-            refused(R"({"code":"init_accepted","notify_wake":{"port":8091,"host":"x"}})") &&
+            refused(R"({"code":"init_accepted","notify_wake":{"port":8111,"host":"x"}})") &&
             refused(R"({"code":"init_accepted","notify_wake":true})"),
         "malformed notify_wake accepted");
     // Game RPC (rpc.game): the init status may carry the session token beside notify_wake; only a 64 hex token is accepted.
     const auto token = std::string(64, 'a');
-    const auto rpc = protocol_native::decode_line(status_line((std::string{R"({"code":"init_accepted","notify_wake":{"port":8091},"rpc_game":{"token":")"} + token + R"("}})").c_str()));
+    const auto rpc = protocol_native::decode_line(status_line((std::string{R"({"code":"init_accepted","notify_wake":{"port":8111},"rpc_game":{"token":")"} + token + R"("}})").c_str()));
     require(std::get<protocol_native::Status>(rpc.payload).rpc_game_token == token, "rpc_game token lost");
     require(std::get<protocol_native::Status>(older.payload).rpc_game_token.empty(), "rpc token invented for a server that sent none");
     require(refused(R"({"code":"init_accepted","rpc_game":{"token":"abc"}})") &&

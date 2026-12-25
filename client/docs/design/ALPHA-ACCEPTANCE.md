@@ -972,7 +972,7 @@ NPC automatic approach remains separate from preserving existing native movement
       Next establish A/B/A reuse of the same filename with changed content and
       duration; cache refresh and the wider radio matrix remain open.
 
-- [ ] Fresh SYNTH server install reaches `health.php` on `127.0.0.1:8087`. Quickstart saves
+- [ ] Fresh SYNTH server install reaches `health.php` on `127.0.0.1:8110`. Quickstart saves
       LLM/TTS/STT settings. See `server/docs/ALPHA-ACCEPTANCE.md`.
 - [ ] The plugin loads only on the declared runtime and logs a clear refusal on other builds.
 - [ ] **VR package:** the baseline `SYNTHVR.dll` imported `spdlog.dll` and `fmt.dll`. The VR

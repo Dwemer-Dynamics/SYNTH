@@ -13,7 +13,7 @@ configured by the deploy scripts).
 The Flat and VR game plugins generate Data/F4SE/Plugins/SYNTH.ini on first start
 with safe loopback defaults pointing to:
 
-    http://127.0.0.1:8087/synth/
+    http://127.0.0.1:8110/synth/
 
 For a server on another machine, add AllowRemote=true and BaseUrl to
 Data/F4SE/Plugins/SYNTH_custom.ini on the game PC (see section 7).
@@ -139,16 +139,18 @@ Never pass -Reset on a database whose data you want to keep.
 4. Port map and Apache configuration
 ------------------------------------
 
-SYNTH uses the following ports by default:
+SYNTH uses the dedicated 8110-8119 port block by default:
 
-    8087       Apache web UI, API and /synth/ endpoints (127.0.0.1 by default;
-               0.0.0.0 when serving a separate game PC on the LAN)
-    8091       notify-server.php WebSocket wake-up & Game RPC channel
+    8110       Apache web UI, API, /synth/ endpoints and /synth/ws proxy
+               (127.0.0.1 by default; 0.0.0.0 when serving a separate game PC
+               on the LAN)
+    8111       notify-server.php WebSocket wake-up & Game RPC channel
                (SYNTH_NOTIFY_PORT; 127.0.0.1 by default)
-    18095      notify-server.php internal publish API, no auth
+    8112       notify-server.php internal publish API, no auth
                (SYNTH_NOTIFY_INTERNAL_PORT; 127.0.0.1 only -- never expose)
-    12348      Background supervisor heartbeat port
+    8113       Background supervisor heartbeat port
                (SYNTH_BACKGROUND_PORT; 127.0.0.1 only -- never expose)
+    8114-8119  Reserved for future SYNTH services
     5432       PostgreSQL 17 (127.0.0.1 only -- never expose)
 
 Enable the required Apache modules:
@@ -168,8 +170,8 @@ loopback WSL deploy configuration):
     sudo a2ensite synth
     sudo apache2ctl configtest && sudo systemctl reload apache2
 
-Remove the Listen 127.0.0.1:8087 line from synth.conf if ports.conf or another
-enabled site already declares a Listen directive for port 8087.
+Remove the Listen 127.0.0.1:8110 line from synth.conf if ports.conf or another
+enabled site already declares a Listen directive for port 8110.
 
 The site configuration routes /synth to /var/www/html/synth, enables .htaccess
 rules (server/.htaccess denies access to internal scripts, config/, conf/, log/,
@@ -212,7 +214,7 @@ Optional automation examples live in examples/services/:
 
 Check server readiness from a browser or curl:
 
-    http://127.0.0.1:8087/synth/health.php
+    http://127.0.0.1:8110/synth/health.php
 
 health.php answers HTTP 200 only when the PostgreSQL connection, UTF-8 encoding,
 schema, migration ledger and shipped catalog packs are all ready. Otherwise it
@@ -221,7 +223,7 @@ checks are available at health.php?check=live|db|api-keys|catalog|npcs|llm|all.
 
 Open Quickstart to enter your LLM, TTS and STT provider keys:
 
-    http://127.0.0.1:8087/synth/ui/quickstart
+    http://127.0.0.1:8110/synth/ui/quickstart
 
 Never put provider API keys in client INI files or tracked repository files.
 
@@ -235,9 +237,9 @@ PC, Linux host, VM, or WSL 2 reached over the LAN).
 SYNTH itself does not enforce user authentication on every endpoint. Same-origin
 checks refuse cross-site requests on some routes, but not on every write route.
 
-Anyone who can reach port 8087 (or any proxy fronting /synth) has full control
+Anyone who can reach port 8110 (or any proxy fronting /synth) has full control
 of SYNTH. They can change any setting, use the API keys saved in it and install
-server extensions, which run code on the server. Expose port 8087 only on a
+server extensions, which run code on the server. Expose port 8110 only on a
 trusted network, bound and firewalled in Apache and the host firewall as below.
 
 1. Configure a TLS virtual host in Apache (mod_ssl + your LAN or public
@@ -262,10 +264,10 @@ trusted network, bound and firewalled in Apache and the host firewall as below.
 4. Firewall rules:
    - Allow your HTTPS listener port (443 or 8443) only from the game PC and
      trusted LAN browsers.
-   - If you expose direct WebSocket wake-ups on port 8091, bind
-     SYNTH_NOTIFY_HOST to your LAN address and allow TCP 8091 only from the
+   - If you expose direct WebSocket wake-ups on port 8111, bind
+     SYNTH_NOTIFY_HOST to your LAN address and allow TCP 8111 only from the
      game PC.
-   - Keep ports 18095, 12348 and 5432 strictly on 127.0.0.1.
+   - Keep ports 8112, 8113 and 5432 strictly on 127.0.0.1.
    - On WSL 2 in NAT mode, forward only the required external port with
      Windows portproxy, or use WSL mirrored networking.
 

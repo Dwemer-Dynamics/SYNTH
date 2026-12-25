@@ -676,13 +676,13 @@
         const card = element('section', 'settings-section');
         const row = element('div', 'field mcm-row');
         row.dataset.setting = 'Server.BaseUrl';
-        row.dataset.help = 'Address of your SYNTH server. Default is http://127.0.0.1:8087/synth/. Press Save after typing.';
+        row.dataset.help = 'Address of your SYNTH server. Default is http://127.0.0.1:8110/synth/. Press Save after typing.';
         const line = element('div', 'mcm-control');
         const input = element('input', 'mcm-address');
         input.type = 'text';
         input.maxLength = 512;
         input.spellcheck = false;
-        input.placeholder = 'http://127.0.0.1:8087/synth/';
+        input.placeholder = 'http://127.0.0.1:8110/synth/';
         input.setAttribute('aria-label', 'Server Address');
         input.value = addressDraft ?? stored;
         // Typing is held while a save is pending, so nothing typed during the round trip is lost.

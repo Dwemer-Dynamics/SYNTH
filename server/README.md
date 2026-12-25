@@ -40,13 +40,13 @@ acceptance has not been performed.** See [docs/HANDOFF.md](docs/HANDOFF.md) and
 | Piece | Where | Address |
 |---|---|---|
 | SYNTH client | Windows, Fallout 4 / Fallout 4 VR | sends to `BaseUrl` |
-| Apache and PHP (normal) | WSL, `/var/www/html/synth` | `http://127.0.0.1:8087/synth/` |
+| Apache and PHP (normal) | WSL, `/var/www/html/synth` | `http://127.0.0.1:8110/synth/` |
 | PostgreSQL 17 with `pgvector` and `pg_trgm` | WSL, database `synth` | `127.0.0.1:5432`, loopback only |
 | Optional standalone dev launcher | Windows PHP, `start-dev.ps1` | `http://127.0.0.1:8085/synth/` by default |
 
-The client's default `BaseUrl=http://127.0.0.1:8087/synth/` matches the Apache site in
+The client's default `BaseUrl=http://127.0.0.1:8110/synth/` matches the Apache site in
 `tools/apache/synth.conf`. Apache allows local requests only. To connect from another machine,
-set `AllowRemote=true` and `BaseUrl=http://<server-host>:8087/synth/` in `SYNTH.ini`, and expose
+set `AllowRemote=true` and `BaseUrl=http://<server-host>:8110/synth/` in `SYNTH.ini`, and expose
 the server on your LAN or tunnel. The dashboard also refuses a `Host` header that
 is not loopback, an IP address or this machine's name; to open it by another name, list that name in
 `SYNTH_ALLOWED_HOSTS` (see [docs/HANDOFF.md](docs/HANDOFF.md), Dashboard request safety).
@@ -141,8 +141,8 @@ See the [API v1 profile routes](api/v1/README.md) for the query parameter and co
    never installs distribution (apt) packages; the only packages it installs are the locked
    Composer dependencies, into a private staging directory. If Composer is missing it stops
    before changing the deployment target.
-6. **Check.** Open `http://127.0.0.1:8087/synth/health.php`, then
-   `http://127.0.0.1:8087/synth/ui/quickstart`. Health answers HTTP 200 only when the
+6. **Check.** Open `http://127.0.0.1:8110/synth/health.php`, then
+   `http://127.0.0.1:8110/synth/ui/quickstart`. Health answers HTTP 200 only when the
    database, its UTF8 encoding, the schema and the migration ledger are ready. Otherwise it answers
    503 with an `error` naming the fix, for example running `php tools/bootstrap-database.php` in
    the server root (see [docs/SCHEMA-MIGRATIONS.md](docs/SCHEMA-MIGRATIONS.md#readiness)). The
@@ -161,7 +161,7 @@ for its supported topology, offline build and remaining manual acceptance.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\start-dev.ps1            # 127.0.0.1:8085
-powershell -ExecutionPolicy Bypass -File .\start-dev.ps1 -Port 8087 # match the client default
+powershell -ExecutionPolicy Bypass -File .\start-dev.ps1 -Port 8110 # match the client default
 ```
 
 The launcher serves the checkout's parent folder with the PHP built-in server. It still needs
