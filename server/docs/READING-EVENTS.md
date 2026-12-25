@@ -41,7 +41,8 @@ and `managers/MessageHandler/Native/response.php` (`status.reading_events` grant
   reaches back 256 contexts only, so its cost does not grow with history; a retry always reuses its capture
   well inside that window. A unique key belongs to the persistence redesign (#63).
 - Prompt: the row reads `<Player> read the <kind> "<title>". It reads: "<text>"` (or says that only the
-  title is known). The text is untrusted game content: quotes become typographic quotes, line breaks become
+  title is known). A holotape reads `<Player> played the holotape "<title>". Its recording says: "<text>"`, or the
+  first sentence alone when it has no text (a sound-only tape, or a Pip-Boy game such as Grognak or Red Menace). The text is untrusted game content: quotes become typographic quotes, line breaks become
   ` / `, and Unicode line separators, bidi and zero-width controls are removed, so it cannot break the
   quoted framing or pose as another speaker's line. It is never executed or treated as an instruction.
 
