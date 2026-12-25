@@ -44,6 +44,7 @@
         '--synth-hue', '--synth-fo', '--synth-ink', '--synth-text', '--synth-muted',
         '--synth-frame', '--synth-line', '--synth-wash', '--synth-surface',
         '--synth-surface-raised', '--synth-surface-hover', '--synth-focus', '--synth-font',
+        '--synth-panel-soft', '--synth-panel-raised', '--fo-rgb', '--fo-font',
         '--text', '--accent', '--frame', '--line', '--wash', '--surface', '--surface-raised',
         '--surface-hover', '--focus', '--fo', '--fo-ink', '--muted',
         '--panel-soft', '--panel-raised', '--hover-fill', '--active-fill', '--accent-soft', '--input-bg'
@@ -91,6 +92,7 @@
         var surface = readColour(style.getPropertyValue('--synth-surface').trim()) ||
             readColour(style.getPropertyValue('--surface').trim());
         var base = readColour(style.getPropertyValue('--synth-surface-raised').trim()) ||
+            readColour(style.getPropertyValue('--synth-panel-soft').trim()) ||
             readColour(style.getPropertyValue('--surface-raised').trim()) ||
             readColour(style.getPropertyValue('--panel-soft').trim()) || [3, 16, 10, 1];
         var text = readColour(style.getPropertyValue('--synth-text').trim()) ||
@@ -100,6 +102,7 @@
         var fill = blend(surface, blend(base, [0, 0, 0, 1]));
         var fillRgb = rgb(fill);
         list.style.setProperty('--synth-surface-raised', fillRgb);
+        list.style.setProperty('--synth-panel-soft', fillRgb);
         list.style.setProperty('--surface-raised', fillRgb);
         list.style.setProperty('--panel-soft', fillRgb);
         if (text) {

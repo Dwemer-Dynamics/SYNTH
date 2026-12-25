@@ -1675,6 +1675,8 @@ void pump_runtime_impl(bool& dub_checked) {
                         session->dashboard_url(synth::client::PluginSession::DashboardPage::home),
                         runtime->generation())) {
                     synth::ui::ControlMenu::invalidate();
+                    control_status_revision = 0;
+                    control_locations_status.clear();
                 } else {
                     const bool accepted = session->open_control_panel();
                     synth::ui::ControlMenu::publish_status(controls.selection.mode, model,
@@ -1688,6 +1690,8 @@ void pump_runtime_impl(bool& dub_checked) {
                     const auto url = session->npc_editor_url(*control_editor_target, playthrough);
                     if (!url.empty() && flat_server_page::request(url, runtime->generation())) {
                         synth::ui::ControlMenu::invalidate();
+                        control_status_revision = 0;
+                        control_locations_status.clear();
                     } else {
                         session->open_npc_editor(*control_editor_target, playthrough);
                     }

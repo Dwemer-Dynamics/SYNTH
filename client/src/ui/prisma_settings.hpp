@@ -121,8 +121,8 @@ public:
             Value::Array choices;
             for (auto& device : devices)
                 choices.emplace_back(Value::Object{{"id", device.id}, {"name", device.name}});
-            // Show the plain mod version ("1.0.0"), matching the menu footer and startup header.
-            // The git commit hash stays in startup diagnostics logs.
+            // Show the plain mod version ("1.0.0"), matching the menu footer and startup header,
+            // keeping build_info commit metadata internal rather than displaying a commit hash in Settings.
             const auto build =
                 std::to_string(adapters::synth_plugin_version.major) + "." +
                 std::to_string(adapters::synth_plugin_version.minor) + "." +
