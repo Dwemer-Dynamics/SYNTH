@@ -83,6 +83,21 @@ transport. It exposes nine global functions. The first six use the existing nati
 | `SendContextEvent` | String source, String name, String text | Int admission status: 0 queued, 1 invalid, 2 unavailable, 4 busy. Flat world events only. |
 | `SetMouthBusy` | Int actor FormID, Bool busy | Bool: true when accepted. Holds that NPC's lines, and SYNTH speech queued behind them, while marked; see [MOD-API.md](MOD-API.md). |
 | `IsMouthBusy` | Int actor FormID | Bool: true while marked in the current load. |
+| `SetAnimationBusy` | Int actor FormID, Bool busy | Bool: true when accepted. Suppresses talking gestures, action idles and drunk stumbles while marked. |
+| `IsAnimationBusy` | Int actor FormID | Bool: true while marked animation-busy in the current load. |
+| `SetLocked` | Int actor FormID, Bool locked | Bool: true when accepted. Skips new AI lines for the NPC while locked. |
+| `IsLocked` | Int actor FormID | Bool: true while locked in the current load. |
+| `GetPluginVersion` | String pluginId | String: cached version of an installed server plugin, or `""` when unknown. |
+| `IsPluginEnabled` | String pluginId, String minVersion | Bool: true when enabled and version `>= minVersion` (`""` accepts any version). |
+| `GetPluginSetting` | String pluginId, String key | String: cached non-secret plugin setting as text, or `""` when unknown/secret. |
+| `GetPluginSettingInt` | String pluginId, String key, Int default | Int: cached whole-number setting, or `default` when unknown, another type, or secret. |
+| `GetPluginSettingFloat` | String pluginId, String key, Float default | Float: cached numeric setting, or `default` when unknown, another type, or secret. |
+| `GetPluginSettingBool` | String pluginId, String key, Bool default | Bool: cached boolean setting, or `default` when unknown, another type, or secret. |
+
+When an enabled plugin's non-secret settings change (saved from the in-game Plugins window or the web UI),
+SYNTH refreshes its cache first and dispatches `SYNTH_Plugin_<snake>_SettingsChanged` on the game thread
+(comma-joined changed keys within 4 KiB and changed count). External mods cannot spoof `SettingsChanged`
+through `SendContextEvent`.
 
 Statuses match the native API: 0 queued, 1 invalid, 2 unavailable, 3 stale epoch,
 4 busy queue. Queued does not mean executed, heard or persisted. Do not retry an

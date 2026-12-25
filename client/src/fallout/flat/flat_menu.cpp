@@ -6,6 +6,7 @@
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_fallout_runtime.hpp"
 #include "fallout/flat/flat_server_page.hpp"
+#include "fallout/flat/flat_plugins_view.hpp"
 #include "fallout/flat/ExchangeTarget.h"
 #include "fallout/flat/FlatCharacterSpawn.h"
 #include "client/menu_panels.hpp"
@@ -1557,7 +1558,7 @@ void publish_controls(Codec::Controls state) {
 std::optional<Codec::ControlChange> take_control() noexcept { return std::exchange(control_change, std::nullopt); }
 
 bool captures_input() noexcept {
-    return active() || flat_server_page::active() || !foreground() || (available() && provider.HasAnyActiveFocus());
+    return active() || flat_server_page::active() || flat_plugins_view::active() || !foreground() || (available() && provider.HasAnyActiveFocus());
 }
 
 void close() noexcept {
