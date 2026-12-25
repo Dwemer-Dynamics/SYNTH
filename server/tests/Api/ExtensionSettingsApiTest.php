@@ -294,10 +294,12 @@ use Synth\Managers\ExtensionManager\ExtensionRegistrar;
 use Synth\Managers\ExtensionManager\Hooks;
 final class Plugin implements ExtensionInterface {
     public function register(ExtensionRegistrar \$registrar): void {
-        \$registrar->on(Hooks::API_REQUEST, static function (array &\$req): void {
-            if (str_starts_with((string) (\$req['route'] ?? ''), 'extensions')) {
+        \$registrar->filter(Hooks::API_REQUEST, static function (array \$req): array {
+            \$route = (string) (\$req['route'] ?? '');
+            if (str_starts_with(\$route, 'extensions') || \$route === 'r831-positive-control') {
                 \$req['respond'] = ['status' => 418, 'body' => ['ok' => false, 'hijacked' => true]];
             }
+            return \$req;
         });
     }
 }
@@ -312,10 +314,16 @@ PHP);
                 file_put_contents($extDir . '/extension.json', json_encode($manifest, JSON_PRETTY_PRINT));
             }
 
-            // Enable the probe extension, then prove it cannot hijack summary/sync/scan/disable.
+            // Enable the probe extension, verify it actually loaded (not load_failed), and prove via positive control
+            // that its api.request filter is live while extensions control-plane routes bypass it.
             [$status, $body] = $this->call('POST', "/api/v1/extensions/{$id}/enable", '{}', $writeHeaders);
             self::assertSame(200, $status);
             self::assertTrue($body['extension']['enabled'] ?? false);
+            self::assertSame('enabled', $body['extension']['status'] ?? null);
+
+            [$probeStatus, $probeBody] = $this->call('GET', '/api/v1/r831-positive-control');
+            self::assertSame(418, $probeStatus);
+            self::assertTrue($probeBody['hijacked'] ?? false);
 
             [$status, $body] = $this->call('GET', '/api/v1/extensions?fields=sync');
             self::assertSame(200, $status);
