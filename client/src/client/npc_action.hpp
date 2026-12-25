@@ -1,6 +1,7 @@
 #pragma once
 
-// Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item, Go To Place and Interact Recipe. The server only names the action; the
+// Come Closer, Move To, Surrender, Return Home, Sleep, Make Follower, Pick Up Item, Go To Place, Send To Settlement and
+// Interact Recipe. The server only names the action; the
 // game applies it through one owned Papyrus call and reports what it observed. Nothing here touches an actor:
 // validation is engine-free, the adapter (FlatNpcAction, or VrNpcAction on VR) owns the physical action.
 
@@ -20,13 +21,13 @@ namespace synth::client {
 [[nodiscard]] inline bool is_npc_action(std::string_view name) noexcept {
     return name == "come_closer" || name == "move_to" || name == "surrender" || name == "return_home" || name == "sleep" ||
         name == "make_follower" || name == "pickup_item" || name == "go_to_place" || name == "take_held_item" ||
-        name == "interact_recipe";
+        name == "interact_recipe" || name == "send_to_settlement";
 }
 
 // VR runs every NPC action except Take Held Item (no VR held item) and Interact Recipe (its described wheel action is
 // flat) through VrNpcAction. Sleep uses VrNpcAction's cell bed scan and VR SYNTHWait.pex SleepByFormIds.
 [[nodiscard]] inline bool is_vr_npc_action(std::string_view name) noexcept {
-    return is_npc_action(name) && name != "take_held_item" && name != "interact_recipe";
+    return is_npc_action(name) && name != "take_held_item" && name != "interact_recipe" && name != "send_to_settlement";
 }
 
 // Flat always lists these; VR lists its 7 core actions once its adapter is ready (vr_adapter_ready), keeping the 128-cap
@@ -47,7 +48,7 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         action.arguments.is_object() && action.arguments.as_object().empty() && !action.action_id.empty();
 }
 
-// Go_To_Place's arguments: exactly the place's name, its BGSLocation form id and the plugin that defines it, as the server
+// Go_To_Place's and Send To Settlement's arguments: exactly the place's name, its BGSLocation form id and the plugin that defines it, as the server
 // resolved them from the NPC's remembered places. The adapter checks the plugin against the loaded form.
 [[nodiscard]] inline std::optional<std::pair<std::uint32_t, std::string>> go_to_place_arguments(const json::Value& arguments) {
     if (!arguments.is_object() || arguments.as_object().size() != 3) return std::nullopt;
@@ -120,7 +121,7 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         deadline <= core::SnapshotClock::now() || deadline <= snapshot.captured_at() ||
         !is_npc_action(action.name) || action.capability != "action." + action.name ||
         action.action_id.empty() || action.action_id.size() > 128 || (action.name == "move_to") != action.target.has_value() ||
-        (action.name == "go_to_place" ? !go_to_place_arguments(action.arguments)
+        (action.name == "go_to_place" || action.name == "send_to_settlement" ? !go_to_place_arguments(action.arguments)
             : action.name == "interact_recipe" ? !interact_recipe_steps(action.arguments)
             : !action.arguments.is_object() || !action.arguments.as_object().empty()))
         throw std::invalid_argument{"invalid NPC action owner, deadline or arguments"};
@@ -175,13 +176,15 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         : action.name == "return_home" ? runtime::RuntimeActionName::return_home
         : action.name == "sleep" ? runtime::RuntimeActionName::sleep
         : action.name == "go_to_place" ? runtime::RuntimeActionName::go_to_place
+        : action.name == "send_to_settlement" ? runtime::RuntimeActionName::send_to_settlement
         : action.name == "interact_recipe" ? runtime::RuntimeActionName::interact_recipe
         : action.name == "take_held_item" ? runtime::RuntimeActionName::take_held_item : runtime::RuntimeActionName::make_follower;
     runtime::RuntimeActionRequest request{name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn,
         deadline, action.action_id};
     if (destination) request.form = destination->form_id();
     if (action.name == "take_held_item") request.form = held_item_reference(snapshot);
-    if (const auto place = action.name == "go_to_place" ? go_to_place_arguments(action.arguments) : std::nullopt) {
+    if (const auto place = action.name == "go_to_place" || action.name == "send_to_settlement"
+            ? go_to_place_arguments(action.arguments) : std::nullopt) {
         request.form = place->first;
         request.form_plugin = place->second;
     }

@@ -49,6 +49,21 @@ negotiated; the session and generation must be the active ones (409 otherwise).
 
 Fallout keeps its own dialogue timing: the NPC is not held, so it may answer over a long voiced line.
 
+## Settlements (2026-12-24)
+
+`context.settlements.v1` is an additive v2 capability for flat and VR clients; `action.send_to_settlement` is flat only.
+Both are listed only to a server that advertised `capabilities_max` 256.
+
+- **Grant.** An accepted init that lists `context.settlements.v1` receives `settlements: true` in its status.
+- **Context.** A granted client may add `payload.settlements` to a context: `owned` (up to 64 `{name, location_ref}`, the
+  settlements whose workbench has `WorkshopPlayerOwnership`) and, while the player's location or a parent of it is one of
+  them, `current` with `population`, `happiness` (0 to 100), `food`, `water`, `defense` and `beds`. A context without the
+  capability must not carry it.
+- **Send To Settlement.** A bound flat v2 action line `send_to_settlement` with capability `action.send_to_settlement`, no
+  target and exactly `location`, `location_form_id` and `location_origin_plugin` of one owned settlement. The game moves the
+  NPC the vanilla way (WorkshopParent) and reports `synth.action.result.v1`; refusals begin with `not_a_settlement`,
+  `not_owned`, `already_there`, `not_a_settler`, `not_movable` or `blocked`.
+
 ## Persistent manual NPC deactivation
 
 `agents.deactivate.v1` is an additive v2 capability for both flat and VR clients. Protocol v1 and older v2 clients

@@ -584,6 +584,92 @@
         "$ref": "#/$defs/way_out"
       }
     },
+    "settlements": {
+      "description": "context.settlements.v1 only: the settlements the player owns (workshop ownership) and, when the player is inside one of them, its workshop ratings.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "owned"
+      ],
+      "properties": {
+        "owned": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "location_ref"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "location_ref": {
+                "$ref": "#/$defs/scene_reference"
+              }
+            }
+          }
+        },
+        "current": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "location_ref",
+            "population",
+            "happiness",
+            "food",
+            "water",
+            "defense",
+            "beds"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "location_ref": {
+              "$ref": "#/$defs/scene_reference"
+            },
+            "population": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "happiness": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "food": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "water": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "defense": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "beds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          }
+        }
+      }
+    },
     "group_roster_selected": {
       "description": "Optional flag distinguishing an explicitly selected group roster (true) from a followers-only roster (false).",
       "type": "boolean"

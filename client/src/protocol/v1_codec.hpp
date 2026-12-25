@@ -396,6 +396,8 @@ struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{},
     bool nearby_equipment{};
     // context.item_effects.v1 (flat): the init grant for fitted mod FormIDs on equipped gear.
     bool item_effects{};
+    // context.settlements.v1 (flat and VR): the init grant for the player's settlements in later contexts.
+    bool settlements{};
     // vision.place_background.v1 (flat): the init grant for place_describe captures of a new location.
     bool place_vision{};
     bool isolated_render{};
@@ -1176,6 +1178,10 @@ inline Line decode_line(std::string_view wire) {
         } else if (arguments.find("destination") || arguments.find("anywhere")) {
             throw std::invalid_argument{"travel_to arguments on another action"};
         }
+        // Send To Settlement: flat only, one owned settlement's location and no target (prepare_npc_action checks the ref).
+        if (decoded.name == "send_to_settlement" && (line.runtime_variant != "flat" || line.protocol_version != 2 ||
+                !line.context_sequence || decoded.target || decoded.capability != "action.send_to_settlement"))
+            throw std::invalid_argument{"invalid send_to_settlement action"};
         if (decoded.name == "end_order") {
             if (!arguments.as_object().empty() || decoded.target || decoded.capability != "action.end_order")
                 throw std::invalid_argument{"invalid end_order action"};
@@ -1224,7 +1230,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "survival_needs", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "player_standing", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "vr_detail_events", "vr_quest_reactions", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance", "speak_player_lines", "physical_diaries"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "survival_needs", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "ai_quests", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "detail_events", "detail_events_v2", "detail_events_v3", "vr_quest_stage", "vr_journal", "vr_journal_v2", "vr_wait", "activation_events", "perk_events", "player_standing", "action_before_reply", "illness_events", "magazine_events", "speech_events", "discovery_events", "pickup_min_caps", "event_comments", "party_reactions", "overheard_reactions", "readable_notes", "npc_hypnosis", "object_npcs", "place_names", "place_editor", "place_state", "speech_gesture", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "menu_known_cards", "plugin_actions", "npc_schedules", "authored_quest_notices", "spectator", "filler_media", "name_targeting", "text_origin", "chat_suggestions", "nearby_equipment", "item_effects", "settlements", "retarget", "actor_resurrections", "capabilities_max", "place_vision", "place_vision_known", "npc_vision", "npc_vision_known", "npc_view", "isolated_render", "manual_group", "worn_gear", "observed_deaths", "vr_player_events", "vr_reading_text", "vr_detail_events", "vr_quest_reactions", "rechat_timing_enabled", "agents_deactivate", "deactivated_actors", "conversation_tuning", "speech_timing", "open_mic", "silent_lines", "music_performance", "speak_player_lines", "physical_diaries"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -1451,6 +1457,12 @@ inline Line decode_line(std::string_view wire) {
             if (!boolean(payload, "item_effects") || !code.starts_with("init_") || !code.ends_with("_accepted"))
                 throw std::invalid_argument{"invalid item_effects"};
             std::get<Status>(line.payload).item_effects = true;
+        }
+        if (payload.find("settlements")) {
+            const auto& code = std::get<Status>(line.payload).code;
+            if (!boolean(payload, "settlements") || !code.starts_with("init_") || !code.ends_with("_accepted"))
+                throw std::invalid_argument{"invalid settlements"};
+            std::get<Status>(line.payload).settlements = true;
         }
         if (payload.find("manual_group"))
             std::get<Status>(line.payload).manual_group = boolean(payload, "manual_group");
@@ -3476,6 +3488,30 @@ struct WayOut {
     std::optional<std::string> destination_worldspace;
 };
 
+// context.settlements.v1 (context.schema.json settlements): one settlement by its name and BGSLocation.
+struct SettlementRef {
+    std::string name, form_id, origin_plugin;
+};
+// The workshop ratings of the settlement the player is in, as the workshop menu shows them.
+struct SettlementRatings {
+    SettlementRef settlement;
+    std::uint32_t population{}, happiness{}, food{}, water{}, defense{}, beds{};
+};
+// The settlements the player owns and, inside one of them, its ratings.
+struct Settlements {
+    std::vector<SettlementRef> owned;
+    std::optional<SettlementRatings> current;
+};
+
+[[nodiscard]] inline json::Value::Object settlement_ref_value(const SettlementRef& place) {
+    if (place.name.empty() || place.name.size() > 128 || place.form_id.size() != 10 || !place.form_id.starts_with("0x") ||
+        place.form_id == "0x00000000" || place.origin_plugin.size() < 5 || place.origin_plugin.size() > 255 ||
+        place.origin_plugin.find_first_of("/\\") != std::string::npos)
+        throw std::invalid_argument{"invalid settlement reference"};
+    return object({{"name", place.name}, {"location_ref", json::Value{object({
+        {"form_id", place.form_id}, {"origin_plugin", place.origin_plugin}})}}});
+}
+
 inline std::string encode_context(const EventContext& context, std::string playthrough_id,
                                   std::uint64_t sequence, const Identity& player,
                                   const std::optional<Identity>& target,
@@ -3498,8 +3534,9 @@ inline std::string encode_context(const EventContext& context, std::string playt
                                   const std::vector<NativeWorldEvent>& world_events = {},
                                   const std::optional<ScheduleArrival>& schedule_arrival = std::nullopt,
                                   const std::vector<WayOut>& ways_out = {},
-                                  std::optional<bool> group_roster_selected = std::nullopt) {
-    if (schedule_arrival && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
+                                  std::optional<bool> group_roster_selected = std::nullopt,
+                                  const std::optional<Settlements>& settlements = std::nullopt) {
+    if (schedule_arrival &&(context.protocol_version != 2 || context.runtime_variant != "flat" ||
         std::ranges::find(context.capabilities, "npc.schedules") == context.capabilities.end() ||
         !schedule_arrival->schedule_id.starts_with("npc-schedule-") || schedule_arrival->schedule_id.size() > 29 ||
         schedule_arrival->revision < 1 || schedule_arrival->day > 100000))
@@ -3608,6 +3645,25 @@ inline std::string encode_context(const EventContext& context, std::string playt
         }
         payload.emplace_back("player_standing", json::Value{object({
             {"observation", std::string{complete ? "complete" : "partial"}}, {"factions", std::move(factions)}})});
+    }
+    if (settlements) {
+        if (context.protocol_version != 2 || settlements->owned.size() > 64 ||
+            std::ranges::find(context.capabilities, "context.settlements.v1") == context.capabilities.end())
+            throw std::invalid_argument{"settlements require the negotiated context.settlements.v1 capability"};
+        json::Value::Array owned;
+        for (const auto& place : settlements->owned) owned.emplace_back(json::Value{settlement_ref_value(place)});
+        auto block = object({{"owned", std::move(owned)}});
+        if (const auto& here = settlements->current) {
+            if (here->population > 1000 || here->happiness > 100 || here->food > 10000 || here->water > 10000 ||
+                here->defense > 10000 || here->beds > 1000)
+                throw std::invalid_argument{"invalid settlement ratings"};
+            auto current = settlement_ref_value(here->settlement);
+            for (const auto& [key, value] : {std::pair{"population", here->population}, {"happiness", here->happiness},
+                     {"food", here->food}, {"water", here->water}, {"defense", here->defense}, {"beds", here->beds}})
+                current.emplace_back(key, static_cast<std::uint64_t>(value));
+            block.emplace_back("current", json::Value{std::move(current)});
+        }
+        payload.emplace_back("settlements", json::Value{std::move(block)});
     }
     if(!actor_states.empty()) {
         if (actor_states.size() > 16) throw std::invalid_argument{"too many context actor states"};
