@@ -61,6 +61,12 @@ final class WorldManager
         return trim((string) ($this->payload['weather'] ?? ''));
     }
 
+    /** Whether the client reported a radstorm under way where the player stands outdoors (world.radstorm). */
+    public function radstorm(): bool
+    {
+        return ($this->payload['radstorm'] ?? false) === true;
+    }
+
     /** The in-game date such as "October 23, 2287", or an empty string when the client sent none or an impossible one. */
     public function date(): string
     {
@@ -102,7 +108,8 @@ final class WorldManager
         $worldspace = $this->worldspace();
         $location = trim($this->location()) !== '' ? trim($this->location()) : trim($fallbackLocation);
         $weather = $this->weather() !== '' ? $this->weather() : trim($fallbackWeather);
-        foreach (['worldspace' => $worldspace, 'location' => $location, 'weather' => $weather, 'date' => $this->date(), 'time' => $this->time()] + $extra as $tag => $value) {
+        $storm = $this->radstorm() ? 'A radstorm is under way.' : '';
+        foreach (['worldspace' => $worldspace, 'location' => $location, 'weather' => $weather, 'radstorm' => $storm, 'date' => $this->date(), 'time' => $this->time()] + $extra as $tag => $value) {
             if ($value !== '') {
                 $lines[] = '  <'.$tag.'>'.htmlspecialchars(trim($value), ENT_QUOTES | ENT_XML1, 'UTF-8').'</'.$tag.'>';
             }

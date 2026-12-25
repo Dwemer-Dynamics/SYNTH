@@ -153,6 +153,11 @@ final class EventCommentCatalog
             'label' => 'Sole Survivor persuades someone, or fails to', 'rank' => 25, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched {player} {speech}.',
         ],
+        // A radstorm starting (context.world_events.radstorm.v1): also in no default RPG_COMMENTS list. Its end gets no remark.
+        'weather_radstorm_started' => [
+            'label' => 'A radstorm rolls in', 'rank' => 26, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'A radstorm has just rolled in over you and {player}: green lightning, and radiation for anyone caught outside.',
+        ],
     ];
 
     // RPG_COMMENTS keys and the event each names.

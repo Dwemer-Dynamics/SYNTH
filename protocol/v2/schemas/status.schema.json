@@ -765,6 +765,10 @@
       "$comment": "context.world_events.discovery.v1 (flat and VR 1.2.72): location_discovered world events",
       "type": "boolean"
     },
+    "radstorm_events": {
+      "$comment": "context.world_events.radstorm.v1 (flat): weather_radstorm_started and weather_radstorm_ended world events and world.radstorm",
+      "type": "boolean"
+    },
     "pickup_min_caps": {
       "$comment": "context.pickup_minimum.v1 (flat and VR 1.2.72): the lowest total value a recorded pickup may have; 0 records every pickup",
       "type": "integer",

@@ -603,6 +603,11 @@ public:
         if (variant == core::RuntimeVariant::flat && world_events_available && capabilities_max >= 256 &&
             result.size() + 2 <= capabilities_max)
             result.insert(result.end(), {"context.world_events.discovery.v1", "context.pickup_minimum.v1"});
+        // Radstorm start and end, and world.radstorm, after the server's radstorm_events grant. Same guarded tail; VR never
+        // lists it.
+        if (variant == core::RuntimeVariant::flat && world_events_available && capabilities_max >= 256 &&
+            result.size() < capabilities_max)
+            result.push_back("context.world_events.radstorm.v1");
         // VR 256-capability tail (A107-VR1 + A107-VR2): appended only once the server advertised capabilities_max >= 256
         // so a saturated 128-cap first-launch VR init never drops protocol.capabilities_max.v1, agents.deactivate.v1,
         // music.performance.v1 or context.actor_factions.
@@ -1171,6 +1176,8 @@ public:
                 captured->interior, captured->game_time_ticks, captured->scene, captured->location_ref, captured->location_ancestry};
             // The player's faction standing rides only after the server's player_standing grant.
             if (client_.player_standing_ready()) world->player_standing = captured->player_standing;
+            // A radstorm under way rides only after the server's radstorm_events grant.
+            world->radstorm = captured->radstorm && client_.radstorm_events_ready();
         }
         auto outcome = client_.publish_context(0, snapshot.player().playthrough_id(),
                                        identity(snapshot.player()),

@@ -454,6 +454,20 @@
               "location_ref"
             ]
           }
+        },
+        {
+          "if": {
+            "required": [
+              "radstorm"
+            ]
+          },
+          "then": {
+            "properties": {
+              "interior": {
+                "const": false
+              }
+            }
+          }
         }
       ],
       "required": [
@@ -517,6 +531,10 @@
         },
         "location_ancestry": {
           "$ref": "#/$defs/location_ancestry"
+        },
+        "radstorm": {
+          "description": "context.world_events.radstorm.v1 (flat) after the server's radstorm_events grant: present, and true, only while the player stands outdoors under a radstorm weather",
+          "const": true
         }
       }
     },

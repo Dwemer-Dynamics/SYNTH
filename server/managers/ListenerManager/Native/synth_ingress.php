@@ -434,7 +434,7 @@ function synth_protocol_validate_world_state($value, string $field, int $version
     synth_protocol_expect_exact_keys(
         $value,
         ['location', 'cell', 'worldspace', 'weather', 'interior', 'game_time_ticks'],
-        $version===2 ? ['scene','location_ref','location_ancestry'] : [],
+        $version===2 ? ['scene','location_ref','location_ancestry','radstorm'] : [],
         $field
     );
     foreach (['location', 'cell', 'worldspace', 'weather'] as $label) {
@@ -446,6 +446,9 @@ function synth_protocol_validate_world_state($value, string $field, int $version
         $value['game_time_ticks'] < 1 || $value['game_time_ticks'] > 9007199254740991) {
         synth_protocol_fail('invalid_world_state', 422, [['field' => $field, 'issue' => 'invalid']]);
     }
+    // Present only while a radstorm is under way outdoors.
+    if (array_key_exists('radstorm',$value) && ($value['radstorm']!==true || $value['interior']))
+        synth_protocol_fail('invalid_world_state',422,[['field'=>$field.'.radstorm','issue'=>'invalid']]);
     if (array_key_exists('location_ref',$value) && !synth_social_ref_valid($value['location_ref']))
         synth_protocol_fail('invalid_world_state',422,[['field'=>$field.'.location_ref','issue'=>'invalid_reference']]);
     if (array_key_exists('location_ancestry',$value))
@@ -1586,6 +1589,15 @@ function synth_protocol_validate_event(array $event): array
     if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
         && \Synth\Managers\ContextManager\WorldEvent::needsDiscovery($event['payload']['world_events'],$event))
         synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'world_events_discovery_required']]);
+    // A radstorm starting or ending (weather_radstorm_*) needs flat context.world_events.radstorm.v1 (radstorm_events grant).
+    if ($event['type']==='context' && array_key_exists('world_events',$event['payload'])
+        && \Synth\Managers\ContextManager\WorldEvent::needsRadstorm($event['payload']['world_events'],$event))
+        synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'world_events_radstorm_required']]);
+    // world.radstorm rides the same flat capability.
+    if ($event['type']==='context' && is_array($event['payload']['world'] ?? null) && array_key_exists('radstorm',$event['payload']['world'])
+        && ($event['runtime_variant']!=='flat'
+            || !in_array(\Synth\Managers\ContextManager\WorldEvent::RADSTORM_CAPABILITY,$event['capabilities'],true)))
+        synth_protocol_fail('invalid_world_state',422,[['field'=>'payload.world.radstorm','issue'=>'world_events_radstorm_required']]);
     if ($event['type']==='init' && array_key_exists('plugin_actions',$event['payload'])
         && !\Synth\Managers\ActionsManager\PluginActions::isAllowedOn($event))
         synth_protocol_fail('invalid_plugin_actions',422,[['field'=>'capabilities','issue'=>'plugin_actions_capability_required']]);
