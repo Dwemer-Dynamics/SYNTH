@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "voice/voice_sample_list.hpp"
+
 namespace synth::voice {
 
 inline constexpr std::uint32_t maximum_sample_bytes = 8U * 1024U * 1024U;
@@ -38,6 +40,7 @@ struct Sample final {
     std::uint32_t unpacked_bytes{};
     bool compressed{};
     bool loose{};
+    bool curated{};
 };
 
 // Reads only copied game paths on a worker. It never opens an engine resource or RE object.
@@ -156,6 +159,8 @@ private:
             std::ranges::find(plugins, parts[2]) == plugins.end() || !safe_component(parts[3])) return;
         const auto ext = std::filesystem::path{parts[4]}.extension().string();
         if (ext != ".fuz" && ext != ".xwm" && ext != ".wav" && ext != ".ogg") return;
+        // The curated line for this voice type wins; size scoring below is only the fallback.
+        sample.curated = curated_sample(parts[3]) == path;
         // Do not turn creature noises or explicitly named combat/death barks into speech voices.
         for (const auto* noise : {"death", "breath", "combat", "attack", "dogmeat", "crdog", "crbrahmin"}) {
             if (path.find(noise) != std::string::npos) return;
@@ -168,8 +173,10 @@ private:
             return candidate.unpacked_bytes > ideal ? candidate.unpacked_bytes - ideal : ideal - candidate.unpacked_bytes;
         };
         const auto found = samples_.find(sample.voice_id);
-        if (found == samples_.end() || (sample.loose && !found->second.loose) ||
-            (sample.loose == found->second.loose && score(sample) < score(found->second)))
+        if (found == samples_.end() || (sample.curated && !found->second.curated) ||
+            (sample.curated == found->second.curated &&
+             ((sample.loose && !found->second.loose) ||
+              (sample.loose == found->second.loose && score(sample) < score(found->second)))))
             samples_.insert_or_assign(sample.voice_id, std::move(sample));
     }
 
