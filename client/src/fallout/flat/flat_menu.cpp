@@ -846,6 +846,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             return false;
         }
     }
+    codec.set_info_hud_visible(available() ? ui::is_info_hud_enabled()
+                                           : ui::MenuFramework::status_hud_shown().value_or(false));
     const auto event = codec.command(*scene, raw);
     if (!has_focus && !(event.hud && !event.hud->panel)) return true;
     if (event.interact) {
@@ -1218,7 +1220,32 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         narratorMenu.reset();
         expected_echo.clear();
         next_probe = Clock::now();
-        start_portraits(true);
+        if (!codec.in_chat()) {
+            // Returned from Chat back to Master Menu: re-bind diary, Background Life, and Exchange for the new opening.
+            exchange.reset();
+            compareOffer.reset();
+            compareReady = false;
+            if (const auto current = owner->diary_receipt(target.session);
+                current && Panels::matches(*current, *scene) && target.playthrough_id == (*current)->playthrough_id) {
+                const auto books = owner->diary_opening();
+                if (books.receipt == *current) {
+                    life.receipt = *current;
+                    diary.opening = books;
+                }
+            }
+            if (!recipientIsObject && !untargeted() && owner->wheel_npc_active(*scene, target) &&
+                exchangeTarget(wheelDirectoryOwner, target, *scene)) {
+                const auto stamp = commonlib::FlatInteractInspection::exchangeLifetime(target.playthrough_id);
+                if (stamp) {
+                    auto& offer = exchange.emplace(target, stamp);
+                    if (!owner->read_exchange(offer.receipt, offer.child.token(), offer.opening, 0, offer.read))
+                        exchange.reset();
+                }
+            }
+            start_portraits(false);
+        } else {
+            start_portraits(true);
+        }
         if (!objectChoices.empty() && !publish_object_choices(epoch, *scene, *owner)) return false;
     }
     if (!event.dispatch) return true;
@@ -1253,9 +1280,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 draft.nearest_fallback = draft.automatic;
             }
             // Everyone audience and untargeted chat modes need the full scene snapshot, not a single-actor capture.
+            // External Papyrus/API prompts targeting a specific NPC keep that actor's snapshot.
             const auto ctrl = owner->control_state();
-            const bool need_full_scene = ctrl.everyone || ctrl.selection.mode == "NARRATOR" ||
-                ctrl.selection.mode == "INJECTION_LOG";
+            const bool need_full_scene = draft.manual_chat && (ctrl.everyone || ctrl.selection.mode == "NARRATOR" ||
+                ctrl.selection.mode == "INJECTION_LOG");
             auto send_scene = scene;
             if (need_full_scene && target.form_id != 0) {
                 if (auto full = capture(0); full && view && epoch == serial) send_scene = std::move(full);

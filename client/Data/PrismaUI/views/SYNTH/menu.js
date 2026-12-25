@@ -1099,7 +1099,7 @@
     // Who the no-NPC chat's line goes to, kept in step with the Narrator tab's Talking row.
     function syncNarratorChat() {
         if (!narratorChat) return;
-        if (isUntargetedSendMode() && !narratorTab.answering()) return syncUntargetedChat();
+        if (isUntargetedSendMode()) return syncUntargetedChat();
         const answering = narratorTab.answering();
         const recipient = byId('recipient');
         recipient.textContent = recipient.title = answering || 'Nobody';

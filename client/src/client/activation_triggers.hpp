@@ -147,6 +147,7 @@ public:
             synced_playthrough_ = playthrough_id;
             for (const auto& key : keys) {
                 std::erase(active_quest_actors_, key);
+                std::erase(pending_activations_, key);
             }
         }
         {
@@ -243,30 +244,29 @@ public:
         const auto deadline = flat_automatic ? snapshot->captured_at()+std::chrono::seconds{2}
             : tasks::TaskLanes::Clock::now()+std::chrono::milliseconds{request_timeout_ms()*2ULL};
         const bool track_pending = wire_source != "manual_off";
+        std::shared_ptr<void> pending_guard;
         if (track_pending) {
-            std::scoped_lock lock{active_quest_actors_mutex_};
-            if (std::ranges::find(pending_activations_, automatic_key) == pending_activations_.end()) {
-                if (pending_activations_.size() == 64) pending_activations_.erase(pending_activations_.begin());
-                pending_activations_.push_back(automatic_key);
+            {
+                std::scoped_lock lock{active_quest_actors_mutex_};
+                if (std::ranges::find(pending_activations_, automatic_key) == pending_activations_.end()) {
+                    if (pending_activations_.size() == 64) pending_activations_.erase(pending_activations_.begin());
+                    pending_activations_.push_back(automatic_key);
+                }
             }
+            // Capture RAII cleanup inside the task closure so unrun task discard/expiry always clears pending state.
+            pending_guard = std::shared_ptr<void>(nullptr, [this, key = automatic_key](void*) {
+                std::scoped_lock lock{active_quest_actors_mutex_};
+                std::erase(pending_activations_, key);
+            });
         }
-        const auto clear_pending = [this](const std::string& key) {
-            std::scoped_lock lock{active_quest_actors_mutex_};
-            std::erase(pending_activations_, key);
-        };
         const auto accepted = network_.try_submit(
             "network", manual ? tasks::TaskClass::current_turn : tasks::TaskClass::background,
             deadline, manual ? std::forward<BeginTurn>(begin_turn)() : dialogue_.current_turn(),
             requests_.track_response(
             [this, snapshot = std::move(snapshot), actor, manual, flat_automatic, wire_source = std::move(wire_source),
-             track_pending, pending_key = automatic_key, clear_pending](
+             pending_guard = std::move(pending_guard)](
                 const core::CancellationToken& cancellation) {
-                struct PendingGuard {
-                    bool active;
-                    std::string key;
-                    std::function<void(const std::string&)> clear;
-                    ~PendingGuard() { if (active) clear(key); }
-                } pending_guard{track_pending, pending_key, clear_pending};
+                (void)pending_guard;
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
                 if(flat_automatic&&(!automatic_current(snapshot)||!deactivation_sync_ready()||is_deactivated(actor_key(actor))))return;
 
@@ -287,6 +287,7 @@ public:
                             {
                                 std::scoped_lock lock{active_quest_actors_mutex_};
                                 std::erase(active_quest_actors_, key);
+                                std::erase(pending_activations_, key);
                                 if (std::ranges::find(deactivated_actors_, key) == deactivated_actors_.end()) {
                                     if (deactivated_actors_.size() == 256) deactivated_actors_.erase(deactivated_actors_.begin());
                                     deactivated_actors_.push_back(key);
@@ -309,6 +310,7 @@ public:
                             {
                                 std::scoped_lock lock{active_quest_actors_mutex_};
                                 std::erase(active_quest_actors_, key);
+                                std::erase(pending_activations_, key);
                                 if (std::ranges::find(deactivated_actors_, key) == deactivated_actors_.end()) {
                                     if (deactivated_actors_.size() == 256) deactivated_actors_.erase(deactivated_actors_.begin());
                                     deactivated_actors_.push_back(key);
@@ -366,7 +368,6 @@ public:
                 }
             }));
         if (accepted != tasks::SubmitResult::accepted) {
-            if (track_pending) clear_pending(automatic_key);
             if (manual) notify_("SYNTH network queue is full; activation deferred");
             return false;
         }

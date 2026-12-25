@@ -1973,11 +1973,11 @@ void pump_runtime_impl(bool& dub_checked) {
                 const bool untargeted = current.selection.mode == "NARRATOR" ||
                     current.selection.mode == "INJECTION_LOG";
                 if (suggested && (current.selection.mode != "AUTOCHAT" || current.everyone || untargeted)) return false;
+                if (!recipient.manual_chat && recipient.form_id != 0) {
+                    return session->submit_prompt(std::move(scene), recipient, std::move(text));
+                }
                 if (untargeted || recipient.form_id == 0) {
                     return session->submit_text(std::move(scene), std::move(text), nullptr, nullptr, suggested);
-                }
-                if (!recipient.manual_chat) {
-                    return session->submit_prompt(std::move(scene), recipient, std::move(text));
                 }
                 // Typed admission retains the opening controls. Refresh only those fields on the same actor.
                 auto draft = recipient;

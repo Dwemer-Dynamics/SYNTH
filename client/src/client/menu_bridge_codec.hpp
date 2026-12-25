@@ -1198,6 +1198,17 @@ public:
     }
 
     [[nodiscard]] Bridge::Opening opening() const { return opening_; }
+    [[nodiscard]] bool in_chat() const noexcept { return chat_; }
+
+    void set_info_hud_visible(bool visible) {
+        const bool shown = allowed_.info_hud && visible;
+        for (auto& [k, v] : menu_state_template_) {
+            if (k == "infoHudVisible") {
+                v = shown;
+                return;
+            }
+        }
+    }
 
     // Echo the opening and request while keeping native actor handles out of the browser.
     std::string life_page(const BglAction& action, bool ok, Array rows, Id page, bool more, Id wheelSlot = 0) const {
@@ -1227,6 +1238,7 @@ public:
     // The Info HUD switch's answer: the state after the host flipped it. The menu stays open.
     [[nodiscard]] std::string info_hud_reply(const Snapshot& now, Bridge::Opening page, Id request, bool visible) {
         if (!request || page != opening_ || !allowed_.info_hud || chat_ || !bridge_.wheel(now, page)) return {};
+        set_info_hud_visible(visible);
         return message("infoHud", {{"request", request}, {"visible", visible}});
     }
 

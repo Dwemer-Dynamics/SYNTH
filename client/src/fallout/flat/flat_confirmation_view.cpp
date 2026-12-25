@@ -105,8 +105,8 @@ void retire(bool cancel_prompt) noexcept {
     active_title.clear();
     active_message.clear();
     active_generation = {};
-    ++opening;
     destroy_view();
+    ++opening;
     if (cancel_prompt && tok) {
         try {
             if (src == Source::trade) {
@@ -244,11 +244,19 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                             pending_answer = std::move(copy);
                         }
                     });
-                    interop.Invoke(view, "String(window.synthConfirmationVersion)", [](const char* result) {
-                        std::string copy{result ? result : ""};
+                    const auto script = "String(window.synthConfirmationVersion) + ':' + '" + std::to_string(opening) + "'";
+                    interop.Invoke(view, script.c_str(), [](const char* result) {
+                        std::string_view sv = result ? result : "";
+                        if (sv.size() >= 2 && sv.front() == '"' && sv.back() == '"') {
+                            sv = sv.substr(1, sv.size() - 2);
+                        }
+                        const auto sep = sv.rfind(':');
+                        if (sep == std::string_view::npos) return;
+                        const auto tag = sv.substr(sep + 1);
+                        const auto ver = sv.substr(0, sep);
                         std::scoped_lock lock{gate};
-                        if (listening_opening != 0 && !version_reply) {
-                            version_reply = std::move(copy);
+                        if (listening_opening != 0 && !version_reply && tag == std::to_string(listening_opening)) {
+                            version_reply = std::string{ver};
                         }
                     });
                     return;
@@ -260,11 +268,7 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                         reply = std::exchange(version_reply, std::nullopt);
                     }
                     if (!reply) return;
-                    std::string_view sv = *reply;
-                    if (sv.size() >= 2 && sv.front() == '"' && sv.back() == '"') {
-                        sv = sv.substr(1, sv.size() - 2);
-                    }
-                    if (sv != kPageVersion) {
+                    if (*reply != kPageVersion) {
                         retire(true);
                         return;
                     }
