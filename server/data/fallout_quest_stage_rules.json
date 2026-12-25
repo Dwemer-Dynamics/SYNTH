@@ -1,7 +1,7 @@
 {
  "schema": "synth.quest.stage_rules.v1",
  "package": "fallout4-vanilla-v1",
- "content_version": "2026-12-20-k6-1",
+ "content_version": "2026-12-24-k15-1",
  "content_license": "CC-BY-SA-4.0",
  "source_license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
  "attribution": "Original paraphrases adapted from Fallout Wiki (fallout.fandom.com) quest articles by their contributors (CC BY-SA 3.0 source pages; this adaptation CC BY-SA 4.0). Each rule lists the permanent revision link of its source page. Changes: model-assisted paraphrase, stage gating and audience tiers; every rule reviewed in SYNTH. Quest identities and stage indices were read from the official game masters; no game text or dialogue is included.",
@@ -4487,6 +4487,1019 @@
    ],
    "sources": [
     "https://fallout.fandom.com/wiki/The_Combat_Zone_(quest)?oldid=4002665"
+   ]
+  },
+  {
+   "id": "dlc03farharborff03a.mariner-gets-power-tools",
+   "trigger": {
+    "editor_id": "DLC03FarHarborFF03a",
+    "form_id": "0000A990",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 300
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "The Mariner finally has the special power tools she wanted from Eagle's Cove Tannery, and plans to use them to strengthen the Hull."
+    },
+    {
+     "topic": "the_mariner",
+     "advanced_text": "{{player}} brought the Mariner the power tools from Eagle's Cove Tannery, so her plan to reinforce the Hull can now go ahead."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Hull_Breach?oldid=4744814"
+   ]
+  },
+  {
+   "id": "dlc03farharborff03a.tools-sold-to-mike",
+   "trigger": {
+    "editor_id": "DLC03FarHarborFF03a",
+    "form_id": "0000A990",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 250
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "The power tools the Mariner wanted for shoring up the Hull never reached her; a trader called Machete Mike ended up with them."
+    },
+    {
+     "topic": "the_mariner",
+     "advanced_text": "{{player}} sold the Hull tools to Machete Mike for a bigger payout instead of delivering them, leaving the Mariner without them."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Hull_Breach?oldid=4744814"
+   ]
+  },
+  {
+   "id": "dlc03coa_ffnucleus03.nucleus-arches-repaired",
+   "trigger": {
+    "editor_id": "DLC03CoA_FFNucleus03",
+    "form_id": "0002B500",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 40
+   },
+   "appends": [
+    {
+     "topic": "the_nucleus",
+     "basic_text": "The decontamination arches at the Nucleus submarine bay have been fitted with a new pump regulator salvaged from the Vim! Pop factory."
+    },
+    {
+     "topic": "sister_mai",
+     "advanced_text": "Sister Mai had secretly rigged the bay arches to irradiate rather than cleanse anyone passing through; the new regulator from Vim! Pop has now been fitted."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Ablutions?oldid=4521696"
+   ]
+  },
+  {
+   "id": "dlc03acadiam04.cog-keeps-jule-secret",
+   "trigger": {
+    "editor_id": "DLC03AcadiaM04",
+    "form_id": "0004B95A",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "faraday",
+     "advanced_text": "Cog now holds the evidence that Jule was once a synth called Victoria whose mind was wiped after an accident, and he means to keep it hidden from her."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Price_of_Memory?oldid=4744812"
+   ]
+  },
+  {
+   "id": "dlc03acadiam04.jule-learns-her-past",
+   "trigger": {
+    "editor_id": "DLC03AcadiaM04",
+    "form_id": "0004B95A",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "basic_text": "Jule has been badly shaken after learning something about her own forgotten past."
+    },
+    {
+     "topic": "jule",
+     "advanced_text": "Jule now knows she was once a synth named Victoria, and that her memories were wiped after an accident without her consent. She took it hard."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Price_of_Memory?oldid=4744812"
+   ]
+  },
+  {
+   "id": "dlc04mq05cleanup.turncoat-outpost-purged",
+   "trigger": {
+    "editor_id": "DLC04MQ05Cleanup",
+    "form_id": "0004990A",
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "commonwealth_raiders",
+     "basic_text": "A Nuka-World raider outpost in the Commonwealth was wiped out by its own side; the gang holding it had turned on the Overboss."
+    },
+    {
+     "topic": "porter_gage",
+     "advanced_text": "At Gage's urging, the Overboss finished the mop-up by killing the traitor gang's raiders at their Commonwealth outpost, so loyal gangs can take it over."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Cleaning_House?oldid=4468713"
+   ]
+  },
+  {
+   "id": "dlc06mq03.vault-88-beacon-on",
+   "trigger": {
+    "editor_id": "DLC06MQ03",
+    "form_id": "00004840",
+    "kind": "quest_stage",
+    "plugin": "DLCworkshop03.esm",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "vault_88",
+     "basic_text": "A radio beacon is now broadcasting from Vault 88, inviting settlers to come and live in the old vault under Overseer Barstow."
+    },
+    {
+     "topic": "overseer_barstow",
+     "advanced_text": "With the beacon running, Overseer Barstow is waiting for arrivals to screen for a suitable subject for the Vault-Tec prototype experiments."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_Model_Citizen?oldid=4743392"
+   ]
+  },
+  {
+   "id": "dlc06mq03.clem-chosen-subject",
+   "trigger": {
+    "editor_id": "DLC06MQ03",
+    "form_id": "00004840",
+    "kind": "quest_stage",
+    "plugin": "DLCworkshop03.esm",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "vault_88",
+     "basic_text": "The first newcomers to Vault 88 have been interviewed by Overseer Barstow, and a friendly settler named Clem has joined the vault."
+    },
+    {
+     "topic": "overseer_barstow",
+     "advanced_text": "After interviewing the new arrivals, Overseer Barstow and {{player}} picked Clem as the test subject for the vault's prototype experiments."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/A_Model_Citizen?oldid=4743392"
+   ]
+  },
+  {
+   "id": "dlc06mq04.vault-88-sectors-restored",
+   "trigger": {
+    "editor_id": "DLC06MQ04",
+    "form_id": "00004F65",
+    "kind": "quest_stage",
+    "plugin": "DLCworkshop03.esm",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "vault_88",
+     "basic_text": "The collapsed North, East and North-East sectors of Vault 88 have been cleared, and the Vault-Tec workshops there are running again."
+    },
+    {
+     "topic": "modular_vault_construction",
+     "advanced_text": "With the control boards recovered for all three outer sectors, Vault 88 has its full construction space open for new vault sections."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Explore_Vault_88?oldid=4387832"
+   ]
+  },
+  {
+   "id": "ms01.billy-sold-to-bullet",
+   "trigger": {
+    "editor_id": "MS01",
+    "form_id": "000229F6",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "commonwealth",
+     "basic_text": "Travelers say a ghoul boy freed from an old roadside refrigerator near Quincy was sold to the Gunners instead of being taken home."
+    },
+    {
+     "topic": "bullet",
+     "advanced_text": "Bullet bought the ghoul child Billy from {{player}} on the road to Quincy, and the boy is now in Gunner hands."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Kid_in_a_Fridge?oldid=4743376"
+   ]
+  },
+  {
+   "id": "ms01.billy-reunited-with-family",
+   "trigger": {
+    "editor_id": "MS01",
+    "form_id": "000229F6",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 1300
+   },
+   "appends": [
+    {
+     "topic": "billy",
+     "basic_text": "Billy, a ghoul boy trapped in a refrigerator since the Great War, is home in Quincy, where his parents survived as ghouls too."
+    },
+    {
+     "topic": "matt_peabody",
+     "advanced_text": "{{player}} brought Billy back to the Peabody house after two centuries, and Matt and Carol Peabody have their son with them again."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Kid_in_a_Fridge?oldid=4743376"
+   ]
+  },
+  {
+   "id": "v81_03.bobby-quits-jet",
+   "trigger": {
+    "editor_id": "V81_03",
+    "form_id": "00033527",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 500
+   },
+   "appends": [
+    {
+     "topic": "bobby_de_luca",
+     "basic_text": "Bobby De Luca has gone to Rachel in the Vault 81 infirmary for treatment and is off the Jet at last."
+    },
+    {
+     "topic": "tina_de_luca",
+     "advanced_text": "{{player}} talked Bobby into taking Rachel's Addictol treatment, and Tina knows her brother has finally kicked his Jet habit."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Dependency?oldid=4721540"
+   ]
+  },
+  {
+   "id": "v81_03.bobby-killed",
+   "trigger": {
+    "editor_id": "V81_03",
+    "form_id": "00033527",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 1100
+   },
+   "appends": [
+    {
+     "topic": "vault_81",
+     "basic_text": "Bobby De Luca of Vault 81 is dead; he lashed out violently when confronted about his Jet habit and was killed."
+    },
+    {
+     "topic": "tina_de_luca",
+     "advanced_text": "Tina has been told that her brother Bobby attacked {{player}} over his Jet use and died in the fight."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Dependency?oldid=4721540"
+   ]
+  },
+  {
+   "id": "rrr01b.augusta-safehouse-lost",
+   "trigger": {
+    "editor_id": "RRR01b",
+    "form_id": "000B1F1C",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "Agent Blackbird was found dead, and his note confirms that no one at Augusta Safehouse survived. Doctor Carrington has the report."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Butcher's_Bill_2?oldid=4684767"
+   ]
+  },
+  {
+   "id": "dialoguedrumlindiner.trudy-killed-diner",
+   "trigger": {
+    "editor_id": "DialogueDrumlinDiner",
+    "form_id": "001069A9",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "drumlin_diner",
+     "basic_text": "Trudy and her son Patrick have been killed at the Drumlin Diner, and the chem dealer Wolfgang now runs the counter."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Order_Up?oldid=4743405"
+   ]
+  },
+  {
+   "id": "dialoguedrumlindiner.wolfgang-killed-diner",
+   "trigger": {
+    "editor_id": "DialogueDrumlinDiner",
+    "form_id": "001069A9",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 2000
+   },
+   "appends": [
+    {
+     "topic": "drumlin_diner",
+     "basic_text": "The chem dealer Wolfgang and his bodyguard Simone are dead, ending their feud with Trudy. Trudy and Patrick still keep the Drumlin Diner open."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Order_Up?oldid=4743405"
+   ]
+  },
+  {
+   "id": "dialoguedrumlindiner.trudy-debt-paid",
+   "trigger": {
+    "editor_id": "DialogueDrumlinDiner",
+    "form_id": "001069A9",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 3000
+   },
+   "appends": [
+    {
+     "topic": "drumlin_diner",
+     "basic_text": "Trudy has agreed to pay the chem dealer Wolfgang what she owed, ending the standoff at the Drumlin Diner without bloodshed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Order_Up?oldid=4743405"
+   ]
+  },
+  {
+   "id": "bos204.institute-data-delivered",
+   "trigger": {
+    "editor_id": "BoS204",
+    "form_id": "0013C640",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "Proctor Ingram has received a holotape of encrypted data copied from an Institute terminal by {{player}}, and the Brotherhood is analyzing it for intelligence."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Outside_the_Wire?oldid=4674733"
+   ]
+  },
+  {
+   "id": "bos204.institute-data-delivered-li",
+   "trigger": {
+    "editor_id": "BoS204",
+    "form_id": "0013C640",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 255
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "advanced_text": "Proctor Ingram has received a holotape of encrypted data copied from an Institute terminal by {{player}}, and the Brotherhood is analyzing it for intelligence."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Outside_the_Wire?oldid=4674733"
+   ]
+  },
+  {
+   "id": "dlc03farharborff03b.azalea-hull-salvage",
+   "trigger": {
+    "editor_id": "DLC03FarHarborFF03b",
+    "form_id": "0000AEC4",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 300
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "The trappers holding the wrecked MS Azalea have been cleared out, and the Mariner now plans to salvage part of its hull to reinforce the walls of Far Harbor."
+    },
+    {
+     "topic": "the_mariner",
+     "advanced_text": "The Mariner has the MS Azalea free of trappers thanks to {{player}}, and means to use a section of its hull to strengthen the town defenses."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Hull_Breach?oldid=4744814"
+   ]
+  },
+  {
+   "id": "dlc03coa_ffnucleus02.aubert-declared-loyal",
+   "trigger": {
+    "editor_id": "DLC03CoA_FFNucleus02",
+    "form_id": "0002C8B3",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 300
+   },
+   "appends": [
+    {
+     "topic": "the_nucleus",
+     "advanced_text": "{{player}} convinced High Confessor Tektus that Sister Aubert is no threat to the Children of Atom, and his suspicion of her treachery has been set aside."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Witch_Hunt?oldid=4171630"
+   ]
+  },
+  {
+   "id": "dlc03coa_ffnucleus02.aubert-note-surrendered",
+   "trigger": {
+    "editor_id": "DLC03CoA_FFNucleus02",
+    "form_id": "0002C8B3",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 310
+   },
+   "appends": [
+    {
+     "topic": "the_nucleus",
+     "advanced_text": "{{player}} handed High Confessor Tektus the angry note Sister Aubert wrote against him, confirming his suspicion of her disloyalty. Her fate now rests with him, unless she has already fled."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Witch_Hunt?oldid=4171630"
+   ]
+  },
+  {
+   "id": "dlc03coa_ffnucleus02.no-proof-against-aubert",
+   "trigger": {
+    "editor_id": "DLC03CoA_FFNucleus02",
+    "form_id": "0002C8B3",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 320
+   },
+   "appends": [
+    {
+     "topic": "the_nucleus",
+     "advanced_text": "{{player}} reported to High Confessor Tektus that no evidence of treachery was found against Sister Aubert. He was left disappointed, but the inquiry is closed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Witch_Hunt?oldid=4171630"
+   ]
+  },
+  {
+   "id": "dlc03farharborm02.outsider-helps-far-harbor",
+   "trigger": {
+    "editor_id": "DLC03FarHarborM02",
+    "form_id": "0004E77A",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "A newcomer from the mainland has been lending a hand to Far Harbor folk in need, and Teddy Wright has come up with a way for the stranger to earn the respect of the town."
+    },
+    {
+     "topic": "teddy_wright",
+     "advanced_text": "Teddy Wright has devised a plan for {{player}}, who has helped the people of Far Harbor, to win over the wary islanders."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Living_on_the_Edge?oldid=4029516"
+   ]
+  },
+  {
+   "id": "dlc06mq01.vault-88-signal-answered",
+   "trigger": {
+    "editor_id": "DLC06MQ01",
+    "form_id": "000043E5",
+    "kind": "quest_stage",
+    "plugin": "DLCworkshop03.esm",
+    "stage": 150
+   },
+   "appends": [
+    {
+     "topic": "vault_88",
+     "basic_text": "Someone has followed the emergency broadcast from Vault 88 and reached the sealed vault hidden inside Quincy Quarries.",
+     "advanced_text": "The distress signal sent by Overseer Barstow has been answered at last, and {{player}} has made it to the door of Vault 88."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Vault-Tec_Calling?oldid=4743389"
+   ]
+  },
+  {
+   "id": "dlc06e01.power-cycle-trial-done",
+   "trigger": {
+    "editor_id": "DLC06E01",
+    "form_id": "00004A7E",
+    "kind": "quest_stage",
+    "plugin": "DLCworkshop03.esm",
+    "stage": 1100
+   },
+   "appends": [
+    {
+     "topic": "vault_88",
+     "basic_text": "Residents of Vault 88 say the Overseer has finished testing a pedal-powered Power Cycle prototype, though the trial ended with a burst that knocked out power across the vault.",
+     "advanced_text": "Overseer Barstow has heard the results of the Power Cycle 1000 trial from {{player}}. Clem rode the prototype until it blew out the vault power, and the machine has since been repaired."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Power_to_the_People_(Vault-Tec_Workshop)?oldid=4743394"
+   ]
+  },
+  {
+   "id": "dlc06e03.phoropter-trial-done",
+   "trigger": {
+    "editor_id": "DLC06E03",
+    "form_id": "00004F72",
+    "kind": "quest_stage",
+    "plugin": "DLCworkshop03.esm",
+    "stage": 700
+   },
+   "appends": [
+    {
+     "topic": "vault_88",
+     "basic_text": "Vault 88 has finished trials of a new phoropter eye-testing station, with a settler serving as the first test subject.",
+     "advanced_text": "{{player}} built and ran the phoropter prototype for Overseer Barstow, and the Overseer has now been told how the first test subject reacted."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Vision_of_the_Future?oldid=4743396"
+   ]
+  },
+  {
+   "id": "ms07b.grasshopper-treasure-claimed",
+   "trigger": {
+    "editor_id": "MS07b",
+    "form_id": "000229FD",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 40
+   },
+   "appends": [
+    {
+     "topic": "faneuil_hall",
+     "basic_text": "Word has it that the old grasshopper weathervane on Faneuil Hall hid a prewar note pointing to a buried treasure, and that the hoard has now been dug up and taken."
+    },
+    {
+     "topic": "north_end_graveyard",
+     "basic_text": "The grave of Shem Drowne, the colonial craftsman who made the Faneuil Hall grasshopper, has been dug open near Pickman Gallery and emptied of what he buried with him."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Gilded_Grasshopper?oldid=4660430"
+   ]
+  },
+  {
+   "id": "ms13findphoto.latimer-killed",
+   "trigger": {
+    "editor_id": "MS13FindPhoto",
+    "form_id": "000457C6",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 510
+   },
+   "appends": [
+    {
+     "topic": "diamond_city",
+     "basic_text": "Malcolm Latimer, a wealthy resident of the Upper Stands, has been killed in Diamond City."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Marowski_Heist?oldid=4577397"
+   ]
+  },
+  {
+   "id": "rrr01a.augusta-safehouse-lost",
+   "trigger": {
+    "editor_id": "RRR01a",
+    "form_id": "000B1F1D",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "Augusta Safehouse at Kendall Hospital is confirmed lost. A holotape found by {{player}} recorded its last moments under Institute attack, and Carrington now counts three safehouses destroyed along with Switchboard."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Butcher's_Bill?oldid=4361056"
+   ]
+  },
+  {
+   "id": "minrecruit03.abernathy-locket-retrieved",
+   "trigger": {
+    "editor_id": "MinRecruit03",
+    "form_id": "00106F05",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "abernathy_farm",
+     "basic_text": "The locket taken by the raiders who killed Mary Abernathy has been recovered from their hideout at USAF Satellite Station Olivia, and is on its way back to her family.",
+     "advanced_text": "{{player}} has taken Mary's locket back from the raiders at Satellite Station Olivia and is bringing it home to Blake and Connie."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Returning_the_Favor?oldid=4749246"
+   ]
+  },
+  {
+   "id": "ffgoodneighbor02.library-cleared-for-daisy",
+   "trigger": {
+    "editor_id": "FFGoodneighbor02",
+    "form_id": "0010B654",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "boston_public_library",
+     "basic_text": "Word around Goodneighbor is that the Super Mutants who had overrun the old Boston Public Library have been driven out, and the building is safe again."
+    },
+    {
+     "topic": "daisy",
+     "advanced_text": "Daisy has her overdue library book returned at last, and {{player}} cleared the Super Mutants from the Boston Public Library as she asked."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Public_Knowledge?oldid=4470714"
+   ]
+  },
+  {
+   "id": "ms10b.rex-goodman-rescued",
+   "trigger": {
+    "editor_id": "MS10b",
+    "form_id": "00146C84",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "trinity_tower",
+     "basic_text": "Rex Goodman, the man whose radio pleas begged for rescue from super mutants on Trinity Tower, has been freed from their cage at the top and brought down alive."
+    },
+    {
+     "topic": "strong",
+     "basic_text": "A super mutant named Strong, caged alongside Rex Goodman at the top of Trinity Tower, was freed and came down with him."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Curtain_Call?oldid=4743378"
+   ]
+  },
+  {
+   "id": "ms10b.rex-goodman-died",
+   "trigger": {
+    "editor_id": "MS10b",
+    "form_id": "00146C84",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 950
+   },
+   "appends": [
+    {
+     "topic": "trinity_tower",
+     "basic_text": "Rex Goodman, held captive by super mutants at the top of Trinity Tower, died before he could be brought to safety."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Curtain_Call?oldid=4743378"
+   ]
+  },
+  {
+   "id": "dlc03farharborff03c.hull-carapace-overhangs",
+   "trigger": {
+    "editor_id": "DLC03FarHarborFF03c",
+    "form_id": "0002039A",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 300
+   },
+   "appends": [
+    {
+     "topic": "far_harbor",
+     "basic_text": "The Mariner has finished the last round of work on the Hull, adding overhangs of mirelurk carapace above the walkway to shield the wall from acid.",
+     "advanced_text": "The Mariner had {{player}} gather three mirelurk carapaces to coat the Hull, hardening it against the acid spat by mirelurk queens."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Hull_Breach?oldid=4744814"
+   ]
+  },
+  {
+   "id": "dlc03acadiam03.faraday-drives-recovered",
+   "trigger": {
+    "editor_id": "DLC03AcadiaM03",
+    "form_id": "0004B1F6",
+    "kind": "quest_stage",
+    "plugin": "DLCCoast.esm",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "acadia",
+     "basic_text": "Faraday has received the storage drives that never arrived at Acadia, recovered from a burning wreck near Southwest Harbor.",
+     "advanced_text": "{{player}} brought Faraday the missing storage drives meant to help DiMA, though Faraday was let down that only two came back instead of three."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Data_Recovery?oldid=4235177"
+   ]
+  },
+  {
+   "id": "dlc04safariadventurequest.cito-family-spared",
+   "trigger": {
+    "editor_id": "DLC04SafariAdventureQuest",
+    "form_id": "000260E2",
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "stage": 175
+   },
+   "appends": [
+    {
+     "topic": "safari_adventure",
+     "basic_text": "The Gatorclaw plague at Safari Adventure is over: the hidden cloning machine that bred them is shut down and the last beasts are dead. Cito and his ghoulrilla family still live there.",
+     "advanced_text": "{{player}} talked Cito into sharing Safari Adventure with the raiders, so he and his ghoulrillas may stay once a gang moves in."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Safari_Adventure_(quest)?oldid=4635250"
+   ]
+  },
+  {
+   "id": "dlc04safariadventurequest.cito-family-killed",
+   "trigger": {
+    "editor_id": "DLC04SafariAdventureQuest",
+    "form_id": "000260E2",
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "safari_adventure",
+     "basic_text": "The cloning machine under Safari Adventure is shut down and the Gatorclaws are wiped out. Cito and his ghoulrilla family were killed as well.",
+     "advanced_text": "{{player}} cleared the zone of Gatorclaws and then put down Cito and his ghoulrillas to make room for a raider gang."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Safari_Adventure_(quest)?oldid=4635250"
+   ]
+  },
+  {
+   "id": "dlc04safariadventurequest.safari-gang-claimed",
+   "trigger": {
+    "editor_id": "DLC04SafariAdventureQuest",
+    "form_id": "000260E2",
+    "kind": "quest_stage",
+    "plugin": "DLCNukaWorld.esm",
+    "stage": 2000
+   },
+   "appends": [
+    {
+     "topic": "safari_adventure",
+     "basic_text": "A raider gang has hoisted its flag over the Welcome Center and now holds Safari Adventure as its territory."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Safari_Adventure_(quest)?oldid=4635250"
+   ]
+  },
+  {
+   "id": "dlc06mq02.vault-88-opened",
+   "trigger": {
+    "editor_id": "DLC06MQ02",
+    "form_id": "0000480B",
+    "kind": "quest_stage",
+    "plugin": "DLCworkshop03.esm",
+    "stage": 600
+   },
+   "appends": [
+    {
+     "topic": "vault_88",
+     "basic_text": "Vault 88 has been opened. Its security lockdown is lifted, its machinery runs again, and the stairwell debris is cleared.",
+     "advanced_text": "Overseer Barstow, the survivor stuck inside, has been freed and now plans the future of the vault with {{player}}."
+    },
+    {
+     "topic": "quincy_quarries",
+     "basic_text": "Travelers near Quincy Quarries say a long-sealed vault there has been opened and a trapped survivor brought out."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Better_Living_Underground?oldid=4743391"
+   ]
+  },
+  {
+   "id": "dlc06e02.soda-fountain-experiment",
+   "trigger": {
+    "editor_id": "DLC06E02",
+    "form_id": "00004AD5",
+    "kind": "quest_stage",
+    "plugin": "DLCworkshop03.esm",
+    "stage": 900
+   },
+   "appends": [
+    {
+     "topic": "vault_88",
+     "basic_text": "Vault 88 has a new soda fountain prototype, mixed from chemical research recovered at HalluciGen, Inc., and Clem has spent an hour serving drinks from it."
+    },
+    {
+     "topic": "overseer_barstow",
+     "advanced_text": "Overseer Barstow has reviewed the results of the hydration experiment, which laced the vault soda with an additive from old HalluciGen formulas."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/The_Watering_Hole?oldid=4743395"
+   ]
+  },
+  {
+   "id": "dlc06e04.slot-machine-experiment",
+   "trigger": {
+    "editor_id": "DLC06E04",
+    "form_id": "00005117",
+    "kind": "quest_stage",
+    "plugin": "DLCworkshop03.esm",
+    "stage": 600
+   },
+   "appends": [
+    {
+     "topic": "vault_88",
+     "basic_text": "Vault 88 has finished its last experiment, a prototype slot machine that Clem played for an hour before the Overseer reviewed the results.",
+     "advanced_text": "Overseer Barstow built the slot machine personally to test whether greed could drive productivity, and {{player}} debriefed the Overseer afterward."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Lady_Luck?oldid=4743397"
+   ]
+  },
+  {
+   "id": "v81_01.ashes-returned-home",
+   "trigger": {
+    "editor_id": "V81_01",
+    "form_id": "00033520",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "vault_81",
+     "basic_text": "Erin Combes' cat Ashes, who bolted out of Vault 81, has come home unharmed."
+    },
+    {
+     "topic": "erin_combes",
+     "advanced_text": "{{player}} tracked Ashes down out in the Commonwealth and sent the cat running back to Erin."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Here_Kitty,_Kitty?oldid=4370332"
+   ]
+  },
+  {
+   "id": "ms09mission02.emogene-freed-from-cult",
+   "trigger": {
+    "editor_id": "MS09Mission02",
+    "form_id": "000503B9",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "cabot_family",
+     "basic_text": "Emogene Cabot, who ran off from Cabot House again, has been freed from a cult at the Charles View Amphitheater.",
+     "advanced_text": "{{player}} freed Emogene from Brother Thomas and his cult at the Charles View Amphitheater and saw her safely away from them."
+    },
+    {
+     "topic": "charles_view_amphitheater",
+     "basic_text": "Brother Thomas and his cult at the Charles View Amphitheater lost a recruit when a woman they had locked up was set free."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Emogene_Takes_a_Lover?oldid=4743408"
+   ]
+  },
+  {
+   "id": "rrr04.mercer-safehouse-opens",
+   "trigger": {
+    "editor_id": "RRR04",
+    "form_id": "000B26C2",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 400
+   },
+   "appends": [
+    {
+     "topic": "the_railroad",
+     "advanced_text": "On advice from P.A.M., the Railroad has a new refuge, Mercer Safehouse, cleared and fortified with help from {{player}}. After heavy losses it gives escaping synths somewhere to run."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Mercer_Safehouse?oldid=4685023"
+   ]
+  },
+  {
+   "id": "dn138.thicket-pump-running",
+   "trigger": {
+    "editor_id": "DN138",
+    "form_id": "001073CE",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 1000
+   },
+   "appends": [
+    {
+     "topic": "thicket_excavations",
+     "basic_text": "The pump at Thicket Excavations is running again after the flooded pipes were fixed, and the quarry water is slowly going down.",
+     "advanced_text": "Sully Mathis had {{player}} fix the underwater pipes and start the pump, though he stays evasive about why he wants the quarry dry."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Pull_the_Plug?oldid=4651219"
+   ]
+  },
+  {
+   "id": "dn138.thicket-quarry-drained",
+   "trigger": {
+    "editor_id": "DN138",
+    "form_id": "001073CE",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 1500
+   },
+   "appends": [
+    {
+     "topic": "thicket_excavations",
+     "basic_text": "The flooded quarry at Thicket Excavations has been pumped dry, leaving the old dig site at the bottom exposed."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Pull_the_Plug?oldid=4651219"
+   ]
+  },
+  {
+   "id": "bos000.brotherhood-airship-arrives",
+   "trigger": {
+    "editor_id": "BoS000",
+    "form_id": "001826BF",
+    "kind": "quest_stage",
+    "plugin": "Fallout4.esm",
+    "stage": 10
+   },
+   "appends": [
+    {
+     "topic": "brotherhood_of_steel",
+     "basic_text": "A huge Brotherhood of Steel airship has been seen flying over the Commonwealth toward Boston.",
+     "advanced_text": "The Prydwen has reached the Commonwealth carrying the Brotherhood expeditionary force, and its soldiers are taking up position at Boston Airport."
+    },
+    {
+     "topic": "commonwealth",
+     "basic_text": "Settlers across the Commonwealth report a giant airship with Brotherhood of Steel markings passing overhead toward the city."
+    }
+   ],
+   "sources": [
+    "https://fallout.fandom.com/wiki/Reveille?oldid=4752712"
    ]
   }
  ]
