@@ -89,7 +89,7 @@ synth::adapters::VrWorldEvents world_events;
 synth::adapters::VrDetailEvents detail_events;
 // [VRContext] LocationCatalog: location catalog export plus discovery/cleared 3s baseline diffing.
 synth::adapters::VrLocationCatalog location_catalog;
-// [VRContext] ReadingText: books, magazines, terminals and terminal holotapes read from verified VR forms/menus.
+// [VRContext] ReadingText: books, magazines, terminals and holotapes read from verified VR forms/menus.
 synth::adapters::VrBookReads book_reads;
 // Talking Objects / Item NPCs (npc.object.v1): rename, drop-tracking, object-change cancel and name restoration.
 synth::adapters::VrObjectNpcHooks object_npc_hooks;
@@ -798,6 +798,9 @@ void pump_runtime_impl() {
                 session->pump_object_npcs(playthrough);
                 session->pump_runtime_actors(std::move(playthrough));
             }
+            session->pump_plugin_sync([](const synth::PluginSync::SettingsChangedNotification& note) {
+                synth::adapters::commonlib::dispatch_plugin_settings_changed(note);
+            });
         } catch (...) {}
         log_conversation_trace();
         if (const auto target=session->rechat_capture_target()) {

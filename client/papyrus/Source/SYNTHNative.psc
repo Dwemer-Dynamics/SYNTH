@@ -35,3 +35,23 @@ Bool Function IsAnimationBusy(Int aiActorFormID) Global Native
 Bool Function SetLocked(Int aiActorFormID, Bool abLocked) Global Native
 ; True while the NPC is locked from talking in the current load.
 Bool Function IsLocked(Int aiActorFormID) Global Native
+
+; Returns the cached version string of an installed server plugin, or "" when unknown.
+String Function GetPluginVersion(String asPluginId) Global Native
+
+; True when the server plugin is enabled and its version is at least asMinVersion ("" accepts any version).
+Bool Function IsPluginEnabled(String asPluginId, String asMinVersion) Global Native
+
+; Returns the cached value of a non-secret plugin setting as text, or "" when unknown.
+; Secrets never reach the game and always read as "".
+String Function GetPluginSetting(String asPluginId, String asKey) Global Native
+
+; Typed readers for cached non-secret plugin settings; return the default when unknown or of another type.
+; Int accepts whole numbers, Float any finite number, Bool only true or false. Secrets always return the default.
+Int Function GetPluginSettingInt(String asPluginId, String asKey, Int aiDefault) Global Native
+Float Function GetPluginSettingFloat(String asPluginId, String asKey, Float afDefault) Global Native
+Bool Function GetPluginSettingBool(String asPluginId, String asKey, Bool abDefault) Global Native
+
+; When an enabled plugin's non-secret settings change (saved in game or on the web UI), SYNTH caches the new
+; values first and dispatches SYNTH_Plugin_<snake>_SettingsChanged (the plugin id with '-' replaced by '_') on
+; the game thread (changed keys comma-joined within 4 KiB, plus count). External plugins cannot spoof this name.

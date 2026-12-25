@@ -27,7 +27,7 @@ def verify_bundle(pex: bytes, manifest: bytes, source: bytes, flags: bytes) -> N
     record = json.loads(manifest, object_pairs_hook=unique_pairs)
     expected = {'schema': 'synth.papyrus.build.v1', 'compiler_release': COMPILER_RELEASE,
                 'compiler_sha256': COMPILER_SHA256, 'game': 'fallout4', 'pex_version': '3.9',
-                'native_functions': 13, 'isolated_compiles': 2, 'gameplay_verified': False,
+                'native_functions': 19, 'isolated_compiles': 2, 'gameplay_verified': False,
                 'source_sha256': hashlib.sha256(source).hexdigest(),
                 'flags_sha256': hashlib.sha256(flags).hexdigest(),
                 'pex_sha256': hashlib.sha256(pex).hexdigest()}
@@ -114,7 +114,7 @@ def inspect_pex(data: bytes, source: str) -> bytes:
     expect(number('H'), 1, 'state count')
     expect(ref(), '', 'state name')
     expected = {}
-    for result, name, arguments in re.findall(r'(Bool|Int) Function (\w+)\(([^)]*)\) Global Native', source):
+    for result, name, arguments in re.findall(r'(Bool|Int|Float|String) Function (\w+)\(([^)]*)\) Global Native', source):
         types = [part.strip().split()[0].lower() for part in arguments.split(',') if part.strip()]
         expected[name.lower()] = (result.lower(), types)
     expect(number('H'), len(expected), 'function count')
