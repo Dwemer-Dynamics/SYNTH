@@ -917,16 +917,6 @@ function synthBuildCurrentConditionLinesFromMetadata($stats, array $metadata = [
         if ($actionPoints !== 'Unknown') {
             $lines[] = "- Action Points: {$actionPoints}";
         }
-        if (isset($stats['karma']) && is_numeric($stats['karma'])) {
-            $karma = (int)$stats['karma'];
-            if ($karma >= 250) {
-                $lines[] = "- Karma: Good";
-            } elseif ($karma <= -250) {
-                $lines[] = "- Karma: Evil";
-            } else {
-                $lines[] = "- Karma: Neutral";
-            }
-        }
     }
 
     $activityStatus = synthNormalizeActivityStatus($metadata);

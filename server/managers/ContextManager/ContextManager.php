@@ -33,7 +33,17 @@ final class ContextManager
         $situation = ['player' => strval($request->context['player']['display_name'] ?? ''),
             'audience' => array_values(array_filter(array_map(static fn($actor) => is_array($actor)
                 ? strval($actor['display_name'] ?? '') : '', $payload['audience'] ?? [])))];
-        if (is_array($payload['world'] ?? null)) $situation['world'] = array_intersect_key($payload['world'], array_flip(['location', 'time', 'weather']));
+        if (is_array($payload['world'] ?? null)) {
+            $situation['world'] = array_intersect_key($payload['world'], array_flip(['location', 'time', 'weather']));
+            if (isset($situation['world']['weather']) && is_string($situation['world']['weather'])) {
+                $normalizedWeather = \Synth\Managers\WorldManager\WeatherNormalizer::normalize($situation['world']['weather']);
+                if ($normalizedWeather !== '') {
+                    $situation['world']['weather'] = $normalizedWeather;
+                } else {
+                    unset($situation['world']['weather']);
+                }
+            }
+        }
         // The location catalog adds the kind of place, the discovered and named places nearby and the named place the player
         // is at, on the current map only; the `location.vicinity` setting (LOCATION_VICINITY) turns them all off. The player's
         // game location overrides (Locations page) rename or hide the current location and add its description (location_about).

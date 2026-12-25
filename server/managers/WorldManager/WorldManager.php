@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Synth\Managers\WorldManager;
 
 require_once dirname(__DIR__).'/ContextManager/Native/utils_game_timestamp.php';
+require_once __DIR__.'/WeatherNormalizer.php';
 
 /** One world_context payload, read as text. */
 final class WorldManager
@@ -55,16 +56,33 @@ final class WorldManager
         return self::isUnknown($worldspace) ? '' : $worldspace;
     }
 
-    /** The weather as reported, or an empty string. */
-    public function weather(): string
+    /** The raw weather string as reported by the client, or an empty string. */
+    public function rawWeather(): string
     {
         return trim((string) ($this->payload['weather'] ?? ''));
+    }
+
+    /** The normalized, human-readable weather text, or an empty string. */
+    public function weather(): string
+    {
+        return WeatherNormalizer::normalize($this->rawWeather());
     }
 
     /** Whether the client reported a radstorm under way where the player stands outdoors (world.radstorm). */
     public function radstorm(): bool
     {
         return ($this->payload['radstorm'] ?? false) === true;
+    }
+
+    /** Environmental weather hazard cue (e.g. Far Harbor radioactive Fog or Glowing Sea toxic weather), or ''. */
+    public function weatherHazard(string $fallbackWeather = ''): string
+    {
+        if (($this->payload['interior'] ?? false) === true) {
+            return '';
+        }
+        $raw = $this->rawWeather() !== '' ? $this->rawWeather() : trim($fallbackWeather);
+
+        return WeatherNormalizer::hazardCue($raw, $this->radstorm());
     }
 
     /** The in-game date such as "October 23, 2287", or an empty string when the client sent none or an impossible one. */
@@ -107,9 +125,10 @@ final class WorldManager
         $lines = [];
         $worldspace = $this->worldspace();
         $location = trim($this->location()) !== '' ? trim($this->location()) : trim($fallbackLocation);
-        $weather = $this->weather() !== '' ? $this->weather() : trim($fallbackWeather);
+        $weather = $this->weather() !== '' ? $this->weather() : WeatherNormalizer::normalize(trim($fallbackWeather));
         $storm = $this->radstorm() ? 'A radstorm is under way.' : '';
-        foreach (['worldspace' => $worldspace, 'location' => $location, 'weather' => $weather, 'radstorm' => $storm, 'date' => $this->date(), 'time' => $this->time()] + $extra as $tag => $value) {
+        $hazard = $this->weatherHazard($fallbackWeather);
+        foreach (['worldspace' => $worldspace, 'location' => $location, 'weather' => $weather, 'radstorm' => $storm, 'weather_hazard' => $hazard, 'date' => $this->date(), 'time' => $this->time()] + $extra as $tag => $value) {
             if ($value !== '') {
                 $lines[] = '  <'.$tag.'>'.htmlspecialchars(trim($value), ENT_QUOTES | ENT_XML1, 'UTF-8').'</'.$tag.'>';
             }
