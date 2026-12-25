@@ -321,24 +321,6 @@ bool foreground() noexcept {
     return GetWindowThreadProcessId(GetForegroundWindow(), &process) && process == GetCurrentProcessId();
 }
 
-// Resolve once after plugin loading. Never allow SDK discovery to select the VR provider.
-bool available() noexcept {
-    static const bool discovered = [] {
-        module = GetModuleHandleW(L"PrismaUI_F4.dll");
-        const bool ok = module && api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
-            provider.HasAnyActiveFocus &&
-            api::Discover<api::ApiFeature::View>(api::ViewApiVersion, views) &&
-            api::Discover<api::ApiFeature::Interop>(api::InteropApiVersion, interop) &&
-            views.CreateView && views.IsValid && views.GetViewHealth && views.Show && views.Hide &&
-            views.Focus && views.HasFocus && views.Unfocus && views.Destroy &&
-            interop.RegisterJSListener && interop.InteropCall;
-        if (ok) (void)api::Discover<api::ApiFeature::Controller>(api::ControllerApiVersion, controller);
-        return ok;
-    }();
-    return discovered && module == GetModuleHandleW(L"PrismaUI_F4.dll") &&
-        api::GetRuntimeState() == api::RuntimeState::Ready;
-}
-
 bool publish(std::uint64_t epoch, const std::string& data) {
     if (data.empty() || !view || epoch != serial || (!startup_generation && (!recipient || recipient->session.is_cancelled())) || !foreground() ||
         !available() || !views.IsValid(view) || !views.HasFocus(view)) return false;
@@ -1535,6 +1517,26 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
 void set_scale(std::uint32_t percent) noexcept {
     requested_scale = percent >= 100 && percent <= 200 && percent % 10 == 0 ? percent : 100;
 }
+
+// Resolve once after plugin loading. Never allow SDK discovery to select the VR provider.
+bool available() noexcept {
+    static const bool discovered = [] {
+        module = GetModuleHandleW(L"PrismaUI_F4.dll");
+        const bool ok = module && api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
+            provider.HasAnyActiveFocus &&
+            api::Discover<api::ApiFeature::View>(api::ViewApiVersion, views) &&
+            api::Discover<api::ApiFeature::Interop>(api::InteropApiVersion, interop) &&
+            views.CreateView && views.IsValid && views.GetViewHealth && views.Show && views.Hide &&
+            views.Focus && views.HasFocus && views.Unfocus && views.Destroy &&
+            interop.RegisterJSListener && interop.InteropCall;
+        if (ok) (void)api::Discover<api::ApiFeature::Controller>(api::ControllerApiVersion, controller);
+        return ok;
+    }();
+    return discovered && module == GetModuleHandleW(L"PrismaUI_F4.dll") &&
+        api::GetRuntimeState() == api::RuntimeState::Ready;
+}
+
+bool targeted() noexcept { return recipient && recipient->form_id != 0; }
 
 bool active() noexcept { return view != 0; }
 

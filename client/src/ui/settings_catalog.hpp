@@ -148,7 +148,8 @@ inline constexpr Setting hotkeys_page[] = {
     {"Chat & Tools", "", "", "", SettingKind::section},
     {"Start here: bind Chat or Push-To-Talk, plus SYNTH Control.",
      "Open SYNTH > Controls to assign keys. All twelve start unbound. Chat opens text dialogue; "
-     "Push-To-Talk records while held. SYNTH Control chooses the chat mode and server model slot.",
+     "Push-To-Talk records while held. SYNTH Control opens the SYNTH PrismaUI menu (falling back "
+     "to the legacy F4SE Menu Framework control menu if PrismaUI is not installed).",
      "", "", SettingKind::note},
     {"Change SYNTH keys here or in SYNTH_custom.ini.",
      "SYNTH reads its keys from SYNTH_custom.ini, and a change on this page is saved there. "
@@ -176,8 +177,9 @@ inline constexpr Setting hotkeys_page[] = {
      "Hard stop dialogue, requests, media, playback, rechat, and active actions. Unbound by default.",
      "Hotkeys", "StopTalking", SettingKind::keybind, 0, 255, 1},
     {"SYNTH Control",
-     "Open SYNTH's in-game control menu: chat mode, model slot, dynamic profiles, wait here, "
-     "NPC diary, and the server dashboard. Unbound by default.",
+     "Open the SYNTH PrismaUI menu (NPC wheel, chat, settings, diaries, Background Life, plugins, "
+     "and server pages). Falls back to the legacy F4SE Menu Framework control menu if PrismaUI is "
+     "not installed. Unbound by default.",
      "Hotkeys", "SYNTHControl", SettingKind::keybind, 0, 255, 1},
     {"Open Mic Mute",
      "Toggle open mic mute for this session without saving it. Mute Open Mic on the Voice & Audio "

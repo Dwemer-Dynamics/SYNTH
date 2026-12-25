@@ -618,6 +618,52 @@ int main() try {
             const auto deact_dead = codec.command(dead_scene, make_cmd("npcDeactivate", serial, 1));
             CHECK(deact_dead.host == Host::none && deact_dead.closed);
         }
+        {
+            // SYNTHControl untargeted opening: npc is null, master-menu shortcuts stay enabled.
+            const auto* control_setting = synth::ui::find_setting("Hotkeys", "SYNTHControl");
+            CHECK(control_setting != nullptr);
+            CHECK(control_setting->kind == synth::ui::SettingKind::keybind);
+            CHECK(control_setting->minimum == 0.0 && control_setting->maximum == 255.0);
+            const std::string_view control_help{control_setting->help};
+            CHECK(control_help.find("PrismaUI") != std::string_view::npos);
+            CHECK(control_help.find("F4SE Menu Framework") != std::string_view::npos);
+
+            Codec codec;
+            CHECK(codec.ready(ready_msg, "n1"));
+            Codec::Permissions perms{};
+            perms.chat = true; perms.send = true; perms.narrator = true;
+            perms.dashboard = true; perms.settings = true; perms.background_life = true;
+            perms.player_diary = true; perms.narrator_diary = true; perms.npc_diary = true;
+            const auto open_untargeted = codec.open(scene, wheel_owner.token(), token, {}, perms, true, "Sanctuary");
+            CHECK(!open_untargeted.empty());
+            const auto parsed_untargeted = synth::json::parse(open_untargeted);
+            const auto* npc_val = parsed_untargeted.find("npc");
+            CHECK(npc_val && npc_val->is_null());
+            const auto* caps = parsed_untargeted.find("capabilities");
+            CHECK(caps && caps->is_array());
+            const auto has_cap = [&](std::string_view name) {
+                return std::ranges::any_of(caps->as_array(), [&](const auto& v) { return v.is_string() && v.as_string() == name; });
+            };
+            CHECK(has_cap("chat") && has_cap("settings") && has_cap("browserHome") && has_cap("plugins") &&
+                  has_cap("serverPlayer") && has_cap("backgroundLife") && has_cap("diary.player") &&
+                  has_cap("diary.narrator"));
+            const auto serial = codec.opening().serial;
+            const auto bgl_ev = codec.command(scene, make_cmd("bglRead", serial, 1, token, R"(,"direction":"roster")"));
+            CHECK(bgl_ev.life.has_value() && !bgl_ev.closed);
+            const auto chat_ev = codec.command(scene, make_cmd("chat", serial, 2));
+            CHECK(!chat_ev.closed && !chat_ev.receive.empty());
+            const auto chat_msg = synth::json::parse(chat_ev.receive.front());
+            const auto* chat_caps = chat_msg.find("capabilities");
+            CHECK(chat_caps && chat_caps->is_array());
+            CHECK(std::ranges::any_of(chat_caps->as_array(), [](const auto& v) { return v.is_string() && v.as_string() == "narrator"; }));
+            CHECK(std::ranges::any_of(chat_caps->as_array(), [](const auto& v) { return v.is_string() && v.as_string() == "send"; }));
+
+            Codec settings_codec;
+            CHECK(settings_codec.ready(ready_msg, "n1"));
+            CHECK(!settings_codec.open(scene, wheel_owner.token(), token, {}, perms, true, "Sanctuary").empty());
+            const auto settings_ev = settings_codec.command(scene, make_cmd("settings", settings_codec.opening().serial, 1));
+            CHECK(settings_ev.settings && settings_ev.closed);
+        }
     }
     std::cout << "input tests passed\n";
 } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

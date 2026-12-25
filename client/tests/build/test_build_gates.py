@@ -1886,5 +1886,51 @@ class ReadableNoteGates(unittest.TestCase):
         self.assertIn("return session->inherit_unconfirmed_note_read(generation);", host)
 
 
+class PrismaControlMenuGates(unittest.TestCase):
+    def test_synth_control_prefers_prismaui_with_framework_fallback(self) -> None:
+        header = read("src/fallout/flat/flat_menu.hpp")
+        prisma_on, prisma_off = header.split("#if defined(SYNTH_PRISMA_F4)", 1)[1].split("#else", 1)
+        self.assertIn("bool available() noexcept;", prisma_on)
+        self.assertIn("bool targeted() noexcept;", prisma_on)
+        self.assertIn("inline bool available() noexcept { return false; }", prisma_off)
+        self.assertIn("inline bool targeted() noexcept { return false; }", prisma_off)
+
+        impl = read("src/fallout/flat/flat_menu.cpp")
+        self.assertEqual(impl.count("bool available() noexcept {"), 1)
+        self.assertIn("bool targeted() noexcept { return recipient && recipient->form_id != 0; }", impl)
+
+        host = read("src/flat/plugin_entry.cpp")
+        pump_call = host.split("flat_menu::pump(*session, menu_generation,", 1)[1].split("// Form zero", 1)[0]
+        self.assertIn("(everyone_audience && flat_menu::targeted())", pump_call)
+
+        control_block = host.split("if (hotkey_pressed(hotkeys.synth_control) && !menu_mode) {", 1)[1].split(
+            "// In-game chat panel (P48):", 1)[0]
+        prisma_branch, fallback_branch = control_block.split("if (flat_menu::available()) {", 1)[1].split(
+            "\n            } else {\n", 1)
+        self.assertIn("flat_menu::captures_input()", prisma_branch)
+        self.assertIn("if (!session->connection_ready())", prisma_branch)
+        self.assertIn("flat_menu::open(*snapshot, *target, nearby,", prisma_branch)
+        self.assertIn("flat_menu::open_untargeted(*snapshot, *menu_session)", prisma_branch)
+        self.assertNotIn("ControlMenu::request_open", prisma_branch)
+        self.assertIn("ControlMenu::request_open(", fallback_branch)
+
+        vr_host = read("src/vr/plugin_entry.cpp")
+        self.assertNotIn("flat_menu", vr_host)
+        self.assertNotIn("PrismaUI", vr_host)
+
+        readme = read("packaging/README-flat.txt")
+        self.assertNotIn("SYNTHControl    SYNTH Control menu; requires F4SE Menu Framework", readme)
+        self.assertIn("PrismaUI", readme.split("  SYNTHControl", 1)[1].splitlines()[0])
+        catalog = read("src/ui/settings_catalog.hpp")
+        synth_ctrl_help = catalog.split('{"SYNTH Control",', 1)[1].split('"SYNTHControl"', 1)[0]
+        self.assertIn("PrismaUI", synth_ctrl_help)
+        self.assertIn("F4SE Menu Framework", synth_ctrl_help)
+        self.assertNotIn("requires F4SE Menu Framework", catalog)
+        ini = read("Data/F4SE/Plugins/SYNTH.ini")
+        self.assertIn("PrismaUI", ini.split("[Hotkeys]", 1)[0].splitlines()[-2])
+        cfg_js = read("Data/PrismaUI/views/SYNTH/config_manager.js")
+        self.assertIn("PrismaUI", cfg_js.split("Hotkeys.SYNTHControl", 1)[1].splitlines()[0])
+
+
 if __name__ == "__main__":
     unittest.main()

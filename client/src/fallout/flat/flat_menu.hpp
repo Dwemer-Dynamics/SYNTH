@@ -36,6 +36,8 @@ struct MenuRequest {
 
 // Game thread only.
 #if defined(SYNTH_PRISMA_F4)
+bool available() noexcept;
+bool targeted() noexcept;
 bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool);
 bool open_startup(core::RuntimeGeneration);
 void pump_startup(core::RuntimeGeneration, const config::ServerConfig&);
@@ -63,6 +65,8 @@ void pump(bool show, std::uint64_t generation, unsigned corner) noexcept;
 void close() noexcept;
 }
 #else
+inline bool available() noexcept { return false; }
+inline bool targeted() noexcept { return false; }
 inline bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool) { return false; }
 inline void set_scale(std::uint32_t) noexcept {}
 inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool = false) { return false; }
