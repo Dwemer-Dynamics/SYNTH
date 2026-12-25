@@ -3,14 +3,14 @@
 // The Diaries view contract; native sends and checks the same number (MenuBridgeCodec::diary_contract).
 window.synthDiariesVersion = 2;
 
-// Diaries, as CHIM 4: the NPCs who wrote on this load on the left with portraits and entry counts, the chosen diary book
+// Diaries view: the NPCs who wrote on this load on the left with portraits and entry counts, the chosen diary book
 // on the right, up to ten entries a page, newest first. My Diary sits in the header and the Narrator Diary heads the list.
 // The host owns the receipt, actors and portraits; the page names a book, a listed row and an offset only.
 // Web -> native: read(role, diarist, offset) with role 'diarists' | 'player' | 'narrator' | 'npc'.
 // Native -> web: receive({contract, request, role, diarist, offset, status: 'ready' | 'empty' | 'error', diarists?, keep?, entries?,
 // more?}); keep is the new row of the NPC read last, or 0
 // and portrait({contract, request, row, jpeg_base64}) for a row of the list that request returned.
-function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorDiary) {
+function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorDiary, exitMenu) {
     const panel = byId('synth-diaries-panel');
     const authors = byId('diaries-authors');
     const column = panel.querySelector('.diaries-authors');
@@ -22,9 +22,11 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
     const older = byId('diaries-older');
     const mine = byId('player-diary');
     const narratorWeb = byId('narrator-diary-web');
+    const backButton = byId('diaries-back');
     const empty = byId('empty-message').querySelector('p');
-    const reasons = {manual: 'On Request', sleep: 'After Sleeping', wait: 'After Waiting'};
+    const reasons = {manual: 'On Request', sleep: 'After Sleeping', wait: 'After Waiting', background_life: 'Background Life'};
     const silhouette = '<svg viewBox="0 0 44 44"><path d="M22 7a9 9 0 1 1 0 18 9 9 0 1 1 0-18z M5 44q1-16 17-16t17 16z"/></svg>';
+    let playerPortraitSrc = '';
     // The books this opening may read, the listed diarists and the list read that numbered them.
     let grants = {}, diarists = [], listRequest = 0;
     // The book shown or asked for, the offset its shown page starts at, the pending read and the last one asked for.
@@ -103,11 +105,32 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
     }
 
     // Marks the chosen book in the list and header, then reads its page.
+    function renderBookHeading(target) {
+        const text = label(target);
+        title.replaceChildren();
+        if (target.role === 'player') {
+            const frame = document.createElement('span');
+            frame.className = 'list-portrait diary-player-portrait';
+            frame.setAttribute('aria-hidden', 'true');
+            frame.innerHTML = silhouette;
+            if (playerPortraitSrc) {
+                const img = new Image();
+                img.alt = '';
+                img.src = playerPortraitSrc;
+                img.onerror = () => img.remove();
+                frame.append(img);
+            }
+            title.append(frame, document.createTextNode(' ' + text));
+            return;
+        }
+        title.textContent = text;
+    }
+
     function choose(target, offset = 0) {
         if (ticket || panel.hidden) return;
         chosen = target;
         shown = offset;
-        title.textContent = label(target);
+        renderBookHeading(target);
         for (const row of authors.querySelectorAll('.diaries-author')) {
             const on = row.dataset.role === target.role && Number(row.dataset.diarist) === target.diarist;
             row.classList.toggle('is-selected', on);
@@ -168,7 +191,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         else choose(books.narrator ? {role: 'narrator', diarist: 0} : {role: 'player', diarist: 0});
     }
 
-    const validDiarists = rows => Array.isArray(rows) && rows.length <= 100 && rows.every((row, index) =>
+    const validDiarists = rows => Array.isArray(rows) && rows.length <= 200 && rows.every((row, index) =>
         row && row.row === index + 1 && typeof row.name === 'string' && row.name && Number.isInteger(row.entries) &&
         row.entries > 0 && typeof row.latest === 'string');
     const validEntries = rows => Array.isArray(rows) && rows.length <= 10 && rows.every(row => row &&
@@ -263,6 +286,10 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         if (data.status !== 'ready' || typeof data.more !== 'boolean' || !validEntries(data.entries) || !data.entries.length) {
             return settle('error-message');
         }
+        if (chosen?.role === 'player' && typeof data.portrait === 'string' && data.portrait.length > 0 && data.portrait.length <= 32768) {
+            playerPortraitSrc = data.portrait.startsWith('data:image/') ? data.portrait : 'data:image/jpeg;base64,' + data.portrait;
+            renderBookHeading(chosen);
+        }
         settle();
         shown = data.offset;
         renderBook(data);
@@ -270,11 +297,17 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
 
     // Native reads each listed row's portrait once; keep the silhouette until the picture decodes.
     function portrait(data) {
-        if (panel.hidden || data.contract !== window.synthDiariesVersion || !listRequest || data.request !== listRequest ||
-            !Number.isInteger(data.row) || data.row < 1 || data.row > diarists.length) return;
+        if (panel.hidden || data.contract !== window.synthDiariesVersion) return;
         const bytes = data.jpeg_base64;
         if (typeof bytes !== 'string' || !bytes.length || bytes.length > 32768 || bytes.length % 4 ||
             !/^[A-Za-z0-9+/]+={0,2}$/.test(bytes)) return;
+        if (data.role === 'player' || data.row === 0) {
+            playerPortraitSrc = 'data:image/jpeg;base64,' + bytes;
+            if (chosen?.role === 'player') renderBookHeading(chosen);
+            return;
+        }
+        if (!listRequest || data.request !== listRequest ||
+            !Number.isInteger(data.row) || data.row < 1 || data.row > diarists.length) return;
         const frame = authors.querySelector('.diaries-author[data-role="npc"][data-diarist="' + data.row + '"] .list-portrait');
         if (!frame || frame.querySelector('img')) return;
         const img = new Image();
@@ -309,10 +342,16 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         clear();
         openNarratorDiary();
     };
-    byId('diaries-close').onclick = () => {
+    if (backButton) backButton.onclick = () => {
         if (panel.hidden) return;
         clear();
         back();
+    };
+    byId('diaries-close').onclick = () => {
+        if (panel.hidden) return;
+        clear();
+        if (typeof exitMenu === 'function') exitMenu();
+        else back();
     };
     mine.onclick = () => choose({role: 'player', diarist: 0});
     // Refresh rereads the diarists first when NPC diaries are granted, keeping the chosen book and page.

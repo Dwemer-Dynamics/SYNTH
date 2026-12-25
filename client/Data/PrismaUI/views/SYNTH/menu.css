@@ -216,7 +216,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     font-size: clamp(10px, 1.3vh, 15px);
     letter-spacing: 0.06em;
 }
-/* Interact chooser, as the CHIM 4 Interact dialog: Describe What You Do, the item dropdown with its searchable list,
+/* Interact chooser: Describe What You Do, the item dropdown with its searchable list,
    then one right-aligned button row with Cancel first and the key hint on the left. */
 #interact-dialog { color: inherit; width: min(90vw, 38rem); max-width: calc(94vw / var(--scale, 1)); max-height: calc(94vh / var(--scale, 1)); padding: 1.4rem; zoom: var(--scale, 1); overflow-y: auto; }
 #interact-dialog:not([open]), #interact-fields[hidden] { display: none; }
@@ -225,7 +225,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #interact-dialog .interact-target { margin: -4px 0 0; color: var(--muted); }
 #interact-status { margin: 4px 0 6px; }
 #interact-status:empty { display: none; }
-/* CHIM 4's result card: outcome heading in the hue (warning hue when nothing happened), message under it. */
+/* Result card: outcome heading in the hue (warning hue when nothing happened), message under it. */
 #interact-outcome { flex: 0 0 100%; padding: 10px 12px; border: 1px solid var(--frame); background: var(--wash); text-align: left; }
 #interact-outcome[hidden] { display: none; }
 #interact-outcome strong { display: block; color: var(--fo); font-family: var(--fo-font); letter-spacing: .08em; text-transform: uppercase; }
@@ -276,10 +276,10 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #exchange-detail { margin: 1rem 0; }
 #exchange-dialog button { padding: .4rem .8rem; }
 #exchange-dialog button + button { margin-left: 10px; }
-/* Confirmations end in one right-aligned button row, Cancel first, as in CHIM 4. */
+/* Confirmations end in one right-aligned button row, Cancel first. */
 #exchange-dialog { text-align: right; }
 #exchange-dialog :is(h2, p) { text-align: left; }
-/* CHIM's header close: the × beside the title cancels like Cancel or Esc. */
+/* Header close: the × beside the title cancels like Cancel or Esc. */
 #exchange-dialog > header { justify-content: space-between; padding: 0 0 8px; }
 #exchange-dialog > header h2 { margin: 0; padding: 0; border: 0; }
 #exchange-dialog > header::after { left: 0; right: 0; }
@@ -293,7 +293,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .npc-wheel-actions button:focus { border-color: var(--accent); color: var(--accent); }
 #chat-controls { flex-wrap: wrap; gap: 6px; padding-bottom: 8px; }
 #chat-controls .chip { position: relative; width: 28px; height: 28px; }
-/* CHIM 4's special-commands ?: hover or focus lists the chat commands. It opens upward over the captions. */
+/* Special-commands ?: hover or focus lists the line shortcuts. It opens upward over the captions. */
 .chat-shortcut-wrap { position: relative; display: inline-flex; align-self: center; }
 .chat-shortcut-help {
     display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
@@ -330,7 +330,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .workspace .chip select.changed, .workspace .chip select:hover { border-color: var(--accent); background: var(--wash); }
 .workspace .chip select.changed + svg { color: var(--accent); }
 .workspace .chip select:disabled + svg { opacity: .6; }
-/* Custom Mood opens as a small popover above the chips, over the captions (CHIM 4). */
+/* Custom Mood opens as a small popover above the chips, over the captions. */
 #chat-controls { position: relative; }
 #mood-editor {
     position: absolute;
@@ -392,7 +392,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 }
 .drawer-footer .row { justify-content: flex-end; gap: 6px; }
 .drawer-footer button { width: 28px; padding: 0; }
-/* Position shares one row with its label, as in CHIM 4. */
+/* Position shares one row with its label. */
 .drawer-footer {
     display: flex;
     align-items: center;
@@ -655,7 +655,7 @@ output { color: var(--accent); font-size: 13px; }
 }
 #lines { flex: 1; overflow: auto; padding: 9px 14px 11px; white-space: pre-wrap; }
 #lines p { padding: 3px 0; font-size: 1.05em; line-height: 1.42; }
-/* CHIM 4 screen 42: the chat opened with nobody in range. */
+/* No-target chat: opened with nobody in range. */
 #recipient.is-nobody { color: var(--muted); font-style: italic; }
 #recipient.is-nobody::before { background: var(--muted); }
 #lines p.chat-empty { display: flex; height: 100%; align-items: center; justify-content: center; color: var(--muted); }
@@ -693,7 +693,7 @@ output { color: var(--accent); font-size: 13px; }
 #reply-options { display: flex; gap: 6px; }
 #reply-options button { flex: 1; white-space: normal; overflow-wrap: anywhere; max-height: 6em; overflow: auto; text-align: left; }
 #composer { align-items: stretch; gap: 8px; padding-bottom: 4px; }
-/* The message box uses the page font, as CHIM 4 does, not a monospace face. */
+/* The message box uses the page font, not a monospace face. */
 #chat-input { flex: 1; height: 57px; resize: none; font-size: 14px; line-height: 1.35; padding: 10px 12px; }
 #composer button { height: 61px; min-width: 88px; font-size: 13px; font-weight: 700; }
 #profile-dialog { position: fixed; z-index: 2; inset: 0; display: grid; place-items: center; }
@@ -877,7 +877,7 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
 
 /* ---- Fallout 4 HUD skin --------------------------------------------------------------------------
    Vanilla Fallout 4 menus: near-black panels, thin square lines in one HUD hue, uppercase headings and
-   a solid hue fill with dark ink on the focused or hovered row. Layout stays at CHIM 4 parity. */
+   a solid hue fill with dark ink on the focused or hovered row. */
 header { position: relative; border-bottom: 0; }
 /* The header line ends in short ticks, like the bracket under a Fallout 4 menu title. */
 header::after {
@@ -1000,7 +1000,7 @@ select[aria-expanded="true"] {
 }
 #chat-halt, #saved-delete, #discard-close { color: var(--synth-danger-text); }
 
-/* CHIM 4 chat layout. The thread header stays one line: the pill shrinks before the buttons wrap. */
+/* Chat layout. The thread header stays one line: the pill shrinks before the buttons wrap. */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* Scene drawer: Talking To above the NPC list, then the group count, End Group and the hint below it. */
 #group-tools { display: contents; }
@@ -1036,7 +1036,7 @@ select[aria-expanded="true"] {
 .vision-options[open] > summary { background: var(--wash); border-color: var(--fo); }
 .vision-options[open] { padding: 6px; border: 1px solid var(--frame); }
 .advanced-body .vision-options { margin-top: 6px; }
-/* CHIM 4's snapshot dot: shape carries the state as well as hue (filled stored, ring missing, dim ring unknown). */
+/* Snapshot dot: shape carries the state as well as hue (filled stored, ring missing, dim ring unknown). */
 .vision-dot { display: inline-block; width: 9px; height: 9px; margin-left: 6px; border: 2px solid var(--muted); border-radius: 50%; vertical-align: middle; opacity: .7; }
 .vision-dot.is-missing { border-color: var(--warn); opacity: 1; }
 .vision-dot.is-stored { border-color: var(--fo); background: var(--fo); opacity: 1; }
@@ -1045,7 +1045,7 @@ select[aria-expanded="true"] {
 /* In group mode the ticks mark who answers, so the first row is not singled out. */
 #group-tools:not([hidden]) ~ #chat-target-list .scene-row:first-child { background: none; border-color: transparent; }
 .vision-options > button { width: 100%; text-align: left; }
-/* Discard is the destructive choice, as Close Page is in CHIM 4. */
+/* Discard is the destructive choice. */
 #discard-close { background: var(--danger-fill); border-color: var(--danger-border); }
 #discard-close:is(:hover, :focus) { background: var(--danger-bright); border-color: var(--danger-bright); color: var(--fo-ink); }
 /* The header stays in view so Saving... and Close Chat remain visible while the panel scrolls. */
@@ -1056,9 +1056,9 @@ select[aria-expanded="true"] {
 #profile-panel header::after { left: 0; right: 0; }
 /* A row without a profile button keeps Talk in the same column. */
 .scene-row .scene-profile[hidden] { display: inline-block !important; visibility: hidden; }
-/* CHIM 4's distance column: muted metres before the row's buttons. */
+/* Distance column: muted metres before the row's buttons. */
 .scene-row .scene-distance { flex-shrink: 0; min-width: 4ch; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
-/* CHIM 4 shows the scene-row profile control as a bare ellipsis. */
+/* Scene-row profile control shown as a bare ellipsis. */
 .scene-row .scene-profile { background: transparent; border: 0; padding: 4px; min-width: 24px; }
 
 /* Profile dialog and switches: a square track with a block thumb. */
@@ -1182,7 +1182,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
     background: linear-gradient(var(--fo), var(--fo)) right 2px top 50% / 12px 10px no-repeat, var(--fo-ink);
 }
 #chat-halt.armed:is(:hover, :focus):not(:disabled) { background: var(--warn); border-color: var(--warn); color: var(--fo-ink); }
-/* Narrator tab (CHIM 4 chat screens 26-28, 41): narrator rows with Talk, Edit Narrators, then the editor card under it. */
+/* Narrator tab: narrator rows with Talk, Edit Narrators, then the editor card under it. */
 #narrator-tab { display: flex; flex-direction: column; gap: 8px; }
 #narrator-list { list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .sections.with-narrator button { padding: 5px 8px; letter-spacing: .04em; white-space: nowrap; }
@@ -1224,3 +1224,30 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .narrator-web-note { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 #narrator-history-label { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 #narrator-history p { margin: 4px 0 0; font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
+
+/* Shared compact hover/focus help tip (help_tip.js). */
+.synth-help-tip {
+    position: fixed;
+    z-index: 900;
+    max-width: min(320px, calc(100vw - 16px));
+    padding: 5px 9px;
+    background: var(--panel-bg);
+    border: 1px solid var(--fo);
+    color: var(--text);
+    font: 500 12.5px/1.35 var(--fo-font);
+    pointer-events: none;
+    box-shadow: 0 4px 16px rgba(var(--synth-shade), .6);
+}
+.diary-player-portrait {
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 6px;
+}
+#chat-spectator {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    margin-top: 6px;
+    padding: 4px 8px;
+}

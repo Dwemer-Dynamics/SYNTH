@@ -23,7 +23,8 @@ namespace synth::ui {
         R"(^(|\?section=roleplay&tab=backgroundlife(&bgl_tab=history)?|)"
         R"(\?section=roleplay&tab=diaries#narrator(/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}){0,2}|)"
         R"(configuration\?tab=(narration|prompts|settings|npc)|)"
-        R"(configuration\?tab=settings&settings_tab=global-connectors|configuration\?tab=player#player-character|)"
+        R"(configuration\?tab=settings&settings_tab=global-connectors|)"
+        R"(configuration\?tab=player(#player-character|&ingame=1(&diary=1)?(&playthrough=[A-Za-z0-9][A-Za-z0-9._:-]{0,127})?)|)"
         R"(configuration\?tab=profiles(&profile=[1-9][0-9]{0,19})?|)"
         R"(configuration\?tab=npc&actor=(0x[0-9A-F]{8}|local-[0-9a-f]{6})&playthrough=[A-Za-z0-9][A-Za-z0-9._:-]{0,127}&)"
         R"((runtime=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|plugin=(%[0-9A-F]{2}){0,512}))$)");

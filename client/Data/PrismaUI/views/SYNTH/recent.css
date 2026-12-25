@@ -1,15 +1,18 @@
-/* SYNTH Recent Context viewer (recent.html), after CHIM 4 chat.css #chim-chatbox-viewer. Theme tokens come from menu.css. */
+/* SYNTH Recent Context viewer (recent.html). Theme tokens come from menu.css. */
 html, body { background: transparent; overflow: hidden; pointer-events: none; }
-/* CHIM 4 geometry: clear of the compass at the top and the subtitle band at the bottom. */
+/* Vanilla Fallout 4 HUD safe margins: top-left clears quest/XP toasts, top-right is clear,
+   bottom-left clears HP/Rads, bottom-right clears AP/Ammo, bottom-center clears compass & subtitles. */
 #recent-viewer {
     position: fixed;
-    bottom: 19vh;
-    left: 20px;
+    bottom: 18vh;
+    left: 24px;
     width: min(720px, 36vw);
     height: min(300px, 32vh);
 }
-#recent-viewer[data-corner^="t"] { top: 10vh; bottom: auto; }
-#recent-viewer[data-corner$="r"] { left: auto; right: 20px; }
+#recent-viewer[data-corner="tl"] { top: 15vh; bottom: auto; left: 24px; right: auto; }
+#recent-viewer[data-corner="tr"] { top: 3vh; bottom: auto; left: auto; right: 24px; }
+#recent-viewer[data-corner="bl"] { top: auto; bottom: 18vh; left: 24px; right: auto; }
+#recent-viewer[data-corner="br"] { top: auto; bottom: 18vh; left: auto; right: 24px; }
 #recent-viewer.appear { animation: recent-in .3s ease; }
 @keyframes recent-in {
     from { opacity: 0; transform: translateY(20px); }
@@ -36,7 +39,7 @@ html, body { background: transparent; overflow: hidden; pointer-events: none; }
     text-transform: uppercase;
 }
 #recent-body { position: relative; display: flex; flex: 1; min-height: 0; }
-/* Older lines fade out under the header, as in CHIM 4. */
+/* Older lines fade out under the header. */
 #recent-log { flex: 1; min-height: 0; padding: 9px 14px 11px; overflow: hidden; }
 #recent-log.has-older {
     -webkit-mask-image: linear-gradient(transparent, black 2.5em);

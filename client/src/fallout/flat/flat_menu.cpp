@@ -3,6 +3,7 @@
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/adapter_descriptor.hpp"
 #include "fallout/flat/prisma_settings_host.hpp"
+#include "fallout/flat/prisma_settings_store.hpp"
 #include "fallout/flat/FlatInteractInspection.h"
 #include "fallout/flat/flat_fallout_runtime.hpp"
 #include "fallout/flat/flat_server_page.hpp"
@@ -25,11 +26,14 @@
 #include "ui/menu_framework_ui.hpp"
 #include <PrismaUI_F4_Modern_API.h>
 
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <map>
 #include <mutex>
+#include <thread>
 
 namespace synth::adapters::flat_menu {
 static bool create_view();
@@ -44,6 +48,153 @@ api::CoreAPI provider{};
 api::ControllerAPI controller{};
 HMODULE module{};
 PrismaView view{};
+
+struct LegacyPrismaV1 {
+    virtual PrismaView CreateView(const char* htmlPath, api::OnDomReadyCallback onDomReadyCallback) noexcept = 0;
+};
+LegacyPrismaV1* legacy_v1{};
+
+// Calling IVPrismaUI1::CreateView directly from SYNTH.dll ensures PrismaUI_F4's caller-module
+// attribution records owner='SYNTH.dll' so SYNTH appears in the ESC Prisma Dock with its icon.
+PrismaView create_owned_view(const char* path, api::OnDomReadyCallback cb, api::ViewRole role) noexcept {
+    PrismaView created = legacy_v1 ? legacy_v1->CreateView(path, cb) : views.CreateView(path, cb);
+    if (created && controller.SetViewRole) controller.SetViewRole(created, role);
+    return created;
+}
+
+std::string url_encode_query(std::string_view input) {
+    static constexpr char hex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(input.size() * 3);
+    for (unsigned char c : input) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(hex[c >> 4]);
+            out.push_back(hex[c & 0x0F]);
+        }
+    }
+    return out;
+}
+
+// Background HTTP worker for NPC Wheel 8-switch reads/writes and Chat Advanced Spectator toggle.
+struct WheelApiWorker final {
+    enum class Kind : unsigned char { wheel_get, wheel_patch, spectator_get, spectator_patch };
+
+    struct Job final {
+        Kind kind{Kind::wheel_get};
+        std::uint64_t opening{0};
+        std::uint64_t request{0};
+        std::string target;
+        std::string key;
+        std::string body;
+    };
+
+    struct Result final {
+        Kind kind{Kind::wheel_get};
+        std::uint64_t opening{0};
+        std::uint64_t request{0};
+        std::string key;
+        int status{0};
+        std::string body;
+    };
+
+    WheelApiWorker(std::string base_url, std::uint32_t timeout_ms)
+        : transport{std::make_shared<client::WinHttpTransport>(std::move(base_url), timeout_ms)} {}
+
+    void start(std::shared_ptr<WheelApiWorker> self) {
+        std::thread([self = std::move(self)] {
+            const client::Cancelled is_cancelled = [self] {
+                return self->stopped.load(std::memory_order_acquire);
+            };
+            for (;;) {
+                Job job;
+                {
+                    std::unique_lock lock{self->mutex};
+                    self->cv.wait(lock, [&] {
+                        return self->stopped.load(std::memory_order_acquire) || !self->jobs.empty();
+                    });
+                    if (self->stopped.load(std::memory_order_acquire)) break;
+                    job = std::move(self->jobs.front());
+                    self->jobs.pop_front();
+                }
+                Result out;
+                out.kind = job.kind;
+                out.opening = job.opening;
+                out.request = job.request;
+                out.key = std::move(job.key);
+                try {
+                    client::HttpRequest req;
+                    req.method = (job.kind == Kind::wheel_patch || job.kind == Kind::spectator_patch)
+                                     ? client::HttpMethod::patch
+                                     : client::HttpMethod::get;
+                    req.target = job.target;
+                    req.accept = "application/json";
+                    req.timeout_ms = 12000;
+                    req.maximum_response_bytes = 64U * 1024U;
+                    req.send_server_origin = true;
+                    if (req.method == client::HttpMethod::patch) {
+                        req.content_type = "application/json";
+                        req.body = job.body;
+                        req.request_marker = "edit-api";
+                    }
+                    const auto res = self->transport->send(req, is_cancelled);
+                    if (res.delivered()) {
+                        out.status = res.response.status;
+                        out.body = res.response.body;
+                    }
+                } catch (...) {}
+                if (self->stopped.load(std::memory_order_acquire)) break;
+                std::scoped_lock lock{self->mutex};
+                if (!self->stopped.load(std::memory_order_acquire)) {
+                    self->results.push_back(std::move(out));
+                }
+            }
+        }).detach();
+    }
+
+    void enqueue(Job job) {
+        {
+            std::scoped_lock lock{mutex};
+            if (stopped.load(std::memory_order_acquire)) return;
+            jobs.push_back(std::move(job));
+        }
+        cv.notify_one();
+    }
+
+    std::vector<Result> take() {
+        std::scoped_lock lock{mutex};
+        std::vector<Result> out;
+        out.reserve(results.size());
+        while (!results.empty()) {
+            out.push_back(std::move(results.front()));
+            results.pop_front();
+        }
+        return out;
+    }
+
+    void stop() noexcept {
+        stopped.store(true, std::memory_order_release);
+        if (transport) transport->cancel_all();
+        {
+            std::scoped_lock lock{mutex};
+            jobs.clear();
+            results.clear();
+        }
+        cv.notify_all();
+    }
+
+    std::shared_ptr<client::WinHttpTransport> transport;
+    std::atomic_bool stopped{false};
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::deque<Job> jobs;
+    std::deque<Result> results;
+};
+std::shared_ptr<WheelApiWorker> wheel_api;
+std::int64_t wheel_npc_id{};
 Codec codec;
 std::uint32_t requested_scale{100}, published_scale{100};
 // The Theme Colour last handed to this page's theme.js ("r,g,b"); empty until the page is ready.
@@ -183,7 +334,7 @@ struct UtilitiesReturn {
     bool companion_orders_ready{};
 };
 std::optional<UtilitiesReturn> utilities_return;
-bool opening_utilities{}, opening_item_npc{}, opening_chat{};
+bool opening_utilities{}, opening_item_npc{}, opening_chat{}, opening_master{};
 std::uint64_t settings_revision{};
 std::shared_ptr<client::NativeProfiles> profileInspection, profileBase;
 client::SynthClient::ContextReceipt profileInspectionReader, profileBaseOwner;
@@ -597,7 +748,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         !foreground() || !scene->world() || scene->world()->scene != scene_id ||
         ((untargeted() || recipientIsObject) ? scene->player().playthrough_id() != target.playthrough_id :
             !std::ranges::any_of(scene->actors(), [&](const auto& actor) {
-                return actor.alive() && !actor.disabled() && target.matches(actor);
+                return !actor.disabled() && target.matches(actor);
             })) || (!recipientIsObject && core::runtime_form_id(target.form_id) &&
                     runtime_id != core::runtime_actor_store().id_for(target.form_id))) {
         close();
@@ -712,8 +863,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (utilities && (!allowed.voice_ticket || owner->halting() ||
             scene->player().playthrough_id() != target.playthrough_id)) return false;
         allowed.initial_utilities = utilities;
-        allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
-        // Item NPC (CHIM 4 screen 03): the aimed or held item first, then named single items nearby, nearest first.
+        allowed.hud_corners = true;
+        // Item NPC: the aimed or held item first, then named single items nearby, nearest first.
         const bool initial_item_npc = opening_item_npc;
         itemNpcChoices.clear();
         if (!utilities && owner->connection_ready() && owner->object_npcs_ready()) {
@@ -739,10 +890,52 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         const auto info_hud = prisma_hud ? std::optional<bool>{ui::is_info_hud_enabled()}
                                          : ui::MenuFramework::status_hud_shown();
         allowed.info_hud = prisma_hud || info_hud.has_value();
-        const auto state = codec.open(*scene, target.session, token, rows, allowed, true,
-                                      npc_location, npc_follower, npc_active, npc_dead, mod_version(), npc_race,
-                                      info_hud.value_or(false));
+        auto state = codec.open(*scene, target.session, token, rows, allowed, true,
+                                npc_location, npc_follower, npc_active, npc_dead, mod_version(), npc_race,
+                                info_hud.value_or(false));
         if (state.empty()) return false;
+        // Augment opening state with openMaster, embedded HUD corners, unmanaged/dead NPC flags, portraitUrl fallback,
+        // and wheel switch / spectator support without modifying MenuBridgeCodec.
+        try {
+            const auto parsed = json::parse(state, {131072, 12, 65536, 128, 32});
+            if (parsed.is_object()) {
+                auto obj = parsed.as_object();
+                if (opening_master) obj.emplace_back("openMaster", true);
+                if (owner->connection_ready()) obj.emplace_back("spectatorOffered", true);
+                try {
+                    PrismaSettingsStore store{false};
+                    const auto corners = store.load().hud_corners;
+                    obj.emplace_back("hudCorners", json::Value::Object{
+                        {"contextCorner", std::uint64_t{corners.context}},
+                        {"infoHudCorner", std::uint64_t{corners.status}},
+                        {"recentContext", corners.recent}
+                    });
+                } catch (...) {}
+                if (!untargeted() && !recipientIsObject) {
+                    const std::string_view reg = owner->actor_registration_state(
+                        target.form_id, target.origin_plugin, target.playthrough_id);
+                    const bool npc_managed = npc_active || reg != "none";
+                    std::string base = owner->server_base_url();
+                    while (!base.empty() && base.back() == '/') base.pop_back();
+                    const std::string fallback_portrait = base.empty() ? std::string{} : (base + "/ui/images/synth.png");
+                    for (auto& [k, v] : obj) {
+                        if (k == "npc" && v.is_object()) {
+                            auto nobj = v.as_object();
+                            bool had_managed = false;
+                            for (auto& [nk, nv] : nobj) {
+                                if (nk == "managed") { nv = npc_managed; had_managed = true; }
+                            }
+                            if (!had_managed) nobj.emplace_back("managed", npc_managed);
+                            nobj.emplace_back("wheelSwitches", npc_managed && !npc_dead && owner->connection_ready());
+                            if (!fallback_portrait.empty()) nobj.emplace_back("portraitUrl", fallback_portrait);
+                            v = json::Value{std::move(nobj)};
+                            break;
+                        }
+                    }
+                }
+                state = json::write(json::Value{std::move(obj)}, {131072, 12, 65536, 128, 32});
+            }
+        } catch (...) {}
         if (!focus_view()) return false;
         if (wheelDirectoryOwner && scene->player().playthrough_id() == target.playthrough_id) {
             const auto sample = owner->knownSample(wheelDirectoryOwner, target.session, epoch, true);
@@ -763,6 +956,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             opening_utilities = false;
             opening_item_npc = false;
             opening_chat = false;
+            opening_master = false;
             if (!utilities) start_portraits(false);
         }
         return true;
@@ -787,6 +981,202 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
     }
     const auto previous = codec.opening();
+    // Intercept native bridge actions that extend the menu without modifying MenuBridgeCodec:
+    // wheelSettings (8 per-NPC switches), spectatorGet/spectatorSet, hypnosis/hypnosisUndo/smartWait
+    // (keeping slash syntax strictly internal to C++), chatFollow, serverPlayerDiary, and one-shot
+    // speech/mode overrides on chat send.
+    std::string effective_raw = raw;
+    std::string one_shot_mode;
+    if (has_focus && !page_id.empty()) {
+        try {
+            auto parsed = json::parse(raw, {32768, 8, 16384, 64, 16});
+            const auto* act = parsed.is_object() ? parsed.find("action") : nullptr;
+            const auto* pg = parsed.is_object() ? parsed.find("page") : nullptr;
+            const auto* tok = parsed.is_object() ? parsed.find("token") : nullptr;
+            const auto* op = parsed.is_object() ? parsed.find("opening") : nullptr;
+            const auto* gen = parsed.is_object() ? parsed.find("generation") : nullptr;
+            const bool envelope_ok = act && act->is_string() && pg && pg->is_string() && pg->as_string() == page_id &&
+                tok && tok->is_string() && tok->as_string() == token &&
+                op && op->is_string() && op->as_string() == std::to_string(previous.serial) &&
+                gen && gen->is_string() && gen->as_string() == std::to_string(previous.generation.value());
+            if (envelope_ok) {
+                const std::string action_name = act->as_string();
+                const auto* req_field = parsed.find("request");
+                const std::uint64_t req_id =
+                    (req_field && std::holds_alternative<std::uint64_t>(req_field->storage()))
+                        ? req_field->as_uint64()
+                        : 0ULL;
+
+                const auto ensure_worker = [&]() -> bool {
+                    if (wheel_api) return true;
+                    const auto base = owner->server_base_url();
+                    if (base.empty()) return false;
+                    try {
+                        auto worker = std::make_shared<WheelApiWorker>(base, owner->server_connect_timeout_ms());
+                        worker->start(worker);
+                        wheel_api = std::move(worker);
+                        return true;
+                    } catch (...) {
+                        return false;
+                    }
+                };
+
+                if (action_name == "wheelSettings") {
+                    const auto* key_val = parsed.find("key");
+                    const std::string key = (key_val && key_val->is_string()) ? key_val->as_string() : std::string{};
+                    if (key.empty()) {
+                        if (untargeted() || recipientIsObject || !ensure_worker()) {
+                            const auto fail = json::write(json::Value::Object{
+                                {"version", std::uint64_t{1}}, {"type", "wheelSettings"},
+                                {"page", page_id}, {"opening", std::to_string(previous.serial)},
+                                {"token", token}, {"generation", std::to_string(previous.generation.value())},
+                                {"request", req_id}, {"key", ""}, {"ok", false}
+                            }, {4096, 6, 1024, 16, 16});
+                            return publish(epoch, fail);
+                        }
+                        char form_buf[11]{};
+                        std::snprintf(form_buf, sizeof(form_buf), "0x%08X", target.form_id);
+                        std::string path = "api/v1/edit/npc/wheel/settings?playthrough=" +
+                            url_encode_query(target.playthrough_id) + "&actor=" + form_buf +
+                            "&plugin=" + url_encode_query(target.origin_plugin);
+                        if (!runtime_id.empty()) path += "&runtime=" + url_encode_query(runtime_id);
+                        wheel_api->enqueue({WheelApiWorker::Kind::wheel_get, previous.serial, req_id, std::move(path), "", ""});
+                        return true;
+                    }
+                    const auto* on_val = parsed.find("on");
+                    const auto* exp_val = parsed.find("expected");
+                    if (wheel_npc_id <= 0 || !on_val || !on_val->is_bool() || !exp_val || !ensure_worker()) {
+                        const auto fail = json::write(json::Value::Object{
+                            {"version", std::uint64_t{1}}, {"type", "wheelSettings"},
+                            {"page", page_id}, {"opening", std::to_string(previous.serial)},
+                            {"token", token}, {"generation", std::to_string(previous.generation.value())},
+                            {"request", req_id}, {"key", key}, {"ok", false}
+                        }, {4096, 6, 1024, 16, 16});
+                        return publish(epoch, fail);
+                    }
+                    const auto body = json::write(json::Value::Object{
+                        {"key", key}, {"on", on_val->as_bool()}, {"expected", *exp_val}
+                    }, {4096, 6, 1024, 16, 16});
+                    wheel_api->enqueue({WheelApiWorker::Kind::wheel_patch, previous.serial, req_id,
+                        "api/v1/edit/npc/" + std::to_string(wheel_npc_id) + "/settings", key, body});
+                    return true;
+                }
+
+                if (action_name == "spectatorGet" || action_name == "spectatorSet") {
+                    if (!ensure_worker()) {
+                        const auto fail = json::write(json::Value::Object{
+                            {"version", std::uint64_t{1}}, {"type", "spectatorState"},
+                            {"page", page_id}, {"opening", std::to_string(previous.serial)},
+                            {"token", token}, {"generation", std::to_string(previous.generation.value())},
+                            {"request", req_id}, {"ok", false}
+                        }, {4096, 6, 1024, 16, 16});
+                        return publish(epoch, fail);
+                    }
+                    if (action_name == "spectatorGet") {
+                        wheel_api->enqueue({WheelApiWorker::Kind::spectator_get, previous.serial, req_id,
+                            "api/v1/edit/config/player.spectator", "", ""});
+                    } else {
+                        const auto* on_val = parsed.find("on");
+                        if (!on_val || !on_val->is_bool()) return true;
+                        const auto body = json::write(json::Value::Object{{"value", on_val->as_bool()}}, {1024, 4, 256, 8, 8});
+                        wheel_api->enqueue({WheelApiWorker::Kind::spectator_patch, previous.serial, req_id,
+                            "api/v1/edit/config/player.spectator", "", body});
+                    }
+                    return true;
+                }
+
+                if (action_name == "serverPlayerDiary") {
+                    host_request = MenuRequest{MenuRequest::Kind::server_player_diary, Target{.session = target.session}};
+                    return false;
+                }
+
+                if (action_name == "chatFollow") {
+                    const Target* chosen_target = &target;
+                    if (const auto* rid_field = parsed.find("rid");
+                        rid_field && std::holds_alternative<std::uint64_t>(rid_field->storage())) {
+                        const auto rid_idx = rid_field->as_uint64();
+                        if (rid_idx >= 1 && rid_idx <= rows.size()) {
+                            const auto form = rows[static_cast<std::size_t>(rid_idx - 1)].form;
+                            const auto found = std::ranges::find(frozen, form, &Target::form_id);
+                            if (found != frozen.end()) chosen_target = &*found;
+                        }
+                    }
+                    if (chosen_target->form_id != 0) {
+                        host_request = MenuRequest{MenuRequest::Kind::follow_player, *chosen_target};
+                    }
+                    return false;
+                }
+
+                if (action_name == "hypnosis" || action_name == "hypnosisUndo" || action_name == "smartWait") {
+                    std::string wire_text;
+                    if (action_name == "hypnosisUndo") {
+                        wire_text = "/hypnosis undo";
+                    } else if (action_name == "hypnosis") {
+                        const auto* txt = parsed.find("text");
+                        if (txt && txt->is_string() && !txt->as_string().empty()) {
+                            wire_text = "/hypnosis " + txt->as_string();
+                        }
+                    } else {
+                        const auto* txt = parsed.find("text");
+                        if (txt && txt->is_string() && !txt->as_string().empty()) {
+                            wire_text = "/narrator wait " + txt->as_string();
+                        }
+                    }
+                    bool accepted = false;
+                    if (!wire_text.empty() && client::PlayerDialogue::text_within_bounds(wire_text)) {
+                        auto draft = target;
+                        if (const auto* rid_field = parsed.find("rid");
+                            rid_field && std::holds_alternative<std::uint64_t>(rid_field->storage())) {
+                            const auto rid_idx = rid_field->as_uint64();
+                            if (rid_idx >= 1 && rid_idx <= rows.size()) {
+                                const auto form = rows[static_cast<std::size_t>(rid_idx - 1)].form;
+                                const auto found = std::ranges::find(frozen, form, &Target::form_id);
+                                if (found != frozen.end()) draft = *found;
+                            }
+                        }
+                        draft.conversation_mode.clear();
+                        accepted = submit(scene, draft, std::move(wire_text), false);
+                    }
+                    if (!view || epoch != serial) return true;
+                    const auto reply = json::write(json::Value::Object{
+                        {"version", std::uint64_t{1}}, {"type", "chatSendResult"},
+                        {"page", page_id}, {"opening", std::to_string(previous.serial)},
+                        {"token", token}, {"generation", std::to_string(previous.generation.value())},
+                        {"request", req_id}, {"outcome", accepted ? "accepted" : "refused"}
+                    }, {4096, 4, 256, 8, 16});
+                    const bool delivered = publish(epoch, reply);
+                    if (accepted && view && epoch == serial) close();
+                    return delivered || !view || epoch != serial;
+                }
+
+                // One-shot per-line Speech Mode or Shortcut Mode override on send/sendDirect/sendAuto:
+                // extract and strip extra keys so MenuBridgeCodec validates cleanly.
+                if (action_name == "send" || action_name == "sendDirect" || action_name == "sendAuto") {
+                    auto obj = parsed.as_object();
+                    auto strip_field = [&](std::string_view key) -> std::string {
+                        for (auto it = obj.begin(); it != obj.end(); ++it) {
+                            if (it->first == key) {
+                                std::string val = it->second.is_string() ? it->second.as_string() : std::string{};
+                                obj.erase(it);
+                                return val;
+                            }
+                        }
+                        return {};
+                    };
+                    const auto speech_ov = strip_field("speech");
+                    const auto mode_ov = strip_field("modeOverride");
+                    if (mode_ov == "DIRECTOR" || mode_ov == "CHEATMODE" || mode_ov == "AUTOCHAT" || mode_ov == "INJECTION_CHAT") {
+                        one_shot_mode = mode_ov;
+                    } else if (speech_ov == "WHISPER" || speech_ov == "CLOSE" || speech_ov == "SHOUT") {
+                        one_shot_mode = speech_ov;
+                    }
+                    if (!speech_ov.empty() || !mode_ov.empty()) {
+                        effective_raw = json::write(json::Value{std::move(obj)}, {32768, 8, 16384, 64, 16});
+                    }
+                }
+            }
+        } catch (...) {}
+    }
     // Handle Chat Scene drawer Item NPC selection (objectTalk) and sending to a chosen Item NPC (objectSend).
     if (has_focus && !objectChoices.empty() && !page_id.empty() &&
         (raw.find(R"("action":"objectTalk")") != std::string::npos ||
@@ -848,7 +1238,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     codec.set_info_hud_visible(available() ? ui::is_info_hud_enabled()
                                            : ui::MenuFramework::status_hud_shown().value_or(false));
-    const auto event = codec.command(*scene, raw);
+    const auto event = codec.command(*scene, effective_raw);
     if (!has_focus && !(event.hud && !event.hud->panel)) return true;
     if (event.interact) {
         if (!owner->wheel_npc_active(*scene, target) || !compareReady || !exchange || exchange->read || exchange->confirming ||
@@ -881,8 +1271,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (exchange && exchange->confirming) return false;
     if (previous != codec.opening()) hud::retire();
     if (event.hud) {
-        if (mcm::owner.load() != mcm::Owner::render) return false;
         hud::submit(previous, target.session, *event.hud);
+        if (mcm::owner.load() != mcm::Owner::render) {
+            hud::dispatch<PrismaSettingsStore>(false, false);
+        }
         return true;
     }
     if (event.info_hud) {
@@ -1265,8 +1657,16 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         accepted = false;
         // The chat opened with no NPC: narrator goes to the private narrator; untargeted_send goes through submit_text
         // (for NARRATOR, INJECTION_LOG, and Everyone audience modes).
-        if (narrator) accepted = untargeted() && owner->submit_narrator_text(scene, ticket.command.text);
-        else if (untargeted_send) accepted = untargeted() && submit(scene, target, ticket.command.text, false);
+        if (narrator) {
+            const bool was_paused = owner->runtime_paused();
+            if (was_paused) owner->set_runtime_paused(false);
+            accepted = untargeted() && owner->submit_narrator_text(scene, ticket.command.text);
+            if (!accepted && was_paused) owner->set_runtime_paused(true);
+        } else if (untargeted_send) {
+            auto draft = target;
+            draft.conversation_mode = one_shot_mode;
+            accepted = untargeted() && submit(scene, draft, ticket.command.text, false);
+        }
         const bool approved = !event.pair || (suggestions && suggestions->displayed &&
             suggestions->request == event.pair && suggestions->opening == previous.serial &&
             suggestions->recent == ChatPanel::get().recent(target.session.generation().value()) &&
@@ -1275,6 +1675,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         suggestions.reset();
         if (chosen && approved) {
             auto draft = *chosen;
+            draft.conversation_mode = one_shot_mode;
             if (event.listener) {
                 draft.automatic = *event.listener == 0;
                 draft.nearest_fallback = draft.automatic;
@@ -1306,6 +1707,11 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
 }
 }  // namespace
 
+bool interact_resuming() noexcept {
+    return picker && (picker->step == Picker::Step::releasing || picker->step == Picker::Step::resume ||
+                      picker->step == Picker::Step::recording);
+}
+
 // Keep paused input separate from ordinary panel commands. Never capture inventory in menu mode.
 bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, bool blocked) {
     if (!picker) return false;
@@ -1327,8 +1733,9 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
                 exchange->opening == codec.opening().serial && target.session.generation() == runtime.generation() &&
                 Clock::now() < exchange->expires && Clock::now() - exchange->lastPump <= std::chrono::milliseconds{500} &&
                 exchange->receipt && (owner.runtime_paused() ?
-                    ((picker->step == Step::acquiring || picker->step == Step::choosing || picker->step == Step::releasing) &&
-                     Inspection::observe(exchange->opening) == Pause::held &&
+                    (((picker->step == Step::prepare || picker->step == Step::result) ||
+                      ((picker->step == Step::acquiring || picker->step == Step::choosing || picker->step == Step::releasing) &&
+                       Inspection::observe(exchange->opening) == Pause::held)) &&
                      owner.diary_receipt(target.session) == exchange->receipt) :
                     owner.menu_receipt(target.session) == exchange->receipt);
         };
@@ -1472,7 +1879,7 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
                     protocol_native::player_mood_mode(controls.selection.mode) &&
                     owner.submit_text(scene, std::move(picker->text), &draft, nullptr, false, &*picker->action);
                 if (!view || epoch != serial) return true;
-                // CHIM 4 shows a result card instead of closing. A sent card closes after a moment, since speech waits
+                // Show a result card instead of closing. A sent card closes after a moment, since speech waits
                 // while this menu is open.
                 if (sent) exchange->expires = Clock::now() + std::chrono::milliseconds{1500};
                 return publish(epoch, codec.interactState(sent ? "sent" : "refused")) || fail();
@@ -1576,6 +1983,11 @@ void set_scale(std::uint32_t percent) noexcept {
 bool available() noexcept {
     static const bool discovered = [] {
         module = GetModuleHandleW(L"PrismaUI_F4.dll");
+        if (module) {
+            if (const auto req = reinterpret_cast<void* (*)(std::uint8_t)>(GetProcAddress(module, "RequestPluginAPI"))) {
+                legacy_v1 = static_cast<LegacyPrismaV1*>(req(0));
+            }
+        }
         const bool ok = module && api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
             provider.HasAnyActiveFocus &&
             api::Discover<api::ApiFeature::View>(api::ViewApiVersion, views) &&
@@ -1619,6 +2031,12 @@ bool captures_input() noexcept {
 
 void close() noexcept {
     hud::retire();
+    if (wheel_api) {
+        wheel_api->stop();
+        wheel_api.reset();
+    }
+    wheel_npc_id = 0;
+    opening_master = false;
     const auto old = std::exchange(view, 0);
     if (!old && !recipient && !startup_generation && !settings_session) return;
     utilities_return.reset();
@@ -1724,7 +2142,8 @@ static bool create_view() {
     ui::theme::refresh();
     const auto path = settings_session ? "SYNTH/config_manager.html" :
         startup_generation ? "SYNTH/startup.html" : "SYNTH/index.html";
-    view = views.CreateView(path, [](PrismaView id) { enqueue(id, nullptr); });
+    const auto role = startup_generation ? api::ViewRole::kWidget : api::ViewRole::kPanel;
+    view = create_owned_view(path, [](PrismaView id) { enqueue(id, nullptr); }, role);
     if (!view) {
         close();
         return false;
@@ -1751,7 +2170,7 @@ bool open_startup(core::RuntimeGeneration generation) {
     return create_view();
 }
 
-bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::vector<Target>& nearby, bool companion_orders, bool open_chat) {
+bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::vector<Target>& nearby, bool companion_orders, bool open_chat, bool open_master) {
     if (!available() || captures_input() || target.display_name.empty() || (!target.manual_chat && !open_chat)) return false;
     const bool target_is_actor = std::ranges::any_of(scene.actors(), [&](const auto& actor) { return target.matches(actor); });
     const bool target_is_object = !target_is_actor && target.form_id != 0 && !target.origin_plugin.empty();
@@ -1766,6 +2185,7 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
     runtime_id = std::move(resolved_runtime_id);
     opening_item_npc = false;
     opening_chat = open_chat;
+    opening_master = open_master;
     recipient = target;
     recipientIsObject = target_is_object;
     if (!runtime_id.empty()) recipient->runtime_id = runtime_id;
@@ -1776,7 +2196,7 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
     selectedObjectIndex = 0;
     frozen.clear();
     rows.clear();
-    // Straight-line game units from the player, as CHIM 4's scene list shows; zero when the actor is not in this capture.
+    // Straight-line game units from the player, as the scene list shows; zero when the actor is not in this capture.
     const auto distance = [&](std::uint32_t form) -> std::uint32_t {
         const auto it = std::ranges::find(scene.actors(), form, &core::ActorSnapshot::form_id);
         if (it == scene.actors().end()) return 0;
@@ -1861,7 +2281,7 @@ static bool update_connection(const config::ServerConfig& server) {
                 connection = *result ? Codec::Connection::reachable : Codec::Connection::unreachable;
                 server_version = *result ? startup_probe->server_version() : std::string{};
                 startup_advice.clear();
-                // CHIM 4's Incompatible state: the server answers, but not in a protocol this mod speaks.
+                // Incompatible state: the server answers, but not in a protocol this mod speaks.
                 if (const auto range = *result ? startup_probe->server_protocols() : std::nullopt) {
                     if (range->min_client_protocol > session_protocol) startup_advice = "Update the SYNTH mod.";
                     else if (range->protocol < session_protocol) startup_advice = "Update the SYNTH server.";
@@ -1896,7 +2316,22 @@ static bool update_connection(const config::ServerConfig& server) {
     if (!state_dirty && published_scale == requested_scale) return true;
     state_dirty = false;
     published_scale = requested_scale;
-    return publish(serial, codec.startup_state(token, connection, published_scale, startup_info()));
+    auto msg = codec.startup_state(token, connection, published_scale, startup_info());
+    try {
+        const auto parsed = json::parse(msg, {16384, 6, 4096, 32, 16});
+        if (parsed.is_object()) {
+            auto obj = parsed.as_object();
+            const bool socket_ready = connection == Codec::Connection::reachable && server.wake_channel;
+            obj.emplace_back("socket", socket_ready);
+            if (connection == Codec::Connection::mismatch && startup_advice == "Update the SYNTH server.") {
+                for (auto& [k, v] : obj) {
+                    if (k == "status") { v = std::string{"legacy"}; break; }
+                }
+            }
+            msg = json::write(json::Value{std::move(obj)}, {16384, 6, 4096, 32, 16});
+        }
+    } catch (...) {}
+    return publish(serial, msg);
 }
 
 // A challenge before focus proves the listener is bound. Later echoes also prove
@@ -2073,7 +2508,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, C
             // Ignore duplicates without retiring a newer request or consuming its sequence.
             if (!work->accept(event.command, npcEditorBase.get())) return true;
             bool valid = work->editor != "read" && receipt == npcEditorBaseOwner;
-            // Moves need the game unpaused (CHIM 4 closes the window for Go To NPC). Close Settings, then the pump runs it.
+            // Moves need the game unpaused. Close Settings, then the pump runs it.
             if (work->editor == "move") {
                 const auto form = valid && receipt ? FlatNpcTravel::placedForm(work->actor, work->plugin) : 0;
                 // Leave only as Utilities does: no Settings, Globals or profile write may still be waiting.
@@ -2338,6 +2773,73 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             return failure();
         }
     }
+    if (focused && recipient && wheel_api) {
+        const auto completed = wheel_api->take();
+        for (const auto& done : completed) {
+            if (done.opening != codec.opening().serial) continue;
+            try {
+                if (done.kind == WheelApiWorker::Kind::wheel_get || done.kind == WheelApiWorker::Kind::wheel_patch) {
+                    json::Value wheel_val{nullptr};
+                    bool ok = false;
+                    if (done.status == 200 && !done.body.empty()) {
+                        const auto parsed = json::parse(done.body, {32768, 8, 16384, 64, 16});
+                        if (parsed.is_object()) {
+                            if (const auto* nid = parsed.find("npc_id"); nid && std::holds_alternative<std::int64_t>(nid->storage())) {
+                                wheel_npc_id = nid->as_int64();
+                            } else if (nid && std::holds_alternative<std::uint64_t>(nid->storage())) {
+                                wheel_npc_id = static_cast<std::int64_t>(nid->as_uint64());
+                            }
+                            if (const auto* w = parsed.find("wheel")) {
+                                wheel_val = *w;
+                                ok = true;
+                            }
+                        }
+                    }
+                    const auto reply = json::write(json::Value::Object{
+                        {"version", std::uint64_t{1}}, {"type", "wheelSettings"},
+                        {"page", page_id}, {"opening", std::to_string(codec.opening().serial)},
+                        {"token", token}, {"generation", std::to_string(codec.opening().generation.value())},
+                        {"request", done.request}, {"key", done.key}, {"ok", ok}, {"wheel", std::move(wheel_val)}
+                    }, {32768, 8, 16384, 64, 16});
+                    if (!publish(serial, reply)) return failure();
+                } else {
+                    bool ok = false;
+                    bool on = false;
+                    if (done.status == 200 && !done.body.empty()) {
+                        const auto parsed = json::parse(done.body, {16384, 8, 8192, 64, 16});
+                        if (parsed.is_object()) {
+                            const auto* val = parsed.find("value");
+                            if (!val) {
+                                if (const auto* item = parsed.find("item"); item && item->is_object()) val = item->find("value");
+                            }
+                            if (!val) {
+                                if (const auto* rec = parsed.find("record"); rec && rec->is_object()) val = rec->find("value");
+                            }
+                            if (val && val->is_bool()) { on = val->as_bool(); ok = true; }
+                            else if (val && val->is_string()) {
+                                const auto& s = val->as_string();
+                                on = (s == "1" || s == "true" || s == "on" || s == "yes");
+                                ok = true;
+                            } else if (val && std::holds_alternative<std::int64_t>(val->storage())) {
+                                on = val->as_int64() != 0;
+                                ok = true;
+                            } else if (val && std::holds_alternative<std::uint64_t>(val->storage())) {
+                                on = val->as_uint64() != 0;
+                                ok = true;
+                            }
+                        }
+                    }
+                    const auto reply = json::write(json::Value::Object{
+                        {"version", std::uint64_t{1}}, {"type", "spectatorState"},
+                        {"page", page_id}, {"opening", std::to_string(codec.opening().serial)},
+                        {"token", token}, {"generation", std::to_string(codec.opening().generation.value())},
+                        {"request", done.request}, {"ok", ok}, {"on", on}
+                    }, {4096, 6, 1024, 16, 16});
+                    if (!publish(serial, reply)) return failure();
+                }
+            } catch (...) {}
+        }
+    }
     if (focused && recipient) {
         if (auto answer = hud::take()) {
             try {
@@ -2465,7 +2967,7 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!now || target.session.is_cancelled() || !now->world() || now->world()->scene != scene_id ||
                 now->generation() != generation || now->player().playthrough_id() != target.playthrough_id ||
                 (!untargeted() && !recipientIsObject && !std::ranges::any_of(now->actors(), [&](const auto& actor) {
-                    return actor.alive() && !actor.disabled() && target.matches(actor);
+                    return !actor.disabled() && target.matches(actor);
                 }))) return failure();
             const auto reply = panels.poll(codec, *now, owner->menu_receipt(target.session));
             if (reply.empty() || !publish(epoch, reply)) return failure();
@@ -2602,8 +3104,8 @@ void pump_startup(core::RuntimeGeneration generation, const config::ServerConfig
     (void)pump_view(nullptr, generation, false, nullptr, nullptr, &server, nullptr);
 }
 
-// Game thread. Start an NPC editor move once Settings has closed and the game is free, then report the script's answer
-// with CHIM 4's texts. A load or a new game retires it.
+// Game thread. Start an NPC editor move once Settings has closed and the game is free, then report the script's answer.
+// A load or a new game retires it.
 static void pump_move(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked) {
     if (!pending_move || view) return;
     auto& move = *pending_move;
@@ -2644,15 +3146,15 @@ static void pump_move(client::PluginSession& argOwner, core::RuntimeGeneration a
     if (now >= move.until) finish("The move did not answer in time. It may still happen.");
 }
 
-std::optional<Fallback> pump(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked, Capture argCapture, Submit argSubmit, Capture argIdleCapture) {
-    pump_move(argOwner, argGeneration, argBlocked);
+std::optional<Fallback> pump(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked, Capture argCapture, Submit argSubmit, Capture argIdleCapture, bool argMoveBlocked) {
+    pump_move(argOwner, argGeneration, argMoveBlocked || argBlocked);
     // Release cancelled work after the view has gone, without publishing to another document.
     if (auto editor = argOwner.commonEditor().lock(); editor && !editor->opening->load())
         (void)editor->bridge.pump();
     return pump_view(&argOwner, argGeneration, argBlocked, argCapture, argSubmit, nullptr, argIdleCapture);
 }
 
-// Recent Context viewer (CHIM 4 chat.html #chim-chatbox-viewer): a second, never focused view that shows the
+// Recent Context viewer: a second, never focused view that shows the
 // load's recent lines in the chosen corner while the game has the keyboard. It reads the same ChatPanel buffer
 // as the chat's Recent Context and the native caption, which hides while this view is on screen.
 namespace recent {
@@ -2698,7 +3200,7 @@ void pump(bool show, std::uint64_t generation, unsigned corner) noexcept {
             shown = false;
         }
         if (!overlay) {
-            overlay = views.CreateView("SYNTH/recent.html", nullptr);
+            overlay = create_owned_view("SYNTH/recent.html", nullptr, api::ViewRole::kWidget);
             sent.reset();
             sent_theme.clear();
             if (!overlay) return hide();
@@ -2773,12 +3275,21 @@ std::string serialize_facts(const State& state) {
     if (state.mode && !state.mode->empty()) {
         mode = Value{limit_utf8(*state.mode, 64)};
     }
+    Value profile{nullptr};
+    if (state.profile && !state.profile->empty()) {
+        profile = Value{limit_utf8(*state.profile, 64)};
+    }
+    Value waiting_for{nullptr};
+    if (state.waiting_for && !state.waiting_for->empty()) {
+        waiting_for = Value{limit_utf8(*state.waiting_for, 80)};
+    }
     try {
         return json::write(Value::Object{
             {"speaking", state.speaking},
             {"target", std::move(target)},
             {"mode", std::move(mode)},
-            {"profile", Value{nullptr}},
+            {"profile", std::move(profile)},
+            {"waitingFor", std::move(waiting_for)},
             {"corner", std::uint64_t{state.corner <= 3 ? state.corner : 1u}},
             {"stacked", state.stacked}
         }, {2048, 6, 512, 16, 16});
@@ -2817,19 +3328,20 @@ void pump(bool show, std::uint64_t generation, const State& state) noexcept {
     try {
         const bool prisma_ready = available();
         synth::ui::prisma_info_hud_owned.store(prisma_ready, std::memory_order_relaxed);
-        if (!show || !generation || state.corner > 3 || !prisma_ready) return hide();
+        if (!prisma_ready) return hide();
         if (overlay && !views.IsValid(overlay)) {
             overlay = 0;
             shown = false;
             last_facts.clear();
         }
-        if (!overlay) {
-            overlay = views.CreateView("SYNTH/status_hud.html", nullptr);
+        // Keep one live hidden widget view owned by SYNTH.dll during active play so SYNTH always appears in the ESC Prisma Dock.
+        if (!overlay && generation) {
+            overlay = create_owned_view("SYNTH/status_hud.html", nullptr, api::ViewRole::kWidget);
             last_facts.clear();
             sent_theme.clear();
-            if (!overlay) return hide();
-            views.Hide(overlay);
+            if (overlay) views.Hide(overlay);
         }
+        if (!show || !generation || state.corner > 3 || !overlay) return hide();
         const auto health = views.GetViewHealth(overlay);
         if (health < api::ViewHealth::kDomReady || health >= api::ViewHealth::kLoadFailed) return hide();
         if (auto hue = ui::theme::css(); hue != sent_theme) {

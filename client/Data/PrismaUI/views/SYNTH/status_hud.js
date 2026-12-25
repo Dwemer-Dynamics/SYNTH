@@ -23,6 +23,8 @@
     var targetName = document.getElementById('target-name');
     var targetStatus = document.getElementById('target-status');
     var modeBadge = document.getElementById('mode-badge');
+    var profileRow = document.getElementById('profile-row');
+    var profileBadge = document.getElementById('profile-badge');
 
     // Decimal receipts stay exact even beyond JavaScript's integer precision.
     function newer(left, right) {
@@ -43,6 +45,7 @@
         if (!facts || typeof facts !== 'object' || typeof facts.speaking !== 'boolean') { return false; }
         if (!(facts.mode === null || typeof facts.mode === 'string')) { return false; }
         if (!(facts.profile === undefined || facts.profile === null || typeof facts.profile === 'string')) { return false; }
+        if (!(facts.waitingFor === undefined || facts.waitingFor === null || typeof facts.waitingFor === 'string')) { return false; }
         var target = facts.target;
         return target === null || (typeof target === 'object' && typeof target.name === 'string'
             && Object.prototype.hasOwnProperty.call(REGISTRATION_TEXT, target.registration));
@@ -54,11 +57,17 @@
         targetStatus.textContent = '';
         voiceBadge.textContent = '';
         modeBadge.textContent = '';
+        if (profileBadge) { profileBadge.textContent = ''; }
+        if (profileRow) { profileRow.hidden = true; }
         hud.hidden = !facts;
         if (!facts) { return; }
         var target = facts.target;
         modeBadge.textContent = facts.mode ? clip(facts.mode, MODE_MAX_LENGTH) : DASH;
         modeBadge.classList.toggle('unknown', !facts.mode);
+        if (profileRow && profileBadge && facts.profile) {
+            profileBadge.textContent = clip(facts.profile, MODE_MAX_LENGTH);
+            profileRow.hidden = false;
+        }
         hud.dataset.corner = ['tl', 'tr', 'bl', 'br'][facts.corner] || 'tr';
         hud.classList.toggle('stacked', facts.stacked === true);
         voiceBadge.classList.toggle('on', facts.speaking);
@@ -67,7 +76,11 @@
         targetRow.classList.toggle('has-target', !!target);
         targetRow.classList.toggle('blocked-target', !!target && target.registration !== 'active');
         targetName.textContent = target ? clip(target.name, MAX_NAME_LENGTH) : 'Nobody';
-        targetStatus.textContent = target ? REGISTRATION_TEXT[target.registration] : '';
+        if (!facts.speaking && typeof facts.waitingFor === 'string' && facts.waitingFor) {
+            targetStatus.textContent = 'Waiting for ' + clip(facts.waitingFor, 48) + '...';
+        } else {
+            targetStatus.textContent = target ? REGISTRATION_TEXT[target.registration] : '';
+        }
     }
 
     // Native state entry point: {"opening", "status": "shown" | "hidden", "facts"}. A state of an

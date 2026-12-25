@@ -1057,13 +1057,9 @@ inline void draw_recent_context(const ChatPanel::Recent& lines, bool passive) {
 
 inline void draw_chat_shortcuts() {
     ImGuiMCP::TextWrapped("Enter sends. Ctrl+Enter starts a new line. Escape closes the chatbox.");
-    if (!chatbox_draft->target || chatbox_draft->target->manual_chat) {
-        ImGuiMCP::Separator();
-        ImGuiMCP::TextWrapped("/narrator lists private controls. /narrator npcs returns to NPC chat.");
-        ImGuiMCP::TextWrapped("In NPC chat, /talk <message> requests conversation only when supported.");
-        ImGuiMCP::TextWrapped("/diary, /diary player and /diary narrator request diary entries.");
-    }
-    if (chatbox_draft->target) ImGuiMCP::TextWrapped("/share-note shares the last eligible note with the selected NPC.");
+    ImGuiMCP::Separator();
+    ImGuiMCP::TextWrapped("Prefix a line: %% whisper, %%%% close, !! shout, @ narrator, > director, # cheat mode, ** auto chat.");
+    ImGuiMCP::TextWrapped("Wrap text: (text) inject & chat, ((text)) standing scene note.");
     ImGuiMCP::Separator();
     ImGuiMCP::TextDisabled("Gameplay keys outside chat. Change them under SYNTH > Hotkeys.");
     if (const auto config = published_configuration.load()) {

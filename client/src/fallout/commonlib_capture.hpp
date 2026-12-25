@@ -135,6 +135,20 @@ private:
     return ui != nullptr && ui->menuMode != 0;
 }
 
+[[nodiscard]] inline std::uint32_t synth_own_pause_count() noexcept {
+    const auto* ui = RE::UI::GetSingleton();
+    if (ui == nullptr) return 0;
+    std::uint32_t count = 0;
+    if (ui->GetMenuOpen(RE::BSFixedString{"SYNTHPause"})) ++count;
+    if (ui->GetMenuOpen(RE::BSFixedString{"SYNTHInteractPause"})) ++count;
+    return count;
+}
+
+[[nodiscard]] inline bool external_menu_mode_active() noexcept {
+    const auto* ui = RE::UI::GetSingleton();
+    return ui != nullptr && ui->menuMode > synth_own_pause_count();
+}
+
 [[nodiscard]] inline bool player_in_combat() noexcept {
     const auto* player = RE::PlayerCharacter::GetSingleton();
     return player != nullptr && player->IsInCombat();
@@ -2116,7 +2130,7 @@ private:
     const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
     auto* player = RE::PlayerCharacter::GetSingleton();
     if (manager == nullptr || manager->currentPlayerID == 0 || player == nullptr ||
-        selected.form_id() != 0x14 || selected.playthrough_id() != playthrough_id() || menu_mode_active()) return {};
+        selected.form_id() != 0x14 || selected.playthrough_id() != playthrough_id() || external_menu_mode_active()) return {};
     return actor_snapshot(*player, selected.playthrough_id(), player, true, false);
 }
 #endif

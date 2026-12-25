@@ -1,4 +1,4 @@
-/* In-game server page: CHIM 4's server browser proportions (80% window, content at 80%) in the Fallout 4 theme,
+/* In-game server page: 80% window, content scaled to 80% in the Fallout 4 theme,
    with a reserved title and Close strip and a narrow layout. Colours come from the menu.css tokens. */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

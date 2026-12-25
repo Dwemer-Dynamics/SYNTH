@@ -5,6 +5,7 @@
     const check = document.getElementById('startup-check');
     const close = document.getElementById('startup-close');
     const health = document.getElementById('startup-health');
+    const socket = document.getElementById('startup-socket');
     const guide = document.getElementById('startup-guide');
     const build = document.getElementById('startup-build');
     const version = document.getElementById('startup-version');
@@ -13,18 +14,20 @@
     const save = document.getElementById('startup-save-api');
     const incompatible = document.getElementById('startup-incompatible');
     const incompatibleMessage = document.getElementById('startup-incompatible-message');
-    // Short state word plus one next step, as in the CHIM 4 connection strip.
+    // Short state word plus one next step for the connection strip.
     const labels = new Map([
         ['checking', ['Checking...', 'Contacting the SYNTH server.']],
         ['reachable', ['Connected', 'Ready to load a save.']],
         ['unreachable', ['Offline', 'Start the SYNTH server and check BaseUrl (Server Address) below or in F4SE/Plugins/SYNTH_custom.ini / SYNTH.ini (in MO2, check the Overwrite folder).']],
         ['unavailable', ['Unavailable', "The health check couldn't start. Press Check Again."]],
-        ['mismatch', ['Incompatible', 'Update the SYNTH mod and server to match.']]
+        ['mismatch', ['Incompatible', 'Update the SYNTH mod and server to match.']],
+        ['legacy', ['Older Server', 'Update the SYNTH server to match this version of SYNTH.']],
+        ['malformed', ['Unexpected Reply', 'Check that the Server Address points to the SYNTH server.']]
     ]);
     const serial = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
     let token = '', request = 0, failed = false, warned = false;
 
-    // CHIM 4's Incompatible Versions notice: the update advice leads, then both versions. OK only dismisses it.
+    // Incompatible Versions notice: the update advice leads, then both versions. OK only dismisses it.
     function warnIncompatible(advice, build, server) {
         const lead = document.createElement('strong');
         lead.textContent = advice;
@@ -68,12 +71,22 @@
         const first = !token;
         token = data.token;
         panel.style.fontSize = incompatible.style.fontSize = data.scale + '%';
-        [health.textContent, guide.textContent] = labels.get(data.status);
+        const [statusLabel, defaultGuide] = labels.get(data.status);
+        health.textContent = statusLabel;
         health.dataset.state = data.status;
+        const socketOn = data.socket === true;
+        if (socket) {
+            socket.textContent = data.status === 'checking' ? 'Checking...' : socketOn ? 'Connected' : 'Offline';
+            socket.dataset.state = data.status === 'checking' ? 'checking' : socketOn ? 'connected' : 'offline';
+        }
+        guide.textContent = data.status === 'reachable' && data.socket === false
+            ? 'Live updates are disabled or offline. Check [Server] WakeChannel in SYNTH.ini.'
+            : defaultGuide;
         check.disabled = data.status === 'checking';
         const rawBuild = typeof data.build === 'string' && data.build.length <= 64 ? data.build.trim() : '';
-        build.textContent = rawBuild.replace(/^Mod\s+/i, '').replace(/^(\d+\.\d+\.\d+)\.0$/, '$1');
-        const answered = data.status === 'reachable' || data.status === 'mismatch';
+        const cleanBuild = rawBuild.replace(/^Mod\s+/i, '').replace(/^(\d+\.\d+\.\d+)\.0$/, '$1');
+        build.textContent = cleanBuild;
+        const answered = data.status === 'reachable' || data.status === 'mismatch' || data.status === 'legacy';
         version.textContent = answered && data.serverVersion && data.serverVersion.length <= 64 ? data.serverVersion : '—';
         notice.textContent = data.notice || (data.status === 'reachable' ? 'Load a save to manage characters.' : '');
         // Refreshing health must never overwrite an address the player is editing.
@@ -81,11 +94,11 @@
         document.body.classList.add('open');
         panel.hidden = false;
         if (first) close.focus();
-        // Once per mismatch: a later check that still finds it does not reopen the notice.
-        if (data.status === 'mismatch' && !warned && data.advice && data.advice.length <= 128) {
+        // Once per mismatch/legacy: a later check that still finds it does not reopen the notice.
+        if ((data.status === 'mismatch' || data.status === 'legacy') && !warned && data.advice && data.advice.length <= 128) {
             warned = true;
             warnIncompatible(data.advice, build.textContent ? data.build : '', version.textContent === '—' ? '' : version.textContent);
-        } else if (data.status !== 'mismatch' && data.status !== 'checking') {
+        } else if (data.status !== 'mismatch' && data.status !== 'legacy' && data.status !== 'checking') {
             warned = false;
             hideNotice();
         }

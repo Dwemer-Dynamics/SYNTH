@@ -23,7 +23,7 @@
         #startup h2 { font-size: 1.125em; margin-bottom: 10px; letter-spacing: .12em; text-transform: uppercase; }
         #startup .connection-strip {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
             align-items: center;
             gap: 12px;
             padding: 14px;
@@ -43,8 +43,9 @@
         #startup .address-row { display: flex; gap: 10px; }
         #startup .address-row input { flex: 1; min-width: 0; padding: 8px 10px; }
         #startup-health[data-state=unreachable], #startup-health[data-state=unavailable],
-        #startup-health[data-state=mismatch] { color: var(--warn); }
-        /* CHIM 4's Incompatible Versions confirmation: title and close control, the message, OK at the right. */
+        #startup-health[data-state=mismatch], #startup-health[data-state=legacy],
+        #startup-health[data-state=malformed], #startup-socket[data-state=offline] { color: var(--warn); }
+        /* Incompatible Versions confirmation: title and close control, the message, OK at the right. */
         #startup-incompatible {
             width: min(440px, 90vw);
             padding: 0;
@@ -92,6 +93,10 @@
                 <div>
                     <span>Server</span>
                     <strong id="startup-health" role="status" aria-live="polite"></strong>
+                </div>
+                <div>
+                    <span>Live Updates</span>
+                    <strong id="startup-socket"></strong>
                 </div>
                 <div>
                     <span>Server Version</span>

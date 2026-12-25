@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: http: https:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH</title>
     <link rel="stylesheet" href="menu.css?group=1">
@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="character_creator.css">
     <script defer src="character_creator.js"></script>
     <script defer src="dropdown.js"></script>
+    <script defer src="help_tip.js"></script>
     <script defer src="menu.js?group=1&web=1"></script>
 </head>
 <body>
@@ -31,6 +32,7 @@
                 <button id="narrator-diary-web" class="btn-refresh" type="button" hidden>Narrator Diary</button>
                 <button id="player-diary" class="btn-refresh" type="button" aria-pressed="false" hidden>My Diary</button>
                 <button id="diaries-refresh" class="btn-refresh" type="button" title="Read the diaries again"><span aria-hidden="true">&#8635;</span> Refresh</button>
+                <button id="diaries-back" class="btn-refresh" type="button">Menu</button>
                 <button id="diaries-close" class="btn-close" type="button" title="Close (Esc)" aria-label="Close diaries">&times;</button>
             </div>
         </header>
@@ -114,7 +116,7 @@
                 </div>
             </details>
             <p id="hud-layout-error" role="alert" hidden></p>
-            <!-- Item NPC (CHIM 4 screen 03): one item from the list the plugin sent at opening becomes an NPC. It replaces the
+            <!-- Item NPC: one item from the list the plugin sent at opening becomes an NPC. It replaces the
                  menu's buttons until Back. The voices are the Fallout 4 generic voices the server accepts. -->
             <section id="object-npc-panel" aria-labelledby="object-npc-title" hidden>
                 <div class="object-npc-toolbar">
@@ -176,8 +178,8 @@
         </header>
         <div class="tools">
             <h2 id="utilities-title">Utilities</h2>
-            <!-- One card per tool, in CHIM 4's order: name, status (the help line while idle), one action column, then progress and counts.
-                 CHIM 4's Build Map Tiles has no SYNTH counterpart. Cards other than the voice import show only when the plugin grants them. -->
+            <!-- One card per tool: name, status (the help line while idle), one action column, then progress and counts.
+                 Cards other than the voice import show only when the plugin grants them. -->
             <section class="voice-card" id="init-card" aria-labelledby="init-heading" hidden>
                 <h3 id="init-heading">Initialize SYNTH</h3>
                 <span>Sends locations, then missing voice samples. Run again after adding mods.</span>
@@ -219,7 +221,7 @@
                     <button id="quests-stop" aria-label="Stop all AI quests">Stop All</button>
                 </div>
             </section>
-            <!-- Custom Location (CHIM 4 screen 106), the last card: names the outdoor spot the player stands on. Unlike the cards above
+            <!-- Custom Location, the last card: names the outdoor spot the player stands on. Unlike the cards above
                  it keeps the menu open while the player types; the menu's Custom Location launcher opens Utilities on this card alone. -->
             <section class="voice-card place-card" id="place-card" aria-labelledby="place-heading" hidden>
                 <h3 id="place-heading">Custom Location</h3>
@@ -317,6 +319,17 @@
             <strong id="npc-wheel-title"></strong>
             <p id="npc-wheel-help"></p>
         </div>
+        <div id="npc-switches" role="group" aria-label="NPC Settings" hidden>
+            <button type="button" role="switch" data-key="bgl.enabled"><i aria-hidden="true">&#x1F30D;</i>Background Life <span></span></button>
+            <button type="button" role="switch" data-key="diary.auto.enabled"><i aria-hidden="true">&#x1F4D9;</i>Auto Diary <span></span></button>
+            <button type="button" role="switch" data-key="dynamic_profile"><i aria-hidden="true">&#x267B;&#xFE0F;</i>Dynamic Profile <span></span></button>
+            <button type="button" role="switch" data-key="dialogue.private_thoughts.enabled"><i aria-hidden="true">&#x1F4AD;</i>Private Thoughts <span></span></button>
+            <button type="button" role="switch" data-key="memory.middle_term.enabled"><i aria-hidden="true">&#x1F4C3;</i>Recollections <span></span></button>
+            <button type="button" role="switch" data-key="memory.compact_scene_history"><i aria-hidden="true">&#x1F5DE;&#xFE0F;</i>Short-Term Memory <span></span></button>
+            <button type="button" role="switch" data-key="individual_memory_enabled"><i aria-hidden="true">&#x1F9E0;</i>Memory Bank <span></span></button>
+            <button type="button" role="switch" data-key="dialogue.auto_greeting.enabled"><i aria-hidden="true">&#x1F44B;</i>Auto Greeting <span></span></button>
+            <small role="status"></small>
+        </div>
         <div class="npc-wheel-rule" aria-hidden="true"></div>
         <p class="npc-wheel-hints">
             <span><kbd>←→</kbd>Choose</span><span><kbd>Enter</kbd>Select</span>
@@ -335,7 +348,7 @@
                         <button id="description" aria-controls="notes">Scene Note</button>
                     </div>
                     <small id="description-unavailable" role="status" hidden>Scene Note unavailable. Showing NPCs.</small>
-                    <!-- Contents only: each row takes its place around the NPC list, as in CHIM 4. -->
+                    <!-- Contents only: each row takes its place around the NPC list. -->
                     <div id="group-tools" hidden>
                         <div class="row group-mode"><span>Talking To</span><button id="group-auto">Auto</button></div>
                         <div class="row group-footer"><span class="group-count" aria-live="polite"></span><button id="group-end">End Group</button></div>
@@ -353,7 +366,7 @@
                         </div>
                         <small class="note-hint">All NPCs see this until you clear it.</small>
                     </section>
-                    <!-- Narrator tab (CHIM 4 screens 26-28, 41): the narrators this save uses, each with Talk, then Edit Narrators
+                    <!-- Narrator tab: the narrators this save uses, each with Talk, then Edit Narrators
                          for the private narrator library. Shown only when the private narrator is offered. -->
                     <section id="narrator-tab" aria-label="Narrators" hidden>
                         <ul id="narrator-list"></ul>
@@ -432,19 +445,19 @@
                             <select id="chat-mood" aria-label="Mood"></select>
                             <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.2"/><circle cx="9" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10.5" r="1" fill="currentColor" stroke="none"/><path d="M8.6 15.6h6.8"/></svg>
                         </label>
-                        <!-- Special commands: hovering or focusing the ? lists SYNTH's chat commands, as CHIM 4's ? does. -->
+                        <!-- Special commands: hovering or focusing the ? lists every line shortcut. -->
                         <span class="chat-shortcut-wrap">
                             <span class="chat-shortcut-help" tabindex="0" aria-label="Special Commands" aria-describedby="chat-shortcut-list">?</span>
                             <span id="chat-shortcut-list" class="chat-shortcut-list" role="tooltip">
                                 <strong>Start a line with</strong>
                                 <span class="chat-shortcut-items">
-                                    <span><kbd>/talk</kbd> talk only, with no actions</span>
-                                    <span><kbd>/diary</kbd> the NPC writes a diary entry (<kbd>/diary player</kbd>, <kbd>/diary narrator</kbd>)</span>
-                                    <span><kbd>/narrator</kbd> narrator commands; <kbd>/narrator wait</kbd> describes a Smart Wait</span>
-                                    <span><kbd>/npc make</kbd> Name | bio: the item you aim at becomes an NPC</span>
-                                    <span><kbd>/place</kbd> Name | description: names the place you stand in</span>
-                                    <span><kbd>/share-note</kbd> shares the note you last read</span>
-                                    <span><kbd>/hypnosis</kbd> rewrites the NPC's profile (<kbd>/hypnosis undo</kbd>)</span>
+                                    <span><kbd>%</kbd> whisper, <kbd>%%</kbd> talk close, <kbd>!!</kbd> shout</span>
+                                    <span><kbd>@</kbd> talk to your narrator</span>
+                                    <span><kbd>?</kbd> ask the assistant</span>
+                                    <span><kbd>&gt;</kbd> give the NPCs a Director instruction</span>
+                                    <span><kbd>#</kbd> Cheat Mode, <kbd>**</kbd> Auto Chat</span>
+                                    <span><kbd>((text))</kbd> scene note</span>
+                                    <span><kbd>(text)</kbd> scene note, then the NPC reacts</span>
                                 </span>
                             </span>
                         </span>
@@ -464,6 +477,8 @@
                                 <summary>Context</summary>
                                 <button id="chat-vanilla-dialogue" type="button" role="switch" hidden
                                         title="Show game dialogue and NPC chatter in chat, and let the AI use it. Saved per game.">Vanilla Dialogue</button>
+                                <button id="chat-spectator" type="button" role="switch" aria-checked="false" hidden
+                                        title="Hide from NPCs so they talk among themselves without hearing you.">Spectator</button>
                             </details>
                         </div>
                         <div id="mood-editor" class="row" role="group" aria-label="Custom mood" hidden>
@@ -484,7 +499,7 @@
                         <button id="reply-refresh">Suggest Replies</button>
                         <output id="reply-status" role="status"></output>
                     </div>
-                    <!-- The status line, with Undo Hypnosis at its right end once a Hypnosis can be undone (CHIM 4). -->
+                    <!-- The status line, with Undo Hypnosis at its right end once a Hypnosis can be undone. -->
                     <div id="send-row" class="row">
                         <output id="send-status"></output>
                         <button id="chat-hypnosis-undo" type="button" hidden>Undo Hypnosis</button>
@@ -499,6 +514,7 @@
                     <details open>
                         <summary>Actions</summary>
                         <div class="row npc-actions">
+                            <button id="chat-follow" data-advanced="followPlayer" title="Close chat. Tell this NPC to follow you.">Follow Me</button>
                             <button data-advanced="waitHere" title="Close chat. The NPC waits here until released or the wait expires.">Wait Here</button>
                             <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release Wait</button>
                         </div>
@@ -543,7 +559,7 @@
         <h2 id="interact-title">Interact</h2>
         <p class="interact-target"></p>
         <p id="interact-status" role="status"></p>
-        <!-- CHIM 4's result card: the outcome as a heading, then what happened. -->
+        <!-- Result card: the outcome as a heading, then what happened. -->
         <div id="interact-outcome" role="status" hidden>
             <strong id="interact-outcome-label"></strong>
             <p id="interact-outcome-message"></p>

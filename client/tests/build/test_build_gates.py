@@ -1909,7 +1909,7 @@ class PrismaControlMenuGates(unittest.TestCase):
         self.assertIn("flat_confirmation_view::active()", pump_call)
         self.assertNotIn("(everyone_audience && flat_menu::targeted())", pump_call)
 
-        control_block = host.split("if (hotkey_pressed(hotkeys.synth_control) && !menu_mode) {", 1)[1].split(
+        control_block = host.split("const auto open_synth_control = [&](bool open_master, std::uint32_t hinted_actor) {", 1)[1].split(
             "// In-game chat panel (P48):", 1)[0]
         prisma_branch, fallback_branch = control_block.split("if (flat_menu::available()) {", 1)[1].split(
             "\n            } else {\n", 1)
@@ -2185,6 +2185,66 @@ console.log('js-runtime-ok');
             "Data/PrismaUI/views/SYNTH/plugins.css",
         ):
             self.assertIn("backdrop-filter: blur(", read(css), f"{css} missing subtle backdrop blur")
+
+    def test_p5_ui_core_pausing_dock_browser_wheel_and_shortcuts(self) -> None:
+        capture = read("src/fallout/commonlib_capture.hpp")
+        self.assertIn("synth_own_pause_count()", capture)
+        self.assertIn("external_menu_mode_active()", capture)
+
+        host = read("src/flat/plugin_entry.cpp")
+        self.assertIn("const bool pause_for_prisma =", host)
+        self.assertIn("flat_menu::interact_resuming()", host)
+        self.assertIn("external_menu_mode_active()", host)
+        self.assertIn("pending_exchange", host)
+        self.assertIn("synth_control_hold", host)
+
+        for cpp in ("src/fallout/flat/flat_menu.cpp", "src/fallout/flat/flat_server_page.cpp",
+                    "src/fallout/flat/flat_plugins_view.cpp"):
+            text = read(cpp)
+            self.assertIn("RequestPluginAPI", text, f"{cpp} missing direct V1 owner attribution")
+            self.assertIn("SetViewRole", text, f"{cpp} missing PrismaUI ViewRole declaration")
+
+        server_page = read("src/fallout/flat/flat_server_page.cpp")
+        self.assertIn("RegisterConsoleCallback", server_page)
+        self.assertIn("synthTheme", server_page)
+        browser_html = read("Data/PrismaUI/views/SYNTH/browser.html")
+        self.assertNotIn("Content-Security-Policy", browser_html)
+        browser_js = read("Data/PrismaUI/views/SYNTH/browser.js")
+        self.assertIn("securitypolicyviolation", browser_js)
+        self.assertIn("Player Diary", browser_js)
+
+        import json
+        dock_json = json.loads(read("Data/PrismaUI/views/Interface/SYNTH/dock.json"))
+        self.assertEqual(dock_json["name"], "SYNTH")
+        self.assertEqual(dock_json["image"], "dockimage.png")
+        self.assertNotIn("nexus", dock_json)
+        self.assertTrue((ROOT / "Data/PrismaUI/views/Interface/SYNTH/dockimage.png").is_file())
+
+        index_html = read("Data/PrismaUI/views/SYNTH/index.html")
+        self.assertIn('id="npc-switches"', index_html)
+        self.assertIn('id="chat-spectator"', index_html)
+        self.assertIn('id="chat-follow"', index_html)
+        self.assertIn('src="help_tip.js"', index_html)
+        for slash in ("/talk", "/diary", "/narrator", "/npc make", "/place", "/share-note", "/hypnosis"):
+            self.assertNotIn(slash, index_html, f"slash command hint leaked in index.html: {slash}")
+
+        menu_js = read("Data/PrismaUI/views/SYNTH/menu.js")
+        self.assertNotIn("'/hypnosis", menu_js)
+        self.assertNotIn("'/narrator", menu_js)
+        self.assertNotIn("createElement('optgroup')", menu_js)
+        self.assertIn("function readShortcut(", menu_js)
+        self.assertIn("function routeShortcut(", menu_js)
+        self.assertIn("!chat.hidden && !drawer.hidden", menu_js)
+
+        diaries_js = read("Data/PrismaUI/views/SYNTH/diaries.js")
+        self.assertIn("background_life: 'Background Life'", diaries_js)
+        self.assertIn("rows.length <= 200", diaries_js)
+
+        startup_html = read("Data/PrismaUI/views/SYNTH/startup.html")
+        self.assertIn('id="startup-socket"', startup_html)
+        startup_js = read("Data/PrismaUI/views/SYNTH/startup.js")
+        self.assertIn("'legacy'", startup_js)
+        self.assertIn("'malformed'", startup_js)
 
 
 if __name__ == "__main__":

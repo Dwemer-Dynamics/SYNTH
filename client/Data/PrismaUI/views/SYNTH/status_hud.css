@@ -26,18 +26,20 @@ body {
     user-select: none;
 }
 
+/* Vanilla Fallout 4 HUD safe margins: top-right is clear, top-left clears quest/XP toasts,
+   bottom-left clears HP/Rads, bottom-right clears AP/Ammo, bottom-center clears compass & subtitles. */
 #synth-status-hud {
     position: fixed;
     --stack-offset: 0px;
-    top: calc(10vh + var(--stack-offset));
-    right: 20px;
+    top: calc(3vh + var(--stack-offset));
+    right: 24px;
     padding: 6px 9px 7px;
     background: var(--synth-panel);
     border: 1px solid var(--synth-frame);
     display: flex;
     flex-direction: column;
     gap: 4px;
-    width: min(clamp(170px, 190px, 280px), calc(100vw - 20px));
+    width: min(clamp(170px, 190px, 280px), calc(100vw - 24px));
     animation: fadeIn 0.25s ease;
     box-shadow: 0 4px 20px rgba(var(--synth-shade), 0.45);
 }
@@ -52,14 +54,32 @@ body {
     --stack-offset: calc(min(300px, 32vh) + 14px);
 }
 
-#synth-status-hud[data-corner^="b"] {
-    top: auto;
-    bottom: calc(19vh + var(--stack-offset));
+#synth-status-hud[data-corner="tl"] {
+    top: calc(15vh + var(--stack-offset));
+    bottom: auto;
+    left: 24px;
+    right: auto;
 }
 
-#synth-status-hud[data-corner$="l"] {
+#synth-status-hud[data-corner="tr"] {
+    top: calc(3vh + var(--stack-offset));
+    bottom: auto;
+    left: auto;
+    right: 24px;
+}
+
+#synth-status-hud[data-corner="bl"] {
+    top: auto;
+    bottom: calc(18vh + var(--stack-offset));
+    left: 24px;
     right: auto;
-    left: 20px;
+}
+
+#synth-status-hud[data-corner="br"] {
+    top: auto;
+    bottom: calc(18vh + var(--stack-offset));
+    left: auto;
+    right: 24px;
 }
 
 .facts {
