@@ -1006,9 +1006,9 @@ factory identity bundle; see [FALLOUT-CONTENT.md](FALLOUT-CONTENT.md).
 - Windows hosts Fallout 4 and the SYNTH client. A WSL Linux distribution runs Apache with PHP
   (cli and Apache module; `curl`, `mbstring`, `pgsql` and `xml` extensions) and PostgreSQL 17
   with `pgvector` and `pg_trgm`.
-- Apache serves `/var/www/html/synth` on **`127.0.0.1:8087`** with
+- Apache serves `/var/www/html/synth` on **`127.0.0.1:8110`** with
   `Require local` (`tools/apache/synth.conf`). This matches the client default
-  `BaseUrl=http://127.0.0.1:8087/synth/`.
+  `BaseUrl=http://127.0.0.1:8110/synth/`.
 - The database is `synth` on loopback PostgreSQL. The local role defaults to
   `dwemer`/`dwemer` (`conf/conf.sample.php`, `lib/db_connection_settings.php`). These are
   loopback-only development defaults. Never expose PostgreSQL or Apache beyond loopback.
@@ -1194,7 +1194,7 @@ Flat public NPC-pair gameplay and separate VR acceptance remain open.
 ## MiniMe v2
 
 [Native recall](../managers/MemoryManager/README.md) uses the existing memory service settings.
-MiniMe v2 listens on 8092. The notification publish port defaults to 18095 so the two never collide.
+MiniMe v2 listens on 8092. The notification publish port defaults to 8112 so the two never collide.
 Voice recall uses text only, including retargets, ambiguous older name-targeting clients and voice-rooted rechat. The optional classifier only affects the initial memory search. Service failure preserves text recall.
 
 ## Native memory recovery

@@ -26,7 +26,7 @@ $response = [
     // ok | not_configured | unreachable | not_migrated: the shared dwemer API key store. Advisory, like the background processor.
     'api_key_store' => 'unavailable',
     'background_processor' => false,
-    'background_port' => 12348,
+    'background_port' => 8113,
     'timestamp' => gmdate('c'),
 ];
 $answered = false;

@@ -24,7 +24,7 @@ void rejects(Function&& function) {
 
 constexpr std::string_view defaults = R"ini(
 [Server]
-BaseUrl=http://127.0.0.1:8087/synth/
+BaseUrl=http://127.0.0.1:8110/synth/
 ConnectTimeoutMs=2000
 RequestTimeoutMs=30000
 AllowRemote=false
@@ -84,8 +84,8 @@ void test_bad_input() {
 }
 
 void test_endpoint_policy() {
-    const auto loopback = parse("[Server]\nBaseUrl=http://localhost:8087/api\n");
-    CHECK(loopback.server.base_url == "http://localhost:8087/api/");
+    const auto loopback = parse("[Server]\nBaseUrl=http://localhost:8110/api\n");
+    CHECK(loopback.server.base_url == "http://localhost:8110/api/");
     rejects([] { (void)parse("[Server]\nBaseUrl=https://example.com/api\n"); });
     rejects([] { (void)parse("[Server]\nBaseUrl=http://example.com/api\nAllowRemote=true\n"); });
     rejects([] { (void)parse("[Server]\nBaseUrl=https://user:secret@example.com/api\nAllowRemote=true\n"); });

@@ -26,7 +26,7 @@ Configuration and first-start SYNTH.ini
 
 Starting in SYNTH 1.0.0, SYNTH.dll generates Data/F4SE/Plugins/SYNTH.ini automatically on
 first start if it does not exist, using safe loopback-only defaults
-(BaseUrl=http://127.0.0.1:8087/synth/, AllowRemote=false). An existing SYNTH.ini is never
+(BaseUrl=http://127.0.0.1:8110/synth/, AllowRemote=false). An existing SYNTH.ini is never
 overwritten on upgrade.
 
 Keep personal overrides in Data/F4SE/Plugins/SYNTH_custom.ini, which takes precedence over

@@ -103,8 +103,8 @@ final class ExtensionSettingsApiTest extends TestCase
     {
         // Remote LAN game PC targeting server's IPv4 literal with matching Origin + plugins marker.
         $lan = [
-            'HTTP_HOST' => '192.168.1.50:8087',
-            'HTTP_ORIGIN' => 'http://192.168.1.50:8087',
+            'HTTP_HOST' => '192.168.1.50:8110',
+            'HTTP_ORIGIN' => 'http://192.168.1.50:8110',
             'HTTP_X_SYNTH_REQUEST' => 'plugins',
             'CONTENT_TYPE' => 'application/json; charset=utf-8',
             'REMOTE_ADDR' => '192.168.1.99',
@@ -122,17 +122,17 @@ final class ExtensionSettingsApiTest extends TestCase
 
         // Referer works when Origin is absent.
         self::assertTrue(SameOriginRequest::checkMarker([
-            'HTTP_HOST' => '192.168.1.50:8087',
-            'HTTP_REFERER' => 'http://192.168.1.50:8087/ui/configuration?tab=serverplugins',
+            'HTTP_HOST' => '192.168.1.50:8110',
+            'HTTP_REFERER' => 'http://192.168.1.50:8110/ui/configuration?tab=serverplugins',
             'HTTP_X_SYNTH_REQUEST' => 'plugins',
             'CONTENT_TYPE' => 'application/json',
         ], 'plugins'));
 
         // Empty Origin does not fall back to Referer.
         self::assertFalse(SameOriginRequest::checkMarker([
-            'HTTP_HOST' => '192.168.1.50:8087',
+            'HTTP_HOST' => '192.168.1.50:8110',
             'HTTP_ORIGIN' => '',
-            'HTTP_REFERER' => 'http://192.168.1.50:8087/ui/',
+            'HTTP_REFERER' => 'http://192.168.1.50:8110/ui/',
             'HTTP_X_SYNTH_REQUEST' => 'plugins',
             'CONTENT_TYPE' => 'application/json',
         ], 'plugins'));
@@ -153,8 +153,8 @@ final class ExtensionSettingsApiTest extends TestCase
         ], 'plugins', []));
         // Operator-configured allowed host passes.
         self::assertTrue(SameOriginRequest::checkMarker([
-            'HTTP_HOST' => 'synth.lan:8087',
-            'HTTP_ORIGIN' => 'http://synth.lan:8087',
+            'HTTP_HOST' => 'synth.lan:8110',
+            'HTTP_ORIGIN' => 'http://synth.lan:8110',
             'HTTP_X_SYNTH_REQUEST' => 'plugins',
             'CONTENT_TYPE' => 'application/json',
         ], 'plugins', ['synth.lan']));

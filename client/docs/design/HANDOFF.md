@@ -812,7 +812,7 @@ audits under `docs/` are kept as feature evidence, and some carry a historical b
 | Paired server | `RANGROO/Synthserver` `codex/chim-queue-parity` at `bcb0c06` |
 | Plugin version | `0.1.0` (`xmake.lua`, `vcpkg.json`, `src/fallout/adapter_descriptor.hpp`). This cleanup does not change it. |
 | Protocol | The client sends `protocol_version` 2 and accepts responses with version 1 or 2. Client and server share the repository root `protocol/`. |
-| Default endpoint | `http://127.0.0.1:8087/synth/` (`Data/F4SE/Plugins/SYNTH.ini` `[Server] BaseUrl`) |
+| Default endpoint | `http://127.0.0.1:8110/synth/` (`Data/F4SE/Plugins/SYNTH.ini` `[Server] BaseUrl`) |
 
 The public repository is `Dwemer-Dynamics/SYNTH`: this client in `client/`, the server in
 `server/` and the shared `protocol/` at the root. `Dwemer-Dynamics/SynthServer` keeps the server's

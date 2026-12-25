@@ -1205,7 +1205,7 @@ Check Hello, On my left, To my right and Behind me with and without punctuation.
       provides a **Launch Fallout 4** button through F4SE. Existing configuration
       and runtime data survive normal startup; failures show an actionable message.
 - [ ] Clean machine: following the README on a fresh WSL install gives `health.php` with
-      a healthy database, schema and background processor on `127.0.0.1:8087`.
+      a healthy database, schema and background processor on `127.0.0.1:8110`.
 - [x] `health.php` from the exact source on a disposable PostgreSQL 17.11 (pgvector 0.8.7, PHP 8.4.27)
       on port 55432 set through configuration, with a synthetic custom config loaded once (marker): 200
       when current, including while both advisory locks are held (~0.27 s); 503 with the matching

@@ -59,9 +59,9 @@ final class SynthNpcManagerSecurityTest extends \DatabaseTestCase
     {
         $baseServer = [
             'REQUEST_METHOD' => 'POST',
-            'HTTP_HOST' => '127.0.0.1:8087',
+            'HTTP_HOST' => '127.0.0.1:8110',
             'CONTENT_TYPE' => 'application/json; charset=utf-8',
-            'HTTP_ORIGIN' => 'http://127.0.0.1:8087',
+            'HTTP_ORIGIN' => 'http://127.0.0.1:8110',
             'HTTP_SEC_FETCH_SITE' => 'same-origin',
         ];
         $payload = json_encode([
@@ -85,7 +85,7 @@ final class SynthNpcManagerSecurityTest extends \DatabaseTestCase
         $unidentifiedBrowser = \synthNpcManagerValidatePostRequest(
             [
                 'REQUEST_METHOD' => 'POST',
-                'HTTP_HOST' => '127.0.0.1:8087',
+                'HTTP_HOST' => '127.0.0.1:8110',
                 'CONTENT_TYPE' => 'application/json',
                 'HTTP_USER_AGENT' => 'Mozilla/5.0',
             ],

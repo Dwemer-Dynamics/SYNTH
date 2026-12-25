@@ -48,7 +48,7 @@ Release date: `2026-12-24`
 - Starting in SYNTH 1.0.0, release archives do not ship a pre-populated `SYNTH.ini` that could overwrite your settings
   on upgrade.
 - On first start, `SYNTH.dll` (Flat) or `SYNTHVR.dll` (VR) creates `Data/F4SE/Plugins/SYNTH.ini` with safe
-  loopback-only defaults (`BaseUrl=http://127.0.0.1:8087/synth/`, `AllowRemote=false`) if the file is missing. An
+  loopback-only defaults (`BaseUrl=http://127.0.0.1:8110/synth/`, `AllowRemote=false`) if the file is missing. An
   existing `SYNTH.ini` is never overwritten.
 - Place personal overrides in `Data/F4SE/Plugins/SYNTH_custom.ini`. Precedence order is `SYNTH.ini`, then VR MCM
   settings (`Data/MCM/Settings/SYNTH.ini`, VR only), then `SYNTH_custom.ini`.
@@ -66,13 +66,13 @@ AllowRemote=true
 BaseUrl=https://<server-host>/synth/
 ```
 
-Open the server dashboard from a browser at `https://<server-host>/synth/ui/` (or `http://<server LAN IP>:8087/synth/ui/`
+Open the server dashboard from a browser at `https://<server-host>/synth/ui/` (or `http://<server LAN IP>:8110/synth/ui/`
 for LAN HTTP dashboard access). If you open the dashboard by a custom hostname instead of an IP address or localhost,
 add that hostname to `$SYNTH_ALLOWED_HOSTS` in `server/conf/conf.php` (or the `SYNTH_ALLOWED_HOSTS` environment
 variable). See [server/install.txt](server/install.txt), section 7.
 
-Anyone who can reach port 8087 (or any proxy fronting `/synth`) has full control of SYNTH. They can change any setting,
-use the API keys saved in it and install server extensions, which run code on the server. Expose port 8087 only on a
+Anyone who can reach port 8110 (or any proxy fronting `/synth`) has full control of SYNTH. They can change any setting,
+use the API keys saved in it and install server extensions, which run code on the server. Expose port 8110 only on a
 trusted network, bound and firewalled in the web server and host firewall (see section 7 of
 [server/install.txt](server/install.txt)).
 

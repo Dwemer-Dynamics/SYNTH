@@ -7,7 +7,7 @@
   "DatabaseVolume": "synth-stu-db-data",
   "ServerVolume": "synth-stu-server-data",
   "Network": "synth-stu-net",
-  "BackendBaseUrl": "http://127.0.0.1:8087/Synthserver/",
+  "BackendBaseUrl": "http://127.0.0.1:8110/Synthserver/",
   "SpeechHealthUrl": "http://127.0.0.1:9876/health",
   "GameExecutable": null,
   "StartTimeoutSeconds": 90

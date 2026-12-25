@@ -588,7 +588,7 @@ SHA-256 manifest under the shared `protocol/v1`.
 
 ## Transport
 
-- Default base: `http://127.0.0.1:8087/synth/`.
+- Default base: `http://127.0.0.1:8110/synth/`.
 - Primary request endpoint: `main.php` until a versioned router replaces it.
 - JSON request/response; NDJSON for streamed response events.
 - Loopback only by default. Remote hosts require explicit opt-in, HTTPS, and a documented trust

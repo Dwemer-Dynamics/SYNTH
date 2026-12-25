@@ -22,7 +22,7 @@ final class CheckUrlSecurityTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function blockedUrls(): iterable
     {
-        yield 'loopback ipv4' => ['http://127.0.0.1:8087/health.php'];
+        yield 'loopback ipv4' => ['http://127.0.0.1:8110/health.php'];
         yield 'localhost' => ['http://localhost/'];
         yield 'subdomain localhost' => ['http://api.localhost/'];
         yield 'aws metadata' => ['http://169.254.169.254/latest/meta-data/'];
@@ -52,8 +52,8 @@ final class CheckUrlSecurityTest extends TestCase
         $result = \synthCheckUrlHandleRequest(
             [
                 'REQUEST_METHOD' => 'POST',
-                'HTTP_HOST' => '127.0.0.1:8087',
-                'HTTP_ORIGIN' => 'http://127.0.0.1:8087',
+                'HTTP_HOST' => '127.0.0.1:8110',
+                'HTTP_ORIGIN' => 'http://127.0.0.1:8110',
                 'HTTP_SEC_FETCH_SITE' => 'same-origin',
             ],
             json_encode(['url' => $url], JSON_THROW_ON_ERROR),
@@ -75,8 +75,8 @@ final class CheckUrlSecurityTest extends TestCase
         $result = \synthCheckUrlHandleRequest(
             [
                 'REQUEST_METHOD' => 'POST',
-                'HTTP_HOST' => '127.0.0.1:8087',
-                'HTTP_ORIGIN' => 'http://127.0.0.1:8087',
+                'HTTP_HOST' => '127.0.0.1:8110',
+                'HTTP_ORIGIN' => 'http://127.0.0.1:8110',
                 'HTTP_SEC_FETCH_SITE' => 'same-origin',
             ],
             json_encode(['url' => 'https://rebind.example/test'], JSON_THROW_ON_ERROR),
@@ -93,13 +93,13 @@ final class CheckUrlSecurityTest extends TestCase
 
     public function testMethodCrossOriginAndMalformedJsonEnforcement(): void
     {
-        $getResult = \synthCheckUrlHandleRequest(['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => '127.0.0.1:8087'], '');
+        $getResult = \synthCheckUrlHandleRequest(['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => '127.0.0.1:8110'], '');
         self::assertSame(405, $getResult['http_status']);
 
         $crossOrigin = \synthCheckUrlHandleRequest(
             [
                 'REQUEST_METHOD' => 'POST',
-                'HTTP_HOST' => '127.0.0.1:8087',
+                'HTTP_HOST' => '127.0.0.1:8110',
                 'HTTP_ORIGIN' => 'https://evil.example',
                 'HTTP_SEC_FETCH_SITE' => 'cross-site',
             ],
@@ -110,8 +110,8 @@ final class CheckUrlSecurityTest extends TestCase
         $badJson = \synthCheckUrlHandleRequest(
             [
                 'REQUEST_METHOD' => 'POST',
-                'HTTP_HOST' => '127.0.0.1:8087',
-                'HTTP_ORIGIN' => 'http://127.0.0.1:8087',
+                'HTTP_HOST' => '127.0.0.1:8110',
+                'HTTP_ORIGIN' => 'http://127.0.0.1:8110',
                 'HTTP_SEC_FETCH_SITE' => 'same-origin',
             ],
             'not-json'
@@ -125,8 +125,8 @@ final class CheckUrlSecurityTest extends TestCase
         $ok = \synthCheckUrlHandleRequest(
             [
                 'REQUEST_METHOD' => 'POST',
-                'HTTP_HOST' => '127.0.0.1:8087',
-                'HTTP_ORIGIN' => 'http://127.0.0.1:8087',
+                'HTTP_HOST' => '127.0.0.1:8110',
+                'HTTP_ORIGIN' => 'http://127.0.0.1:8110',
                 'HTTP_SEC_FETCH_SITE' => 'same-origin',
             ],
             json_encode(['url' => 'https://example.com/status'], JSON_THROW_ON_ERROR),

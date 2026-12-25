@@ -21,7 +21,7 @@ final class RequestBoundaryTest extends TestCase
      */
     private function route(string $path, array $server = []): array
     {
-        $server = ['REQUEST_URI' => $path] + $server + ['HTTP_HOST' => '127.0.0.1:8087', 'REQUEST_METHOD' => 'GET'];
+        $server = ['REQUEST_URI' => $path] + $server + ['HTTP_HOST' => '127.0.0.1:8110', 'REQUEST_METHOD' => 'GET'];
         $script = '$_SERVER=' . var_export($server, true) . '+$_SERVER;'
             . 'ob_start();$r=(static function(){return require ' . var_export(dirname(__DIR__, 2) . '/router.php', true) . ';})();ob_end_clean();'
             . 'echo ($r===false?"serve":"handled"),"|",http_response_code();';
@@ -118,7 +118,7 @@ final class RequestBoundaryTest extends TestCase
     public function testSlimDashboardKeepsTheManagementGuard(): void
     {
         $evil = ['HTTP_ORIGIN' => 'http://evil.example'];
-        $self = ['HTTP_ORIGIN' => 'http://127.0.0.1:8087'];
+        $self = ['HTTP_ORIGIN' => 'http://127.0.0.1:8110'];
         $this->assertSame(['handled', 403], $this->route('/ui/about-style', $evil));
         $this->assertSame(['handled', 403], $this->route('/ui/about-style', ['REQUEST_METHOD' => 'POST'] + $evil));
         $this->assertSame(['handled', 403], $this->route('/ui/no-such-page', ['REQUEST_METHOD' => 'POST'] + $evil));
@@ -215,7 +215,7 @@ final class RequestBoundaryTest extends TestCase
         $this->assertTrue(LocalAccess::isDirectLoopbackClient(['REMOTE_ADDR' => '::ffff:127.0.0.9']));
         $this->assertFalse(LocalAccess::isDirectLoopbackClient(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '8.8.8.8']));
         $this->assertFalse(LocalAccess::isDirectLoopbackClient(['REMOTE_ADDR' => '192.168.1.5']));
-        $this->assertTrue(LocalAccess::hostAllowed(['HTTP_HOST' => 'localhost:8087'], []));
+        $this->assertTrue(LocalAccess::hostAllowed(['HTTP_HOST' => 'localhost:8110'], []));
         $this->assertTrue(LocalAccess::hostAllowed(['HTTP_HOST' => '[::1]'], []));
         $this->assertTrue(LocalAccess::hostAllowed(['HTTP_HOST' => 'synth.lan'], ['synth.lan']));
         $this->assertFalse(LocalAccess::hostAllowed(['HTTP_HOST' => 'evil.example'], ['synth.lan']));
@@ -224,8 +224,8 @@ final class RequestBoundaryTest extends TestCase
 
     public function testSameOriginEvidenceMustMatch(): void
     {
-        $server = ['HTTP_HOST' => '127.0.0.1:8087', 'REQUEST_METHOD' => 'POST'];
-        $this->assertNull(SameOriginRequest::refusal($server + ['HTTP_ORIGIN' => 'http://127.0.0.1:8087']));
+        $server = ['HTTP_HOST' => '127.0.0.1:8110', 'REQUEST_METHOD' => 'POST'];
+        $this->assertNull(SameOriginRequest::refusal($server + ['HTTP_ORIGIN' => 'http://127.0.0.1:8110']));
         $this->assertSame(SameOriginRequest::CROSS_ORIGIN, SameOriginRequest::refusal($server + ['HTTP_ORIGIN' => 'http://127.0.0.1:9']));
         $this->assertSame(SameOriginRequest::CROSS_ORIGIN, SameOriginRequest::refusal($server + ['HTTP_ORIGIN' => 'null']));
         $this->assertSame(SameOriginRequest::CROSS_ORIGIN, SameOriginRequest::refusal($server + ['HTTP_SEC_FETCH_SITE' => 'same-site']));

@@ -117,7 +117,7 @@ is not a release package: use step 4 for that.
 3. On first start, SYNTH writes `Data/F4SE/Plugins/SYNTH.ini` automatically (in MO2 it appears in
    **Overwrite**). Put your overrides in `SYNTH_custom.ini` next to `SYNTH.ini`; never put API keys
    in either file.
-4. Start the SYNTH server (default `http://127.0.0.1:8087/synth/`, see `server/README.md`). Match
+4. Start the SYNTH server (default `http://127.0.0.1:8110/synth/`, see `server/README.md`). Match
    `[Server] BaseUrl` if you use the standalone launcher on port `8085`.
 
 ## What this does not prove

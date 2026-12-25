@@ -185,7 +185,7 @@ moves them.
 
 `tools/deploy-synth-wsl.ps1` copies the source layout directly to
 `/var/www/html/synth` in the WSL distribution selected by `-Distro`; there is no nested `public/`
-web root. The installed health endpoint is `http://127.0.0.1:8087/synth/health.php`.
+web root. The installed health endpoint is `http://127.0.0.1:8110/synth/health.php`.
 `start-dev.ps1` runs the standalone development server on port 8085.
 
 The deploy runs `composer install --no-dev` in a staging area and syncs the untracked `vendor/`

@@ -9,7 +9,7 @@
 ### END INIT INFO
 # synth-distro-init: bin/distro-deploy.sh installs this file as /etc/init.d/synth on a DwemerDistro.
 # It runs SYNTH's long-running PHP components from /var/www/html/synth as www-data:
-#   notify-server           WebSocket 127.0.0.1:8091 (Apache proxies /synth/ws), internal HTTP 127.0.0.1:18095
+#   notify-server           WebSocket 127.0.0.1:8111 (Apache proxies /synth/ws), internal HTTP 127.0.0.1:8112
 #   worker-general          background worker supervisor (general lane)
 #   worker-speech           background worker supervisor (speech lane)
 #   worker-automations      background worker supervisor (automations lane)

@@ -17,7 +17,7 @@ public sealed record LauncherConfig
     public string DatabaseVolume { get; init; } = "synth-stu-db-data";
     public string ServerVolume { get; init; } = "synth-stu-server-data";
     public string Network { get; init; } = "synth-stu-net";
-    public string BackendBaseUrl { get; init; } = "http://127.0.0.1:8087/Synthserver/";
+    public string BackendBaseUrl { get; init; } = "http://127.0.0.1:8110/Synthserver/";
     public string SpeechHealthUrl { get; init; } = "http://127.0.0.1:9876/health";
     public string? GameExecutable { get; init; }
     public int StartTimeoutSeconds { get; init; } = 90;
