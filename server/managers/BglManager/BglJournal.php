@@ -27,7 +27,19 @@ final class BglJournal
             return ['roster' => $roster, 'entries' => []];
         }
         $rows = BglHistory::newest($pt, $load, $npc === null ? array_keys($names) : [$npc]);
-        return ['roster' => $roster, 'entries' => self::entries($pt, $load, $names, $rows)];
+        $entries = self::entries($pt, $load, $names, $rows);
+        $inceptions = BglInception::historyEntries($pt, $names, $npc);
+        if ($inceptions !== []) {
+            $merged = array_merge($entries, $inceptions);
+            usort($merged, static fn (array $a, array $b): int => strcmp((string) ($b['created_at'] ?? ''), (string) ($a['created_at'] ?? '')));
+            $entries = array_map(static function (array $entry): array {
+                unset($entry['_gamets']);
+
+                return $entry;
+            }, array_slice($merged, 0, 100));
+        }
+
+        return ['roster' => $roster, 'entries' => $entries];
     }
 
     // Use the caller's exact load for delivery states on both the dashboard and native pages.

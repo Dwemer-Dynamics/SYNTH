@@ -763,6 +763,87 @@ final class BglDrive
         return $text . ($row['reason'] !== null ? ' (' . $row['reason'] . ')' : '') . '.';
     }
 
+    /**
+     * Manual drive command from the Background Life panel: resend an active travel/stay to the game or release the NPC
+     * back to its own routine (stored as a release rest activity with zero schema migrations).
+     *
+     * @return array{done: string, outcome?: ?string}|string Error code on refusal
+     */
+    public static function command(string $playthroughId, string $npcFormId, string $operation): array|string
+    {
+        if (!in_array($operation, ['resend', 'release'], true)) {
+            return 'bad_operation';
+        }
+        $npc = null;
+        foreach (BglEnrollment::roster(null, $playthroughId, false, BglRoster::MAX_LISTED) as $row) {
+            if ($row['npc_form_id'] === $npcFormId) {
+                $npc = $row;
+                break;
+            }
+        }
+        if ($npc === null) {
+            return 'not_on_roster';
+        }
+        $load = \Synth\Core\Entities\System\BglLife::load(null, null, $playthroughId);
+        if ($load === null || $load['gamets'] <= 0) {
+            return 'no_game_time';
+        }
+        $recent = BglActivity::recent(null, $playthroughId, $npcFormId, $load, $load['gamets'] - BglInnerLife::GAMETS_PER_DAY * 3, 10);
+        $active = null;
+        foreach ($recent as $row) {
+            if ($row['status'] === 'done' && !$row['as_other'] && $row['action'] !== 'plan') {
+                $active = $row;
+                break;
+            }
+        }
+        if ($active === null || $active['action'] === 'rest') {
+            return 'not_driven';
+        }
+        if ($operation === 'release') {
+            $placeName = trim((string) ($npc['location_name'] ?? '')) ?: trim((string) ($active['place_name'] ?? ''));
+            $runId = \Synth\Core\Entities\System\BglLife::storeRun(
+                null,
+                $playthroughId,
+                $npcFormId,
+                (string) $npc['npc_name'],
+                $load,
+                BglInnerLife::slot($load['gamets']) + 1_000_000_000 + random_int(1, 999_999),
+                $placeName,
+                [['kind' => 'thought', 'title' => null, 'recipient' => null, 'body' => 'Decided to return to my normal routine.']],
+                [],
+                null,
+                'standard'
+            );
+            if ($runId !== null) {
+                BglActivity::storeActivity(
+                    null,
+                    $runId,
+                    $playthroughId,
+                    $npcFormId,
+                    (string) $npc['npc_name'],
+                    $load,
+                    self::activity(['name' => 'rest', 'reason' => 'released by player'], 'done', null, $placeName)
+                );
+            }
+
+            return ['done' => 'released'];
+        }
+
+        // Resend: replay the travel command to the bound game if travel, else queue a fresh pass.
+        if ($active['action'] === 'travel') {
+            $outcome = BglTravel::follow($playthroughId, $load, $npc, $active);
+            if ($outcome === null) {
+                $queued = BglInnerLife::requestRun($playthroughId, $npcFormId);
+                return ['done' => 'resent', 'outcome' => is_array($queued) ? 'queued' : $queued];
+            }
+
+            return ['done' => 'resent', 'outcome' => $outcome];
+        }
+        $queued = BglInnerLife::requestRun($playthroughId, $npcFormId);
+
+        return ['done' => 'resent', 'outcome' => is_array($queued) ? 'queued' : $queued];
+    }
+
     /** A refusal code in words. */
     public static function refusalText(string $code): string
     {

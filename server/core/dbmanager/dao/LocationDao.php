@@ -558,10 +558,11 @@ final class LocationDao
             'tags' => self::jsonList($row['tags']), 'map_worldspace_id' => (int) $row['map_worldspace_id'],
             'x' => (float) $row['map_x'], 'y' => (float) $row['map_y'], 'discovered' => self::bool($row['discovered']),
             'parent_id' => $row['parent_location_id'] === null ? null : (int) $row['parent_location_id'],
+            'region_id' => $row['region_location_id'] === null ? null : (int) $row['region_location_id'],
             'own_point' => $row['position_source'] !== 'parent'],
             $this->connection()->fetchAllAssociative(
                 "SELECT l.location_id, l.plugin, l.baseid, l.name, l.tags, l.map_worldspace_id, l.map_x, l.map_y, COALESCE(s.discovered, false) AS discovered,
-                        l.parent_location_id, l.position_source
+                        l.parent_location_id, l.region_location_id, l.position_source
                    FROM public.core_location l
                    LEFT JOIN public.core_location_state s ON s.location_id = l.location_id AND s.playthrough_id = :playthrough
                   WHERE l.kind = 'game' AND l.map_worldspace_id IN (:maps)
@@ -615,6 +616,27 @@ final class LocationDao
         }
 
         return $points;
+    }
+
+    /**
+     * All placed non-hidden catalog locations for map extent & worldspace auto-discovery.
+     *
+     * @return list<array{location_id: int, map_worldspace_id: int, map_x: float, map_y: float, hidden: bool}>
+     */
+    public function allPlacedLocations(): array
+    {
+        return array_map(static fn (array $row): array => [
+            'location_id' => (int) $row['location_id'],
+            'map_worldspace_id' => (int) $row['map_worldspace_id'],
+            'map_x' => (float) $row['map_x'],
+            'map_y' => (float) $row['map_y'],
+            'hidden' => self::bool($row['hidden']),
+        ], $this->connection()->fetchAllAssociative(
+            "SELECT l.location_id, l.map_worldspace_id, l.map_x, l.map_y, COALESCE(o.hidden, false) AS hidden
+               FROM public.core_location l
+               LEFT JOIN public.core_location_override o ON o.location_id = l.location_id
+              WHERE l.kind = 'game' AND l.map_worldspace_id IS NOT NULL AND l.map_x IS NOT NULL AND l.map_y IS NOT NULL"
+        ));
     }
 
     /** Decodes a jsonb list column into a list of strings. @return list<string> */

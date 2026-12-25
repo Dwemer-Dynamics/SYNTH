@@ -34,7 +34,7 @@
     {% endif %}
 </nav>
 {% else %}
-{{ ui.section_tabs(row_groups, nav_current|default(null), {base: ui_base_path, label: 'Pages in this section', class: 'synth-subnav'}) }}
+{{ ui.section_tabs(row_groups, nav_current|default(null), {base: ui_base_path, suffix: scope_query|default(''), suffix_scoped: true, label: 'Pages in this section', class: 'synth-subnav'}) }}
 {% endif %}
 </div>
 {% endif %}

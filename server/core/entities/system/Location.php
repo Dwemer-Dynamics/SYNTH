@@ -73,6 +73,18 @@ final class Location extends AbstractLocation
         return WorldspaceDao::current($db)->mapOfRef($plugin, $baseid);
     }
 
+    /** All catalog worldspaces for BGL map registry discovery. @return list<array<string, mixed>> */
+    public static function allWorldspaces(?object $db = null): array
+    {
+        return WorldspaceDao::current($db)->allRows();
+    }
+
+    /** All placed catalog locations for BGL map registry discovery. @return list<array<string, mixed>> */
+    public static function allPlacedLocations(?object $db = null): array
+    {
+        return LocationDao::current($db)->allPlacedLocations();
+    }
+
     /** The place with this plugin-local identity, or null when the catalog has never seen it. */
     public static function findByRef(string $plugin, int $baseid): ?self
     {

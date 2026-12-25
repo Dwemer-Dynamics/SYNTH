@@ -41,7 +41,18 @@ final class AuditRequestDao
         if (!isset($conditions[$period])) {
             throw new \InvalidArgumentException('Unknown audit period.');
         }
-        $row = $this->connection()->fetchAssociative("SELECT COUNT(*) FILTER (WHERE result='Ok') AS success, COUNT(*) AS total FROM core_audit_request WHERE {$conditions[$period]}");
+        $row = $this->connection()->fetchAssociative(
+            "SELECT
+                COUNT(*) FILTER (WHERE result = 'Ok') AS success,
+                COUNT(*) FILTER (WHERE result = 'Ok') AS completed,
+                COUNT(*) FILTER (WHERE LOWER(COALESCE(result, '')) IN ('running', 'pending', 'in_progress')) AS running,
+                COUNT(*) FILTER (WHERE LOWER(COALESCE(result, '')) IN ('cancelled', 'canceled', 'aborted')) AS cancelled,
+                COUNT(*) FILTER (WHERE result IS NOT NULL AND btrim(result) <> '' AND result <> 'Ok'
+                    AND LOWER(btrim(result)) NOT IN ('running', 'pending', 'in_progress', 'cancelled', 'canceled', 'aborted')) AS failed,
+                COUNT(*) FILTER (WHERE result IS NULL OR btrim(result) = '') AS unknown,
+                COUNT(*) AS total
+             FROM core_audit_request WHERE {$conditions[$period]}"
+        );
 
         return $row === false ? null : $row;
     }

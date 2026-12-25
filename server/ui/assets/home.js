@@ -11,8 +11,17 @@
  */
 SynthUi.page('home', ctx => {
     'use strict';
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+    window.scrollTo(0, 0);
     const {root, h, api, status, signal, url} = ctx;
     const $ = selector => root.querySelector(selector);
+    const appBase = String(root.dataset.uiBase ?? '').replace(/\/ui\/?$/, '');
+    const toAppUrl = raw => {
+        if (!raw) return '';
+        const text = String(raw);
+        return /^(?:https?:)?\//i.test(text) ? text : (appBase + '/' + text.replace(/^\/+/, ''));
+    };
+    let activeRuntimePlaythroughId = null;
     const number = value => (Number.isFinite(Number(value)) ? Number(value).toLocaleString() : '–');
     const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -128,13 +137,15 @@ SynthUi.page('home', ctx => {
         return DRIVER_NAMES[text] ?? (text.charAt(0).toUpperCase() + text.slice(1));
     };
     // The AI model item names the default NPC profile's Standard LLM; its note counts today's requests (summary).
-    let llmSelected = null, llmDay = null;
+    let llmSelected = null, llmDay = null, llmMode = 'Standard';
     const paintLlm = () => {
         if (!llmSelected || !llmDay) return;
-        if (llmDay.total === 0) { tile('llm', 'set', llmSelected, 'No requests today'); clear('llm-failures'); return; }
-        const sub = llmDay.success + ' of ' + llmDay.total + (llmDay.total === 1 ? ' request' : ' requests') + ' completed today';
-        // A few failures are normal; a high share that did not answer means the model or its key is not working.
-        const unfinished = llmDay.total - llmDay.success;
+        const completed = Number(llmDay.completed ?? llmDay.success ?? 0);
+        const running = Number(llmDay.running ?? 0);
+        if (llmDay.total === 0) { tile('llm', 'set', llmSelected, `${llmMode} mode · No requests today`); clear('llm-failures'); return; }
+        const sub = `${completed} of ${llmDay.total} ${llmDay.total === 1 ? 'request' : 'requests'} completed today · ${llmMode}`;
+        // Exclude in-flight (running) requests from the >=20% failure warning threshold.
+        const unfinished = Math.max(0, llmDay.total - completed - running);
         if (unfinished > 0 && unfinished / llmDay.total >= .2) {
             tile('llm', 'warn', llmSelected, sub);
             alert('llm-failures', 'warn', unfinished + (unfinished === 1 ? ' AI request' : ' AI requests') + ' did not complete today', 'Open the request log to see what the provider returned.', '/?section=control&tab=requests', 'Request Logs');
@@ -144,8 +155,37 @@ SynthUi.page('home', ctx => {
         }
     };
 
-    // Saved settings decide the connector items: the default NPC profile's Standard LLM and voice (the read-only plan of
-    // the connector test, which calls no provider), and the microphone connectors. A missing optional one is "Not set up".
+    // Listen to the multi-connector batch Test Reply Models dialog (home-health.js).
+    root.addEventListener('synthhome:llm-test', event => {
+        const detail = event.detail || {};
+        if (detail.failed > 0 || detail.dialogueReady === false) {
+            alert('llm-test', 'error',
+                detail.dialogueReady === false ? 'The main dialogue model did not answer' : 'A reply model did not answer',
+                'Open the test results for details.', '/configuration?tab=settings&settings_tab=global-connectors', 'AI Models');
+        } else {
+            clear('llm-test');
+        }
+    });
+
+    // Saved settings decide the connector items: the default NPC profile's Standard LLM and voice,
+    // and the active STT connector resolved from GLOBAL_STT_CONNECTOR_ID (never stt-connector?limit=1).
+    let sttFromSummary = false;
+    const applyConnectorsSummary = summary => {
+        if (!summary || typeof summary !== 'object') return;
+        if (typeof summary.conversation_mode === 'string' && summary.conversation_mode.trim() !== '') {
+            llmMode = summary.conversation_mode.trim();
+            if (llmSelected && !llmDay) tile('llm', 'set', llmSelected, llmMode + ' mode');
+            paintLlm();
+        }
+        sttFromSummary = true;
+        const stt = summary.stt_connector;
+        if (stt && stt.id) {
+            tile('stt', 'set', stt.label || driverName(stt.driver), driverName(stt.driver));
+        } else {
+            tile('stt', 'off', 'Not set up', 'Optional');
+        }
+    };
+
     const loadConnectors = async () => {
         const plan = await read(url.ui('/api/profile_connector_tests.php?action=plan'));
         const profiles = plan?.ok && Array.isArray(plan.data?.plan?.profiles) ? plan.data.plan.profiles : null;
@@ -159,21 +199,17 @@ SynthUi.page('home', ctx => {
             const answer = await read(url.edit('/' + entity + '/' + id));
             return answer?.ok ? (answer.data?.item ?? null) : null;
         };
-        const total = async entity => {
-            const answer = await read(url.edit('/' + entity + '?limit=1'));
-            return answer?.ok && Number.isFinite(answer.data?.total) ? answer.data : null;
-        };
-        const [llm, tts, stt] = await Promise.all([item('llm-connector', slotId('llm_primary_id')), item('tts-connector', slotId('tts_connector_id')), total('stt-connector')]);
+        const [llm, tts] = await Promise.all([item('llm-connector', slotId('llm_primary_id')), item('tts-connector', slotId('tts_connector_id'))]);
         if (!profiles) {
             for (const key of ['llm', 'tts']) tile(key, 'off', 'Unknown', 'Settings could not be read');
         } else {
             if (llm) {
                 llmSelected = llm.model || llm.label || 'Connector ' + llm.id;
-                tile('llm', 'set', llmSelected, 'Standard mode');
+                tile('llm', 'set', llmSelected, llmMode + ' mode');
                 paintLlm();
             } else {
                 tile('llm', 'warn', 'Not set up', 'NPCs cannot reply');
-                alert('llm', 'warn', 'Choose an AI model', 'NPCs cannot answer until a dialogue model is selected.', '/configuration?tab=llm', 'AI Models');
+                alert('llm', 'warn', 'Choose an AI model', 'NPCs cannot answer until a dialogue model is selected.', '/configuration?tab=settings&settings_tab=global-connectors', 'AI Models');
             }
             if (tts) tile('tts', 'set', tts.label || driverName(tts.driver), driverName(tts.driver));
             else {
@@ -181,11 +217,19 @@ SynthUi.page('home', ctx => {
                 alert('tts', 'info', 'Give your NPCs a voice', 'No voice service is selected, so NPC lines are text only. PocketTTS is recommended.', '/configuration?tab=ttscfg', 'Voices');
             }
         }
-        if (!stt) tile('stt', 'off', 'Unknown', 'Settings could not be read');
-        else if (stt.total === 0) tile('stt', 'off', 'Not set up', 'Optional');
-        else {
-            const first = stt.items?.[0];
-            tile('stt', 'set', stt.total === 1 && first ? first.label || driverName(first.driver) : stt.total + ' connectors', first ? driverName(first.driver) : '');
+        if (!sttFromSummary) {
+            const cfg = await read(url.edit('/config'));
+            const sttEntry = Array.isArray(cfg?.data?.items) ? cfg.data.items.find(i => i?.key === 'GLOBAL_STT_CONNECTOR_ID') : null;
+            const sttId = Number(sttEntry?.value || 0);
+            if (!sttFromSummary) {
+                if (Number.isInteger(sttId) && sttId > 0) {
+                    const stt = await item('stt-connector', sttId);
+                    if (stt) tile('stt', 'set', stt.label || driverName(stt.driver), driverName(stt.driver));
+                    else tile('stt', 'off', 'Not set up', 'Optional');
+                } else {
+                    tile('stt', 'off', 'Not set up', 'Optional');
+                }
+            }
         }
     };
 
@@ -245,6 +289,11 @@ SynthUi.page('home', ctx => {
         state.textContent = active.name || '';
         name.textContent = active.player_name || 'Player name not recorded';
         name.dataset.source = active.player_name ? 'configured' : 'none';
+        const scopeId = typeof active.playthrough_id === 'string' && active.playthrough_id.trim() !== ''
+            ? active.playthrough_id.trim()
+            : activeRuntimePlaythroughId;
+        window.SynthHomeEventTypes?.select(scopeId);
+        root.dispatchEvent(new CustomEvent('synthhome:playthrough', {detail: {scope: scopeId, active}}));
         return active;
     };
     const playthrough = loadPlaythrough();
@@ -286,6 +335,12 @@ SynthUi.page('home', ctx => {
         if (signal.aborted) return;
 
         if (statsReady && !manual && !statsRequested && !showStats(data?.fallout_stats_stored)) statsFailed();
+        const capturedNode = $('[data-stats-captured]');
+        if (capturedNode && data?.fallout_stats_captured_at) {
+            const formatted = SynthUi.formatLocalTime(data.fallout_stats_captured_at) || String(data.fallout_stats_captured_at).slice(0, 19).replace('T', ' ');
+            capturedNode.textContent = 'Captured: ' + formatted;
+            capturedNode.hidden = false;
+        }
 
         // Replace all four periods together so cycling never mixes reads.
         const counts = data?.llm_requests;
@@ -303,7 +358,51 @@ SynthUi.page('home', ctx => {
                 : 'Request counts unavailable. Refresh request counts to retry.', 'error');
         }
         showLlm();
-        if (manual || !data) return;
+        if (manual) return;
+        if (!data) {
+            root.dispatchEvent(new CustomEvent('synthhome:summary', {detail: null}));
+            return;
+        }
+
+        applyConnectorsSummary(data.connectors_summary);
+        if (typeof data.active_playthrough_id === 'string' && data.active_playthrough_id.trim() !== '') {
+            activeRuntimePlaythroughId = data.active_playthrough_id.trim();
+            window.SynthHomeEventTypes?.select(activeRuntimePlaythroughId);
+        }
+        root.dispatchEvent(new CustomEvent('synthhome:summary', {detail: data}));
+
+        // Hero player portrait (42x56) and race/level/day detail.
+        const hero = data.player_hero || {};
+        const detailParts = [];
+        if (hero.race) detailParts.push(hero.race);
+        if (hero.level) detailParts.push('Level ' + hero.level);
+        if (Number.isSafeInteger(data.chronicle?.days) && data.chronicle.days > 0) detailParts.push('Day ' + data.chronicle.days);
+        const detailNode = $('[data-home-hero-detail]');
+        if (detailNode) detailNode.textContent = detailParts.join(' · ');
+        const portraitNode = $('[data-home-portrait]');
+        if (portraitNode) {
+            const showPortrait = src => {
+                if (!src) return;
+                portraitNode.onerror = () => { portraitNode.hidden = true; };
+                portraitNode.src = toAppUrl(src);
+                portraitNode.alt = ($('[data-home-character]')?.textContent || 'Player') + ' portrait';
+                portraitNode.hidden = false;
+            };
+            if (hero.portrait_url) {
+                showPortrait(hero.portrait_url);
+            } else {
+                read(url.root('/player/portrait')).then(ans => {
+                    const p = ans?.ok ? ans.data?.portrait : null;
+                    const pinned = Array.isArray(p?.items)
+                        ? p.items.find(i => i && p?.selected !== null && p?.selected !== undefined && String(i.id) === String(p.selected))
+                        : null;
+                    const mediaId = typeof pinned?.media_id === 'string' && /^media\/[a-f0-9]{64}$/.test(pinned.media_id)
+                        ? pinned.media_id : null;
+                    const urlStr = p?.selected_url || p?.url || (mediaId ? ('media.php/' + mediaId) : null);
+                    if (urlStr) showPortrait(urlStr);
+                }).catch(() => {});
+            }
+        }
 
         status(line, '');
         for (const key of ['events', 'locations', 'mods']) {
@@ -693,11 +792,23 @@ SynthUi.page('home', ctx => {
             return true;
         };
 
-        // Display the stored prefix verbatim. Even a valid index cannot establish a missing prefix.
+        // Format mod load-order index in hex (00-FD full, FE:000 light).
+        const formatLoadIndex = row => {
+            if (row.is_light) {
+                const idx = Number(row.small_file_compile_index);
+                return Number.isInteger(idx) && idx >= 0
+                    ? 'FE:' + idx.toString(16).toUpperCase().padStart(3, '0')
+                    : String(row.small_file_compile_index);
+            }
+            const idx = Number(row.compile_index);
+            return Number.isInteger(idx) && idx >= 0
+                ? idx.toString(16).toUpperCase().padStart(2, '0')
+                : String(row.compile_index);
+        };
         const renderRow = row => {
             const cells = mods
-                ? [String(row.is_light ? row.small_file_compile_index : row.compile_index),
-                    row.plugin_name || '—', row.formid_prefix || '—', row.is_light ? 'Light' : 'Full']
+                ? [formatLoadIndex(row),
+                    row.plugin_name || '—', row.formid_prefix || '—', row.is_light ? 'Light (ESL)' : 'Full (ESM/ESP)']
                 : [row.name?.trim() || 'Unnamed', row.worldspace?.trim() || '—', row.formid ?? '—'];
             return h('tr', {}, ...cells.map(value => h('td', {}, value)));
         };
@@ -781,85 +892,46 @@ SynthUi.page('home', ctx => {
         });
     }
 
-    // Browse saves: every saved playthrough, read-only.
+    // Browse saves: every saved playthrough, read-only, with Open In Player links, Updated column, empty-save toggle, and back-button restore.
     const savesDialog = $('[data-saves-dialog]');
+    const hideEmptyCheckbox = savesDialog?.querySelector('[data-saves-hide-empty]');
+    const applyEmptyFilter = () => {
+        if (!savesDialog || !hideEmptyCheckbox) return;
+        const hide = hideEmptyCheckbox.checked;
+        for (const tr of savesDialog.querySelectorAll('[data-saves-rows] tr')) {
+            tr.hidden = hide && tr.dataset.empty === 'true';
+        }
+    };
+    hideEmptyCheckbox?.addEventListener('change', applyEmptyFilter);
     SynthSavePages(ctx, savesDialog, '-created_at', p => {
-        const rawCreated = String(p.created_at ?? '');
-        const shownCreated = SynthUi.formatLocalTime(rawCreated) || rawCreated.slice(0, 19).replace('T', ' ');
-        return h('tr', {},
-            h('td', {text: p.name ?? ''}), h('td', {text: p.player_name ?? ''}), h('td', {text: number(p.eventlog_count ?? 0)}),
-            h('td', {title: rawCreated, text: shownCreated}),
+        const rawUpdated = String(p.updated_at ?? p.created_at ?? '');
+        const shownUpdated = SynthUi.formatLocalTime(rawUpdated) || rawUpdated.slice(0, 19).replace('T', ' ');
+        const ptScope = typeof p.playthrough_id === 'string' && p.playthrough_id.trim() !== ''
+            ? p.playthrough_id.trim()
+            : (p.is_active && activeRuntimePlaythroughId ? activeRuntimePlaythroughId : '');
+        const playerParams = ptScope ? {tab: 'player', playthrough: ptScope} : {tab: 'player'};
+        const eventsParams = ptScope ? {section: 'roleplay', tab: 'events', playthrough: ptScope} : {section: 'roleplay', tab: 'events'};
+        const count = Number(p.eventlog_count ?? 0);
+        const tr = h('tr', {'data-empty': String(count === 0)},
+            h('td', {},
+                h('div', {text: p.name ?? ''}),
+                (ptScope || p.is_active) ? h('div', {class: 'hd-saves-links'},
+                    h('a', {href: url.ui('/configuration', playerParams), text: 'Open In Player'}),
+                    h('a', {href: url.ui('/', eventsParams), text: 'Events'})) : null),
+            h('td', {text: p.player_name ?? ''}),
+            h('td', {text: number(count)}),
+            h('td', {title: rawUpdated, text: shownUpdated}),
             h('td', {}, p.is_active ? h('span', {class: 'synth-pill is-ok', text: 'Active'}) : ''));
+        if (hideEmptyCheckbox?.checked && count === 0) tr.hidden = true;
+        return tr;
     });
     savesDialog?.querySelectorAll('.synth-dialog-foot [data-saves-close]').forEach(btn => btn.addEventListener('click', () => savesDialog.close()));
-
-    // Test Reply Models: only on a press. The legacy test reads its plan with GET and runs one test with POST.
-    const testButton = $('[data-test-llm]');
-    const testResult = $('[data-test-result]');
-    testButton.addEventListener('click', async () => {
-        if (testButton.disabled) return;
-        testButton.disabled = true;
-        testResult.textContent = 'Testing…';
-        const endpoint = url.ui('/api/profile_connector_tests.php');
-        const fail = (message, help) => {
-            testResult.textContent = 'Test failed';
-            tile('llm', 'error', 'Test failed', message);
-            alert('llm-test', 'error', 'The main dialogue model did not answer', help || message, '/configuration?tab=llm', 'AI Models');
-        };
-        const skip = (message, help) => {
-            testResult.textContent = 'Test skipped. ' + message;
-            tile('llm', 'error', 'Test skipped', message);
-            alert('llm-test', 'error', message, help, '/configuration?tab=profiles', 'Profiles');
-        };
-        let submitted = false;
-        try {
-            const plan = await api.json(endpoint + '?action=plan', {signal});
-            const profiles = plan?.plan?.profiles;
-            // The plan emits boolean roles and integer IDs. Never guess a paid test target from row order.
-            const validId = id => Number.isInteger(id) && id > 0 && id <= 2147483647;
-            if (plan?.ok !== true || !Array.isArray(profiles)
-                || profiles.some(p => !validId(p?.id) || typeof p.default_npc !== 'boolean')
-                || new Set(profiles.map(p => p.id)).size !== profiles.length) {
-                skip('Could not verify NPC defaults.', 'Refresh Home and try again. If this continues, check Profiles.');
-                return;
-            }
-            const defaults = profiles.filter(p => p.default_npc);
-            if (defaults.length !== 1) {
-                skip(defaults.length ? 'Multiple NPC defaults.' : 'No NPC default.',
-                    defaults.length ? 'Check Profiles. If the intended profile is already marked, ask the server admin to repair duplicate NPC defaults.'
-                        : 'Open or create a profile and choose Make NPC Default.');
-                return;
-            }
-            const slots = defaults[0].slots;
-            const standard = Array.isArray(slots) ? slots.filter(s => s?.field === 'llm_primary_id') : [];
-            const slot = standard[0];
-            if (standard.length !== 1 || slot.type !== 'llm' || !validId(slot.connector_id)
-                || slot.status !== 'pending' || slot.job_key !== 'llm:' + slot.connector_id) {
-                skip('No valid Standard LLM.', 'Choose a Standard LLM on the NPC defaults profile and select Save Profile.');
-                return;
-            }
-            submitted = true;
-            const response = await fetch(endpoint, {
-                method: 'POST', cache: 'no-store', credentials: 'same-origin', signal,
-                headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded'},
-                body: new URLSearchParams({action: 'test', type: 'llm', id: String(slot.connector_id)}),
-            });
-            const result = (await response.json().catch(() => null))?.result;
-            if (result && ['pass', 'warn'].includes(result.status)) {
-                testResult.textContent = 'AI answered ✓';
-                clear('llm-test');
-                tile('llm', result.status === 'pass' ? 'ok' : 'warn', 'Answered', `${result.details?.label || 'Standard LLM'} · ${result.elapsed_ms} ms`);
-            } else {
-                fail(result?.message || 'The connector test did not answer.');
-            }
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            if (submitted) fail(error.message || 'The connector test could not run.');
-            else skip('Could not read the test plan.', 'Refresh Home and try again.');
-        } finally {
-            testButton.disabled = false;
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) {
+            if (savesDialog?.open) savesDialog.close();
+            window.scrollTo(0, 0);
         }
-    });
+    }, {signal});
 
     refresh.addEventListener('click', () => loadSummary(true));
     const settle = promise => promise.catch(error => { if (error?.name !== 'AbortError') throw error; });
