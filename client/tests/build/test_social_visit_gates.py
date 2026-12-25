@@ -44,7 +44,7 @@ class SocialVisitGates(unittest.TestCase):
     def test_visit_pump_and_load_recovery_are_independent_of_dialogue(self):
         source = (ROOT / 'src/flat/plugin_entry.cpp').read_text()
         retirement = source.split('void retire_session(', 1)[1].split('void invalidate_sessions(', 1)[0]
-        self.assertLess(retirement.index('FlatSocialVisit::cancel_all()'), retirement.index('if (!session) return;'))
+        self.assertLess(retirement.index('FlatSocialVisit::cancel_all()'), retirement.index('if (!session)'))
         pump = source.split('void pump_runtime_impl(bool& dub_checked)', 1)[1].split('void pump_runtime() noexcept', 1)[0]
         cleanup = pump.index('FlatSocialVisit::tick(now)')
         self.assertLess(pump.index('world_ready_for_capture()'), cleanup)
