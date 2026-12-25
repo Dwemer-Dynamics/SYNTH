@@ -1,9 +1,9 @@
 # Fallout 4 World Knowledge Attribution
 
-The catalog in `fallout_worldknowledge_parity_v1.csv` holds 600 topic articles and
+The catalog in `fallout_worldknowledge_parity_v1.csv` holds 750 topic articles and
 414 NPC person articles (see the last two sections). The first 125 topic articles combine 15
 corrected starter summaries with 40 source-bound Commonwealth summaries and 50 additional public regional/occupation summaries.
-The 5 faction articles and the 471 catalog pipeline topic articles are described in their own sections below.
+The 5 faction articles and the 621 catalog pipeline topic articles (471 plus 150) are described in their own sections below.
 The everyday lore pass adds 20 sourced topics and revises the existing farming
 summary; the other 104 existing articles retain their authored text.
 This adapted catalog is distributed under
@@ -105,6 +105,19 @@ then read and edited row by row for spoilers, faction secrets, prewar access and
 walkthrough detail. Places known only to one faction open their basic tier to that
 faction and their deeper tier to the topic's own tag. Loot, locks, traps, terminal
 contents and quest outcomes are omitted. No verbatim game text or assets are included.
+
+## Catalog pipeline topic articles, second pass
+
+The 24 December 2026 pass (K14b) adds 150 topic articles: 115 Fallout 4, Far Harbor and
+Nuka-World places, plus history, technology, organizations, robots, factions, concepts and
+culture. Each adapts one Fallout Wiki page (Fandom, CC BY-SA 3.0) fetched through the
+MediaWiki API, recorded in `fallout_worldknowledge_sources.jsonl` with the page URL,
+permanent `oldid` URL, revision ID and retrieval date. The adaptations join the catalog
+under CC BY-SA 4.0. The text is a model-assisted paraphrase that passed the twelve-word
+copy guard and was read and edited row by row for accuracy, spoilers, faction secrets,
+prewar access and walkthrough detail. Topics known only inside one faction keep that
+faction as their basic tier. Loot, locks, terminal contents and quest outcomes are
+omitted. No verbatim game text or assets are included.
 
 ## Subject-bound NPC person articles
 

@@ -2,20 +2,20 @@
   "schema": "synth.fallout4-catalogue-sql.v1",
   "migration_version": 20261009002,
   "sql_file": "fallout4_catalogue_seed.sql",
-  "sql_sha256": "55d87dd715dbc3dfb8fef198f53447a1513cab013fbe93434a460d5cfc092bfa",
+  "sql_sha256": "c2e77f9b701406f39d2a395d3b9dc1b59b1ef98a8fb98e202cfbd2ffcc954078",
   "source_files": {
     "data/fallout4_content_pack.json": "230738962b01fe0e8c050e109d651af8128c94b7bced4771c2bed56aa0068900",
     "data/fallout4_named_bios.csv": "2ccac60176d9154f307859134b33fbb188b4cfd7a9a987ca6e523d8dc120c49e",
     "data/fallout4_common_descriptions.csv": "ed569bb99fe05f4264da745e2c1931d87679f0277f597e80f5ed2fa11f269218",
-    "data/fallout_worldknowledge_parity_v1.csv": "68c50e8ff4bbada7159017c2b010eeb53e7569fb7dff5c46ec78c53c92679aa2",
-    "data/fallout_worldknowledge_manifest.json": "7692310d64d735cdd14cdc60e7f29dcc3265ac37dc679f8d093bf2e80ab7421f",
+    "data/fallout_worldknowledge_parity_v1.csv": "cc0a01c9b36101dab8950fbf1ea6f0345f0cf4115098afe82702e3ef60b1897b",
+    "data/fallout_worldknowledge_manifest.json": "84682fc8ce54a8f853c31f2616214b5d6cffa61e3fd97b4bc1a7a99ad1919306",
     "data/fallout4_content_sources.json": "c6ad641d7cfeaa6f751c3467d8b9b48ec3df6c062135d1f77a54cd9ccdd04b1d"
   },
   "counts": {
     "npcs": 300,
     "mappings": 303,
     "items": 201,
-    "lore": 1014
+    "lore": 1164
   },
   "catalog": {
     "catalog_id": "fallout-4-starter-official",
