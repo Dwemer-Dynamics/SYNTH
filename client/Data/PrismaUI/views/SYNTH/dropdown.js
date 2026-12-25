@@ -4,6 +4,11 @@
  * that ignore page styles, so this script opens a themed list instead while
  * keeping the underlying <select> element, ID, value, and native input/change
  * events intact.
+ *
+ * Because the list sits on document.body (or a modal <dialog>), it would only
+ * see page-wide theme colours. A theme pack may give one container its own
+ * palette (for example, a light theme), so the list copies the theme tokens
+ * its select sees and derives a solid fill and hover tint from them.
  */
 (function () {
     'use strict';
@@ -32,6 +37,81 @@
     var openRect = null;
     var typed = '';
     var typedAt = 0;
+
+    // Theme tokens and page aliases copied from the select's computed style so
+    // container-scoped theme pack overrides propagate to popups mounted on body.
+    var THEME_TOKENS = [
+        '--synth-hue', '--synth-fo', '--synth-ink', '--synth-text', '--synth-muted',
+        '--synth-frame', '--synth-line', '--synth-wash', '--synth-surface',
+        '--synth-surface-raised', '--synth-surface-hover', '--synth-focus', '--synth-font',
+        '--synth-panel-soft', '--synth-panel-raised', '--fo-rgb', '--fo-font',
+        '--text', '--accent', '--frame', '--line', '--wash', '--surface', '--surface-raised',
+        '--surface-hover', '--focus', '--fo', '--fo-ink', '--muted',
+        '--panel-soft', '--panel-raised', '--hover-fill', '--active-fill', '--accent-soft', '--input-bg'
+    ];
+
+    // Low-priority themed scrollbar for long lists: inserted first in head so
+    // page, theme, and theme-pack override stylesheets still win.
+    var scrollbarStyle = document.createElement('style');
+    scrollbarStyle.textContent = '.synth-dropdown::-webkit-scrollbar{width:8px}' +
+        '.synth-dropdown::-webkit-scrollbar-track{background:transparent}' +
+        '.synth-dropdown::-webkit-scrollbar-thumb{background:var(--synth-frame,var(--frame));border-radius:4px}' +
+        '.synth-dropdown::-webkit-scrollbar-thumb:hover{background:var(--synth-fo,var(--accent))}';
+    if (document.head) {
+        document.head.insertBefore(scrollbarStyle, document.head.firstChild);
+    }
+
+    // Reads a CSS colour as [r, g, b, a] through the list's computed style; null when not a plain colour.
+    function readColour(value) {
+        list.style.color = '';
+        list.style.color = value;
+        // A value the browser refuses (such as a gradient) leaves inline color empty.
+        var match = value && list.style.color ? /rgba?\(([^)]+)\)/.exec(window.getComputedStyle(list).color) : null;
+        if (!match) { return null; }
+        var parts = match[1].split(',').map(Number);
+        return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
+    }
+
+    // Lays colour "top" over solid colour "bottom" and returns the solid result.
+    function blend(top, bottom) {
+        return [0, 1, 2].map(function (i) { return Math.round(top[i] * top[3] + bottom[i] * (1 - top[3])); }).concat(1);
+    }
+
+    // Writes a solid colour as CSS rgb().
+    function rgb(colour) {
+        return 'rgb(' + colour.slice(0, 3).join(', ') + ')';
+    }
+
+    // Gives the list the theme colours of the container its select lives in, with a solid fill
+    // and a hover tint derived from text over fill so options remain readable in light themes too.
+    function applyTheme(style) {
+        THEME_TOKENS.forEach(function (name) {
+            var value = style.getPropertyValue(name).trim();
+            if (value) { list.style.setProperty(name, value); }
+        });
+        var surface = readColour(style.getPropertyValue('--synth-surface').trim()) ||
+            readColour(style.getPropertyValue('--surface').trim());
+        var base = readColour(style.getPropertyValue('--synth-surface-raised').trim()) ||
+            readColour(style.getPropertyValue('--synth-panel-soft').trim()) ||
+            readColour(style.getPropertyValue('--surface-raised').trim()) ||
+            readColour(style.getPropertyValue('--panel-soft').trim()) || [3, 16, 10, 1];
+        var text = readColour(style.getPropertyValue('--synth-text').trim()) ||
+            readColour(style.getPropertyValue('--text').trim());
+        list.style.color = '';
+        if (!surface) { return; }
+        var fill = blend(surface, blend(base, [0, 0, 0, 1]));
+        var fillRgb = rgb(fill);
+        list.style.setProperty('--synth-surface-raised', fillRgb);
+        list.style.setProperty('--synth-panel-soft', fillRgb);
+        list.style.setProperty('--surface-raised', fillRgb);
+        list.style.setProperty('--panel-soft', fillRgb);
+        if (text) {
+            var hoverRgb = rgb(blend([text[0], text[1], text[2], 0.16], fill));
+            list.style.setProperty('--synth-surface-hover', hoverRgb);
+            list.style.setProperty('--surface-hover', hoverRgb);
+            list.style.setProperty('--hover-fill', hoverRgb);
+        }
+    }
 
     function keyName(event) {
         return KEY_CODES[event.keyCode] || event.key;
@@ -156,6 +236,7 @@
         // Mount on document.body (or inside an active modal <dialog> so top-layer inertness never blocks clicks).
         var host = select.closest('dialog[open]') || document.body;
         host.appendChild(list);
+        applyTheme(style);
         select.setAttribute('aria-haspopup', 'listbox');
         select.setAttribute('aria-expanded', 'true');
         place(select);
