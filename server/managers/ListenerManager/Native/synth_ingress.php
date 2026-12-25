@@ -773,7 +773,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             $payload,
             ['playthrough_id', 'snapshot_sequence', 'player', 'audience', 'active_quests',
              'nearby_items', 'points_of_interest'],
-            $version === 2 ? ['target', 'actor_states', 'world', 'loaded_context', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation', 'quest_events', 'player_event', 'actor_events', 'observed_dialogue', 'reading_event', 'world_events', 'schedule_arrival', 'ways_out']
+            $version === 2 ? ['target', 'actor_states', 'world', 'loaded_context', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation', 'quest_events', 'player_event', 'actor_events', 'observed_dialogue', 'reading_event', 'world_events', 'schedule_arrival', 'ways_out', 'player_standing']
                 : ['target', 'actor_states', 'world', 'active_quests_observation', 'nearby_items_observation', 'points_of_interest_observation', 'audience_observation'],
             'payload'
         );
@@ -872,6 +872,10 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/observed_dialogue.php';
             try {$payload['observed_dialogue']=synthValidateObservedDialogue($payload['observed_dialogue'],$payload);}
             catch (DomainException $error) {synth_protocol_fail($error->getMessage(),422);}
+        }
+        if (array_key_exists('player_standing',$payload)) {
+            try {$payload['player_standing']=\Synth\Managers\ContextManager\PlayerStanding::validate($payload['player_standing']);}
+            catch (DomainException $error) {synth_protocol_fail($error->getMessage(),422,[['field'=>'payload.player_standing','issue'=>'invalid']]);}
         }
         if (array_key_exists('schedule_arrival',$payload)
             && !\Synth\Managers\NpcTaskManager\NpcSchedules::validArrival($payload['schedule_arrival'])) {
@@ -1523,6 +1527,10 @@ function synth_protocol_validate_event(array $event): array
             || !in_array('context.observed_dialogue',$event['capabilities'],true)
             || (isset($event['payload']['observed_dialogue']['topic_kind']) && !in_array('context.dialogue_topic',$event['capabilities'],true))))
         synth_protocol_fail('invalid_observed_dialogue',422,[['field'=>'capabilities','issue'=>'flat_observed_dialogue_required']]);
+    // The player's live faction standing needs context.player_standing.v1 (player_standing grant).
+    if ($event['type']==='context' && array_key_exists('player_standing',$event['payload'])
+        && !\Synth\Managers\ContextManager\PlayerStanding::isAllowedOn($event))
+        synth_protocol_fail('invalid_player_standing',422,[['field'=>'capabilities','issue'=>'capability_required']]);
     // A meeting arrival comes only from a flat game that applies routines (NpcTaskManager).
     if ($event['type']==='context' && array_key_exists('schedule_arrival',$event['payload'])
         && !\Synth\Managers\NpcTaskManager\NpcSchedules::supported($event))

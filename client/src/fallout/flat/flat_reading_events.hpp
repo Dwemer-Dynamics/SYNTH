@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/holotape_reading.hpp"
 #include "core/reading_event.hpp"
 
 #include <RE/B/BGSNote.h>
@@ -25,8 +26,9 @@ using namespace std::literals;
 //
 // Covered: a book or magazine the player activates in the world (the book menu opens on it), one read from
 // the Pip-Boy inventory (offered by the verified flat BookMenu open hook, see offer_inventory_read), and the
-// text entry or holotape a terminal shows. Not covered: holotapes played from the Pip-Boy; audio holotapes
-// are only reported when a terminal launches them, and then by title alone.
+// text entry or holotape a terminal shows, and a holotape the player plays from the Pip-Boy (see
+// holotape_reading::PlayWatch). A holotape carries its title, plus the text its forms hold (terminal screens or scene
+// subtitles); sound-only and program (game) tapes carry the title alone.
 class FlatReadingEvents final {
 public:
     // Idempotent. The activation sink only copies the base form of what the player just activated.
@@ -48,6 +50,7 @@ public:
         terminal_open_ = false;
         terminal_key_.clear();
         terminal_mode_ = -1;
+        holotapes_.reset();
     }
 
     // Game pump only. Returns at most one reading per call, serial and clock left for the caller to stamp.
@@ -61,6 +64,9 @@ public:
         if (book && !book_open_) reading = book_reading(*ui, now);
         book_open_ = book;
         if (!reading) reading = terminal_reading(*ui, now);
+        // Always polled so its state stays current; a start in the same pump as another reading is dropped.
+        auto* played = holotapes_.poll(ui->GetMenuOpen("TerminalMenu"sv));
+        if (!reading && played) reading = holotape_event(*played, now);
         if (!reading && offered_) {
             // An offer nothing polled in time (capture was not ready) is dropped, never replayed later.
             if (now >= offered_->observed_at && now - offered_->observed_at <= candidate_window) reading = std::move(offered_);
@@ -148,7 +154,11 @@ private:
         return make(kind, *book, name, description.c_str() ? std::string_view{description.c_str()} : std::string_view{}, now);
     }
 
-    // One reading per terminal entry opened: a text entry, or a holotape the terminal launches (title only).
+    static std::optional<core::ReadingEvent> holotape_event(RE::BGSNote& note, core::SnapshotClock::time_point now) {
+        return make(core::ReadingKind::holotape, note, RE::TESFullName::GetFullName(note), holotape_reading::transcript(note), now);
+    }
+
+    // One reading per terminal entry opened: a text entry, or a holotape the terminal launches.
     static std::optional<core::ReadingEvent> terminal_reading(RE::UI& ui, core::SnapshotClock::time_point now) {
         if (!ui.GetMenuOpen("TerminalMenu"sv)) {
             terminal_open_ = false;
@@ -182,9 +192,9 @@ private:
         if (key == terminal_key_) return std::nullopt;
         terminal_key_ = key;
         if (mode == static_cast<int>(RE::TerminalMenu::Mode::kHolotape)) {
-            const auto* note = chosen->selectionResult.holotape;
+            auto* note = chosen->selectionResult.holotape;
             if (!note) return std::nullopt;
-            return make(core::ReadingKind::holotape, *note, RE::TESFullName::GetFullName(*note), {}, now);
+            return holotape_event(*note, now);
         }
         const auto* display = chosen->selectionResult.displayText;
         if (!display) return std::nullopt;
@@ -202,6 +212,7 @@ private:
     static inline int terminal_mode_{-1};
     static inline std::string terminal_key_;
     static inline std::optional<core::ReadingEvent> offered_;
+    static inline holotape_reading::PlayWatch holotapes_;
 };
 
 } // namespace synth::adapters
