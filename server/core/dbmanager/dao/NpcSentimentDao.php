@@ -145,7 +145,7 @@ final class NpcSentimentDao
             return array_map('intval', $this->connection()->fetchFirstColumn(
                 "SELECT id FROM public.core_npc WHERE npc_name <> 'The Narrator' "
                 . "AND jsonb_typeof(sentiments->'targets') = 'object' "
-                . "AND EXISTS (SELECT 1 FROM jsonb_object_keys(sentiments->'targets') AS target(name) WHERE lower(target.name) = lower(?)) "
+                . "AND EXISTS (SELECT 1 FROM jsonb_object_keys(CASE WHEN jsonb_typeof(sentiments->'targets') = 'object' THEN sentiments->'targets' ELSE '{}'::jsonb END) AS target(name) WHERE lower(target.name) = lower(?)) "
                 . 'ORDER BY id',
                 [$name]
             ));
@@ -158,7 +158,7 @@ final class NpcSentimentDao
             . 'AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = ?) '
             . 'AND (n.actor_identity_id IS NULL OR a.playthrough_id = ?) '
             . "AND jsonb_typeof(n.sentiments->'targets') = 'object' "
-            . "AND EXISTS (SELECT 1 FROM jsonb_object_keys(n.sentiments->'targets') AS target(name) WHERE lower(target.name) = lower(?)) "
+            . "AND EXISTS (SELECT 1 FROM jsonb_object_keys(CASE WHEN jsonb_typeof(n.sentiments->'targets') = 'object' THEN n.sentiments->'targets' ELSE '{}'::jsonb END) AS target(name) WHERE lower(target.name) = lower(?)) "
             . 'ORDER BY n.id',
             [$playthroughId, $playthroughId, $name]
         ));

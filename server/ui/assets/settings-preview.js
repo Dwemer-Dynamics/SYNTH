@@ -31,7 +31,7 @@
             adventuring_party: 'Morgan travels with the player.', points_of_interest: 'Clinic door, east.',
             scene_notes: 'A storm is approaching.', paralinguistic_tags: 'Use a quiet voice.',
             basic_summary: 'Morgan runs a field clinic.', groups: 'Caravan medics', personality: 'Practical, cautious.',
-            sentiments: 'Lee is a friend.', occupation: 'Medic', skills: 'First aid', rpg_skills: 'Medicine 65',
+            relationships: 'Lee is a friend.', occupation: 'Medic', skills: 'First aid', rpg_skills: 'Medicine 65',
             speech_style: 'Short sentences.', goals: 'Restock the clinic.', middle_term_memory: 'Lee promised supplies.',
             group: 'Clinic staff', storyline_starring: 'Morgan', quest_topics: 'Missing delivery',
             appearance: 'Dusty coat', equipment: 'Medical bag', target_equipment: 'Player carries a rifle.',

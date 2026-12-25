@@ -88,7 +88,7 @@ final class SentimentSeeds
         $changed = 0;
         foreach ($existing as $targetId => $row) {
             // Only rows the seed started go with it; a pair that learned something is kept untouched.
-            if (!isset($wanted[$targetId]) && self::seedOnly($row['state'])) {
+            if (!isset($wanted[$targetId]) && self::seedOnlyRow($row)) {
                 $changed += $dao->deleteTowardNpc($playthroughId, $sourceNpcId, $targetId) > 0 ? 1 : 0;
             }
         }
@@ -100,7 +100,7 @@ final class SentimentSeeds
         foreach ($wanted as $targetId => [$name, $target]) {
             $row = $existing[$targetId] ?? null;
             $digest = hash('sha256', json_encode($target, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            if ($row !== null && (!self::seedOnly($row['state']) || ($row['state']['seed']['digest'] ?? null) === $digest)) {
+            if ($row !== null && (!self::seedOnlyRow($row) || ($row['state']['seed']['digest'] ?? null) === $digest)) {
                 continue;
             }
             NpcSentiment::replace(
@@ -161,12 +161,16 @@ final class SentimentSeeds
     }
 
     /**
-     * Tells whether a stored state is still only a seed: started from one and never evaluated.
+     * Tells whether a stored snapshot row is still only a seed: started from one and never evaluated.
      *
-     * @param array<string, mixed> $state
+     * @param array<string, mixed> $row
      */
-    private static function seedOnly(array $state): bool
+    private static function seedOnlyRow(array $row): bool
     {
-        return is_array($state['seed'] ?? null) && (int) ($state['interactions'] ?? 0) === 0;
+        $state = is_array($row['state'] ?? null) ? $row['state'] : [];
+
+        return is_array($state['seed'] ?? null)
+            && (int) ($state['interactions'] ?? 0) === 0
+            && (int) ($row['evaluations'] ?? 0) === 0;
     }
 }
