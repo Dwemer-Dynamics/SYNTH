@@ -761,8 +761,8 @@ async function runSuite() {
                 assert(!metrics.wheelHidden, `${vp.label}: NPC wheel is hidden`);
                 assert(metrics.hasSwitchesClass && !metrics.switchesHidden, `${vp.label}: #npc-switches not visible`);
                 assert(metrics.ruleDisplay === 'none', `${vp.label}: .npc-wheel-rule must be display:none when .has-switches is active`);
-                // Assert readable wheel label font sizes AND ring-radius clearance
-                const minFontPx = vp.height >= 1000 ? 13.5 : vp.height >= 700 ? 9.5 : 7.5;
+                // Assert readable wheel label font sizes AND ring-radius clearance (vp uses { w, h })
+                const minFontPx = vp.h >= 1000 ? 13.5 : vp.h >= 700 ? 9.5 : 7.5;
                 for (const [ringLabel, list] of [['main', metrics.mainSlotClearance], ['other', metrics.otherSlotClearance]]) {
                     assert(list.length >= 5, `${vp.label} (${ringLabel}): expected >= 5 visible wheel slots, got ${list.length}`);
                     for (const entry of list) {
@@ -776,7 +776,7 @@ async function runSuite() {
                             ['icon', entry.svgUnsel],
                             ['icon:selected', entry.svgSel],
                         ]) {
-                            if (vp.height >= 700) {
+                            if (vp.h >= 700) {
                                 assert(
                                     box.innerClear > 1,
                                     `${vp.label} (${ringLabel}) slot '${entry.slot}' (${entry.label}) ${stateLabel} clips inner circle (innerClear=${box.innerClear}px)`
@@ -1841,6 +1841,8 @@ async function runSuite() {
             assert(voiceSaveGuard.reviewSummary.includes('1 unsaved change'), `Unexpected review summary: ${voiceSaveGuard.reviewSummary}`);
             await snap('09b-discard-go-to-npc.png');
 
+            // Keep discardFlow running directly on the openForVisit editor first,
+            // then test follow-up voice-filter save & close/reopen race cleanly.
             const discardFlow = await cdp.evalJs(`(() => {
                 const editedValue = 'Unsaved personality draft that must survive refusal.';
                 const getRoleplayText = () => {
@@ -1938,6 +1940,157 @@ async function runSuite() {
                 `Defensive sync refusal failed: ${JSON.stringify(discardFlow.afterSyncRefusal)}`);
             assert(discardFlow.afterConfirm.sentMove && discardFlow.afterConfirm.textBeforeConfirmReply === 'Unsaved personality draft that must survive refusal.' && discardFlow.afterConfirm.editorClosed && discardFlow.afterConfirm.closeSent && discardFlow.afterConfirm.reviewDiscardRestored,
                 `Defensive ok:true confirm failed: ${JSON.stringify(discardFlow.afterConfirm)}`);
+
+            // Fresh page load with openNpc:false -> open NPC from #npc-grid to test follow-up voice-filter save
+            // and close/reopen stale-callback isolation without openNpc's close-on-dismiss side effect.
+            await cdp.navigate(viewUrl('config_manager.html'));
+            const raceChecks = await cdp.evalJs(`(async () => {
+                window.__mcmCmds = [];
+                window.synthMcmCommand = (raw) => { window.__mcmCmds.push(JSON.parse(raw)); return true; };
+                window.synthMcmReceive(JSON.stringify({ type: 'mcmProbe', opening: '1', generation: '1', revision: '0', nonce: '42' }));
+                window.synthMcmReceive(JSON.stringify({
+                    schema: 1, outcome: 'ok', opening: '1', generation: '1', revision: '1', request: 0,
+                    connected: true, npcs: true, npcEditor: true, openNpc: false, web: false, knownNpcs: false,
+                    values: ${JSON.stringify(mcmDefaults)}, devices: []
+                }));
+                // Answer the initial globals.catalog request sent by Global Settings default tab so #tab-npcs enables
+                const catCmd = [...window.__mcmCmds].reverse().find(c => c.op === 'server');
+                if (catCmd) {
+                    window.synthMcmReceive(JSON.stringify({
+                        schema: 1, outcome: 'ok', opening: '1', generation: '1', revision: '2',
+                        request: catCmd.request, op: 'server',
+                        serverData: { ok: true, categories: [], settings: [] }
+                    }));
+                }
+                await new Promise(r => setTimeout(r, 10));
+                const tabNpcs = document.getElementById('tab-npcs');
+                if (!tabNpcs || tabNpcs.disabled) throw new Error('tab-npcs missing or disabled: ' + JSON.stringify({ disabled: tabNpcs?.disabled, cmds: window.__mcmCmds.map(c => c.op || c.type) }));
+                tabNpcs.click();
+                const listCmd = [...window.__mcmCmds].reverse().find(c => c.type === 'settings.npcs.v1');
+                if (listCmd) {
+                    window.synthMcmReceive(JSON.stringify({
+                        type: 'settings.npcs.v1', opening: '1', generation: '1', request: listCmd.request,
+                        ok: true, names: ['Piper Wright']
+                    }));
+                }
+                const npcCard = document.querySelector('#npc-grid button');
+                if (!npcCard) throw new Error('npcCard missing: ' + JSON.stringify({ listCmd, gridHtml: document.getElementById('npc-grid')?.innerHTML, cmds: window.__mcmCmds.map(c => c.op || c.type) }));
+                npcCard.click();
+                const readCmd1 = [...window.__mcmCmds].reverse().find(c => c.type === 'settings.npc.v1' && c.editor === 'read');
+                if (!readCmd1) throw new Error('readCmd1 missing: ' + JSON.stringify(window.__mcmCmds.map(c => c.editor || c.op || c.type)));
+                const makeNpc = (rev, pers) => ({
+                    id: 7, revision: rev.repeat(64), name: 'Piper Wright',
+                    gender: 'Female', race: 'Human', base: '00002F1E', refid: '00002F1F',
+                    profile: 'Companion', goals: 'Expose the truth.',
+                    texts: {
+                        core: 'Reporter at Publick Occurrences.',
+                        npc_static_bio: 'Runs Diamond City newspaper.',
+                        appearance: 'Red trench coat and press cap.',
+                        personality: pers,
+                        occupation: 'Investigative journalist.',
+                        speechstyle: 'Quick-witted.',
+                        voiceid: 'femaleboston',
+                        tags: 'companion',
+                        worldknowledge_tags: 'diamond_city',
+                        emote_moods: 'curious'
+                    }
+                });
+                const beforeDetail1 = window.__mcmCmds.length;
+                window.synthMcmReceive(JSON.stringify({
+                    type: 'settings.npc.v1', opening: '1', generation: '1', request: readCmd1.request,
+                    editor: 'read', ok: true, outcome: 'read', values: { npc: makeNpc('a', 'Initial personality.') }
+                }));
+                const detailCmd1 = window.__mcmCmds.slice(beforeDetail1).find(c => c.op === 'server');
+                if (!detailCmd1) throw new Error('detailCmd1 missing: ' + JSON.stringify(window.__mcmCmds.slice(beforeDetail1)));
+                const refreshDisabledDuringDetail1 = document.getElementById('npc-editor-refresh').disabled;
+                window.synthMcmReceive(JSON.stringify({
+                    schema: 1, outcome: 'ok', opening: '1', generation: '1', revision: '3',
+                    request: detailCmd1.request, op: 'server',
+                    serverData: { ok: true, travel: { present: true, canReturn: false }, voiceFilter: { value: '', editable: true } }
+                }));
+                await new Promise(r => setTimeout(r, 10));
+
+                // Edit BOTH text and voice filter -> triggers text save followed by follow-up voice-filter save
+                document.querySelector('.npc-editor-tab[data-tab="roleplay"]').click();
+                const pEl = document.querySelector('#npc-roleplay-fields [data-column="personality"], #npc-roleplay-fields textarea');
+                pEl.value = 'Updated personality with voice filter.';
+                pEl.dispatchEvent(new Event('input', { bubbles: true }));
+                document.querySelector('.npc-editor-tab[data-tab="info"]').click();
+                const vfEl = document.getElementById('npc-voicefilter');
+                vfEl.value = 'stealth';
+                vfEl.dispatchEvent(new Event('change', { bubbles: true }));
+                const beforeSave = window.__mcmCmds.length;
+                document.getElementById('npc-editor-save').click();
+                const saveCmd = window.__mcmCmds.slice(beforeSave).find(c => c.type === 'settings.npc.v1' && c.editor === 'save');
+                if (!saveCmd) throw new Error('saveCmd missing: ' + JSON.stringify({ saveDisabled: document.getElementById('npc-editor-save').disabled, cmds: window.__mcmCmds.slice(beforeSave) }));
+                window.synthMcmReceive(JSON.stringify({
+                    type: 'settings.npc.v1', opening: '1', generation: '1', request: saveCmd.request,
+                    editor: 'save', ok: true, outcome: 'saved', values: { npc: makeNpc('b', 'Updated personality with voice filter.') }
+                }));
+                const followVfCmd = window.__mcmCmds.slice(beforeSave).find(c => c.op === 'server');
+                document.querySelector('.npc-editor-tab[data-tab="actions"]').click();
+                const visitDisabledDuringFollowUp = document.getElementById('npc-visit').disabled;
+                document.querySelector('.npc-editor-tab[data-tab="info"]').click();
+                const selectDisabledDuringFollowUp = document.getElementById('npc-voicefilter').disabled;
+                const refreshDisabledDuringFollowUp = document.getElementById('npc-editor-refresh').disabled;
+
+                // Close editor mid-flight while followVfCmd is unanswered
+                document.getElementById('npc-editor-close').click();
+                if (document.getElementById('global-review').open) document.getElementById('review-discard').click();
+                // Deliver stale follow-up voice-filter reply from prior session after close -> sessionEpoch ignores it & clears pending
+                if (followVfCmd) {
+                    window.synthMcmReceive(JSON.stringify({
+                        schema: 1, outcome: 'ok', opening: '1', generation: '1', revision: '4',
+                        request: followVfCmd.request, op: 'server', serverData: { ok: true }
+                    }));
+                }
+                await new Promise(r => setTimeout(r, 10));
+                const statusAfterStaleReply = document.getElementById('npc-editor-status').textContent;
+                // Reopen same NPC cleanly from #npc-grid -> verify detailCmd2 disables Go To NPC until resolved
+                const beforeReopen = window.__mcmCmds.length;
+                npcCard.click();
+                const editorReopened = document.getElementById('npc-editor').open;
+                const readCmd2 = window.__mcmCmds.slice(beforeReopen).find(c => c.type === 'settings.npc.v1' && c.editor === 'read');
+                if (readCmd2) {
+                    window.synthMcmReceive(JSON.stringify({
+                        type: 'settings.npc.v1', opening: '1', generation: '1', request: readCmd2.request,
+                        editor: 'read', ok: true, outcome: 'read', values: { npc: makeNpc('c', 'Reopened personality.') }
+                    }));
+                }
+                document.querySelector('.npc-editor-tab[data-tab="actions"]').click();
+                const visitStillDisabledAfterStaleReply = document.getElementById('npc-visit').disabled;
+                const detailCmd2 = window.__mcmCmds.slice(beforeReopen).find(c => c.op === 'server');
+                if (detailCmd2) {
+                    window.synthMcmReceive(JSON.stringify({
+                        schema: 1, outcome: 'ok', opening: '1', generation: '1', revision: '5',
+                        request: detailCmd2.request, op: 'server',
+                        serverData: { ok: true, travel: { present: true, canReturn: false }, voiceFilter: { value: 'stealth', editable: true } }
+                    }));
+                }
+                await new Promise(r => setTimeout(r, 10));
+                const visitEnabledAfterDetail2 = !document.getElementById('npc-visit').disabled;
+                return {
+                    refreshDisabledDuringDetail1,
+                    sentFollowVf: Boolean(followVfCmd),
+                    visitDisabledDuringFollowUp,
+                    selectDisabledDuringFollowUp,
+                    refreshDisabledDuringFollowUp,
+                    editorReopened,
+                    detailCmd2Found: Boolean(detailCmd2),
+                    visitStillDisabledAfterStaleReply,
+                    statusAfterStaleReply,
+                    visitEnabledAfterDetail2,
+                };
+            })()`);
+            assert(raceChecks.refreshDisabledDuringDetail1, 'Refresh must be disabled while npc.detail is pending');
+            assert(raceChecks.sentFollowVf, 'Follow-up voice-filter save did not dispatch after text save');
+            assert(raceChecks.visitDisabledDuringFollowUp, 'Go To NPC must stay disabled during follow-up voice-filter save');
+            assert(raceChecks.selectDisabledDuringFollowUp, 'Voice-filter select must stay disabled during follow-up voice-filter save');
+            assert(raceChecks.refreshDisabledDuringFollowUp, 'Refresh must stay disabled during follow-up voice-filter save');
+            assert(raceChecks.editorReopened && raceChecks.detailCmd2Found, `Close/reopen did not open NPC editor cleanly: ${JSON.stringify(raceChecks)}`);
+            assert(raceChecks.visitStillDisabledAfterStaleReply, 'Stale voice-filter reply from prior session must not unlock Go To NPC');
+            assert(!raceChecks.statusAfterStaleReply.includes('Saved'), `Stale voice-filter reply overwrote reopened status: '${raceChecks.statusAfterStaleReply}'`);
+            assert(raceChecks.visitEnabledAfterDetail2, 'Go To NPC did not re-enable after reopened npc.detail resolved');
         });
 
         // ---- 10. Standalone PrismaUI Views (plugins, recent, status_hud, confirmation, startup) ----

@@ -469,22 +469,22 @@
 #npc-wheel .npc-slot[data-slot="npcBackgroundLife"] span,
 #npc-wheel .npc-slot[data-slot="npcDiary"] span {
     display: block;
-    font-size: 0.88em;
-    letter-spacing: 0.04em;
-    line-height: 1.04;
+    font-size: 0.85em;
+    letter-spacing: 0.02em;
+    line-height: 1.02;
     width: min-content;
     margin: 0 auto;
     white-space: normal;
 }
-#npc-wheel .npc-slot[data-slot="npcBackgroundLife"] span { transform: translateX(13%); }
-#npc-wheel .npc-slot[data-slot="npcDiary"] span { transform: translateX(-9%); }
+#npc-wheel .npc-slot[data-slot="npcBackgroundLife"] span { transform: translate(11%, -4%); }
+#npc-wheel .npc-slot[data-slot="npcDiary"] span { transform: translate(-8%, -3%); }
 #npc-wheel .npc-slot[data-other] {
     font-size: clamp(9px, min(1.45vh, 2.0vw), 17px);
     letter-spacing: .04em;
     line-height: 1.05;
 }
 #npc-wheel.has-switches .npc-slot[data-other] {
-    font-size: clamp(9px, min(1.38vh, 1.9vw), 16px);
+    font-size: clamp(9px, min(1.42vh, 1.95vw), 16px);
 }
 #npc-wheel .npc-slot[data-slot="npcFollow"] span,
 #npc-wheel .npc-slot[data-slot="npcWait"] span {
@@ -497,7 +497,7 @@
 #npc-wheel .npc-slot[data-slot="npcWait"] span { transform: translateX(-6%); }
 #npc-wheel .npc-slot[data-slot="npcUpdate"] span { white-space: nowrap; }
 #npc-wheel .npc-slot[data-slot="npcDeactivate"] { margin-left: -1.2%; }
-#npc-wheel .npc-slot[data-slot="npcDeactivate"] span { white-space: nowrap; font-size: 0.9em; transform: translateX(-5%); }
+#npc-wheel .npc-slot[data-slot="npcDeactivate"] span { white-space: nowrap; transform: translateX(-5%); }
 #npc-wheel .npc-slot[data-slot="exchange"] span { transform: translateX(6%); }
 #npc-wheel .npc-slot[aria-disabled="true"] {
     opacity: .45;
