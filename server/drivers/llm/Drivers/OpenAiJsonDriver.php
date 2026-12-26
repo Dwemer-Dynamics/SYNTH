@@ -1493,8 +1493,9 @@ class OpenAiJsonDriver
                 $data[$k]=$v;
         }
 
-        foreach ($customParms as $parm => $value) {
-            $data[$parm] = $value;
+        if (is_array($customParms['response_format'] ?? null)) {
+            $data['response_format'] = $customParms['response_format'];
+            $data['stream'] = false;
         }
 
         $this->adaptLmStudioResponseFormat($data);
