@@ -803,7 +803,6 @@
         spectatorOn = false;
         spectatorPending = 0;
         if (typeof resetWheelSwitches === 'function') resetWheelSwitches();
-        masterTip?.hide();
         message.placeholder = 'Say something...';
         byId('chat-hypnosis-undo').hidden = true;
         controlRequest = 0;
@@ -1267,7 +1266,6 @@
             settingsBtn.id = 'master-settings-button';
             settingsBtn.className = 'menu-gear';
             settingsBtn.setAttribute('aria-label', 'Settings');
-            settingsBtn.title = 'Settings';
             settingsBtn.dataset.help = 'Open SYNTH Settings';
             settingsBtn.textContent = 'Settings';
             settingsBtn.onclick = () => {
@@ -1781,20 +1779,17 @@
         };
     }
 
-    // Keep pointer help temporary so keyboard navigation restores the focused hint.
-    const masterTip = typeof window.SynthHelpTip === 'function' ? new window.SynthHelpTip(master) : null;
+    // Keep pointer help in the footer only (matching CHIM 4; no floating hover overlay on master menu options).
     function showHelp(node) {
         const anchor = node?.closest?.('[data-help]') || (document.activeElement?.dataset?.help ? document.activeElement : null);
         const text = anchor?.dataset?.help || '';
         byId('hover-description').textContent = text ||
             (master.classList.contains('item-npc-open') ? '' : 'Choose a menu or toggle a display.');
-        if (masterTip && !master.hidden && anchor && text) masterTip.show(anchor, text);
-        else masterTip?.hide();
     }
     master.onmouseover = event => showHelp(event.target);
     master.onmouseleave = () => showHelp();
     master.addEventListener('focusin', event => showHelp(event.target));
-    master.addEventListener('focusout', () => masterTip?.hide());
+    master.addEventListener('focusout', () => showHelp());
 
     const slots = Array.from(wheel.querySelectorAll('.npc-slot'));
     const wheelRing = wheel.querySelector('.npc-wheel-ring');

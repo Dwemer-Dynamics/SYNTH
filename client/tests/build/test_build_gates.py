@@ -2232,6 +2232,7 @@ console.log('js-runtime-ok');
         self.assertNotIn("'/hypnosis", menu_js)
         self.assertNotIn("'/narrator", menu_js)
         self.assertNotIn("createElement('optgroup')", menu_js)
+        self.assertNotIn("new window.SynthHelpTip(master)", menu_js)
         self.assertIn("function readShortcut(", menu_js)
         self.assertIn("function routeShortcut(", menu_js)
         self.assertIn("!chat.hidden && !drawer.hidden", menu_js)
