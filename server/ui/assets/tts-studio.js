@@ -7,7 +7,7 @@
  *              and voice cloning: GET /tts/cloning/<tab> (local samples, cached clones, no provider call) and
  *              POST /tts/cloning/<tab>/<check|speakers|sync|resync|delete|forget>, one voice per request; the batch
  *              sends voices one by one (Cartesia 2 s and Inworld 3 s apart) and stops at a rate limit;
- *   fallbacks  each TTS connector's fallback_male and fallback_female metadata, saved with PATCH /edit/tts-connector/{id}.
+ *   fallbacks  each TTS connector's default_male_voice_id and default_female_voice_id metadata, saved with PATCH /edit/tts-connector/{id}.
  * Both the samples and provider tabs upload samples (multipart POST /tts/voice-samples/upload) into data/voices.
  * Reading the page contacts no provider. Play sample reads the stored file; Audition is one provider call
  * each (POST /voice/preview.php), only when pressed, one at a time; cloning calls the provider only from its buttons.
@@ -674,7 +674,7 @@ SynthUi.page('tts-studio', ctx => {
             const field = (name, placeholder) => h('input', {type: 'text', maxlength: 128, autocomplete: 'off', spellcheck: 'false', placeholder,
                 value: textOf(metadata[name]), 'aria-label': connectorName(connector) + ' ' + name.replaceAll('_', ' ')});
             // [metadata name, caption]. The race voices win over the two gender voices; blank ones do not apply.
-            const genders = [['fallback_male', 'Male fallback', 'maleadult02'], ['fallback_female', 'Female fallback', 'femaleadult02']];
+            const genders = [['default_male_voice_id', 'Default Male Voice', 'Provider default'], ['default_female_voice_id', 'Default Female Voice', 'Provider default']];
             const races = [['fallback_child_male', 'Boy'], ['fallback_child_female', 'Girl'], ['fallback_ghoul_male', 'Ghoul, male'],
                 ['fallback_ghoul_female', 'Ghoul, female'], ['fallback_supermutant', 'Super Mutant'], ['fallback_synth', 'Gen 1 or 2 synth'], ['fallback_robot', 'Robot']];
             const inputs = new Map([...genders, ...races].map(([name, , placeholder]) => [name, field(name, placeholder || 'By gender')]));

@@ -1,5 +1,6 @@
 #include "client/menu_bridge_codec.hpp"
 #include "client/menu_creator.hpp"
+#include "client/npc_action.hpp"
 #include "core/cancellation.hpp"
 #include "core/snapshot.hpp"
 #include "fallout/flat/flat_interact_recipe.hpp"
@@ -193,7 +194,7 @@ void test_interact_no_hardcoded_defaults_and_chim4_parity() {
 }
 
 void test_fallout4_interact_effect_registry() {
-    CHECK(Recipe::kEffects.size() == 35U);
+    CHECK(Recipe::kEffects.size() == 3U);
 
     struct ExpectedSpec {
         std::string_view name;
@@ -201,42 +202,10 @@ void test_fallout4_interact_effect_registry() {
         float max_val;
         bool whole;
     };
-    const std::array<ExpectedSpec, 35> expected{{
+    const std::array<ExpectedSpec, 3> expected{{
         {"heal", 1.0F, 100.0F, false},
         {"restore_limbs", 1.0F, 100.0F, false},
-        {"restore_ap", 1.0F, 100.0F, false},
         {"cure_rads", 1.0F, 100.0F, false},
-        {"add_rads", 1.0F, 100.0F, false},
-        {"neutralize_poison", 0.0F, 0.0F, true},
-        {"extinguish", 0.0F, 0.0F, true},
-        {"injure", 1.0F, 100.0F, false},
-        {"poison", 1.0F, 10.0F, false},
-        {"burning", 1.0F, 10.0F, false},
-        {"shock", 1.0F, 10.0F, false},
-        {"frost", 1.0F, 10.0F, false},
-        {"drain_ap", 1.0F, 10.0F, false},
-        {"absorb_health", 1.0F, 10.0F, false},
-        {"absorb_ap", 1.0F, 10.0F, false},
-        {"stagger", 0.0F, 1.0F, false},
-        {"knockdown", 1.0F, 1.0F, true},
-        {"paralysis", 1.0F, 1.0F, true},
-        {"release_paralysis", 0.0F, 0.0F, true},
-        {"kill", 0.0F, 0.0F, true},
-        {"slow", 1.0F, 50.0F, false},
-        {"haste", 1.0F, 50.0F, false},
-        {"fortify_armor", 1.0F, 100.0F, false},
-        {"weaken_armor", 1.0F, 100.0F, false},
-        {"fortify_weapon", 1.0F, 50.0F, false},
-        {"weaken_weapon", 1.0F, 50.0F, false},
-        {"calm", 1.0F, 100.0F, false},
-        {"fear", 1.0F, 100.0F, false},
-        {"frenzy", 1.0F, 100.0F, false},
-        {"disarm", 0.0F, 1.0F, true},
-        {"unequip", 1.0F, 100.0F, true},
-        {"push", 1.0F, 10.0F, false},
-        {"rotate", -180.0F, 180.0F, false},
-        {"move", 1.0F, 256.0F, false},
-        {"observe", 0.0F, 0.0F, true},
     }};
 
     for (const auto& exp : expected) {
@@ -249,27 +218,25 @@ void test_fallout4_interact_effect_registry() {
 
         CHECK(Recipe::valid_effect_step(exp.name, exp.min_val));
         CHECK(Recipe::valid_effect_step(exp.name, exp.max_val));
+        CHECK(Recipe::valid_effect_step(exp.name, 12.5));
         CHECK(!Recipe::valid_effect_step(exp.name, static_cast<double>(exp.min_val) - 1.0));
         CHECK(!Recipe::valid_effect_step(exp.name, static_cast<double>(exp.max_val) + 1.0));
         CHECK(!Recipe::valid_effect_step(exp.name, std::numeric_limits<double>::quiet_NaN()));
         CHECK(!Recipe::valid_effect_step(exp.name, std::numeric_limits<double>::infinity()));
-
-        if (exp.max_val > exp.min_val) {
-            const double frac = static_cast<double>(exp.min_val) + 0.5;
-            CHECK(Recipe::valid_effect_step(exp.name, frac) == !exp.whole);
-        }
+        CHECK(!Recipe::valid_effect_step(exp.name, -std::numeric_limits<double>::infinity()));
 
         const auto step = Recipe::make_step(exp.name, exp.min_val);
         CHECK(step.has_value() && step->effect == spec->id && step->value == exp.min_val);
     }
 
-    // Skyrim-only magic/undead effects are intentionally omitted from Fallout 4.
-    for (const std::string_view skyrim_only :
-         {"soul_trap", "reanimate", "banish", "turn_undead", "ethereal",
-          "restore_magicka", "drain_magicka", "absorb_magicka", "cast_selected_magic", "magic", "dispel"}) {
-        CHECK(Recipe::find_effect(skyrim_only) == nullptr);
-        CHECK(!Recipe::valid_effect_step(skyrim_only, 1.0));
-        CHECK(!Recipe::make_step(skyrim_only, 1.0).has_value());
+    // Non-restorative effects are excluded from recipes until InteractPlanner/InteractRuns is ported.
+    for (const std::string_view disallowed :
+         {"injure", "poison", "burning", "shock", "frost", "kill", "push", "rotate", "move",
+          "observe", "calm", "fear", "frenzy", "disarm", "unequip", "add_rads", "restore_ap",
+          "paralysis", "knockdown", "stagger", "revive"}) {
+        CHECK(Recipe::find_effect(disallowed) == nullptr);
+        CHECK(!Recipe::valid_effect_step(disallowed, 1.0));
+        CHECK(!Recipe::make_step(disallowed, 1.0).has_value());
     }
 }
 
@@ -488,6 +455,123 @@ void test_interact_large_inventory_serialization() {
     CHECK(parsed.find("actions") == nullptr);
 }
 
+void test_interact_recipe_wire_three_restore_effects() {
+    using synth::json::Value;
+    using synth::runtime::RuntimeActionName;
+
+    const auto gen = RuntimeGeneration::from_value(42);
+    synth::core::CancellationSource owner_tok{gen};
+    const auto now = SnapshotClock::now();
+    const auto deadline = now + std::chrono::seconds{30};
+
+    ActorSnapshot player{0x14, "Nate", {0, 0, 0}, "Fallout4.esm", "save-wire"};
+    ActorSnapshot calm_npc{0x1A4D7, "Preston", {10, 0, 0}, "Fallout4.esm", "save-wire", true, false, false, false, false};
+    ActorSnapshot hostile_npc{0x1A4D8, "Raider", {12, 0, 0}, "Fallout4.esm", "save-wire", true, false, true, true, false};
+    WorldState world{"Sanctuary", "SanctuaryExt", "Commonwealth", "Clear", false, 100,
+                     SceneIdentity{0x100, 0x3C, "Fallout4.esm", "Fallout4.esm"}};
+    WorldPose pose{{0, 0, 0}, UnitVector3::from({0, 1, 0}), UnitVector3::from({0, 0, 1})};
+    RuntimeSnapshot scene{Game::fallout4, RuntimeVariant::flat, gen, 1, now,
+                          pose, std::nullopt, std::nullopt, std::nullopt,
+                          player, {calm_npc, hostile_npc}, 100, world};
+
+    const auto make_recipe_args = [](std::string_view effect, double value) {
+        return Value{Value::Object{
+            {"recipe", std::string{"synth:test"}},
+            {"revision", std::uint64_t{1}},
+            {"steps", Value::Array{Value{Value::Object{
+                {"effect", std::string{effect}},
+                {"value", value},
+                {"requires", Value::Array{}},
+            }}}},
+        }};
+    };
+
+    const auto make_action = [&](std::string_view actor_id, Value args) {
+        synth::protocol_native::Action act{};
+        act.action_id = "act-interact-wire";
+        act.idempotency_key = "idem-interact-wire";
+        act.name = "interact_recipe";
+        act.capability = "action.interact_recipe";
+        act.actor = {std::string{actor_id}, "Fallout4.esm", "save-wire"};
+        act.arguments = std::move(args);
+        act.deadline_ms = 30000;
+        return act;
+    };
+
+    // Every one of the three Fallout 4 restorative recipe effects parses and prepares cleanly on a calm NPC.
+    for (const auto& spec : Recipe::kEffects) {
+        const auto args = make_recipe_args(spec.name, 50.0);
+        const auto parsed = synth::client::interact_recipe_steps(args);
+        CHECK(parsed.has_value() && parsed->size() == 1U);
+        CHECK((*parsed)[0].effect == spec.id && (*parsed)[0].value == 50.0F);
+
+        const auto req = synth::client::prepare_npc_action(scene, make_action("0x0001A4D7", args), owner_tok.token(), deadline);
+        CHECK(req.name == RuntimeActionName::interact_recipe);
+        CHECK(req.recipe_steps.size() == 1U && req.recipe_steps[0].effect == spec.id);
+
+        // Hostile NPCs are always refused for restorative recipes.
+        bool threw = false;
+        try {
+            (void)synth::client::prepare_npc_action(scene, make_action("0x0001A4D8", args), owner_tok.token(), deadline);
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        CHECK(threw);
+
+        // Out-of-bounds values are rejected.
+        CHECK(!synth::client::interact_recipe_steps(make_recipe_args(spec.name, 0.0)).has_value());
+        CHECK(!synth::client::interact_recipe_steps(make_recipe_args(spec.name, 100.5)).has_value());
+    }
+
+    // Non-recipe effects and extra step fields (duration, direction, axis) are rejected on the wire.
+    for (const std::string_view disallowed : {"poison", "injure", "kill", "push", "rotate", "move", "observe", "revive"}) {
+        CHECK(!synth::client::interact_recipe_steps(make_recipe_args(disallowed, 10.0)).has_value());
+    }
+    for (const auto& [extra_key, extra_val] : std::array<std::pair<std::string, Value>, 3>{{
+             {"duration", Value{std::uint64_t{10}}},
+             {"direction", Value{std::string{"away"}}},
+             {"axis", Value{std::string{"z"}}},
+         }}) {
+        Value::Object bad_step{
+            {"effect", std::string{"heal"}}, {"value", 25.0}, {"requires", Value::Array{}}, {extra_key, extra_val}
+        };
+        Value bad_args{Value::Object{
+            {"recipe", std::string{"synth:test"}}, {"revision", std::uint64_t{1}},
+            {"steps", Value::Array{Value{std::move(bad_step)}}}
+        }};
+        CHECK(!synth::client::interact_recipe_steps(bad_args).has_value());
+    }
+
+    // Duplicate requires indices are rejected.
+    {
+        Value dup_req_args{Value::Object{
+            {"recipe", std::string{"synth:test"}}, {"revision", std::uint64_t{1}},
+            {"steps", Value::Array{
+                Value{Value::Object{{"effect", std::string{"heal"}}, {"value", 10.0}, {"requires", Value::Array{}}}},
+                Value{Value::Object{{"effect", std::string{"cure_rads"}}, {"value", 25.0}, {"requires", Value::Array{Value{std::uint64_t{0}}, Value{std::uint64_t{0}}}}}}
+            }}
+        }};
+        CHECK(!synth::client::interact_recipe_steps(dup_req_args).has_value());
+    }
+
+    // Multi-step restore chain (heal -> restore_limbs -> cure_rads) parses cleanly.
+    const Value chain_args{Value::Object{
+        {"recipe", std::string{"synth:triage"}},
+        {"revision", std::uint64_t{65537}},
+        {"steps", Value::Array{
+            Value{Value::Object{{"effect", std::string{"heal"}}, {"value", 25.0}, {"requires", Value::Array{}}}},
+            Value{Value::Object{{"effect", std::string{"restore_limbs"}}, {"value", 30.0}, {"requires", Value::Array{Value{std::uint64_t{0}}}}}},
+            Value{Value::Object{{"effect", std::string{"cure_rads"}}, {"value", 50.0}, {"requires", Value::Array{Value{std::uint64_t{0}}, Value{std::uint64_t{1}}}}}},
+        }},
+    }};
+    const auto chain = synth::client::interact_recipe_steps(chain_args);
+    CHECK(chain.has_value() && chain->size() == 3U);
+    CHECK((*chain)[0].effect == Recipe::EffectId::heal && (*chain)[0].value == 25.0F);
+    CHECK((*chain)[1].effect == Recipe::EffectId::restore_limbs && (*chain)[1].needs == std::vector<std::size_t>{0});
+    CHECK((*chain)[2].effect == Recipe::EffectId::cure_rads && (*chain)[2].value == 50.0F &&
+          (*chain)[2].needs == (std::vector<std::size_t>{0, 1}));
+}
+
 }  // namespace
 
 int main() {
@@ -496,6 +580,7 @@ int main() {
     test_map_tiles_utilities_bridge();
     test_menu_creator_spawn_and_timeouts();
     test_interact_large_inventory_serialization();
+    test_interact_recipe_wire_three_restore_effects();
     std::cout << "interact-creator tests passed (" << assertions << " assertions)\n";
     return 0;
 }

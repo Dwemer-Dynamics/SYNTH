@@ -52,10 +52,11 @@ SynthUi.page('action-catalog', ctx => {
     const LABEL_MAX = 80;
     const STEP_TEXT_MAX = 160;
     const FAILURE_MAX = 500;
-    // A copy of InteractEffects::REGISTERED for labels and early checks. The server's validator still decides.
+    // A copy of InteractEffects for labels and early checks. The server's validator still decides.
     const EFFECTS = {
         heal: { label: 'Heal', unit: 'health', min: 1, max: 100, whole: false, target: 'living' },
         restore_limbs: { label: 'Mend crippled limbs', unit: 'limb condition', min: 1, max: 100, whole: false, target: 'living' },
+        cure_rads: { label: 'Cure rads', unit: 'rads', min: 1, max: 100, whole: false, target: 'living' },
     };
     const TARGETS = { living: 'A living actor', dead: 'A dead actor', object: 'An object', any: 'Any target' };
     // Stable problem and refusal codes, as the projection and a 409 detail name them.

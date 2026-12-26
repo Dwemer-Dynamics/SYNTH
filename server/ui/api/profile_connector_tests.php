@@ -605,8 +605,8 @@ function profileConnectorTestsTestTts(int $connectorId): array
         $language = strtolower(profileConnectorTestsString($metadata['language'] ?? ''));
         $details['language'] = $language;
         $ensure = profileConnectorTestsEnsureOmniVoiceLanguage($details['url'], $metadata, 'voice_set', [
-            strval($metadata['fallback_male'] ?? ''),
-            strval($metadata['fallback_female'] ?? ''),
+            $tts->genderDefaultVoiceId($connector, 'male'),
+            $tts->genderDefaultVoiceId($connector, 'female'),
             'TheNarrator',
         ]);
         $details['omnivoice_prepare'] = $ensure;
