@@ -1576,9 +1576,11 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('same_wait_request(command->second.request,request)',adapter)
         self.assertIn('value.package_owned=value.owned_package!=0&&value.owned_package==lease.package',adapter)
         self.assertIn('const auto active=active_package_id(actor)',adapter)
-        self.assertIn('lease.settling&&lease.position_guard.anchored()&&lease.settle_clock.observe(state,now)',adapter)
-        self.assertIn('lease.position_guard.interrupted(state)',adapter)
-        self.assertIn('lease.position_guard.observe_active_package(state,owner_current)',adapter)
+        self.assertIn('lease.settling&&lease.position_guard.anchored()&&',adapter)
+        self.assertIn('lease.settle_clock.observe(state,now,runtime::WaitPhysicalProof::kHoldEscapeRadius)',adapter)
+        self.assertIn('lease.position_guard.interrupted(state,now)',adapter)
+        self.assertIn('lease.position_guard.observe_active_package(state,owner_current,now)',adapter)
+        self.assertIn('lease.position_guard.pause(now-*paused_at_)',adapter)
         self.assertNotIn('!state.actor_available||!state.same_cell||!std::isfinite(state.distance)||state.distance>64',adapter)
         self.assertIn('result.wait->confirms_success(request)',adapter)
         self.assertIn('state.released()',adapter)
@@ -1755,7 +1757,7 @@ class WaitPackageGates(unittest.TestCase):
         # Wire invariant: conversation_held only reports true when legacy restrained, and wait_observation
         # does not misclassify an active conversational Wait hold as an untracked explicit Wait.
         held_fn = package.split('static bool conversation_held(', 1)[1].split('static void update_conversation(', 1)[0]
-        self.assertIn('state.held()&&state.restrained', held_fn)
+        self.assertIn('state.held(runtime::WaitPhysicalProof::kHoldEscapeRadius)&&state.restrained', held_fn)
         obs_fn = package.split('static std::optional<bool> wait_observation(', 1)[1].split('static bool conversation_actions_ready(', 1)[0]
         self.assertIn('lease.conversational', obs_fn)
         cleanup=package.split('static void close(',1)[1].split('static void complete_command(',1)[0]

@@ -36,6 +36,7 @@ if (-not $RunningOnWindows -or -not [Environment]::Is64BitOperatingSystem) {
 
 $TestSuites = @(
     'synth-native-tests',
+    'synth-wait-recovery-tests',
     'synth-transport-tests',
     'synth-json-tests',
     'synth-fake-server-tests',

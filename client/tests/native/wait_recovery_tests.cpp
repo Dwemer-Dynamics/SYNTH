@@ -228,6 +228,24 @@ void test_deceleration_runaway_timeout_and_pause() {
               "inactive owner must not start deceleration");
         check(!guard.decelerating() && !guard.anchored(), "inactive owner must leave guard pending");
     }
+
+    // Case F: NaN or negative speed must never satisfy stopped() or lock an anchor.
+    {
+        WaitPositionGuard guard;
+        const auto nan_speed = make_owned_proof(10.0, std::numeric_limits<double>::quiet_NaN());
+        check(!nan_speed.stopped(), "NaN speed must not satisfy stopped()");
+        check(guard.observe_active_package(nan_speed, true, t0) == WaitAnchorEvent::deceleration_started,
+              "NaN speed must enter deceleration rather than locking anchor");
+        check(!guard.anchored(), "NaN speed must not lock anchor");
+        const auto neg_speed = make_owned_proof(12.0, -1.0);
+        check(!neg_speed.stopped(), "negative speed must not satisfy stopped()");
+        check(guard.observe_active_package(neg_speed, true, t0 + 1s) == WaitAnchorEvent::none,
+              "negative speed must not lock anchor");
+        check(guard.interrupted(nan_speed, t0 + 5000ms),
+              "NaN speed at deceleration deadline must trigger interrupted");
+        check(guard.interrupted(neg_speed, t0 + 5000ms),
+              "negative speed at deceleration deadline must trigger interrupted");
+    }
 }
 
 } // namespace
