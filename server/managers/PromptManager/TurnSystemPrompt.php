@@ -11,6 +11,9 @@ final class TurnSystemPrompt
 {
     public $head = null;
     public string $volatileSystemPrompt = '';
+    /** @var array<string, string> Ordered, formatted volatile core sections keyed by anchor/section tag. */
+    public array $volatileSections = [];
+    public ?bool $markdownEnabled = null;
     public ?array $compactHistoryMessage = null;
     public $promptCompositionSections = null;
     public $turnActorStates = null;
@@ -19,6 +22,13 @@ final class TurnSystemPrompt
     public $playerIdentity = null;
     public $targetIdentity = null;
     public ?string $adventuringParty = null;
+
+    /** Empty core sections keep their anchor position without emitting blank lines. */
+    public static function joinSections(array $sections): string
+    {
+        $parts = array_filter($sections, static fn (string $part): bool => $part !== '');
+        return $parts === [] ? '' : implode("\n\n", $parts) . "\n";
+    }
 
     /**
      * Renders the <adventuring_party> section with the player named first, or '' when solo.

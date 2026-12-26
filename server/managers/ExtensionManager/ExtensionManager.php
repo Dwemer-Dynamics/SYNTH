@@ -80,10 +80,10 @@ final class ExtensionManager
 
     // Runs the section and prompt filters over a built message list; logs and returns it unchanged on any failure.
     // $context: character_key, npc_name, player_name, world (the turn's bounded situation values).
-    public static function dialoguePrompt(array $messages, array $context, array $reserved = []): array
+    public static function dialoguePrompt(array $messages, array $context, array $reserved = [], bool $markdown = false): array
     {
         try {
-            return self::instance()->applyPrompt($messages, $context, $reserved);
+            return self::instance()->applyPrompt($messages, $context, $reserved, $markdown);
         } catch (\Throwable $error) {
             self::logStaticFailure('dialoguePrompt', $error);
             return $messages;
@@ -167,8 +167,12 @@ final class ExtensionManager
     // True when an enabled extension listens to the hook (one is_file() check when none is enabled).
     public static function wants(string $hook): bool
     {
-        try { return self::instance()->hasHandlers($hook); }
-        catch (\Throwable) { return false; }
+        try {
+            return self::instance()->hasHandlers($hook);
+        } catch (\Throwable $error) {
+            self::logStaticFailure('wants:' . $hook, $error);
+            return false;
+        }
     }
 
     // ---- Hook points ----
@@ -214,14 +218,14 @@ final class ExtensionManager
     // Renders validated extension sections at the volatile section boundary (never mutating messages[0]),
     // then passes the finished message list through dialogue.prompt.messages. Each result is checked;
     // an invalid one is logged and discarded.
-    public function applyPrompt(array $messages, array $context, array $reserved = []): array
+    public function applyPrompt(array $messages, array $context, array $reserved = [], bool $markdown = false): array
     {
         if (!$this->hasHandlers(Hooks::DIALOGUE_CONTEXT_SECTIONS) && !$this->hasHandlers(Hooks::DIALOGUE_PROMPT_MESSAGES)) {
             return $messages;
         }
         $sections = $this->collectPromptSections($context, $reserved);
         if ($sections !== [] && $messages !== []) {
-            $messages = PromptSections::injectIntoMessages($messages, $sections, $reserved);
+            $messages = PromptSections::injectIntoMessages($messages, $sections, $reserved, $markdown);
         }
         return $this->filterPromptMessages($messages, $context);
     }

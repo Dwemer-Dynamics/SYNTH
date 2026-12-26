@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace Synth\Managers\ExtensionManager;
 
-// Section-based rendering boundary for extension prompt sections.
-// Escapes every line, omits empty sections, refuses core/reserved section tag collisions,
-// and places rendered sections at volatile section boundaries without mutating static cacheable prompt heads.
+// Extension text is escaped before rendering. The dialogue builder inserts it by core section key
+// after history so the first system message stays cacheable.
 final class PromptSections
 {
     // Core prompt sections an extension section may anchor after.
@@ -26,8 +25,10 @@ final class PromptSections
         'points_of_interest',
     ];
 
-    // Anchors that belong to the static cacheable prompt prefix; volatile injection places sections anchored to
-    // these at the start of the post-history volatile system message instead of mutating messages[0].
+    // Anchors that live in SYNTH's immutable static cacheable prompt prefix (messages[0]).
+    // When withExtensionSections() operates on the post-history volatile core section map (where these keys are
+    // intentionally absent to preserve prompt-cache prefix hits), sections anchored here are placed at the start
+    // of the volatile section map instead of mutating messages[0].
     private const STATIC_HEAD_ANCHORS = [
         'character',
         'inventory',
@@ -78,11 +79,12 @@ final class PromptSections
         'quest_knowledge',
         'shared_notes',
         'recent_reads',
-    ];
-
-    // Markdown heading labels produced by synthFormatPromptHeadSection() for anchor tags.
-    private const MARKDOWN_HEADING_TITLES = [
-        'available_actions_list' => 'Available Actions',
+        'volatile_character',
+        'combat',
+        'group_descriptions',
+        'actors_nearby',
+        'nearby_observations',
+        'plugin_injections',
     ];
 
     public const TAG_PATTERN = '/^[a-z][a-z0-9_]{0,40}$/D';
@@ -108,7 +110,10 @@ final class PromptSections
     /**
      * Normalizes a single extension section entry into ['after' => ?string, 'lines' => list<string>], or null when invalid.
      *
-     * Accepts either a plain list of text lines or ['lines' => list<string>, 'after' => anchor].
+     * Strictly accepts only two shapes:
+     * 1. Anchored: ['after' => validAnchor, 'lines' => list<string>] — both keys required.
+     * 2. Unanchored legacy list (SYNTH API 1.0-1.4, used by shipped extensions/talk-awareness): list<string>,
+     *    appended cleanly after the volatile core sections.
      *
      * @return array{after: ?string, lines: list<string>}|null
      */
@@ -125,10 +130,14 @@ final class PromptSections
             }
             return ['after' => null, 'lines' => $entry];
         }
-        if (array_diff(array_keys($entry), ['after', 'lines']) !== []) {
+        if (count($entry) !== 2 || !array_key_exists('after', $entry) || !array_key_exists('lines', $entry)) {
             return null;
         }
-        $lines = $entry['lines'] ?? null;
+        $after = $entry['after'];
+        $lines = $entry['lines'];
+        if (!is_string($after) || !self::isValidAnchor($after)) {
+            return null;
+        }
         if (!is_array($lines) || !array_is_list($lines)) {
             return null;
         }
@@ -136,10 +145,6 @@ final class PromptSections
             if (!is_string($line)) {
                 return null;
             }
-        }
-        $after = $entry['after'] ?? null;
-        if ($after !== null && (!is_string($after) || !self::isValidAnchor($after))) {
-            return null;
         }
 
         return ['after' => $after, 'lines' => $lines];
@@ -203,13 +208,19 @@ final class PromptSections
     }
 
     /**
-     * Inserts validated extension sections into an ordered map of core prompt sections by tag.
+     * Inserts validated extension sections into an ordered map of core prompt sections by exact section key.
      *
-     * Each extension section is placed immediately after its anchor tag (or appended at the end when unanchored
-     * or when its anchor is absent). No extension section may take a core section tag or any tag in $reserved.
+     * Never scans rendered prompt text for tags or headings. Each anchored extension section is inserted
+     * immediately after its anchor key when that key exists in $system. When $system holds only the volatile
+     * core sections (because static-head sections such as `character` and `inventory` stay in the immutable
+     * cacheable `messages[0]` prefix), sections anchored to STATIC_HEAD_ANCHORS are placed at the start of
+     * the returned volatile map instead of mutating `messages[0]`. Legacy unanchored `list<string>` entries
+     * are appended at the end. Short prompts without a core map accept all validated sections.
+     *
+     * No extension section may take a core section key already present in $system or any tag in $reserved.
      *
      * @param array<string, string> $system Rendered core sections keyed by tag, in prompt order.
-     * @param array<string, mixed> $extensionSections Map of section name => lines or ['after' => tag, 'lines' => lines].
+     * @param array<string, mixed> $extensionSections Map of section name => list<string> or ['after' => anchor, 'lines' => list<string>].
      * @param list<string> $reserved Additional section tags extensions may not take.
      * @return array<string, string>
      */
@@ -223,6 +234,7 @@ final class PromptSections
             return $system;
         }
 
+        $leading = [];
         $anchored = [];
         $trailing = [];
         foreach ($extensionSections as $name => $raw) {
@@ -243,16 +255,21 @@ final class PromptSections
             $after = $entry['after'];
             if ($after !== null && array_key_exists($after, $system)) {
                 $anchored[$after][] = ['name' => $name, 'rendered' => $rendered];
-            } else {
+            } elseif ($after !== null && in_array($after, self::STATIC_HEAD_ANCHORS, true)) {
+                $leading[] = ['name' => $name, 'rendered' => $rendered];
+            } elseif ($after === null || $system === []) {
                 $trailing[] = ['name' => $name, 'rendered' => $rendered];
             }
         }
 
-        if ($anchored === [] && $trailing === []) {
+        if ($leading === [] && $anchored === [] && $trailing === []) {
             return $system;
         }
 
         $result = [];
+        foreach ($leading as $item) {
+            $result['extension:' . $item['name']] = $item['rendered'];
+        }
         foreach ($system as $tag => $content) {
             $result[$tag] = $content;
             foreach ($anchored[$tag] ?? [] as $item) {
@@ -274,115 +291,16 @@ final class PromptSections
      */
     public static function renderBlock(array $extensionSections, array $reserved = [], bool $markdown = false): string
     {
-        $written = [];
-        foreach ($extensionSections as $name => $raw) {
-            if (!is_string($name)) {
-                continue;
-            }
-            $entry = self::normalizeEntry($raw);
-            if ($entry === null) {
-                continue;
-            }
-            $rendered = self::renderOne($name, $entry['lines'], $reserved, $markdown);
-            if ($rendered !== '') {
-                $written[] = $rendered;
-            }
-        }
-
-        return implode("\n\n", $written);
+        return implode("\n\n", self::withExtensionSections([], $extensionSections, $reserved, $markdown));
     }
 
     /**
-     * Renders and inserts extension sections at the exact section boundary inside volatile system prompt content.
+     * Injects rendered extension sections into a built message list without scanning prompt text or mutating messages[0].
      *
-     * Sections anchored to a volatile core section present in $volatileContent are placed immediately after that
-     * section boundary. Sections anchored to static-head tags are placed at the start of the volatile content
-     * (never mutating the static cacheable prompt head). Unanchored sections are appended cleanly after a blank line.
-     *
-     * @param array<string, mixed> $extensionSections
-     * @param list<string> $reserved
-     */
-    public static function injectIntoVolatileContent(
-        string $volatileContent,
-        array $extensionSections,
-        array $reserved = [],
-        bool $markdown = false
-    ): string {
-        if ($extensionSections === []) {
-            return $volatileContent;
-        }
-
-        $leading = [];
-        $anchored = [];
-        $trailing = [];
-        foreach ($extensionSections as $name => $raw) {
-            if (!is_string($name)) {
-                continue;
-            }
-            $entry = self::normalizeEntry($raw);
-            if ($entry === null) {
-                continue;
-            }
-            $rendered = self::renderOne($name, $entry['lines'], $reserved, $markdown);
-            if ($rendered === '') {
-                continue;
-            }
-            $after = $entry['after'];
-            if ($after !== null && in_array($after, self::STATIC_HEAD_ANCHORS, true)) {
-                $leading[] = $rendered;
-            } elseif ($after !== null) {
-                $anchored[$after][] = $rendered;
-            } else {
-                $trailing[] = $rendered;
-            }
-        }
-
-        if ($leading === [] && $anchored === [] && $trailing === []) {
-            return $volatileContent;
-        }
-
-        $content = trim(str_replace(["\r\n", "\r"], "\n", $volatileContent));
-        if ($content === '') {
-            $all = [...$leading];
-            foreach ($anchored as $group) {
-                foreach ($group as $item) {
-                    $all[] = $item;
-                }
-            }
-            foreach ($trailing as $item) {
-                $all[] = $item;
-            }
-            return implode("\n\n", $all);
-        }
-
-        foreach ($anchored as $anchor => $group) {
-            $block = implode("\n\n", $group);
-            $inserted = self::insertAfterAnchorInText($content, $anchor, $block);
-            if ($inserted !== null) {
-                $content = $inserted;
-            } else {
-                $trailing[] = $block;
-            }
-        }
-
-        $parts = [];
-        if ($leading !== []) {
-            $parts[] = implode("\n\n", $leading);
-        }
-        $parts[] = $content;
-        if ($trailing !== []) {
-            $parts[] = implode("\n\n", $trailing);
-        }
-
-        return implode("\n\n", $parts);
-    }
-
-    /**
-     * Injects rendered extension sections into a built message list without mutating messages[0].
-     *
-     * When a post-history volatile system message exists (role === 'system' at index > 0), sections are placed at its
-     * section boundary. Otherwise a separate system message is spliced right before the final message (or appended
-     * after messages[0] when the list has only one system message), keeping the static cacheable prompt head intact.
+     * Used for short/native prompts that have no keyed core section map:
+     * when a post-history volatile system message exists (role === 'system' at index > 0), the rendered extension block
+     * is appended cleanly to it; otherwise a dedicated system message is spliced right before the final message (or
+     * appended after messages[0] when the list has only one system message).
      *
      * @param list<array<string, mixed>> $messages
      * @param array<string, mixed> $extensionSections
@@ -399,6 +317,11 @@ final class PromptSections
             return $messages;
         }
 
+        $block = self::renderBlock($extensionSections, $reserved, $markdown);
+        if ($block === '') {
+            return $messages;
+        }
+
         $volatileIndex = null;
         for ($i = count($messages) - 1; $i >= 1; $i--) {
             if (($messages[$i]['role'] ?? null) === 'system' && is_string($messages[$i]['content'] ?? null)) {
@@ -408,20 +331,8 @@ final class PromptSections
         }
 
         if ($volatileIndex !== null) {
-            $updated = self::injectIntoVolatileContent(
-                $messages[$volatileIndex]['content'],
-                $extensionSections,
-                $reserved,
-                $markdown
-            );
-            if ($updated !== $messages[$volatileIndex]['content']) {
-                $messages[$volatileIndex]['content'] = $updated;
-            }
-            return $messages;
-        }
-
-        $block = self::injectIntoVolatileContent('', $extensionSections, $reserved, $markdown);
-        if ($block === '') {
+            $existing = trim($messages[$volatileIndex]['content']);
+            $messages[$volatileIndex]['content'] = $existing === '' ? $block : $existing . "\n\n" . $block;
             return $messages;
         }
 
@@ -433,40 +344,5 @@ final class PromptSections
 
         array_splice($messages, count($messages) - 1, 0, [$extensionMessage]);
         return $messages;
-    }
-
-    /**
-     * Inserts $block right after the XML closing tag or Markdown section boundary of $anchor in $content.
-     * Returns null when $anchor is not present in $content.
-     */
-    private static function insertAfterAnchorInText(string $content, string $anchor, string $block): ?string
-    {
-        $closeTag = "</{$anchor}>";
-        $closePos = strpos($content, $closeTag);
-        if ($closePos !== false) {
-            $afterPos = $closePos + strlen($closeTag);
-            $before = rtrim(substr($content, 0, $afterPos));
-            $rest = ltrim(substr($content, $afterPos));
-            return $rest === ''
-                ? $before . "\n\n" . $block
-                : $before . "\n\n" . $block . "\n\n" . $rest;
-        }
-
-        $headingTitle = self::MARKDOWN_HEADING_TITLES[$anchor]
-            ?? ucwords(str_replace(['_', '-'], ' ', strtolower($anchor)));
-        $headingPattern = '/^#\s+' . preg_quote($headingTitle, '/') . '[ \t]*$/im';
-        if (preg_match($headingPattern, $content, $match, PREG_OFFSET_CAPTURE) !== 1) {
-            return null;
-        }
-
-        $sectionStart = $match[0][1] + strlen($match[0][0]);
-        if (preg_match('/\n#\s+/', $content, $nextHeading, PREG_OFFSET_CAPTURE, $sectionStart) === 1) {
-            $insertAt = $nextHeading[0][1];
-            $before = rtrim(substr($content, 0, $insertAt));
-            $rest = ltrim(substr($content, $insertAt));
-            return $before . "\n\n" . $block . "\n\n" . $rest;
-        }
-
-        return rtrim($content) . "\n\n" . $block;
     }
 }

@@ -39,8 +39,9 @@ final class TurnCallBuilder
         $playerIdentity = $systemPrompt->playerIdentity;
         $targetIdentity = $systemPrompt->targetIdentity;
 
-        // Collect extension prompt sections and render them at the volatile section boundary
-        // without mutating $head[0] (the static cacheable prompt prefix).
+        // Collect extension prompt sections and insert them by exact core section key into the post-history
+        // volatile section map (never scanning prompt text, never mutating $head[0] static cacheable prefix),
+        // honoring PROMPT_HEAD_MARKDOWN_ENABLED for section formatting.
         $extensionContext = null;
         $extensionSectionsBlock = '';
         require_once dirname(__DIR__) . '/ExtensionManager/ExtensionManager.php';
@@ -52,11 +53,17 @@ final class TurnCallBuilder
         if ($wantsContextSections) {
             $extensionSections = ExtensionManager::dialogueContextSections($extensionContext);
             if ($extensionSections !== []) {
-                $extensionSectionsBlock = PromptSections::renderBlock($extensionSections);
-                $existingVolatile = $volatileSystemMessages[0]['content'] ?? '';
-                $updatedVolatile = PromptSections::injectIntoVolatileContent($existingVolatile, $extensionSections);
-                if (trim($updatedVolatile) !== '') {
-                    $volatileSystemMessages = [['role' => 'system', 'content' => $updatedVolatile]];
+                $core = $systemPrompt->volatileSections;
+                if ($core === [] && $volatileSystemMessages !== []) {
+                    // Older callers can provide just a rendered message. Keep it opaque.
+                    $core = ['_volatile' => trim($systemPrompt->volatileSystemPrompt)];
+                }
+                $markdown = $systemPrompt->markdownEnabled
+                    ?? filter_var(\Synth\Bootstrap::config('PROMPT_HEAD_MARKDOWN_ENABLED') ?? true, FILTER_VALIDATE_BOOLEAN);
+                $merged = PromptSections::withExtensionSections($core, $extensionSections, [], $markdown);
+                $extensionSectionsBlock = implode("\n\n", array_diff_key($merged, $core));
+                if ($extensionSectionsBlock !== '') {
+                    $volatileSystemMessages = [['role' => 'system', 'content' => TurnSystemPrompt::joinSections($merged)]];
                 }
             }
         }
